@@ -47,7 +47,7 @@ async def get_vector_databases(
         )
         return result
     except Exception as e:
-        logger.error(f"查询向量数据库列表失败: {str(e)}")
+        logger.error("查询向量数据库列表失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
@@ -85,7 +85,7 @@ async def get_vector_database_by_provider_and_name(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"查询向量数据库失败: {str(e)}")
+        logger.error("查询向量数据库失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
@@ -116,7 +116,7 @@ async def create_vector_database(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"创建向量数据库失败: {str(e)}")
+        logger.error("创建向量数据库失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}") from None
 
 
@@ -153,7 +153,7 @@ async def update_vector_database(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"更新向量数据库失败: {str(e)}")
+        logger.error("更新向量数据库失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"更新失败: {str(e)}") from None
 
 
@@ -186,7 +186,7 @@ async def enable_vector_database(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"启用向量数据库失败: {str(e)}")
+        logger.error("启用向量数据库失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"启用失败: {str(e)}") from None
 
 
@@ -221,5 +221,5 @@ async def disable_vector_database(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"禁用向量数据库失败: {str(e)}")
+        logger.error("禁用向量数据库失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"禁用失败: {str(e)}") from None

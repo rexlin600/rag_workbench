@@ -346,7 +346,7 @@ def _try_load_tokenizer(tokenizer_path: str, trust_remote_code: bool) -> Optiona
         )
         return tokenizer
     except Exception as e:
-        logger.debug(f"从本地缓存加载 tokenizer 失败: {e}")
+        logger.debug("从本地缓存加载 tokenizer 失败 错误=%s", e)
         return None
 
 

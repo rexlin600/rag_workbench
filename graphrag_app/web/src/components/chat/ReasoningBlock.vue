@@ -4,7 +4,7 @@
       <button
         type="button"
         class="reasoning-toggle"
-        @click="expanded = !expanded"
+        @click="toggle"
       >
         <div class="reasoning-label">
           <Lightbulb :size="14" class="icon" />
@@ -46,6 +46,10 @@ defineProps<{
 }>()
 
 const expanded = ref(false)
+
+function toggle() {
+  expanded.value = !expanded.value
+}
 </script>
 
 <style scoped>

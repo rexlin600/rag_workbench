@@ -72,7 +72,7 @@ class EmbeddedDocumentService:
             from utils.datahub.file_util import read_jsonl_file
             return read_jsonl_file(file_path)
         except Exception as e:
-            self.logger.error(f"加载文件失败: {file_path}, 错误: {str(e)}")
+            self.logger.error("加载文件失败 路径=%s 错误=%s", file_path, e)
             return None
 
     def _load_metadata_only(self, file_path: Path) -> Optional[Dict[str, Any]]:
@@ -89,7 +89,7 @@ class EmbeddedDocumentService:
             from utils.datahub.file_util import read_jsonl_metadata
             return read_jsonl_metadata(file_path)
         except Exception as e:
-            self.logger.error(f"读取 metadata 失败: {file_path}, 错误: {str(e)}")
+            self.logger.error("读取 metadata 失败 路径=%s 错误=%s", file_path, e)
             return None
 
     async def get_embedded_documents_paginated(
@@ -122,12 +122,12 @@ class EmbeddedDocumentService:
                 try:
                     metadata = self._load_metadata_only(file_path)
                     if not metadata:
-                        self.logger.warning(f"无法读取文件 metadata: {file_path}")
+                        self.logger.warning("无法读取文件 metadata 路径=%s", file_path)
                         continue
 
                     embedding = metadata.get("embedding", {})
                     if not isinstance(embedding, dict):
-                        self.logger.warning(f"文件 metadata 中缺少 embedding 字段或格式不正确: {file_path}")
+                        self.logger.warning("文件 metadata 中缺少 embedding 字段或格式不正确 路径=%s", file_path)
                         embedding = {}
 
                     try:
@@ -141,11 +141,11 @@ class EmbeddedDocumentService:
                         timestamp = metadata.get("timestamp", "")
 
                         if not item_id or not doc_id or not doc_name:
-                            self.logger.warning(f"文件缺少必填字段: {file_path}, id={item_id}, doc_id={doc_id}, doc_name={doc_name}")
+                            self.logger.warning("文件缺少必填字段 路径=%s id=%s doc_id=%s doc_name=%s", file_path, item_id, doc_id, doc_name)
                             continue
 
                         if not provider_code or not embedding_model or not embedding_model_name:
-                            self.logger.warning(f"文件缺少嵌入信息字段: {file_path}, provider_code={provider_code}, embedding_model={embedding_model}")
+                            self.logger.warning("文件缺少嵌入信息字段 路径=%s provider_code=%s embedding_model=%s", file_path, provider_code, embedding_model)
                             continue
 
                         item = EmbeddedDocumentListItem(
@@ -167,10 +167,10 @@ class EmbeddedDocumentService:
                         )
                         items.append(item)
                     except Exception as validation_error:
-                        self.logger.error(f"数据验证失败: {file_path}, 错误: {str(validation_error)}, metadata keys: {list(metadata.keys())}, embedding keys: {list(embedding.keys()) if isinstance(embedding, dict) else 'N/A'}")
+                        self.logger.error("数据验证失败 路径=%s 错误=%s", file_path, validation_error, exc_info=True)
                         continue
                 except Exception as e:
-                    self.logger.error(f"处理文件失败: {file_path}, 错误: {str(e)}")
+                    self.logger.error("处理文件失败 路径=%s 错误=%s", file_path, e)
                     continue
 
             total_pages = (total + page_size - 1) // page_size if total > 0 else 0
@@ -190,7 +190,7 @@ class EmbeddedDocumentService:
                     "data": response.model_dump(),
                 }
             except Exception as response_error:
-                self.logger.error(f"构建响应失败: {str(response_error)}, items count: {len(items)}")
+                self.logger.error("构建响应失败 items_count=%s 错误=%s", len(items), response_error)
                 return {
                     "success": True,
                     "data": {
@@ -204,7 +204,7 @@ class EmbeddedDocumentService:
                     },
                 }
         except Exception as e:
-            self.logger.error(f"分页查询嵌入文档列表失败: {str(e)}", exc_info=True)
+            self.logger.error("分页查询嵌入文档列表失败 错误=%s", e, exc_info=True)
             raise
 
     async def get_embedded_document_by_id(
@@ -275,7 +275,7 @@ class EmbeddedDocumentService:
                         }
             return None
         except Exception as e:
-            self.logger.error(f"查询嵌入文档详情失败: {str(e)}")
+            self.logger.error("查询嵌入文档详情失败 错误=%s", e)
             raise
 
     async def delete_embedded_document(self, embed_file_id: str) -> Dict[str, Any]:
@@ -308,7 +308,7 @@ class EmbeddedDocumentService:
                                     "message": "文件删除失败或文件不存在",
                                 }
                         except Exception as e:
-                            self.logger.error(f"删除文件失败: {file_path}, 错误: {str(e)}")
+                            self.logger.error("删除文件失败 路径=%s 错误=%s", file_path, e)
                             return {
                                 "success": False,
                                 "message": f"删除文件失败: {str(e)}",
@@ -319,5 +319,5 @@ class EmbeddedDocumentService:
                 "message": f"未找到嵌入文件ID为 '{embed_file_id}' 的文档",
             }
         except Exception as e:
-            self.logger.error(f"删除嵌入文档失败: {str(e)}")
+            self.logger.error("删除嵌入文档失败 错误=%s", e)
             raise

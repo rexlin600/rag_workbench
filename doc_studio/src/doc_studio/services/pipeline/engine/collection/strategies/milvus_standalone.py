@@ -140,7 +140,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             self._connection_error = None
             return client
         except Exception as e:
-            logger.error(f"创建 MilvusClient 失败: {str(e)}")
+            logger.error("创建 MilvusClient 失败 错误=%s", e)
             self._is_connected = False
             self._connection_error = str(e)
             raise RuntimeError(f"无法创建 MilvusClient ({uri}): {str(e)}") from None
@@ -176,7 +176,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             # 使用 MilvusClient.list_collections() 获取集合名称列表
             all_names = self.client.list_collections()
         except Exception as e:
-            logger.error(f"列出集合失败: {e}")
+            logger.error("列出集合失败 错误=%s", e)
             return CollectionListResponse(
                 items=[],
                 pagination=PaginationInfo(page=page, page_size=page_size, total=0, total_pages=0)
@@ -219,10 +219,10 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             if any(keyword in exception_name or keyword in error_msg for keyword in [
                 "collectionnotfound", "notfound", "not exist", "not found", "does not exist"
             ]):
-                logger.warning(f"Collection {name} not found")
+                logger.warning("Collection %s not found", name)
                 return None
 
-            logger.error(f"Error getting collection info for '{name}': {e}")
+            logger.error("Error getting collection info for '%s' 错误=%s", name, e)
             raise e
 
         # 2. 使用 MilvusClient.get_collection_stats() 获取统计信息
@@ -231,7 +231,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             stats = self.client.get_collection_stats(collection_name=name)
             count = stats.get("row_count", 0)
         except Exception as e:
-            logger.warning(f"Failed to get stats for collection '{name}': {e}")
+            logger.warning("Failed to get stats for collection '%s' 错误=%s", name, e)
 
         # 3. 解析字段信息
         fields_schema = {}
@@ -307,7 +307,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                         metric_type = str(metric_type_val).upper()
 
         except Exception as e:
-            logger.warning(f"获取 Collection '{name}' 索引信息失败: {e}，使用默认值")
+            logger.warning("获取 Collection '%s' 索引信息失败 错误=%s，使用默认值", name, e)
 
         # 5. 解析一致性级别
         consistency_level_value = desc.get("consistency_level", 2)
@@ -418,12 +418,12 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
 
                 # 跳过已定义的基础字段
                 if field_name in ["id", "vector", "content", "embedding_id", "word_count", "token_count", "dimension", "ref_chunk_id"]:
-                    logger.warning(f"字段 '{field_name}' 已作为基础字段定义，跳过")
+                    logger.warning("字段 '%s' 已作为基础字段定义，跳过", field_name)
                     continue
 
                 milvus_type = field_type_map.get(field_type_str)
                 if not milvus_type:
-                    logger.warning(f"未知的字段类型 '{field_type_str}'，跳过字段 '{field_name}'")
+                    logger.warning("未知的字段类型 '%s'，跳过字段 '%s'", field_type_str, field_name)
                     continue
 
                 try:
@@ -432,7 +432,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                     else:
                         fields.append(FieldSchema(field_name, milvus_type))
                 except Exception as e:
-                    logger.error(f"添加字段 '{field_name}' 失败: {e}")
+                    logger.error("添加字段 '%s' 失败 错误=%s", field_name, e)
                     raise
 
         # 3. 创建 Schema
@@ -456,7 +456,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                 using=alias
             )
         except Exception as e:
-            logger.error(f"创建集合失败: {e}")
+            logger.error("创建集合失败 错误=%s", e)
             raise RuntimeError(f"创建集合失败: {str(e)}") from None
 
         # 5. 创建索引
@@ -544,7 +544,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
 
             collection.flush()
         except Exception as e:
-            logger.error(f"创建索引失败: {e}")
+            logger.error("创建索引失败 错误=%s", e)
             raise RuntimeError(f"创建索引失败: {str(e)}") from None
 
         # 获取集合信息并添加嵌入模型信息
@@ -610,14 +610,14 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
 
             # 跳过已定义的基础字段
             if field_name in ["id", "vector", "content", "embedding_id", "word_count", "dimension"]:
-                logger.warning(f"字段 '{field_name}' 已作为基础字段定义，跳过")
+                logger.warning("字段 '%s' 已作为基础字段定义，跳过", field_name)
                 continue
 
             # 查找对应的 Milvus DataType
             milvus_type = field_type_map.get(field_type_str)
 
             if not milvus_type:
-                logger.warning(f"未知的字段类型 '{field_type_str}'，跳过字段 '{field_name}'")
+                logger.warning("未知的字段类型 '%s'，跳过字段 '%s'", field_type_str, field_name)
                 continue
 
             # 创建字段定义
@@ -628,7 +628,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                 else:
                     fields.append(FieldSchema(field_name, milvus_type))
             except Exception as e:
-                logger.error(f"添加字段 '{field_name}' 失败: {e}")
+                logger.error("添加字段 '%s' 失败 错误=%s", field_name, e)
                 raise
 
         # 4. 创建 Schema
@@ -652,7 +652,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                 using=alias
             )
         except Exception as e:
-            logger.error(f"创建集合失败: {e}")
+            logger.error("创建集合失败 错误=%s", e)
             raise RuntimeError(f"创建集合失败: {str(e)}") from None
 
         # 6. 创建索引（向量字段需要索引才能进行搜索和 load）
@@ -742,7 +742,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             # 刷新以确保索引持久化
             collection.flush()
         except Exception as e:
-            logger.error(f"创建索引失败: {e}")
+            logger.error("创建索引失败 错误=%s", e)
             raise RuntimeError(f"创建索引失败: {str(e)}") from None
 
         # 获取集合信息并添加嵌入模型信息
@@ -759,5 +759,5 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             self.client.drop_collection(collection_name=name)
             return True
         except Exception as e:
-            logger.error(f"删除集合失败: {e}")
+            logger.error("删除集合失败 错误=%s", e)
             return False

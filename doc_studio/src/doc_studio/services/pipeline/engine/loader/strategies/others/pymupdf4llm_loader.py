@@ -86,5 +86,5 @@ class PyMuPDF4LLMLoader(BaseLoader):
 
             return documents
         except Exception as e:
-            self.logger.error(f"Failed to load and convert PDF to Markdown: {e}", exc_info=True)
+            self.logger.error("Failed to load and convert PDF to Markdown 错误=%s", e, exc_info=True)
             raise

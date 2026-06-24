@@ -92,9 +92,8 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
         )
 
         if not api_key or not endpoint:
-            logger.error(f"DashVector 初始化失败：缺失 Api-Key 或 Endpoint. "
-                         f"Status: api_key={'OK' if api_key else 'MISSING'}, "
-                         f"endpoint={'OK' if endpoint else 'MISSING'}")
+            logger.error("DashVector 初始化失败：缺失 Api-Key 或 Endpoint api_key=%s endpoint=%s",
+                         'OK' if api_key else 'MISSING', 'OK' if endpoint else 'MISSING')
 
             raise ValueError(
                 "DashVector 需要配置 Api-Key (DASHVECTOR_API_KEY) 和 Endpoint (DASHVECTOR_ENDPOINT)"
@@ -131,7 +130,7 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
                     items.append(info)
             except Exception as e:
                 # 如果获取集合详情失败，记录错误并跳过该集合
-                logger.warning(f"获取集合 '{name}' 详情失败，跳过: {str(e)}")
+                logger.warning("获取集合 '%s' 详情失败，跳过 错误=%s", name, e)
 
         total_pages = (total + page_size - 1) // page_size if total > 0 else 0
 
@@ -210,7 +209,7 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
                     python_type = type_map.get(f_type_str)
 
                 if not python_type:
-                    logger.warning(f"未知的字段类型 '{f_type_str}'，跳过字段 '{f_name}'")
+                    logger.warning("未知的字段类型 '%s'，跳过字段 '%s'", f_type_str, f_name)
                     continue
 
                 fields_schema[f_name] = python_type
@@ -305,18 +304,18 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
 
             if not resp_desc:
                  # 这种通常是 SDK 调用失败
-                 logger.warning(f"DashVector describe failed for '{name}'")
+                 logger.warning("DashVector describe failed for '%s'", name)
                  return None
 
             # 检查 code (如果 SDK 有这个机制)
             if hasattr(resp_desc, 'code') and resp_desc.code != 0:
-                 logger.warning(f"DashVector describe error code: {resp_desc.code}, message: {getattr(resp_desc, 'message', '')}")
+                 logger.warning("DashVector describe error code=%s message=%s", resp_desc.code, getattr(resp_desc, 'message', ''))
                  # 有些错误码可能表示不存在，视情况处理
                  return None
 
             meta = resp_desc.output
             if not meta:
-                logger.warning(f"DashVector describe output is empty for '{name}'")
+                logger.warning("DashVector describe output is empty for '%s'", name)
                 return None
 
             # 2. 获取统计信息 (stats) - 需要先 get 集合对象
@@ -330,7 +329,7 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
                         # 尝试多种方式获取 total_doc_count
                         count = getattr(resp_stats.output, 'total_doc_count', 0)
             except Exception as e:
-                logger.warning(f"Failed to get stats for collection '{name}': {e}")
+                logger.warning("Failed to get stats for collection '%s' 错误=%s", name, e)
                 # 统计失败不影响返回基本信息
 
             # 3. 整理 fields_schema
@@ -366,8 +365,8 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
             if any(keyword in exception_name or keyword in error_msg for keyword in [
                 "collectionnotexists", "notexist", "notfound", "not exist", "not found", "does not exist"
             ]):
-                logger.warning(f"Collection {name} not found (exception): {e}")
+                logger.warning("Collection %s not found (exception) 错误=%s", name, e)
                 return None
 
-            logger.error(f"Error getting collection info for '{name}': {e}")
+            logger.error("Error getting collection info for '%s' 错误=%s", name, e)
             raise e

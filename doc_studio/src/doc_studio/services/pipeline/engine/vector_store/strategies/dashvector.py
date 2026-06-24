@@ -138,7 +138,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             return insert_count
 
         except Exception as e:
-            logger.error(f"DashVector 批量插入失败: {str(e)}", exc_info=True)
+            logger.error("DashVector 批量插入失败 错误=%s", e, exc_info=True)
             raise RuntimeError(f"DashVector 批量插入失败: {str(e)}") from None
 
     def query_vectors(
@@ -192,7 +192,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
 
             # 检查响应
             if not resp or not resp.output or len(resp.output) == 0:
-                logger.warning(f"DashVector Collection '{collection_name}' 中未找到 ID 为 {vector_id} 的文档")
+                logger.warning("DashVector Collection '%s' 中未找到 ID 为 %s 的文档", collection_name, vector_id)
                 return None
 
             # 获取第一个（也是唯一一个）匹配的文档
@@ -247,7 +247,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             )
 
         except Exception as e:
-            logger.error(f"DashVector 根据 ID 查询向量失败: {str(e)}", exc_info=True)
+            logger.error("DashVector 根据 ID 查询向量失败 错误=%s", e, exc_info=True)
             # 如果文档不存在，返回 None 而不是抛出异常
             if "not found" in str(e).lower() or "不存在" in str(e):
                 return None
@@ -312,7 +312,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
 
             # 检查响应
             if not resp or resp.output == []:
-                logger.warning(f"DashVector Collection '{collection_name}' 未找到匹配结果")
+                logger.warning("DashVector Collection '%s' 未找到匹配结果", collection_name)
                 return VectorSearchResponse(
                     results=[],
                     total=0,
@@ -379,5 +379,5 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             )
 
         except Exception as e:
-            logger.error(f"DashVector 向量检索失败: {str(e)}", exc_info=True)
+            logger.error("DashVector 向量检索失败 错误=%s", e, exc_info=True)
             raise RuntimeError(f"DashVector 向量检索失败: {str(e)}") from None

@@ -239,7 +239,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
                     if attempt < self.max_retries:
                         raise
                     else:
-                        self.logger.error(f"达到最大重试次数，嵌入失败: {str(e)}")
+                        self.logger.error("达到最大重试次数，嵌入失败 错误=%s", e)
                         raise ValueError(f"生成向量嵌入失败（已重试 {self.max_retries} 次）: {str(e)}") from None
 
         if last_error:
@@ -278,7 +278,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
                 valid_batch.append(text_stripped)
 
         if not valid_batch:
-            self.logger.error(f"批次 {batch_num}: 所有文本都为空，无法处理")
+            self.logger.error("批次 %s 所有文本都为空，无法处理", batch_num)
             raise ValueError(f"批次 {batch_num} 中没有有效文本")
 
         # 对每个批次进行重试
@@ -335,7 +335,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
                     if attempt < self.max_retries:
                         raise
                     else:
-                        self.logger.error(f"批次 {batch_num} 达到最大重试次数，批量嵌入失败: {str(e)}")
+                        self.logger.error("批次 %s 达到最大重试次数，批量嵌入失败 错误=%s", batch_num, e)
                         raise ValueError(f"批量生成向量嵌入失败（批次 {batch_num}，已重试 {self.max_retries} 次）: {str(e)}") from None
 
         raise ValueError(f"批次 {batch_num} 处理失败：未知错误")
@@ -384,7 +384,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
                     batch_embeddings = future.result()
                     all_embeddings[batch_idx] = batch_embeddings
                 except Exception as e:
-                    self.logger.error(f"批次 {batch_idx + 1} 处理失败: {str(e)}")
+                    self.logger.error("批次 %s 处理失败 错误=%s", batch_idx + 1, e)
                     raise
 
         # 展平所有批次的嵌入结果
@@ -428,6 +428,6 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
                 try:
                     embeddings = future.result()
                 except Exception as e:
-                    self.logger.error(f"子批 [{start}:{end}] 处理失败: {str(e)}")
+                    self.logger.error("子批 [%s:%s] 处理失败 错误=%s", start, end, e)
                     raise
                 yield start, end, embeddings

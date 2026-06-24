@@ -160,7 +160,7 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
                 )
             )
         except Exception as e:
-            logger.error(f"列出 Chroma 集合失败: {e}")
+            logger.error("列出 Chroma 集合失败 错误=%s", e)
             raise RuntimeError(f"列出集合失败: {str(e)}") from None
 
     def create_collection(self, data: CollectionCreate, index_type: str = None) -> CollectionInfo:
@@ -192,7 +192,7 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
 
             return self.get_collection(data.name)
         except Exception as e:
-            logger.error(f"创建 Chroma 集合失败: {str(e)}")
+            logger.error("创建 Chroma 集合失败 错误=%s", e)
             raise RuntimeError(f"创建集合失败: {str(e)}") from None
 
     def delete_collection(self, name: str) -> bool:
@@ -201,7 +201,7 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
             self.client.delete_collection(name=name)
             return True
         except Exception as e:
-            logger.error(f"删除 Chroma 集合失败: {str(e)}")
+            logger.error("删除 Chroma 集合失败 错误=%s", e)
             return False
 
     def get_collection(self, name: str) -> Optional[CollectionInfo]:
@@ -259,5 +259,5 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
                 fields_schema=fields_schema
             )
         except Exception as e:
-            logger.warning(f"获取 Chroma 集合 '{name}' 失败: {str(e)}")
+            logger.warning("获取 Chroma 集合 '%s' 失败 错误=%s", name, e)
             return None

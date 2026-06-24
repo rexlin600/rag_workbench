@@ -49,7 +49,7 @@ class ChunkedDocumentService:
             from utils.datahub.file_util import read_jsonl_file
             return read_jsonl_file(file_path)
         except Exception as e:
-            self.logger.error(f"加载文件失败: {file_path}, 错误: {str(e)}")
+            self.logger.error("加载文件失败 路径=%s 错误=%s", file_path, e)
             return None
 
     def _load_metadata_only(self, file_path: Path) -> Optional[Dict[str, Any]]:
@@ -58,7 +58,7 @@ class ChunkedDocumentService:
             from utils.datahub.file_util import read_jsonl_metadata
             return read_jsonl_metadata(file_path)
         except Exception as e:
-            self.logger.error(f"读取 metadata 失败: {file_path}, 错误: {str(e)}")
+            self.logger.error("读取 metadata 失败 路径=%s 错误=%s", file_path, e)
             return None
 
     async def get_chunked_documents_paginated(
@@ -121,7 +121,7 @@ class ChunkedDocumentService:
                 ),
             }
         except Exception as e:
-            self.logger.error(f"分页查询切块文档列表失败: {str(e)}")
+            self.logger.error("分页查询切块文档列表失败 错误=%s", e)
             raise
 
     async def get_chunked_document_by_id(
@@ -181,7 +181,7 @@ class ChunkedDocumentService:
                     }
             return None
         except Exception as e:
-            self.logger.error(f"查询切块文档详情失败: {str(e)}")
+            self.logger.error("查询切块文档详情失败 错误=%s", e)
             raise
 
     async def delete_chunked_document(self, chunk_file_id: str) -> Dict[str, Any]:
@@ -201,9 +201,9 @@ class ChunkedDocumentService:
                         else:
                             return {"success": False, "message": "文件删除失败或文件不存在"}
                     except Exception as e:
-                        self.logger.error(f"删除文件失败: {file_path}, 错误: {str(e)}")
+                        self.logger.error("删除文件失败 路径=%s 错误=%s", file_path, e)
                         return {"success": False, "message": f"删除失败: {str(e)}"}
             return {"success": False, "message": f"未找到切块文件ID为 '{chunk_file_id}' 的文档"}
         except Exception as e:
-            self.logger.error(f"删除切块文档失败: {str(e)}")
+            self.logger.error("删除切块文档失败 错误=%s", e)
             raise

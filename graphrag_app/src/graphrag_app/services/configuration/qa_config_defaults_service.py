@@ -306,7 +306,7 @@ class QAConfigDefaultsService(BaseService):
 
             return result_data
         except Exception as e:
-            logger.error(f"获取激活配置失败: {str(e)}")
+            logger.error("获取激活配置失败 错误=%s", e)
             raise
 
     async def update_config(self, config_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -431,7 +431,7 @@ class QAConfigDefaultsService(BaseService):
             }
         except Exception as e:
             await self.session.rollback()
-            logger.error(f"删除配置失败: {str(e)}")
+            logger.error("删除配置失败 错误=%s", e)
             raise
 
     async def restore_config(self, config_id: int) -> Dict[str, Any]:
@@ -468,5 +468,5 @@ class QAConfigDefaultsService(BaseService):
             }
         except Exception as e:
             await self.session.rollback()
-            logger.error(f"恢复配置失败: {str(e)}")
+            logger.error("恢复配置失败 错误=%s", e)
             raise

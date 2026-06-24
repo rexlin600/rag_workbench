@@ -264,13 +264,13 @@ class CSVLoader(BaseLoader):
                     if "无法使用编码" in str(detect_error):
                         raise
                     # 否则是编码检测过程中的其他错误
-                    self.logger.error(f"编码检测失败: {detect_error}")
+                    self.logger.error("编码检测失败 错误=%s", detect_error)
                     raise RuntimeError(
                         f"无法使用编码 '{encoding}' 加载文件，且编码自动检测失败。"
                         f"请手动指定正确的编码格式（如 utf-16, gbk 等）。"
                     ) from detect_error
                 except Exception as detect_error:
-                    self.logger.error(f"编码检测失败: {detect_error}")
+                    self.logger.error("编码检测失败 错误=%s", detect_error)
                     raise RuntimeError(
                         f"无法使用编码 '{encoding}' 加载文件，且编码自动检测失败。"
                         f"请手动指定正确的编码格式（如 utf-16, gbk 等）。"

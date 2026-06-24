@@ -1,7 +1,7 @@
 <template>
   <div v-if="steps.length > 0" class="thinking-block">
     <div class="thinking-container">
-      <button type="button" class="thinking-toggle" @click="collapsed = !collapsed">
+      <button type="button" class="thinking-toggle" @click="toggle">
         <span class="thinking-label">
           {{ isStreaming && !hasAnswer ? '思考中' : `已思考 ${elapsedSeconds} 秒` }}
         </span>
@@ -35,6 +35,10 @@ const collapsed = ref(props.hasAnswer || !props.isStreaming)
 watch(() => props.hasAnswer, (val) => {
   if (val) collapsed.value = true
 })
+
+function toggle() {
+  collapsed.value = !collapsed.value
+}
 </script>
 
 <style scoped>

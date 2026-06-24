@@ -70,7 +70,7 @@ async def start_load_document(
             try:
                 loader_params_dict = json.loads(loader_params)
             except json.JSONDecodeError as e:
-                logger.error(f"[文档加载] 加载器参数JSON解析失败 错误={str(e)}")
+                logger.error("[文档加载] 加载器参数JSON解析失败 错误=%s", e)
                 raise HTTPException(status_code=400, detail=f"加载器参数格式错误: {str(e)}") from None
 
         # 3. 调用加载服务（在线程中运行同步服务，避免阻塞事件循环）
@@ -118,7 +118,7 @@ async def start_load_document(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"[文档加载] 加载失败 错误={str(e)}", exc_info=True)
+        logger.error("[文档加载] 加载失败 错误=%s", e, exc_info=True)
         raise HTTPException(status_code=500, detail=f"文档加载失败: {str(e)}") from None
 
 
@@ -193,7 +193,7 @@ async def stream_load_document(
                 sync_db.close()
 
         except Exception as e:
-            logger.error(f"[文档加载流] 加载失败 错误={str(e)}", exc_info=True)
+            logger.error("[文档加载流] 加载失败 错误=%s", e, exc_info=True)
             yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
 
     return StreamingResponse(

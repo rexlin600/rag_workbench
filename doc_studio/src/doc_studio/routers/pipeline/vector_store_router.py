@@ -76,12 +76,12 @@ async def start_vector_store(
             sync_db.close()
 
     except ValueError as e:
-        logger.error(f"[向量存储] 参数错误 错误={str(e)}")
+        logger.error("[向量存储] 参数错误 错误=%s", e)
         raise HTTPException(status_code=404, detail=str(e)) from None
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"[向量存储] 存储失败 错误={str(e)}", exc_info=True)
+        logger.error("[向量存储] 存储失败 错误=%s", e, exc_info=True)
         raise HTTPException(status_code=500, detail=f"向量存储失败: {str(e)}") from None
 
 
@@ -162,7 +162,7 @@ async def stream_vector_store(
                     await thread_task
 
             except Exception as e:
-                logger.error(f"[向量存储流] 存储失败 错误={str(e)}", exc_info=True)
+                logger.error("[向量存储流] 存储失败 错误=%s", e, exc_info=True)
                 error_event = {"type": "error", "message": str(e)}
                 yield f"data: {json.dumps(error_event, ensure_ascii=False)}\n\n"
             finally:
@@ -181,5 +181,5 @@ async def stream_vector_store(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"[向量存储] 存储失败 错误={str(e)}", exc_info=True)
+        logger.error("[向量存储] 存储失败 错误=%s", e, exc_info=True)
         raise HTTPException(status_code=500, detail=f"向量存储失败: {str(e)}") from None

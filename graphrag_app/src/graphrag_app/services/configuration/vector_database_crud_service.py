@@ -50,7 +50,7 @@ class VectorDatabaseCRUDService(BaseService):
                 }
             }
         except Exception as e:
-            logger.error(f"分页查询向量数据库失败: {str(e)}")
+            logger.error("分页查询向量数据库失败 错误=%s", e)
             raise
 
     async def get_by_id(self, db_id: int) -> Optional[VectorDatabase]:

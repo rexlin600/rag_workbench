@@ -51,7 +51,7 @@ async def list_collections(
         ]
         is_connection_error = any(kw.lower() in error_msg.lower() for kw in connection_keywords)
         if is_connection_error:
-            logger.warning(f"[集合查询] 向量数据库不可用 已返回空列表 错误={error_msg}")
+            logger.warning("[集合查询] 向量数据库不可用 已返回空列表 错误=%s", error_msg)
             return {
                 "success": True,
                 "data": {
@@ -59,7 +59,7 @@ async def list_collections(
                     "pagination": {"page": page, "page_size": page_size, "total": 0, "total_pages": 0},
                 },
             }
-        logger.error(f"[集合查询] 列表查询失败 错误={error_msg}")
+        logger.error("[集合查询] 列表查询失败 错误=%s", error_msg)
         raise HTTPException(status_code=500, detail=f"查询失败: {error_msg}") from None
 
 
@@ -93,14 +93,14 @@ async def get_collection(
     except RuntimeError as e:
         error_msg = str(e)
         if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
-            logger.warning(f"[集合查询] 向量数据库连接失败 错误={error_msg}")
+            logger.warning("[集合查询] 向量数据库连接失败 错误=%s", error_msg)
             raise HTTPException(
                 status_code=503,
                 detail=f"向量数据库服务不可用: {error_msg}"
             ) from None
         raise HTTPException(status_code=500, detail=f"获取失败: {error_msg}") from None
     except Exception as e:
-        logger.error(f"[集合查询] 详情查询失败 错误={str(e)}")
+        logger.error("[集合查询] 详情查询失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"获取失败: {str(e)}") from None
 
 
@@ -130,14 +130,14 @@ async def create_collection(
     except RuntimeError as e:
         error_msg = str(e)
         if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
-            logger.warning(f"[集合创建] 向量数据库连接失败 错误={error_msg}")
+            logger.warning("[集合创建] 向量数据库连接失败 错误=%s", error_msg)
             raise HTTPException(
                 status_code=503,
                 detail=f"向量数据库服务不可用: {error_msg}"
             ) from None
         raise HTTPException(status_code=500, detail=f"创建失败: {error_msg}") from None
     except Exception as e:
-        logger.error(f"[集合创建] 创建失败 错误={str(e)}")
+        logger.error("[集合创建] 创建失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}") from None
 
 
@@ -171,12 +171,12 @@ async def delete_collection(
     except RuntimeError as e:
         error_msg = str(e)
         if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
-            logger.warning(f"[集合删除] 向量数据库连接失败 错误={error_msg}")
+            logger.warning("[集合删除] 向量数据库连接失败 错误=%s", error_msg)
             raise HTTPException(
                 status_code=503,
                 detail=f"向量数据库服务不可用: {error_msg}"
             ) from None
         raise HTTPException(status_code=500, detail=f"删除失败: {error_msg}") from None
     except Exception as e:
-        logger.error(f"[集合删除] 删除失败 错误={str(e)}")
+        logger.error("[集合删除] 删除失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"删除失败: {str(e)}") from None

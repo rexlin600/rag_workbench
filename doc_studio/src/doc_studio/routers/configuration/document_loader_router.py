@@ -43,7 +43,7 @@ async def get_document_loaders(
         result = await service.get_document_loaders_paginated(page=page, page_size=page_size)
         return result
     except Exception as e:
-        logger.error(f"查询文档加载器列表失败: {str(e)}")
+        logger.error("查询文档加载器列表失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
@@ -66,7 +66,7 @@ async def get_document_loaders_grouped(
         result = await service.get_document_loaders_grouped_by_file_type()
         return result
     except Exception as e:
-        logger.error(f"查询文档加载器列表失败: {str(e)}")
+        logger.error("查询文档加载器列表失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
@@ -89,7 +89,7 @@ async def get_supported_file_types(
         result = await service.get_all_supported_file_types()
         return result
     except Exception as e:
-        logger.error(f"获取支持的文件类型列表失败: {str(e)}")
+        logger.error("获取支持的文件类型列表失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
@@ -120,7 +120,7 @@ async def create_document_loader(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"创建文档加载器失败: {str(e)}")
+        logger.error("创建文档加载器失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}") from None
 
 
@@ -154,7 +154,7 @@ async def update_document_loader(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"更新文档加载器失败: {str(e)}")
+        logger.error("更新文档加载器失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"更新失败: {str(e)}") from None
 
 
@@ -185,7 +185,7 @@ async def enable_document_loader(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"启用文档加载器失败: {str(e)}")
+        logger.error("启用文档加载器失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"启用失败: {str(e)}") from None
 
 
@@ -216,7 +216,7 @@ async def disable_document_loader(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"禁用文档加载器失败: {str(e)}")
+        logger.error("禁用文档加载器失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"禁用失败: {str(e)}") from None
 
 
@@ -244,7 +244,7 @@ async def get_document_loaders_by_file_extension(
         result = await service.get_document_loaders_by_file_extension(file_extension)
         return result
     except Exception as e:
-        logger.error(f"根据文件扩展名查询文档加载器列表失败: {str(e)}")
+        logger.error("根据文件扩展名查询文档加载器列表失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
@@ -273,5 +273,5 @@ async def get_document_loader_by_code(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"查询文档加载器失败: {str(e)}")
+        logger.error("查询文档加载器失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None

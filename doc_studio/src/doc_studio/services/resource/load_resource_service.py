@@ -69,7 +69,7 @@ class LoadedDocumentService:
             from utils.datahub.file_util import read_jsonl_file
             return read_jsonl_file(file_path)
         except Exception as e:
-            self.logger.error(f"加载文件失败: {file_path}, 错误: {str(e)}")
+            self.logger.error("加载文件失败 路径=%s 错误=%s", file_path, e)
             return None
 
     def _load_metadata_only(self, file_path: Path) -> Optional[Dict[str, Any]]:
@@ -86,7 +86,7 @@ class LoadedDocumentService:
             from utils.datahub.file_util import read_jsonl_metadata
             return read_jsonl_metadata(file_path)
         except Exception as e:
-            self.logger.error(f"读取 metadata 失败: {file_path}, 错误: {str(e)}")
+            self.logger.error("读取 metadata 失败 路径=%s 错误=%s", file_path, e)
             return None
 
     async def get_loaded_documents_paginated(
@@ -151,7 +151,7 @@ class LoadedDocumentService:
                 ),
             }
         except Exception as e:
-            self.logger.error(f"分页查询加载文档列表失败: {str(e)}")
+            self.logger.error("分页查询加载文档列表失败 错误=%s", e)
             raise
 
     async def get_loaded_document_by_id(
@@ -212,7 +212,7 @@ class LoadedDocumentService:
                         }
             return None
         except Exception as e:
-            self.logger.error(f"查询加载文档详情失败: {str(e)}")
+            self.logger.error("查询加载文档详情失败 错误=%s", e)
             raise
 
     async def delete_loaded_document(self, file_id: str) -> Dict[str, Any]:
@@ -245,7 +245,7 @@ class LoadedDocumentService:
                                     "message": "文件删除失败或文件不存在",
                                 }
                         except Exception as e:
-                            self.logger.error(f"删除文件失败: {file_path}, 错误: {str(e)}")
+                            self.logger.error("删除文件失败 路径=%s 错误=%s", file_path, e)
                             return {
                                 "success": False,
                                 "message": f"删除文件失败: {str(e)}",
@@ -256,7 +256,7 @@ class LoadedDocumentService:
                 "message": f"未找到文件ID为 '{file_id}' 的加载文档",
             }
         except Exception as e:
-            self.logger.error(f"删除加载文档失败: {str(e)}")
+            self.logger.error("删除加载文档失败 错误=%s", e)
             raise
 
     async def get_loaded_document_by_id_stream(
@@ -361,8 +361,8 @@ class LoadedDocumentService:
                 "total": total
             })
 
-            self.logger.info(f"流式读取文档详情完成: {file_id}, 文档数: {total}")
+            self.logger.info("流式读取文档详情完成 file_id=%s 文档数=%s", file_id, total)
 
         except Exception as e:
-            self.logger.error(f"流式读取文档详情失败: {str(e)}", exc_info=True)
+            self.logger.error("流式读取文档详情失败 错误=%s", e, exc_info=True)
             yield json.dumps({"type": "error", "message": str(e)})

@@ -157,7 +157,7 @@ class ChromaVectorStoreStrategy(BaseVectorStoreStrategy):
             metadatas.append(chroma_meta)
 
         collection.upsert(ids=ids, embeddings=embeddings, documents=documents, metadatas=metadatas)
-        logger.debug(f"Chroma upsert {len(ids)} 条向量到集合 '{collection_name}'")
+        logger.debug("Chroma upsert %s 条向量到集合 '%s'", len(ids), collection_name)
         return len(ids)
 
     def query_vectors(

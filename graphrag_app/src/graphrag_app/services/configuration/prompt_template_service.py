@@ -115,7 +115,7 @@ class PromptTemplateManageService(BaseService):
             return PromptTemplateListResponse(items=items, pagination=pagination)
 
         except Exception as e:
-            logger.error(f"查询提示词模板列表失败: {str(e)}")
+            logger.error("查询提示词模板列表失败 错误=%s", e)
             raise
 
     async def get_template(self, template_id: int) -> Optional[PromptTemplateInfo]:
@@ -138,7 +138,7 @@ class PromptTemplateManageService(BaseService):
             return None
 
         except Exception as e:
-            logger.error(f"获取提示词模板详情失败 (ID: {template_id}): {str(e)}")
+            logger.error("获取提示词模板详情失败 ID=%s 错误=%s", template_id, e)
             raise
 
     async def create_template(self, data: PromptTemplateCreate) -> PromptTemplateInfo:
@@ -179,7 +179,7 @@ class PromptTemplateManageService(BaseService):
         except ValueError:
             raise
         except Exception as e:
-            logger.error(f"创建提示词模板失败: {str(e)}")
+            logger.error("创建提示词模板失败 错误=%s", e)
             raise
 
     async def update_template(
@@ -236,7 +236,7 @@ class PromptTemplateManageService(BaseService):
         except ValueError:
             raise
         except Exception as e:
-            logger.error(f"更新提示词模板失败 (ID: {template_id}): {str(e)}")
+            logger.error("更新提示词模板失败 ID=%s 错误=%s", template_id, e)
             raise
 
     async def delete_template(self, template_id: int) -> bool:
@@ -268,7 +268,7 @@ class PromptTemplateManageService(BaseService):
         except ValueError:
             raise
         except Exception as e:
-            logger.error(f"删除提示词模板失败 (ID: {template_id}): {str(e)}")
+            logger.error("删除提示词模板失败 ID=%s 错误=%s", template_id, e)
             raise
 
     async def toggle_template(self, template_id: int, is_enabled: bool) -> Optional[PromptTemplateInfo]:
@@ -297,7 +297,7 @@ class PromptTemplateManageService(BaseService):
             return self._to_info(template)
 
         except Exception as e:
-            logger.error(f"{'启用' if is_enabled else '禁用'}提示词模板失败 (ID: {template_id}): {str(e)}")
+            logger.error("%s提示词模板失败 ID=%s 错误=%s", '启用' if is_enabled else '禁用', template_id, e)
             raise
 
     async def batch_delete_templates(self, ids: List[int]) -> Dict[str, Any]:
@@ -331,7 +331,7 @@ class PromptTemplateManageService(BaseService):
             }
 
         except Exception as e:
-            logger.error(f"批量删除提示词模板失败: {str(e)}")
+            logger.error("批量删除提示词模板失败 错误=%s", e)
             raise
 
     async def batch_toggle_templates(self, ids: List[int], is_enabled: bool) -> Dict[str, Any]:
@@ -360,7 +360,7 @@ class PromptTemplateManageService(BaseService):
             }
 
         except Exception as e:
-            logger.error(f"批量{'启用' if is_enabled else '禁用'}提示词模板失败: {str(e)}")
+            logger.error("批量%s提示词模板失败 错误=%s", '启用' if is_enabled else '禁用', e)
             raise
 
     def _to_info(self, template: PromptTemplate) -> PromptTemplateInfo:

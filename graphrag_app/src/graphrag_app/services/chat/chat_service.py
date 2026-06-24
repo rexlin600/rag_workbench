@@ -425,10 +425,10 @@ class ChatService(BaseService):
                     or getattr(memory_config, "enabled", None)
                 )
                 if not memory_active:
-                    self.logger.debug(f"[摘要] 会话 {session_id}: 记忆未启用，跳过")
+                    self.logger.debug("[摘要] 会话 %s 记忆未启用，跳过", session_id)
                     return
                 if not resolved.fast_llm:
-                    self.logger.debug(f"[摘要] 会话 {session_id}: fast_llm 未配置，跳过")
+                    self.logger.debug("[摘要] 会话 %s fast_llm 未配置，跳过", session_id)
                     return
 
                 stmt = select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id)
@@ -458,12 +458,12 @@ class ChatService(BaseService):
                 assistant_count = sum(1 for m in messages if (m.role or "").lower() == "assistant")
                 summary_scene = resolved.summary_scene
                 if not summary_scene or not summary_scene.enabled:
-                    self.logger.debug(f"[摘要] 会话 {session_id}: 摘要场景未启用，跳过")
+                    self.logger.debug("[摘要] 会话 %s 摘要场景未启用，跳过", session_id)
                     return
 
                 summary_max_tokens = summary_scene.summary_max_tokens or 0
                 if summary_max_tokens <= 0:
-                    self.logger.debug(f"[摘要] 会话 {session_id}: summary_max_tokens={summary_max_tokens}，跳过")
+                    self.logger.debug("[摘要] 会话 %s summary_max_tokens=%s 跳过", session_id, summary_max_tokens)
                     return
 
                 summary_update = summary_scene.summary_update or "on_overflow"
@@ -505,7 +505,7 @@ class ChatService(BaseService):
                     "metadata": metadata,
                 }
         except Exception as e:
-            self.logger.warning(f"[摘要] 会话 {session_id} 读取数据失败: {e}")
+            self.logger.warning("[摘要] 会话 %s 读取数据失败 错误=%s", session_id, e)
             return
 
         if read_data is None:
@@ -524,7 +524,7 @@ class ChatService(BaseService):
                 user_prompt_template=read_data["user_prompt_template"],
             )
         except Exception as e:
-            self.logger.warning(f"[摘要] 会话 {session_id} LLM 生成失败: {e}")
+            self.logger.warning("[摘要] 会话 %s LLM 生成失败 错误=%s", session_id, e)
             return
 
         if not new_summary:
@@ -555,7 +555,7 @@ class ChatService(BaseService):
                     new_summary[:50],
                 )
         except Exception as e:
-            self.logger.warning(f"[摘要] 会话 {session_id} 写回摘要失败: {e}")
+            self.logger.warning("[摘要] 会话 %s 写回摘要失败 错误=%s", session_id, e)
 
     async def _run_memory_extraction(self, user_id: int, session_id: int) -> None:
         """后台经 mem0 抽取跨会话长期记忆（ADD/UPDATE/DELETE 由 mem0 内部决策）。

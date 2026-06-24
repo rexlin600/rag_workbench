@@ -83,7 +83,7 @@ class EmbedConfigurationService(BaseService):
                 },
             }
         except Exception as e:
-            self.logger.error(f"分页查询嵌入模型失败: {str(e)}")
+            self.logger.error("分页查询嵌入模型失败 错误=%s", e)
             raise
 
     async def create_embedding_model(
@@ -128,7 +128,7 @@ class EmbedConfigurationService(BaseService):
             }
         except Exception as e:
             await self.session.rollback()
-            self.logger.error(f"创建嵌入模型失败: {str(e)}")
+            self.logger.error("创建嵌入模型失败 错误=%s", e)
             raise
 
     async def update_embedding_model(
@@ -178,7 +178,7 @@ class EmbedConfigurationService(BaseService):
             }
         except Exception as e:
             await self.session.rollback()
-            self.logger.error(f"更新嵌入模型失败: {str(e)}")
+            self.logger.error("更新嵌入模型失败 错误=%s", e)
             raise
 
     async def toggle_enable_status(
@@ -258,7 +258,7 @@ class EmbedConfigurationService(BaseService):
                 return EmbeddingModelRead.model_validate(embedding_model)
             return None
         except Exception as e:
-            self.logger.error(f"查询嵌入模型失败: {str(e)}")
+            self.logger.error("查询嵌入模型失败 错误=%s", e)
             raise
 
     async def get_embedding_models_by_local(
@@ -319,7 +319,7 @@ class EmbedConfigurationService(BaseService):
                 },
             }
         except Exception as e:
-            self.logger.error(f"查询嵌入模型列表失败: {str(e)}")
+            self.logger.error("查询嵌入模型列表失败 错误=%s", e)
             raise
 
     async def delete_embedding_model(
@@ -361,7 +361,7 @@ class EmbedConfigurationService(BaseService):
             }
         except Exception as e:
             await self.session.rollback()
-            self.logger.error(f"删除嵌入模型失败: {str(e)}")
+            self.logger.error("删除嵌入模型失败 错误=%s", e)
             raise
 
     async def restore_embedding_model(
@@ -403,5 +403,5 @@ class EmbedConfigurationService(BaseService):
             }
         except Exception as e:
             await self.session.rollback()
-            self.logger.error(f"恢复嵌入模型失败: {str(e)}")
+            self.logger.error("恢复嵌入模型失败 错误=%s", e)
             raise

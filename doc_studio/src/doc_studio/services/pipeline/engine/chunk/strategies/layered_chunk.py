@@ -241,7 +241,7 @@ class LayeredChunk(BaseChunkStrategy):
             try:
                 langchain_docs = markdown_splitter.split_text(processed_content)
             except Exception as e:
-                self.logger.error(f"文档 {doc_index} 切块失败: {str(e)}，跳过此文档")
+                self.logger.error("文档 %s 切块失败 错误=%s，跳过此文档", doc_index, e)
                 # 如果切块失败，保留原文档
                 chunked_documents.append(doc)
                 continue

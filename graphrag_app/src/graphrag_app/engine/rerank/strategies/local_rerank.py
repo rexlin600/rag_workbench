@@ -50,7 +50,7 @@ class LocalRerankStrategy(BaseRerankStrategy):
             )
             raise
         except Exception as e:
-            self.logger.error(f"加载本地 Rerank 模型失败: {str(e)}")
+            self.logger.error("加载本地 Rerank 模型失败 错误=%s", e)
             raise
 
     async def _rerank_impl(
@@ -96,5 +96,5 @@ class LocalRerankStrategy(BaseRerankStrategy):
             return rerank_results
 
         except Exception as e:
-            self.logger.error(f"本地 Rerank 执行失败: {str(e)}")
+            self.logger.error("本地 Rerank 执行失败 错误=%s", e)
             raise

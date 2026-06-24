@@ -88,7 +88,7 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
             self.model.to(self.device)
             self.model.eval()  # 设置为评估模式
         except Exception as e:
-            self.logger.error(f"初始化 HuggingFace 模型失败: {str(e)}")
+            self.logger.error("初始化 HuggingFace 模型失败 错误=%s", e)
             raise RuntimeError(
                 f"初始化模型 {self.model_name} 失败: {str(e)}\n"
                 f"请检查：\n"
@@ -150,7 +150,7 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
 
             return embedding
         except Exception as e:
-            self.logger.error(f"HuggingFace 嵌入失败: {str(e)}")
+            self.logger.error("HuggingFace 嵌入失败 错误=%s", e)
             raise
 
     def _process_single_batch(self, batch_texts: List[str], dimension: int) -> List[List[float]]:

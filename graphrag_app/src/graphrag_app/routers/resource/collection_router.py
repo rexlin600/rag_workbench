@@ -57,6 +57,5 @@ async def list_collections(
             }
         }
     except Exception as e:
-        import traceback
-        logger.error(f"查询集合失败详情:\n{traceback.format_exc()}")
+        logger.error("查询集合失败 错误=%s", e, exc_info=True)
         raise HTTPException(status_code=500, detail=f"查询集合失败: {str(e)}")

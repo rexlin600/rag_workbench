@@ -62,7 +62,7 @@ class VectorStoreConfigurationService(BaseService):
                 },
             }
         except Exception as e:
-            self.logger.error(f"分页查询向量数据库失败: {str(e)}")
+            self.logger.error("分页查询向量数据库失败 错误=%s", e)
             raise
 
     async def get_vector_database_by_provider_and_name(
@@ -83,7 +83,7 @@ class VectorStoreConfigurationService(BaseService):
                 return VectorDatabaseRead.model_validate(vector_database)
             return None
         except Exception as e:
-            self.logger.error(f"查询向量数据库失败: {str(e)}")
+            self.logger.error("查询向量数据库失败 错误=%s", e)
             raise
 
     async def create_vector_database(
@@ -118,7 +118,7 @@ class VectorStoreConfigurationService(BaseService):
             }
         except Exception as e:
             await self.session.rollback()
-            self.logger.error(f"创建向量数据库失败: {str(e)}")
+            self.logger.error("创建向量数据库失败 错误=%s", e)
             raise
 
     async def update_vector_database(
@@ -158,7 +158,7 @@ class VectorStoreConfigurationService(BaseService):
             }
         except Exception as e:
             await self.session.rollback()
-            self.logger.error(f"更新向量数据库失败: {str(e)}")
+            self.logger.error("更新向量数据库失败 错误=%s", e)
             raise
 
     async def toggle_enable_status(
@@ -193,7 +193,7 @@ class VectorStoreConfigurationService(BaseService):
             }
         except Exception as e:
             await self.session.rollback()
-            self.logger.error(f"{'启用' if enable else '禁用'}向量数据库失败: {str(e)}")
+            self.logger.error("%s向量数据库失败 错误=%s", '启用' if enable else '禁用', e)
             raise
 
     async def delete_vectordatabase(self, id: int) -> Dict[str, Any]:
@@ -206,7 +206,7 @@ class VectorStoreConfigurationService(BaseService):
             return {"success": True, "message": "记录已删除"}
         except Exception as e:
             await self.session.rollback()
-            self.logger.error(f"删除记录失败: {str(e)}")
+            self.logger.error("删除记录失败 错误=%s", e)
             raise
 
     async def restore_vectordatabase(self, id: int) -> Dict[str, Any]:
@@ -227,5 +227,5 @@ class VectorStoreConfigurationService(BaseService):
             return {"success": True, "message": "记录已恢复"}
         except Exception as e:
             await self.session.rollback()
-            self.logger.error(f"恢复记录失败: {str(e)}")
+            self.logger.error("恢复记录失败 错误=%s", e)
             raise

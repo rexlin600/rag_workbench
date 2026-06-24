@@ -80,7 +80,7 @@ class LoadConfigurationService(BaseService):
                 },
             }
         except Exception as e:
-            self.logger.error(f"分页查询文档加载器失败: {str(e)}")
+            self.logger.error("分页查询文档加载器失败 错误=%s", e)
             raise
 
     async def get_document_loaders_grouped_by_file_type(self) -> Dict[str, Any]:
@@ -110,7 +110,7 @@ class LoadConfigurationService(BaseService):
                             for ft in file_types:
                                 all_file_types.add(ft)
                         except Exception as e:
-                            self.logger.warning(f"获取加载器 {loader.loader_code} 的文件类型失败: {str(e)}")
+                            self.logger.warning("获取加载器 %s 的文件类型失败 错误=%s", loader.loader_code, e)
                             continue
 
             sorted_file_types = sorted(all_file_types)
@@ -142,7 +142,7 @@ class LoadConfigurationService(BaseService):
                 "data": result_list,
             }
         except Exception as e:
-            self.logger.error(f"查询文档加载器列表失败: {str(e)}")
+            self.logger.error("查询文档加载器列表失败 错误=%s", e)
             raise
 
     async def get_all_supported_file_types(self) -> Dict[str, Any]:
@@ -173,7 +173,7 @@ class LoadConfigurationService(BaseService):
                 "data": sorted_file_types,
             }
         except Exception as e:
-            self.logger.error(f"获取支持的文件类型列表失败: {str(e)}")
+            self.logger.error("获取支持的文件类型列表失败 错误=%s", e)
             raise
 
     async def create_document_loader(
@@ -214,7 +214,7 @@ class LoadConfigurationService(BaseService):
             }
         except Exception as e:
             await self.session.rollback()
-            self.logger.error(f"创建文档加载器失败: {str(e)}")
+            self.logger.error("创建文档加载器失败 错误=%s", e)
             raise
 
     async def update_document_loader(
@@ -255,7 +255,7 @@ class LoadConfigurationService(BaseService):
             }
         except Exception as e:
             await self.session.rollback()
-            self.logger.error(f"更新文档加载器失败: {str(e)}")
+            self.logger.error("更新文档加载器失败 错误=%s", e)
             raise
 
     async def toggle_enable_status(
@@ -292,7 +292,7 @@ class LoadConfigurationService(BaseService):
             }
         except Exception as e:
             await self.session.rollback()
-            self.logger.error(f"{'启用' if is_enable else '禁用'}文档加载器失败: {str(e)}")
+            self.logger.error("%s文档加载器失败 错误=%s", '启用' if is_enable else '禁用', e)
             raise
 
     @staticmethod
@@ -362,7 +362,7 @@ class LoadConfigurationService(BaseService):
 
             return loader
         except Exception as e:
-            logger.error(f"查询文档加载器失败: loader_code={loader_code}, 错误={str(e)}")
+            logger.error("查询文档加载器失败 loader_code=%s 错误=%s", loader_code, e)
             raise
 
     async def get_document_loader_by_code(self, loader_code: str) -> Dict[str, Any]:
@@ -389,7 +389,7 @@ class LoadConfigurationService(BaseService):
                 "data": DocumentLoaderRead.model_validate(loader),
             }
         except Exception as e:
-            self.logger.error(f"查询文档加载器失败: loader_code={loader_code}, 错误={str(e)}")
+            self.logger.error("查询文档加载器失败 loader_code=%s 错误=%s", loader_code, e)
             raise
 
     async def get_document_loaders_by_file_extension(
@@ -433,7 +433,7 @@ class LoadConfigurationService(BaseService):
                 "data": sorted_items,
             }
         except Exception as e:
-            self.logger.error(f"根据文件扩展名查询文档加载器失败: file_extension={file_extension}, 错误={str(e)}")
+            self.logger.error("根据文件扩展名查询文档加载器失败 file_extension=%s 错误=%s", file_extension, e)
             raise
 
     async def delete_documentloader(self, id: int) -> Dict[str, Any]:
@@ -460,7 +460,7 @@ class LoadConfigurationService(BaseService):
             }
         except Exception as e:
             await self.session.rollback()
-            self.logger.error(f"删除记录失败: {str(e)}")
+            self.logger.error("删除记录失败 错误=%s", e)
             raise
 
     async def restore_documentloader(self, id: int) -> Dict[str, Any]:
@@ -495,5 +495,5 @@ class LoadConfigurationService(BaseService):
             }
         except Exception as e:
             await self.session.rollback()
-            self.logger.error(f"恢复记录失败: {str(e)}")
+            self.logger.error("恢复记录失败 错误=%s", e)
             raise

@@ -46,7 +46,7 @@ async def get_loaded_documents(
         result = await service.get_loaded_documents_paginated(page=page, page_size=page_size, search=search)
         return result
     except Exception as e:
-        logger.error(f"[加载文档查询] 列表查询失败 错误={str(e)}")
+        logger.error("[加载文档查询] 列表查询失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
@@ -81,7 +81,7 @@ async def get_loaded_document_detail(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"[加载文档查询] 详情查询失败 错误={str(e)}")
+        logger.error("[加载文档查询] 详情查询失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
@@ -112,7 +112,7 @@ async def delete_loaded_document(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"[加载文档删除] 删除失败 错误={str(e)}")
+        logger.error("[加载文档删除] 删除失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"删除失败: {str(e)}") from None
 
 
@@ -151,7 +151,7 @@ async def get_loaded_document_detail_stream(
                 await asyncio.sleep(0)
 
         except Exception as e:
-            logger.error(f"[加载文档流] 详情流式查询失败 错误={str(e)}", exc_info=True)
+            logger.error("[加载文档流] 详情流式查询失败 错误=%s", e, exc_info=True)
             yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
 
     return StreamingResponse(

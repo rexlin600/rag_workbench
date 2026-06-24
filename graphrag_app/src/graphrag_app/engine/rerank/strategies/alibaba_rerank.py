@@ -99,7 +99,7 @@ class AlibabaRerankStrategy(BaseRerankStrategy):
                 )
                 
                 if response.status_code != 200:
-                    self.logger.error(f"阿里云 Rerank API 错误: {response.status_code} - {response.text}")
+                    self.logger.error("阿里云 Rerank API 错误 status=%s text=%s", response.status_code, response.text)
                     response.raise_for_status()
 
                 text = response.text
@@ -133,8 +133,8 @@ class AlibabaRerankStrategy(BaseRerankStrategy):
             return rerank_results
 
         except httpx.HTTPStatusError as e:
-            self.logger.error(f"阿里云 Rerank API 错误: {e.response.status_code} - {e.response.text}")
+            self.logger.error("阿里云 Rerank API 错误 status=%s text=%s", e.response.status_code, e.response.text)
             raise
         except Exception as e:
-            self.logger.error(f"阿里云 Rerank 调用失败: {str(e)}")
+            self.logger.error("阿里云 Rerank 调用失败 错误=%s", e)
             raise

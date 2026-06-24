@@ -44,5 +44,5 @@ async def create_collection(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
     except Exception as e:
-        logger.error(f"创建集合失败: {str(e)}")
+        logger.error("创建集合失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}") from None

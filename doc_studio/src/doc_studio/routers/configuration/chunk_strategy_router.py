@@ -47,7 +47,7 @@ async def get_chunk_strategies(
         )
         return result
     except Exception as e:
-        logger.error(f"查询分块策略列表失败: {str(e)}")
+        logger.error("查询分块策略列表失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
@@ -78,7 +78,7 @@ async def create_chunk_strategy(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"创建分块策略失败: {str(e)}")
+        logger.error("创建分块策略失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}") from None
 
 
@@ -111,7 +111,7 @@ async def update_chunk_strategy(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"更新分块策略失败: {str(e)}")
+        logger.error("更新分块策略失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"更新失败: {str(e)}") from None
 
 
@@ -142,7 +142,7 @@ async def enable_chunk_strategy(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"启用分块策略失败: {str(e)}")
+        logger.error("启用分块策略失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"启用失败: {str(e)}") from None
 
 
@@ -173,7 +173,7 @@ async def disable_chunk_strategy(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"禁用分块策略失败: {str(e)}")
+        logger.error("禁用分块策略失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"禁用失败: {str(e)}") from None
 
 
@@ -198,5 +198,5 @@ async def get_chunk_strategies_by_codes(
         result = await service.get_chunk_strategies_by_codes(strategy_codes)
         return result
     except Exception as e:
-        logger.error(f"根据策略代码列表查询切块策略列表失败: {str(e)}")
+        logger.error("根据策略代码列表查询切块策略列表失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None

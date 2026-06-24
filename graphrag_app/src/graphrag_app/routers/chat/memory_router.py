@@ -97,7 +97,7 @@ async def delete_memory(
             llm_override=fallback_llm,
         )
     except Exception as e:
-        logger.warning("自动更新画像失败: %s", e)
+        logger.warning("自动更新画像失败 错误=%s", e)
 
     return MemoryDeleteResponse(success=True, message="已删除")
 

@@ -3,17 +3,16 @@
 提供嵌入模型的 RESTful API 接口
 """
 
-import logging
-
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
+from core.logger import setup_logger
 from core.logger.api_logger import log_api_call
 from schemas.configuration.req.embed_config_req import EmbeddingModelCreate, EmbeddingModelUpdate
 from services.configuration.embed_configuration_service import EmbedConfigurationService
 
-logger = logging.getLogger(__name__)
+logger = setup_logger(__name__)
 
 router = APIRouter(prefix="/embedding-models", tags=["嵌入模型管理"])
 
@@ -43,7 +42,7 @@ async def get_local_embedding_models(
         )
         return result
     except Exception as e:
-        logger.error(f"查询本地嵌入模型列表失败: {str(e)}")
+        logger.error("查询本地嵌入模型列表失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
@@ -74,7 +73,7 @@ async def get_embedding_models(
         )
         return result
     except Exception as e:
-        logger.error(f"查询嵌入模型列表失败: {str(e)}")
+        logger.error("查询嵌入模型列表失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
@@ -105,7 +104,7 @@ async def create_embedding_model(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"创建嵌入模型失败: {str(e)}")
+        logger.error("创建嵌入模型失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}") from None
 
 
@@ -142,7 +141,7 @@ async def update_embedding_model(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"更新嵌入模型失败: {str(e)}")
+        logger.error("更新嵌入模型失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"更新失败: {str(e)}") from None
 
 
@@ -175,7 +174,7 @@ async def enable_embedding_model(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"启用嵌入模型失败: {str(e)}")
+        logger.error("启用嵌入模型失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"启用失败: {str(e)}") from None
 
 
@@ -210,5 +209,5 @@ async def disable_embedding_model(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"禁用嵌入模型失败: {str(e)}")
+        logger.error("禁用嵌入模型失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"禁用失败: {str(e)}") from None

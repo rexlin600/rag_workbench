@@ -78,7 +78,7 @@ class ChunkConfigurationService(BaseService):
                 },
             }
         except Exception as e:
-            self.logger.error(f"分页查询分块策略失败: {str(e)}")
+            self.logger.error("分页查询分块策略失败 错误=%s", e)
             raise
 
     async def create_chunk_strategy(
@@ -120,7 +120,7 @@ class ChunkConfigurationService(BaseService):
             }
         except Exception as e:
             await self.session.rollback()
-            self.logger.error(f"创建分块策略失败: {str(e)}")
+            self.logger.error("创建分块策略失败 错误=%s", e)
             raise
 
     async def update_chunk_strategy(
@@ -166,7 +166,7 @@ class ChunkConfigurationService(BaseService):
             }
         except Exception as e:
             await self.session.rollback()
-            self.logger.error(f"更新分块策略失败: {str(e)}")
+            self.logger.error("更新分块策略失败 错误=%s", e)
             raise
 
     async def toggle_enable_status(
@@ -209,7 +209,7 @@ class ChunkConfigurationService(BaseService):
             }
         except Exception as e:
             await self.session.rollback()
-            self.logger.error(f"{'启用' if is_enable else '禁用'}分块策略失败: {str(e)}")
+            self.logger.error("%s分块策略失败 错误=%s", '启用' if is_enable else '禁用', e)
             raise
 
     @staticmethod
@@ -233,7 +233,7 @@ class ChunkConfigurationService(BaseService):
             result = db.execute(stmt)
             return result.scalar_one_or_none()
         except Exception as e:
-            logger.error(f"查询切块策略失败: strategy_code={strategy_code}, 错误={str(e)}")
+            logger.error("查询切块策略失败 strategy_code=%s 错误=%s", strategy_code, e)
             raise
 
     async def get_chunk_strategies_by_codes(
@@ -278,7 +278,7 @@ class ChunkConfigurationService(BaseService):
                 "data": items,
             }
         except Exception as e:
-            self.logger.error(f"根据策略代码列表查询切块策略失败: strategy_codes={strategy_codes}, 错误={str(e)}")
+            self.logger.error("根据策略代码列表查询切块策略失败 strategy_codes=%s 错误=%s", strategy_codes, e)
             raise
 
     async def delete_chunkingstrategy(self, id: int) -> Dict[str, Any]:
@@ -291,7 +291,7 @@ class ChunkConfigurationService(BaseService):
             return {"success": True, "message": "记录已删除"}
         except Exception as e:
             await self.session.rollback()
-            self.logger.error(f"删除记录失败: {str(e)}")
+            self.logger.error("删除记录失败 错误=%s", e)
             raise
 
     async def restore_chunkingstrategy(self, id: int) -> Dict[str, Any]:
@@ -312,5 +312,5 @@ class ChunkConfigurationService(BaseService):
             return {"success": True, "message": "记录已恢复"}
         except Exception as e:
             await self.session.rollback()
-            self.logger.error(f"恢复记录失败: {str(e)}")
+            self.logger.error("恢复记录失败 错误=%s", e)
             raise
