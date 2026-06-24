@@ -104,6 +104,58 @@ class TestQAConfigResolver:
         assert isinstance(result, ResolvedQAConfig)
         assert result.answer_llm is llm_runtime
 
+    async def test_resolve_active_context_reorder_default_on(self, mock_session):
+        # 配置中未声明 context_reorder 时，解析器默认开启（min_chunks=3）
+        resolver = QAConfigResolver(mock_session)
+        qa_defaults = _make_qa_defaults()
+        mock_session.execute = AsyncMock(return_value=_mock_exec(qa_defaults))
+        llm_runtime = _make_llm_runtime()
+
+        with patch(
+            "graphrag_app.services.configuration.qa_config_resolver.LLMConfigService"
+        ) as mock_llm_cls, patch(
+            "graphrag_app.services.configuration.qa_config_resolver.RerankConfigService"
+        ):
+            mock_llm_inst = AsyncMock()
+            mock_llm_inst.get_by_id = AsyncMock(return_value=llm_runtime)
+            mock_llm_cls.return_value = mock_llm_inst
+            result = await resolver.resolve_active()
+
+        assert result.context_reorder is not None
+        assert result.context_reorder.enabled is True
+        assert result.context_reorder.min_chunks == 3
+        # 未启用 self_check 时为 None
+        assert result.self_check_cfg is None
+        assert result.self_check_llm is None
+
+    async def test_resolve_active_self_check_enabled_loads_llm(self, mock_session):
+        resolver = QAConfigResolver(mock_session)
+        qa_defaults = _make_qa_defaults()
+        qa_defaults.retrieval_config["self_check"] = {
+            "enabled": True, "llm_config_id": 9, "llm_parameters": {}, "max_retries": 2,
+        }
+        qa_defaults.retrieval_config["context_reorder"] = {"enabled": False, "min_chunks": 4}
+        mock_session.execute = AsyncMock(return_value=_mock_exec(qa_defaults))
+        llm_runtime = _make_llm_runtime()
+
+        with patch(
+            "graphrag_app.services.configuration.qa_config_resolver.LLMConfigService"
+        ) as mock_llm_cls, patch(
+            "graphrag_app.services.configuration.qa_config_resolver.RerankConfigService"
+        ):
+            mock_llm_inst = AsyncMock()
+            mock_llm_inst.get_by_id = AsyncMock(return_value=llm_runtime)
+            mock_llm_cls.return_value = mock_llm_inst
+            result = await resolver.resolve_active()
+
+        assert result.self_check_cfg is not None
+        assert result.self_check_cfg.enabled is True
+        assert result.self_check_cfg.max_retries == 2
+        assert result.self_check_llm is llm_runtime
+        # 显式关闭重排
+        assert result.context_reorder.enabled is False
+        assert result.context_reorder.min_chunks == 4
+
     async def test_resolve_active_uses_cache_on_second_call(self, mock_session):
         resolver = QAConfigResolver(mock_session)
         qa_defaults = _make_qa_defaults()

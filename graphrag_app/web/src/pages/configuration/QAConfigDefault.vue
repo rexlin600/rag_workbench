@@ -610,6 +610,70 @@
             </div>
           </div>
 
+          <!-- ⑫ 生成增强：Self-RAG 自检 + 长上下文重排 -->
+          <div v-if="activeSection === 'generation'" class="p-6 max-w-5xl mx-auto">
+            <SectionHeader color="#22c55e" title="⑫ 生成增强" desc="生成阶段的可信度增强：长上下文重排缓解 Lost-in-the-Middle，Self-RAG 自检答案与检索内容的一致性" />
+            <div class="mt-5 space-y-4">
+
+              <!-- 3.3 长上下文重排 -->
+              <ToggleCard color="#0d9488" :enabled="contextReorderEnabled"
+                title="长上下文重排（Lost-in-the-Middle）"
+                desc="将最相关 chunk 置于上下文首尾、最不相关置于中部（V 形分布），缓解 LLM 对中部信息的遗忘；零额外 LLM 成本，默认开启"
+                @toggle="contextReorderEnabled = $event">
+                <template #content>
+                  <div class="flex flex-wrap items-center gap-3 mt-2">
+                    <label class="text-xs font-medium text-gray-700 shrink-0">触发最小 chunk 数</label>
+                    <div class="flex gap-1">
+                      <button v-for="n in [2, 3, 4, 5, 8]" :key="n" type="button"
+                        @click="(config.retrieval_config as any).context_reorder.min_chunks = n"
+                        class="w-7 h-7 rounded text-xs font-medium border transition-colors"
+                        :class="(config.retrieval_config as any).context_reorder?.min_chunks === n
+                          ? 'bg-teal-500 text-white border-teal-500'
+                          : 'bg-white text-gray-500 border-gray-200 hover:border-teal-300'">
+                        {{ n }}
+                      </button>
+                    </div>
+                    <span class="text-xs text-gray-400">入选 chunk 数超过该值时才重排（少于等于则保持原序）</span>
+                  </div>
+                </template>
+              </ToggleCard>
+
+              <!-- 3.1 Self-RAG 生成自检 -->
+              <ToggleCard color="#16a34a" :enabled="selfCheckEnabled"
+                title="Self-RAG 生成自检"
+                desc="生成答案后用 LLM 评估其与检索内容的一致性；判定为「不支撑」时非流式路径触发加固重生成，仍不支撑则追加免责声明（流式仅追加提示）"
+                @toggle="selfCheckEnabled = $event">
+                <template #content>
+                  <div class="flex flex-wrap items-center gap-3 mt-2">
+                    <label class="text-xs font-medium text-gray-700 shrink-0">最大重生成次数</label>
+                    <div class="flex gap-1">
+                      <button v-for="n in [0, 1, 2]" :key="n" type="button"
+                        @click="(config.retrieval_config as any).self_check.max_retries = n"
+                        class="w-7 h-7 rounded text-xs font-medium border transition-colors"
+                        :class="(config.retrieval_config as any).self_check?.max_retries === n
+                          ? 'bg-green-600 text-white border-green-600'
+                          : 'bg-white text-gray-500 border-gray-200 hover:border-green-300'">
+                        {{ n }}
+                      </button>
+                    </div>
+                    <span class="text-xs text-gray-400">unsupported 时加固重生成上限（0 表示仅追加免责声明，仅非流式生效）</span>
+                  </div>
+                  <div class="mt-3">
+                    <LLMSceneSelector
+                      v-model:llm-config-id="(config.retrieval_config as any).self_check.llm_config_id"
+                      v-model:params="selfCheckLlmParametersEditor"
+                      :llm-list="availableLLMs"
+                      :loading-llm="loadingLLMs"
+                      model-placeholder="不使用独立模型（降级沿用应答模型）"
+                      @parse-error="selfCheckLlmParseError = $event"
+                    />
+                  </div>
+                </template>
+              </ToggleCard>
+
+            </div>
+          </div>
+
           <!-- ⑧ 答案上下文注入 -->
           <div v-if="activeSection === 'inject'" class="p-6 max-w-5xl mx-auto">
             <SectionHeader color="#8b5cf6" title="⑧ 答案上下文注入" desc="除检索到的知识外，是否将经过相关性过滤的历史对话一并交给 LLM 生成最终回答">
@@ -1032,6 +1096,7 @@ const sections = [
   { key: 'postproc',  label: '⑩ 会话后处理',     color: '#0d9488', desc: '异步：标题/摘要生成',    required: false },
   { key: 'longterm',  label: '⑪ 长期记忆',       color: '#db2777', desc: 'mem0 跨会话记忆 / 用户画像', required: false },
   { key: 'prompt-opt', label: '提示词优化',     color: '#8b5cf6', desc: '提示词管理中的优化功能',    required: true  },
+  { key: 'generation', label: '⑫ 生成增强',     color: '#22c55e', desc: 'Self-RAG 自检 + 长上下文重排', required: false },
 ]
 
 // ── 导航分组定义 ─────────────────────────────────────────────────────────────
@@ -1057,8 +1122,8 @@ const navigationGroups = [
   {
     key: 'answer',
     label: '应答生成',
-    desc: 'LLM 应答模型配置',
-    items: [sections[8]] // answer
+    desc: 'LLM 应答模型配置、生成增强',
+    items: [sections[8], sections[12]] // answer, generation
   },
   {
     key: 'post-process',
@@ -1192,6 +1257,10 @@ const createEmptyConfig = () => ({
     ...RETRIEVAL_DEFAULTS,
     grading_scene: undefined as any,
     compression_scene: undefined as any,
+    // 3.3 长上下文重排默认开启（对象需常驻，因 ToggleCard 内容默认展开）
+    context_reorder: { enabled: true, min_chunks: 3 } as any,
+    // 3.1 Self-RAG 生成自检默认关闭（对象常驻便于编辑）
+    self_check: { enabled: false, llm_config_id: null, prompt_template_id: null, max_retries: 1 } as any,
   },
   memory_config: { ...MEMORY_DEFAULTS, summary_scene: undefined as any, long_term: { ...LONG_TERM_DEFAULTS } }
 })
@@ -1365,6 +1434,7 @@ const expansionSceneLlmParameters = ref<Record<string, any>>({})
 const gradingSceneLlmParameters = ref<Record<string, any>>({})
 const compressionSceneLlmParameters = ref<Record<string, any>>({})
 const conflictLlmParameters = ref<Record<string, any>>({})
+const selfCheckLlmParameters = ref<Record<string, any>>({})
 
 const STD_PARAM_KEYS = new Set(['temperature', 'top_p', 'max_tokens', 'max_completion_tokens', 'stop', 'presence_penalty', 'frequency_penalty', 'seed', 'reasoning_effort', 'response_format'])
 
@@ -1408,6 +1478,7 @@ const expansionSceneLlmParametersEditor = llmParametersEditorBinding(expansionSc
 const gradingSceneLlmParametersEditor = llmParametersEditorBinding(gradingSceneLlmParameters)
 const compressionSceneLlmParametersEditor = llmParametersEditorBinding(compressionSceneLlmParameters)
 const conflictLlmParametersEditor = llmParametersEditorBinding(conflictLlmParameters)
+const selfCheckLlmParametersEditor = llmParametersEditorBinding(selfCheckLlmParameters)
 
 // 解析错误
 const answerLlmParseError = ref(false)
@@ -1419,10 +1490,12 @@ const gradingSceneLlmParseError = ref(false)
 const compressionSceneLlmParseError = ref(false)
 const promptOptimizeLlmParseError = ref(false)
 const conflictLlmParseError = ref(false)
+const selfCheckLlmParseError = ref(false)
 const anyLlmParseError = computed(() =>
   answerLlmParseError.value || intentLlmParseError.value || summarySceneLlmParseError.value ||
   rewriteSceneLlmParseError.value || expansionSceneLlmParseError.value || gradingSceneLlmParseError.value ||
   compressionSceneLlmParseError.value || promptOptimizeLlmParseError.value || conflictLlmParseError.value ||
+  selfCheckLlmParseError.value ||
   Object.values(presetParseErrors.value).some(Boolean)
 )
 
@@ -1504,6 +1577,26 @@ const conflictCheckEnabled = computed({
   }
 })
 
+// 3.3 长上下文重排（Lost-in-the-Middle）—— 默认开启
+const contextReorderEnabled = computed({
+  get: () => (config.value.retrieval_config as any).context_reorder?.enabled ?? true,
+  set: (val: boolean) => {
+    const r = config.value.retrieval_config as any
+    if (!r.context_reorder) r.context_reorder = { enabled: val, min_chunks: 3 }
+    else r.context_reorder.enabled = val
+  }
+})
+
+// 3.1 Self-RAG 生成自检
+const selfCheckEnabled = computed({
+  get: () => (config.value.retrieval_config as any).self_check?.enabled ?? false,
+  set: (val: boolean) => {
+    const r = config.value.retrieval_config as any
+    if (!r.self_check) r.self_check = { enabled: val, llm_config_id: null, llm_parameters: {}, prompt_template_id: null, max_retries: 1 }
+    else r.self_check.enabled = val
+  }
+})
+
 // ── Payload 构建 ────────────────────────────────────────────────────────────
 const buildRewriteScenePayload = () => {
   const scene = config.value.rewrite_scene
@@ -1574,6 +1667,24 @@ const buildConflictCheckPayload = (): Record<string, any> | null => {
   }
 }
 
+const buildContextReorderPayload = (): Record<string, any> | null => {
+  const cr = (config.value.retrieval_config as any).context_reorder
+  if (!cr) return null
+  return { enabled: cr.enabled ?? true, min_chunks: cr.min_chunks ?? 3 }
+}
+
+const buildSelfCheckPayload = (): Record<string, any> | null => {
+  const sc = (config.value.retrieval_config as any).self_check
+  if (!sc) return null
+  return {
+    enabled: sc.enabled ?? false,
+    llm_config_id: sc.llm_config_id ?? null,
+    llm_parameters: { ...selfCheckLlmParameters.value },
+    prompt_template_id: sc.prompt_template_id ?? null,
+    max_retries: sc.max_retries ?? 1,
+  }
+}
+
 const buildRetrievalConfigPayload = () => ({
   ...config.value.retrieval_config,
   enable_rerank: Boolean(config.value.retrieval_config.enable_rerank && config.value.retrieval_config.rerank_model_id),
@@ -1583,6 +1694,8 @@ const buildRetrievalConfigPayload = () => ({
   adaptive_routing: adaptiveRoutingEnabled.value ? { enabled: true } : null,
   web_search_fallback: buildWebSearchFallbackPayload(),
   conflict_check: buildConflictCheckPayload(),
+  context_reorder: buildContextReorderPayload(),
+  self_check: buildSelfCheckPayload(),
   // 不再在 retrieval_config 中写入 rewrite_scene / expansion_scene（已迁移至顶层字段）
 })
 
@@ -1815,6 +1928,22 @@ const loadCurrentConfig = async () => {
         ? { enabled: conflictCheckData.enabled ?? false, top_k_to_check: conflictCheckData.top_k_to_check ?? 5, llm_config_id: conflictCheckData.llm_config_id ?? null }
         : undefined
       conflictLlmParameters.value = (conflictCheckData?.enabled && conflictCheckData.llm_parameters) ? normalizeLlmParametersShape(conflictCheckData.llm_parameters) : {}
+
+      // 3.3 长上下文重排（默认开启；旧配置缺省时也视为开启）
+      const reorderData = retrieval.context_reorder
+      ;(config.value.retrieval_config as any).context_reorder = reorderData
+        ? { enabled: reorderData.enabled ?? true, min_chunks: reorderData.min_chunks ?? 3 }
+        : { enabled: true, min_chunks: 3 }
+
+      // 3.1 Self-RAG 生成自检
+      const selfCheckData = retrieval.self_check
+      ;(config.value.retrieval_config as any).self_check = {
+        enabled: selfCheckData?.enabled ?? false,
+        llm_config_id: selfCheckData?.llm_config_id ?? null,
+        prompt_template_id: selfCheckData?.prompt_template_id ?? null,
+        max_retries: selfCheckData?.max_retries ?? 1,
+      }
+      selfCheckLlmParameters.value = (selfCheckData?.enabled && selfCheckData.llm_parameters) ? normalizeLlmParametersShape(selfCheckData.llm_parameters) : {}
 
       originalConfig.value = JSON.parse(JSON.stringify(buildCurrentSnapshot()))
     } else {

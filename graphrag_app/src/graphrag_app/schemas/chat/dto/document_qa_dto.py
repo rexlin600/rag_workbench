@@ -53,6 +53,7 @@ class DocumentQAStats(BaseModel):
     parent_stats: Optional[Dict[str, Any]] = Field(None, description="父块注入统计（去重/回补/缓存命中/截断等）")
     crag_correction_rounds: Optional[int] = Field(None, description="CRAG 纠错循环实际执行轮次（0 表示未触发）")
     grading_stats: Optional[Dict[str, Any]] = Field(None, description="文档分级统计（total/relevant/irrelevant）")
+    self_check_stats: Optional[Dict[str, Any]] = Field(None, description="Self-RAG 生成自检统计（verdict/retries/reasoning）")
     pipeline_trace: Optional[List[PipelineTraceStep]] = Field(None, description="RAG 执行链路逐节点追踪（耗时/状态/详情）")
 
 

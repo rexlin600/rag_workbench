@@ -1305,6 +1305,9 @@ class TestQAEarlyReturnPath:
         resolved.answer_llm_config = MagicMock()
         resolved.answer_llm_config.llm_parameters = {}
         resolved.prompt_template = None
+        resolved.context_reorder = None
+        resolved.self_check_cfg = None
+        resolved.self_check_llm = None
         resolved.fast_llm = None
         resolved.fast_llm_config = MagicMock()
         resolved.fast_llm_config.llm_parameters = {}
@@ -1572,6 +1575,9 @@ class TestQANormalFlow:
         resolved.answer_llm_config = MagicMock()
         resolved.answer_llm_config.llm_parameters = {}
         resolved.prompt_template = None
+        resolved.context_reorder = None
+        resolved.self_check_cfg = None
+        resolved.self_check_llm = None
         return resolved
 
     async def test_qa_normal_flow_returns_answer(self, qa_service):
@@ -1718,6 +1724,9 @@ class TestQAStreamTokenEstimation:
         resolved.answer_llm_config = MagicMock()
         resolved.answer_llm_config.llm_parameters = {}
         resolved.prompt_template = None
+        resolved.context_reorder = None
+        resolved.self_check_cfg = None
+        resolved.self_check_llm = None
         return resolved
 
     async def test_qa_stream_usage_chunk_sets_input_tokens(self, qa_service):

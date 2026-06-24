@@ -107,7 +107,7 @@ cd graphrag_app/web && npm run dev
 - 多轮对话、多轮记忆、流式输出
 - LangGraph DAG 编排
 - 内嵌 engine 运行时，不依赖 DocStudio 的任何 API
-- 检索管线：查询扩展（独立 LLM）→ 多路并行向量召回 → RRF 融合 → Rerank → Top-N
+- 检索管线：查询扩展（独立 LLM）→ 多路并行向量召回 → RRF 融合 → Rerank → Top-N → 长上下文重排（V 形 / LITM）→ LLM 生成 → Self-RAG 自检
 
 数据库：`graphrag_app`（10 张表）
 

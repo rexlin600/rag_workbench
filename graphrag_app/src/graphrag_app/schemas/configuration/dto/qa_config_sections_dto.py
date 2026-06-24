@@ -115,6 +115,41 @@ class ConflictCheckConfig(BaseModel):
     llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="LLM 参数覆盖")
 
 
+class ContextReorderConfig(BaseModel):
+    """长上下文重排（Lost-in-the-Middle，Liu et al. 2023）配置。
+
+    将最相关的 chunk 置于上下文首尾、最不相关的置于中部（V 形分布），
+    缓解 LLM 对长上下文中部信息的遗忘效应。零额外 LLM 成本，仅重排顺序。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = Field(True, description="启用长上下文重排（V 形重排，缓解 Lost-in-the-Middle）")
+    min_chunks: int = Field(
+        3, ge=2, le=50,
+        description="触发重排的最小 chunk 数；不超过该数量时保持原序（重排 1-2 条无意义）",
+    )
+
+
+class SelfCheckConfig(BaseModel):
+    """Self-RAG 生成自检（Asai et al. 2023）配置。
+
+    生成答案后用 LLM 评估答案与检索上下文的一致性（支持度）：
+    unsupported 时非流式路径触发一次加固重生成，仍不支撑则追加免责声明。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = Field(False, description="启用 Self-RAG 生成自检")
+    llm_config_id: Optional[int] = Field(None, description="自检 LLM 配置 ID；为空时降级沿用应答 LLM")
+    llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="LLM 参数覆盖")
+    prompt_template_id: Optional[int] = Field(None, description="自检提示词模板 ID（可选）")
+    max_retries: int = Field(
+        1, ge=0, le=2,
+        description="自检判定为 unsupported 时的最大加固重生成次数（仅非流式路径生效）",
+    )
+
+
 class CompressionSceneConfig(BaseModel):
     """上下文压缩场景配置（检索结果喂给 LLM 前过滤无关段落）"""
 
@@ -285,6 +320,8 @@ class RetrievalConfig(BaseModel):
     adaptive_routing: Optional[AdaptiveRoutingConfig] = Field(None, description="自适应路由配置（no_retrieval/web_search 意图）")
     web_search_fallback: Optional[WebSearchFallbackConfig] = Field(None, description="Mode A: Web Search 降级配置")
     conflict_check: Optional[ConflictCheckConfig] = Field(None, description="Mode C: 冲突检测配置")
+    context_reorder: Optional[ContextReorderConfig] = Field(None, description="长上下文重排配置（Lost-in-the-Middle 缓解，默认开启）")
+    self_check: Optional[SelfCheckConfig] = Field(None, description="Self-RAG 生成自检配置")
 
     @model_validator(mode="before")
     @classmethod
