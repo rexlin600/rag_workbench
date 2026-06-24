@@ -7,6 +7,7 @@
 - 拥有自己的用户 / 鉴权 / LLM / Embedding / Rerank / Search 配置（与 doc_studio 完全独立）
 - 内嵌 engine 运行时（embed / rerank / search / tokenizer），**不依赖 doc_studio 的任何 API**
 - LangGraph DAG：`resolve_config → classify_intent → [early_return | build_memory → rewrite_query → retrieve → END]`
+- 后生成管线（LangGraph 之外）：`_build_prompts（LITM 重排）→ LLM 生成 → Self-RAG 自检 → 响应`
 
 ## 目录结构
 
@@ -100,28 +101,74 @@ UPDATE graphrag.embedding_config SET tokenizer_path = 'cl100k_base' WHERE is_loc
 - 旧 token 在 Redis 保留 30s 宽限期，避免并发请求 race
 - CORS `expose_headers` 显式声明 `X-Access-Token`，浏览器允许 JS 读取
 
-## 检索管线
-
-`retrieve` 节点内部：
+## 完整 RAG 管线
 
 ```
-原始问题
-  ↓ [查询扩展（独立 ExpansionScene LLM）]
-asyncio.gather 多路并行向量召回
-  ↓ RRF 融合去重（retrieve_n 候选池）
-[Rerank 精排]
+问题输入
   ↓
-Top-N 输出
+[LangGraph DAG]
+  ├── resolve_config（加载并缓存配置，TTL 30s）
+  ├── classify_intent（意图路由）
+  │     ├── early_return（quick_reply / no_retrieval）
+  │     └── build_memory → rewrite_query → retrieve
+  │
+  │     [retrieve 节点内部]
+  │       原始问题
+  │         ↓ [查询扩展（独立 ExpansionScene LLM）]
+  │       asyncio.gather 多路并行向量召回
+  │         ↓ RRF 融合去重（retrieve_n 候选池）
+  │       [Rerank 精排]
+  │         ↓ Top-N 输出
+  │       inject_parent → grade_documents → route_after_grading
+  │         ├── crag_correct → crag_rewrite（CRAG 纠错换向）
+  │         └── compress_context → conflict_check → complete
+  ↓
+[检索结果 + RAGState]
+  ↓
+_build_prompts（构建 LLM 上下文）
+  ├── 去重 + Token 截断
+  └── [长上下文重排 V 形 / Lost-in-the-Middle]（默认开启，chunk 数 > min_chunks 时生效）
+  ↓
+LLM 生成答案
+  ↓
+[Self-RAG 生成自检]（可选）
+  ├── supported / partial → 直接返回
+  └── unsupported → 非流式: 加固重生成（≤ max_retries 次）| 流式: 追加咨询说明
+  ↓
+返回答案 + DocumentQAStats（含 self_check_stats / conflict_stats / compression_stats）
 ```
 
-关键配置（`QAConfigDefaults`）：
+### 关键配置（`QAConfigDefaults`）
 
-| 字段 | 含义 |
+| 分类 | 字段 | 含义 |
+|---|---|---|
+| 检索 | `top_k` | 最终输出条数（无 Rerank 时直接截取） |
+| 检索 | `retrieve_n` | RRF 融合候选池大小（供 Rerank 精排） |
+| 检索 | `recall_top_k` | 单路向量召回数（开启 Rerank 时扩大召回窗口） |
+| 检索 | `expansion_scene.llm_config_id` | 查询扩展独立使用的 LLM |
+| 上下文 | `compression_scene` | 上下文压缩（embedding 过滤 / LLM 抽取双模式） |
+| 生成增强 | `context_reorder.enabled` | 是否开启长上下文 V 形重排（默认 `true`） |
+| 生成增强 | `context_reorder.min_chunks` | 触发重排的最小 chunk 数（默认 `3`） |
+| 生成增强 | `self_check.enabled` | 是否开启 Self-RAG 生成自检（默认 `false`） |
+| 生成增强 | `self_check.max_retries` | 非流式加固重生成最大次数（0-2，默认 `1`） |
+| 生成增强 | `self_check.llm_config_id` | 自检独立 LLM（留空时沿用应答 LLM） |
+
+所有配置均在前端「问答默认配置」页（`/configuration`）统一管理，按场景分区展示：
+
+| 区块 | 说明 |
 |---|---|
-| `top_k` | 最终输出条数（无 Rerank 时直接截取） |
-| `retrieve_n` | RRF 融合候选池大小（供 Rerank 精排） |
-| `recall_top_k` | 单路向量召回数（开启 Rerank 时扩大召回窗口） |
-| `expansion_scene.llm_config_id` | 查询扩展独立使用的 LLM |
+| ① 基础 | 集合 / LLM / 检索参数 |
+| ② 查询重写 | 重写开关 + LLM 选择 |
+| ③ 查询扩展 | 扩展数量 + 独立 LLM |
+| ④ 意图识别 | 自适应路由 + 意图 LLM |
+| ⑤ 父块注入 | enable_parent_child + token 预算 |
+| ⑥ 文档打分 | Grading + CRAG 纠错轮次 |
+| ⑦ 上下文压缩 | 压缩模式 + 阈值 |
+| ⑧ 冲突检测 | 冲突检测 LLM |
+| ⑨ 长期记忆 | mem0 开关 + 记忆条数 |
+| ⑩ Web 搜索 | 降级 Web Search provider |
+| ⑪ 对话记忆 | 历史轮次 / 摘要阈值 |
+| ⑫ 生成增强 | **长上下文重排** + **Self-RAG 自检** |
 
 ## 数据模型（schema = `graphrag`）
 
