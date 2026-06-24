@@ -131,7 +131,7 @@ class TestBuildPromptsReorder:
 
     def test_below_min_chunks_not_reordered(self, qa_service):
         llm_cfg = _make_llm_cfg()
-        search_results = _make_search_results(3)  # 等于 min_chunks，不触发
+        search_results = _make_search_results(2)  # 小于 min_chunks=3，不触发
         with patch("graphrag_app.services.chat.qa_service.count_llm_tokens", return_value=5):
             _, _, eff_ctx, _ = qa_service._build_prompts(
                 question="问题",
@@ -144,7 +144,7 @@ class TestBuildPromptsReorder:
                 context_reorder_enabled=True,
                 reorder_min_chunks=3,
             )
-        assert [c.doc_id for c in eff_ctx] == ["doc_0", "doc_1", "doc_2"]
+        assert [c.doc_id for c in eff_ctx] == ["doc_0", "doc_1"]
 
 
 # ── 3.1 Self-RAG 静态辅助 ────────────────────────────────────────────────────

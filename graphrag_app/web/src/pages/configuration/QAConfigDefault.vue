@@ -624,7 +624,7 @@
                   <div class="flex flex-wrap items-center gap-3 mt-2">
                     <label class="text-xs font-medium text-gray-700 shrink-0">触发最小 chunk 数</label>
                     <div class="flex gap-1">
-                      <button v-for="n in [2, 3, 4, 5, 8]" :key="n" type="button"
+                      <button v-for="n in [3, 4, 5, 6, 8]" :key="n" type="button"
                         @click="(config.retrieval_config as any).context_reorder.min_chunks = n"
                         class="w-7 h-7 rounded text-xs font-medium border transition-colors"
                         :class="(config.retrieval_config as any).context_reorder?.min_chunks === n
