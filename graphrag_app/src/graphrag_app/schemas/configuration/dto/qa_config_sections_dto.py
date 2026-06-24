@@ -126,8 +126,8 @@ class ContextReorderConfig(BaseModel):
 
     enabled: bool = Field(True, description="启用长上下文重排（V 形重排，缓解 Lost-in-the-Middle）")
     min_chunks: int = Field(
-        3, ge=2, le=50,
-        description="触发重排的最小 chunk 数；不超过该数量时保持原序（重排 1-2 条无意义）",
+        3, ge=3, le=50,
+        description="触发重排的最小 chunk 数；chunk 数达到该值时生效（< 3 条重排无意义）",
     )
 
 

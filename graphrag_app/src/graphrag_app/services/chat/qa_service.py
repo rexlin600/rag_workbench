@@ -2574,7 +2574,7 @@ class DocumentQAService:
         # 3.3 长上下文重排（Lost-in-the-Middle）：对最终入选 chunk 做 V 形重排。
         # 必须在去重 + token 裁剪之后执行——若在裁剪前重排，被排到尾部的次相关文档
         # 会在 token 超限时从末尾被误删。重排后重新编号 [doc:N]，保证引用序号连续。
-        if context_reorder_enabled and len(final_docs) > max(reorder_min_chunks, 1):
+        if context_reorder_enabled and len(final_docs) >= max(reorder_min_chunks, 3):
             final_docs = _litm_reorder(final_docs)
             for _new_idx, _doc in enumerate(final_docs, 1):
                 _doc['idx'] = _new_idx
