@@ -25,11 +25,12 @@ from graphrag_app.engine.llm.factory import _get_or_build_chat_model
 #   DeepSeek/ZhipuAI/豆包: thinking（对象格式 {"type": "enabled"}）
 _THINKING_PARAM_KEYS = frozenset({"enable_thinking", "thinking_budget", "thinking"})
 
-# RAGAS 评分专用 max_tokens：Faithfulness / AnswerRelevancy 等指标需要生成多条
-# statements，输出可能较长（1000~3000 tokens）。若模型配置的 max_tokens 过低
-# 会触发 LLMDidNotFinishException，导致所有指标为空。
-# 可通过环境变量 RAGAS_MAX_TOKENS 覆盖（默认 4096）。
-_RAGAS_MAX_TOKENS = int(os.getenv("RAGAS_MAX_TOKENS", "4096"))
+# RAGAS 评分不限制 max_tokens，让模型使用其自身支持的最大输出长度。
+# 原因：Faithfulness 等指标需要逐条枚举 statements + 逐一核验，输出长度不可预估；
+# 硬编码固定值（4096/8192）在复杂答案下仍会触发 LLMDidNotFinishException。
+# 如需限制，可通过环境变量 RAGAS_MAX_TOKENS 设置（不设则为 None，即不限制）。
+_ragas_max_tokens_env = os.getenv("RAGAS_MAX_TOKENS")
+_RAGAS_MAX_TOKENS: "int | None" = int(_ragas_max_tokens_env) if _ragas_max_tokens_env else None
 
 
 class _RagasLLMConfig:
@@ -58,9 +59,15 @@ class _RagasLLMConfig:
             if k not in _THINKING_PARAM_KEYS
         }
 
-        # 2. 注入 max_tokens（保留原有其他 default_parameters）
+        # 2. 处理 max_tokens：
+        #    - RAGAS_MAX_TOKENS 环境变量有值 → 使用指定值
+        #    - 未设置（None）→ 从 default_parameters 中移除 max_tokens，
+        #      让模型使用 API 侧默认的最大输出 tokens，避免 LLMDidNotFinishException
         raw_params: dict = dict(original.default_parameters or {})
-        raw_params["max_tokens"] = ragas_max_tokens
+        if ragas_max_tokens is not None:
+            raw_params["max_tokens"] = ragas_max_tokens
+        else:
+            raw_params.pop("max_tokens", None)
         self._ragas_params: dict = raw_params
 
     def __getattr__(self, name: str) -> Any:

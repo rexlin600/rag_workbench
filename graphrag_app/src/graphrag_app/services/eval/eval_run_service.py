@@ -246,13 +246,16 @@ class EvalRunService(BaseService):
     ) -> EvalRun:
         run = EvalRun(
             eval_set_id=eval_set_id,
-            name=name or f"Run-{eval_set_id}",
+            name=name,
             llm_config_id=llm_config_id,
             collection_config=collection_config,
         )
         self.session.add(run)
         await self.session.commit()
         await self.session.refresh(run)
+        if not name:
+            run.name = f"Run-{run.id}"
+            await self.session.commit()
         return run
 
     async def delete_run(self, run_id: int) -> bool:
@@ -555,10 +558,14 @@ async def _inner_do_execute_run(
         _phase1_elapsed, qa_concurrency,
     )
 
-    # ── Phase 2: RAGAS 批量评分 ────────────────────────────────────────────────
+    # ── Phase 2: RAGAS 分批评分（每批最大 RAGAS_BATCH_SIZE 题，逐批持久化）────────
+    # 分批的目的：中途失败只丢当前批次评分；每批完成后立即写库，不必等全部完成。
+    # RAGAS 内部仍是逐样本独立调用 LLM（不会把 N 题拼成一个 Prompt），
+    # 分批不影响单次 LLM 上下文大小，但显著提升容错性和进度可见性。
 
-    # item_id → {metric_key: score_or_None}
-    score_map: Dict[int, Dict[str, Optional[float]]] = {}
+    _RAGAS_BATCH_SIZE = int(os.getenv("RAGAS_BATCH_SIZE", "10"))
+
+    scores_acc: Dict[str, List[float]] = {k: [] for k in _METRIC_KEYS}
     ragas_error: Optional[str] = None
 
     scorable = [r for r in qa_rows if r["contexts"]]
@@ -567,75 +574,117 @@ async def _inner_do_execute_run(
         from ragas import EvaluationDataset, evaluate
         from ragas.run_config import RunConfig
 
-        ragas_dataset = EvaluationDataset.from_list([
-            {
-                "user_input": r["item"].question,
-                "response": r["answer"],
-                "retrieved_contexts": r["contexts"],
-                "reference": r["item"].ground_truth,
-            }
-            for r in scorable
-        ])
-
-        logger.info("[EvalRun] run_id=%d Phase2 开始 RAGAS evaluate：%d 题，%d 指标",
-                    run_id, len(scorable), len(active_metrics))
-        try:
-            ragas_result = await asyncio.to_thread(
-                evaluate,
-                dataset=ragas_dataset,
-                metrics=active_metrics,
-                run_config=RunConfig(timeout=120, max_retries=3),
-            )
-            # ragas_result.scores 是 list[dict[str, float]]，每个元素对应一个样本
-            for idx, r in enumerate(scorable):
-                item_scores = ragas_result.scores[idx] if idx < len(ragas_result.scores) else {}
-                score_map[r["item"].id] = {
-                    key: _safe_score(item_scores.get(key))
-                    for key in metrics_map
-                }
-        except Exception as e:
-            ragas_error = str(e)[:500]
-            logger.error("[EvalRun] run_id=%d RAGAS evaluate 失败：%s", run_id, ragas_error)
-
-    # ── Phase 3: 持久化 + 聚合（单次批量事务）──────────────────────────────────
-
-    scores_acc: Dict[str, List[float]] = {k: [] for k in _METRIC_KEYS}
-    run_items: List[EvalRunItem] = []
-
-    for r in qa_rows:
-        item = r["item"]
-        scores = score_map.get(item.id, {})
-
-        for key in _METRIC_KEYS:
-            val = scores.get(key)
-            if val is not None:
-                scores_acc[key].append(val)
-
-        error_msg = r["error"] or (
-            "QA 未检索到任何上下文，指标评分已跳过" if not r["contexts"] else None
+        total_batches = math.ceil(len(scorable) / _RAGAS_BATCH_SIZE)
+        logger.info(
+            "[EvalRun] run_id=%d Phase2 开始 RAGAS 分批评分：共 %d 题，%d 批，%d 指标，batch_size=%d",
+            run_id, len(scorable), total_batches, len(active_metrics), _RAGAS_BATCH_SIZE,
         )
 
-        run_items.append(EvalRunItem(
-            eval_run_id=run_id,
-            eval_set_item_id=item.id,
-            question=item.question,
-            ground_truth=item.ground_truth,
-            category=getattr(item, "category", None),
-            difficulty=getattr(item, "difficulty", None),
-            generated_answer=r["answer"] or None,
-            retrieved_contexts=r["contexts"] or None,
-            faithfulness=scores.get("faithfulness"),
-            answer_relevancy=scores.get("answer_relevancy"),
-            context_precision=scores.get("context_precision"),
-            context_recall=scores.get("context_recall"),
-            answer_correctness=scores.get("answer_correctness"),
-            item_tokens_used=r["tokens_used"],
-            error_message=error_msg,
-        ))
+        for batch_idx in range(total_batches):
+            batch = scorable[batch_idx * _RAGAS_BATCH_SIZE: (batch_idx + 1) * _RAGAS_BATCH_SIZE]
+            logger.info(
+                "[EvalRun] run_id=%d 批次 %d/%d：%d 题",
+                run_id, batch_idx + 1, total_batches, len(batch),
+            )
 
-    async with AsyncSessionLocal() as session:
-        session.add_all(run_items)
-        await session.commit()
+            ragas_dataset = EvaluationDataset.from_list([
+                {
+                    "user_input": r["item"].question,
+                    "response": r["answer"],
+                    "retrieved_contexts": r["contexts"],
+                    "reference": r["item"].ground_truth,
+                }
+                for r in batch
+            ])
+
+            batch_score_map: Dict[int, Dict[str, Optional[float]]] = {}
+            try:
+                # RunConfig 调优说明：
+                #   timeout   = 300s：给复杂的 RAGAS 提示词（Faithfulness 逐条抽取等）充足的 LLM 响应时间
+                #   max_retries = 2  ：超时后最多重试 2 次，避免积压太多重试请求
+                #   max_workers = 4  ：限制并发 LLM 调用数，防止同时打出 16 个请求打爆 API 速率，
+                #                       引发响应变慢 → 超时 → LLMDidNotFinishException 恶性循环
+                # 上述参数均可通过环境变量覆盖：
+                #   RAGAS_TIMEOUT / RAGAS_MAX_RETRIES / RAGAS_MAX_WORKERS
+                ragas_result = await asyncio.to_thread(
+                    evaluate,
+                    dataset=ragas_dataset,
+                    metrics=active_metrics,
+                    run_config=RunConfig(
+                        timeout=int(os.getenv("RAGAS_TIMEOUT", "1000")),
+                        max_retries=int(os.getenv("RAGAS_MAX_RETRIES", "2")),
+                        max_workers=int(os.getenv("RAGAS_MAX_WORKERS", "2")),
+                    ),
+                )
+                for idx, r in enumerate(batch):
+                    item_scores = ragas_result.scores[idx] if idx < len(ragas_result.scores) else {}
+                    batch_score_map[r["item"].id] = {
+                        key: _safe_score(item_scores.get(key))
+                        for key in metrics_map
+                    }
+            except Exception as e:
+                batch_err = str(e)[:500]
+                logger.error(
+                    "[EvalRun] run_id=%d 批次 %d/%d RAGAS evaluate 失败：%s",
+                    run_id, batch_idx + 1, total_batches, batch_err,
+                )
+                if ragas_error is None:
+                    ragas_error = f"批次 {batch_idx + 1}/{total_batches} 失败：{batch_err}"
+
+            # 立即持久化本批次 EvalRunItem
+            batch_run_items: List[EvalRunItem] = []
+            for r in batch:
+                item = r["item"]
+                scores = batch_score_map.get(item.id, {})
+                for key in _METRIC_KEYS:
+                    val = scores.get(key)
+                    if val is not None:
+                        scores_acc[key].append(val)
+                batch_run_items.append(EvalRunItem(
+                    eval_run_id=run_id,
+                    eval_set_item_id=item.id,
+                    question=item.question,
+                    ground_truth=item.ground_truth,
+                    category=getattr(item, "category", None),
+                    difficulty=getattr(item, "difficulty", None),
+                    generated_answer=r["answer"] or None,
+                    retrieved_contexts=r["contexts"] or None,
+                    faithfulness=scores.get("faithfulness"),
+                    answer_relevancy=scores.get("answer_relevancy"),
+                    context_precision=scores.get("context_precision"),
+                    context_recall=scores.get("context_recall"),
+                    answer_correctness=scores.get("answer_correctness"),
+                    item_tokens_used=r["tokens_used"],
+                    error_message=r["error"],
+                ))
+            async with AsyncSessionLocal() as session:
+                session.add_all(batch_run_items)
+                await session.commit()
+
+    # ── 持久化无上下文题目（QA 失败或未检索到任何上下文）─────────────────────────
+
+    no_context_rows = [r for r in qa_rows if not r["contexts"]]
+    if no_context_rows:
+        no_ctx_items: List[EvalRunItem] = []
+        for r in no_context_rows:
+            item = r["item"]
+            no_ctx_items.append(EvalRunItem(
+                eval_run_id=run_id,
+                eval_set_item_id=item.id,
+                question=item.question,
+                ground_truth=item.ground_truth,
+                category=getattr(item, "category", None),
+                difficulty=getattr(item, "difficulty", None),
+                generated_answer=r["answer"] or None,
+                retrieved_contexts=None,
+                item_tokens_used=r["tokens_used"],
+                error_message=r["error"] or "QA 未检索到任何上下文，指标评分已跳过",
+            ))
+        async with AsyncSessionLocal() as session:
+            session.add_all(no_ctx_items)
+            await session.commit()
+
+    # ── Phase 3: 更新 EvalRun 聚合指标 ────────────────────────────────────────
 
     async with AsyncSessionLocal() as session:
         run_obj = (await session.execute(select(EvalRun).where(EvalRun.id == run_id))).scalar_one()
