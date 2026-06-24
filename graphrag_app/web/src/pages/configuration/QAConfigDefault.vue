@@ -538,7 +538,7 @@
             </div>
           </div>
 
-          <!-- ⑧ 上下文压缩 -->
+          <!-- ⑦ 上下文压缩 -->
           <div v-if="activeSection === 'compress'" class="p-6 max-w-5xl mx-auto">
             <SectionHeader color="#7c3aed" title="⑦ 上下文压缩" desc="喂给 LLM 前过滤 chunk 无关段落，减少 token 消耗；已有 Rerank + 大上下文模型时通常不需要">
               <template #action>
@@ -610,12 +610,10 @@
             </div>
           </div>
 
-          <!-- ⑫ 生成增强：Self-RAG 自检 + 长上下文重排 -->
-          <div v-if="activeSection === 'generation'" class="p-6 max-w-5xl mx-auto">
-            <SectionHeader color="#22c55e" title="⑫ 生成增强" desc="生成阶段的可信度增强：长上下文重排缓解 Lost-in-the-Middle，Self-RAG 自检答案与检索内容的一致性" />
-            <div class="mt-5 space-y-4">
-
-              <!-- 3.3 长上下文重排 -->
+          <!-- ⑧ 长上下文重排 -->
+          <div v-if="activeSection === 'reorder'" class="p-6 max-w-5xl mx-auto">
+            <SectionHeader color="#0d9488" title="⑧ 长上下文重排" desc="将检索结果按 V 形分布重新排列，最相关 chunk 置于上下文首尾，最不相关置于中部，缓解 LLM 对长上下文中部信息的遗忘效应（Lost-in-the-Middle）" />
+            <div class="mt-5">
               <ToggleCard color="#0d9488" :enabled="contextReorderEnabled"
                 title="长上下文重排（Lost-in-the-Middle）"
                 desc="将最相关 chunk 置于上下文首尾、最不相关置于中部（V 形分布），缓解 LLM 对中部信息的遗忘；零额外 LLM 成本，默认开启"
@@ -633,50 +631,16 @@
                         {{ n }}
                       </button>
                     </div>
-                    <span class="text-xs text-gray-400">入选 chunk 数超过该值时才重排（少于等于则保持原序）</span>
+                    <span class="text-xs text-gray-400">入选 chunk 数达到该值时触发重排</span>
                   </div>
                 </template>
               </ToggleCard>
-
-              <!-- 3.1 Self-RAG 生成自检 -->
-              <ToggleCard color="#16a34a" :enabled="selfCheckEnabled"
-                title="Self-RAG 生成自检"
-                desc="生成答案后用 LLM 评估其与检索内容的一致性；判定为「不支撑」时非流式路径触发加固重生成，仍不支撑则追加免责声明（流式仅追加提示）"
-                @toggle="selfCheckEnabled = $event">
-                <template #content>
-                  <div class="flex flex-wrap items-center gap-3 mt-2">
-                    <label class="text-xs font-medium text-gray-700 shrink-0">最大重生成次数</label>
-                    <div class="flex gap-1">
-                      <button v-for="n in [0, 1, 2]" :key="n" type="button"
-                        @click="(config.retrieval_config as any).self_check.max_retries = n"
-                        class="w-7 h-7 rounded text-xs font-medium border transition-colors"
-                        :class="(config.retrieval_config as any).self_check?.max_retries === n
-                          ? 'bg-green-600 text-white border-green-600'
-                          : 'bg-white text-gray-500 border-gray-200 hover:border-green-300'">
-                        {{ n }}
-                      </button>
-                    </div>
-                    <span class="text-xs text-gray-400">unsupported 时加固重生成上限（0 表示仅追加免责声明，仅非流式生效）</span>
-                  </div>
-                  <div class="mt-3">
-                    <LLMSceneSelector
-                      v-model:llm-config-id="(config.retrieval_config as any).self_check.llm_config_id"
-                      v-model:params="selfCheckLlmParametersEditor"
-                      :llm-list="availableLLMs"
-                      :loading-llm="loadingLLMs"
-                      model-placeholder="不使用独立模型（降级沿用应答模型）"
-                      @parse-error="selfCheckLlmParseError = $event"
-                    />
-                  </div>
-                </template>
-              </ToggleCard>
-
             </div>
           </div>
 
-          <!-- ⑧ 答案上下文注入 -->
+          <!-- ⑨ 历史注入 -->
           <div v-if="activeSection === 'inject'" class="p-6 max-w-5xl mx-auto">
-            <SectionHeader color="#8b5cf6" title="⑧ 答案上下文注入" desc="除检索到的知识外，是否将经过相关性过滤的历史对话一并交给 LLM 生成最终回答">
+            <SectionHeader color="#8b5cf6" title="⑨ 历史注入" desc="将经过相关性过滤的历史对话注入 Prompt，作为应答 LLM 的额外背景上下文（应答 LLM 入参）">
               <template #action>
                 <label class="relative inline-flex items-center cursor-pointer">
                   <input v-model="config.memory_config.inject_enabled" type="checkbox" class="sr-only peer">
@@ -726,9 +690,47 @@
             </div>
           </div>
 
-          <!-- ⑨ 应答 LLM -->
+          <!-- ⑪ 生成自检 -->
+          <div v-if="activeSection === 'self-check'" class="p-6 max-w-5xl mx-auto">
+            <SectionHeader color="#16a34a" title="⑪ 生成自检" desc="生成答案后用 LLM 评估其与检索内容的一致性（Self-RAG）；判定为「不支撑」时非流式路径触发加固重生成，仍不支撑则追加免责声明（流式仅追加提示）" />
+            <div class="mt-5">
+              <ToggleCard color="#16a34a" :enabled="selfCheckEnabled"
+                title="Self-RAG 生成自检"
+                desc="生成答案后用 LLM 评估其与检索内容的一致性；判定为「不支撑」时非流式路径触发加固重生成，仍不支撑则追加免责声明（流式仅追加提示）"
+                @toggle="selfCheckEnabled = $event">
+                <template #content>
+                  <div class="flex flex-wrap items-center gap-3 mt-2">
+                    <label class="text-xs font-medium text-gray-700 shrink-0">最大重生成次数</label>
+                    <div class="flex gap-1">
+                      <button v-for="n in [0, 1, 2]" :key="n" type="button"
+                        @click="(config.retrieval_config as any).self_check.max_retries = n"
+                        class="w-7 h-7 rounded text-xs font-medium border transition-colors"
+                        :class="(config.retrieval_config as any).self_check?.max_retries === n
+                          ? 'bg-green-600 text-white border-green-600'
+                          : 'bg-white text-gray-500 border-gray-200 hover:border-green-300'">
+                        {{ n }}
+                      </button>
+                    </div>
+                    <span class="text-xs text-gray-400">unsupported 时加固重生成上限（0 表示仅追加免责声明，仅非流式生效）</span>
+                  </div>
+                  <div class="mt-3">
+                    <LLMSceneSelector
+                      v-model:llm-config-id="(config.retrieval_config as any).self_check.llm_config_id"
+                      v-model:params="selfCheckLlmParametersEditor"
+                      :llm-list="availableLLMs"
+                      :loading-llm="loadingLLMs"
+                      model-placeholder="不使用独立模型（降级沿用应答模型）"
+                      @parse-error="selfCheckLlmParseError = $event"
+                    />
+                  </div>
+                </template>
+              </ToggleCard>
+            </div>
+          </div>
+
+          <!-- ⑩ 应答 LLM -->
           <div v-if="activeSection === 'answer'" class="p-6 max-w-5xl mx-auto">
-            <SectionHeader color="#f97316" title="⑨ 应答 LLM" desc="检索完成后生成最终回答的 LLM，支持多 Preset 以便对话时切换模型" :required="true">
+            <SectionHeader color="#f97316" title="⑩ 应答 LLM" desc="检索完成后生成最终回答的 LLM，支持多 Preset 以便对话时切换模型" :required="true">
               <template #action>
                 <button type="button" @click="addPreset"
                   class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-orange-50 text-orange-700 hover:bg-orange-100 border border-orange-200 transition-colors">
@@ -773,9 +775,9 @@
             </div>
           </div>
 
-          <!-- ⑩ 会话后处理 -->
+          <!-- ⑫ 会话后处理 -->
           <div v-if="activeSection === 'postproc'" class="p-6 max-w-5xl mx-auto">
-            <SectionHeader color="#0d9488" title="⑩ 会话后处理" desc="对话结束后异步触发，用于在界面侧边栏显示标题，或生成供未来跨会话参考的长期记忆摘要" />
+            <SectionHeader color="#0d9488" title="⑫ 会话后处理" desc="对话结束后异步触发，用于在界面侧边栏显示标题，或生成供未来跨会话参考的长期记忆摘要" />
             <div class="mt-5 space-y-4">
               <div class="flex items-start gap-2 px-3 py-2.5 bg-teal-50 border border-teal-200 rounded-lg text-xs text-teal-700">
                 <svg class="w-4 h-4 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
@@ -821,9 +823,9 @@
             </div>
           </div>
 
-          <!-- ⑪ 长期记忆（跨会话） -->
+          <!-- ⑬ 长期记忆（跨会话） -->
           <div v-if="activeSection === 'longterm'" class="p-6 max-w-5xl mx-auto">
-            <SectionHeader color="#db2777" title="⑪ 长期记忆（跨会话）" desc="基于 mem0 跨会话抽取并检索用户记忆，可维护常驻用户画像，让模型在不同会话间记住用户的偏好与事实">
+            <SectionHeader color="#db2777" title="⑬ 长期记忆（跨会话）" desc="基于 mem0 跨会话抽取并检索用户记忆，可维护常驻用户画像，让模型在不同会话间记住用户的偏好与事实">
               <template #action>
                 <label class="relative inline-flex items-center cursor-pointer">
                   <input v-model="config.memory_config.long_term.enabled" type="checkbox" class="sr-only peer">
@@ -1084,19 +1086,20 @@ const ToggleCard = defineComponent({
 
 // ── 导航 sections 定义 ─────────────────────────────────────────────────────────
 const sections = [
-  { key: 'intent',    label: '① 意图识别',      color: '#f59e0b', desc: 'classify_intent',        required: true  },
-  { key: 'rewrite',   label: '② 查询重写',       color: '#14b8a6', desc: 'rewrite_query',          required: false },
-  { key: 'expansion', label: '③ 查询扩展',       color: '#0891b2', desc: 'expand_query',           required: false },
-  { key: 'retrieve',  label: '④ 知识检索',       color: '#06b6d4', desc: 'retrieve',               required: true  },
-  { key: 'parent',    label: '⑤ 父块注入',       color: '#0ea5e9', desc: 'inject_parent',          required: false },
-  { key: 'grading',   label: '⑥ 文档分级',       color: '#f59e0b', desc: 'grade_documents + CRAG', required: false },
-  { key: 'compress',  label: '⑦ 上下文压缩',     color: '#7c3aed', desc: 'compress_context',       required: false },
-  { key: 'inject',    label: '⑧ 答案上下文注入', color: '#8b5cf6', desc: 'complete（历史注入）',   required: false },
-  { key: 'answer',    label: '⑨ 应答 LLM',      color: '#f97316', desc: 'complete → LLM 回答生成', required: true  },
-  { key: 'postproc',  label: '⑩ 会话后处理',     color: '#0d9488', desc: '异步：标题/摘要生成',    required: false },
-  { key: 'longterm',  label: '⑪ 长期记忆',       color: '#db2777', desc: 'mem0 跨会话记忆 / 用户画像', required: false },
-  { key: 'prompt-opt', label: '提示词优化',     color: '#8b5cf6', desc: '提示词管理中的优化功能',    required: true  },
-  { key: 'generation', label: '⑫ 生成增强',     color: '#22c55e', desc: 'Self-RAG 自检 + 长上下文重排', required: false },
+  { key: 'intent',     label: '① 意图识别',    color: '#f59e0b', desc: 'classify_intent',                   required: true  }, // [0]
+  { key: 'rewrite',    label: '② 查询重写',    color: '#14b8a6', desc: 'rewrite_query',                     required: false }, // [1]
+  { key: 'expansion',  label: '③ 查询扩展',    color: '#0891b2', desc: 'expand_query',                      required: false }, // [2]
+  { key: 'retrieve',   label: '④ 知识检索',    color: '#06b6d4', desc: 'retrieve',                          required: true  }, // [3]
+  { key: 'parent',     label: '⑤ 父块注入',    color: '#0ea5e9', desc: 'inject_parent',                     required: false }, // [4]
+  { key: 'grading',    label: '⑥ 文档分级',    color: '#f59e0b', desc: 'grade_documents + CRAG',            required: false }, // [5]
+  { key: 'compress',   label: '⑦ 上下文压缩',  color: '#7c3aed', desc: 'compress_context',                  required: false }, // [6]
+  { key: 'reorder',    label: '⑧ 长上下文重排', color: '#0d9488', desc: 'context_reorder（V 形重排）',      required: false }, // [7]
+  { key: 'inject',     label: '⑨ 历史注入',    color: '#8b5cf6', desc: 'complete（历史对话注入 Prompt）',  required: false }, // [8]
+  { key: 'answer',     label: '⑩ 应答 LLM',   color: '#f97316', desc: 'complete → LLM 回答生成',           required: true  }, // [9]
+  { key: 'self-check', label: '⑪ 生成自检',    color: '#16a34a', desc: 'Self-RAG 答案与检索一致性验证',    required: false }, // [10]
+  { key: 'postproc',   label: '⑫ 会话后处理',  color: '#0d9488', desc: '异步：标题 / 摘要生成',            required: false }, // [11]
+  { key: 'longterm',   label: '⑬ 长期记忆',    color: '#db2777', desc: 'mem0 跨会话记忆 / 用户画像',       required: false }, // [12]
+  { key: 'prompt-opt', label: '提示词优化',    color: '#64748b', desc: '「一键优化」调用的模型，非管线节点', required: true  }, // [13]
 ]
 
 // ── 导航分组定义 ─────────────────────────────────────────────────────────────
@@ -1105,37 +1108,37 @@ const navigationGroups = [
     key: 'pre-query',
     label: '前置处理',
     desc: '意图识别、查询重写、查询扩展',
-    items: [sections[0], sections[1], sections[2]] // intent, rewrite, expansion
+    items: [sections[0], sections[1], sections[2]] // ①②③
   },
   {
     key: 'retrieval',
     label: '检索核心',
-    desc: '向量检索、混合检索、Rerank',
-    items: [sections[3]] // retrieve
+    desc: '向量检索、混合检索、Rerank、冲突检测',
+    items: [sections[3]] // ④
   },
   {
     key: 'context',
     label: '上下文处理',
-    desc: '父块注入、文档分级、上下文压缩',
-    items: [sections[4], sections[5], sections[6], sections[7]] // parent, grading, compress, inject
+    desc: '父块注入、文档分级、压缩重排、历史注入',
+    items: [sections[4], sections[5], sections[6], sections[7], sections[8]] // ⑤⑥⑦⑧⑨
   },
   {
     key: 'answer',
     label: '应答生成',
-    desc: 'LLM 应答模型配置、生成增强',
-    items: [sections[8], sections[12]] // answer, generation
+    desc: 'LLM 应答模型配置、Self-RAG 生成自检',
+    items: [sections[9], sections[10]] // ⑩⑪
   },
   {
     key: 'post-process',
     label: '后置处理',
     desc: '会话标题生成、摘要构建、长期记忆',
-    items: [sections[9], sections[10]] // postproc, longterm
+    items: [sections[11], sections[12]] // ⑫⑬
   },
   {
-    key: 'other',
-    label: '其他配置',
-    desc: '提示词优化等独立配置',
-    items: [sections[11]] // prompt-opt
+    key: 'tool',
+    label: '工具配置',
+    desc: '提示词优化等独立工具',
+    items: [sections[13]] // prompt-opt
   }
 ]
 
@@ -1151,12 +1154,12 @@ const currentGroupItems = computed(() => {
 // 获取分组颜色
 const getGroupColor = (key: string): string => {
   const colors: Record<string, string> = {
-    'pre-query': '#f59e0b',      // 琥珀色
-    'retrieval': '#06b6d4',      // 青色
-    'context': '#8b5cf6',        // 紫色
-    'answer': '#f97316',         // 橙色
-    'post-process': '#0d9488',    // 蓝绿色
-    'other': '#64748b'           // 灰色
+    'pre-query':    '#f59e0b', // 琥珀色
+    'retrieval':    '#06b6d4', // 青色
+    'context':      '#8b5cf6', // 紫色
+    'answer':       '#f97316', // 橙色
+    'post-process': '#0d9488', // 蓝绿色
+    'tool':         '#64748b', // 灰色
   }
   return colors[key] || '#6b7280'
 }
@@ -1179,14 +1182,16 @@ watch(activeSection, (newSection) => {
 
 const getSectionEnabled = (key: string): boolean => {
   switch (key) {
-    case 'rewrite':   return !!(config.value.rewrite_scene?.enabled || config.value.memory_config?.rewrite_context_enabled)
-    case 'expansion': return config.value.expansion_scene_enabled ?? false
-    case 'parent':    return config.value.retrieval_config?.enable_parent_context ?? false
-    case 'grading':   return config.value.retrieval_config?.grading_scene?.enabled ?? false
-    case 'compress':  return config.value.retrieval_config?.compression_scene?.enabled ?? false
-    case 'inject':    return config.value.memory_config?.inject_enabled ?? false
-    case 'postproc':  return config.value.memory_config?.summary_scene?.enabled ?? false
-    case 'longterm':  return config.value.memory_config?.long_term?.enabled ?? false
+    case 'rewrite':    return !!(config.value.rewrite_scene?.enabled || config.value.memory_config?.rewrite_context_enabled)
+    case 'expansion':  return config.value.expansion_scene_enabled ?? false
+    case 'parent':     return config.value.retrieval_config?.enable_parent_context ?? false
+    case 'grading':    return config.value.retrieval_config?.grading_scene?.enabled ?? false
+    case 'compress':   return config.value.retrieval_config?.compression_scene?.enabled ?? false
+    case 'reorder':    return (config.value.retrieval_config as any)?.context_reorder?.enabled ?? true
+    case 'inject':     return config.value.memory_config?.inject_enabled ?? false
+    case 'self-check': return (config.value.retrieval_config as any)?.self_check?.enabled ?? false
+    case 'postproc':   return config.value.memory_config?.summary_scene?.enabled ?? false
+    case 'longterm':   return config.value.memory_config?.long_term?.enabled ?? false
     default: return false
   }
 }
