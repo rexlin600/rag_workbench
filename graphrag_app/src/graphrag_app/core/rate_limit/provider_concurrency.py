@@ -33,14 +33,20 @@ from typing import Dict, Optional
 # provider_lower → {llm, embed, rerank}
 # 0 = 该 provider 不提供此类接口，跳过限流
 _DEFAULT_CONCURRENCY: Dict[str, Dict[str, int]] = {
-    # Alibaba DashScope
-    # qwen-turbo 600 RPM / qwen-plus 300 RPM / qwen-max 120 RPM → 保守取 5
-    # text-embedding-v3 单批 25 条，实测 3 并发稳定
-    "alibaba":   {"llm": 5, "embed": 3, "rerank": 5},
-    "aliyun":    {"llm": 5, "embed": 3, "rerank": 5},
-    "dashscope": {"llm": 5, "embed": 3, "rerank": 5},
-    "qwen":      {"llm": 5, "embed": 3, "rerank": 5},
-    "tongyi":    {"llm": 5, "embed": 3, "rerank": 5},
+    # Alibaba DashScope（百炼）
+    # qwen3.6-plus / qwen3.6-flash：RPM=30,000、TPM=10,000,000（2025 年 DashScope 标准配额）
+    # 安全并发推算（取 RPM 和 TPM 两者较小值）：
+    #   RPM 维度：30,000 RPM ÷ 60s × 平均响应 3s × 0.7 安全系数 ≈ 1,050（RPM 不是瓶颈）
+    #   TPM 维度：10,000,000 TPM ÷ 60s ÷ 2,500 tokens/call × 3s × 0.3 安全系数 ≈ 20
+    # → 取 20（同时考虑聊天/检索/评测等多业务共享同一 API Key 的余量）
+    # text-embedding-v3：RPM=1,000 ÷ 60 × 0.2s × 0.7 ≈ 2; 保守取 5（批量接口单次多条）
+    # rerank：单次较慢（~0.5s），RPM=500 ÷ 60 × 0.5s × 0.7 ≈ 3; 取 5
+    # 如需细调，用环境变量覆盖：LLM_CONCURRENCY_ALIBABA=N / EMBED_CONCURRENCY_ALIBABA=N
+    "alibaba":   {"llm": 20, "embed": 5, "rerank": 5},
+    "aliyun":    {"llm": 20, "embed": 5, "rerank": 5},
+    "dashscope": {"llm": 20, "embed": 5, "rerank": 5},
+    "qwen":      {"llm": 20, "embed": 5, "rerank": 5},
+    "tongyi":    {"llm": 20, "embed": 5, "rerank": 5},
 
     # DeepSeek
     # deepseek-chat 60 RPM (~2-4s/call) → 3 并发

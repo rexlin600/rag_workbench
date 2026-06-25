@@ -49,6 +49,10 @@ NODE_META: Dict[str, Dict[str, str]] = {
     "complete":         {"label": "LLM生成回答",  "type": "generate"},
     "early_return":     {"label": "提前返回",      "type": "early"},
     "__end__":          {"label": "流程结束",      "type": "end"},
+    "context_reorder":  {"label": "上下文重排",    "type": "reorder"},
+    "self_check":       {"label": "生成自检",      "type": "selfcheck"},
+    "session_summary":  {"label": "会话摘要",      "type": "summary"},
+    "memory_extract":   {"label": "长期记忆更新",  "type": "memextract"},
 }
 
 # ── 阶段分组 ──────────────────────────────────────────────
@@ -83,7 +87,13 @@ GROUP_DEFS: List[Tuple[str, str, str, str, str, int, int, List[List[Optional[str
         ["crag_rewrite", None]
     ]),
     ("S6", "⑥ 生成输出",   "#f0fdf4", "#bbf7d0", "#166534", 0, 5, [
-        ["complete"]
+        ["context_reorder"],
+        ["complete"],
+        ["self_check"],
+    ]),
+    ("S7", "⑦ 会话后处理", "#fdf4ff", "#e9d5ff", "#6b21a8", 0, 6, [
+        ["session_summary"],
+        ["memory_extract"],
     ]),
 ]
 
@@ -113,10 +123,15 @@ EDGE_DEFS: List[Tuple[str, str, Optional[str], bool]] = [
     ("grade_documents",  "crag_correct",     "触发纠错",   True),
     ("grade_documents",  "web_search_retrieve", "Web搜索降级", True),
     ("web_search_retrieve", "grade_documents",  "重新评级",  False),
-    ("crag_correct",     "crag_rewrite",     None,         False),
-    ("crag_rewrite",     "expand_query",     None,         False),
-    ("compress_context", "complete",         None,         False),
-    ("complete",         "__end__",          None,         False),
+    ("crag_correct",     "crag_rewrite",     None,                 False),
+    ("crag_rewrite",     "expand_query",     None,                 False),
+    ("compress_context", "context_reorder",  None,                 False),
+    ("context_reorder",  "complete",         None,                 False),
+    ("complete",         "self_check",       None,                 False),
+    ("self_check",       "__end__",          None,                 False),
+    ("self_check",       "complete",         "unsupported·重生成", True),
+    ("__end__",          "session_summary",  "异步",               True),
+    ("__end__",          "memory_extract",   "异步",               True),
 ]
 
 
@@ -293,8 +308,15 @@ HANDLE_DEFS: Dict[Tuple[str, str], Tuple[str, str]] = {
     # CRAG 回流：底部拉向左侧
     ("crag_rewrite", "expand_query"): ("s-bottom", "t-bottom"),
     
-    ("compress_context", "complete"): ("s-right", "t-left"),
-    ("complete", "__end__"): ("s-right", "t-left"),
+    ("compress_context", "context_reorder"): ("s-right", "t-left"),
+    # S6 内部
+    ("context_reorder",  "complete"):        ("s-bottom", "t-top"),
+    ("complete",         "self_check"):      ("s-bottom", "t-top"),
+    ("self_check",       "__end__"):         ("s-right",  "t-left"),
+    ("self_check",       "complete"):        ("s-left",   "t-left"),
+    # 会话后处理（S7）
+    ("__end__",          "session_summary"): ("s-right",  "t-left"),
+    ("__end__",          "memory_extract"):  ("s-bottom", "t-left"),
 }
 
 
@@ -374,6 +396,9 @@ def build_flow_data(
             grading_on = active_nodes.get("grade_documents", False)
             crag_on = active_nodes.get("crag_correct", False)
             web_search_on = active_nodes.get("web_search_retrieve", False)
+            self_check_on = active_nodes.get("self_check", False)
+            session_summary_on = active_nodes.get("session_summary", False)
+            memory_extract_on = active_nodes.get("memory_extract", False)
 
             if src == "__start__" and tgt == "resolve_config":
                 is_edge_active = True
@@ -411,10 +436,20 @@ def build_flow_data(
                 is_edge_active = crag_on
             elif src == "crag_rewrite" and tgt == "expand_query":
                 is_edge_active = crag_on
-            elif src == "compress_context" and tgt == "complete":
+            elif src == "compress_context" and tgt == "context_reorder":
                 is_edge_active = True
-            elif src == "complete" and tgt == "__end__":
+            elif src == "context_reorder" and tgt == "complete":
                 is_edge_active = True
+            elif src == "complete" and tgt == "self_check":
+                is_edge_active = True
+            elif src == "self_check" and tgt == "__end__":
+                is_edge_active = True
+            elif src == "self_check" and tgt == "complete":
+                is_edge_active = self_check_on
+            elif src == "__end__" and tgt == "session_summary":
+                is_edge_active = session_summary_on
+            elif src == "__end__" and tgt == "memory_extract":
+                is_edge_active = memory_extract_on
 
         edge: Dict[str, Any] = {
             "id": f"e{idx}_{src}_{tgt}",

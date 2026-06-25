@@ -574,7 +574,13 @@ async def rewrite_query(state: dict, *, service, session, request) -> dict:
     否则，执行独立查询重写。
     允许返回原始问题（若问题已清晰独立）。
     CRAG 纠错路径不经过本节点，由 crag_rewrite 节点专门处理。
+    eval_mode=True 时跳过 LLM 重写，直接透传原始问题，减少评测时不必要的 LLM 调用。
     """
+    # 评测轻量模式：跳过重写，透传原始问题
+    if getattr(request, "eval_mode", False):
+        logger.debug("[查询重写] eval_mode=True，跳过重写，透传原始问题")
+        return {"query_text": state["question"], "rewrite_applied": False, "memory_context_for_rewrite": ""}
+
     config = state["config"]
     memory_config = getattr(config, "memory_config", None)
     session_id = getattr(request, "session_id", None)
@@ -691,7 +697,13 @@ async def expand_query(state: dict, *, service, session, request) -> dict:
     """Step 2.5: 查询扩展 —— 生成多路并行召回的变体问题（可选）。
 
     开关关闭或无 expansion_llm 时写入空列表（同时清除 CRAG 上轮残留）。
+    eval_mode=True 时跳过扩展，直接返回空列表。
     """
+    # 评测轻量模式：跳过扩展，减少 LLM 调用
+    if getattr(request, "eval_mode", False):
+        logger.debug("[查询扩展] eval_mode=True，跳过扩展")
+        return {"expansion_queries": []}
+
     config = state.get("config")
     if config is None:
         return {"expansion_queries": []}

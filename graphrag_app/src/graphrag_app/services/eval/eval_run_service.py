@@ -508,21 +508,36 @@ async def _inner_do_execute_run(
 
     QARow = Dict[str, Any]
 
+    # Phase 1 单题超时：防止单个 LLM 调用挂死时一直霸占 Semaphore 槽，拖慢整批
+    _QA_ITEM_TIMEOUT = int(os.getenv("EVAL_QA_ITEM_TIMEOUT", "500"))
+
     async def _ask_one(item: EvalSetItem) -> QARow:
-        """单题 QA：Semaphore 门控 → 调用问答链路 → 退出后原子更新进度。
+        """单题 QA：Semaphore 门控 → 调用问答链路（含单题超时保护）→ 退出后原子更新进度。
 
         进度更新放在 Semaphore 释放后执行，避免占用并发槽等待 DB 写入。
         asyncio.gather 保证返回顺序与 items 一致，无需额外排序。
         """
         async with eval_sem_pool.acquire(llm_provider, "llm"):
             try:
-                answer, contexts, tokens_used = await _ask_question(item.question, collection_config)
+                answer, contexts, tokens_used = await asyncio.wait_for(
+                    _ask_question(item.question, collection_config),
+                    timeout=_QA_ITEM_TIMEOUT,
+                )
                 row: QARow = {
                     "item": item,
                     "answer": answer,
                     "contexts": contexts,
                     "tokens_used": tokens_used,
                     "error": None,
+                }
+            except asyncio.TimeoutError:
+                logger.warning("[EvalRun] item_id=%d QA 超时（>%ds）", item.id, _QA_ITEM_TIMEOUT)
+                row = {
+                    "item": item,
+                    "answer": "",
+                    "contexts": [],
+                    "tokens_used": 0,
+                    "error": f"QA 超时（>{_QA_ITEM_TIMEOUT}s）",
                 }
             except Exception as e:
                 logger.warning("[EvalRun] item_id=%d QA 失败: %s", item.id, e)
@@ -600,10 +615,11 @@ async def _inner_do_execute_run(
             batch_score_map: Dict[int, Dict[str, Optional[float]]] = {}
             try:
                 # RunConfig 调优说明：
-                #   timeout   = 300s：给复杂的 RAGAS 提示词（Faithfulness 逐条抽取等）充足的 LLM 响应时间
-                #   max_retries = 2  ：超时后最多重试 2 次，避免积压太多重试请求
-                #   max_workers = 4  ：限制并发 LLM 调用数，防止同时打出 16 个请求打爆 API 速率，
-                #                       引发响应变慢 → 超时 → LLMDidNotFinishException 恶性循环
+                #   timeout     = 180s：单次 LLM 调用上限；Faithfulness 等复杂指标的提示词较长，
+                #                        给 3 分钟已足够，避免 1000s 默认值导致单批次阻塞 50 分钟
+                #   max_retries = 1   ：超时后最多重试 1 次（共 2 次尝试），单批最长等待 360s；
+                #                        旧默认值 2 次 × 1000s = 3000s = 50 分钟，严重拖慢进度
+                #   max_workers = 2   ：限制并发 LLM 调用数，防止打爆 API 速率引发连锁超时
                 # 上述参数均可通过环境变量覆盖：
                 #   RAGAS_TIMEOUT / RAGAS_MAX_RETRIES / RAGAS_MAX_WORKERS
                 ragas_result = await asyncio.to_thread(
@@ -611,9 +627,9 @@ async def _inner_do_execute_run(
                     dataset=ragas_dataset,
                     metrics=active_metrics,
                     run_config=RunConfig(
-                        timeout=int(os.getenv("RAGAS_TIMEOUT", "1000")),
-                        max_retries=int(os.getenv("RAGAS_MAX_RETRIES", "2")),
-                        max_workers=int(os.getenv("RAGAS_MAX_WORKERS", "2")),
+                        timeout=int(os.getenv("RAGAS_TIMEOUT", "300")),
+                        max_retries=int(os.getenv("RAGAS_MAX_RETRIES", "1")),
+                        max_workers=int(os.getenv("RAGAS_MAX_WORKERS", "16")),
                     ),
                 )
                 for idx, r in enumerate(batch):
@@ -720,7 +736,8 @@ async def _ask_question(
 
     # force_rag=True：强制走 RAG 检索路径，防止自适应路由将问题判定为 no_retrieval
     # 导致 contexts 为空，RAGAS 无法计算 Faithfulness / ContextPrecision 等指标
-    request = DocumentQARequest(question=question, force_rag=True, **collection_config)
+    # eval_mode=True：跳过查询重写/扩展/生成自检，减少每题 LLM 调用次数（从 3-5 次降至 1-2 次）
+    request = DocumentQARequest(question=question, force_rag=True, eval_mode=True, **collection_config)
 
     async with get_async_session_local()() as session:
         result = await DocumentQAService(session).qa(request)

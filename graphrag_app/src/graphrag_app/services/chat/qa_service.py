@@ -1957,9 +1957,11 @@ class DocumentQAService:
         _r_tokens = getattr(llm_response, 'reasoning_tokens', None)
 
         # 3.1 Self-RAG 生成自检（非流式：unsupported 时加固重生成，仍不支撑则追加免责声明）
+        # eval_mode=True 时跳过：评测由 RAGAS 外部评估答案质量，自检反而浪费 LLM 调用
         self_check_stats = None
         sc_cfg = getattr(resolved, "self_check_cfg", None)
-        if sc_cfg and getattr(sc_cfg, "enabled", False) and ctx.search_results is not None:
+        if sc_cfg and getattr(sc_cfg, "enabled", False) and ctx.search_results is not None \
+                and not getattr(request, "eval_mode", False):
             sc_llm = getattr(resolved, "self_check_llm", None) or answer_llm
             verdict, reasoning = await self._self_check(
                 request.question, answer_content, ctx.search_results, sc_llm, sc_cfg,

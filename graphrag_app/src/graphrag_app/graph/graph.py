@@ -58,6 +58,26 @@ RAG_NODE_META: Dict[str, Dict[str, str]] = {
         "description": "交叉验证融合结果中的事实矛盾",
         "color": "#d97706", "icon": "warning"
     },
+    "context_reorder": {
+        "label": "上下文重排",
+        "description": "V形重排（Lost-in-the-Middle，Liu et al. 2023）：最相关文档置首尾、最不相关置中部，缓解LLM对长上下文中部的遗忘效应，零额外LLM成本",
+        "color": "#7c3aed", "icon": "reorder",
+    },
+    "self_check": {
+        "label": "生成自检",
+        "description": "Self-RAG（Asai et al. 2023）：LLM评估答案与检索上下文的一致性；unsupported时非流式路径触发加固重生成（最多max_retries次），仍不支撑则追加免责声明",
+        "color": "#0ea5e9", "icon": "verify",
+    },
+    "session_summary": {
+        "label": "会话摘要",
+        "description": "后台异步：用快速LLM对本轮对话滚动压缩，更新会话摘要（短期记忆）；支持every_turn/on_overflow两种触发策略",
+        "color": "#d97706", "icon": "summary",
+    },
+    "memory_extract": {
+        "label": "长期记忆更新",
+        "description": "后台异步：mem0对新增对话轮次执行记忆抽取（ADD/UPDATE/DELETE自动决策），同步刷新跨会话用户画像",
+        "color": "#7c3aed", "icon": "memory-write",
+    },
 }
 
 # ── Mermaid 节点定义（node_id → 主标题, 形状, 默认 class）──────────────
@@ -85,6 +105,10 @@ _NODE_MAP: Dict[str, tuple] = {
     "__end__":          ("流程结束",      "stadium", "endNode"),
     "web_search_retrieve": ("Web搜索降级",  "rect",  "webSearchNode"),
     "conflict_check":      ("冲突检测",      "rect",  "conflictCheckNode"),
+    "context_reorder":     ("上下文重排",    "rect",  "reorderNode"),
+    "self_check":          ("生成自检",      "rect",  "selfCheckNode"),
+    "session_summary":     ("会话摘要",      "rect",  "summaryNode"),
+    "memory_extract":      ("长期记忆更新",  "rect",  "memExtractNode"),
 }
 
 # ── Mermaid 阶段分组（多列布局：主图 LR + subgraph 内部 TB）────────────
@@ -101,7 +125,9 @@ _SUBGRAPH_GROUPS = [
     ("S5", "⑤ 质量保障",   "#fef2f2", "#fecaca", "#991b1b",
      ["grade_documents", "crag_correct", "crag_rewrite", "web_search_retrieve", "compress_context"]),
     ("S6", "⑥ 生成输出",   "#f0fdf4", "#bbf7d0", "#166534",
-     ["complete", "__end__"]),
+     ["context_reorder", "complete", "self_check", "__end__"]),
+    ("S7", "⑦ 会话后处理", "#fdf4ff", "#e9d5ff", "#6b21a8",
+     ["session_summary", "memory_extract"]),
 ]
 
 # ── Mermaid 边定义（固定拓扑，永不删除）────────────────────────────────
@@ -130,10 +156,15 @@ _EDGES = [
     ("grade_documents",  "crag_correct",     "触发纠错",   "dashed"),
     ("grade_documents",  "web_search_retrieve", "Web搜索降级", "dashed"),
     ("web_search_retrieve", "grade_documents", "重新评级",  "solid"),
-    ("crag_correct",     "crag_rewrite",     None,         "solid"),
-    ("crag_rewrite",     "expand_query",     None,         "solid"),
-    ("compress_context", "complete",         None,         "solid"),
-    ("complete",         "__end__",          None,         "solid"),
+    ("crag_correct",     "crag_rewrite",     None,                 "solid"),
+    ("crag_rewrite",     "expand_query",     None,                 "solid"),
+    ("compress_context", "context_reorder",  None,                 "solid"),
+    ("context_reorder",  "complete",         None,                 "solid"),
+    ("complete",         "self_check",       None,                 "solid"),
+    ("self_check",       "__end__",          None,                 "solid"),
+    ("self_check",       "complete",         "unsupported·重生成", "dashed"),
+    ("__end__",          "session_summary",  "异步",               "dashed"),
+    ("__end__",          "memory_extract",   "异步",               "dashed"),
 ]
 
 _CLASS_DEFS = """\tclassDef startNode fill:#f8fafc,stroke:#94a3b8,color:#334155,stroke-width:1.5px;
@@ -159,7 +190,11 @@ _CLASS_DEFS = """\tclassDef startNode fill:#f8fafc,stroke:#94a3b8,color:#334155,
 \tclassDef endNode fill:#ede9fe,stroke:#8b5cf6,color:#5b21b6,stroke-width:1.5px;
 \tclassDef disabledNode fill:#f1f5f9,stroke:#cbd5e1,color:#94a3b8,stroke-width:1px,stroke-dasharray:4 3;
 \tclassDef webSearchNode fill:#e0f9ff,stroke:#0ea5e9,color:#0369a1,stroke-width:1.5px;
-\tclassDef conflictCheckNode fill:#fffbeb,stroke:#d97706,color:#92400e,stroke-width:1.5px;"""
+\tclassDef conflictCheckNode fill:#fffbeb,stroke:#d97706,color:#92400e,stroke-width:1.5px;
+\tclassDef reorderNode fill:#f5f3ff,stroke:#7c3aed,color:#4c1d95,stroke-width:1.5px;
+\tclassDef selfCheckNode fill:#e0f9ff,stroke:#0ea5e9,color:#0369a1,stroke-width:1.5px;
+\tclassDef summaryNode fill:#fffbeb,stroke:#d97706,color:#92400e,stroke-width:1.5px;
+\tclassDef memExtractNode fill:#fdf4ff,stroke:#a855f7,color:#6b21a8,stroke-width:1.5px;"""
 
 
 def build_active_nodes(full_config: Dict[str, Any]) -> Dict[str, bool]:
@@ -227,6 +262,14 @@ def build_active_nodes(full_config: Dict[str, Any]) -> Dict[str, bool]:
             (retrieval_config.get("web_search_fallback") or {}).get("enabled")
         ),
         "adaptive_routing": adaptive_enabled,
+        "context_reorder": (retrieval_config.get("context_reorder") or {}).get("enabled", True),
+        "self_check": bool(
+            (retrieval_config.get("self_check") or {}).get("enabled")
+        ),
+        "session_summary": bool(
+            (memory_config.get("summary_scene") or {}).get("enabled")
+        ),
+        "memory_extract": long_term_on,
     }
 
 
@@ -246,6 +289,14 @@ def build_disabled_reasons(full_config: Dict[str, Any], active_nodes: Dict[str, 
             reasons[nid] = "冲突检测未启用"
         elif nid == "web_search_retrieve":
             reasons[nid] = "Web搜索降级未启用"
+        elif nid == "context_reorder":
+            reasons[nid] = "重排未启用"
+        elif nid == "self_check":
+            reasons[nid] = "生成自检未启用"
+        elif nid == "session_summary":
+            reasons[nid] = "会话摘要未启用"
+        elif nid == "memory_extract":
+            reasons[nid] = "长期记忆未启用"
         else:
             reasons[nid] = "已关闭"
     return reasons
@@ -386,6 +437,34 @@ def build_node_params(full_config: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
         params["conflict_check"] = {
             "params": f"top_k={conflict_cfg.get('top_k_to_check', 5)}",
             "llm_id": conflict_cfg.get("llm_config_id"),
+        }
+
+    # context_reorder
+    reorder_cfg = retrieval.get("context_reorder") or {}
+    params["context_reorder"] = {
+        "params": f"min_chunks={reorder_cfg.get('min_chunks', 3)}"
+    }
+
+    # self_check
+    sc_cfg = retrieval.get("self_check") or {}
+    params["self_check"] = {
+        "params": f"max_retries={sc_cfg.get('max_retries', 1)}",
+        "llm_id": sc_cfg.get("llm_config_id"),
+    }
+
+    # session_summary
+    summary_scene = memory.get("summary_scene") or {}
+    update_strategy = summary_scene.get("summary_update", "on_overflow") or "on_overflow"
+    params["session_summary"] = {
+        "params": f"触发={update_strategy}",
+        "llm_id": summary_scene.get("llm_config_id"),
+    }
+
+    # memory_extract
+    long_term_params = memory.get("long_term") or {}
+    if long_term_params.get("enabled"):
+        params["memory_extract"] = {
+            "params": f"top_k={long_term_params.get('retrieval_top_k', 5)}"
         }
 
     return params

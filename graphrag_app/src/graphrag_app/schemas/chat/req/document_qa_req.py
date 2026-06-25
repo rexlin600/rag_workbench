@@ -38,6 +38,7 @@ class DocumentQARequest(BaseModel):
     thinking_enabled: Optional[bool] = Field(None, description="是否开启思考模式（None = 沿用 preset 默认值）")
     user_id: Optional[int] = Field(None, description="用户 ID（服务内部注入，长期记忆召回用；不由客户端传入）")
     force_rag: bool = Field(False, description="强制走 RAG 检索路径，忽略自适应路由（评测场景使用，防止 no_retrieval 意图导致 contexts 为空）")
+    eval_mode: bool = Field(False, description="评测轻量模式：跳过查询重写、查询扩展、生成自检，减少每题 LLM 调用次数，提升评测吞吐，同时避免触发 API 限流")
 
     model_config = ConfigDict(
         json_schema_extra={

@@ -286,6 +286,29 @@
               </p>
             </div>
 
+            <!-- 评测 Pipeline 说明 -->
+            <div class="px-4 py-3 bg-blue-50 border border-blue-100 rounded-xl text-xs text-blue-700 space-y-1.5">
+              <div class="flex items-center gap-1.5 font-semibold text-blue-800">
+                <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                </svg>
+                评测 Pipeline 说明（轻量模式）
+              </div>
+              <div class="flex flex-wrap gap-x-4 gap-y-1">
+                <div class="flex items-center gap-1">
+                  <span class="w-1.5 h-1.5 rounded-full bg-green-500 shrink-0"></span>
+                  <span class="text-green-700 font-medium">执行：</span>
+                  <span>向量检索 · 精排 · LLM 生成答案</span>
+                </div>
+                <div class="flex items-center gap-1">
+                  <span class="w-1.5 h-1.5 rounded-full bg-gray-400 shrink-0"></span>
+                  <span class="text-gray-500 font-medium">跳过：</span>
+                  <span class="text-gray-500">查询重写 · 查询扩展 · 生成自检</span>
+                </div>
+              </div>
+              <p class="text-blue-600 leading-relaxed">跳过的节点在评测中意义有限，减少每题约 2–4 次 LLM 调用，提升吞吐并降低限流风险。</p>
+            </div>
+
             <div v-if="createError" class="p-3 text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg">
               {{ createError }}
             </div>
