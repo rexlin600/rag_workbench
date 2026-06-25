@@ -48,11 +48,11 @@ cd graphrag_app/src/graphrag_app && ./setup.sh
 ### 数据库初始化
 
 ```bash
-# DocStudio（6 张表 + 种子数据）
+# DocStudio（7 张表 + 种子数据）
 createdb doc_studio
 psql -d doc_studio -f doc_studio/sql/init.sql
 
-# Graphrag App（10 张表 + 种子数据）
+# Graphrag App（17 张表 + 种子数据）
 createdb graphrag_app
 psql -d graphrag_app -f graphrag_app/sql/init.sql
 ```
@@ -97,7 +97,7 @@ cd graphrag_app/web && npm run dev
 1. **数据加工** — 文档加载 → 切块 → 嵌入（向量化）→ 入库
 2. **资源管理** — 集合/切片/文档/向量数据的查看和管理
 
-数据库：`doc_studio`（6 张表：users, embedding_models, vector_database, document_loaders, chunking_strategies, collection_metadata）
+数据库：`doc_studio`（7 张表：users, embedding_models, vector_database, document_loaders, chunking_strategies, collection_metadata, llm_config）
 
 ### Graphrag App — RAG 应用
 
@@ -109,7 +109,7 @@ cd graphrag_app/web && npm run dev
 - 内嵌 engine 运行时，不依赖 DocStudio 的任何 API
 - 检索管线：查询扩展（独立 LLM）→ 多路并行向量召回 → RRF 融合 → Rerank → Top-N → 长上下文重排（V 形 / LITM）→ LLM 生成 → Self-RAG 自检
 
-数据库：`graphrag_app`（10 张表）
+数据库：`graphrag_app`（17 张表：users, llm_config, embedding_config, rerank_config, prompt_template, qa_config_defaults, chat_sessions, messages, message_retrieval_details, user_memory_profiles, vector_database, web_search_config, eval_sets, eval_set_items, eval_config, eval_runs, eval_run_items）
 
 ## 开发指南
 
