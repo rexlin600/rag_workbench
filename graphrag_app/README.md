@@ -16,13 +16,15 @@ graphrag_app/
 ├── src/graphrag_app/                    # ★ Python src layout（pyproject.toml / uv.lock / setup.sh 在此）
 │   ├── main.py                          # FastAPI 入口（port 8080）
 │   ├── core/                            # config, database, cache, auth, logger
-│   ├── engine/                          # ★ 内嵌运行时：llm/, embed/, rerank/, search/, tokenizer/
+│   ├── engine/                          # ★ 内嵌运行时：llm/, embed/, rerank/, search/, tokenizer/, websearch/, eval/, bm25/
 │   ├── models/                          # ORM: user, llm_config, embedding_config, rerank_config,
-│   │                                    #       search_config, prompt_template, qa_config_defaults,
-│   │                                    #       chat_session, message, message_retrieval_detail
+│   │                                    #       prompt_template, qa_config_defaults,
+│   │                                    #       chat_session, message, message_retrieval_detail,
+│   │                                    #       user_memory_profile, vector_database, web_search_config,
+│   │                                    #       eval_set, eval_set_item, eval_config, eval_run, eval_run_item
 │   ├── schemas/                         # Pydantic + runtime_config dataclass
-│   ├── routers/                         # auth/, chat/, configuration/
-│   ├── services/                        # auth, chat, configuration, memory, retrieval
+│   ├── routers/                         # auth/, chat/, configuration/, eval/
+│   ├── services/                        # auth, chat, configuration, memory, retrieval, eval
 │   ├── graph/                           # LangGraph DAG 节点
 │   └── utils/                           # tokenizer_util, runtime_paths_util, ...
 ├── web/                                 # Vue 3 前端
@@ -55,7 +57,7 @@ createdb graphrag_app
 psql -d graphrag_app -f graphrag_app/sql/init.sql
 ```
 
-> `init.sql` 包含 `COPY ... FROM stdin` 语法，必须用 `psql` 命令行执行；DBeaver / Navicat 等 GUI 不支持。
+> `init.sql` 包含 `COPY ... FROM stdin` 语法，必须用 `psql` 命令行执行；DBeaver / Navicat 等 GUI 不支持（报 *"COPY commands are only supported using the CopyManager API"*）。
 
 ### 备份数据库
 
@@ -170,20 +172,39 @@ LLM 生成答案
 | ⑪ 对话记忆 | 历史轮次 / 摘要阈值 |
 | ⑫ 生成增强 | **长上下文重排** + **Self-RAG 自检** |
 
-## 数据模型（schema = `graphrag`）
+## 数据模型（schema = `graphrag`，17 张表）
+
+### 基础配置
 
 | 表 | 用途 |
 |---|---|
 | `users` | 用户 / 鉴权 |
-| `llm_config` | LLM 配置（含 `tokenizer_path`） |
-| `embedding_config` | embedding 配置（含 `tokenizer_path` / `is_local`） |
-| `rerank_config` | rerank 配置（含 `tokenizer_path`） |
-| `search_config` | 检索配置 |
-| `prompt_template` | 提示词模板 |
-| `qa_config_defaults` | 默认 QA 配置 |
-| `chat_sessions` | 会话 |
-| `messages` | 消息 |
-| `message_retrieval_details` | 检索详情 |
+| `llm_config` | LLM 配置（provider / model_name / parameters / `tokenizer_path`） |
+| `embedding_config` | embedding 配置（`tokenizer_path` / `is_local`） |
+| `rerank_config` | rerank 配置（`tokenizer_path`，支持本地 / 阿里云 / 智谱） |
+| `vector_database` | 向量数据库连接配置（Milvus / Chroma / DashVector） |
+| `web_search_config` | Web 搜索 provider 配置（Tavily / SerpAPI / Bing / 智谱 / 百炼 IQS） |
+| `prompt_template` | 提示词模板（12+ 场景：意图识别 / 重写 / 扩展 / 打分 / 自检 / 冲突检测等） |
+| `qa_config_defaults` | 默认 QA 配置（12 个区块：基础 / 重写 / 扩展 / 意图 / 父块 / 打分 / 压缩 / 冲突 / 记忆 / Web 搜索 / 对话记忆 / 生成增强） |
+
+### 对话 / 检索
+
+| 表 | 用途 |
+|---|---|
+| `chat_sessions` | 会话（title / summary / metadata，软删除） |
+| `messages` | 消息（question / answer / role / `client_message_id` 去重） |
+| `message_retrieval_details` | 检索详情（chunk_id / doc_id / score / `grading_label` / 父块映射） |
+| `user_memory_profiles` | mem0 长期记忆 profile（user_id 级别，跨会话事实提取与注入） |
+
+### 评测（Phase 3.4 RAGAS）
+
+| 表 | 用途 |
+|---|---|
+| `eval_sets` | 评测数据集（name / description / size / `category_distribution`） |
+| `eval_set_items` | 数据集题目（question / ground_truth / category / difficulty / expected_keywords） |
+| `eval_config` | 全局评测配置（已作兜底，发起评测时优先 run 级别绑定） |
+| `eval_runs` | 评测运行记录（`llm_config_id` / `collection_config` / status / 5 项指标均值） |
+| `eval_run_items` | 逐题评测结果（faithfulness / answer_relevancy / context_precision / context_recall / answer_correctness） |
 
 ## 开发命令
 

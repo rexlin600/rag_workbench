@@ -19,7 +19,8 @@ doc_studio/
 │   ├── main.py                          # FastAPI 入口（port 8080）
 │   ├── core/                            # config, database, cache, auth, logger
 │   ├── models/                          # ORM: user, embedding_model, vector_database,
-│   │                                    #       document_loader, chunking_strategy, collection_metadata
+│   │                                    #       document_loader, chunking_strategy, collection_metadata,
+│   │                                    #       llm_config
 │   ├── schemas/                         # Pydantic: auth/, configuration/, pipeline/, resource/
 │   ├── routers/                         # 路由: auth/, configuration/, pipeline/, resource/
 │   ├── services/                        # 业务: auth, configuration, pipeline (engine/embed/loader/chunk/collection)
@@ -118,16 +119,17 @@ CJK 上 cl100k_base 与厂商真 tokenizer 有 ~10% 偏差，对切块预算 / �
 
 前端 `VectorStore.vue` 已切到此接口，存储进度实时显示。
 
-## 数据模型（无 schema 前缀）
+## 数据模型（schema: `platform`，7 张表）
 
 | 表 | 用途 |
 |---|---|
 | `users` | 用户 / 鉴权 |
 | `embedding_models` | embedding 模型注册表（含 `tokenizer_path` / `is_local`） |
-| `vector_database` | 向量数据库连接配置 |
-| `document_loaders` | 文档加载器策略注册 |
-| `chunking_strategies` | 切块策略注册 |
-| `collection_metadata` | Collection 与 embedding 模型的绑定关系 |
+| `vector_database` | 向量数据库连接配置（Milvus / Chroma / DashVector） |
+| `document_loaders` | 文档加载器策略注册（15 种格式） |
+| `chunking_strategies` | 切块策略注册（simple / layered / semantic / parent_child / no_chunk） |
+| `collection_metadata` | Collection 与 embedding 模型的绑定关系（含 `enable_hybrid_search` / `enable_parent_child`） |
+| `llm_config` | LLM 配置管理（provider / model_name / parameters，支持 OpenAI / Anthropic / Doubao / DeepSeek / AliCloud 等） |
 
 ## 鉴权
 
