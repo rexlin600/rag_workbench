@@ -1,13 +1,13 @@
 # Graphrag App — RAG 应用
 
-独立 RAG 应用：知识问答、多轮记忆、流式输出、LangGraph DAG 编排。
+独立 RAG 应用：知识问答、多轮记忆、混合检索、流式输出、LangGraph DAG 编排与 RAGAS 评测。
 
 ## 服务定位
 
-- 拥有自己的用户 / 鉴权 / LLM / Embedding / Rerank / Search 配置（与 doc_studio 完全独立）
-- 内嵌 engine 运行时（embed / rerank / search / tokenizer），**不依赖 doc_studio 的任何 API**
-- LangGraph DAG：`resolve_config → classify_intent → [early_return | build_memory → rewrite_query → retrieve → END]`
-- 后生成管线（LangGraph 之外）：`_build_prompts（LITM 重排）→ LLM 生成 → Self-RAG 自检 → 响应`
+- 拥有自己的用户 / 鉴权 / LLM / Embedding / Rerank / Search / WebSearch / Eval 配置（与 doc_studio 完全独立）
+- 内嵌 engine 运行时（llm / embed / rerank / search / tokenizer / websearch / eval / bm25），**不依赖 doc_studio 的任何 API**
+- LangGraph DAG：`resolve_config → classify_intent → [early_return | preload_memory → rewrite_query → expand_query → vector_retrieve → merge_results → conflict_check → rerank/top_k_filter → inject_parent → grade_documents → compress_context → complete]`
+- 后生成管线（LangGraph 之外）：`_build_prompts（去重 + Token 裁剪 + LITM V 形重排）→ LLM 生成 → Self-RAG 自检 → 响应`
 
 ## 目录结构
 
@@ -22,18 +22,35 @@ graphrag_app/
 │   │                                    #       chat_session, message, message_retrieval_detail,
 │   │                                    #       user_memory_profile, vector_database, web_search_config,
 │   │                                    #       eval_set, eval_set_item, eval_config, eval_run, eval_run_item
-│   ├── schemas/                         # Pydantic + runtime_config dataclass
-│   ├── routers/                         # auth/, chat/, configuration/, eval/
+│   ├── schemas/                         # Pydantic + runtime_config dataclass + QA 分区 DTO
+│   ├── routers/                         # auth/, chat/, configuration/, eval/, resource/
 │   ├── services/                        # auth, chat, configuration, memory, retrieval, eval
 │   ├── graph/                           # LangGraph DAG 节点
+│   ├── tests/                           # 后端单元测试 / 集成测试
 │   └── utils/                           # tokenizer_util, runtime_paths_util, ...
 ├── web/                                 # Vue 3 前端
-├── sql/init.sql                         # 10 张表 + 种子数据
+├── sql/init.sql                         # 17 张表 + 种子数据
 ├── setup.sh                             # 一键安装脚本
 └── backup.sh                            # 数据库备份脚本（写入 init.sql）
 ```
 
 ## 快速开始
+
+### 环境要求
+
+- Python >= 3.10
+- Node.js >= 20（前端 `package.json` 要求）
+- PostgreSQL 13+
+- Redis 6+
+- [uv](https://docs.astral.sh/uv/)
+
+### 一键安装
+
+```bash
+cd graphrag_app
+./setup.sh install                        # 默认安装后端/前端依赖，并下载 spaCy en_core_web_sm
+./setup.sh clean                          # 清理安装产物
+```
 
 ### 后端
 
@@ -77,17 +94,19 @@ cd graphrag_app
 | `RAGWB_LOG_DIR` | API 日志、脚本日志 | `~/Library/Logs/RAG Workbench` |
 | `HF_ENDPOINT` | HuggingFace 镜像（国内推荐 `https://hf-mirror.com`） | `https://huggingface.co` |
 
+Linux 默认目录分别为 `~/.local/share/rag-workbench`、`~/.cache/rag-workbench`、`~/.local/state/rag-workbench`。
+
 HuggingFace 环境变量（`HF_HOME` / `HF_HUB_CACHE` / `SENTENCE_TRANSFORMERS_HOME`）由 `main.py` 在所有 HF 库 import 之前自动设置到 `RAGWB_CACHE_DIR/huggingface/`。
 
 ## Tokenizer 策略
 
-`graphrag.llm_config` 和 `graphrag.rerank_config` 表新增 `tokenizer_path` 列：
+`graphrag.embedding_config`、`graphrag.llm_config` 和 `graphrag.rerank_config` 表均包含 `tokenizer_path` 列：
 
 - 显式 DB 配置优先（NULL 时退化到 `cl100k_base`）
 - 在线 provider 全部映射到 `cl100k_base`，走 tiktoken，零 HF 下载
 - 调用链：`count_llm_tokens(text, provider, model_name, tokenizer_path)` 将 DB 字段一路下传到计数函数
 
-迁移 SQL（手动执行）：
+如果从旧库升级，可手动补齐列和默认值：
 
 ```sql
 ALTER TABLE graphrag.llm_config    ADD COLUMN IF NOT EXISTS tokenizer_path varchar(256);
@@ -110,20 +129,20 @@ UPDATE graphrag.embedding_config SET tokenizer_path = 'cl100k_base' WHERE is_loc
   ↓
 [LangGraph DAG]
   ├── resolve_config（加载并缓存配置，TTL 30s）
-  ├── classify_intent（意图路由）
-  │     ├── early_return（quick_reply / no_retrieval）
-  │     └── build_memory → rewrite_query → retrieve
+  ├── classify_intent → intent_gate（意图路由）
+  │     ├── early_return（chitchat / out_of_scope / quick_reply / no_retrieval）
+  │     └── preload_memory → rewrite_query → expand_query
   │
-  │     [retrieve 节点内部]
-  │       原始问题
-  │         ↓ [查询扩展（独立 ExpansionScene LLM）]
-  │       asyncio.gather 多路并行向量召回
-  │         ↓ RRF 融合去重（retrieve_n 候选池）
-  │       [Rerank 精排]
-  │         ↓ Top-N 输出
-  │       inject_parent → grade_documents → route_after_grading
-  │         ├── crag_correct → crag_rewrite（CRAG 纠错换向）
-  │         └── compress_context → conflict_check → complete
+  ├── vector_retrieve（多路并行向量召回）
+  │     ├── bm25_retrieve（可选：混合检索）
+  │     └── merge_results（RRF 融合去重，retrieve_n 候选池）
+  ├── conflict_check（可选：冲突检测）
+  ├── rerank（可选：精排）→ top_k_filter
+  ├── inject_parent（可选：父块注入）
+  ├── grade_documents → route_after_grading
+  │     ├── crag_correct → crag_rewrite → expand_query（CRAG 纠错换向循环）
+  │     ├── web_search_retrieve → grade_documents（Web Search 降级循环）
+  │     └── compress_context → complete
   ↓
 [检索结果 + RAGState]
   ↓
@@ -146,31 +165,40 @@ LLM 生成答案
 |---|---|---|
 | 检索 | `top_k` | 最终输出条数（无 Rerank 时直接截取） |
 | 检索 | `retrieve_n` | RRF 融合候选池大小（供 Rerank 精排） |
-| 检索 | `recall_top_k` | 单路向量召回数（开启 Rerank 时扩大召回窗口） |
-| 检索 | `expansion_scene.llm_config_id` | 查询扩展独立使用的 LLM |
+| 检索 | `enable_hybrid_search` | 是否开启 BM25 + 向量混合检索 |
+| 检索 | `enable_rerank` / `rerank_top_n` | 是否精排，以及精排后候选数量 |
+| 检索 | `query_expansion_enabled` / `expansion_scene` | 查询扩展开关与独立 LLM 场景配置 |
 | 上下文 | `compression_scene` | 上下文压缩（embedding 过滤 / LLM 抽取双模式） |
+| 上下文 | `conflict_check` | 检索结果冲突检测配置 |
 | 生成增强 | `context_reorder.enabled` | 是否开启长上下文 V 形重排（默认 `true`） |
 | 生成增强 | `context_reorder.min_chunks` | 触发重排的最小 chunk 数（默认 `3`） |
 | 生成增强 | `self_check.enabled` | 是否开启 Self-RAG 生成自检（默认 `false`） |
 | 生成增强 | `self_check.max_retries` | 非流式加固重生成最大次数（0-2，默认 `1`） |
 | 生成增强 | `self_check.llm_config_id` | 自检独立 LLM（留空时沿用应答 LLM） |
+| 纠错 / 降级 | `crag_config.enabled` / `max_correction_rounds` | CRAG 纠错开关与最大轮次 |
+| 纠错 / 降级 | `web_search_fallback` | 知识库不足时的 Web Search 降级策略 |
+| 记忆 | `memory_config.long_term.enabled` | mem0 长期记忆开关 |
 
-所有配置均在前端「问答默认配置」页（`/configuration`）统一管理，按场景分区展示：
+> `recall_top_k` 是运行时推导字段：开启 Rerank 时通常使用 `retrieve_n` 扩大召回窗口，并非 `qa_config_defaults` 的持久化字段。
 
-| 区块 | 说明 |
+所有配置均在前端「问答默认配置」页（`/configuration/qa-defaults`）统一管理，按 6 个 Tab / 14 个 section 展示：
+
+| Section | 说明 |
 |---|---|
-| ① 基础 | 集合 / LLM / 检索参数 |
-| ② 查询重写 | 重写开关 + LLM 选择 |
-| ③ 查询扩展 | 扩展数量 + 独立 LLM |
-| ④ 意图识别 | 自适应路由 + 意图 LLM |
+| ① 意图识别 | `classify_intent` + adaptive routing |
+| ② 查询重写 | `rewrite_query` + 重写参考历史 |
+| ③ 查询扩展 | `expand_query` + 独立 LLM |
+| ④ 知识检索 | 向量召回 / BM25 / RRF / Rerank / Top-K |
 | ⑤ 父块注入 | enable_parent_child + token 预算 |
-| ⑥ 文档打分 | Grading + CRAG 纠错轮次 |
+| ⑥ 文档分级 & CRAG | Grading + CRAG + Web Search 降级 + 冲突检测 |
 | ⑦ 上下文压缩 | 压缩模式 + 阈值 |
-| ⑧ 冲突检测 | 冲突检测 LLM |
-| ⑨ 长期记忆 | mem0 开关 + 记忆条数 |
-| ⑩ Web 搜索 | 降级 Web Search provider |
-| ⑪ 对话记忆 | 历史轮次 / 摘要阈值 |
-| ⑫ 生成增强 | **长上下文重排** + **Self-RAG 自检** |
+| ⑧ 长上下文重排 | 后生成 `_build_prompts` 内 V 形重排 |
+| ⑨ 历史注入 | `complete` 阶段对话历史注入 |
+| ⑩ 应答 LLM | 后生成 answer LLM / 多模型 presets |
+| ⑪ 生成自检 | Self-RAG `_self_check` |
+| ⑫ 会话后处理 | 会话标题 / 摘要异步更新 |
+| ⑬ 长期记忆 | mem0 长期记忆抽取与注入 |
+| 提示词优化 | `fast_llm_config.prompt_optimize` 工具配置 |
 
 ## 数据模型（schema = `graphrag`，17 张表）
 
@@ -209,13 +237,14 @@ LLM 生成答案
 ## 开发命令
 
 ```bash
+cd graphrag_app/src/graphrag_app
 uv sync --extra dev                      # 安装开发依赖
 uv run pytest                            # 运行测试
 uv run ruff check .                      # 代码检查
 uv run black .                           # 格式化
 
 # 前端
-cd web
+cd ../../web
 npm run dev                              # 开发服务器
 npm run build                            # 生产构建
 npm run lint                             # 代码检查

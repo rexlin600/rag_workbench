@@ -30,7 +30,7 @@ rag_workbench/
 ### 环境要求
 
 - Python >= 3.10
-- Node.js >= 16
+- Node.js >= 20
 - PostgreSQL 13+
 - Redis 6+
 - [uv](https://docs.astral.sh/uv/)（Python 包管理器）
@@ -143,6 +143,8 @@ npm run lint                      # 代码检查
 | `RAGWB_CACHE_DIR` | tokenizer / HuggingFace 模型缓存 | `~/Library/Caches/RAG Workbench` |
 | `RAGWB_LOG_DIR` | API 日志 / 脚本日志 | `~/Library/Logs/RAG Workbench` |
 | `HF_ENDPOINT` | HuggingFace 镜像，国内推荐 `https://hf-mirror.com` | `https://huggingface.co` |
+
+Linux 默认目录分别为 `~/.local/share/rag-workbench`、`~/.cache/rag-workbench`、`~/.local/state/rag-workbench`。
 
 `main.py` 启动时自动把 `HF_HOME` / `HF_HUB_CACHE` / `SENTENCE_TRANSFORMERS_HOME` 重定向到 `RAGWB_CACHE_DIR/huggingface/`，避免模型下载到工程目录。
 
