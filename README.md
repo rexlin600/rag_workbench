@@ -114,7 +114,16 @@ npm run build
 | `RAGWB_LOG_DIR` | API 日志 / 脚本日志 | `~/Library/Logs/RAG Workbench` |
 | `HF_ENDPOINT` | HuggingFace 镜像，国内推荐 `https://hf-mirror.com` | `https://huggingface.co` |
 
-`main.py` 启动时会把 `HF_HOME` / `HF_HUB_CACHE` / `SENTENCE_TRANSFORMERS_HOME` 指到 `RAGWB_CACHE_DIR/huggingface/`。
+Linux 默认目录分别为 `~/.local/share/rag-workbench`、`~/.cache/rag-workbench`、`~/.local/state/rag-workbench`。
+
+`main.py` 启动时会把 `HF_HOME` / `HF_HUB_CACHE` / `SENTENCE_TRANSFORMERS_HOME` 指到 `RAGWB_CACHE_DIR/huggingface/`，避免模型下载到工程目录。
+
+## Tokenizer 策略
+
+- **在线 provider（DashScope / Z.ai / OpenAI 等）零 HuggingFace 依赖** — 全部走 tiktoken `cl100k_base`
+- 本地 HuggingFace embedding 仍走真 tokenizer（需要推理权重）
+- Factory 按需 import：选择阿里云时不会触发 `transformers / torch` 加载
+- Embedding/LLM/Rerank 的 tokenizer_path 均以 DB 配置为准，NULL 退化到 `cl100k_base`
 
 ## 鉴权
 
