@@ -1,0 +1,149 @@
+"""RAG Workbench 服务入口（默认 port 8080）"""
+
+import json
+import os
+import sys
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
+_SERVICE_DIR = Path(__file__).resolve().parent
+_SRC_DIR = _SERVICE_DIR.parent
+for _path in (str(_SRC_DIR),):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
+
+from rag_workbench.utils.runtime_paths_util import RUNTIME_CACHE_ROOT as _RUNTIME_CACHE_ROOT  # noqa: E402
+
+_HF_CACHE_ROOT = _RUNTIME_CACHE_ROOT / "huggingface"
+_HF_CACHE_ROOT.mkdir(parents=True, exist_ok=True)
+os.environ.setdefault("HF_HOME", str(_HF_CACHE_ROOT))
+os.environ.setdefault("HF_HUB_CACHE", str(_HF_CACHE_ROOT / "hub"))
+os.environ.setdefault("SENTENCE_TRANSFORMERS_HOME", str(_HF_CACHE_ROOT / "sentence-transformers"))
+
+from fastapi import FastAPI  # noqa: E402
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+from fastapi.responses import JSONResponse  # noqa: E402
+
+import rag_workbench.models  # noqa: F401, E402
+import rag_workbench.rag.models  # noqa: F401, E402
+import rag_workbench.studio.models  # noqa: F401, E402
+from rag_workbench.core.auth.middleware import AuthMiddleware, RequestIdMiddleware  # noqa: E402
+from rag_workbench.core.config import APP_NAME, APP_VERSION, CORS_ORIGINS  # noqa: E402
+from rag_workbench.core.database import check_db_connection, close_database, init_db  # noqa: E402
+from rag_workbench.core.logger import configure_third_party_loggers, setup_logger  # noqa: E402
+from rag_workbench.core.openapi import (  # noqa: E402
+    OPENAPI_DESCRIPTION,
+    OPENAPI_TAGS,
+    OPENAPI_URL,
+    docs_router,
+)
+from rag_workbench.rag.routers import router as rag_router  # noqa: E402
+from rag_workbench.routers import router as shared_router  # noqa: E402
+from rag_workbench.studio.routers import router as studio_router  # noqa: E402
+from rag_workbench.utils.app_context_util import configure as configure_app_context  # noqa: E402
+
+logger = setup_logger(__name__)
+configure_third_party_loggers()
+
+
+class CustomJSONResponse(JSONResponse):
+    def render(self, content) -> bytes:
+        return json.dumps(
+            content,
+            ensure_ascii=False,
+            allow_nan=True,
+            indent=None,
+            separators=(",", ":"),
+        ).encode("utf-8")
+
+
+def _prewarm_jieba_sync() -> None:
+    """同步预热 jieba，避免 DashVector 稀疏编码首次请求卡住。"""
+    try:
+        import logging as _logging
+
+        import jieba
+
+        jieba.setLogLevel(_logging.WARNING)
+        list(jieba.cut("预热"))
+    except ImportError:
+        pass
+    except Exception:
+        pass
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    configure_third_party_loggers()
+
+    if os.getenv("TESTING") != "true":
+        try:
+            db_ok = await check_db_connection(retry=2, timeout=5.0)
+            if db_ok:
+                await init_db()
+                logger.info("[启动] 数据库初始化完成")
+            else:
+                logger.warning("[启动] 数据库连接失败，部分功能不可用")
+        except Exception as e:
+            logger.error("[启动] 启动初始化失败 错误=%s", e)
+
+    import asyncio as _asyncio
+
+    await _asyncio.to_thread(_prewarm_jieba_sync)
+    logger.info("[启动] jieba 分词器预热完成")
+
+    from rag_workbench.core.cache import get_redis as _get_redis
+    from rag_workbench.core.database import AsyncSessionLocal as _AsyncSessionLocal
+
+    configure_app_context(
+        async_session_local=_AsyncSessionLocal,
+        redis_factory=_get_redis,
+    )
+    logger.info("[启动] app_context 注入完成")
+
+    yield
+
+    await close_database()
+    logger.info("[关闭] 数据库连接池已关闭")
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title=APP_NAME,
+        version=APP_VERSION,
+        description=OPENAPI_DESCRIPTION,
+        openapi_url=OPENAPI_URL,
+        openapi_tags=OPENAPI_TAGS,
+        docs_url=None,
+        redoc_url=None,
+        default_response_class=CustomJSONResponse,
+        lifespan=lifespan,
+    )
+
+    # Starlette 后注册先执行：RequestId 必须最后注册，保证 trace_id 贯穿整条链路
+    app.add_middleware(AuthMiddleware)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=CORS_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["X-Access-Token", "X-Request-ID"],
+    )
+    app.add_middleware(RequestIdMiddleware)
+
+    app.include_router(docs_router)
+    app.include_router(shared_router, prefix="/api/v1")
+    app.include_router(studio_router, prefix="/api/v1")
+    app.include_router(rag_router, prefix="/api/v1")
+
+    @app.get("/api/health", tags=["health"])
+    async def health() -> JSONResponse:
+        return JSONResponse({"status": "ok", "service": "rag_workbench"})
+
+    return app
+
+
+app = create_app()

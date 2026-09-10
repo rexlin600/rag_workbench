@@ -1630,6 +1630,9 @@ fabric.properties
 
 # AI
 .claude
+.codex
+.cursor
+docs
 
 # Tokenizer runtime data (downloaded to RAGWB_CACHE_DIR)
 models.json
@@ -1637,3 +1640,7 @@ Alibaba-NLP_*
 Qwen_*
 BAAI_*
 THUDM_*
+
+# 根目录安装/备份脚本（venv 模板的 [Ss]cripts 会误伤）
+!/scripts/
+!/scripts/**

@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# RAG Workbench 后端本地启动（只起 API）
+# 用法: ./start-local.sh
+# 前端请另开终端: web/start-local.sh
+#
+# 可选:
+#   SKIP_SYNC=1     跳过 install.sh
+#   HOST / PORT     覆盖监听地址与端口
+
+set -euo pipefail
+
+export LANG="${LANG:-C.UTF-8}"
+export LC_ALL="${LC_ALL:-C.UTF-8}"
+
+SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "$SRC_DIR/../.." && pwd)"
+INSTALL_SH="$ROOT_DIR/scripts/install.sh"
+DEFAULT_BACKEND_PORT=8080
+
+export FORCE_COLOR="${FORCE_COLOR:-1}"
+export LOG_COLOR="${LOG_COLOR:-1}"
+
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+RED='\033[0;31m'
+NC='\033[0m'
+
+info()  { echo -e "${GREEN}[✓]${NC} $*"; }
+warn()  { echo -e "${YELLOW}[!]${NC} $*"; }
+error() { echo -e "${RED}[✗]${NC} $*"; }
+
+BACKEND_PID=""
+
+cleanup() {
+    trap - INT TERM EXIT
+    echo ""
+    echo "正在停止后端..."
+    if [[ -n "${BACKEND_PID}" ]] && kill -0 "${BACKEND_PID}" 2>/dev/null; then
+        kill "${BACKEND_PID}" 2>/dev/null || true
+    fi
+    pkill -P $$ 2>/dev/null || true
+    wait 2>/dev/null || true
+    info "已停止"
+}
+
+read_dotenv() {
+    local file="$1" key="$2" default="$3"
+    local line value=""
+    if [[ -f "$file" ]]; then
+        line="$(grep -E "^[[:space:]]*${key}=" "$file" | grep -v '^[[:space:]]*#' | tail -n1 || true)"
+        if [[ -n "$line" ]]; then
+            value="${line#*=}"
+            value="${value%%$'\r'}"
+            value="${value%\"}"
+            value="${value#\"}"
+            value="${value%\'}"
+            value="${value#\'}"
+            value="${value#"${value%%[![:space:]]*}"}"
+            value="${value%"${value##*[![:space:]]}"}"
+        fi
+    fi
+    echo "${value:-$default}"
+}
+
+port_is_open() {
+    local port="$1"
+    python - "$port" <<'PY'
+import socket, sys
+port = int(sys.argv[1])
+try:
+    with socket.create_connection(("127.0.0.1", port), timeout=0.3):
+        raise SystemExit(0)
+except OSError:
+    raise SystemExit(1)
+PY
+}
+
+wait_for_port() {
+    local port="$1" name="$2" tries="${3:-40}"
+    local i
+    for ((i = 1; i <= tries; i++)); do
+        if port_is_open "$port"; then
+            return 0
+        fi
+        sleep 0.25
+    done
+    error "${name} 未在端口 ${port} 就绪"
+    return 1
+}
+
+echo "=========================================="
+echo "  RAG Workbench — 后端"
+echo "=========================================="
+echo ""
+
+if [[ "${SKIP_SYNC:-0}" != "1" ]]; then
+    if [[ ! -f "$INSTALL_SH" ]]; then
+        error "缺少 $INSTALL_SH"
+        exit 1
+    fi
+    SKIP_FRONTEND=1 "$INSTALL_SH" ensure
+    export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+    echo ""
+else
+    warn "SKIP_SYNC=1，跳过依赖安装"
+    echo ""
+fi
+
+if [[ ! -f "$SRC_DIR/.venv/bin/activate" ]]; then
+    error "未找到虚拟环境: $SRC_DIR/.venv"
+    echo "请先执行: $ROOT_DIR/scripts/install.sh"
+    exit 1
+fi
+
+# shellcheck disable=SC1091
+source "$SRC_DIR/.venv/bin/activate"
+info "已激活虚拟环境: $SRC_DIR/.venv"
+echo ""
+
+HOST="${HOST:-$(read_dotenv "$SRC_DIR/.env" HOST 0.0.0.0)}"
+PORT="${PORT:-$(read_dotenv "$SRC_DIR/.env" PORT "$DEFAULT_BACKEND_PORT")}"
+
+if [[ ! -f "$SRC_DIR/main.py" ]]; then
+    error "缺少 $SRC_DIR/main.py"
+    exit 1
+fi
+
+export PYTHONPATH="$(cd "$SRC_DIR/.." && pwd)${PYTHONPATH:+:$PYTHONPATH}"
+
+trap cleanup INT TERM EXIT
+
+echo "── 启动后端 ──────────────────────────────"
+echo "工作目录: $SRC_DIR"
+echo "按 Ctrl+C 停止"
+echo "------------------------------------------"
+echo ""
+
+(
+    cd "$SRC_DIR"
+    PYTHONUNBUFFERED=1 python -m uvicorn rag_workbench.main:app \
+        --host "$HOST" \
+        --port "$PORT" \
+        --reload \
+        --timeout-graceful-shutdown 3 \
+        --app-dir "$(cd "$SRC_DIR/.." && pwd)"
+) &
+BACKEND_PID=$!
+
+if ! wait_for_port "$PORT" "后端 API"; then
+    error "后端启动失败，请检查上方日志、.env 以及 PostgreSQL / Redis"
+    exit 1
+fi
+info "后端已启动  http://127.0.0.1:${PORT}/docs （Scalar）"
+echo ""
+echo "=========================================="
+echo "  API 文档 (Scalar): http://127.0.0.1:${PORT}/docs"
+echo "  前端请另开终端: $ROOT_DIR/web/start-local.sh"
+echo "=========================================="
+echo ""
+
+wait

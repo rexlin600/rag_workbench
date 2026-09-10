@@ -1,0 +1,546 @@
+"""
+VueFlow 流程图布局计算
+
+将 RAG Graph 的节点/边/分组映射到蛇形网格坐标，
+输出 VueFlow 可直接渲染的 JSON 结构。
+
+布局示意（3 列蛇形折返；召回主链自上而下。
+对齐的水平/垂直边走直线，转向边用直角折线）：
+  Row 0:  [Start] S1(配置) → S2(意图) → S3(检索准备)
+                                          ↓
+  Row 1:  [End] ← S5(生成) ←—————— S4(向量∥BM25
+                                  融合→精排→Top-K→父块→Web)
+  Row 2:                         S6(异步后处理)
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional, Tuple
+
+# ── 布局常量 ──────────────────────────────────────────────
+NODE_W = 256       # 节点宽度（须与 RagFlowNode.vue 一致）
+NODE_H = 92        # 节点高度：容纳标题 + 最多两行参数徽标（须与 RagFlowNode.vue 一致）
+NODE_GAP_X = 44    # 组内节点水平间距（给横向箭头留空）
+NODE_GAP_Y = 32    # 组内节点垂直间距（给竖向箭头留空）
+GROUP_PAD_X = 28   # 分组水平内边距
+GROUP_PAD_TOP = 36 # 分组顶部内边距（标题）
+GROUP_PAD_BOTTOM = 22 # 分组底部内边距
+COL_GAP = 48       # 分组列间距
+ROW_GAP = 44       # 分组行间距
+# 入口与意图：拉长「意图分类 → 提前返回」
+GROUP_EXTRA_ROW_GAP = {
+    "S2": 36,
+}
+
+# 主干边不放文字；只保留意图分流条件
+REDUNDANT_EDGE_LABELS = {
+    ("merge_results", "rerank"),
+    ("top_k_filter", "inject_parent"),
+    ("inject_parent", "web_search_retrieve"),
+    ("rewrite_query", "bm25_retrieve"),
+    ("rewrite_query", "vector_retrieve"),
+}
+
+
+# ── 节点元数据（id → 标题, VueFlow type）─────────────────
+NODE_META: Dict[str, Dict[str, str]] = {
+    "__start__":        {"label": "用户提问",      "type": "start"},
+    "resolve_config":   {"label": "解析配置",      "type": "config"},
+    "classify_intent":  {"label": "意图分类",      "type": "intent"},
+    "preload_memory":   {"label": "记忆预加载",    "type": "preload"},
+    "rewrite_query":    {"label": "规划检索",      "type": "rewrite"},
+    "vector_retrieve":  {"label": "向量检索",      "type": "vector"},
+    "bm25_retrieve":    {"label": "BM25检索",      "type": "bm25"},
+    "merge_results":    {"label": "融合去重",      "type": "merge"},
+    "rerank":           {"label": "精排重排",      "type": "rerank"},
+    "top_k_filter":     {"label": "Top-K过滤",     "type": "topk"},
+    "inject_parent":    {"label": "父块注入",      "type": "inject"},
+    "web_search_retrieve": {"label": "Web搜索降级",  "type": "websearch"},
+    "complete":         {"label": "LLM生成回答",  "type": "generate"},
+    "early_return":     {"label": "提前返回",      "type": "early"},
+    "__end__":          {"label": "流程结束",      "type": "end"},
+    "session_summary":  {"label": "会话摘要",      "type": "summary"},
+    "memory_extract":   {"label": "长期记忆更新",  "type": "memextract"},
+}
+
+# ── 阶段分组 ──────────────────────────────────────────────
+# (id, 标题, 填充色, 边框色, 文字色, 行号, 列号, 节点网格)
+# __start__ / __end__ 作为独立节点，不放入分组
+GROUP_DEFS: List[Tuple[str, str, str, str, str, int, int, List[List[Optional[str]]]]] = [
+    ("S1", "① 配置解析",   "#f8fafc", "#cbd5e1", "#475569", 0, 0, [
+        ["resolve_config"]
+    ]),
+    ("S2", "② 入口与意图", "#fffbeb", "#fde68a", "#92400e", 0, 1, [
+        ["classify_intent"],
+        ["early_return"],
+    ]),
+    ("S3", "③ 检索准备",   "#ecfeff", "#a5f3fc", "#0e7490", 0, 2, [
+        ["preload_memory"],
+        ["rewrite_query"],
+    ]),
+    ("S4", "④ 检索召回",   "#e0f2fe", "#7dd3fc", "#0369a1", 1, 2, [
+        ["vector_retrieve", "bm25_retrieve"],
+        ["merge_results", None],
+        ["rerank", None],
+        ["top_k_filter", None],
+        ["inject_parent", None],
+        ["web_search_retrieve", None],
+    ]),
+    ("S5", "⑤ 生成输出",   "#f0fdf4", "#bbf7d0", "#166534", 1, 0, [
+        ["complete"],
+    ]),
+    ("S6", "⑥ 会话后处理（异步）", "#fdf4ff", "#e9d5ff", "#6b21a8", 2, 2, [
+        ["session_summary", "memory_extract"],
+    ]),
+]
+
+# ── 边定义 ────────────────────────────────────────────────
+# (from, to, 标签|None, 是否虚线)
+EDGE_DEFS: List[Tuple[str, str, Optional[str], bool]] = [
+    ("__start__",        "resolve_config",   None,         False),
+    ("resolve_config",   "classify_intent",  None,         False),
+    ("classify_intent",  "early_return",     "提前返回",   True),
+    ("classify_intent",  "preload_memory",   "知识库问答", True),
+    ("preload_memory",   "rewrite_query",    None,         False),
+    ("early_return",     "__end__",          None,         True),
+    ("rewrite_query",    "vector_retrieve",  None,         False),
+    ("rewrite_query",    "bm25_retrieve",    None,         False),
+    ("vector_retrieve",  "merge_results",    None,         False),
+    ("bm25_retrieve",    "merge_results",    None,         False),
+    ("merge_results",    "rerank",           None,         False),
+    ("rerank",           "top_k_filter",     None,         False),
+    ("top_k_filter",     "inject_parent",    None,         False),
+    ("inject_parent",    "web_search_retrieve", None,     False),
+    ("web_search_retrieve", "complete",      None,         False),
+    ("complete",         "__end__",          None,         False),
+]
+
+
+PREP_CHAIN = ["preload_memory", "rewrite_query"]
+RECALL_CHAIN = [
+    "merge_results",
+    "rerank",
+    "top_k_filter",
+    "inject_parent",
+    "web_search_retrieve",
+    "complete",
+    "__end__",
+]
+RECALL_ALIGN_NODES = (
+    "web_search_retrieve",
+    "inject_parent",
+    "top_k_filter",
+    "rerank",
+    "merge_results",
+    "vector_retrieve",
+)
+
+
+def _is_visible(nid: Optional[str], active_nodes: Optional[Dict[str, bool]]) -> bool:
+    if not nid:
+        return False
+    if active_nodes is None or nid not in active_nodes:
+        return True
+    return bool(active_nodes[nid])
+
+
+def _filter_node_rows(
+    node_rows: List[List[Optional[str]]],
+    active_nodes: Optional[Dict[str, bool]],
+) -> List[List[Optional[str]]]:
+    rows: List[List[Optional[str]]] = []
+    for row in node_rows:
+        filtered = [nid if _is_visible(nid, active_nodes) else None for nid in row]
+        if not any(filtered):
+            continue
+        rows.append(filtered)
+    if rows and all(len(r) < 2 or r[1] is None for r in rows):
+        rows = [[r[0]] for r in rows if r[0]]
+    return rows
+
+
+def _iter_group_defs(
+    active_nodes: Optional[Dict[str, bool]] = None,
+) -> List[Tuple[str, str, str, str, str, int, int, List[List[Optional[str]]]]]:
+    groups = []
+    for gid, title, fill, stroke, color, row, col, node_rows in GROUP_DEFS:
+        filtered = _filter_node_rows(node_rows, active_nodes)
+        if not filtered:
+            continue
+        groups.append((gid, title, fill, stroke, color, row, col, filtered))
+    return groups
+
+
+def _group_width(max_cols: int) -> int:
+    """计算分组宽度（含 padding）"""
+    return max_cols * NODE_W + (max_cols - 1) * NODE_GAP_X + GROUP_PAD_X * 2
+
+
+def _group_height(node_rows: List[List[Optional[str]]], extra_row_gap: int = 0) -> int:
+    """计算分组高度（含 padding）"""
+    row_count = len(node_rows)
+    if row_count <= 0:
+        return GROUP_PAD_TOP + GROUP_PAD_BOTTOM
+    extra = extra_row_gap * max(0, row_count - 1)
+    return row_count * NODE_H + (row_count - 1) * NODE_GAP_Y + extra + GROUP_PAD_TOP + GROUP_PAD_BOTTOM
+
+
+def _compute_layout(
+    active_nodes: Optional[Dict[str, bool]] = None,
+) -> Tuple[List[Dict[str, Any]], Dict[str, Dict[str, Any]]]:
+    """计算每个分组的 (x, y) 位置和每个节点的 (x, y) 位置。
+
+    Returns:
+        groups: 分组信息列表（含位置和尺寸）
+        node_positions: {node_id: {x, y, group_id}}
+    """
+    # 1. 预先计算每个分组的尺寸
+    group_info = {}
+    for gid, title, fill, stroke, color, row, col, node_rows in _iter_group_defs(active_nodes):
+        max_cols = max(len(r) for r in node_rows) if node_rows else 1
+        extra_row_gap = GROUP_EXTRA_ROW_GAP.get(gid, 0)
+        w = _group_width(max_cols)
+        h = _group_height(node_rows, extra_row_gap)
+        group_info[gid] = {
+            "max_cols": max_cols,
+            "extra_row_gap": extra_row_gap,
+            "width": w,
+            "height": h,
+            "row": row,
+            "col": col,
+            "node_rows": node_rows,
+            "title": title,
+            "fill": fill,
+            "stroke": stroke,
+            "color": color
+        }
+
+    # 2. 动态计算每一列的宽度
+    max_col = max(info["col"] for info in group_info.values())
+    col_widths = [0] * (max_col + 1)
+    for gid, info in group_info.items():
+        c = info["col"]
+        if info["width"] > col_widths[c]:
+            col_widths[c] = info["width"]
+
+    # 3. 动态计算每一行的高度
+    max_row = max(info["row"] for info in group_info.values())
+    row_heights = [0] * (max_row + 1)
+    for gid, info in group_info.items():
+        r = info["row"]
+        if info["height"] > row_heights[r]:
+            row_heights[r] = info["height"]
+
+    # 4. 计算行和列的起始坐标
+    group_y_offset = 0  
+    base_x_offset = NODE_W + COL_GAP  # 整体向右平移，为左侧独立的 start 节点留出空间
+    
+    group_x_coords = []
+    current_x = base_x_offset
+    for w in col_widths:
+        group_x_coords.append(current_x)
+        current_x += w + COL_GAP
+
+    group_y_coords = []
+    current_y = group_y_offset
+    for h in row_heights:
+        group_y_coords.append(current_y)
+        current_y += h + ROW_GAP
+
+    groups: List[Dict[str, Any]] = []
+    node_positions: Dict[str, Dict[str, Any]] = {}
+
+    for gid, info in group_info.items():
+        row = info["row"]
+        col = info["col"]
+        group_x = group_x_coords[col]
+        actual_group_w = info["width"]
+        group_y = group_y_coords[row]
+        group_h = info["height"]
+
+        groups.append({
+            "id": gid,
+            "label": info["title"],
+            "position": {"x": group_x, "y": group_y},
+            "size": {"width": actual_group_w, "height": group_h},
+            "style": {"fill": info["fill"], "stroke": info["stroke"], "color": info["color"]},
+        })
+
+        total_inner_width = actual_group_w - GROUP_PAD_X * 2
+        extra_row_gap = info.get("extra_row_gap", 0)
+        row_stride = NODE_H + NODE_GAP_Y + extra_row_gap
+
+        # 计算网格节点的绝对坐标
+        for r_idx, r_nodes in enumerate(info["node_rows"]):
+            k = len(r_nodes)
+            node_y = group_y + GROUP_PAD_TOP + r_idx * row_stride
+            # 只有一个元素时，进行居中排列
+            if k == 1:
+                offset = (total_inner_width - NODE_W) / 2
+                for c_idx, nid in enumerate(r_nodes):
+                    if nid:
+                        node_x = group_x + GROUP_PAD_X + offset
+                        node_positions[nid] = {"x": node_x, "y": node_y, "group_id": gid}
+            else:
+                # 多个元素时，按声明列定位 (支持 None 空格占位)
+                for c_idx, nid in enumerate(r_nodes):
+                    if nid:
+                        node_x = group_x + GROUP_PAD_X + c_idx * (NODE_W + NODE_GAP_X)
+                        node_positions[nid] = {"x": node_x, "y": node_y, "group_id": gid}
+
+    # 5. 独立节点：Start 在 S1 左侧；End 与生成、Web 同一水平线，避免竖线交叉
+    s1_x = group_x_coords[0]
+    s1_y = group_y_coords[0]
+    start_x = s1_x - NODE_W - COL_GAP
+    node_positions["__start__"] = {
+        "x": start_x,
+        "y": s1_y + GROUP_PAD_TOP,
+        "group_id": None
+    }
+
+    align_pos = next((node_positions[nid] for nid in RECALL_ALIGN_NODES if nid in node_positions), None)
+    complete_pos = node_positions.get("complete")
+    if align_pos and complete_pos:
+        complete_pos["y"] = align_pos["y"]
+        for group in groups:
+            if group["id"] == "S5":
+                group["position"]["y"] = complete_pos["y"] - GROUP_PAD_TOP
+                group["size"]["height"] = GROUP_PAD_TOP + NODE_H + GROUP_PAD_BOTTOM
+                break
+
+    end_y = (complete_pos or align_pos or {"y": group_y_coords[-1] + GROUP_PAD_TOP})["y"]
+    node_positions["__end__"] = {
+        "x": start_x,
+        "y": end_y,
+        "group_id": None
+    }
+
+    return groups, node_positions
+
+
+# 边连线点硬编码映射字典，确保蛇形折行后走线规整
+HANDLE_DEFS: Dict[Tuple[str, str], Tuple[str, str]] = {
+    ("__start__", "resolve_config"): ("s-right", "t-left"),
+    ("resolve_config", "classify_intent"): ("s-right", "t-left"),
+
+    ("classify_intent", "early_return"): ("s-bottom", "t-top"),
+    ("classify_intent", "preload_memory"): ("s-right", "t-left"),
+    ("early_return", "__end__"): ("s-bottom", "t-top"),
+
+    ("preload_memory", "rewrite_query"): ("s-bottom", "t-top"),
+    ("rewrite_query", "vector_retrieve"): ("s-bottom", "t-top"),
+    ("rewrite_query", "bm25_retrieve"): ("s-bottom", "t-top"),
+
+    ("vector_retrieve", "merge_results"): ("s-bottom", "t-top"),
+    ("bm25_retrieve", "merge_results"): ("s-bottom", "t-right"),
+    ("merge_results", "rerank"): ("s-bottom", "t-top"),
+    ("rerank", "top_k_filter"): ("s-bottom", "t-top"),
+    ("top_k_filter", "inject_parent"): ("s-bottom", "t-top"),
+    ("inject_parent", "web_search_retrieve"): ("s-bottom", "t-top"),
+
+    ("web_search_retrieve", "complete"): ("s-left", "t-right"),
+    ("complete", "__end__"): ("s-left", "t-right"),
+}
+
+
+def _fallback_handles(src_pos: Dict[str, Any], tgt_pos: Dict[str, Any]) -> Tuple[str, str]:
+    dx = tgt_pos["x"] - src_pos["x"]
+    dy = tgt_pos["y"] - src_pos["y"]
+    if abs(dx) >= abs(dy):
+        if dx >= 0:
+            return "s-right", "t-left"
+        return "s-left", "t-right"
+    if dy >= 0:
+        return "s-bottom", "t-top"
+    return "s-top", "t-bottom"
+
+
+LABEL_NUDGE: Dict[Tuple[str, str], Tuple[int, int]] = {
+    ("classify_intent", "early_return"): (-36, 0),
+    ("classify_intent", "preload_memory"): (0, -22),
+}
+
+PLANE_EPS = 1
+
+
+def _edge_route(
+    src: str,
+    tgt: str,
+    src_pos: Dict[str, Any],
+    tgt_pos: Dict[str, Any],
+) -> str:
+    """同一水平面走水平直线，同一竖轴走垂直直线，否则直角折线。"""
+    if (src, tgt) == ("early_return", "__end__"):
+        return "hook"
+    if (src, tgt) == ("bm25_retrieve", "merge_results"):
+        return "ell"
+    if (src, tgt) == ("rewrite_query", "bm25_retrieve"):
+        return "step"
+    if abs(src_pos["y"] - tgt_pos["y"]) <= PLANE_EPS:
+        return "h"
+    if abs(src_pos["x"] - tgt_pos["x"]) <= PLANE_EPS:
+        return "v"
+    return "ortho"
+
+
+def _build_edge_defs(
+    active_nodes: Optional[Dict[str, bool]],
+) -> List[Tuple[str, str, Optional[str], bool]]:
+    """按当前启用节点生成边：未启用节点不占位，前后直连。"""
+    def vis(nid: str) -> bool:
+        return _is_visible(nid, active_nodes)
+
+    edges: List[Tuple[str, str, Optional[str], bool]] = [
+        ("__start__", "resolve_config", None, False),
+        ("resolve_config", "classify_intent", None, False),
+        ("classify_intent", "early_return", "提前返回", True),
+        ("early_return", "__end__", None, True),
+    ]
+
+    prep_visible = [nid for nid in PREP_CHAIN if vis(nid)]
+    first_after_intent = prep_visible[0] if prep_visible else "vector_retrieve"
+    edges.append(("classify_intent", first_after_intent, "知识库问答", True))
+    for src, tgt in zip(prep_visible, prep_visible[1:]):
+        edges.append((src, tgt, None, False))
+
+    last_prep = prep_visible[-1] if prep_visible else "classify_intent"
+    edges.append((last_prep, "vector_retrieve", None, False))
+    if vis("bm25_retrieve"):
+        edges.append((last_prep, "bm25_retrieve", None, False))
+        edges.append(("bm25_retrieve", "merge_results", None, False))
+    edges.append(("vector_retrieve", "merge_results", None, False))
+
+    chain = [nid for nid in RECALL_CHAIN if vis(nid)]
+    for src, tgt in zip(chain, chain[1:]):
+        edges.append((src, tgt, None, False))
+    return edges
+
+
+def _edge_visual_data(
+    src: str,
+    tgt: str,
+    src_pos: Optional[Dict[str, Any]] = None,
+    tgt_pos: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    data: Dict[str, Any] = {}
+    nudge = LABEL_NUDGE.get((src, tgt))
+    if nudge:
+        data["nudgeX"] = float(nudge[0])
+        data["nudgeY"] = float(nudge[1])
+    if src_pos and tgt_pos:
+        data["route"] = _edge_route(src, tgt, src_pos, tgt_pos)
+    return data
+
+
+def build_flow_data(
+    active_nodes: Optional[Dict[str, bool]] = None,
+    disabled_reasons: Optional[Dict[str, str]] = None,
+    node_params: Optional[Dict[str, Dict[str, Any]]] = None,
+    llm_names: Optional[Dict[int, str]] = None,
+) -> Dict[str, Any]:
+    """构建 VueFlow 渲染所需的完整数据结构。
+
+    Returns:
+        {
+            "nodes": VueFlow 节点数组，type 统一为 'ragNode'，配色类型在 data.kind
+            "edges": VueFlow 边数组
+            "groups": 阶段分组背景层
+        }
+    """
+    groups, node_positions = _compute_layout(active_nodes)
+
+    # 组装业务节点
+    nodes: List[Dict[str, Any]] = []
+    for nid, pos_info in node_positions.items():
+        if not _is_visible(nid, active_nodes):
+            continue
+        meta = NODE_META[nid]
+
+        # 副标题：参数 + 模型名
+        sub_parts: List[str] = []
+        if node_params:
+            pmeta = node_params.get(nid, {})
+            if pmeta.get("params"):
+                sub_parts.append(pmeta["params"])
+            llm_id = pmeta.get("llm_id")
+            if llm_id and llm_names:
+                name = llm_names.get(llm_id)
+                if name:
+                    sub_parts.append(name)
+
+        subtitle = " · ".join(sub_parts) if sub_parts else None
+
+        nodes.append({
+            "id": nid,
+            "type": "ragNode",
+            "position": {"x": pos_info["x"], "y": pos_info["y"]},
+            "data": {
+                "kind": meta["type"],
+                "label": meta["label"],
+                "subtitle": subtitle,
+                "status": "active",
+                "disabled_reason": None,
+            },
+            "zIndex": 5,
+        })
+
+    # 组装边
+    edges: List[Dict[str, Any]] = []
+    for idx, (src, tgt, label, dashed) in enumerate(_build_edge_defs(active_nodes)):
+        if src not in node_positions or tgt not in node_positions:
+            continue
+
+        edge: Dict[str, Any] = {
+            "id": f"e{idx}_{src}_{tgt}",
+            "source": src,
+            "target": tgt,
+            "type": "ragEdge",
+        }
+        actual_label = label
+        if active_nodes:
+            adaptive_enabled = active_nodes.get("adaptive_routing", False)
+            if src == "classify_intent" and tgt == "early_return":
+                actual_label = "提前返回(无检索/闲聊)" if adaptive_enabled else "提前返回(闲聊)"
+            elif src == "classify_intent" and tgt != "early_return":
+                actual_label = "检索问答(RAG/Web搜索)" if adaptive_enabled else "知识库问答"
+
+        if actual_label:
+            edge["data"] = {**(edge.get("data") or {}), "condition": actual_label}
+            show_label = (src, tgt) not in REDUNDANT_EDGE_LABELS
+            if src == "classify_intent" and tgt == "early_return" and actual_label != "提前返回":
+                show_label = True
+            if show_label:
+                edge["label"] = actual_label
+                edge["labelShowBg"] = False
+                edge["zIndex"] = 8
+
+        marker_color = "#4f46e5"
+        edge["style"] = {"stroke": marker_color, "strokeWidth": "2.25px"}
+        if dashed:
+            edge["style"]["strokeDasharray"] = "8 6"
+        edge["animated"] = False
+        edge["markerEnd"] = {
+            "type": "arrow",
+            "width": 12,
+            "height": 12,
+            "color": marker_color,
+        }
+
+        handles = HANDLE_DEFS.get((src, tgt))
+        if handles:
+            edge["sourceHandle"], edge["targetHandle"] = handles
+        else:
+            src_pos = node_positions.get(src)
+            tgt_pos = node_positions.get(tgt)
+            if src_pos and tgt_pos:
+                edge["sourceHandle"], edge["targetHandle"] = _fallback_handles(src_pos, tgt_pos)
+
+        visual = _edge_visual_data(src, tgt, node_positions.get(src), node_positions.get(tgt))
+        if dashed:
+            visual["dashed"] = True
+        if visual:
+            edge["data"] = {**(edge.get("data") or {}), **visual}
+
+        edges.append(edge)
+
+    return {"nodes": nodes, "edges": edges, "groups": groups}
+

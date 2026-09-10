@@ -1,0 +1,149 @@
+import pytest
+import asyncio
+from unittest.mock import MagicMock, AsyncMock, patch
+
+
+def _make_llm_config(**kwargs):
+    cfg = MagicMock()
+    cfg.id = 1
+    cfg.provider = kwargs.get("provider", "openai")
+    cfg.model_name = kwargs.get("model_name", "gpt-4o")
+    cfg.base_url = None
+    cfg.api_key_env = ""
+    cfg.default_parameters = {}
+    cfg.provider_extra = {}
+    cfg.extra_headers = None
+    cfg.supports_streaming = kwargs.get("supports_streaming", True)
+    return cfg
+
+
+class TestLLMRunnable:
+    def test_build_messages_with_system(self):
+        from rag_workbench.engine.llm.types import build_messages
+        msgs = build_messages("You are a helper.", "Hello?")
+        assert msgs[0]["role"] == "system"
+        assert msgs[1]["role"] == "user"
+
+    def test_build_messages_without_system(self):
+        from rag_workbench.engine.llm.types import build_messages
+        msgs = build_messages(None, "Hello?")
+        assert len(msgs) == 1
+        assert msgs[0]["role"] == "user"
+
+    def test_llm_response_model(self):
+        from rag_workbench.engine.llm.types import LLMResponse
+        resp = LLMResponse(
+            content="test",
+            input_tokens=10,
+            output_tokens=5,
+            total_tokens=15,
+            model="gpt-4o",
+        )
+        assert resp.content == "test"
+        assert resp.total_tokens == 15
+        assert resp.reasoning_content is None
+
+    def test_stream_chunk_type_enum(self):
+        from rag_workbench.engine.llm.types import StreamChunkType, StreamChunk
+        chunk = StreamChunk(type=StreamChunkType.TOKEN, content="hello")
+        assert chunk.type == StreamChunkType.TOKEN
+        assert chunk.content == "hello"
+
+    def test_stream_chunk_error_type(self):
+        from rag_workbench.engine.llm.types import StreamChunkType, StreamChunk
+        chunk = StreamChunk(type=StreamChunkType.ERROR, error="something failed")
+        assert chunk.error == "something failed"
+
+    def test_ainvoke_success(self):
+        from rag_workbench.engine.llm.runnable import LLMRunnable
+        from langchain_core.messages import AIMessage
+
+        mock_chat = MagicMock()
+        mock_ai_msg = AIMessage(content="answer text")
+        mock_chat.ainvoke = AsyncMock(return_value=mock_ai_msg)
+
+        cfg = _make_llm_config()
+        with patch("rag_workbench.engine.llm.runnable._get_or_build_chat_model", return_value=mock_chat):
+            runnable = LLMRunnable(cfg)
+            result = asyncio.get_event_loop().run_until_complete(
+                runnable.ainvoke([{"role": "user", "content": "hi"}])
+            )
+
+        assert result.content == "answer text"
+
+    def test_ainvoke_raises_translates_error(self):
+        from rag_workbench.engine.llm.runnable import LLMRunnable
+
+        mock_chat = MagicMock()
+        mock_chat.ainvoke = AsyncMock(side_effect=Exception("401 Unauthorized"))
+
+        cfg = _make_llm_config()
+        with patch("rag_workbench.engine.llm.runnable._get_or_build_chat_model", return_value=mock_chat):
+            runnable = LLMRunnable(cfg)
+            with pytest.raises(ValueError, match="认证失败"):
+                asyncio.get_event_loop().run_until_complete(
+                    runnable.ainvoke([{"role": "user", "content": "hi"}])
+                )
+
+    def test_astream_chunks_non_streaming_delegates_to_ainvoke(self):
+        from rag_workbench.engine.llm.runnable import LLMRunnable
+        from rag_workbench.engine.llm.types import StreamChunkType
+
+        cfg = _make_llm_config(supports_streaming=False)
+
+        async def _run():
+            mock_chat = MagicMock()
+            with patch("rag_workbench.engine.llm.runnable._get_or_build_chat_model", return_value=mock_chat):
+                runnable = LLMRunnable(cfg)
+                with patch.object(runnable, "ainvoke", new_callable=AsyncMock) as mock_invoke:
+                    from rag_workbench.engine.llm.types import LLMResponse
+                    mock_invoke.return_value = LLMResponse(
+                        content="non-stream response",
+                        model="gpt-4o",
+                        input_tokens=5,
+                        output_tokens=3,
+                        total_tokens=8,
+                    )
+                    chunks = []
+                    async for chunk in runnable.astream_chunks([{"role": "user", "content": "hi"}]):
+                        chunks.append(chunk)
+
+            token_chunks = [c for c in chunks if c.type == StreamChunkType.TOKEN]
+            assert len(token_chunks) >= 1
+            assert token_chunks[0].content == "non-stream response"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_content_blocks_extract_text_and_reasoning(self):
+        from rag_workbench.engine.llm.runnable import _content_to_text, _split_content_parts
+
+        text, reasoning = _split_content_parts([
+            {"type": "reasoning", "reasoning": "先看文档"},
+            {"type": "output_text", "text": "最终答案"},
+        ])
+        assert text == "最终答案"
+        assert reasoning == "先看文档"
+        assert _content_to_text([{"type": "text", "text": "正文"}]) == "正文"
+
+    def test_content_blocks_ignore_empty_and_keep_plain_strings(self):
+        from rag_workbench.engine.llm.runnable import _split_content_parts
+
+        text, reasoning = _split_content_parts(["你好", {"type": "thinking", "thinking": "分析"}])
+        assert text == "你好"
+        assert reasoning == "分析"
+
+    def test_provider_property(self):
+        from rag_workbench.engine.llm.runnable import LLMRunnable
+        cfg = _make_llm_config(provider="deepseek")
+        mock_chat = MagicMock()
+        with patch("rag_workbench.engine.llm.runnable._get_or_build_chat_model", return_value=mock_chat):
+            runnable = LLMRunnable(cfg)
+        assert runnable.provider == "deepseek"
+
+    def test_is_streaming_supported_false_for_o_series(self):
+        from rag_workbench.engine.llm.runnable import LLMRunnable
+        cfg = _make_llm_config(model_name="o1-mini", supports_streaming=True)
+        mock_chat = MagicMock()
+        with patch("rag_workbench.engine.llm.runnable._get_or_build_chat_model", return_value=mock_chat):
+            runnable = LLMRunnable(cfg)
+        assert runnable.is_streaming_supported is False

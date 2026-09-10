@@ -1,20 +1,29 @@
 # RAG Workbench
 
-可视化 RAG 系统，支持文档处理、知识问答、多轮对话、检索增强生成。
+文档加工与知识问答工作台。一套代码、一个 FastAPI、一个 Vue SPA、一张 PostgreSQL 库（业务表全部在 `public`）。
+
+登录一次即可使用文档加工管道与知识问答。
 
 ## 项目结构
 
 ```
 rag_workbench/
-├── doc_studio/      ← 文档工作室 — 文档加载/切块/嵌入/入库   （详见 doc_studio/README.md）
-└── graphrag_app/    ← RAG 应用 — 对话/检索/多轮记忆/评估      （详见 graphrag_app/README.md）
+├── scripts/                 # install / backup
+├── sql/
+│   ├── schema.sql           # 仅 DDL（统一 public 业务表）
+│   └── init.sql             # 仅目录型种子（不含会话 / eval 运行史）
+├── src/rag_workbench/
+│   ├── core/                # 配置、鉴权、数据库、缓存
+│   ├── engine/              # 加载 / 切块 / 嵌入 / 向量 / LLM / Rerank
+│   ├── models/              # 共享 ORM（cfg_users / llm / embedding / vector / rerank / prompt）
+│   ├── studio/              # 文档加工
+│   ├── rag/                 # 问答、评测、LangGraph
+│   ├── main.py
+│   └── start-local.sh       # 只起后端 :8080
+├── web/
+│   └── start-local.sh       # 只起前端 :9999
+└── 功能迭代计划.md
 ```
-
-两个服务**完全独立**：各自拥有数据库、前端、engine 运行时，可单独部署，互不依赖。
-
-服务级文档：
-- [doc_studio/README.md](./doc_studio/README.md) — 文档加工平台
-- [graphrag_app/README.md](./graphrag_app/README.md) — RAG 应用
 
 ## 技术栈
 
@@ -25,117 +34,78 @@ rag_workbench/
 | 向量数据库 | Milvus / Chroma / DashVector |
 | 包管理 | uv（后端）/ npm（前端）|
 
-## 快速开始
+## 环境要求
 
-### 环境要求
-
-- Python >= 3.10
-- Node.js >= 16
-- PostgreSQL 13+
+- Python >= 3.10（< 3.13）
+- Node.js >= 20
+- PostgreSQL 13+（需 `vector` 扩展）
 - Redis 6+
-- [uv](https://docs.astral.sh/uv/)（Python 包管理器）
+- [uv](https://docs.astral.sh/uv/)
 
-### 一键安装
-
-```bash
-# DocStudio
-cd doc_studio/src/doc_studio && ./setup.sh
-
-# Graphrag App
-cd graphrag_app/src/graphrag_app && ./setup.sh
-```
-
-### 数据库初始化
+## 安装
 
 ```bash
-# DocStudio（6 张表 + 种子数据）
-createdb doc_studio
-psql -d doc_studio -f doc_studio/sql/init.sql
-
-# Graphrag App（10 张表 + 种子数据）
-createdb graphrag_app
-psql -d graphrag_app -f graphrag_app/sql/init.sql
+./scripts/install.sh
 ```
 
-### 启动服务
+会同步后端 `.venv`、必要时安装 spaCy 模型，并安装 `web/` 前端依赖。可用 `SKIP_FRONTEND=1` 只装后端。
+
+## 数据库
+
+库名：`rag_workbench`。业务表在 **`public`**。仓库只维护两份 SQL：`schema.sql`（DDL）与 `init.sql`（目录种子）。
+
+表名按域加前缀：`cfg_` 共享配置（含账号）、`studio_` 文档加工、`rag_` 问答、`eval_` 评测。列名不改（例如 `eval_config.llm_config_id`）。
 
 ```bash
-# DocStudio
-cd doc_studio/src/doc_studio
-uv run uvicorn main:app --host 0.0.0.0 --port 8080 --reload
-
-# Graphrag App
-cd graphrag_app/src/graphrag_app
-uv run uvicorn main:app --host 0.0.0.0 --port 8080 --reload
+createdb rag_workbench
+psql -d rag_workbench -f sql/schema.sql
+psql -d rag_workbench -f sql/init.sql
 ```
 
-### 启动前端
+`schema.sql` 会删除并重建本应用业务表（不 `DROP SCHEMA public`，也不动 `platform` / `graphrag` 等其它 schema）。DROP 同时包含无前缀旧表名，便于从旧结构重建。随后 `init.sql` 写入默认用户、LLM / Embedding / 向量库、loader、切块、prompt、问答默认、rerank、web search。不含会话、评测运行史、collection 实例。
+
+若 DataGrip 里上一次执行失败，先 `ROLLBACK` 再整份重跑 `schema.sql` → `init.sql`。历史会话等运行时数据请自行备份；仓库不再提供跨 schema 迁移脚本。
+
+## 启动
+
+没有根目录一键前后端脚本。开两个终端：
 
 ```bash
-# DocStudio
-cd doc_studio/web && npm run dev
+# 终端 1 — 后端 API
+src/rag_workbench/start-local.sh
 
-# Graphrag App
-cd graphrag_app/web && npm run dev
+# 终端 2 — 前端
+web/start-local.sh
 ```
 
-## 访问地址
+| 服务 | 地址 |
+|---|---|
+| 前端 | http://127.0.0.1:9999 |
+| API | http://127.0.0.1:8080 |
+| API 文档 | http://127.0.0.1:8080/docs （Scalar，不是 Swagger） |
 
-| 服务 | API | API 文档 |
-|------|-----|----------|
-| DocStudio | http://localhost:8080 | http://localhost:8080/docs |
-| Graphrag App | http://localhost:8080 | http://localhost:8080/docs |
+改端口时同步：`src/rag_workbench/.env` 的 `PORT` / `CORS_ORIGINS`，以及 `web/.env` 的 `VITE_DEV_PORT` / `VITE_API_URL`。`SKIP_SYNC=1` 可跳过启动前的依赖安装。
 
-> 两个服务默认均使用 port 8080，独立部署时互不影响。
+## 侧栏与默认路由
 
-## 服务职责
+前端默认进入 `/workbench/qna`（知识问答）。侧栏顺序：知识问答 / 问答配置 / 问答评估 / 文档加工 / 资源管理 / AI 配置。系统账号可访问加工、资源、评测与配置；普通用户默认使用知识问答。
 
-### DocStudio — 文档工作室
+配置页拆成两套：AI 配置（语言模型 / 嵌入模型 / 向量引擎 / 重排模型 / 提示模板）挂在独立目录；问答编排 / 联网检索 / 长期记忆归入问答配置。检索质量挂在问答评估（在线会话召回，与离线评测分析互补）。旧路径 `/configuration/*` 会重定向到 `/ai-config/*` 或 `/qa-config/*`。集合列表在资源管理，集合操作用文档加工的「管理集合」。
 
-文档加工平台，只做两件事：
-
-1. **数据加工** — 文档加载 → 切块 → 嵌入（向量化）→ 入库
-2. **资源管理** — 集合/切片/文档/向量数据的查看和管理
-
-数据库：`doc_studio`（6 张表：users, embedding_models, vector_database, document_loaders, chunking_strategies, collection_metadata）
-
-### Graphrag App — RAG 应用
-
-独立 RAG 应用：
-
-- 拥有自己的用户、认证、LLM/Embedding/Rerank/Search 配置
-- 多轮对话、多轮记忆、流式输出
-- LangGraph DAG 编排
-- 内嵌 engine 运行时，不依赖 DocStudio 的任何 API
-- 检索管线：查询扩展（独立 LLM）→ 多路并行向量召回 → RRF 融合 → Rerank → Top-N → 长上下文重排（V 形 / LITM）→ LLM 生成 → Self-RAG 自检
-
-数据库：`graphrag_app`（10 张表）
-
-## 开发指南
-
-### 后端
+## 开发
 
 ```bash
-cd doc_studio/src/doc_studio      # 或 graphrag_app/src/graphrag_app
-uv sync --extra dev               # 安装开发依赖
-uv run pytest                     # 运行测试
-uv run ruff check .               # 代码检查
-uv run black .                    # 格式化
+# 后端测试（在 src/rag_workbench 下，PYTHONPATH 含 src）
+cd src/rag_workbench
+uv run pytest
+
+# 前端
+cd web
+npm run dev
+npm run build
 ```
 
-### 前端
-
-```bash
-cd doc_studio/web                 # 或 graphrag_app/web
-npm install
-npm run dev                       # 开发服务器
-npm run build                     # 生产构建
-npm run lint                      # 代码检查
-```
-
-## 运行时目录（公共约定）
-
-两个服务共享以下环境变量约定：
+## 运行时目录
 
 | 变量 | 用途 | 默认（macOS） |
 |---|---|---|
@@ -144,26 +114,18 @@ npm run lint                      # 代码检查
 | `RAGWB_LOG_DIR` | API 日志 / 脚本日志 | `~/Library/Logs/RAG Workbench` |
 | `HF_ENDPOINT` | HuggingFace 镜像，国内推荐 `https://hf-mirror.com` | `https://huggingface.co` |
 
-`main.py` 启动时自动把 `HF_HOME` / `HF_HUB_CACHE` / `SENTENCE_TRANSFORMERS_HOME` 重定向到 `RAGWB_CACHE_DIR/huggingface/`，避免模型下载到工程目录。
-
-## Tokenizer 策略
-
-- **在线 provider（DashScope / Z.ai / OpenAI 等）零 HuggingFace 依赖** — 全部走 tiktoken `cl100k_base`
-- 本地 HuggingFace embedding 仍走真 tokenizer（需要推理权重）
-- Factory 按需 import：选择阿里云时不会触发 `transformers / torch` 加载
-- Embedding/LLM/Rerank 的 tokenizer_path 均以 DB 配置为准，NULL 退化到 `cl100k_base`
+`main.py` 启动时会把 `HF_HOME` / `HF_HUB_CACHE` / `SENTENCE_TRANSFORMERS_HOME` 指到 `RAGWB_CACHE_DIR/huggingface/`。
 
 ## 鉴权
 
-- Bearer JWT，每次认证请求服务端**滑动续期**，新 token 经 `X-Access-Token` 响应头返回，axios 拦截器自动写入 `localStorage`
-- 旧 token 在 Redis 保留 30s 宽限期，避免并发 race
-- CORS `expose_headers` 显式声明 `X-Access-Token`，浏览器允许 JS 读取
+- Bearer JWT，`JWT_ISSUER=rag_workbench`
+- Redis key 前缀 `ragwb:auth:token:` / `ragwb:auth:user:`
+- 每次认证请求滑动续期，新 token 经 `X-Access-Token` 返回
+- 切过旧服务后需要重新登录
 
-## 安全注意事项
+## 安全
 
-生产环境部署前必须修改：
-- `JWT_SECRET_KEY` — 使用强随机密钥
-- `.env` 文件不要提交到版本控制
+生产环境部署前必须修改 `JWT_SECRET_KEY`。`.env` 不要提交到版本控制。
 
 ## 许可证
 
