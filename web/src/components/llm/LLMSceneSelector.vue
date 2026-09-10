@@ -78,7 +78,7 @@
           rel="noopener noreferrer"
           class="inline-flex items-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
         >
-          去提示模板编辑
+          去提示词模版编辑
         </router-link>
         <button
           type="button"

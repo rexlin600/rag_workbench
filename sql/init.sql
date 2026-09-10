@@ -5,11 +5,11 @@
 -- 不含会话、评测运行史、collection 实例。
 -- DataGrip 可整文件执行。
 
-INSERT INTO public.cfg_users (id, account, password_hash, role, nickname, avatar_url, email, deleted_flag, created_at, updated_at)
+INSERT INTO public.sys_user (id, account, password_hash, role, nickname, avatar_url, email, deleted_flag, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
 VALUES (2, 'u_kmm0nyvv', '$2b$12$spmtc6FGqGOyuMV7jcexze6wSqnhMwMoJMlG0p1RHLsERajPldnge', 'user', '用户8876', NULL, 'rexlin006@gmail.com', false, '2026-02-07 14:41:24.080141', '2026-02-07 14:41:24.080141');
 
-INSERT INTO public.cfg_users (id, account, password_hash, role, nickname, avatar_url, email, deleted_flag, created_at, updated_at)
+INSERT INTO public.sys_user (id, account, password_hash, role, nickname, avatar_url, email, deleted_flag, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
 VALUES (1, 'rexlin600', '$2b$12$HmR24mcEiLCzNaoKBH7gBupNl2TjXcNWCYq3Euh5.qjTSpzzI1G7C', 'system', 'rexlin600', NULL, 'rexlin600@gmail.com', false, '2026-02-07 13:41:33.095158', '2026-05-15 18:22:38.003236');
 
@@ -453,28 +453,28 @@ INSERT INTO public.cfg_rerank_config (id, provider, provider_display_name, model
 OVERRIDING SYSTEM VALUE
 VALUES (8, 'HuggingFace', 'HuggingFace', 'BAAI/bge-reranker-base', 'BGE Reranker Base', 'BAAI基础重排序，278M参数，轻量快速', true, NULL, NULL, 'none', '[{"name": "top_n", "type": "number", "label": "返回数量", "default": 10}, {"name": "normalize", "type": "boolean", "label": "分数归一化", "default": true}, {"name": "use_fp16", "type": "boolean", "label": "FP16加速", "default": true}]', false, 'higher_better', 0, 1, NULL, '2026-05-29 08:37:38.913192', '2026-05-29 08:37:38.913192', false);
 
-INSERT INTO public.rag_web_search_config (id, provider, provider_display_name, config_name, api_key_env, base_url, parameters, is_enabled, description, created_at, updated_at, deleted_flag)
+INSERT INTO public.cfg_web_search_config (id, provider, provider_display_name, config_name, api_key_env, base_url, parameters, is_enabled, description, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
 VALUES (1, 'Tavily', 'Tavily', 'Tavily 默认', 'TAVILY_API_KEY', NULL, '{"search_depth": "basic", "exclude_domains": [], "include_domains": []}', false, 'Tavily AI 搜索 - 专为 AI 应用设计，结果质量高', '2026-01-01 00:00:00', '2026-01-01 00:00:00', false);
 
-INSERT INTO public.rag_web_search_config (id, provider, provider_display_name, config_name, api_key_env, base_url, parameters, is_enabled, description, created_at, updated_at, deleted_flag)
+INSERT INTO public.cfg_web_search_config (id, provider, provider_display_name, config_name, api_key_env, base_url, parameters, is_enabled, description, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
 VALUES (2, 'SerpAPI', 'SerpAPI', 'SerpAPI 默认', 'SERPAPI_API_KEY', NULL, '{"gl": "cn", "hl": "zh-cn", "engine": "google"}', false, 'SerpAPI - Google/Bing/百度多引擎聚合搜索', '2026-01-01 00:00:00', '2026-01-01 00:00:00', false);
 
-INSERT INTO public.rag_web_search_config (id, provider, provider_display_name, config_name, api_key_env, base_url, parameters, is_enabled, description, created_at, updated_at, deleted_flag)
+INSERT INTO public.cfg_web_search_config (id, provider, provider_display_name, config_name, api_key_env, base_url, parameters, is_enabled, description, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
 VALUES (3, 'Bing', 'Microsoft Bing', 'Bing 搜索默认', 'BING_SEARCH_API_KEY', 'https://api.bing.microsoft.com', '{"mkt": "zh-CN", "count": 10}', false, '微软 Bing 搜索 API - 支持中文，适合中国区内容检索', '2026-01-01 00:00:00', '2026-01-01 00:00:00', false);
 
-INSERT INTO public.rag_web_search_config (id, provider, provider_display_name, config_name, api_key_env, base_url, parameters, is_enabled, description, created_at, updated_at, deleted_flag)
+INSERT INTO public.cfg_web_search_config (id, provider, provider_display_name, config_name, api_key_env, base_url, parameters, is_enabled, description, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
 VALUES (4, 'Zhipu', '智谱 AI', '智谱 Web 搜索默认', 'ZHIPU_API_KEY', 'https://open.bigmodel.cn/api/paas/v4/web_search', '{"content_size": "medium", "search_engine": "search_std", "search_recency_filter": "noLimit"}', false, '智谱 AI WebSearch - 国内主流大模型厂商，搜索结果覆盖中文互联网', '2026-01-01 00:00:00', '2026-01-01 00:00:00', false);
 
-INSERT INTO public.rag_web_search_config (id, provider, provider_display_name, config_name, api_key_env, base_url, parameters, is_enabled, description, created_at, updated_at, deleted_flag)
+INSERT INTO public.cfg_web_search_config (id, provider, provider_display_name, config_name, api_key_env, base_url, parameters, is_enabled, description, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
 VALUES (5, 'Bailian', '阿里云百炼 (IQS)', '阿里云 IQS 默认', 'BAILIAN_IQS_API_KEY', 'https://cloud-iqs.aliyuncs.com/search/genericSearch', '{"timeRange": "NoLimit"}', false, '阿里云百炼 IQS 通用搜索 - 阿里云提供的企业级 Web搜索能力，适合生产环境', '2026-01-01 00:00:00', '2026-01-01 00:00:00', false);
 
 -- 对齐 IDENTITY
-SELECT setval(pg_get_serial_sequence('public.cfg_users', 'id'), COALESCE((SELECT MAX(id) FROM public.cfg_users), 1), true);
+SELECT setval(pg_get_serial_sequence('public.sys_user', 'id'), COALESCE((SELECT MAX(id) FROM public.sys_user), 1), true);
 SELECT setval(pg_get_serial_sequence('public.cfg_llm_config', 'id'), COALESCE((SELECT MAX(id) FROM public.cfg_llm_config), 1), true);
 SELECT setval(pg_get_serial_sequence('public.cfg_vector_database', 'id'), COALESCE((SELECT MAX(id) FROM public.cfg_vector_database), 1), true);
 SELECT setval(pg_get_serial_sequence('public.cfg_embedding_config', 'id'), COALESCE((SELECT MAX(id) FROM public.cfg_embedding_config), 1), true);
@@ -483,4 +483,4 @@ SELECT setval(pg_get_serial_sequence('public.studio_chunking_strategies', 'id'),
 SELECT setval(pg_get_serial_sequence('public.cfg_prompt_template', 'id'), COALESCE((SELECT MAX(id) FROM public.cfg_prompt_template), 1), true);
 SELECT setval(pg_get_serial_sequence('public.rag_qa_config_defaults', 'id'), COALESCE((SELECT MAX(id) FROM public.rag_qa_config_defaults), 1), true);
 SELECT setval(pg_get_serial_sequence('public.cfg_rerank_config', 'id'), COALESCE((SELECT MAX(id) FROM public.cfg_rerank_config), 1), true);
-SELECT setval(pg_get_serial_sequence('public.rag_web_search_config', 'id'), COALESCE((SELECT MAX(id) FROM public.rag_web_search_config), 1), true);
+SELECT setval(pg_get_serial_sequence('public.cfg_web_search_config', 'id'), COALESCE((SELECT MAX(id) FROM public.cfg_web_search_config), 1), true);

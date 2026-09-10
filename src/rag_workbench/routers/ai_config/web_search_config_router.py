@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.core.database import get_session
-from rag_workbench.rag.services.configuration.web_search_config_crud_service import WebSearchConfigCRUDService
+from rag_workbench.services.configuration.web_search_config_crud_service import WebSearchConfigCRUDService
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/web-search-configs", tags=["WebSearch配置管理"])

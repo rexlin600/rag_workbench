@@ -263,7 +263,7 @@ class QAConfigResolver(BaseService):
                 ws_config_id = getattr(web_search_fallback_dto, 'web_search_config_id', None)
                 ws_runtime = None
                 if ws_config_id:
-                    from rag_workbench.rag.models.web_search_config import WebSearchConfig
+                    from rag_workbench.models.web_search_config import WebSearchConfig
                     from sqlalchemy import select as _select
                     _ws_stmt = _select(WebSearchConfig).where(
                         WebSearchConfig.id == ws_config_id,

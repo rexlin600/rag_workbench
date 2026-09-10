@@ -74,7 +74,7 @@ class TestResolveVectorStore:
         )
 
         assert config["provider"] == "pgvector"
-        assert config["config"]["collection_name"] == "graphrag_mem0_1536"
+        assert config["config"]["collection_name"] == "rag_mem0_1536"
         assert config["config"]["embedding_model_dims"] == 1536
         assert "dbname" in config["config"]
         assert "user" in config["config"]

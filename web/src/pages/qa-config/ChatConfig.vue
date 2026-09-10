@@ -603,7 +603,7 @@
 
           <!-- 提示词优化 -->
           <div v-if="activeSection === 'prompt-opt'" class="p-6 max-w-5xl mx-auto">
-            <SectionHeader color="#8b5cf6" title="提示词优化" desc="提示模板页「一键优化」调用的模型。建议选高质量创作型模型；未配置时降级使用应答模型。" :required="true" />
+            <SectionHeader color="#8b5cf6" title="提示词优化" desc="提示词模版页「一键优化」调用的模型。建议选高质量创作型模型；未配置时降级使用应答模型。" :required="true" />
             <div class="mt-5 space-y-4">
               <LLMSceneSelector
                 v-model:llm-config-id="config.fast_llm_config.prompt_optimize.llm_config_id"
@@ -1411,7 +1411,7 @@ const loadVectorDbs = async () => {
 const loadWebSearchConfigs = async () => {
   loadingWebSearchConfigs.value = true
   try {
-    const { fetchWebSearchConfigs } = await import('@/services/qa-config/webSearchConfigApi')
+    const { fetchWebSearchConfigs } = await import('@/services/ai-config/webSearchConfigApi')
     availableWebSearchConfigs.value = await fetchWebSearchConfigs()
   } catch { /* ignore */ } finally { loadingWebSearchConfigs.value = false }
 }

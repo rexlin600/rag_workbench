@@ -1,6 +1,6 @@
 <template>
   <div class="flex flex-col h-full">
-    <PageHead title="重排模型" subtitle="管理重排序模型提供商及评分参数">
+    <PageHead title="重排序模型" subtitle="管理重排序模型提供商及评分参数">
       <template #meta>
         <button
           @click="openCreate"
@@ -121,7 +121,7 @@
       >
         <!-- 标题栏 -->
         <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-white shrink-0">
-          <h3 class="text-lg font-semibold text-gray-900">{{ editing ? '编辑' : '新增' }}重排模型</h3>
+          <h3 class="text-lg font-semibold text-gray-900">{{ editing ? '编辑' : '新增' }}重排序模型</h3>
           <button @click="closeDrawer" type="button" class="text-gray-400 hover:text-gray-600 transition-colors p-1 hover:bg-gray-100 rounded-lg">
             <X class="w-5 h-5" />
           </button>
@@ -226,7 +226,7 @@
     >
       <div class="bg-white rounded-2xl shadow-xl w-full max-w-md mx-auto p-6" @click.stop>
         <h3 class="text-xl font-semibold text-gray-900 mb-4">确认删除</h3>
-        <p class="text-gray-600 mb-6">确定要删除重排模型 "{{ deleteTarget?.model_display_name }}" 吗？此操作不可撤销。</p>
+        <p class="text-gray-600 mb-6">确定要删除重排序模型 "{{ deleteTarget?.model_display_name }}" 吗？此操作不可撤销。</p>
         <div class="flex justify-end gap-3">
           <button
             @click="showDelete = false"

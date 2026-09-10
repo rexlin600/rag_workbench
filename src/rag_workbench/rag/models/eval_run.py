@@ -23,12 +23,12 @@ class EvalRun(SQLModel, table=True):
     llm_config_id: Optional[int] = Field(
         default=None,
         sa_column=Column(Integer, nullable=True),
-        description="本次运行使用的 Judge LLM 配置 ID；None 时回退到 eval_config 全局配置",
+        description="本次运行使用的 Judge LLM 配置 ID",
     )
     collection_config: Optional[Dict[str, Any]] = Field(
         default=None,
         sa_column=Column(JSONB, nullable=True),
-        description="本次运行使用的知识库连接参数；None 时回退到 eval_config 全局配置",
+        description="本次运行使用的知识库连接参数",
     )
     status: str = Field(
         default="pending",

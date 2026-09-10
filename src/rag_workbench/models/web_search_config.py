@@ -1,6 +1,6 @@
 """
 WebSearch 配置 ORM 模型
-对应数据库表: graphrag.web_search_config
+对应数据库表: cfg_web_search_config
 """
 from datetime import datetime
 from typing import Any, Dict, Optional
@@ -10,6 +10,8 @@ from sqlmodel import JSON, Column, Field, SQLModel, Text
 
 
 class WebSearchConfigBase(SQLModel):
+    """WebSearch 配置基础模型"""
+
     provider: str = Field(max_length=64, description="供应商标识 (Tavily/SerpAPI/Bing)", index=True)
     provider_display_name: str = Field(max_length=128, description="供应商显示名称")
     config_name: str = Field(max_length=256, description="用户自定义配置名称")
@@ -21,9 +23,11 @@ class WebSearchConfigBase(SQLModel):
 
 
 class WebSearchConfig(WebSearchConfigBase, table=True):
-    __tablename__ = "rag_web_search_config"
+    """WebSearch 配置表模型"""
+
+    __tablename__ = "cfg_web_search_config"
     __table_args__ = (
-        UniqueConstraint("provider", "config_name", name="uk_rag_web_search_config_provider_name"),
+        UniqueConstraint("provider", "config_name", name="uk_cfg_web_search_config_provider_name"),
     )
 
     id: Optional[int] = Field(

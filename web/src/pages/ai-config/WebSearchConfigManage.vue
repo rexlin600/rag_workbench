@@ -250,7 +250,7 @@ import { Plus, X } from 'lucide-vue-next'
 import PageHead from '@/components/ui/PageHead.vue'
 import { useToast } from '@/composables/useToast'
 import api from '@/services/axios'
-import type { WebSearchConfigItem } from '@/services/qa-config/webSearchConfigApi'
+import type { WebSearchConfigItem } from '@/services/ai-config/webSearchConfigApi'
 
 interface ProviderPreset {
   displayName: string

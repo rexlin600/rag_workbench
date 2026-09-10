@@ -1,6 +1,6 @@
 <template>
   <div class="flex flex-col h-full">
-    <PageHead title="提示模板" subtitle="按场景组织 — 问答 / 摘要 / 抽取 / 自定义">
+    <PageHead title="提示词模版" subtitle="按场景组织 — 问答 / 摘要 / 抽取 / 自定义">
       <template #meta>
         <button
           @click="openCreateDialog"
@@ -198,7 +198,7 @@
         <!-- 标题栏 -->
         <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-white shrink-0">
           <h3 class="text-xl font-semibold text-gray-900">
-            {{ isEditMode ? '编辑提示模板' : '新增提示模板' }}
+            {{ isEditMode ? '编辑提示词模版' : '新增提示词模版' }}
           </h3>
           <button
             @click="closeDialog"
@@ -1015,7 +1015,7 @@ const loadTemplates = async () => {
       pagination.value = response.data.pagination
     }
   } catch (_error) {
-    toast.error('加载提示模板失败，请稍后重试')
+    toast.error('加载提示词模版失败，请稍后重试')
   } finally {
     loading.value = false
   }
@@ -1124,7 +1124,7 @@ const handleSubmit = async () => {
       }
       const response = await updatePromptTemplate(formData.id!, updateData)
       if (response.success) {
-        toast.success('提示模板更新成功')
+        toast.success('提示词模版更新成功')
         closeDialog()
         loadTemplates()
       } else {
@@ -1147,7 +1147,7 @@ const handleSubmit = async () => {
       }
       const response = await createPromptTemplate(createData)
       if (response.success) {
-        toast.success('提示模板创建成功')
+        toast.success('提示词模版创建成功')
         closeDialog()
         loadTemplates()
       } else {
@@ -1194,7 +1194,7 @@ const confirmDelete = async () => {
   try {
     const response = await deletePromptTemplate(deleteItem.value.id)
     if (response.success) {
-      toast.success('提示模板删除成功')
+      toast.success('提示词模版删除成功')
       showDeleteDialog.value = false
       loadTemplates()
     } else {

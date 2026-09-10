@@ -15,7 +15,7 @@ rag_workbench/
 ├── src/rag_workbench/
 │   ├── core/                # 配置、鉴权、数据库、缓存
 │   ├── engine/              # 加载 / 切块 / 嵌入 / 向量 / LLM / Rerank
-│   ├── models/              # 共享 ORM（cfg_users / llm / embedding / vector / rerank / prompt）
+│   ├── models/              # 共享 ORM（sys_user / llm / embedding / vector / rerank / prompt / web search）
 │   ├── studio/              # 文档加工
 │   ├── rag/                 # 问答、评测、LangGraph
 │   ├── main.py
@@ -54,7 +54,7 @@ rag_workbench/
 
 库名：`rag_workbench`。业务表在 **`public`**。仓库只维护两份 SQL：`schema.sql`（DDL）与 `init.sql`（目录种子）。
 
-表名按域加前缀：`cfg_` 共享配置（含账号）、`studio_` 文档加工、`rag_` 问答、`eval_` 评测。列名不改（例如 `eval_config.llm_config_id`）。
+表名按域加前缀：`sys_` 系统主体、`cfg_` 共享配置、`studio_` 文档加工、`rag_` 问答、`eval_` 评测。列名不改（例如 `eval_runs.llm_config_id`）。
 
 ```bash
 createdb rag_workbench
@@ -90,7 +90,7 @@ web/start-local.sh
 
 前端默认进入 `/workbench/qna`（知识问答）。侧栏顺序：知识问答 / 问答配置 / 问答评估 / 文档加工 / 资源管理 / AI 配置。系统账号可访问加工、资源、评测与配置；普通用户默认使用知识问答。
 
-配置页拆成两套：AI 配置（语言模型 / 嵌入模型 / 向量引擎 / 重排模型 / 提示模板）挂在独立目录；问答编排 / 联网检索 / 长期记忆归入问答配置。检索质量挂在问答评估（在线会话召回，与离线评测分析互补）。旧路径 `/configuration/*` 会重定向到 `/ai-config/*` 或 `/qa-config/*`。集合列表在资源管理，集合操作用文档加工的「管理集合」。
+配置页拆成两套：AI 配置（大语言模型 / 嵌入模型 / 向量数据库 / 重排序模型 / 提示词模版 / 联网检索）挂在独立目录；问答编排 / 长期记忆归入问答配置。检索质量挂在问答评估（在线会话召回，与离线评测分析互补）。旧路径 `/configuration/*` 会重定向到 `/ai-config/*` 或 `/qa-config/*`。集合列表在资源管理，集合操作用文档加工的「管理集合」。
 
 ## 开发
 

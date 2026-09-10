@@ -1,28 +1,5 @@
 import api from '../axios'
 
-// ─── Eval Config ───────────────────────────────────────────────────────────
-
-export interface EvalConfigRead {
-  id: number
-  llm_config_id: number
-  embedding_config_id: number | null
-  embedding_dimension: number
-  collection_config: Record<string, unknown> | null
-}
-
-export interface EvalConfigUpdate {
-  llm_config_id: number
-  embedding_config_id?: number | null
-  embedding_dimension?: number
-  collection_config?: Record<string, unknown> | null
-}
-
-export const getEvalConfig = (): Promise<EvalConfigRead | null> =>
-  api.get('/api/v1/eval/config')
-
-export const upsertEvalConfig = (data: EvalConfigUpdate): Promise<EvalConfigRead> =>
-  api.put('/api/v1/eval/config', data)
-
 // ─── Eval Sets ─────────────────────────────────────────────────────────────
 
 export interface EvalSetRead {
@@ -182,8 +159,8 @@ export interface EvalRunCollectionConfig {
 export interface EvalRunCreate {
   eval_set_id: number
   name?: string | null
-  llm_config_id?: number | null
-  collection_config?: EvalRunCollectionConfig | null
+  llm_config_id: number
+  collection_config: EvalRunCollectionConfig
   sample_method?: 'random' | 'stratified'
   sample_size?: number
   sample_categories?: string[] | null

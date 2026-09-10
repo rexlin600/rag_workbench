@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rag_workbench.rag.models.web_search_config import WebSearchConfig
+from rag_workbench.models.web_search_config import WebSearchConfig
 from rag_workbench.services.base_service import BaseService
 
 logger = logging.getLogger(__name__)

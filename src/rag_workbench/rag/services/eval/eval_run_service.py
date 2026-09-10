@@ -377,7 +377,6 @@ async def _inner_do_execute_run(
     from rag_workbench.utils.app_context_util import get_async_session_local
     from rag_workbench.models.llm_config import LLMConfig
     from rag_workbench.models.embedding_config import EmbeddingConfig
-    from rag_workbench.rag.services.eval.eval_config_service import EvalConfigService
     from rag_workbench.engine.eval.ragas_adapters import build_ragas_llm, build_ragas_embeddings
     from rag_workbench.engine.eval.metrics import build_offline_metrics
     from rag_workbench.engine.embed.factory import EmbeddingStrategyFactory
@@ -385,7 +384,7 @@ async def _inner_do_execute_run(
 
     AsyncSessionLocal = get_async_session_local()
 
-    # ── 读取 run + items + eval config ────────────────────────────────────────
+    # ── 读取 run + items ──────────────────────────────────────────────────────
     async with AsyncSessionLocal() as session:
         run = (await session.execute(select(EvalRun).where(EvalRun.id == run_id))).scalar_one_or_none()
         if not run:
@@ -403,22 +402,17 @@ async def _inner_do_execute_run(
             .scalars()
             .all()
         )
-        eval_cfg = await EvalConfigService(session).get_active_config()
 
     if not items:
         await _mark_run_failed(run_id, "评测集为空")
         return
 
-    # ── 知识库配置：run 级别优先，回退 eval_config 全局配置 ───────────────────
-    effective_collection: Optional[Dict[str, Any]] = run.collection_config or (
-        eval_cfg.collection_config if eval_cfg else None
-    )
-    if not effective_collection:
+    collection_config: Optional[Dict[str, Any]] = run.collection_config
+    if not collection_config:
         await _mark_run_failed(run_id, "未配置评测知识库，请在发起评测时选择知识库集合")
         return
 
-    # ── Judge LLM：run 级别优先，回退 eval_config 全局配置 ──────────────────
-    if not eval_cfg and not run.llm_config_id:
+    if not run.llm_config_id:
         await _mark_run_failed(run_id, "未配置评估 LLM，请在发起评测时选择 Judge LLM")
         return
 
@@ -431,23 +425,18 @@ async def _inner_do_execute_run(
             run_id, sample_method, sample_categories or "全部", len(items), original_count,
         )
 
-    collection_config: Dict[str, Any] = effective_collection
-
-    # ── 读取 LLM / Embedding 配置 ──────────────────────────────────────────────
-    # Judge LLM：run.llm_config_id（本次指定）> eval_cfg.llm_config_id（全局兜底，可能为 None）
-    # Embedding：从 collection_config 中的 embedding_provider/model 直接查表，
-    #            不再依赖 eval_cfg.embedding_config_id，确保无全局配置时也能正常运行。
+    # Embedding 从本次 run 的 collection_config 解析 provider/model
     embed_provider: str = collection_config.get("embedding_provider", "")
     embed_model: str = collection_config.get("embedding_model", "")
     embed_dimension: int = int(collection_config.get("dimension", 1024))
 
     async with AsyncSessionLocal() as session:
-        effective_llm_id = run.llm_config_id or (eval_cfg.llm_config_id if eval_cfg else None)
+        effective_llm_id = run.llm_config_id
         llm_cfg = (
             await session.execute(
                 select(LLMConfig).where(LLMConfig.id == effective_llm_id, LLMConfig.deleted_flag == False)
             )
-        ).scalar_one_or_none() if effective_llm_id else None
+        ).scalar_one_or_none()
 
         # 按 provider+model 查找 EmbeddingConfig（包含 base_url / api_key_env 等连接信息）
         embed_cfg = None

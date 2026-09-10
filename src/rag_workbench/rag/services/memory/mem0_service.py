@@ -182,8 +182,12 @@ class Mem0Service:
         vector_db_override: Optional[Dict[str, Any]],
         dim: int,
     ) -> Dict[str, Any]:
-        """返回 mem0 vector_store config (始终使用内置 PostgreSQL + pgvector)。"""
-        collection_name = f"graphrag_mem0_{dim}"
+        """返回 mem0 vector_store config (始终使用内置 PostgreSQL + pgvector)。
+
+        表名 rag_mem0_{dim} / rag_mem0_{dim}_entities（后者由 mem0 追加）。
+        rag_ 对齐问答域前缀；旧名 graphrag_mem0_* 由 schema.sql 幂等重命名。
+        """
+        collection_name = f"rag_mem0_{dim}"
         from rag_workbench.core.config import DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME
         return {
             "provider": "pgvector",

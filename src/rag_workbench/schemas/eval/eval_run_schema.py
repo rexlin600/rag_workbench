@@ -30,13 +30,12 @@ class EvalRunResp(BaseModel):
 class EvalRunCreateReq(BaseModel):
     eval_set_id: int
     name: Optional[str] = Field(default=None, max_length=128)
-    llm_config_id: Optional[int] = Field(
-        default=None,
-        description="本次运行指定的 Judge LLM；不填时使用评测全局配置中的 LLM",
-    )
-    collection_config: Optional[Dict[str, Any]] = Field(
-        default=None,
-        description="本次运行使用的知识库连接参数（provider/vector_db_name/collection_name/embedding_provider/embedding_model/dimension）",
+    llm_config_id: int = Field(description="本次运行使用的 Judge LLM")
+    collection_config: Dict[str, Any] = Field(
+        description=(
+            "本次运行使用的知识库连接参数"
+            "（provider/vector_db_name/collection_name/embedding_provider/embedding_model/dimension）"
+        ),
     )
     sample_method: str = Field(
         default="random",
@@ -52,6 +51,21 @@ class EvalRunCreateReq(BaseModel):
         default=None,
         description="分类抽样时限定的分类列表；None 或空列表表示不限制（从全量分类抽）",
     )
+
+    @field_validator("collection_config")
+    @classmethod
+    def require_collection_keys(cls, v: Dict[str, Any]) -> Dict[str, Any]:
+        required = (
+            "provider",
+            "vector_db_name",
+            "collection_name",
+            "embedding_provider",
+            "embedding_model",
+        )
+        missing = [key for key in required if not v.get(key)]
+        if missing:
+            raise ValueError(f"collection_config 缺少字段: {', '.join(missing)}")
+        return v
 
     @field_validator("sample_categories")
     @classmethod

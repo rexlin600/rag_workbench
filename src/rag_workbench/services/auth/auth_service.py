@@ -1,6 +1,6 @@
 """Authentication service for rag_workbench.
 
-Authenticates against public.cfg_users.
+Authenticates against public.sys_user.
 Issues tokens scoped to rag_workbench (iss=rag_workbench).
 """
 

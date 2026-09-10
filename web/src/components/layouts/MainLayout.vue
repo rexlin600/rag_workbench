@@ -32,7 +32,6 @@
           @expand-sidebar="expandSidebar"
         >
           <MenuItem :collapsed="isCollapsed" to="/qa-config/chat" icon="Settings2" label="问答编排">问答编排</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/qa-config/web-search-configs" icon="Globe" label="联网检索">联网检索</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/workbench/memory-management" icon="Brain" label="长期记忆">长期记忆</MenuItem>
         </MenuSection>
 
@@ -46,10 +45,10 @@
           @toggle="toggleSection('问答评估')"
           @expand-sidebar="expandSidebar"
         >
-          <MenuItem :collapsed="isCollapsed" to="/workbench/retrieval-quality" icon="BarChart2" label="检索质量">检索质量</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/evaluation/eval-sets" icon="ClipboardList" label="评测数据">评测数据</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/evaluation/runs" icon="PlayCircle" label="评测任务">评测任务</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/evaluation/analysis" icon="BarChart2" label="评测分析">评测分析</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/workbench/retrieval-quality" icon="BarChart2" label="检索质量">检索质量</MenuItem>
         </MenuSection>
 
         <MenuSection
@@ -97,11 +96,12 @@
           @toggle="toggleSection('AI 配置')"
           @expand-sidebar="expandSidebar"
         >
-          <MenuItem :collapsed="isCollapsed" to="/ai-config/llm-configs" icon="Bot" label="语言模型">语言模型</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/ai-config/llm-configs" icon="Bot" label="大语言模型">大语言模型</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/ai-config/embedding-configs" icon="Cpu" label="嵌入模型">嵌入模型</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/ai-config/vector-databases" icon="Database" label="向量引擎">向量引擎</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/ai-config/rerank-configs" icon="SortAsc" label="重排模型">重排模型</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/ai-config/prompt-templates" icon="FileCode" label="提示模板">提示模板</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/ai-config/vector-databases" icon="Database" label="向量数据库">向量数据库</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/ai-config/rerank-configs" icon="SortAsc" label="重排序模型">重排序模型</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/ai-config/prompt-templates" icon="FileCode" label="提示词模版">提示词模版</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/ai-config/web-search-configs" icon="Globe" label="联网检索">联网检索</MenuItem>
         </MenuSection>
       </nav>
 

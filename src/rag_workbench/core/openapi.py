@@ -15,6 +15,7 @@ OPENAPI_TAGS = [
     {"name": "向量数据库配置管理", "description": "AI 配置：共享向量库连接目录（cfg_vector_database）"},
     {"name": "Rerank配置管理", "description": "AI 配置：共享重排模型目录（cfg_rerank_config）"},
     {"name": "提示词模板管理", "description": "AI 配置：共享 prompt 模板（cfg_prompt_template）"},
+    {"name": "WebSearch配置管理", "description": "AI 配置：共享联网搜索供应商目录（cfg_web_search_config）"},
     {"name": "文档加载器管理", "description": "文档加载器目录"},
     {"name": "分块策略管理", "description": "切块策略目录"},
     {"name": "文档加载", "description": "文档加载管道"},
@@ -32,9 +33,7 @@ OPENAPI_TAGS = [
     {"name": "相似度检索", "description": "向量相似度检索"},
     {"name": "Memory", "description": "用户记忆画像"},
     {"name": "Chat配置", "description": "问答配置：Chat 工作台默认预设"},
-    {"name": "WebSearch配置管理", "description": "问答配置：联网搜索供应商目录"},
     {"name": "RAG 流程编排", "description": "LangGraph 流程查看"},
-    {"name": "评估配置", "description": "评测默认模型与集合"},
     {"name": "评测集管理", "description": "评测集与题目"},
     {"name": "评估运行", "description": "评测任务与结果"},
 ]

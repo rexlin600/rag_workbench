@@ -104,12 +104,6 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '知识问答', menu: 'workbench' },
       },
       {
-        path: '/workbench/retrieval-quality',
-        name: 'RetrievalQualityDashboard',
-        component: () => import('@/pages/workbench/RetrievalQualityDashboard.vue'),
-        meta: { title: '检索质量', menu: 'evaluation' },
-      },
-      {
         path: '/workbench/memory-management',
         name: 'MemoryManagement',
         component: () => import('@/pages/workbench/MemoryManagement.vue'),
@@ -134,10 +128,16 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '评测分析', menu: 'evaluation' },
       },
       {
+        path: '/workbench/retrieval-quality',
+        name: 'RetrievalQualityDashboard',
+        component: () => import('@/pages/workbench/RetrievalQualityDashboard.vue'),
+        meta: { title: '检索质量', menu: 'evaluation' },
+      },
+      {
         path: '/ai-config/llm-configs',
         name: 'LLMConfigManage',
         component: () => import('@/pages/ai-config/LLMConfigManage.vue'),
-        meta: { title: '语言模型', menu: 'ai-config' },
+        meta: { title: '大语言模型', menu: 'ai-config' },
       },
       {
         path: '/ai-config/embedding-configs',
@@ -153,19 +153,25 @@ const routes: RouteRecordRaw[] = [
         path: '/ai-config/vector-databases',
         name: 'VectorDatabaseManage',
         component: () => import('@/pages/ai-config/VectorConfigManage.vue'),
-        meta: { title: '向量引擎', menu: 'ai-config' },
+        meta: { title: '向量数据库', menu: 'ai-config' },
       },
       {
         path: '/ai-config/rerank-configs',
         name: 'RerankConfigManage',
         component: () => import('@/pages/ai-config/RerankConfigManage.vue'),
-        meta: { title: '重排模型', menu: 'ai-config' },
+        meta: { title: '重排序模型', menu: 'ai-config' },
       },
       {
         path: '/ai-config/prompt-templates',
         name: 'PromptTemplateManage',
         component: () => import('@/pages/ai-config/PromptTemplateManage.vue'),
-        meta: { title: '提示模板', menu: 'ai-config' },
+        meta: { title: '提示词模版', menu: 'ai-config' },
+      },
+      {
+        path: '/ai-config/web-search-configs',
+        name: 'WebSearchConfigManage',
+        component: () => import('@/pages/ai-config/WebSearchConfigManage.vue'),
+        meta: { title: '联网检索', menu: 'ai-config' },
       },
       {
         path: '/qa-config/chat',
@@ -173,12 +179,7 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/qa-config/ChatConfig.vue'),
         meta: { title: '问答编排', menu: 'qa-config' },
       },
-      {
-        path: '/qa-config/web-search-configs',
-        name: 'WebSearchConfigManage',
-        component: () => import('@/pages/qa-config/WebSearchConfigManage.vue'),
-        meta: { title: '联网检索', menu: 'qa-config' },
-      },
+      { path: '/qa-config/web-search-configs', redirect: '/ai-config/web-search-configs' },
       { path: '/configuration/llm-configs', redirect: '/ai-config/llm-configs' },
       { path: '/configuration/embedding-configs', redirect: '/ai-config/embedding-configs' },
       { path: '/configuration/embedding-models', redirect: '/ai-config/embedding-configs' },
@@ -186,7 +187,7 @@ const routes: RouteRecordRaw[] = [
       { path: '/configuration/rerank-configs', redirect: '/ai-config/rerank-configs' },
       { path: '/configuration/prompt-templates', redirect: '/ai-config/prompt-templates' },
       { path: '/configuration/qa-defaults', redirect: '/qa-config/chat' },
-      { path: '/configuration/web-search-configs', redirect: '/qa-config/web-search-configs' },
+      { path: '/configuration/web-search-configs', redirect: '/ai-config/web-search-configs' },
     ],
   },
   {

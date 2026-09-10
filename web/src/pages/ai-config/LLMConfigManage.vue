@@ -1,6 +1,6 @@
 <template>
   <div class="flex flex-col h-full">
-    <PageHead title="语言模型" subtitle="管理大语言模型提供商、模型及调用参数">
+    <PageHead title="大语言模型" subtitle="管理大语言模型提供商、模型及调用参数">
       <template #meta>
         <button
           @click="openCreate"

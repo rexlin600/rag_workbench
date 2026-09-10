@@ -8,7 +8,7 @@ from sqlmodel import Field, SQLModel, Text
 
 
 class User(SQLModel, table=True):
-    __tablename__ = "cfg_users"
+    __tablename__ = "sys_user"
     __table_args__ = {}
 
     id: Optional[int] = Field(

@@ -2,7 +2,7 @@
 # RAG Workbench 数据库备份
 # 用法: ./scripts/backup.sh
 # 读取 src/rag_workbench/.env 的 DB_*，覆盖写入:
-#   sql/schema.sql  本应用业务表 DDL（不含 mem0 等其它 public 表）
+#   sql/schema.sql  本应用业务表 DDL（不导出 mem0 表；会把旧名 graphrag_mem0_* 重命名为 rag_mem0_*）
 #   sql/init.sql    目录型种子（不含会话 / 评测运行史 / collection 实例）
 #
 # 可选环境变量 DB_HOST / DB_PORT / DB_USER / DB_PASSWORD / DB_NAME 可覆盖 .env。
@@ -33,22 +33,21 @@ error() { echo -e "${RED}[✗]${NC} $*"; }
 
 # 与 sql/schema.sql 建表顺序一致
 SCHEMA_TABLES=(
-    cfg_users
+    sys_user
     cfg_llm_config
     cfg_embedding_config
     cfg_vector_database
     cfg_rerank_config
     cfg_prompt_template
+    cfg_web_search_config
     studio_document_loaders
     studio_chunking_strategies
     studio_collection_metadata
-    rag_web_search_config
     rag_qa_config_defaults
     rag_chat_sessions
     rag_messages
     rag_message_retrieval_details
     rag_user_memory_profiles
-    eval_config
     eval_sets
     eval_set_items
     eval_runs
@@ -57,7 +56,7 @@ SCHEMA_TABLES=(
 
 # 与 sql/init.sql 种子表一致；不含会话、评测运行史、collection 实例
 SEED_TABLES=(
-    cfg_users
+    sys_user
     cfg_llm_config
     cfg_vector_database
     cfg_embedding_config
@@ -66,7 +65,7 @@ SEED_TABLES=(
     cfg_prompt_template
     rag_qa_config_defaults
     cfg_rerank_config
-    rag_web_search_config
+    cfg_web_search_config
 )
 
 # DROP 顺序：子表在前；穿插无前缀旧表名，便于从旧结构重建
@@ -93,6 +92,7 @@ DROP_TABLES=(
     cfg_rerank_config
     rag_rerank_config
     rerank_config
+    cfg_web_search_config
     rag_web_search_config
     web_search_config
     studio_batch_embed_tasks
@@ -109,6 +109,7 @@ DROP_TABLES=(
     llm_config
     cfg_vector_database
     vector_database
+    sys_user
     cfg_users
     users
 )
@@ -316,6 +317,7 @@ INSERT_RE = re.compile(r"^INSERT INTO public\.(\w+)\s*\((.*?)\)\s*VALUES\b", re.
 SETVAL_RE = re.compile(r"^SELECT pg_catalog\.setval\(")
 
 SECTION_TITLES = (
+    ("sys_", "sys_ 系统主体"),
     ("cfg_", "cfg_ 共享配置"),
     ("studio_", "studio_ 文档加工"),
     ("rag_", "rag_ 问答"),
@@ -360,18 +362,85 @@ def format_schema(raw: str) -> str:
         leftovers.append(stmt)
 
     drop_sql = ",\n    ".join(f"public.{name}" for name in drop_tables)
+    mem0_rename_sql = """\
+-- ---------------------------------------------------------------------------
+-- mem0 向量表由运行时创建，不纳入业务 DROP。
+-- 旧前缀 graphrag_mem0_* → rag_mem0_*（幂等；覆盖各 embedding 维度及 _entities）。
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE
+    rec RECORD;
+    new_name text;
+    new_cnt bigint;
+BEGIN
+    FOR rec IN
+        SELECT c.relname AS old_name
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relkind = 'r'
+          AND c.relname LIKE 'graphrag_mem0_%'
+        ORDER BY CASE WHEN c.relname LIKE '%_entities' THEN 0 ELSE 1 END, c.relname
+    LOOP
+        new_name := replace(rec.old_name, 'graphrag_mem0_', 'rag_mem0_');
+        IF to_regclass(format('public.%I', new_name)) IS NOT NULL THEN
+            EXECUTE format('SELECT count(*) FROM public.%I', new_name) INTO new_cnt;
+            IF new_cnt <> 0 THEN
+                RAISE EXCEPTION
+                    '无法将 public.% 重命名为 %：目标表已存在且非空',
+                    rec.old_name, new_name;
+            END IF;
+            EXECUTE format('DROP TABLE public.%I', new_name);
+        END IF;
+    END LOOP;
+
+    FOR rec IN
+        SELECT c.relname AS old_name
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relkind = 'r'
+          AND c.relname LIKE 'graphrag_mem0_%'
+        ORDER BY c.relname
+    LOOP
+        new_name := replace(rec.old_name, 'graphrag_mem0_', 'rag_mem0_');
+        EXECUTE format('ALTER TABLE public.%I RENAME TO %I', rec.old_name, new_name);
+    END LOOP;
+
+    FOR rec IN
+        SELECT c.relname AS old_name, c.relkind
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relkind IN ('i', 'S')
+          AND c.relname LIKE '%graphrag_mem0_%'
+        ORDER BY c.relkind, c.relname
+    LOOP
+        new_name := replace(rec.old_name, 'graphrag_mem0_', 'rag_mem0_');
+        IF to_regclass(format('public.%I', new_name)) IS NOT NULL THEN
+            CONTINUE;
+        END IF;
+        IF rec.relkind = 'i' THEN
+            EXECUTE format('ALTER INDEX public.%I RENAME TO %I', rec.old_name, new_name);
+        ELSE
+            EXECUTE format('ALTER SEQUENCE public.%I RENAME TO %I', rec.old_name, new_name);
+        END IF;
+    END LOOP;
+END $$;"""
     out: list[str] = [
         "-- RAG Workbench public DDL",
         "-- 由 scripts/backup.sh 根据当前数据库生成",
         "-- 用法：psql -d rag_workbench -f sql/schema.sql && psql -d rag_workbench -f sql/init.sql",
         "-- 不 DROP SCHEMA public；只删除并重建本应用业务表。",
-        "-- 表前缀：cfg_ 共享配置 / studio_ 文档加工 / rag_ 问答 / eval_ 评测。",
+        "-- 表前缀：sys_ 系统主体 / cfg_ 共享配置 / studio_ 文档加工 / rag_ 问答 / eval_ 评测。",
         "-- DROP 同时列出新旧表名，便于从无前缀表重建。",
         "",
         "CREATE EXTENSION IF NOT EXISTS vector;",
         "",
+        mem0_rename_sql,
+        "",
         "-- ---------------------------------------------------------------------------",
-        "-- 仅删除本应用业务表（不影响 mem0 等其它 public 表）",
+        "-- 仅删除本应用业务表（不删除 mem0 的 rag_mem0_* 表）",
         "-- ---------------------------------------------------------------------------",
         "DROP TABLE IF EXISTS",
         f"    {drop_sql}",

@@ -2,6 +2,7 @@ from rag_workbench.models.embedding_config import EmbeddingConfig  # noqa: F401
 from rag_workbench.models.llm_config import LLMConfig  # noqa: F401
 from rag_workbench.models.user import User  # noqa: F401
 from rag_workbench.models.vector_database import VectorDatabase  # noqa: F401
+from rag_workbench.models.web_search_config import WebSearchConfig  # noqa: F401
 import pytest
 import fakeredis.aioredis
 from unittest.mock import AsyncMock, MagicMock

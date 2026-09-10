@@ -109,8 +109,8 @@ const iconMap: Record<string, any> = {
   '/ai-config/vector-databases': Database,
   '/ai-config/rerank-configs': SortAsc,
   '/ai-config/prompt-templates': FileCode,
+  '/ai-config/web-search-configs': Globe,
   '/qa-config/chat': Settings2,
-  '/qa-config/web-search-configs': Globe,
 }
 
 const allItems = computed(() => {

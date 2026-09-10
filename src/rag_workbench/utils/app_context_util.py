@@ -6,10 +6,17 @@
 """
 from __future__ import annotations
 
+from contextvars import ContextVar
 from typing import Any, Callable, Optional
 
 _async_session_local: Optional[Any] = None
 _redis_factory: Optional[Callable[[], Any]] = None
+
+# 评测线程拥有独立 event loop，不能复用主循环上的 AsyncEngine。
+# 通过 ContextVar 覆盖当前上下文的 session factory，不影响 FastAPI 主循环。
+session_local_override: ContextVar[Optional[Any]] = ContextVar(
+    "session_local_override", default=None
+)
 
 
 def configure(
@@ -25,6 +32,9 @@ def configure(
 
 
 def get_async_session_local() -> Any:
+    override = session_local_override.get()
+    if override is not None:
+        return override
     if _async_session_local is None:
         raise RuntimeError(
             "AsyncSessionLocal 未配置，请在 app 启动时调用 app_context.configure()"

@@ -178,7 +178,7 @@
                     {{ llm.model_display_name || llm.model_name }}
                   </option>
                 </select>
-                <p v-if="!llmList.length" class="text-xs text-red-500">暂无可用 LLM，请先在「语言模型」页添加</p>
+                <p v-if="!llmList.length" class="text-xs text-red-500">暂无可用 LLM，请先在「大语言模型」页添加</p>
               </div>
             </div>
 
@@ -333,118 +333,6 @@
         </div>
       </div>
     </Teleport>
-
-    <!-- Config modal -->
-    <Teleport to="body">
-      <div
-        v-if="configOpen"
-        class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
-        @click.self="configOpen = false"
-      >
-        <div
-          class="bg-white rounded-2xl shadow-xl w-full max-w-xl mx-auto flex flex-col max-h-[90vh] overflow-hidden"
-          @click.stop
-        >
-          <!-- 标题栏 -->
-          <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-white shrink-0">
-            <h3 class="text-lg font-semibold text-gray-900">评测配置</h3>
-            <button
-              @click="configOpen = false"
-              class="rounded-sm opacity-70 hover:opacity-100 transition-opacity focus:outline-none"
-            >
-              <X class="h-5 w-5 text-gray-500" />
-            </button>
-          </div>
-
-          <!-- 内容区 -->
-          <div class="p-6 overflow-y-auto space-y-4">
-            <div class="flex flex-col gap-1.5">
-              <label class="text-sm font-medium text-gray-700">Judge LLM</label>
-              <select
-                v-model="configForm.llm_config_id"
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-              >
-                <option :value="0" disabled>请选择 LLM</option>
-                <option v-for="llm in llmList" :key="llm.id" :value="llm.id">
-                  {{ llm.model_display_name || llm.model_name }}
-                </option>
-              </select>
-            </div>
-
-            <div class="flex flex-col gap-1.5">
-              <label class="text-sm font-medium text-gray-700">Embedding 模型</label>
-              <select
-                v-model="configForm.embedding_config_id"
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-              >
-                <option :value="null" disabled>请选择 Embedding 模型</option>
-                <option v-for="emb in embList" :key="emb.id" :value="emb.id">
-                  {{ emb.model_display_name || emb.model_name }}
-                </option>
-              </select>
-            </div>
-
-            <div class="flex flex-col gap-1.5">
-              <label class="text-sm font-medium text-gray-700">向量数据库</label>
-              <select
-                v-model="selectedVectorDbId"
-                @change="handleVectorDbChange"
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-              >
-                <option value="" disabled>请选择向量数据库</option>
-                <option v-for="db in vectorDbs" :key="db.id" :value="db.id">
-                  {{ db.vector_db_display_name || db.vector_db_name }} ({{ db.provider }})
-                </option>
-              </select>
-            </div>
-
-            <div class="flex flex-col gap-1.5">
-              <label class="text-sm font-medium text-gray-700">知识库集合</label>
-              <select
-                v-model="selectedCollectionName"
-                :disabled="loadingCollections || !selectedVectorDbId"
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 disabled:opacity-50"
-              >
-                <option value="" disabled>{{ loadingCollections ? '加载中...' : '请选择集合' }}</option>
-                <option v-for="col in collections" :key="col.name" :value="col.name">
-                  {{ col.name }} {{ col.description ? `(${col.description})` : '' }}
-                </option>
-              </select>
-            </div>
-
-            <div
-              v-if="configError"
-              class="p-3 text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg"
-            >
-              {{ configError }}
-            </div>
-            <div
-              v-else-if="configSuccess"
-              class="p-3 text-sm text-green-600 bg-green-50 border border-green-100 rounded-lg"
-            >
-              {{ configSuccess }}
-            </div>
-          </div>
-
-          <!-- 底部栏 -->
-          <div class="flex justify-end gap-2 px-6 py-4 border-t border-gray-200 bg-gray-50/50 shrink-0">
-            <button
-              @click="configOpen = false"
-              class="px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
-            >
-              关闭
-            </button>
-            <button
-              @click="saveConfig"
-              :disabled="savingConfig"
-              class="px-4 py-2 border border-transparent rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 transition-colors"
-            >
-              {{ savingConfig ? '保存中...' : '保存' }}
-            </button>
-          </div>
-        </div>
-      </div>
-    </Teleport>
   </div>
 </template>
 
@@ -456,11 +344,10 @@ import MetricScoreCell from '@/components/eval/MetricScoreCell.vue'
 import EvalRunDetailDrawer from '@/components/eval/EvalRunDetailDrawer.vue'
 import {
   listEvalRuns, createEvalRun, deleteEvalRun, getEvalRun,
-  listEvalSets, getEvalConfig, upsertEvalConfig, getEvalSetFilterOptions,
+  listEvalSets, getEvalSetFilterOptions,
 } from '@/services/eval/evalApi'
 import type { EvalRunRead, EvalSetRead } from '@/services/eval/evalApi'
 import { fmtTime, statusLabel } from '@/utils/evalUtils'
-import { createLogger } from '@/utils/logger'
 import { getLLMConfigs } from '@/services/ai-config/llmConfigApi'
 import { getEmbeddingModels } from '@/services/ai-config/embeddingModelApi'
 import type { LLMConfig } from '@/services/ai-config/llmConfigApi'
@@ -470,13 +357,14 @@ import type { VectorDatabase } from '@/services/ai-config/vectorDatabaseApi'
 import { listCollections } from '@/services/resource/collectionApi'
 import type { CollectionInfo } from '@/services/resource/collectionApi'
 
-const logger = createLogger('EvalRunHistory')
-
 const loading = ref(false)
 const runs = ref<EvalRunRead[]>([])
 const evalSets = ref<EvalSetRead[]>([])
 const detailOpen = ref(false)
 const selectedRun = ref<EvalRunRead | null>(null)
+const llmList = ref<LLMConfig[]>([])
+const embList = ref<EmbeddingModel[]>([])
+const vectorDbs = ref<VectorDatabase[]>([])
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
 const setName = (setId: number) => {
@@ -574,22 +462,11 @@ const autoMatchEmbedding = (collectionName: string) => {
   const col = runCollections.value.find(c => c.name === collectionName)
   const dim = col?.dimension
 
-  // 优先：全局 eval_config 中配置的 embedding（已验证与知识库兼容）
-  if (configForm.value.embedding_config_id) {
-    const globalEmb = embList.value.find(e => e.id === configForm.value.embedding_config_id)
-    if (globalEmb && (!dim || globalEmb.dimensions?.includes(dim))) {
-      runEmbeddingId.value = globalEmb.id
-      return
-    }
-  }
-
-  // 次选：按集合 dimension 匹配第一个兼容的 embedding 模型
   if (dim) {
     const matched = embList.value.find(e => e.dimensions?.includes(dim))
     if (matched) { runEmbeddingId.value = matched.id; return }
   }
 
-  // 兜底：embList 第一个
   runEmbeddingId.value = embList.value[0]?.id || 0
 }
 
@@ -624,10 +501,11 @@ const toggleCategory = (cat: string) => {
 
 
 const openCreate = () => {
+  const lastLlmId = runs.value.find(r => r.llm_config_id)?.llm_config_id
   createForm.value = {
     name: '',
     eval_set_id: evalSets.value[0]?.id ?? 0,
-    llm_config_id: configForm.value.llm_config_id || llmList.value[0]?.id || 0,
+    llm_config_id: lastLlmId || llmList.value[0]?.id || 0,
     sample_method: 'random',
     sample_size: 10,
     sample_categories: [],
@@ -635,7 +513,7 @@ const openCreate = () => {
   runVectorDbId.value = 0
   runCollectionName.value = ''
   runCollections.value = []
-  runEmbeddingId.value = configForm.value.embedding_config_id || embList.value[0]?.id || 0
+  runEmbeddingId.value = embList.value[0]?.id || 0
   availableCategories.value = []
   createError.value = ''
   createOpen.value = true
@@ -702,82 +580,6 @@ const doCreate = async () => {
   }
 }
 
-// ─── Config modal ─────────────────────────────────────────────────────────
-const configOpen = ref(false)
-const savingConfig = ref(false)
-const configError = ref('')
-const configSuccess = ref('')
-const llmList = ref<LLMConfig[]>([])
-const embList = ref<EmbeddingModel[]>([])
-const configForm = ref({ llm_config_id: 0, embedding_config_id: null as number | null, embedding_dimension: 1024 })
-
-const vectorDbs = ref<VectorDatabase[]>([])
-const selectedVectorDbId = ref<number | ''>('')
-const collections = ref<CollectionInfo[]>([])
-const selectedCollectionName = ref('')
-const loadingCollections = ref(false)
-
-const handleVectorDbChange = async () => {
-  selectedCollectionName.value = ''
-  collections.value = []
-  if (!selectedVectorDbId.value) return
-  loadingCollections.value = true
-  try {
-    const db = vectorDbs.value.find(d => d.id === selectedVectorDbId.value)
-    if (db) {
-      const res = await listCollections(db.provider, db.vector_db_name, 1, 100)
-      if (res.success && res.data) {
-        collections.value = res.data.items || []
-      }
-    }
-  } catch (e) {
-    logger.error('加载集合列表失败', e)
-  } finally {
-    loadingCollections.value = false
-  }
-}
-
-const saveConfig = async () => {
-  configError.value = ''
-  configSuccess.value = ''
-  if (!configForm.value.llm_config_id) { configError.value = '请选择 Judge LLM'; return }
-  if (!configForm.value.embedding_config_id) { configError.value = '请选择 Embedding 模型'; return }
-  if (!selectedVectorDbId.value) { configError.value = '请选择向量数据库'; return }
-  if (!selectedCollectionName.value) { configError.value = '请选择知识库集合'; return }
-
-  const db = vectorDbs.value.find(d => d.id === selectedVectorDbId.value)
-  const col = collections.value.find(c => c.name === selectedCollectionName.value)
-  const emb = embList.value.find(e => e.id === configForm.value.embedding_config_id)
-
-  if (!db || !col || !emb) {
-    configError.value = '选择的配置无效'
-    return
-  }
-
-  // Auto-set the embedding dimension from collection or model
-  const dimension = col.dimension || emb.dimensions?.[0] || 1024
-  configForm.value.embedding_dimension = dimension
-
-  const collection_config = {
-    provider: db.provider,
-    vector_db_name: db.vector_db_name,
-    collection_name: col.name,
-    embedding_provider: emb.provider,
-    embedding_model: emb.model_name,
-    dimension: dimension
-  }
-
-  savingConfig.value = true
-  try {
-    await upsertEvalConfig({ ...configForm.value, collection_config })
-    configSuccess.value = '保存成功'
-  } catch (e: any) {
-    configError.value = e?.response?.data?.detail || '保存失败'
-  } finally {
-    savingConfig.value = false
-  }
-}
-
 const getStatusBadgeClass = (status: string) => {
   switch (status) {
     case 'pending': return 'bg-gray-100 text-gray-800 border-gray-200'
@@ -789,51 +591,16 @@ const getStatusBadgeClass = (status: string) => {
 }
 
 onMounted(async () => {
-  const [sets, llmResp, embResp, dbResp, evalCfg] = await Promise.all([
+  const [sets, llmResp, embResp, dbResp] = await Promise.all([
     listEvalSets(),
     getLLMConfigs(1, 200),
     getEmbeddingModels(1, 200),
     getVectorDatabases(1, 100),
-    getEvalConfig(),
   ])
   evalSets.value = sets
   llmList.value = llmResp.data.items
   embList.value = embResp.data.items
   vectorDbs.value = dbResp.data.items.filter((db: any) => db.enable)
-
-  if (evalCfg) {
-    configForm.value = {
-      llm_config_id: evalCfg.llm_config_id,
-      embedding_config_id: evalCfg.embedding_config_id,
-      embedding_dimension: evalCfg.embedding_dimension,
-    }
-    // Match vector database and collection
-    if (evalCfg.collection_config) {
-      const cfg = evalCfg.collection_config
-      const matchedDb = vectorDbs.value.find(
-        db => db.provider === cfg.provider && db.vector_db_name === cfg.vector_db_name
-      )
-      if (matchedDb) {
-        selectedVectorDbId.value = matchedDb.id
-        // Load collections for this DB and select the collection_name
-        loadingCollections.value = true
-        try {
-          const res = await listCollections(matchedDb.provider, matchedDb.vector_db_name, 1, 100)
-          if (res.success && res.data) {
-            collections.value = res.data.items || []
-            const matchedCol = collections.value.find(c => c.name === cfg.collection_name)
-            if (matchedCol) {
-              selectedCollectionName.value = matchedCol.name
-            }
-          }
-        } catch (e) {
-          logger.error('加载集合列表失败', e)
-        } finally {
-          loadingCollections.value = false
-        }
-      }
-    }
-  }
   loadRuns()
 })
 
