@@ -1,6 +1,8 @@
 """默认知识库绑定校验与会话 kb_snapshot。
 
-绑定存在问答编排 `knowledge_base`；会话冻结解析后的具体值，禁止静默换库。
+绑定存在问答编排 `knowledge_base`。会话只冻结知识库身份（向量库 / 集合 /
+Embedding / 维度），禁止静默换库。N、K、相似度阈值、Rerank 等检索策略
+始终读取当前激活的问答编排，不写入也不回放快照。
 """
 
 from __future__ import annotations
@@ -14,10 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import logging
 
 from rag_workbench.rag.models.chat_session import ChatSession
-from rag_workbench.rag.models.rerank_config import RerankConfig
 from rag_workbench.services.configuration.embedding_config_crud_service import EmbeddingConfigCRUDService
 from rag_workbench.services.configuration.vector_database_crud_service import VectorDatabaseCRUDService
-from rag_workbench.studio.services.resource.collection_resource_service import CollectionMetadataService
+from rag_workbench.studio.services.pipeline.collection_resource_service import CollectionMetadataService
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +89,7 @@ def is_complete_snapshot(snapshot: Any) -> bool:
 
 
 def apply_snapshot_to_request(request: Any, snapshot: Dict[str, Any]) -> None:
-    """用冻结快照覆盖请求中的库 / N / K / rerank 字段。"""
+    """用冻结快照覆盖请求中的知识库身份，不改 N / K / Rerank。"""
     request.provider = snapshot["provider"]
     request.vector_db_name = snapshot["vector_db_name"]
     request.collection_name = snapshot["collection_name"]
@@ -96,43 +97,6 @@ def apply_snapshot_to_request(request: Any, snapshot: Dict[str, Any]) -> None:
     request.embedding_model = snapshot["embedding_model"]
     request.dimension = snapshot.get("dimension")
     request.metric_type = snapshot.get("metric_type") or request.metric_type or "COSINE"
-    request.top_k = int(snapshot.get("top_k") or request.top_k or 5)
-    retrieve_n = snapshot.get("retrieve_n")
-    if retrieve_n is not None:
-        request.recall_top_k = int(retrieve_n)
-    threshold = snapshot.get("similarity_threshold")
-    request.threshold = float(threshold) if threshold is not None else None
-    if snapshot.get("enable_rerank"):
-        request.rerank_provider = snapshot.get("rerank_provider")
-        request.rerank_model = snapshot.get("rerank_model")
-        request.rerank_top_n = snapshot.get("rerank_top_n")
-        request.rerank_threshold = snapshot.get("rerank_threshold")
-    else:
-        request.rerank_provider = None
-        request.rerank_model = None
-        request.rerank_top_n = None
-        request.rerank_threshold = None
-
-
-def apply_snapshot_to_resolved(resolved: Any, snapshot: Dict[str, Any]) -> None:
-    """覆盖解析后的 retrieval_config，使 N/K/rerank 使用会话冻结值。"""
-    retrieval = getattr(resolved, "retrieval_config", None)
-    if retrieval is None:
-        return
-    if snapshot.get("retrieve_n") is not None:
-        retrieval.retrieve_n = int(snapshot["retrieve_n"])
-    if snapshot.get("top_k") is not None:
-        retrieval.top_k = int(snapshot["top_k"])
-    if snapshot.get("similarity_threshold") is not None:
-        retrieval.similarity_threshold = float(snapshot["similarity_threshold"])
-    enable_rerank = bool(snapshot.get("enable_rerank"))
-    retrieval.enable_rerank = enable_rerank
-    if snapshot.get("rerank_top_n") is not None:
-        retrieval.rerank_top_n = int(snapshot["rerank_top_n"])
-    if snapshot.get("rerank_threshold") is not None:
-        retrieval.rerank_threshold = float(snapshot["rerank_threshold"])
-    if not enable_rerank:
-        resolved.rerank_model = None
 
 
 class KbSnapshotService:
@@ -279,19 +243,6 @@ class KbSnapshotService:
         except ValueError as exc:
             raise KnowledgeBaseUnavailable(f"该会话绑定的知识库不可用：{exc}") from exc
 
-        if snapshot.get("enable_rerank") and snapshot.get("rerank_provider") and snapshot.get("rerank_model"):
-            stmt = select(RerankConfig).where(
-                RerankConfig.provider == snapshot["rerank_provider"],
-                RerankConfig.model_name == snapshot["rerank_model"],
-                RerankConfig.deleted_flag.is_(False),
-            )
-            result = await self.session.execute(stmt)
-            rerank = result.scalar_one_or_none()
-            if not rerank or not rerank.is_enabled:
-                raise KnowledgeBaseUnavailable(
-                    f"该会话绑定的知识库不可用：Rerank 模型 {snapshot['rerank_model']} 不存在或未启用"
-                )
-
     async def _build_snapshot(
         self, binding: Dict[str, Any], config: Dict[str, Any]
     ) -> Dict[str, Any]:
@@ -315,9 +266,6 @@ class KbSnapshotService:
             or "COSINE"
         )
 
-        retrieval = config.get("retrieval_config") or {}
-        rerank_info = await self._resolve_rerank(retrieval, config.get("rerank_model"))
-
         return {
             "qa_config_id": config.get("id"),
             "captured_at": datetime.now(timezone.utc).isoformat(),
@@ -329,14 +277,6 @@ class KbSnapshotService:
             "embedding_model": embedding.model_name,
             "dimension": int(binding["dimension"]),
             "metric_type": metric_type,
-            "retrieve_n": retrieval.get("retrieve_n"),
-            "top_k": retrieval.get("top_k"),
-            "similarity_threshold": retrieval.get("similarity_threshold"),
-            "enable_rerank": bool(retrieval.get("enable_rerank")),
-            "rerank_provider": rerank_info.get("provider"),
-            "rerank_model": rerank_info.get("model_name"),
-            "rerank_top_n": retrieval.get("rerank_top_n"),
-            "rerank_threshold": retrieval.get("rerank_threshold"),
         }
 
     async def _upgrade_kb_config(self, kb_config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -363,13 +303,6 @@ class KbSnapshotService:
             )
 
         config = await QAConfigDefaultsService(self.session).get_active_config() or {}
-        retrieval = config.get("retrieval_config") or {}
-        rerank_info = await self._resolve_rerank(retrieval, config.get("rerank_model"))
-        if kb_config.get("rerank_provider") and kb_config.get("rerank_model"):
-            rerank_info = {
-                "provider": kb_config.get("rerank_provider"),
-                "model_name": kb_config.get("rerank_model"),
-            }
 
         return {
             "qa_config_id": config.get("id"),
@@ -382,40 +315,7 @@ class KbSnapshotService:
             "embedding_model": (embedding.model_name if embedding else embedding_model),
             "dimension": kb_config.get("dimension"),
             "metric_type": kb_config.get("metric_type") or "COSINE",
-            "retrieve_n": kb_config.get("recall_top_k") or retrieval.get("retrieve_n"),
-            "top_k": kb_config.get("top_k") or retrieval.get("top_k"),
-            "similarity_threshold": kb_config.get("threshold")
-            if kb_config.get("threshold") is not None
-            else retrieval.get("similarity_threshold"),
-            "enable_rerank": bool(kb_config.get("rerank_provider") and kb_config.get("rerank_model")),
-            "rerank_provider": rerank_info.get("provider"),
-            "rerank_model": rerank_info.get("model_name"),
-            "rerank_top_n": kb_config.get("rerank_top_n") or retrieval.get("rerank_top_n"),
-            "rerank_threshold": kb_config.get("rerank_threshold")
-            if kb_config.get("rerank_threshold") is not None
-            else retrieval.get("rerank_threshold"),
         }
-
-    async def _resolve_rerank(
-        self, retrieval: Dict[str, Any], rerank_model: Optional[Dict[str, Any]]
-    ) -> Dict[str, Any]:
-        if rerank_model and rerank_model.get("provider"):
-            return {
-                "provider": rerank_model.get("provider"),
-                "model_name": rerank_model.get("model_name"),
-            }
-        rerank_model_id = retrieval.get("rerank_model_id")
-        if not retrieval.get("enable_rerank") or not rerank_model_id:
-            return {}
-        stmt = select(RerankConfig).where(
-            RerankConfig.id == int(rerank_model_id),
-            RerankConfig.deleted_flag.is_(False),
-        )
-        result = await self.session.execute(stmt)
-        orm = result.scalar_one_or_none()
-        if not orm:
-            return {}
-        return {"provider": orm.provider, "model_name": orm.model_name}
 
     async def _get_live_collection(
         self, provider: str, vector_db_name: str, collection_name: str

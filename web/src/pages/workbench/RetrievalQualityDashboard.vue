@@ -1,6 +1,17 @@
 <template>
   <div class="flex flex-col h-full bg-gray-50/30">
     <PageHead title="检索质量" subtitle="分析真实会话中的检索命中，与离线评测互补">
+      <template #meta>
+        <button
+          type="button"
+          @click="load(filter.page)"
+          :disabled="loading"
+          class="btn"
+        >
+          <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': loading }" />
+          {{ loading ? '刷新中...' : '刷新' }}
+        </button>
+      </template>
     </PageHead>
 
     <div class="flex-1 overflow-y-auto p-6 space-y-4">
@@ -14,7 +25,7 @@
         />
         <button
           @click="clearFilter"
-          class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors shadow-sm"
+          class="btn"
         >
           清除筛选
         </button>
@@ -104,7 +115,7 @@
           <button
             @click="load(filter.page - 1)"
             :disabled="filter.page <= 1"
-            class="inline-flex items-center justify-center rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium transition-colors hover:bg-gray-50 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 h-8"
+            class="btn btn-sm"
           >
             上一页
           </button>
@@ -114,7 +125,7 @@
           <button
             @click="load(filter.page + 1)"
             :disabled="filter.page >= Math.ceil(total / filter.size)"
-            class="inline-flex items-center justify-center rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium transition-colors hover:bg-gray-50 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 h-8"
+            class="btn btn-sm"
           >
             下一页
           </button>
@@ -228,7 +239,7 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { X } from 'lucide-vue-next'
+import { RefreshCw, X } from 'lucide-vue-next'
 import PageHead from '@/components/ui/PageHead.vue'
 import api from '@/services/axios'
 

@@ -31,6 +31,8 @@ logger = logging.getLogger(__name__)
 # 按 event loop 分离的 SemaphorePool（与 cache.py 的 Redis 客户端同模式）
 # 主链路（FastAPI loop）和评测线程（独立 loop）各自持有独立池，避免跨 loop 共享 Semaphore
 _embed_sem_pools: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+# 无 session.info 时的兜底锁（测试 mock / 异常 session）
+_session_locks: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
 def _get_embed_sem_pool() -> SemaphorePool:
@@ -41,32 +43,90 @@ def _get_embed_sem_pool() -> SemaphorePool:
     return _embed_sem_pools[loop]
 
 
+def _get_session_lock(session: AsyncSession) -> asyncio.Lock:
+    """同一 AsyncSession 上的互斥锁。
+
+    LangGraph 会把 vector_retrieve / bm25_retrieve 并行 fan-out，两者共享图级
+    session。AsyncSession 禁止并发 execute，抢用会导致配置读空、dimensions=[]。
+    """
+    info = getattr(session, "info", None)
+    if isinstance(info, dict):
+        lock = info.get("_rag_workbench_session_lock")
+        if lock is None:
+            lock = asyncio.Lock()
+            info["_rag_workbench_session_lock"] = lock
+        return lock
+    lock = _session_locks.get(session)
+    if lock is None:
+        lock = asyncio.Lock()
+        try:
+            _session_locks[session] = lock
+        except TypeError:
+            pass
+    return lock
+
+
+def _embed_config_from_record(emb_record) -> dict:
+    """从 EmbeddingConfig ORM 组装策略配置；显式字段覆盖 model_config_extra。"""
+    extra = emb_record.model_config_extra or {}
+    if not isinstance(extra, dict):
+        extra = {}
+    return {
+        **extra,
+        "dimensions": list(emb_record.dimensions or []),
+        "max_input_length": emb_record.max_input_length,
+        "is_local": emb_record.is_local,
+        "tokenizer_path": emb_record.tokenizer_path,
+        "base_url": emb_record.base_url,
+        "api_key_env": emb_record.api_key_env,
+    }
+
+
 async def search(
     request: SimilaritySearchRequest,
     session: Optional[AsyncSession] = None,
 ) -> Union[VectorSearchResponseData, RerankSearchResponseData]:
     """向量相似度检索（含可选 BM25 RRF 融合和可选 Rerank）。"""
 
-    # 1. Embedding — 从数据库加载配置
-    embed_config = {}
-    if session:
+    # 1. 先在同一把 session 锁下读完 Embedding / 向量库配置，再做耗时的 embed + 检索。
+    #    并行 fan-out 节点共享 session 时，必须串行 execute，否则配置会读空。
+    embed_config: dict = {}
+    provider_config: dict = {}
+
+    async def _load_db_configs() -> None:
+        nonlocal embed_config, provider_config
         try:
             emb_svc = EmbeddingConfigCRUDService(session)
             emb_record = await emb_svc.get_by_provider_and_model(
                 request.embedding_provider, request.embedding_model
             )
             if emb_record:
-                embed_config = {
-                    "dimensions": emb_record.dimensions or [],
-                    "max_input_length": emb_record.max_input_length,
-                    "is_local": emb_record.is_local,
-                    "tokenizer_path": emb_record.tokenizer_path,
-                    "base_url": emb_record.base_url,
-                    "api_key_env": emb_record.api_key_env,
-                    **(emb_record.model_config_extra or {}),
-                }
+                embed_config = _embed_config_from_record(emb_record)
+            else:
+                logger.warning(
+                    "[检索服务] 未找到嵌入配置 provider=%s model=%s，将跳过维度白名单",
+                    request.embedding_provider, request.embedding_model,
+                )
         except Exception as e:
             logger.warning("[检索服务] 加载嵌入配置失败，使用默认配置 错误=%s", e)
+        try:
+            svc = VectorDatabaseCRUDService(session)
+            db_config = await svc.get_by_provider_and_name(request.provider, request.vector_db_name)
+            if db_config:
+                provider_config = parameters_to_dict(db_config.parameters)
+                # hybrid_support 是 vector_database 表的独立列，不在 parameters JSON 内，
+                # 需显式合并，否则策略的 get_capabilities() 永远拿不到 native，会被静默降级。
+                provider_config["hybrid_support"] = db_config.hybrid_support
+                logger.debug(
+                    "[检索服务] 已加载数据库配置 provider=%s db=%s",
+                    request.provider, request.vector_db_name,
+                )
+        except Exception as e:
+            logger.warning("[检索服务] 加载数据库配置失败，将尝试使用环境变量 错误=%s", e)
+
+    if session:
+        async with _get_session_lock(session):
+            await _load_db_configs()
 
     embed_strategy = EmbeddingStrategyFactory.create(
         provider=request.embedding_provider,
@@ -88,21 +148,6 @@ async def search(
     # Rerank 与父块回补（keep_candidates）均需要更宽的召回窗口
     _need_wider_recall = bool(request.rerank_provider) or request.keep_candidates
     _vector_top_k = (request.recall_top_k or request.top_k) if _need_wider_recall else request.top_k
-
-    # 获取数据库配置
-    provider_config = {}
-    if session:
-        try:
-            svc = VectorDatabaseCRUDService(session)
-            db_config = await svc.get_by_provider_and_name(request.provider, request.vector_db_name)
-            if db_config:
-                provider_config = parameters_to_dict(db_config.parameters)
-                # hybrid_support 是 vector_database 表的独立列，不在 parameters JSON 内，
-                # 需显式合并，否则策略的 get_capabilities() 永远拿不到 native，会被静默降级。
-                provider_config["hybrid_support"] = db_config.hybrid_support
-                logger.debug("[检索服务] 已加载数据库配置 provider=%s db=%s", request.provider, request.vector_db_name)
-        except Exception as e:
-            logger.warning("[检索服务] 加载数据库配置失败，将尝试使用环境变量 错误=%s", e)
 
     store = VectorStoreStrategyFactory.get_strategy(
         vector_db_name=request.vector_db_name,
@@ -298,18 +343,16 @@ async def create_embed_fn(
     embed_config = {}
     if session:
         try:
-            emb_svc = EmbeddingConfigCRUDService(session)
-            emb_record = await emb_svc.get_by_provider_and_model(provider, model_name)
-            if emb_record:
-                embed_config = {
-                    "dimensions": emb_record.dimensions or [],
-                    "max_input_length": emb_record.max_input_length,
-                    "is_local": emb_record.is_local,
-                    "tokenizer_path": emb_record.tokenizer_path,
-                    "base_url": emb_record.base_url,
-                    "api_key_env": emb_record.api_key_env,
-                    **(emb_record.model_config_extra or {}),
-                }
+            async with _get_session_lock(session):
+                emb_svc = EmbeddingConfigCRUDService(session)
+                emb_record = await emb_svc.get_by_provider_and_model(provider, model_name)
+                if emb_record:
+                    embed_config = _embed_config_from_record(emb_record)
+                else:
+                    logger.warning(
+                        "[create_embed_fn] 未找到嵌入配置 provider=%s model=%s",
+                        provider, model_name,
+                    )
         except Exception as e:
             logger.warning("[create_embed_fn] 加载嵌入配置失败 错误=%s", e)
 

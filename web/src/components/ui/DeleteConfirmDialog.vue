@@ -3,7 +3,7 @@
     <Transition name="fade">
       <div
         v-if="visible"
-        class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4"
+        class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[200] p-4"
         @click.self="handleCancel"
       >
         <Transition name="scale">
@@ -54,6 +54,7 @@
                 {{ message || `确定要删除 "${title}" 吗？` }}
               </p>
               <p class="text-sm text-red-600 font-medium">此操作不可恢复，请谨慎操作。</p>
+              <p v-if="error" class="mt-3 text-sm text-red-600">{{ error }}</p>
             </div>
 
             <!-- 弹窗底部 -->
@@ -61,14 +62,14 @@
               <button
                 @click="handleCancel"
                 :disabled="loading"
-                class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                class="btn"
               >
                 取消
               </button>
               <button
                 @click="handleConfirm"
                 :disabled="loading"
-                class="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                class="btn btn-danger"
               >
                 <svg
                   v-if="loading"
@@ -108,6 +109,7 @@ interface Props {
   title?: string
   message?: string
   loading?: boolean
+  error?: string
 }
 
 interface Emits {
@@ -121,6 +123,7 @@ const props = withDefaults(defineProps<Props>(), {
   title: '',
   message: '',
   loading: false,
+  error: '',
 })
 
 const emit = defineEmits<Emits>()

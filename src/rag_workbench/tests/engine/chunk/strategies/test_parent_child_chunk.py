@@ -219,6 +219,35 @@ class TestFactoryRegistration:
         assert instance.strategy_code == "parent_child"
 
 
+class TestHeadingFromSegment:
+    def test_novel_chapter_keeps_full_title_line(self):
+        from rag_workbench.engine.chunk.strategies.parent_child_chunk import (
+            _heading_from_segment,
+        )
+
+        heading, body = _heading_from_segment("第一章", " 山边小村\n二愣子睁大双眼")
+        assert heading == "第一章 山边小村\n"
+        assert body == "二愣子睁大双眼"
+
+    def test_law_article_keeps_raw_prefix(self):
+        from rag_workbench.engine.chunk.strategies.parent_child_chunk import (
+            _heading_from_segment,
+        )
+
+        heading, body = _heading_from_segment("第一条", " 为了规范某某行为，制定本法。\n后文")
+        assert heading == "第一条"
+        assert body.startswith(" 为了规范")
+
+    def test_markdown_path_preserved(self):
+        from rag_workbench.engine.chunk.strategies.parent_child_chunk import (
+            _heading_from_segment,
+        )
+
+        heading, body = _heading_from_segment("# 操作手册\n## 安装步骤\n", "第一步下载")
+        assert heading == "# 操作手册\n## 安装步骤\n"
+        assert body == "第一步下载"
+
+
 class TestSmartMergeAndContextInjection:
     def test_head_merge_prevents_isolated_header(self):
         # 模拟：标题 + 长正文。标题很短，本会被 RCTS 分离。
@@ -264,4 +293,48 @@ class TestSmartMergeAndContextInjection:
         assert len(children) > 1
         for c in children:
             assert c.content.startswith("第一章")
+
+    def test_novel_chapter_title_on_all_children(self):
+        """父块标题「第一章 山边小村」必须出现在每个子块开头，其后才是正文。"""
+        strategy = _make_strategy(
+            parent_mode="separator",
+            parent_separators=["第[一二三四五六七八九十百千零0-9]+章"],
+            is_separator_regex=True,
+            parent_chunk_size=8000,
+            child_chunk_size=100,
+            child_chunk_overlap=10,
+        )
+        text = "第一章 山边小村\n" + "二愣子睁大双眼，直望着茅草和烂泥糊成的黑屋子。" * 40
+        result = strategy.chunk([_make_doc(text)], {})
+        parents, children = _split_levels(result)
+
+        assert parents
+        assert parents[0].content.startswith("第一章 山边小村\n")
+        assert len(children) > 1
+        for child in children:
+            assert child.content.startswith("第一章 山边小村\n")
+            body = child.content[len("第一章 山边小村\n") :]
+            assert body
+            assert not body.startswith("第一章")
+
+    def test_oversize_chapter_keeps_title_on_fragments(self):
+        """超长章节回退二分后，每个父块/子块仍以完整章名开头。"""
+        strategy = _make_strategy(
+            parent_mode="separator",
+            parent_separators=["第[一二三四五六七八九十百千零0-9]+章"],
+            is_separator_regex=True,
+            parent_chunk_size=200,
+            child_chunk_size=80,
+            child_chunk_overlap=10,
+        )
+        text = "第一章 山边小村\n" + "二愣子睁大双眼望着黑屋子。" * 80
+        result = strategy.chunk([_make_doc(text)], {})
+        parents, children = _split_levels(result)
+
+        assert len(parents) > 1
+        for parent in parents:
+            assert parent.content.startswith("第一章 山边小村\n")
+        assert children
+        for child in children:
+            assert child.content.startswith("第一章 山边小村\n")
 

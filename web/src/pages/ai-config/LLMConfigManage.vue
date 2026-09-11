@@ -2,13 +2,24 @@
   <div class="flex flex-col h-full">
     <PageHead title="大语言模型" subtitle="管理大语言模型提供商、模型及调用参数">
       <template #meta>
-        <button
-          @click="openCreate"
-          class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-white bg-gray-900 rounded-lg hover:bg-gray-800 transition-colors"
-        >
-          <Plus class="h-4 w-4" />
-          新增模型
-        </button>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            @click="load"
+            :disabled="loading"
+            class="btn"
+          >
+            <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': loading }" />
+            {{ loading ? '刷新中...' : '刷新' }}
+          </button>
+          <button
+            @click="openCreate"
+            class="btn btn-primary"
+          >
+            <Plus class="h-4 w-4" />
+            新增模型
+          </button>
+        </div>
       </template>
     </PageHead>
 
@@ -259,7 +270,7 @@
             <!-- 底部按钮 -->
             <div class="flex justify-end gap-3 pt-4 mt-4 border-t border-gray-200">
               <button @click="closeDrawer" type="button" class="inline-flex items-center justify-center rounded-xl border-2 border-gray-300 bg-white px-5 py-2 text-sm font-semibold text-gray-700 shadow-sm transition-all hover:bg-gray-50 hover:border-gray-400 h-9">取消</button>
-              <button type="submit" :disabled="saving" class="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 px-5 py-2 text-sm font-semibold text-white shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed h-9">
+              <button type="submit" :disabled="saving" class="btn">
                 {{ saving ? '保存中...' : '保存' }}
               </button>
             </div>
@@ -300,7 +311,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { Plus, X } from 'lucide-vue-next'
+import { Plus, RefreshCw, X } from 'lucide-vue-next'
 import PageHead from '@/components/ui/PageHead.vue'
 import LLMParametersEditor from '@/components/llm/LLMParametersEditor.vue'
 import { useToast } from '@/composables/useToast'
@@ -419,9 +430,6 @@ onMounted(load)
 </script>
 
 <style scoped>
-.input-sm {
-  @apply w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs bg-white transition-all;
-}
 .preset-chip {
   @apply px-2 py-0.5 text-xs rounded border border-gray-200 bg-white text-gray-600 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 transition-colors cursor-pointer;
 }

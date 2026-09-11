@@ -2,13 +2,24 @@
   <div class="flex flex-col h-full">
     <PageHead title="重排序模型" subtitle="管理重排序模型提供商及评分参数">
       <template #meta>
-        <button
-          @click="openCreate"
-          class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-white bg-gray-900 rounded-lg hover:bg-gray-800 transition-colors"
-        >
-          <Plus class="h-4 w-4" />
-          新增模型
-        </button>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            @click="load"
+            :disabled="loading"
+            class="btn"
+          >
+            <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': loading }" />
+            {{ loading ? '刷新中...' : '刷新' }}
+          </button>
+          <button
+            @click="openCreate"
+            class="btn btn-primary"
+          >
+            <Plus class="h-4 w-4" />
+            新增模型
+          </button>
+        </div>
       </template>
     </PageHead>
 
@@ -209,7 +220,7 @@
               <button
                 type="submit"
                 :disabled="saving"
-                class="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 px-5 py-2 text-sm font-semibold text-white shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed h-9"
+                class="btn"
               >
                 {{ saving ? '保存中...' : '保存' }}
               </button>
@@ -251,7 +262,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { Plus, X } from 'lucide-vue-next'
+import { Plus, RefreshCw, X } from 'lucide-vue-next'
 import PageHead from '@/components/ui/PageHead.vue'
 import { useToast } from '@/composables/useToast'
 import { getRerankModels, createRerankModel, updateRerankModel, deleteRerankModel, type RerankModel } from '@/services/ai-config/rerankModelApi'

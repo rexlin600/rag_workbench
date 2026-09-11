@@ -2,7 +2,7 @@
 Unstructured Excel 加载器实现
 """
 
-from typing import List
+from typing import List, Optional
 
 from langchain_community.document_loaders import (
     UnstructuredExcelLoader as LangChainUnstructuredExcelLoader,
@@ -36,6 +36,13 @@ class UnstructuredExcelLoader(BaseLoader):
         Returns:
             List[Document]: 文档列表
         """
+
+        as_records = kwargs.pop("as_records", False)
+        if not isinstance(as_records, bool):
+            raise ValueError(f"as_records 参数必须是布尔值，当前值: {as_records}")
+        content_key = kwargs.pop("content_key", None)
+        if content_key is not None and not isinstance(content_key, str):
+            raise ValueError(f"content_key 参数必须是字符串，当前值: {content_key}")
 
         # 处理 mode 参数（默认 single）
         mode = kwargs.pop("mode", "single")
@@ -97,6 +104,14 @@ class UnstructuredExcelLoader(BaseLoader):
         }
         loader_kwargs.update(unstructured_kwargs)
 
+        if as_records:
+            return self._load_as_records(
+                file_path=file_path,
+                sheet_names=sheet_names,
+                data_only=data_only,
+                content_key=content_key,
+            )
+
         # 创建 LangChain 加载器
         loader = LangChainUnstructuredExcelLoader(**loader_kwargs)
 
@@ -124,4 +139,80 @@ class UnstructuredExcelLoader(BaseLoader):
             )
 
         return documents
+
+    def _load_as_records(
+        self,
+        file_path: str,
+        sheet_names,
+        data_only: bool,
+        content_key: Optional[str],
+    ) -> List[Document]:
+        """按行加载 Excel：一行一条文档，列值写入 record 供入库投射。"""
+        rows = self._iter_excel_rows(file_path, sheet_names, data_only)
+        if not rows:
+            raise ValueError(
+                "Excel 按行加载没有读到任何记录。请确认文件有表头和数据行，"
+                "或先另存为 CSV / JSON 再加载。"
+            )
+        documents = []
+        for row in rows:
+            if content_key:
+                raw_content = row.get(content_key)
+                content = "" if raw_content is None else str(raw_content)
+            else:
+                content = next(
+                    (str(value) for value in row.values() if value not in (None, "")),
+                    "",
+                )
+            documents.append(
+                Document(
+                    content=content,
+                    metadata={
+                        "source": file_path,
+                        "type": "excel",
+                        "file_type": "excel",
+                        "mode": "records",
+                        "sheet_names": sheet_names,
+                        "data_only": data_only,
+                        "record": row,
+                    },
+                )
+            )
+        return documents
+
+    @staticmethod
+    def _iter_excel_rows(file_path: str, sheet_names, data_only: bool) -> List[dict]:
+        try:
+            import openpyxl
+        except ImportError as exc:
+            raise ValueError("Excel 按行加载需要 openpyxl，请先安装该依赖。") from exc
+
+        workbook = openpyxl.load_workbook(file_path, read_only=True, data_only=data_only)
+        try:
+            names = list(sheet_names) if sheet_names else list(workbook.sheetnames)
+            records: List[dict] = []
+            for name in names:
+                if name not in workbook.sheetnames:
+                    continue
+                worksheet = workbook[name]
+                rows = worksheet.iter_rows(values_only=True)
+                try:
+                    header_row = next(rows)
+                except StopIteration:
+                    continue
+                headers = [
+                    str(cell).strip() if cell is not None else ""
+                    for cell in header_row
+                ]
+                for values in rows:
+                    record = {}
+                    for header, value in zip(headers, values):
+                        if not header or value is None:
+                            continue
+                        record[header] = value
+                    if record:
+                        records.append(record)
+            return records
+        finally:
+            workbook.close()
 

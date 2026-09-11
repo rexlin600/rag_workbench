@@ -77,7 +77,10 @@ class TestBaseEmbeddingStrategy:
             def _embed_impl(self, text, dimension):
                 return [0.5] * dimension
 
-        model_config = {"dimensions": dimensions or [768], "is_local": is_local}
+        model_config = {
+            "dimensions": [768] if dimensions is None else dimensions,
+            "is_local": is_local,
+        }
         if max_input_length is not None:
             model_config["max_input_length"] = max_input_length
         return ConcreteStrategy("test", "test-model", model_config)
@@ -98,6 +101,11 @@ class TestBaseEmbeddingStrategy:
         strategy = self._build_concrete_strategy(dimensions=[768])
         with pytest.raises(ValueError, match="维度 512 不在模型支持的维度列表"):
             strategy.embed("some text", 512)
+
+    def test_embed_empty_dimensions_skips_whitelist(self):
+        strategy = self._build_concrete_strategy(dimensions=[])
+        result = strategy.embed("some text", 1024)
+        assert len(result) == 1024
 
     def test_embed_returns_normalized_vector(self):
         import numpy as np

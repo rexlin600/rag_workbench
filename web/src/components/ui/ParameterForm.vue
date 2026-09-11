@@ -217,19 +217,19 @@
               class="w-4 h-4 text-blue-600 border-gray-300 focus:ring-blue-500"
               @change="updateParamValue(param, option.value)"
             />
-            <div class="flex-1">
+            <div class="flex-1 min-w-0">
               <span class="text-sm font-medium text-gray-800">
                 {{ option.label || option.value }}
               </span>
-              <span v-if="option.desc" class="text-xs text-gray-600 ml-2">
-                - {{ option.desc }}
-              </span>
+              <p v-if="option.desc" class="text-xs text-gray-500 mt-0.5 leading-relaxed">
+                {{ option.desc }}
+              </p>
             </div>
           </label>
         </div>
-        <!-- 显示选中项的 desc（如果已选中） -->
+        <!-- 选项已自带说明时不再重复展示选中值 -->
         <div
-          v-if="getSelectedOptionDesc(param)"
+          v-if="getSelectedOptionDesc(param) && !param.options?.some(o => o.desc)"
           class="text-xs text-blue-700 mt-3 font-medium bg-blue-50 px-3 py-2 rounded-md border border-blue-200"
         >
           <p class="mb-1">{{ getSelectedOptionDescText(param) }}</p>

@@ -272,7 +272,7 @@ class DocumentQAService:
         self.search_service = _search_service
 
     async def _apply_session_kb_snapshot(self, request: "DocumentQARequest") -> Optional[Dict[str, Any]]:
-        """有 session_id 时用会话快照覆盖库/N/K/rerank；评测无会话不套用。"""
+        """有 session_id 时用会话快照覆盖知识库身份；评测无会话不套用。"""
         if not request.session_id:
             return None
         from rag_workbench.rag.services.chat.kb_snapshot import KbSnapshotService
@@ -1214,16 +1214,12 @@ class DocumentQAService:
 
     async def _prepare_qa_context(self, request: "DocumentQARequest") -> _QAContext:
         """步骤 0-4：解析配置、意图分类、构建记忆、查询重写、执行检索（qa / qa_stream 共用）"""
-        from rag_workbench.rag.services.chat.kb_snapshot import apply_snapshot_to_resolved
-
         # trace_id 与中间件注入的 request_id 对齐，避免两套 ID 并存
         trace_id = request_id_var.get()
         kb_snapshot = await self._apply_session_kb_snapshot(request)
 
-        # Step 0: 解析默认配置（JSONB）
+        # Step 0: 解析默认配置（JSONB）。检索策略始终用编排实时值，快照只锁库身份。
         resolved = await QAConfigResolver(self.session).resolve_active()
-        if kb_snapshot:
-            apply_snapshot_to_resolved(resolved, kb_snapshot)
         retrieval_config = resolved.retrieval_config
         memory_config = resolved.memory_config
 

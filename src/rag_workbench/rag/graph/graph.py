@@ -37,7 +37,7 @@ RAG_NODE_META: Dict[str, Dict[str, str]] = {
     "merge_results": {"label": "融合去重", "description": "RRF算法融合多路召回结果，去重后输出候选池", "color": "#8b5cf6", "icon": "merge"},
     "rerank": {"label": "精排重排", "description": "Cross-Encoder重新排序，过滤无关内容提升精度（可选）", "color": "#10b981", "icon": "sort"},
     "top_k_filter": {"label": "Top-K过滤", "description": "根据配置截取最终的K个结果", "color": "#f59e0b", "icon": "filter"},
-    "inject_parent": {"label": "父块注入", "description": "Small-to-Big：命中子块替换为父块上下文（可选）", "color": "#0ea5e9", "icon": "expand"},
+    "inject_parent": {"label": "父块注入", "description": "Small-to-Big：命中子块后按窗口或全文注入父块（可选）", "color": "#0ea5e9", "icon": "expand"},
     "complete": {"label": "LLM生成回答", "description": "检索与会话历史注入完成，由应答 LLM 生成回答", "color": "#22c55e", "icon": "generate"},
     "early_return": {"label": "提前返回", "description": "闲聊/超范围直接返回；no_retrieval 由 service 层 LLM 直接生成（无检索）", "color": "#ef4444", "icon": "early-return"},
     "web_search_retrieve": {
@@ -296,9 +296,12 @@ def build_node_params(full_config: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     params["top_k_filter"] = {"params": f"top_k={retrieval.get('top_k', 10)}"}
 
     # inject_parent
-    params["inject_parent"] = {
-        "params": f"window_tokens={retrieval.get('parent_window_tokens', 600)}"
-    }
+    inject_mode = retrieval.get("parent_inject_mode", "window")
+    if inject_mode == "full":
+        inject_params = f"mode=full, max_tokens={retrieval.get('parent_max_tokens', 8000)}"
+    else:
+        inject_params = f"mode=window, window_tokens={retrieval.get('parent_window_tokens', 600)}"
+    params["inject_parent"] = {"params": inject_params}
 
     # web_search_retrieve
     ws_fallback = retrieval.get("web_search_fallback") or {}

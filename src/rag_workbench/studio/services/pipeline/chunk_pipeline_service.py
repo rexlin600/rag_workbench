@@ -12,6 +12,12 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
+from rag_workbench.engine.structured.record_util import (
+    RECORD_STRATEGY_CODE,
+    RECORD_UNSUPPORTED_MESSAGE,
+    extract_record_from_item,
+    is_record_chunk_source,
+)
 from rag_workbench.schemas.pipeline.dto.load_structure_dto import (
     ChunkInfo,
     ChunkingMetadata,
@@ -86,16 +92,26 @@ class ChunkDocumentService:
 
         metadata = loaded_documents.get("metadata", {})
         documents_data = loaded_documents.get("documents", [])
+        loading_info = metadata.get("loading", {})
+        if chunk_strategy_code == RECORD_STRATEGY_CODE and not is_record_chunk_source(
+            metadata.get("doc_category"),
+            loading_info.get("loading_code"),
+        ):
+            raise ValueError(RECORD_UNSUPPORTED_MESSAGE)
 
         documents = []
         for doc_data in documents_data:
             if isinstance(doc_data, dict):
                 content = doc_data.get("content", "")
-                documents.append(Document(content=content, metadata={}))
+                doc_metadata: Dict[str, Any] = {}
+                if chunk_strategy_code == RECORD_STRATEGY_CODE:
+                    record = extract_record_from_item(doc_data)
+                    if record:
+                        doc_metadata["record"] = record
+                documents.append(Document(content=content, metadata=doc_metadata))
             else:
                 documents.append(doc_data)
 
-        loading_info = metadata.get("loading", {})
         loader_id = loading_info.get("loading_code")
         if not loader_id:
             raise ValueError("已加载文档中缺少加载器ID")
@@ -200,7 +216,7 @@ class ChunkDocumentService:
                     update_progress(prog_val, f"已保存 {idx}/{total_chunks} 个切块...")
                     processed_stats["last_progress_time"] = current_time
 
-                yield {
+                item = {
                     "id": chunk_id,
                     "content": content,
                     "word_count": word_count,
@@ -208,6 +224,11 @@ class ChunkDocumentService:
                     "chunk_level": chunk_level,
                     "parent_id": parent_id,
                 }
+                if chunk_strategy_code == RECORD_STRATEGY_CODE:
+                    record = strategy_meta.get("record")
+                    if isinstance(record, dict) and record:
+                        item["record"] = record
+                yield item
 
         from rag_workbench.utils.datahub.file_util import write_jsonl_file_streaming
 

@@ -14,7 +14,13 @@ from rag_workbench.schemas.eval.eval_run_schema import (
     FilterOptionsResp,
     PaginatedRunItemsResp,
 )
-from rag_workbench.rag.services.eval.eval_run_service import EvalRunService, execute_run
+from rag_workbench.rag.services.eval.eval_run_service import (
+    EvalRunNotRetryableError,
+    EvalRunService,
+    build_sample_config,
+    execute_run,
+    resolve_sample_args,
+)
 from rag_workbench.models.llm_config import LLMConfig
 from sqlalchemy import select
 
@@ -55,17 +61,18 @@ async def create_run(
         name=data.name,
         llm_config_id=data.llm_config_id,
         collection_config=data.collection_config,
+        sample_config=build_sample_config(
+            data.sample_method,
+            data.sample_size,
+            data.sample_categories,
+        ),
     )
-    task = asyncio.create_task(
-        execute_run(
-            run.id,
-            sample_method=data.sample_method,
-            sample_size=data.sample_size,
-            sample_categories=data.sample_categories,
-        )
+    _spawn_execute_run(
+        run.id,
+        data.sample_method,
+        data.sample_size,
+        data.sample_categories,
     )
-    _background_tasks.add(task)
-    task.add_done_callback(_background_tasks.discard)
     return run
 
 
@@ -108,6 +115,23 @@ async def get_run_items(
     return {"items": items, "total": total, "page": page, "page_size": page_size}
 
 
+@router.post("/{run_id}/retry", summary="重试失败的评估运行", response_model=EvalRunResp)
+async def retry_run(run_id: int, session: AsyncSession = Depends(get_session)):
+    svc = EvalRunService(session)
+    try:
+        run = await svc.retry_run(run_id)
+    except EvalRunNotRetryableError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not run:
+        raise HTTPException(status_code=404, detail="评估运行不存在")
+
+    method, size, categories = resolve_sample_args(
+        None, None, None, run.sample_config,
+    )
+    _spawn_execute_run(run.id, method, size, categories)
+    return run
+
+
 @router.delete("/{run_id}", summary="删除评估运行")
 async def delete_run(run_id: int, session: AsyncSession = Depends(get_session)):
     svc = EvalRunService(session)
@@ -115,3 +139,21 @@ async def delete_run(run_id: int, session: AsyncSession = Depends(get_session)):
     if not ok:
         raise HTTPException(status_code=404, detail="评估运行不存在")
     return {"success": True}
+
+
+def _spawn_execute_run(
+    run_id: int,
+    sample_method: Optional[str],
+    sample_size: Optional[int],
+    sample_categories: Optional[List[str]],
+) -> None:
+    task = asyncio.create_task(
+        execute_run(
+            run_id,
+            sample_method=sample_method,
+            sample_size=sample_size,
+            sample_categories=sample_categories,
+        )
+    )
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)

@@ -22,8 +22,8 @@ class SimpleChunk(BaseChunkStrategy):
         Args:
             documents: 文档列表
             **kwargs: 切块参数，支持以下参数：
-                - chunk_size: 块大小（默认 1000）
-                - chunk_overlap: 块重叠（默认 200）
+                - chunk_size: 块大小（默认 800）
+                - chunk_overlap: 块重叠（默认 80）
                 - separators: 分隔符数组（默认 ["\\n\\n", "\\n", " ", ""]），前端通过多选 select 传递
                 - keep_separator: 保留分隔符（默认 "end"），可选值："false"（不保留）、"end"（保留在结尾）、"start"（保留在开头）
                 - is_separator_regex: 分隔符是否是正则表达式（默认 False）
@@ -33,8 +33,8 @@ class SimpleChunk(BaseChunkStrategy):
             List[Document]: 切块后的文档列表
         """
         # 提取参数，判断可选参数是否存在
-        chunk_size = kwargs.get("chunk_size", 1000)
-        chunk_overlap = kwargs.get("chunk_overlap", 200)
+        chunk_size = kwargs.get("chunk_size", 800)
+        chunk_overlap = kwargs.get("chunk_overlap", 80)
         separators = kwargs.get("separators", ["\n\n", "\n", " ", ""])
         keep_separator = kwargs.get("keep_separator", "end")
         is_separator_regex = kwargs.get("is_separator_regex", False)

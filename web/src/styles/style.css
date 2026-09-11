@@ -1,5 +1,7 @@
 /* stylelint-disable-next-line */
 @import "./colors_and_type.css";
+/* stylelint-disable-next-line */
+@import "./controls.css";
 
 /* stylelint-disable-next-line */
 @tailwind base;

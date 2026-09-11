@@ -12,7 +12,6 @@ from rag_workbench.schemas.eval.eval_set_schema import (
     EvalSetCreateReq,
     EvalSetResp,
     PaginatedItemsResp,
-    UpdateItemDocsReq,
 )
 from rag_workbench.rag.services.eval.eval_set_service import EvalSetService
 
@@ -148,20 +147,6 @@ async def delete_item(
 ):
     svc = EvalSetService(session)
     ok = await svc.delete_item(item_id)
-    if not ok:
-        raise HTTPException(status_code=404, detail="题目不存在")
-    return {"success": True}
-
-
-@router.put("/{set_id}/items/{item_id}/docs", summary="更新题目关联文档")
-async def update_item_docs(
-    set_id: int,
-    item_id: int,
-    data: UpdateItemDocsReq,
-    session: AsyncSession = Depends(get_session),
-):
-    svc = EvalSetService(session)
-    ok = await svc.update_item_docs(item_id, data.document_ids)
     if not ok:
         raise HTTPException(status_code=404, detail="题目不存在")
     return {"success": True}

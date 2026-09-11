@@ -1,31 +1,16 @@
 <template>
   <div class="flex flex-col h-full">
     <PageHead
-      title="切分文档"
+      title="文档切块"
       subtitle="选择切块策略，将加载后的文档分割为可嵌入的片段"
-    >
-      <template #meta>
-        <button
-          class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
-          @click="router.push({ name: 'ChunkedDocuments' })"
-        >
-          切块记录
-          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-          </svg>
-        </button>
-      </template>
-    </PageHead>
-    <div class="px-6 py-4">
-      <MiniStepper :steps="PIPELINE_STEPS" current="chunk" />
-    </div>
+    />
 
     <!-- 主内容区域 -->
     <div class="flex gap-4 flex-1 min-h-0 px-6 pb-6">
     <!-- 左侧功能区 -->
     <div class="w-80 bg-white border border-gray-200 rounded-lg p-4 flex flex-col gap-4 overflow-y-auto">
       <h2 class="text-lg font-bold text-gray-900 pb-2 border-b border-gray-200">
-        切分文档
+        文档切块
       </h2>
 
       <!-- 文件选择区域 -->
@@ -74,11 +59,11 @@
             v-model="selectedChunkStrategy"
             class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
             @change="handleChunkStrategyChange"
-            :disabled="!selectedDocument || chunkStrategies.length === 0"
+            :disabled="!selectedDocument || availableChunkStrategies.length === 0"
           >
             <option :value="null">{{ selectedDocument ? '请选择策略' : '请先选择文档' }}</option>
             <option
-              v-for="strategy in chunkStrategies"
+              v-for="strategy in availableChunkStrategies"
               :key="strategy.strategy_code"
               :value="strategy"
             >
@@ -89,10 +74,16 @@
 
         <!-- 切块策略描述 -->
         <p
-          v-if="selectedChunkStrategy && selectedChunkStrategy.description"
+          v-if="selectedChunkStrategy"
           class="text-xs text-gray-500 leading-relaxed"
         >
-          {{ selectedChunkStrategy.description }}
+          {{ strategyBanner }}
+        </p>
+        <p
+          v-if="selectedDocument && !supportsRecordChunk"
+          class="text-xs text-gray-400 leading-relaxed"
+        >
+          「按记录切分」仅适用于 JSON / JSONL / CSV / Excel 等按行数据，当前文档不可选。
         </p>
 
         <!-- 切块策略参数配置按钮 -->
@@ -161,162 +152,20 @@
             ></div>
           </div>
         </div>
+        <p class="text-[11px] leading-5 text-gray-500">离开或关闭页面不会中断任务，回来后会继续显示进度。</p>
       </div>
     </div>
 
-    <!-- 右侧数据预览区 (74%) -->
-    <div class="flex-1 bg-white rounded-lg shadow p-6 overflow-y-auto relative">
-      <!-- 空状态 -->
-      <div v-if="!chunkResult && !isStreaming" class="text-center text-gray-500 py-12">
-        <p>请选择已加载文档并选择切块策略后开始切块</p>
-      </div>
-
-      <!-- 流式切块中/完成后的状态展示 -->
-      <div v-if="isStreaming || chunkResult" class="space-y-6">
-        <!-- 顶部状态标题 -->
-        <div class="flex items-center justify-between">
-          <div>
-            <h3 class="text-xl font-bold text-gray-900">
-              {{ isStreaming ? '切块中…' : '切块完成' }}
-            </h3>
-            <p class="text-sm text-gray-500 mt-1">{{ streamMessage }}</p>
-          </div>
-          <div v-if="chunkResult" class="text-sm text-gray-600">
-            <span>文件: {{ chunkResult.metadata.doc_name }}</span>
-            <span class="ml-4">耗时: {{ chunkResult.metadata.chunk?.chunk_duration || 0 }}秒</span>
-          </div>
-        </div>
-
-        <!-- 切块信息卡片（完成后显示） -->
-        <details v-if="chunkResult" class="bg-white border border-gray-200 rounded-lg">
-          <summary class="cursor-pointer p-6 text-sm font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-50 select-none">
-            切块元数据信息
-          </summary>
-          <div class="p-6 pt-0 space-y-4">
-            <div class="grid grid-cols-2 gap-4">
-              <div>
-                <label class="text-sm font-semibold text-gray-600">ID</label>
-                <p class="text-sm text-gray-900 font-mono mt-1">{{ chunkResult.metadata.id }}</p>
-              </div>
-              <div>
-                <label class="text-sm font-semibold text-gray-600">原始文件ID</label>
-                <p class="text-sm text-gray-900 font-mono mt-1">{{ chunkResult.metadata.doc_id }}</p>
-              </div>
-              <div>
-                <label class="text-sm font-semibold text-gray-600">文件名</label>
-                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.doc_name }}</p>
-              </div>
-              <div>
-                <label class="text-sm font-semibold text-gray-600">文件类型</label>
-                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.doc_category || '-' }}</p>
-              </div>
-              <div>
-                <label class="text-sm font-semibold text-gray-600">文件大小</label>
-                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.doc_size ? formatFileSize(chunkResult.metadata.doc_size) : '-' }}</p>
-              </div>
-              <div>
-                <label class="text-sm font-semibold text-gray-600">切块策略</label>
-                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.chunk?.chunk_name || '-' }}</p>
-              </div>
-              <div>
-                <label class="text-sm font-semibold text-gray-600">切块数量</label>
-                <p class="text-sm text-gray-900 mt-1">
-                  {{ chunkResult.metadata.chunk?.total || 0 }}
-                  <span v-if="chunkResult.metadata.chunk?.parent_total" class="text-xs text-gray-500">
-                    （父块 {{ chunkResult.metadata.chunk.parent_total }} / 子块 {{ chunkResult.metadata.chunk.child_total }}）
-                  </span>
-                </p>
-                <p v-if="chunkResult.metadata.chunk?.is_truncated" class="text-xs text-amber-600 mt-0.5">
-                  预览仅展示前 {{ chunkResult.metadata.chunk.preview_total }} 条，完整切块已落盘可在「切块记录」中查看
-                </p>
-              </div>
-              <div>
-                <label class="text-sm font-semibold text-gray-600">切块耗时</label>
-                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.chunk?.chunk_duration || 0 }}秒</p>
-              </div>
-              <div>
-                <label class="text-sm font-semibold text-gray-600">切块时间</label>
-                <p class="text-sm text-gray-900 mt-1">{{ formatTimestamp(chunkResult.metadata.timestamp) }}</p>
-              </div>
-            </div>
-          </div>
-        </details>
-
-        <!-- 切块列表预览（完成后显示） -->
-        <div v-if="chunkResult && chunkResult.chunks && chunkResult.chunks.length > 0" class="space-y-4">
-          <h4 class="text-lg font-semibold text-gray-900">切块内容预览</h4>
-          <div class="grid grid-cols-2 gap-3">
-            <div
-              v-for="(chunk, index) in paginatedChunks"
-              :key="chunk.chunk_id || index"
-              class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow relative group"
-            >
-              <!-- 顶部：文档编号和徽章 -->
-              <div class="flex items-center justify-between mb-3">
-                <div class="flex items-center gap-2">
-                  <span class="text-sm font-semibold text-gray-900">
-                    切块 #{{ getChunkNumber(Number(index)) }}
-                  </span>
-                  <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
-                    字符 {{ chunk.word_count || 0 }}
-                  </span>
-                  <span
-                    v-if="chunk.chunk_level === 'parent'"
-                    class="text-xs px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-100 font-medium"
-                  >父块</span>
-                  <span
-                    v-else-if="chunk.chunk_level === 'child'"
-                    class="text-xs px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-100 font-medium"
-                    :title="chunk.parent_id ? `父块: ${chunk.parent_id}` : undefined"
-                  >子块</span>
-                </div>
-              </div>
-
-              <!-- 内容区域 -->
-              <div>
-                <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words leading-relaxed max-h-48 overflow-y-auto bg-white/70 rounded-lg border border-gray-100 p-3">{{ chunk.content }}</pre>
-              </div>
-            </div>
-          </div>
-
-          <!-- 分页控制 -->
-          <div
-            v-if="chunkResult.chunks.length > pageSize"
-            class="flex items-center justify-center gap-2 pt-4"
-          >
-            <button
-              class="px-3 py-1.5 border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
-              :disabled="currentPage === 1"
-              @click="currentPage--"
-            >
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
-              </svg>
-            </button>
-            <span class="text-sm text-gray-700">
-              第 {{ currentPage }} / {{ totalPages }} 页
-            </span>
-            <button
-              class="px-3 py-1.5 border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
-              :disabled="currentPage === totalPages"
-              @click="currentPage++"
-            >
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
-              </svg>
-            </button>
-            <select
-              v-model="pageSize"
-              class="ml-4 px-2 py-1.5 border border-gray-300 rounded-md text-sm"
-              @change="currentPage = 1"
-            >
-              <option v-for="n in CHUNK_PAGE_SIZE_OPTIONS" :key="n" :value="n">{{ n }}条/页</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
+    <div class="flex-1 min-h-0 bg-white rounded-lg border border-gray-200 p-4 overflow-hidden">
+      <ChunkedDocumentList ref="listRef" />
     </div>
+    <Dialog v-model:visible="showResultDialog" title="切块完成">
+      <p class="text-sm text-gray-700">{{ resultSummary }}</p>
+      <p class="text-xs text-gray-500 mt-2">完整切块可在右侧列表中打开详情。</p>
+      <template #footer>
+        <button class="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-lg" @click="showResultDialog = false">知道了</button>
+      </template>
+    </Dialog>
     <!-- 策略参数配置弹窗 -->
     <Dialog
       v-model:visible="showParamsDialog"
@@ -329,7 +178,7 @@
            <svg class="w-5 h-5 text-blue-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
            </svg>
-           <p class="text-sm text-blue-700 leading-relaxed">{{ selectedChunkStrategy.description || '暂无详细描述' }}</p>
+           <p class="text-sm text-blue-700 leading-relaxed">{{ strategyBanner }}</p>
          </div>
 
          <!-- 参数配置区域 - 智能布局：有基础参数时左右分栏，否则占满全宽 -->
@@ -521,12 +370,13 @@ import {
 import {
   getLoadedDocuments,
   type LoadedDocumentListItem,
-} from "@/services/resource/loadedDocumentApi";
+} from "@/services/pipeline/loadedDocumentApi";
 import { chunkDocumentStream, validateSeparator, type ChunkDocumentResponse, type ValidateSeparatorResponse } from "@/services/pipeline/chunkDocumentApi";
+import { getChunkedDocumentDetail } from "@/services/pipeline/chunkedDocumentApi";
 import ParameterForm from "@/components/ui/ParameterForm.vue";
 import Dialog from "@/components/ui/Dialog.vue";
-import MiniStepper from "@/components/ui/MiniStepper.vue";
 import PageHead from "@/components/ui/PageHead.vue";
+import ChunkedDocumentList from "@/components/pipeline/lists/ChunkedDocumentList.vue";
 import { useToast } from "@/composables/useToast";
 import { createLogger } from "@/utils/logger";
 import type { ParameterDefinition } from "@/types/parameter";
@@ -535,22 +385,17 @@ import {
   convertParamsToBackendFormat,
   extractDefaultValues,
 } from "@/utils/parameterConverter";
+import { useResumePipelineJob } from "@/composables/useResumePipelineJob";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { useRouter } from "vue-router";
 import { getDocumentLoaderByCode, type DocumentLoader } from "@/services/configuration/documentLoaderApi";
 import { getLocalEmbeddingModels, type EmbeddingModel } from "@/services/ai-config/embeddingModelApi";
 
 const logger = createLogger("DocumentChunk");
 
 const toast = useToast();
-const router = useRouter();
-
-const PIPELINE_STEPS = [
-  { id: 'load', title: '加载文档', path: '/pipeline/document-load' },
-  { id: 'chunk', title: '切分文档', path: '/pipeline/document-chunk' },
-  { id: 'embed', title: '向量嵌入', path: '/pipeline/document-embed' },
-  { id: 'store', title: '写入向量', path: '/pipeline/vector-store' },
-]
+const listRef = ref<{ refresh: () => void } | null>(null);
+const showResultDialog = ref(false);
+const resultSummary = ref("");
 
 // 嵌入模型相关
 const embeddingModels = ref<EmbeddingModel[]>([]);
@@ -569,6 +414,32 @@ const chunkStrategies = ref<ChunkingStrategy[]>([]);
 const selectedChunkStrategy = ref<ChunkingStrategy | null>(null);
 const loadingChunkStrategies = ref(false);
 
+const RECORD_STRATEGY_CODE = "record";
+const RECORD_SOURCE_EXTENSIONS = new Set(["json", "jsonl", "csv", "xls", "xlsx"]);
+const RECORD_SOURCE_LOADER_CODES = new Set([
+  "json_loader",
+  "jsonl_loader",
+  "csv_loader",
+  "unstructured_excel_loader",
+]);
+
+const normalizeFileExtension = (value?: string | null): string =>
+  (value || "").replace(/^\./, "").trim().toLowerCase();
+
+const supportsRecordChunk = computed(() => {
+  const doc = selectedDocument.value;
+  if (!doc) return false;
+  if (RECORD_SOURCE_EXTENSIONS.has(normalizeFileExtension(doc.doc_category))) {
+    return true;
+  }
+  return RECORD_SOURCE_LOADER_CODES.has((doc.loading_code || "").trim().toLowerCase());
+});
+
+const availableChunkStrategies = computed(() => {
+  if (supportsRecordChunk.value) return chunkStrategies.value;
+  return chunkStrategies.value.filter((strategy) => strategy.strategy_code !== RECORD_STRATEGY_CODE);
+});
+
 // 参数编辑相关
 const chunkStrategyParamsDict = ref<Record<string, any>>({});
 const showParamsDialog = ref<boolean>(false);
@@ -577,19 +448,29 @@ const showParamsDialog = ref<boolean>(false);
 
 interface SeparatorPreset { label: string; value: string }
 
+const NOVEL_CHAPTER_RE = '第[一二三四五六七八九十百千零0-9]+章'
+const NOVEL_HUI_RE = '第[一二三四五六七八九十百千零0-9]+回'
+const EN_CHAPTER_RE = 'Chapter\\s+\\d+'
+const NOVEL_SEPARATORS = new Set([NOVEL_CHAPTER_RE, NOVEL_HUI_RE, EN_CHAPTER_RE])
+
+const PARENT_CHILD_MODE_DEFAULTS: Record<string, { parent_chunk_size: number; parent_chunk_overlap: number }> = {
+  recursive: { parent_chunk_size: 2048, parent_chunk_overlap: 0 },
+  separator: { parent_chunk_size: 8000, parent_chunk_overlap: 0 },
+  markdown_header: { parent_chunk_size: 8000, parent_chunk_overlap: 0 },
+}
+
 const SEPARATOR_PRESETS: Record<string, SeparatorPreset[]> = {
   recursive: [
-    { label: '小说章节',   value: '第[一二三四五六七八九十百千零0-9]+章' },
-    { label: '小说回目',   value: '第[一二三四五六七八九十百千零0-9]+回' },
-    { label: '英文 Chapter', value: 'Chapter\\s+\\d+' },
-    { label: '数字编号',   value: '^\\d+\\.\\s' },
+    { label: '小说章节（优先在章标题切开）', value: NOVEL_CHAPTER_RE },
+    { label: '数字编号', value: '^\\d+\\.\\s' },
   ],
   separator: [
-    { label: '法条',   value: '第[一二三四五六七八九十百千零0-9]+条' },
-    { label: '法章',   value: '第[一二三四五六七八九十百千零0-9]+章' },
-    { label: '法节',   value: '第[一二三四五六七八九十百千零0-9]+节' },
-    { label: 'Article', value: 'Article\\s+\\d+' },
-    { label: 'Section', value: 'Section\\s+\\d+' },
+    { label: '小说章节', value: NOVEL_CHAPTER_RE },
+    { label: '小说回目', value: NOVEL_HUI_RE },
+    { label: '法条', value: '第[一二三四五六七八九十百千零0-9]+条' },
+    { label: '法章', value: '第[一二三四五六七八九十百千零0-9]+章' },
+    { label: '法节', value: '第[一二三四五六七八九十百千零0-9]+节' },
+    { label: '英文 Chapter', value: EN_CHAPTER_RE },
   ],
   markdown_header: [],
 };
@@ -603,8 +484,164 @@ const separatorPresets = computed<SeparatorPreset[]>(() => {
 });
 
 const applyPreset = (value: string) => {
-  chunkStrategyParamsDict.value = { ...chunkStrategyParamsDict.value, parent_separators: value };
-};
+  const next = { ...chunkStrategyParamsDict.value, parent_separators: value }
+  if (NOVEL_SEPARATORS.has(value)) {
+    next.parent_chunk_size = Math.max(Number(next.parent_chunk_size) || 0, 8000)
+    next.parent_chunk_overlap = 0
+  }
+  chunkStrategyParamsDict.value = next
+}
+
+function enrichChunkStrategyParams(
+  params: ParameterDefinition[],
+  strategyCode: string,
+  current: Record<string, any>,
+): ParameterDefinition[] {
+  if (strategyCode === 'simple') {
+    return params.map((p) => {
+      if (p.name === 'chunk_size') {
+        return {
+          ...p,
+          default: 800,
+          step: 50,
+          description: '单块字符数。中文知识库建议 600–1000；过长会稀释检索精度。',
+        }
+      }
+      if (p.name === 'chunk_overlap') {
+        return {
+          ...p,
+          default: 80,
+          description: '相邻块重复的字数，避免句子被切断。建议约为块大小的 10%。',
+        }
+      }
+      return p
+    })
+  }
+
+  if (strategyCode === 'layered') {
+    return params.map((p) => (
+      p.name === 'headers_to_split_on'
+        ? { ...p, description: '按这些标题层级切开。一级通常对应章，二三级对应节。' }
+        : p
+    ))
+  }
+
+  if (strategyCode !== 'parent_child') return params
+
+  const mode = (current.parent_mode as string) || 'recursive'
+  const structured = mode === 'separator' || mode === 'markdown_header'
+  const rec = PARENT_CHILD_MODE_DEFAULTS[mode] || PARENT_CHILD_MODE_DEFAULTS.recursive
+
+  return params.map((p) => {
+    if (p.name === 'parent_mode') {
+      return {
+        ...p,
+        label: '父层切分方式',
+        description: '决定一章/一节如何变成父块。小说和法条请选「按结构分隔」。',
+        options: [
+          { label: '按长度递归（通用）', value: 'recursive', desc: '按父块大小切开，适合没有稳定章节标题的长文。' },
+          { label: '按结构分隔（小说/法条）', value: 'separator', desc: '每处标题或条款开一个父块。一章、一条各成一块。' },
+          { label: '按 Markdown 标题（手册）', value: 'markdown_header', desc: '按 # / ## / ### 切开，适合操作手册。' },
+        ],
+      }
+    }
+    if (p.name === 'parent_chunk_size') {
+      return {
+        ...p,
+        default: rec.parent_chunk_size,
+        max: 32000,
+        step: 256,
+        description: structured
+          ? '单章/单条的上限。超过此值的 1.5 倍会再切开。小说一章 3000–5000 字建议填 8000。'
+          : '递归切分时每个父块的目标大小。通用长文建议 2048。',
+      }
+    }
+    if (p.name === 'parent_chunk_overlap') {
+      return {
+        ...p,
+        default: 0,
+        description: '相邻父块重复的字数。按章/条切时请保持 0，避免同一章入库两次。',
+        disabled: structured,
+        disabledReason: structured ? '按结构切分时父块互不重叠，已锁定为 0。' : undefined,
+      }
+    }
+    if (p.name === 'child_chunk_size') {
+      return {
+        ...p,
+        default: 640,
+        min: 128,
+        step: 64,
+        description: '检索用的小块，约一段场景或几句对白。建议 512–800，过大会降低召回精度。',
+      }
+    }
+    if (p.name === 'child_chunk_overlap') {
+      return {
+        ...p,
+        default: 80,
+        description: '相邻子块重复的字数，避免句子从中间切断。建议约为子块大小的 10%～15%。',
+      }
+    }
+    if (p.name === 'parent_vector_mode') {
+      return {
+        ...p,
+        widget: 'radio' as const,
+        label: '父块向量怎么生成',
+        description: '检索默认只打子块。这里只决定父块那条记录的向量从哪来，一般保持推荐项即可。',
+        options: [
+          {
+            label: '用子块向量平均（推荐）',
+            value: 'mean',
+            desc: '不额外调用 Embedding。父块只用来回捞原文，不参与检索。',
+          },
+          {
+            label: '单独再嵌一次整段父块',
+            value: 'embed',
+            desc: '把整章再送一次 Embedding，会多花一次调用。只在你要按整章检索时选用。',
+          },
+        ],
+      }
+    }
+    if (p.name === 'parent_separators') {
+      return {
+        ...p,
+        description: mode === 'separator'
+          ? '每处匹配开启一个父块。小说用「第…章」，法规用「第…条」。先点预设，再点验证正则。'
+          : '作为递归切分时优先尝试的分割点，未命中再按父块大小切开。',
+      }
+    }
+    return p
+  })
+}
+
+const strategyParameters = computed(() => {
+  const raw = selectedChunkStrategy.value?.parameters
+  if (!raw || !Array.isArray(raw)) return []
+  return enrichChunkStrategyParams(
+    raw as unknown as ParameterDefinition[],
+    selectedChunkStrategy.value?.strategy_code || '',
+    chunkStrategyParamsDict.value,
+  )
+})
+
+const strategyBanner = computed(() => {
+  const code = selectedChunkStrategy.value?.strategy_code
+  if (code === 'parent_child') {
+    return '子块负责检索，命中后再把父块交给模型生成。小说请选「按结构分隔」并点「小说章节」；法规选同一模式并点「法条」。'
+  }
+  if (code === 'simple') {
+    return '按字符长度递归切开，优先在段落、换行处断开。适合没有稳定标题的通用文档。'
+  }
+  if (code === 'layered') {
+    return '按 Markdown 标题切开，一节一块。适合手册、技术文档。'
+  }
+  if (code === 'semantic') {
+    return '按语义相似度找自然边界再切开。适合论文、长文，需要本地 Embedding 模型。'
+  }
+  if (code === 'record') {
+    return '一条结构化记录切成一块，不按字数再切。只适用于 JSON / JSONL / CSV / Excel（按行）加载结果；入库时才能把字段映射到集合列。纯文本请换其它策略。'
+  }
+  return selectedChunkStrategy.value?.description || '暂无详细描述'
+})
 
 // 侧边栏参数关键词（需要独立展示的复杂参数，如分段标识、层级识别等）
 const SIDE_PARAM_KEYWORDS = [
@@ -635,8 +672,8 @@ function _withHeadersChildren(p: ParameterDefinition): ParameterDefinition {
 
 // 计算主区域参数（左侧）
 const mainParameters = computed(() => {
-  if (!selectedChunkStrategy.value?.parameters) return [];
-  const params = selectedChunkStrategy.value.parameters as unknown as ParameterDefinition[];
+  const params = strategyParameters.value
+  if (!params.length) return []
 
   const processedParams = params.map(p => {
     if (selectedChunkStrategy.value?.strategy_code === 'semantic' && p.name === 'embedding_model') {
@@ -667,8 +704,8 @@ const mainParameters = computed(() => {
 
 // 计算侧边区域参数（右侧：分段符、层级配置等）
 const sideParameters = computed(() => {
-  if (!selectedChunkStrategy.value?.parameters) return [];
-  const params = selectedChunkStrategy.value.parameters as unknown as ParameterDefinition[];
+  const params = strategyParameters.value
+  if (!params.length) return []
 
   if (selectedChunkStrategy.value?.strategy_code === 'parent_child') {
     const mode = (chunkStrategyParamsDict.value['parent_mode'] as string) || 'recursive';
@@ -695,9 +732,9 @@ const sidePanelMeta = computed(() => {
     return { title: '标题层级配置', desc: '按 Markdown 标题边界切分父块，每个标题段落独立成块' };
   }
   if (mode === 'separator') {
-    return { title: '分隔符配置', desc: '每处匹配开启一个父块，适合法条、政策条款等结构化文档' };
+    return { title: '分隔符配置', desc: '每处匹配开启一个父块。小说点「小说章节」，法规点「法条」，然后验证正则。' };
   }
-  return { title: '分隔符配置', desc: '作为 RCTS 首选分隔符尝试，未命中时自动按大小兜底切分' };
+  return { title: '分隔符配置', desc: '作为递归切分的首选分割点；未命中时再按父块大小切开。' };
 });
 
 // 计算已修改的参数数量 (简单比较，只计算第一层)
@@ -705,7 +742,7 @@ const modifiedParamsCount = computed(() => {
   if (!selectedChunkStrategy.value?.parameters) return 0;
   
   let count = 0;
-  const defaultValues = extractDefaultValues(selectedChunkStrategy.value.parameters as unknown as ParameterDefinition[]);
+  const defaultValues = extractDefaultValues(strategyParameters.value);
   
   for (const key in chunkStrategyParamsDict.value) {
     if (JSON.stringify(chunkStrategyParamsDict.value[key]) !== JSON.stringify(defaultValues[key])) {
@@ -776,38 +813,66 @@ const streamProgress = ref(0);
 const streamMessage = ref('');
 let chunkAbortController: AbortController | null = null;
 
+const applyChunkStreamEvent = async (event: {
+  type?: string
+  value?: number
+  message?: string
+  metadata?: NonNullable<ChunkDocumentResponse['data']>['metadata']
+  total?: number
+}) => {
+  if (event.type === 'progress') {
+    streamProgress.value = event.value || 0
+    streamMessage.value = event.message || ''
+    return
+  }
+  if (event.type === 'done') {
+    chunkResult.value = {
+      file_path: '',
+      filename: '',
+      metadata: event.metadata as NonNullable<ChunkDocumentResponse['data']>['metadata'],
+      chunks: [],
+    }
+    streamProgress.value = 100
+    streamMessage.value = '切块任务已完成，正在加载预览数据...'
+    try {
+      const metaId = event.metadata?.id
+      if (metaId) {
+        const detailRes = await getChunkedDocumentDetail(metaId, 1, pageSize.value)
+        if (detailRes.success && detailRes.data && chunkResult.value) {
+          chunkResult.value.chunks = detailRes.data.chunks
+        }
+      }
+    } catch (e) {
+      logger.warn('加载预览数据失败:', e)
+    }
+    streamMessage.value = `切块完成，共 ${event.total || event.metadata?.chunk?.total || 0} 个切块`
+    toast.success(streamMessage.value)
+    resultSummary.value = streamMessage.value
+    showResultDialog.value = true
+    listRef.value?.refresh()
+    return
+  }
+  if (event.type === 'error') {
+    toast.error(event.message || '切分文档失败')
+  }
+}
+
+const { resume: resumeChunkJob } = useResumePipelineJob(
+  'chunk',
+  (event) => { void applyChunkStreamEvent(event) },
+  (job) => {
+    isStreaming.value = true
+    loading.value = true
+    streamProgress.value = Number(job.progress?.value || 0)
+    streamMessage.value = job.progress?.message || '后台任务进行中...'
+  },
+)
+
 onBeforeUnmount(() => {
   chunkAbortController?.abort();
 });
 
-// 分页相关
-const CHUNK_PAGE_SIZE_OPTIONS = [10, 20, 50]
-const currentPage = ref(1);
 const pageSize = ref(20);
-
-// 计算分页后的chunks
-const paginatedChunks = computed(() => {
-  if (!chunkResult.value?.chunks) return [];
-  const start = (currentPage.value - 1) * pageSize.value;
-  const end = start + pageSize.value;
-  return chunkResult.value.chunks.slice(start, end);
-});
-
-// 计算总页数
-const totalPages = computed(() => {
-  if (!chunkResult.value?.chunks) return 1;
-  return Math.ceil(chunkResult.value.chunks.length / pageSize.value);
-});
-
-// 获取chunk编号（考虑分页）
-const getChunkNumber = (index: number) => {
-  return (currentPage.value - 1) * pageSize.value + index + 1;
-};
-
-// 格式化时间戳
-const formatTimestamp = (timestamp: string): string => {
-  return new Date(timestamp).toLocaleString("zh-CN");
-};
 
 // 加载已加载文档列表
 const loadDocuments = async () => {
@@ -860,11 +925,12 @@ const handleDocumentChange = async () => {
     if (strategyResponse.success && strategyResponse.data) {
       // 过滤出启用的策略
       chunkStrategies.value = strategyResponse.data.items.filter(s => s.is_enable);
-      // 默认选中第一个
-      if (chunkStrategies.value.length > 0) {
-        selectedChunkStrategy.value = chunkStrategies.value[0];
+      const selectable = availableChunkStrategies.value;
+      if (selectable.length > 0) {
+        selectedChunkStrategy.value = selectable[0];
         handleChunkStrategyChange();
       } else {
+        selectedChunkStrategy.value = null;
         toast.warning("没有可用的切块策略");
       }
     }
@@ -888,11 +954,14 @@ const handleChunkStrategyChange = async () => {
     await loadEmbeddingModels();
   }
 
-  // 初始化切块策略参数：从参数定义中提取默认值
+  // 初始化切块策略参数：用页面覆盖后的说明与默认值
   if (selectedChunkStrategy.value.parameters && Array.isArray(selectedChunkStrategy.value.parameters) && selectedChunkStrategy.value.parameters.length > 0) {
-    chunkStrategyParamsDict.value = extractDefaultValues(
-      selectedChunkStrategy.value.parameters as unknown as ParameterDefinition[]
-    );
+    const enriched = enrichChunkStrategyParams(
+      selectedChunkStrategy.value.parameters as unknown as ParameterDefinition[],
+      selectedChunkStrategy.value.strategy_code,
+      {},
+    )
+    chunkStrategyParamsDict.value = extractDefaultValues(enriched)
   } else {
     chunkStrategyParamsDict.value = {};
   }
@@ -937,12 +1006,24 @@ const loadEmbeddingModels = async () => {
 
 // 处理切块策略参数更新
 const handleChunkStrategyParamsUpdate = (value: Record<string, any>) => {
-  chunkStrategyParamsDict.value = value;
+  const prevMode = chunkStrategyParamsDict.value.parent_mode
+  const next = { ...value }
+  if (
+    selectedChunkStrategy.value?.strategy_code === 'parent_child'
+    && next.parent_mode
+    && next.parent_mode !== prevMode
+  ) {
+    const rec = PARENT_CHILD_MODE_DEFAULTS[next.parent_mode]
+    if (rec) {
+      next.parent_chunk_size = rec.parent_chunk_size
+      next.parent_chunk_overlap = rec.parent_chunk_overlap
+    }
+  }
+  if (next.parent_mode === 'separator' || next.parent_mode === 'markdown_header') {
+    next.parent_chunk_overlap = 0
+  }
+  chunkStrategyParamsDict.value = next
 };
-
-import { getChunkedDocumentDetail } from "@/services/resource/chunkedDocumentApi";
-
-// ... (existing code)
 
 // 处理文档切块（流式 SSE）
 const handleChunkDocument = async () => {
@@ -971,7 +1052,6 @@ const handleChunkDocument = async () => {
   streamProgress.value = 0;
   streamMessage.value = '准备切块...';
   chunkResult.value = null;
-  currentPage.value = 1;
   loading.value = true;
 
   chunkAbortController = new AbortController();
@@ -984,37 +1064,7 @@ const handleChunkDocument = async () => {
       },
       chunkAbortController.signal
     )) {
-      if (event.type === 'progress') {
-        streamProgress.value = event.value;
-        streamMessage.value = event.message;
-      } else if (event.type === 'done') {
-        // SSE 不再返回全量 chunks，只返回元数据
-        chunkResult.value = {
-          file_path: '',
-          filename: '',
-          metadata: event.metadata,
-          chunks: [],
-        };
-        streamProgress.value = 100;
-        streamMessage.value = `切块任务已完成，正在加载预览数据...`;
-
-        // 手动请求第一页预览数据
-        try {
-          const detailRes = await getChunkedDocumentDetail(event.metadata.id, 1, pageSize.value);
-          if (detailRes.success && detailRes.data) {
-             chunkResult.value.chunks = detailRes.data.chunks;
-          }
-        } catch (e) {
-          logger.warn("加载预览数据失败:", e);
-        }
-
-        streamMessage.value = `切块完成，共 ${event.total} 个切块`;
-        toast.success(`切分文档成功，共 ${event.total} 个切块`);
-        break;
-      } else if (event.type === 'error') {
-        toast.error(event.message || '切分文档失败');
-        break;
-      }
+      await applyChunkStreamEvent(event);
     }
   } catch (_error: unknown) {
     let message = '切分文档失败';
@@ -1031,5 +1081,13 @@ const handleChunkDocument = async () => {
 // 组件挂载时加载文档列表
 onMounted(() => {
   loadDocuments();
+  void (async () => {
+    try {
+      await resumeChunkJob();
+    } finally {
+      loading.value = false;
+      isStreaming.value = false;
+    }
+  })();
 });
 </script>

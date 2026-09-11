@@ -4,11 +4,9 @@
 """
 
 import asyncio
-import json
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.core.database import get_session, get_sync_db
@@ -96,81 +94,28 @@ async def stream_embed_document(
     http_request: Request = None,
     session: AsyncSession = Depends(get_session),
 ):
-    """
-    开始向量嵌入（流式进度，通过 SSE 推送进度事件）
-    """
-    try:
-        if source_type not in ["loaded", "chunked"]:
-            raise HTTPException(
-                status_code=400,
-                detail=f"源类型必须是 'loaded' 或 'chunked'，当前值为: {source_type}",
-            )
-
-        sync_db = get_sync_db()
-
-        async def event_generator():
-            try:
-                import queue as queue_module
-                embedding_service = EmbeddingDocumentService()
-                q: queue_module.Queue = queue_module.Queue()
-
-                def _run_sync():
-                    try:
-                        for event in embedding_service.embed_document_stream(
-                            source_type=source_type,
-                            source_id=source_id,
-                            provider=provider,
-                            model_name=model_name,
-                            dimension=dimension,
-                            max_input_length=max_input_length,
-                            db=sync_db,
-                        ):
-                            q.put(event)
-                    except Exception as exc:
-                        q.put(exc)
-                    finally:
-                        q.put(None)
-
-                thread_task = asyncio.get_running_loop().run_in_executor(None, _run_sync)
-                client_disconnected = False
-                while True:
-                    if http_request and await http_request.is_disconnected():
-                        logger.info("[文档嵌入流] 客户端已断开 已停止流式传输")
-                        client_disconnected = True
-                        break
-                    try:
-                        item = q.get_nowait()
-                    except queue_module.Empty:
-                        await asyncio.sleep(0.02)
-                        continue
-                    if item is None:
-                        break
-                    if isinstance(item, Exception):
-                        raise item
-                    yield f"data: {json.dumps(item, ensure_ascii=False)}\n\n"
-                if not client_disconnected:
-                    await thread_task
-            except Exception as e:
-                logger.error("[文档嵌入流] 嵌入失败 错误=%s", e, exc_info=True)
-                error_event = {"type": "error", "message": str(e)}
-                yield f"data: {json.dumps(error_event, ensure_ascii=False)}\n\n"
-            finally:
-                sync_db.close()
-
-        return StreamingResponse(
-            event_generator(),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "Connection": "keep-alive",
-                "X-Accel-Buffering": "no",
-            },
+    """提交后台嵌入任务并观看进度。断开连接不会取消任务。"""
+    if source_type not in ["loaded", "chunked"]:
+        raise HTTPException(
+            status_code=400,
+            detail=f"源类型必须是 'loaded' 或 'chunked'，当前值为: {source_type}",
         )
 
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error("[文档嵌入] 嵌入失败 错误=%s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=f"文档嵌入失败: {str(e)}") from None
+    from rag_workbench.studio.routers.pipeline.pipeline_job_router import stream_job_response
+    from rag_workbench.studio.services.pipeline.pipeline_job_manager import get_pipeline_job_manager
+
+    job = get_pipeline_job_manager().submit(
+        "embed",
+        {
+            "source_type": source_type,
+            "source_id": source_id,
+            "provider": provider,
+            "model_name": model_name,
+            "dimension": dimension,
+            "max_input_length": max_input_length,
+        },
+        label=f"{source_type}:{source_id}",
+    )
+    return stream_job_response(job.id, http_request, include_snapshot=False)
 
 

@@ -21,6 +21,31 @@ from rag_workbench.services.base_service import BaseService
 
 logger = logging.getLogger(__name__)
 
+RECORD_CHUNK_STRATEGY_SEED = {
+    "strategy_code": "record",
+    "category": "basic",
+    "display_name": "按记录切分",
+    "icon": "🗂️",
+    "class_path": "rag_workbench.engine.chunk.strategies.record_chunk.RecordChunk",
+    "description": (
+        "一条结构化记录切成一块，不按字数再切。"
+        "正文来自加载时的内容键，其余字段原样保留，供入库时映射到集合列。"
+        "只适用于 JSON / JSONL / CSV / Excel（按行）。"
+    ),
+    "use_cases": ["JSON/JSONL", "CSV", "Excel 表格"],
+    "parameters": [],
+    "is_enable": True,
+}
+
+
+def _ensure_record_strategy_sync(db: Session) -> None:
+    stmt = select(ChunkingStrategy).where(ChunkingStrategy.strategy_code == "record")
+    existing = db.execute(stmt).scalar_one_or_none()
+    if existing:
+        return
+    db.add(ChunkingStrategy(**RECORD_CHUNK_STRATEGY_SEED))
+    db.commit()
+
 
 class ChunkConfigurationService(BaseService):
     """分块策略服务类"""
@@ -48,6 +73,7 @@ class ChunkConfigurationService(BaseService):
             包含分块策略列表和分页信息的字典
         """
         try:
+            await self._ensure_record_strategy()
             offset = (page - 1) * page_size
 
             count_stmt = select(func.count()).select_from(ChunkingStrategy)
@@ -227,6 +253,8 @@ class ChunkConfigurationService(BaseService):
             Optional[ChunkingStrategy]: 切块策略对象，如果不存在则返回 None
         """
         try:
+            if strategy_code == "record":
+                _ensure_record_strategy_sync(db)
             stmt = select(ChunkingStrategy).where(
                 ChunkingStrategy.strategy_code == strategy_code
             )
@@ -280,6 +308,14 @@ class ChunkConfigurationService(BaseService):
         except Exception as e:
             self.logger.error("根据策略代码列表查询切块策略失败 strategy_codes=%s 错误=%s", strategy_codes, e)
             raise
+
+    async def _ensure_record_strategy(self) -> None:
+        stmt = select(ChunkingStrategy).where(ChunkingStrategy.strategy_code == "record")
+        result = await self.session.execute(stmt)
+        if result.scalar_one_or_none():
+            return
+        self.session.add(ChunkingStrategy(**RECORD_CHUNK_STRATEGY_SEED))
+        await self.session.commit()
 
     async def delete_chunkingstrategy(self, id: int) -> Dict[str, Any]:
         """软删除记录"""

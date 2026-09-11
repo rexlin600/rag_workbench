@@ -2,13 +2,24 @@
   <div class="flex flex-col h-full">
     <PageHead title="提示词模版" subtitle="按场景组织 — 问答 / 摘要 / 抽取 / 自定义">
       <template #meta>
-        <button
-          @click="openCreateDialog"
-          class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-white bg-gray-900 rounded-lg hover:bg-gray-800 transition-colors"
-        >
-          <Plus class="h-4 w-4" />
-          新增模板
-        </button>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            @click="loadTemplates"
+            :disabled="loading"
+            class="btn"
+          >
+            <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': loading }" />
+            {{ loading ? '刷新中...' : '刷新' }}
+          </button>
+          <button
+            @click="openCreateDialog"
+            class="btn btn-primary"
+          >
+            <Plus class="h-4 w-4" />
+            新增模板
+          </button>
+        </div>
       </template>
     </PageHead>
 
@@ -169,7 +180,7 @@
           <button
             @click="changePage(pagination.page - 1)"
             :disabled="pagination.page <= 1"
-            class="inline-flex items-center justify-center rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium transition-colors hover:bg-gray-50 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 h-8"
+            class="btn btn-sm"
           >
             上一页
           </button>
@@ -179,7 +190,7 @@
           <button
             @click="changePage(pagination.page + 1)"
             :disabled="pagination.page >= pagination.total_pages"
-            class="inline-flex items-center justify-center rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium transition-colors hover:bg-gray-50 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 h-8"
+            class="btn btn-sm"
           >
             下一页
           </button>
@@ -517,7 +528,7 @@
               <button
                 type="submit"
                 :disabled="submitting || hasJsonError"
-                class="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 px-5 py-2 text-sm font-semibold text-white shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed h-9"
+                class="btn"
               >
                 {{ submitting ? '提交中...' : isEditMode ? '更新' : '创建' }}
               </button>
@@ -630,7 +641,7 @@ import {
   type PromptTemplateCreate,
   type PromptTemplateUpdate,
 } from '@/services/ai-config/promptTemplateApi'
-import { ChevronDown, Plus, Sparkles, X } from 'lucide-vue-next'
+import { ChevronDown, Plus, RefreshCw, Sparkles, X } from 'lucide-vue-next'
 import { computed, onMounted, reactive, ref } from 'vue'
 
 // Toast 通知

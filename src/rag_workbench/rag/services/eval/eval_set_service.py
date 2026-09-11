@@ -7,10 +7,11 @@ import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import select, func, update
+from sqlalchemy import case, distinct, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.rag.models.eval_set import EvalSet, EvalSetItem
+from rag_workbench.schemas.eval.eval_set_schema import EvalSetResp
 from rag_workbench.services.base_service import BaseService
 
 logger = logging.getLogger(__name__)
@@ -24,8 +25,35 @@ _CN_HEADER_MAP: Dict[str, str] = {
     "期望关键词": "expected_keywords",
     "来源": "source",
     "备注": "remark",
-    "关联文档": "document_ids",
 }
+
+# 题目管理：筛选项与分页列表共用同一套顺序
+EVAL_CATEGORY_ORDER = (
+    "人物认知",
+    "修炼体系",
+    "功法技能",
+    "门派势力",
+    "法宝道具",
+    "地理场景",
+    "丹药炼制",
+    "情节剧情",
+    "细节辨析",
+)
+EVAL_DIFFICULTY_ORDER = ("简单", "中等", "困难")
+
+
+def _case_order(column, values: Tuple[str, ...]):
+    """按给定顺序编号，未知值排在后面。"""
+    return case(
+        {name: idx for idx, name in enumerate(values)},
+        value=column,
+        else_=len(values),
+    )
+
+
+def _sort_labels(values: List[str], order: Tuple[str, ...]) -> List[str]:
+    rank = {name: i for i, name in enumerate(order)}
+    return sorted(values, key=lambda v: (rank.get(v, len(order)), v or ""))
 
 
 def _normalize_header(h: str) -> str:
@@ -38,14 +66,50 @@ class EvalSetService(BaseService):
     def __init__(self, session: AsyncSession) -> None:
         super().__init__(session)
 
-    async def list_sets(self) -> List[EvalSet]:
+    async def list_sets(self) -> List[EvalSetResp]:
         stmt = (
             select(EvalSet)
             .where(EvalSet.deleted_flag == False)
             .order_by(EvalSet.created_at.desc())
         )
-        result = await self.session.execute(stmt)
-        return list(result.scalars().all())
+        sets = list((await self.session.execute(stmt)).scalars().all())
+        if not sets:
+            return []
+
+        stats_stmt = (
+            select(
+                EvalSetItem.eval_set_id,
+                func.count(distinct(func.nullif(EvalSetItem.category, ""))).label("category_count"),
+                func.coalesce(func.sum(case((EvalSetItem.difficulty == "简单", 1), else_=0)), 0).label("easy_count"),
+                func.coalesce(func.sum(case((EvalSetItem.difficulty == "中等", 1), else_=0)), 0).label("medium_count"),
+                func.coalesce(func.sum(case((EvalSetItem.difficulty == "困难", 1), else_=0)), 0).label("hard_count"),
+            )
+            .where(
+                EvalSetItem.eval_set_id.in_([s.id for s in sets]),
+                EvalSetItem.deleted_flag == False,
+            )
+            .group_by(EvalSetItem.eval_set_id)
+        )
+        stats_rows = (await self.session.execute(stats_stmt)).all()
+        stats = {row.eval_set_id: row for row in stats_rows}
+
+        result: List[EvalSetResp] = []
+        for es in sets:
+            st = stats.get(es.id)
+            result.append(
+                EvalSetResp(
+                    id=es.id,
+                    name=es.name,
+                    description=es.description,
+                    item_count=es.item_count,
+                    category_count=int(st.category_count) if st else 0,
+                    easy_count=int(st.easy_count) if st else 0,
+                    medium_count=int(st.medium_count) if st else 0,
+                    hard_count=int(st.hard_count) if st else 0,
+                    created_at=es.created_at,
+                )
+            )
+        return result
 
     async def get_set(self, set_id: int) -> Optional[EvalSet]:
         stmt = select(EvalSet).where(
@@ -87,7 +151,13 @@ class EvalSetService(BaseService):
             )
         ).scalar_one()
         items_stmt = (
-            base.order_by(EvalSetItem.id.asc())
+            base.order_by(
+                _case_order(EvalSetItem.category, EVAL_CATEGORY_ORDER),
+                EvalSetItem.category.asc(),
+                _case_order(EvalSetItem.difficulty, EVAL_DIFFICULTY_ORDER),
+                EvalSetItem.difficulty.asc(),
+                EvalSetItem.id.asc(),
+            )
             .offset((page - 1) * page_size)
             .limit(page_size)
         )
@@ -116,7 +186,6 @@ class EvalSetService(BaseService):
                 expected_keywords=(item.get("expected_keywords") or "").strip() or None,
                 source=(item.get("source") or "").strip() or None,
                 remark=(item.get("remark") or "").strip() or None,
-                document_ids=(item.get("document_ids") or "").strip() or None,
             ))
             added += 1
         if added:
@@ -205,17 +274,6 @@ class EvalSetService(BaseService):
         await self.session.commit()
         return True
 
-    async def update_item_docs(self, item_id: int, document_ids: Optional[str]) -> bool:
-        """更新题目关联的文档 IDs"""
-        stmt = (
-            update(EvalSetItem)
-            .where(EvalSetItem.id == item_id, EvalSetItem.deleted_flag == False)
-            .values(document_ids=document_ids)
-        )
-        result = await self.session.execute(stmt)
-        await self.session.commit()
-        return result.rowcount > 0
-
     @staticmethod
     def build_template_xlsx() -> bytes:
         """生成带中文表头和示例行的 xlsx 模版字节流。"""
@@ -226,7 +284,7 @@ class EvalSetService(BaseService):
         ws = wb.active
         ws.title = "评测数据集模版"
 
-        headers = ["问题", "参考答案", "分类", "难度", "期望关键词", "来源", "备注", "关联文档"]
+        headers = ["问题", "参考答案", "分类", "难度", "期望关键词", "来源", "备注"]
         header_fill = PatternFill(start_color="D9D9D9", end_color="D9D9D9", fill_type="solid")
         header_font = Font(bold=True)
 
@@ -246,7 +304,6 @@ class EvalSetService(BaseService):
                 "检索器,知识库,生成器",
                 "手工标注",
                 "",
-                "",
             ],
             [
                 "向量数据库与传统关系型数据库在存储结构上有何本质区别？",
@@ -256,14 +313,13 @@ class EvalSetService(BaseService):
                 "向量,ANN,近似最近邻",
                 "手工标注",
                 "",
-                "1,2",
             ],
         ]
         for row_data in examples:
             ws.append(row_data)
 
         # 调整列宽
-        col_widths = [40, 60, 12, 8, 30, 12, 20, 15]
+        col_widths = [40, 60, 12, 8, 30, 12, 20]
         for i, width in enumerate(col_widths, start=1):
             ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = width
 
@@ -284,10 +340,9 @@ class EvalSetService(BaseService):
                 EvalSetItem.category != "",
             )
             .distinct()
-            .order_by(EvalSetItem.category.asc())
         )
         cats_res = await self.session.execute(cats_stmt)
-        cats = list(cats_res.scalars().all())
+        cats = _sort_labels(list(cats_res.scalars().all()), EVAL_CATEGORY_ORDER)
 
         diffs_stmt = (
             select(EvalSetItem.difficulty)
@@ -298,9 +353,8 @@ class EvalSetService(BaseService):
                 EvalSetItem.difficulty != "",
             )
             .distinct()
-            .order_by(EvalSetItem.difficulty.asc())
         )
         diffs_res = await self.session.execute(diffs_stmt)
-        diffs = list(diffs_res.scalars().all())
+        diffs = _sort_labels(list(diffs_res.scalars().all()), EVAL_DIFFICULTY_ORDER)
 
         return cats, diffs

@@ -7,6 +7,10 @@ export interface EvalSetRead {
   name: string
   description: string | null
   item_count: number
+  category_count: number
+  easy_count: number
+  medium_count: number
+  hard_count: number
   created_at: string
 }
 
@@ -25,7 +29,6 @@ export interface EvalSetItemRead {
   expected_keywords: string | null
   source: string | null
   remark: string | null
-  document_ids: string | null
   created_at: string
 }
 
@@ -37,7 +40,6 @@ export interface EvalSetItemInput {
   expected_keywords?: string | null
   source?: string | null
   remark?: string | null
-  document_ids?: string | null
 }
 
 export interface EvalSetItemBulkCreate {
@@ -117,13 +119,6 @@ export const uploadEvalSetItems = (setId: number, file: File): Promise<{ added: 
 export const deleteEvalSetItem = (setId: number, itemId: number): Promise<void> =>
   api.delete(`/api/v1/eval/sets/${setId}/items/${itemId}`)
 
-export const updateEvalSetItemDocs = (
-  setId: number,
-  itemId: number,
-  data: { document_ids?: string | null }
-): Promise<void> =>
-  api.put(`/api/v1/eval/sets/${setId}/items/${itemId}/docs`, data)
-
 // ─── Eval Runs ─────────────────────────────────────────────────────────────
 
 export interface EvalRunRead {
@@ -132,6 +127,7 @@ export interface EvalRunRead {
   name: string | null
   llm_config_id: number | null
   collection_config: EvalRunCollectionConfig | null
+  sample_config?: EvalRunSampleConfig | null
   status: 'pending' | 'running' | 'done' | 'failed'
   total_items: number
   scored_items: number
@@ -145,6 +141,12 @@ export interface EvalRunRead {
   started_at: string | null
   finished_at: string | null
   created_at: string
+}
+
+export interface EvalRunSampleConfig {
+  method: 'random' | 'stratified' | string
+  size: number
+  categories: string[] | null
 }
 
 export interface EvalRunCollectionConfig {
@@ -204,6 +206,9 @@ export const getEvalRun = (runId: number): Promise<EvalRunRead> =>
 
 export const deleteEvalRun = (runId: number): Promise<void> =>
   api.delete(`/api/v1/eval/runs/${runId}`)
+
+export const retryEvalRun = (runId: number): Promise<EvalRunRead> =>
+  api.post(`/api/v1/eval/runs/${runId}/retry`)
 
 export const listEvalRunItems = (
   runId: number,

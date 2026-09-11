@@ -1,11 +1,8 @@
 /**
  * 文档切块 API 服务
  */
-import api, { API_BASE_URL } from '../axios'
-import { createParser } from 'eventsource-parser'
-import { createLogger } from '@/utils/logger'
-
-const logger = createLogger('chunkDocumentApi')
+import api from '../axios'
+import { markJobFinished, submitPipelineJob, watchPipelineJob } from './pipelineJobApi'
 
 export interface ChunkDocumentRequest {
   file_id: string
@@ -152,81 +149,24 @@ export async function* chunkDocumentStream(
   request: ChunkDocumentRequest,
   signal?: AbortSignal
 ): AsyncGenerator<ChunkStreamEvent, void, unknown> {
-  const url = `${API_BASE_URL}/api/v1/chunk-document/stream`
-  const token = localStorage.getItem('access_token')
-
   const formData = new FormData()
   formData.append('file_id', request.file_id)
   formData.append('chunk_strategy', request.chunk_strategy)
-
   if (request.chunk_strategy_params) {
     formData.append('chunk_strategy_params', JSON.stringify(request.chunk_strategy_params))
   }
-
-  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
-  const pending: ChunkStreamEvent[] = []
-  const parser = createParser({
-    onEvent: (event) => {
-      try {
-        pending.push(JSON.parse(event.data))
-      } catch (e) {
-        logger.error('Failed to parse SSE chunk:', e, event.data)
-      }
-    },
-  })
-
   try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Accept': 'text/event-stream',
-        ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
-      },
-      body: formData,
-      signal,
-    })
-
-    if (!response.ok) {
-      if (response.status === 401) {
-        localStorage.removeItem('access_token')
-        localStorage.removeItem('user_info')
-        if (window.location.pathname !== '/login') {
-          window.location.href = '/login'
-        }
-      }
-      const errorText = await response.text()
-      throw new Error(`HTTP ${response.status}: ${errorText}`)
-    }
-
-    reader = response.body?.getReader()
-    if (!reader) {
-      throw new Error('Response body is not readable')
-    }
-
-    const decoder = new TextDecoder()
-
-    try {
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) {
-          const tail = decoder.decode(undefined, { stream: false })
-          if (tail) parser.feed(tail)
-          yield* pending.splice(0)
-          break
-        }
-        parser.feed(decoder.decode(value, { stream: true }))
-        yield* pending.splice(0)
-      }
-    } finally {
-      parser.reset()
-      try { reader.releaseLock() } catch { /* already released */ }
+    const job = await submitPipelineJob('chunk', formData)
+    for await (const event of watchPipelineJob<ChunkStreamEvent>(job.id, signal)) {
+      if ((event as { type?: string }).type === 'snapshot') continue
+      if (event.type === 'done' || event.type === 'error') markJobFinished('chunk')
+      yield event
     }
   } catch (error) {
-    // 主动取消（组件卸载/页面跳转）不上报错误
     if (error instanceof DOMException && error.name === 'AbortError') return
     yield {
       type: 'error',
-      message: error instanceof Error ? error.message : '未知错误'
+      message: error instanceof Error ? error.message : '提交切块任务失败',
     }
   }
 }

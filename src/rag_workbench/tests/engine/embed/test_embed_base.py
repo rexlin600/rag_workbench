@@ -6,8 +6,7 @@ from typing import List
 def _make_strategy(dimensions=None, max_input_length=None, embed_result=None):
     from rag_workbench.engine.embed.base import BaseEmbeddingStrategy
 
-    dims = dimensions or [1536]
-    embed_result or [0.1] * dims[0]
+    dims = [1536] if dimensions is None else dimensions
 
     class ConcreteStrategy(BaseEmbeddingStrategy):
         def _embed_impl(self, text: str, dimension: int) -> List[float]:
@@ -35,6 +34,12 @@ class TestBaseEmbeddingStrategy:
         strategy = _make_strategy(dimensions=[1536])
         with pytest.raises(ValueError, match="维度"):
             strategy.embed("hello", 768)
+
+    def test_embed_empty_dimensions_skips_whitelist(self):
+        """配置未加载时 dimensions=[]，不应把请求维度当成非法。"""
+        strategy = _make_strategy(dimensions=[], embed_result=[0.1] * 1024)
+        result = strategy.embed("hello", 1024)
+        assert len(result) == 1024
 
     def test_embed_returns_normalized_vector(self):
         import numpy as np

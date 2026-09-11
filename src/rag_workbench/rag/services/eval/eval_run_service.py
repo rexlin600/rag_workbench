@@ -3,17 +3,16 @@
 
 execute_run() 作为 asyncio background task 执行，分三个阶段：
 
-Phase 1 — QA 并行收集（Provider-Aware Semaphore 限流，含实时进度更新）：
+Phase 1 — QA 并行收集（Provider-Aware Semaphore 限流）：
   asyncio.gather 并发调用 QA 链路，并发度由 get_concurrency_limit(provider, "llm")
   决定（基于厂商官方文档限速，支持环境变量 LLM_CONCURRENCY_{PROVIDER} 覆盖）。
-  每题完成后原子更新 scored_items 计数（给前端实时进度）。
+  每题完成后立即写入 EvalRunItem（答案/上下文/错误）并原子更新 scored_items，
+  前端详情在运行中即可查看已完成题目。
 
-Phase 2 — RAGAS 批量评分（主流用法）：
-  将所有有效样本打包为 EvaluationDataset，
-  调用 ragas.evaluate() 批量打分（在独立线程运行，避免阻塞事件循环）。
+Phase 2 — RAGAS 分批评分：
+  将有上下文的样本分批调用 ragas.evaluate()，打分后 UPDATE 已有 EvalRunItem 指标列。
 
-Phase 3 — 持久化：
-  写入 EvalRunItem，更新 EvalRun 聚合指标。
+Phase 3 — 更新 EvalRun 聚合指标。
 
 并发调优环境变量：
   LLM_CONCURRENCY_{PROVIDER}=N  — 覆盖指定厂商的 LLM 并发数（如 LLM_CONCURRENCY_ALIBABA=8）
@@ -31,6 +30,7 @@ import random
 import time
 from collections import defaultdict
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import select, func, update
@@ -42,6 +42,8 @@ from rag_workbench.services.base_service import BaseService
 
 logger = logging.getLogger(__name__)
 
+ORPHAN_INTERRUPT_MESSAGE = "服务重启，后台任务已中断，请重试"
+
 # 全部 5 项指标的 key（与 EvalRunItem 字段名一致）
 _METRIC_KEYS: List[str] = [
     "faithfulness",
@@ -52,8 +54,61 @@ _METRIC_KEYS: List[str] = [
 ]
 
 
+class EvalRunNotRetryableError(Exception):
+    """当前状态不允许重试（仅 failed 可重试）。"""
+
+    def __init__(self, status: str) -> None:
+        self.status = status
+        super().__init__(f"仅失败的评测任务可以重试，当前状态为 {status}")
+
+
 def _avg(lst: List[float]) -> Optional[float]:
     return round(sum(lst) / len(lst), 4) if lst else None
+
+
+def build_sample_config(
+    method: str = "random",
+    size: int = 10,
+    categories: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    return {
+        "method": method or "random",
+        "size": int(size) if size else 10,
+        "categories": categories or None,
+    }
+
+
+def resolve_sample_args(
+    sample_method: Optional[str],
+    sample_size: Optional[int],
+    sample_categories: Optional[List[str]],
+    stored: Optional[Dict[str, Any]],
+) -> Tuple[str, int, Optional[List[str]]]:
+    """请求参数优先，缺省回落到 run.sample_config，再回落到随机 10 条。"""
+    cfg = stored if isinstance(stored, dict) else {}
+    method = sample_method or cfg.get("method") or "random"
+    raw_size = sample_size if sample_size is not None else cfg.get("size")
+    try:
+        size = int(raw_size) if raw_size is not None else 10
+    except (TypeError, ValueError):
+        size = 10
+    if size < 1:
+        size = 10
+    categories = sample_categories if sample_categories is not None else cfg.get("categories")
+    if not categories:
+        categories = None
+    return method, size, categories
+
+
+def _item_view_from_run_item(row: EvalRunItem) -> SimpleNamespace:
+    """把已落库明细转成与 EvalSetItem 同形的题目视图，便于 Phase 1 复用。"""
+    return SimpleNamespace(
+        id=row.eval_set_item_id,
+        question=row.question,
+        ground_truth=row.ground_truth,
+        category=row.category,
+        difficulty=row.difficulty,
+    )
 
 
 def _apply_sampling(
@@ -131,6 +186,106 @@ def _safe_score(v: Any) -> Optional[float]:
         return None if math.isnan(f) else round(f, 4)
     except (TypeError, ValueError):
         return None
+
+
+def _qa_error_message(row: Dict[str, Any]) -> Optional[str]:
+    """单题写入详情时的错误文案：优先 QA 异常，其次无上下文。"""
+    err = row.get("error")
+    if err:
+        return str(err)[:300]
+    if not row.get("contexts"):
+        return "QA 未检索到任何上下文，指标评分已跳过"
+    return None
+
+
+def _build_run_item(
+    run_id: int,
+    row: Dict[str, Any],
+    scores: Optional[Dict[str, Optional[float]]] = None,
+) -> EvalRunItem:
+    """由 Phase 1 QA 结果构造 EvalRunItem（指标可为空，等 Phase 2 回填）。"""
+    item = row["item"]
+    scores = scores or {}
+    return EvalRunItem(
+        eval_run_id=run_id,
+        eval_set_item_id=item.id,
+        question=item.question,
+        ground_truth=item.ground_truth,
+        category=getattr(item, "category", None),
+        difficulty=getattr(item, "difficulty", None),
+        generated_answer=row.get("answer") or None,
+        retrieved_contexts=row.get("contexts") or None,
+        faithfulness=scores.get("faithfulness"),
+        answer_relevancy=scores.get("answer_relevancy"),
+        context_precision=scores.get("context_precision"),
+        context_recall=scores.get("context_recall"),
+        answer_correctness=scores.get("answer_correctness"),
+        item_tokens_used=int(row.get("tokens_used") or 0),
+        error_message=_qa_error_message(row),
+    )
+
+
+def _score_update_values(scores: Dict[str, Optional[float]]) -> Dict[str, Optional[float]]:
+    """Phase 2 回填到已有 EvalRunItem 的指标列。"""
+    return {key: scores.get(key) for key in _METRIC_KEYS}
+
+
+async def _ensure_run_item_stubs(session: AsyncSession, run_id: int, items: List[Any]) -> None:
+    """抽样后先落题目 stub，reload 中断时仍能按同一批题重试。"""
+    existing_ids = set(
+        (
+            await session.execute(
+                select(EvalRunItem.eval_set_item_id).where(EvalRunItem.eval_run_id == run_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for item in items:
+        if item.id in existing_ids:
+            continue
+        session.add(
+            EvalRunItem(
+                eval_run_id=run_id,
+                eval_set_item_id=item.id,
+                question=item.question,
+                ground_truth=item.ground_truth,
+                category=getattr(item, "category", None),
+                difficulty=getattr(item, "difficulty", None),
+            )
+        )
+
+
+async def _upsert_run_item(session: AsyncSession, run_id: int, row: Dict[str, Any]) -> int:
+    """按 (run_id, eval_set_item_id) 更新已有明细，没有则插入。"""
+    item = row["item"]
+    existing = (
+        await session.execute(
+            select(EvalRunItem)
+            .where(
+                EvalRunItem.eval_run_id == run_id,
+                EvalRunItem.eval_set_item_id == item.id,
+            )
+            .order_by(EvalRunItem.id.asc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    built = _build_run_item(run_id, row)
+    if existing:
+        existing.generated_answer = built.generated_answer
+        existing.retrieved_contexts = built.retrieved_contexts
+        existing.item_tokens_used = built.item_tokens_used
+        existing.error_message = built.error_message
+        existing.faithfulness = None
+        existing.answer_relevancy = None
+        existing.context_precision = None
+        existing.context_recall = None
+        existing.answer_correctness = None
+        await session.flush()
+        return int(existing.id)
+    session.add(built)
+    await session.flush()
+    return int(built.id)
 
 
 class EvalRunService(BaseService):
@@ -243,12 +398,14 @@ class EvalRunService(BaseService):
         name: Optional[str] = None,
         llm_config_id: Optional[int] = None,
         collection_config: Optional[Dict[str, Any]] = None,
+        sample_config: Optional[Dict[str, Any]] = None,
     ) -> EvalRun:
         run = EvalRun(
             eval_set_id=eval_set_id,
             name=name,
             llm_config_id=llm_config_id,
             collection_config=collection_config,
+            sample_config=sample_config,
         )
         self.session.add(run)
         await self.session.commit()
@@ -266,13 +423,69 @@ class EvalRunService(BaseService):
         await self.session.commit()
         return True
 
+    async def fail_orphaned_runs(self) -> int:
+        """把进程死后仍停在 pending/running 的任务标为失败，避免一直显示运行中。"""
+        result = await self.session.execute(
+            update(EvalRun)
+            .where(
+                EvalRun.deleted_flag == False,  # noqa: E712
+                EvalRun.status.in_(["pending", "running"]),
+            )
+            .values(
+                status="failed",
+                error_message=ORPHAN_INTERRUPT_MESSAGE,
+                finished_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            )
+        )
+        await self.session.commit()
+        return int(result.rowcount or 0)
+
+    async def retry_run(self, run_id: int) -> Optional[EvalRun]:
+        """复用同一条记录重跑：清空答案与分数，保留题目明细。"""
+        run = await self.get_run(run_id)
+        if not run:
+            return None
+        if run.status != "failed":
+            raise EvalRunNotRetryableError(run.status)
+
+        run.status = "pending"
+        run.error_message = None
+        run.started_at = None
+        run.finished_at = None
+        run.scored_items = 0
+        run.eval_tokens_used = 0
+        run.avg_faithfulness = None
+        run.avg_answer_relevancy = None
+        run.avg_context_precision = None
+        run.avg_context_recall = None
+        run.avg_answer_correctness = None
+
+        await self.session.execute(
+            update(EvalRunItem)
+            .where(EvalRunItem.eval_run_id == run_id)
+            .values(
+                generated_answer=None,
+                retrieved_contexts=None,
+                faithfulness=None,
+                answer_relevancy=None,
+                context_precision=None,
+                context_recall=None,
+                answer_correctness=None,
+                item_tokens_used=0,
+                error_message=None,
+            )
+        )
+        await self.session.commit()
+        await self.session.refresh(run)
+        return run
+
 
 # ─── Background execution ─────────────────────────────────────────────────────
 
 async def execute_run(
     run_id: int,
-    sample_method: str = "random",
-    sample_size: int = 10,
+    sample_method: Optional[str] = None,
+    sample_size: Optional[int] = None,
     sample_categories: Optional[List[str]] = None,
 ) -> None:
     """由 router 通过 asyncio.create_task() 调用；任何异常均更新状态为 failed。"""
@@ -286,8 +499,8 @@ async def execute_run(
 
 def _run_in_thread(
     run_id: int,
-    sample_method: str,
-    sample_size: int,
+    sample_method: Optional[str],
+    sample_size: Optional[int],
     sample_categories: Optional[List[str]],
 ) -> None:
     import asyncio
@@ -306,8 +519,8 @@ def _run_in_thread(
 
 async def _do_execute_run(
     run_id: int,
-    sample_method: str,
-    sample_size: int,
+    sample_method: Optional[str],
+    sample_size: Optional[int],
     sample_categories: Optional[List[str]],
 ) -> None:
     # ── 动态打补丁解决 langchain-community 0.4.x 移除 vertexai 模块导致 ragas 导入失败的问题 ──
@@ -370,8 +583,8 @@ async def _do_execute_run(
 
 async def _inner_do_execute_run(
     run_id: int,
-    sample_method: str,
-    sample_size: int,
+    sample_method: Optional[str],
+    sample_size: Optional[int],
     sample_categories: Optional[List[str]],
 ) -> None:
     from rag_workbench.utils.app_context_util import get_async_session_local
@@ -391,7 +604,18 @@ async def _inner_do_execute_run(
             logger.warning("[EvalRun] run_id=%d 不存在", run_id)
             return
 
-        items: List[EvalSetItem] = list(
+        existing_rows: List[EvalRunItem] = list(
+            (
+                await session.execute(
+                    select(EvalRunItem)
+                    .where(EvalRunItem.eval_run_id == run_id)
+                    .order_by(EvalRunItem.id.asc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        set_items: List[EvalSetItem] = list(
             (
                 await session.execute(
                     select(EvalSetItem)
@@ -403,10 +627,6 @@ async def _inner_do_execute_run(
             .all()
         )
 
-    if not items:
-        await _mark_run_failed(run_id, "评测集为空")
-        return
-
     collection_config: Optional[Dict[str, Any]] = run.collection_config
     if not collection_config:
         await _mark_run_failed(run_id, "未配置评测知识库，请在发起评测时选择知识库集合")
@@ -416,14 +636,24 @@ async def _inner_do_execute_run(
         await _mark_run_failed(run_id, "未配置评估 LLM，请在发起评测时选择 Judge LLM")
         return
 
-    # ── 抽样（在校验通过后、Phase 1 之前执行）────────────────────────────────
-    original_count = len(items)
-    items = _apply_sampling(items, sample_method, sample_size, sample_categories)
-    if len(items) < original_count:
-        logger.info(
-            "[EvalRun] run_id=%d 抽样完成：方式=%s 分类限制=%s 抽样数=%d（原始总量=%d）",
-            run_id, sample_method, sample_categories or "全部", len(items), original_count,
+    # 已有明细（含中断前写出的 stub）则复用同一批题；否则按抽样参数抽一次
+    if existing_rows:
+        items: List[Any] = [_item_view_from_run_item(row) for row in existing_rows]
+        logger.info("[EvalRun] run_id=%d 复用已有明细 %d 题", run_id, len(items))
+    else:
+        if not set_items:
+            await _mark_run_failed(run_id, "评测集为空")
+            return
+        method, size, categories = resolve_sample_args(
+            sample_method, sample_size, sample_categories, run.sample_config,
         )
+        original_count = len(set_items)
+        items = _apply_sampling(set_items, method, size, categories)
+        if len(items) < original_count:
+            logger.info(
+                "[EvalRun] run_id=%d 抽样完成：方式=%s 分类限制=%s 抽样数=%d（原始总量=%d）",
+                run_id, method, categories or "全部", len(items), original_count,
+            )
 
     # Embedding 从本次 run 的 collection_config 解析 provider/model
     embed_provider: str = collection_config.get("embedding_provider", "")
@@ -467,10 +697,17 @@ async def _inner_do_execute_run(
     ragas_llm = build_ragas_llm(llm_cfg)
     ragas_emb = None
     if embed_cfg:
+        extra = embed_cfg.model_config_extra or {}
+        if not isinstance(extra, dict):
+            extra = {}
         embed_model_config = {
+            **extra,
+            "dimensions": list(embed_cfg.dimensions or []),
+            "max_input_length": embed_cfg.max_input_length,
+            "is_local": embed_cfg.is_local,
+            "tokenizer_path": embed_cfg.tokenizer_path,
             "base_url": embed_cfg.base_url,
             "api_key_env": embed_cfg.api_key_env,
-            **(embed_cfg.model_config_extra or {}),
         }
         ragas_emb = build_ragas_embeddings(
             EmbeddingStrategyFactory.create(
@@ -485,12 +722,13 @@ async def _inner_do_execute_run(
     metrics_map = build_offline_metrics(ragas_llm, ragas_emb)
     active_metrics = list(metrics_map.values())
 
-    # ── 标记 running ───────────────────────────────────────────────────────────
+    # ── 标记 running，并先写入题目 stub，避免中断后只剩部分明细 ──────────────
     async with AsyncSessionLocal() as session:
         run_obj = (await session.execute(select(EvalRun).where(EvalRun.id == run_id))).scalar_one()
         run_obj.status = "running"
         run_obj.total_items = len(items)
         run_obj.started_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        await _ensure_run_item_stubs(session, run_id, items)
         await session.commit()
 
     # ── Phase 1: QA 并行收集（Provider-Aware Semaphore 限流，含实时进度更新）────
@@ -538,17 +776,21 @@ async def _inner_do_execute_run(
                     "error": str(e)[:300],
                 }
 
-        # Semaphore 已释放，此处更新进度不占用并发槽（原子 SQL，并发安全）
-        async with AsyncSessionLocal() as _sess:
-            await _sess.execute(
-                update(EvalRun)
-                .where(EvalRun.id == run_id)
-                .values(
-                    scored_items=EvalRun.scored_items + 1,
-                    eval_tokens_used=EvalRun.eval_tokens_used + row["tokens_used"],
+        # Semaphore 已释放：立即落库本题详情 + 进度，不占用并发槽
+        try:
+            async with AsyncSessionLocal() as _sess:
+                row["run_item_id"] = await _upsert_run_item(_sess, run_id, row)
+                await _sess.execute(
+                    update(EvalRun)
+                    .where(EvalRun.id == run_id)
+                    .values(
+                        scored_items=EvalRun.scored_items + 1,
+                        eval_tokens_used=EvalRun.eval_tokens_used + row["tokens_used"],
+                    )
                 )
-            )
-            await _sess.commit()
+                await _sess.commit()
+        except Exception as persist_err:
+            logger.warning("[EvalRun] item_id=%d 即时落库失败: %s", item.id, persist_err)
         return row
 
     _phase1_start = time.time()
@@ -636,58 +878,25 @@ async def _inner_do_execute_run(
                 if ragas_error is None:
                     ragas_error = f"批次 {batch_idx + 1}/{total_batches} 失败：{batch_err}"
 
-            # 立即持久化本批次 EvalRunItem
-            batch_run_items: List[EvalRunItem] = []
-            for r in batch:
-                item = r["item"]
-                scores = batch_score_map.get(item.id, {})
-                for key in _METRIC_KEYS:
-                    val = scores.get(key)
-                    if val is not None:
-                        scores_acc[key].append(val)
-                batch_run_items.append(EvalRunItem(
-                    eval_run_id=run_id,
-                    eval_set_item_id=item.id,
-                    question=item.question,
-                    ground_truth=item.ground_truth,
-                    category=getattr(item, "category", None),
-                    difficulty=getattr(item, "difficulty", None),
-                    generated_answer=r["answer"] or None,
-                    retrieved_contexts=r["contexts"] or None,
-                    faithfulness=scores.get("faithfulness"),
-                    answer_relevancy=scores.get("answer_relevancy"),
-                    context_precision=scores.get("context_precision"),
-                    context_recall=scores.get("context_recall"),
-                    answer_correctness=scores.get("answer_correctness"),
-                    item_tokens_used=r["tokens_used"],
-                    error_message=r["error"],
-                ))
+            # 立即回填本批次已落库的 EvalRunItem 指标
             async with AsyncSessionLocal() as session:
-                session.add_all(batch_run_items)
+                for r in batch:
+                    item = r["item"]
+                    scores = batch_score_map.get(item.id, {})
+                    for key in _METRIC_KEYS:
+                        val = scores.get(key)
+                        if val is not None:
+                            scores_acc[key].append(val)
+                    run_item_id = r.get("run_item_id")
+                    if run_item_id:
+                        await session.execute(
+                            update(EvalRunItem)
+                            .where(EvalRunItem.id == run_item_id)
+                            .values(**_score_update_values(scores))
+                        )
+                    else:
+                        session.add(_build_run_item(run_id, r, scores))
                 await session.commit()
-
-    # ── 持久化无上下文题目（QA 失败或未检索到任何上下文）─────────────────────────
-
-    no_context_rows = [r for r in qa_rows if not r["contexts"]]
-    if no_context_rows:
-        no_ctx_items: List[EvalRunItem] = []
-        for r in no_context_rows:
-            item = r["item"]
-            no_ctx_items.append(EvalRunItem(
-                eval_run_id=run_id,
-                eval_set_item_id=item.id,
-                question=item.question,
-                ground_truth=item.ground_truth,
-                category=getattr(item, "category", None),
-                difficulty=getattr(item, "difficulty", None),
-                generated_answer=r["answer"] or None,
-                retrieved_contexts=None,
-                item_tokens_used=r["tokens_used"],
-                error_message=r["error"] or "QA 未检索到任何上下文，指标评分已跳过",
-            ))
-        async with AsyncSessionLocal() as session:
-            session.add_all(no_ctx_items)
-            await session.commit()
 
     # ── Phase 3: 更新 EvalRun 聚合指标 ────────────────────────────────────────
 

@@ -1,7 +1,7 @@
 """
 父子切块策略实现（Small-to-Big）
 
-父块（~2048 字符）提供生成上下文，子块（~512 字符）入向量索引负责召回。
+父块（递归约 2048 字 / 按章约 8000 字）提供生成上下文，子块（~640 字符）入向量索引负责召回。
 输出顺序为 [父块, 其子块..., 父块, 其子块...]，通过 metadata 中的
 chunk_level / local_id / parent_local_id 表达父子关系，由 chunk pipeline
 统一分配 chunk_id 并将局部 ID 映射为全局 parent_id。
@@ -22,6 +22,13 @@ from rag_workbench.engine.chunk.base import BaseChunkStrategy
 _OVERSIZE_FACTOR = 1.5
 
 PARENT_MODES = ("recursive", "separator", "markdown_header")
+
+# 小说/法规独立标题行：第X章 山边小村、第X回、# 标题。含句末标点的法条首句不当标题。
+_STRUCTURAL_HEADING_RE = re.compile(
+    r"^第[一二三四五六七八九十百千零0-9]+[章节回条]"
+)
+_MD_HEADING_RE = re.compile(r"^#{1,6}\s+\S")
+_HEADING_SENTENCE_PUNCT = "。！？；;!?"
 
 
 def _to_int(value, name: str, *, minimum: int = 0) -> int:
@@ -61,6 +68,40 @@ def _normalize_separators(separators, default: List[str]) -> List[str]:
     return non_empty
 
 
+def _looks_like_heading(line: str) -> bool:
+    """独立标题行：Markdown # 标题，或「第X章 山边小村」这类短行（不含句末标点）。"""
+    text = line.strip()
+    if not text or len(text) > 80:
+        return False
+    if _MD_HEADING_RE.match(text):
+        return True
+    if _STRUCTURAL_HEADING_RE.match(text):
+        return not any(p in text for p in _HEADING_SENTENCE_PUNCT)
+    return False
+
+
+def _heading_from_segment(prefix: str, body: str) -> tuple[str, str]:
+    """拆出应写在每个子块开头的标题，以及去掉该标题后的正文。
+
+    - Markdown 多级标题路径原样保留（# 手册\\n## 安装\\n）
+    - 「第一章 山边小村」整行作为标题，避免只留下正则匹配到的「第一章」
+    - 法条「第一条 为了规范…」含句末标点，不升格为标题，保持原 prefix
+    """
+    if prefix.strip() and any(
+        line.lstrip().startswith("#") for line in prefix.splitlines() if line.strip()
+    ):
+        heading = prefix if prefix.endswith("\n") else prefix + "\n"
+        leftover = body[len(heading) :] if body.startswith(heading) else body
+        return heading, leftover.lstrip("\n")
+
+    combined = prefix + body
+    first_line, newline, rest = combined.partition("\n")
+    if newline and _looks_like_heading(first_line):
+        return first_line.strip() + "\n", rest.lstrip("\n")
+
+    return prefix, body
+
+
 class ParentChildChunk(BaseChunkStrategy):
     """父子切块策略 - 父层可插拔切分 + 子层固定递归切分"""
 
@@ -81,10 +122,10 @@ class ParentChildChunk(BaseChunkStrategy):
             kwargs.get("parent_chunk_overlap", 0), "parent_chunk_overlap"
         )
         child_chunk_size = _to_int(
-            kwargs.get("child_chunk_size", 512), "child_chunk_size", minimum=1
+            kwargs.get("child_chunk_size", 640), "child_chunk_size", minimum=1
         )
         child_chunk_overlap = _to_int(
-            kwargs.get("child_chunk_overlap", 64), "child_chunk_overlap"
+            kwargs.get("child_chunk_overlap", 80), "child_chunk_overlap"
         )
 
         if child_chunk_size >= parent_chunk_size:
@@ -201,7 +242,11 @@ class ParentChildChunk(BaseChunkStrategy):
                 is_separator_regex=is_separator_regex,
                 keep_separator="end",
             )
-            return [{"prefix": "", "content": t} for t in splitter.split_text(content)]
+            return [
+                {"prefix": heading, "content": body}
+                for text in splitter.split_text(content)
+                for heading, body in [_heading_from_segment("", text)]
+            ]
 
         if parent_mode == "separator":
             segments = self._split_by_structure(
@@ -213,14 +258,19 @@ class ParentChildChunk(BaseChunkStrategy):
         oversize_limit = int(parent_chunk_size * _OVERSIZE_FACTOR)
         parents: List[dict] = []
         for seg in segments:
-            prefix = seg["prefix"]
-            body = seg["content"]
-            if len(prefix) + len(body) > oversize_limit:
-                # 超长时回退，且 fallback 的碎块不带 prefix（避免递归膨胀）
-                fallback_texts = fallback_splitter.split_text(prefix + body)
-                parents.extend([{"prefix": "", "content": t} for t in fallback_texts])
+            heading, body = _heading_from_segment(seg["prefix"], seg["content"])
+            if not heading.strip() and not body.strip():
+                continue
+            if len(heading) + len(body) > oversize_limit:
+                # 超长章/节回退二分，但每块仍带原标题，避免后续子块丢掉章节名
+                fallback_source = body if body.strip() else heading
+                fallback_texts = fallback_splitter.split_text(fallback_source)
+                keep_heading = heading if body.strip() else ""
+                parents.extend(
+                    [{"prefix": keep_heading, "content": text} for text in fallback_texts]
+                )
             else:
-                parents.append(seg)
+                parents.append({"prefix": heading, "content": body})
         return parents
 
     def _split_by_structure(

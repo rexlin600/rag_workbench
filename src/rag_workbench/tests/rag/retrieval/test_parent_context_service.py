@@ -292,3 +292,55 @@ class TestRerankItems:
         assert new_results[0].content == "父块全文"
         assert new_results[0].rerank_score == 0.95
         assert new_results[0].custom_fields["parent_injected"] is True
+
+
+class TestInjectMode:
+    async def test_window_mode_keeps_child_neighborhood(self, fake_redis):
+        child = "命中子块锚点"
+        parent = ("前" * 800) + child + ("后" * 800)
+        service = ParentContextService()
+        store = _make_store({"p1": parent})
+        p1, p2 = _patch_env(fake_redis, store)
+        with p1, p2:
+            new_results, stats = await service.inject(
+                [_item("c1", content=child, parent_id="p1")],
+                None,
+                **_kwargs(inject_mode="window", window_tokens=120),
+            )
+        assert child in new_results[0].content
+        assert len(new_results[0].content) < len(parent)
+        assert new_results[0].content != parent
+        assert new_results[0].custom_fields["parent_inject_mode"] == "window"
+        assert stats["inject_mode"] == "window"
+
+    async def test_full_mode_injects_entire_parent(self, fake_redis):
+        child = "命中子块锚点"
+        parent = "章首引言。" + ("正文" * 200) + child + "章尾收束。"
+        service = ParentContextService()
+        store = _make_store({"p1": parent})
+        p1, p2 = _patch_env(fake_redis, store)
+        with p1, p2:
+            new_results, stats = await service.inject(
+                [_item("c1", content=child, parent_id="p1")],
+                None,
+                **_kwargs(inject_mode="full", parent_max_tokens=8000),
+            )
+        assert new_results[0].content == parent
+        assert new_results[0].custom_fields["parent_inject_mode"] == "full"
+        assert stats["inject_mode"] == "full"
+        assert stats["truncated"] == 0
+
+    async def test_full_mode_truncates_from_start(self, fake_redis):
+        service = ParentContextService()
+        long_parent = "长" * 2000
+        store = _make_store({"p1": long_parent})
+        p1, p2 = _patch_env(fake_redis, store)
+        with p1, p2:
+            new_results, stats = await service.inject(
+                [_item("c1", parent_id="p1")],
+                None,
+                **_kwargs(inject_mode="full", parent_max_tokens=512),
+            )
+        assert new_results[0].content.startswith("长")
+        assert len(new_results[0].content) < len(long_parent)
+        assert stats["truncated"] == 1

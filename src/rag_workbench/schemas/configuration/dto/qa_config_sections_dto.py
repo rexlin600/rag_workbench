@@ -1,7 +1,7 @@
 """QA 默认配置分区 JSONB 对象模型（服务层运行时内部 DTO）"""
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -172,19 +172,24 @@ class RetrievalConfig(BaseModel):
     rewrite_scene: Optional[RewriteSceneConfig] = Field(None, description="查询重写场景配置")
     enable_parent_context: bool = Field(
         False,
-        description="父子切块 Small-to-Big：搜索时只召回子块；可配合 inject_parent_content 决定是否注入父块窗口上下文",
+        description="父子切块 Small-to-Big：搜索时只召回子块；开启后可按模式注入父块上下文",
     )
     inject_parent_content: bool = Field(
         True,
-        description="是否将命中子块替换为父块窗口上下文（Sentence-Window）；"
-                    "关闭时直接使用子块，适合精准事实类问题，无需上下文压缩",
+        description="是否将命中子块替换为父块上下文；关闭时直接使用子块，适合精准事实类问题",
+    )
+    parent_inject_mode: Literal["window", "full"] = Field(
+        "window",
+        description="父块注入模式：window=以子块为中心截取窗口；full=注入父块全文（超长按 parent_max_tokens 从章首截断）",
     )
     parent_window_tokens: int = Field(
         600, ge=100, le=4000,
-        description="Sentence-Window 窗口大小（tokens）：以子块命中位置为中心向前后扩展，"
-                    "子块前 1/3、后 2/3，典型值 400~800",
+        description="window 模式窗口大小（tokens）：以子块命中位置为中心，前 1/3、后 2/3",
     )
-    parent_max_tokens: int = Field(8000, ge=512, description="（已弃用，由 parent_window_tokens 替代）单个父块注入的 token 上限")
+    parent_max_tokens: int = Field(
+        8000, ge=512, le=32000,
+        description="full 模式单个父块注入的 token 上限，超出从章首截断",
+    )
     adaptive_routing: Optional[AdaptiveRoutingConfig] = Field(None, description="自适应路由配置（no_retrieval/web_search 意图）")
     web_search_fallback: Optional[WebSearchFallbackConfig] = Field(None, description="Mode A: Web Search 降级配置")
 
@@ -216,6 +221,13 @@ class RetrievalConfig(BaseModel):
     def _validate_fallback(cls, v: str) -> str:
         if v not in {"dense_only", "reject"}:
             raise ValueError("hybrid_fallback_strategy 仅支持 dense_only | reject")
+        return v
+
+    @field_validator("parent_inject_mode")
+    @classmethod
+    def _validate_parent_inject_mode(cls, v: str) -> str:
+        if v not in {"window", "full"}:
+            raise ValueError("parent_inject_mode 仅支持 window | full")
         return v
 
     @model_validator(mode="after")

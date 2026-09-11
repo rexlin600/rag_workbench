@@ -87,13 +87,10 @@ DROP_TABLES=(
     rag_qa_config_defaults
     qa_config_defaults
     cfg_prompt_template
-    rag_prompt_template
     prompt_template
     cfg_rerank_config
-    rag_rerank_config
     rerank_config
     cfg_web_search_config
-    rag_web_search_config
     web_search_config
     studio_batch_embed_tasks
     batch_embed_tasks

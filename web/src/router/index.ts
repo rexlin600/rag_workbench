@@ -1,4 +1,5 @@
 import MainLayout from '@/components/layouts/MainLayout.vue'
+import KnowledgeChat from '@/pages/workbench/KnowledgeChat.vue'
 import { RouteRecordRaw } from 'vue-router'
 
 const routes: RouteRecordRaw[] = [
@@ -27,13 +28,13 @@ const routes: RouteRecordRaw[] = [
         path: '/pipeline/document-load',
         name: 'DocumentLoad',
         component: () => import('@/pages/data-hub/pipeline/DocumentLoad.vue'),
-        meta: { title: '加载文档', menu: 'pipeline' },
+        meta: { title: '文档加载', menu: 'pipeline' },
       },
       {
         path: '/pipeline/document-chunk',
         name: 'DocumentChunk',
         component: () => import('@/pages/data-hub/pipeline/DocumentChunk.vue'),
-        meta: { title: '切分文档', menu: 'pipeline' },
+        meta: { title: '文档切块', menu: 'pipeline' },
       },
       {
         path: '/pipeline/document-embed',
@@ -45,13 +46,13 @@ const routes: RouteRecordRaw[] = [
         path: '/pipeline/vector-store',
         name: 'VectorStore',
         component: () => import('@/pages/data-hub/pipeline/VectorStore.vue'),
-        meta: { title: '写入向量', menu: 'pipeline' },
+        meta: { title: '向量写入', menu: 'pipeline' },
       },
       {
         path: '/pipeline/collection-func',
         name: 'CollectionFunc',
         component: () => import('@/pages/data-hub/pipeline/CollectionFunc.vue'),
-        meta: { title: '管理集合', menu: 'pipeline' },
+        meta: { title: '集合管理', menu: 'pipeline' },
       },
       {
         path: '/pipeline/similarity-search',
@@ -63,36 +64,11 @@ const routes: RouteRecordRaw[] = [
         path: '/workbench/similarity-search',
         redirect: '/pipeline/similarity-search',
       },
-      {
-        path: '/resource/loaded-documents',
-        name: 'LoadedDocuments',
-        component: () => import('@/pages/data-hub/resource/LoadedDocuments.vue'),
-        meta: { title: '加载记录', menu: 'resource' },
-      },
-      {
-        path: '/resource/chunked-documents',
-        name: 'ChunkedDocuments',
-        component: () => import('@/pages/data-hub/resource/ChunkedDocuments.vue'),
-        meta: { title: '切块记录', menu: 'resource' },
-      },
-      {
-        path: '/resource/embedded-documents',
-        name: 'EmbeddedDocuments',
-        component: () => import('@/pages/data-hub/resource/EmbeddedDocuments.vue'),
-        meta: { title: '嵌入记录', menu: 'resource' },
-      },
-      {
-        path: '/resource/collections',
-        name: 'CollectionManage',
-        component: () => import('@/pages/data-hub/resource/CollectionManage.vue'),
-        meta: { title: '集合列表', menu: 'resource' },
-      },
-      {
-        path: '/resource/vector-stores',
-        name: 'VectorStores',
-        component: () => import('@/pages/data-hub/resource/VectorStores.vue'),
-        meta: { title: '向量分区', menu: 'resource' },
-      },
+      { path: '/resource/loaded-documents', redirect: '/pipeline/document-load' },
+      { path: '/resource/chunked-documents', redirect: '/pipeline/document-chunk' },
+      { path: '/resource/embedded-documents', redirect: '/pipeline/document-embed' },
+      { path: '/resource/vector-stores', redirect: '/pipeline/vector-store' },
+      { path: '/resource/collections', redirect: '/pipeline/collection-func' },
       {
         path: '/workbench/rag-flow',
         redirect: '/workbench/qna',
@@ -100,7 +76,7 @@ const routes: RouteRecordRaw[] = [
       {
         path: '/workbench/qna',
         name: 'KnowledgeChat',
-        component: () => import('@/pages/workbench/KnowledgeChat.vue'),
+        component: KnowledgeChat,
         meta: { title: '知识问答', menu: 'workbench' },
       },
       {
@@ -114,6 +90,12 @@ const routes: RouteRecordRaw[] = [
         name: 'EvalSetsManage',
         component: () => import('@/pages/evaluation/EvalSetsManage.vue'),
         meta: { title: '评测数据', menu: 'evaluation' },
+      },
+      {
+        path: '/evaluation/eval-sets/:setId/items',
+        name: 'EvalSetItemsManage',
+        component: () => import('@/pages/evaluation/EvalSetItemsManage.vue'),
+        meta: { title: '题目管理', menu: 'evaluation' },
       },
       {
         path: '/evaluation/runs',

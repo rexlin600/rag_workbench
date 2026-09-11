@@ -2,16 +2,14 @@
 向量存储 API 路由
 提供向量存储的 RESTful API 接口
 """
-import asyncio
-import json
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.core.database import get_session, get_sync_db
 from rag_workbench.core.logger import setup_logger
+from rag_workbench.engine.structured.record_util import parse_json_object
 from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
 
 logger = setup_logger(__name__)
@@ -27,6 +25,8 @@ async def start_vector_store(
     collection_name: str = Form(..., description="Collection 名称"),
     dimension: int = Form(..., description="向量维度"),
     batch_size: Optional[int] = Form(10, description="批量插入大小（默认 10）"),
+    field_map: Optional[str] = Form(None, description="列映射 JSON：集合列 → record 键"),
+    schema_types: Optional[str] = Form(None, description="集合列类型 JSON，用于入库转换"),
     session: AsyncSession = Depends(get_session),
 ):
     """
@@ -45,11 +45,17 @@ async def start_vector_store(
         包含存储结果的响应
     """
     try:
-        if batch_size <= 0:
+        if batch_size is not None and batch_size <= 0:
             raise HTTPException(status_code=400, detail="batch_size 必须大于 0")
 
         if dimension <= 0:
             raise HTTPException(status_code=400, detail="dimension 必须大于 0")
+
+        try:
+            parsed_field_map = parse_json_object(field_map, "field_map")
+            parsed_schema_types = parse_json_object(schema_types, "schema_types")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         sync_db = get_sync_db()
         try:
@@ -62,6 +68,8 @@ async def start_vector_store(
                 dimension=dimension,
                 batch_size=batch_size,
                 db=sync_db,
+                field_map=parsed_field_map or None,
+                schema_types=parsed_schema_types or None,
             )
 
             if not result.get("success", False):
@@ -93,93 +101,37 @@ async def stream_vector_store(
     collection_name: str = Form(..., description="Collection 名称"),
     dimension: int = Form(..., description="向量维度"),
     batch_size: Optional[int] = Form(10, description="批量插入大小（默认 10）"),
+    field_map: Optional[str] = Form(None, description="列映射 JSON：集合列 → record 键"),
+    schema_types: Optional[str] = Form(None, description="集合列类型 JSON，用于入库转换"),
     http_request: Request = None,
     session: AsyncSession = Depends(get_session),
 ):
-    """
-    将嵌入文档批量存储到向量数据库，通过 SSE 实时推送进度
-
-    SSE 事件格式：
-    - batch 事件: {"type": "batch", "batch_index": 1, "stored_count": 10, "total_count": 100, "batch_size": 10}
-    - done 事件: {"type": "done", "stored_count": 98, "total_count": 100, "failed_count": 2, "duration": 5.23}
-    - error 事件: {"type": "error", "message": "错误信息"}
-    """
+    """提交后台写入任务并观看进度。断开连接不会取消任务。"""
+    if batch_size is not None and batch_size <= 0:
+        raise HTTPException(status_code=400, detail="batch_size 必须大于 0")
+    if dimension <= 0:
+        raise HTTPException(status_code=400, detail="dimension 必须大于 0")
     try:
-        if batch_size <= 0:
-            raise HTTPException(status_code=400, detail="batch_size 必须大于 0")
+        parsed_field_map = parse_json_object(field_map, "field_map")
+        parsed_schema_types = parse_json_object(schema_types, "schema_types")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        if dimension <= 0:
-            raise HTTPException(status_code=400, detail="dimension 必须大于 0")
+    from rag_workbench.studio.routers.pipeline.pipeline_job_router import stream_job_response
+    from rag_workbench.studio.services.pipeline.pipeline_job_manager import get_pipeline_job_manager
 
-        sync_db = get_sync_db()
-
-        async def event_generator():
-            """SSE 事件生成器：在线程池中运行同步的 store_vectors_stream，通过队列传递事件"""
-            try:
-                import queue as queue_module
-
-                service = VectorStoreService()
-                q: queue_module.Queue = queue_module.Queue()
-
-                def _run_sync():
-                    """在线程池中执行同步的流式存储方法"""
-                    try:
-                        for event in service.store_vectors_stream(
-                            file_path=file_path,
-                            provider=provider,
-                            vector_db_name=vector_db_name,
-                            collection_name=collection_name,
-                            dimension=dimension,
-                            batch_size=batch_size,
-                            db=sync_db,
-                        ):
-                            q.put(event)
-                    except Exception as exc:
-                        q.put(exc)
-                    finally:
-                        q.put(None)
-
-                thread_task = asyncio.get_running_loop().run_in_executor(None, _run_sync)
-
-                client_disconnected = False
-                while True:
-                    if http_request and await http_request.is_disconnected():
-                        logger.info("[向量存储流] 客户端已断开 已停止流式传输")
-                        client_disconnected = True
-                        break
-                    try:
-                        item = q.get_nowait()
-                    except queue_module.Empty:
-                        await asyncio.sleep(0.02)
-                        continue
-                    if item is None:
-                        break
-                    if isinstance(item, Exception):
-                        raise item
-                    yield f"data: {json.dumps(item, ensure_ascii=False)}\n\n"
-
-                if not client_disconnected:
-                    await thread_task
-
-            except Exception as e:
-                logger.error("[向量存储流] 存储失败 错误=%s", e, exc_info=True)
-                error_event = {"type": "error", "message": str(e)}
-                yield f"data: {json.dumps(error_event, ensure_ascii=False)}\n\n"
-            finally:
-                sync_db.close()
-
-        return StreamingResponse(
-            event_generator(),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "Connection": "keep-alive",
-                "X-Accel-Buffering": "no",
-            },
-        )
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error("[向量存储] 存储失败 错误=%s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=f"向量存储失败: {str(e)}") from None
+    job = get_pipeline_job_manager().submit(
+        "store",
+        {
+            "file_path": file_path,
+            "provider": provider,
+            "vector_db_name": vector_db_name,
+            "collection_name": collection_name,
+            "dimension": dimension,
+            "batch_size": batch_size,
+            "field_map": parsed_field_map or None,
+            "schema_types": parsed_schema_types or None,
+        },
+        label=collection_name,
+    )
+    return stream_job_response(job.id, http_request, include_snapshot=False)

@@ -8,6 +8,14 @@
             <div class="t-section" style="margin:0">评测运行详情</div>
             <div class="t-caption" style="margin-top:2px">{{ run?.name || `运行 #${run?.id}` }}</div>
           </div>
+          <button
+            v-if="run?.status === 'failed'"
+            class="btn btn-sm"
+            :disabled="retrying"
+            @click="emit('retry', run)"
+          >
+            {{ retrying ? '重试中' : '重试' }}
+          </button>
           <button class="btn btn-ghost btn-sm" @click="emit('close')"><X :size="16" /></button>
         </div>
 
@@ -100,12 +108,15 @@
             </span>
           </div>
 
-          <div v-if="loading" class="empty-hint">加载中...</div>
-          <div v-else-if="!items.length" class="empty-hint">暂无数据</div>
+          <div v-if="loading && !items.length" class="empty-hint">加载中...</div>
+          <div v-else-if="!items.length" class="empty-hint">
+            {{ isRunActive ? '评测进行中，已完成的题目会陆续出现…' : '暂无数据' }}
+          </div>
           <div v-else class="items-list">
             <div v-for="item in items" :key="item.id" class="item-card">
               <div class="item-header" @click="toggleItem(item.id)">
                 <div class="item-meta">
+                  <span :class="['badge-status', itemStatus(item).cls]">{{ itemStatus(item).label }}</span>
                   <span v-if="item.category" class="badge-category">{{ item.category }}</span>
                   <span v-if="item.difficulty" :class="['badge-diff', `diff-${item.difficulty}`]">{{ item.difficulty }}</span>
                 </div>
@@ -146,6 +157,16 @@
                     v-html="renderMd(item.generated_answer)" />
                   <div v-else class="item-text" style="color:#9ca3af">（未生成）</div>
                 </div>
+                <!-- 检索上下文 -->
+                <div v-if="item.retrieved_contexts?.length" class="item-field">
+                  <span class="t-eyebrow">检索上下文（{{ item.retrieved_contexts.length }}）</span>
+                  <div class="ctx-list">
+                    <div v-for="(ctx, i) in item.retrieved_contexts" :key="i" class="ctx-card">
+                      <span class="ctx-idx">#{{ i + 1 }}</span>
+                      <div class="item-text">{{ ctx }}</div>
+                    </div>
+                  </div>
+                </div>
                 <!-- 错误信息 -->
                 <div v-if="item.error_message" class="item-field">
                   <span class="t-eyebrow" style="color:#dc2626">错误原因</span>
@@ -168,7 +189,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { ref, watch, computed, onBeforeUnmount } from 'vue'
 import { marked } from 'marked'
 import { X, ClipboardList, ChevronDown } from 'lucide-vue-next'
 
@@ -188,6 +209,7 @@ const props = defineProps<{
   open: boolean
   run: EvalRunRead | null
   llmList?: LLMConfig[]
+  retrying?: boolean
 }>()
 
 const llmName = (id: number | null | undefined): string => {
@@ -195,7 +217,7 @@ const llmName = (id: number | null | undefined): string => {
   const m = props.llmList.find(l => l.id === id)
   return m ? (m.model_display_name || m.model_name) : `#${id}`
 }
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; retry: [run: EvalRunRead] }>()
 
 const items = ref<EvalRunItemRead[]>([])
 const total = ref(0)
@@ -203,6 +225,22 @@ const page = ref(1)
 const pageSize = 50
 const loading = ref(false)
 const expandedItems = ref<Set<number>>(new Set())
+let itemPollTimer: ReturnType<typeof setInterval> | null = null
+
+const isRunActive = computed(() => {
+  const s = props.run?.status
+  return s === 'running' || s === 'pending'
+})
+
+const ITEM_METRIC_KEYS: Array<keyof EvalRunItemRead> = [
+  'faithfulness', 'answer_relevancy', 'context_precision', 'context_recall', 'answer_correctness',
+]
+
+const itemStatus = (item: EvalRunItemRead): { label: string; cls: string } => {
+  if (item.error_message) return { label: '异常', cls: 'is-failed' }
+  if (ITEM_METRIC_KEYS.some(k => item[k] != null)) return { label: '已评分', cls: 'is-scored' }
+  return { label: '待评分', cls: 'is-pending' }
+}
 
 // 过滤器
 const filterCategory = ref<string>('')
@@ -239,9 +277,9 @@ const loadFilterOptions = async () => {
   difficulties.value = opts.difficulties
 }
 
-const loadItems = async () => {
+const loadItems = async (silent = false) => {
   if (!props.run) return
-  loading.value = true
+  if (!silent) loading.value = true
   try {
     const params: Record<string, any> = { page: page.value, page_size: pageSize }
     if (filterCategory.value) params.category = filterCategory.value
@@ -249,9 +287,27 @@ const loadItems = async () => {
     const resp = await listEvalRunItems(props.run.id, params)
     items.value = resp.items
     total.value = resp.total
+  } catch {
+    // 运行中轮询失败时保留当前列表
   } finally {
-    loading.value = false
+    if (!silent) loading.value = false
   }
+}
+
+const stopItemPoll = () => {
+  if (itemPollTimer) {
+    clearInterval(itemPollTimer)
+    itemPollTimer = null
+  }
+}
+
+const startItemPoll = () => {
+  stopItemPoll()
+  if (!props.open || !isRunActive.value) return
+  itemPollTimer = setInterval(() => {
+    loadItems(true)
+    loadFilterOptions()
+  }, 2000)
 }
 
 watch(() => props.open, (v) => {
@@ -260,9 +316,22 @@ watch(() => props.open, (v) => {
     filterCategory.value = ''
     filterDifficulty.value = ''
     expandedItems.value.clear()
-    Promise.all([loadFilterOptions(), loadItems()])
+    Promise.all([loadFilterOptions(), loadItems()]).then(() => startItemPoll())
+  } else {
+    stopItemPoll()
   }
 })
+
+watch(isRunActive, (active) => {
+  if (props.open && active) startItemPoll()
+  else stopItemPoll()
+})
+
+watch(() => props.run?.scored_items, () => {
+  if (props.open) loadItems(true)
+})
+
+onBeforeUnmount(stopItemPoll)
 </script>
 
 <style scoped>
@@ -325,4 +394,18 @@ watch(() => props.open, (v) => {
 
 .pagination { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 16px; }
 .empty-hint { text-align: center; padding: 24px; color: #9ca3af; font-size: var(--text-base); }
+
+.badge-status {
+  padding: 1px 7px; border-radius: 999px; font-size: var(--text-xs); font-weight: 600; flex-shrink: 0;
+}
+.badge-status.is-pending { background: #eff6ff; color: #2563eb; }
+.badge-status.is-scored { background: #ecfdf5; color: #059669; }
+.badge-status.is-failed { background: #fef2f2; color: #dc2626; }
+
+.ctx-list { display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow-y: auto; }
+.ctx-card {
+  padding: 8px 10px; background: var(--c-surface-2, #f8f9fa); border-radius: 6px;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.ctx-idx { font-size: var(--text-xs); color: #9ca3af; font-weight: 600; }
 </style>

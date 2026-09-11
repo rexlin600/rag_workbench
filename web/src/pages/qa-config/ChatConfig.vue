@@ -1,17 +1,16 @@
 <template>
   <div class="flex flex-col h-full overflow-hidden">
-    <PageHead title="问答编排" subtitle="按 RAG Graph 节点执行顺序配置，点击左侧节点进入对应配置" />
+    <PageHead title="问答编排" subtitle="按 RAG Graph 节点执行顺序配置。知识空间只锁定新会话；其余节点保存后立即生效。" />
 
     <!-- 顶部操作栏 -->
-    <div class="flex items-center gap-3 px-6 py-3 border-b border-gray-200 bg-white shrink-0">
-      <div v-if="error" class="flex-1 px-3 py-1.5 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
+    <div class="flex items-center justify-end gap-3 px-6 py-3 border-b border-gray-200 bg-white shrink-0">
+      <div v-if="error" class="flex-1 min-w-0 px-3 py-1.5 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
         {{ error }}
       </div>
-      <div v-else class="flex-1"></div>
       <button
         @click="confirmRefresh"
         :disabled="loading || initialLoading"
-        class="inline-flex items-center justify-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed h-9"
+        class="btn"
       >
         刷新
       </button>
@@ -19,14 +18,86 @@
         @click="handleSave"
         :disabled="loading || !hasChanges || anyLlmParseError"
         :title="anyLlmParseError ? '存在参数 JSON 格式错误，请先修正' : ''"
-        class="inline-flex items-center justify-center rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed h-9"
+        class="btn btn-primary"
       >
         {{ loading ? '保存中...' : '保存配置' }}
       </button>
     </div>
 
-    <!-- 主体：顶部Tab + 左侧导航 + 右侧面板 -->
+    <!-- 主体：知识空间 + 顶部Tab + 左侧导航 + 右侧面板 -->
     <div class="flex flex-1 flex-col overflow-hidden">
+
+      <!-- 知识空间：会话级绑定，不是 Graph 节点 -->
+      <div
+        id="kb-binding"
+        class="shrink-0 border-b px-6 py-3 transition-shadow"
+        :class="kbBarHighlight
+          ? 'bg-teal-50 border-teal-300 kb-space-highlight'
+          : knowledgeBaseReady
+            ? 'bg-white border-gray-200'
+            : 'bg-amber-50/40 border-amber-200'"
+      >
+        <div class="flex items-center gap-3 flex-wrap">
+          <div class="flex items-center gap-1.5 shrink-0">
+            <span class="text-sm font-semibold text-gray-800">知识空间</span>
+            <span class="text-red-500 text-xs font-bold">*</span>
+            <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">仅新会话</span>
+            <span
+              class="text-[11px]"
+              :class="initialLoading ? 'text-slate-400' : knowledgeBaseReady ? 'text-teal-700' : 'text-amber-700'"
+            >
+              {{ initialLoading ? '加载中' : knowledgeBaseReady ? '已绑定' : '未就绪' }}
+            </span>
+          </div>
+          <div class="flex items-center gap-x-4 gap-y-2 flex-1 min-w-0 flex-wrap">
+            <label class="flex items-center gap-1.5 min-w-0">
+              <span class="text-xs text-gray-500 shrink-0">向量库</span>
+              <select
+                class="min-w-[10rem] max-w-[16rem] px-2 py-1 border border-teal-200 rounded-lg focus:ring-1 focus:ring-teal-400 text-sm bg-white"
+                :value="kbSelectKey"
+                :disabled="loadingVectorDbs || initialLoading"
+                @change="handleKbVectorDbChange(($event.target as HTMLSelectElement).value)"
+              >
+                <option value="">{{ loadingVectorDbs ? '加载中...' : '请选择向量库' }}</option>
+                <option v-for="db in enabledVectorDbs" :key="db.id" :value="`${db.provider}::${db.vector_db_name}`">
+                  {{ vectorDbLabel(db) }}
+                </option>
+              </select>
+            </label>
+            <label class="flex items-center gap-1.5 min-w-0">
+              <span class="text-xs text-gray-500 shrink-0">集合</span>
+              <select
+                v-model="config.knowledge_base.collection_name"
+                class="min-w-[10rem] max-w-[18rem] px-2 py-1 border border-teal-200 rounded-lg focus:ring-1 focus:ring-teal-400 text-sm bg-white"
+                :disabled="!config.knowledge_base.provider || loadingKbCollections || initialLoading"
+                @change="handleKbCollectionChange"
+              >
+                <option value="">{{ loadingKbCollections ? '加载中...' : (config.knowledge_base.provider ? '请选择集合' : '请先选择向量库') }}</option>
+                <option v-for="col in kbCollections" :key="col.name" :value="col.name">
+                  {{ col.name }}{{ col.dimension ? `（${col.dimension}D）` : '' }}
+                </option>
+              </select>
+            </label>
+            <label class="flex items-center gap-1.5 min-w-0">
+              <span class="text-xs text-gray-500 shrink-0">嵌入模型</span>
+              <select
+                v-model.number="config.knowledge_base.embedding_config_id"
+                class="min-w-[12rem] max-w-[20rem] px-2 py-1 border border-teal-200 rounded-lg focus:ring-1 focus:ring-teal-400 text-sm bg-white"
+                :disabled="!config.knowledge_base.dimension || loadingEmbeddings || initialLoading"
+              >
+                <option :value="undefined">{{ loadingEmbeddings ? '加载中...' : '请选择嵌入模型' }}</option>
+                <option v-for="m in kbCompatibleEmbeddings" :key="m.id" :value="m.id">{{ embeddingLabel(m) }}</option>
+              </select>
+            </label>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="text-xs text-gray-500">维度</span>
+              <span class="px-2 py-1 bg-slate-50 border border-teal-200 rounded-lg text-sm text-gray-700 min-w-[4.5rem] text-center">
+                {{ config.knowledge_base.dimension ? `${config.knowledge_base.dimension}D` : '—' }}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <!-- 顶部分组Tab栏 -->
       <div class="shrink-0 border-b border-gray-200 bg-white px-6 py-4">
@@ -108,7 +179,7 @@
 
           <!-- ① 意图识别 -->
           <div v-if="activeSection === 'intent'" class="p-6 max-w-5xl mx-auto">
-            <SectionHeader color="#f59e0b" title="① 意图识别" desc="所有检索路径的入口。判断问题是知识库问答 / 闲聊 / 超范围；建议选轻量快速模型（如 DeepSeek-V3、Qwen-Turbo），与应答模型分流以降成本和延迟。" :required="true" />
+            <SectionHeader color="#f59e0b" title="① 意图识别" effect="live" desc="所有检索路径的入口。判断问题是知识库问答 / 闲聊 / 超范围；建议选轻量快速模型（如 DeepSeek-V3、Qwen-Turbo），与应答模型分流以降成本和延迟。" :required="true" />
             <div class="mt-5 space-y-4">
               <LLMSceneSelector
                 v-model:llm-config-id="config.fast_llm_config.intent.llm_config_id"
@@ -140,7 +211,7 @@
 
           <!-- ② 规划检索 -->
           <div v-if="activeSection === 'rewrite'" class="p-6 max-w-5xl mx-auto">
-            <SectionHeader color="#14b8a6" title="② 规划检索" desc="根据对话生成离开聊天也能检索的查询，再交给向量库。建议使用与应答同级的模型并收小思考预算；保存后始终启用。" :required="true" />
+            <SectionHeader color="#14b8a6" title="② 规划检索" effect="live" desc="根据对话生成离开聊天也能检索的查询，再交给向量库。建议使用与应答同级的模型并收小思考预算；保存后始终启用。" :required="true" />
             <div class="mt-5 space-y-4">
               <LLMSceneSelector
                 v-model:llm-config-id="config.rewrite_scene!.llm_config_id"
@@ -188,71 +259,13 @@
             </div>
           </div>
 
-          <!-- 默认知识库 -->
-          <div v-if="activeSection === 'kb'" id="kb-binding" class="p-6 max-w-5xl mx-auto">
-            <SectionHeader color="#0f766e" title="默认知识库" desc="新会话绑定的向量库 / 集合 / 嵌入模型，必须完整绑定后才能保存。已有会话沿用创建时的快照；候选数、召回 K、Rerank 在「③ 知识检索」配置。" :required="true" />
-            <div class="mt-5 space-y-4">
-              <div
-                class="rounded-xl border px-3 py-2 text-sm"
-                :class="knowledgeBaseReady ? 'border-teal-200 bg-teal-50/60 text-teal-800' : 'border-amber-200 bg-amber-50 text-amber-800'"
-              >
-                {{ knowledgeBaseReady ? '已绑定默认知识库，新对话将冻结该集合。' : '未就绪：保存前必须绑定向量库、集合和嵌入模型。' }}
-              </div>
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 bg-teal-50/40 rounded-xl border border-teal-100">
-                <div class="flex flex-col gap-1.5">
-                  <label class="text-xs font-semibold text-teal-700 uppercase">向量库</label>
-                  <select
-                    class="w-full px-2 py-1.5 border border-teal-200 rounded-lg focus:ring-1 focus:ring-teal-400 text-sm bg-white"
-                    :value="kbSelectKey"
-                    :disabled="loadingVectorDbs"
-                    @change="handleKbVectorDbChange(($event.target as HTMLSelectElement).value)"
-                  >
-                    <option value="">{{ loadingVectorDbs ? '加载中...' : '请选择向量库' }}</option>
-                    <option v-for="db in enabledVectorDbs" :key="db.id" :value="`${db.provider}::${db.vector_db_name}`">
-                      {{ vectorDbLabel(db) }}
-                    </option>
-                  </select>
-                </div>
-                <div class="flex flex-col gap-1.5">
-                  <label class="text-xs font-semibold text-teal-700 uppercase">集合</label>
-                  <select
-                    v-model="config.knowledge_base.collection_name"
-                    class="w-full px-2 py-1.5 border border-teal-200 rounded-lg focus:ring-1 focus:ring-teal-400 text-sm bg-white"
-                    :disabled="!config.knowledge_base.provider || loadingKbCollections"
-                    @change="handleKbCollectionChange"
-                  >
-                    <option value="">{{ loadingKbCollections ? '加载中...' : (config.knowledge_base.provider ? '请选择集合' : '请先选择向量库') }}</option>
-                    <option v-for="col in kbCollections" :key="col.name" :value="col.name">
-                      {{ col.name }}{{ col.dimension ? `（${col.dimension}D）` : '' }}
-                    </option>
-                  </select>
-                </div>
-                <div class="flex flex-col gap-1.5">
-                  <label class="text-xs font-semibold text-teal-700 uppercase">嵌入模型</label>
-                  <select
-                    v-model.number="config.knowledge_base.embedding_config_id"
-                    class="w-full px-2 py-1.5 border border-teal-200 rounded-lg focus:ring-1 focus:ring-teal-400 text-sm bg-white"
-                    :disabled="!config.knowledge_base.dimension || loadingEmbeddings"
-                  >
-                    <option :value="undefined">{{ loadingEmbeddings ? '加载中...' : '请选择嵌入模型' }}</option>
-                    <option v-for="m in kbCompatibleEmbeddings" :key="m.id" :value="m.id">{{ embeddingLabel(m) }}</option>
-                  </select>
-                </div>
-                <div class="flex flex-col gap-1.5">
-                  <label class="text-xs font-semibold text-teal-700 uppercase">维度</label>
-                  <div class="w-full px-3 py-1.5 bg-white border border-teal-200 rounded-lg text-sm text-gray-700">
-                    {{ config.knowledge_base.dimension ? `${config.knowledge_base.dimension}D` : '随集合自动带出' }}
-                  </div>
-                  <p class="text-xs text-gray-400">只读，必须与集合、嵌入模型一致</p>
-                </div>
-              </div>
-            </div>
-          </div>
-
           <!-- ③ 知识检索 -->
           <div v-if="activeSection === 'retrieve'" class="p-6 max-w-5xl mx-auto">
-            <SectionHeader color="#06b6d4" title="③ 知识检索" desc="多路并行向量检索、RRF 融合，可选 BM25 混合与 Rerank 精排" :required="true" />
+            <SectionHeader color="#06b6d4" title="③ 知识检索" effect="live" desc="多路并行向量检索、RRF 融合，可选 BM25 混合与 Rerank 精排。保存后立即对所有进行中的会话生效，不会被会话快照锁住。" :required="true" />
             <div class="mt-5 space-y-5">
+              <div class="rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-sm text-emerald-800">
+                保存后立即生效：候选数 N、最终召回 K、相似度阈值、BM25、Rerank 开关与阈值。正在进行的对话下一问就会用新策略，无需新开会话。
+              </div>
               <!-- 基础参数 -->
               <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 p-4 bg-cyan-50/40 rounded-xl border border-cyan-100">
                 <div class="flex flex-col gap-1.5">
@@ -261,7 +274,7 @@
                   </label>
                   <input v-model.number="config.retrieval_config.retrieve_n" type="number" min="10" max="1000"
                     class="w-full px-2 py-1.5 border border-cyan-200 rounded-lg focus:ring-1 focus:ring-cyan-400 text-sm">
-                  <p class="text-xs text-gray-400">RRF 融合候选池大小</p>
+                  <p class="text-xs text-gray-400">RRF 融合候选池大小；保存后立即生效</p>
                 </div>
                 <div class="flex flex-col gap-1.5">
                   <label class="text-xs font-semibold text-cyan-700 uppercase flex items-center gap-1">
@@ -269,7 +282,7 @@
                   </label>
                   <input v-model.number="config.retrieval_config.top_k" type="number" min="1" :max="config.retrieval_config.retrieve_n || 100"
                     class="w-full px-2 py-1.5 border border-cyan-200 rounded-lg focus:ring-1 focus:ring-cyan-400 text-sm">
-                  <p class="text-xs text-gray-400">最终返回条数（K ≤ N）</p>
+                  <p class="text-xs text-gray-400">最终返回条数（K ≤ N）；保存后立即生效</p>
                 </div>
                 <div class="flex flex-col gap-1.5 col-span-2">
                   <div class="flex items-center justify-between">
@@ -279,7 +292,7 @@
                   <input v-model.number="config.retrieval_config.similarity_threshold" type="range" min="0" max="1" step="0.01"
                     class="range-cyan h-2 rounded-lg appearance-none cursor-pointer"
                     :style="getRangeStyle(config.retrieval_config.similarity_threshold, 0, 1, '#06b6d4')">
-                  <p class="text-xs text-gray-400">向量相似度低于此值不返回（0 = 不过滤）</p>
+                  <p class="text-xs text-gray-400">向量相似度低于此值不返回（0 = 不过滤）；保存后立即生效</p>
                 </div>
               </div>
 
@@ -301,7 +314,7 @@
 
               <!-- Rerank -->
               <ToggleCard color="#10b981" :enabled="enableRerank"
-                title="Rerank 精排" desc="Cross-Encoder 重排序，过滤无关内容并提升结果相关性"
+                title="Rerank 精排" desc="Cross-Encoder 重排序。保存后立即对所有会话生效，不会被当前对话快照锁住。"
                 @toggle="enableRerank = $event">
                 <template #content>
                   <div class="flex flex-wrap items-center gap-3 mt-2">
@@ -330,7 +343,7 @@
 
           <!-- ④ 父块注入 -->
           <div v-if="activeSection === 'parent'" class="p-6 max-w-5xl mx-auto">
-            <SectionHeader color="#0ea5e9" title="④ 父块注入" desc="Small-to-Big：父子切块集合专用，子块精准召回后注入周边父块上下文窗口">
+            <SectionHeader color="#0ea5e9" title="④ 父块注入" effect="live" desc="Small-to-Big：父子切块集合专用，子块召回后可注入窗口或父块全文">
               <template #action>
                 <label class="relative inline-flex items-center cursor-pointer">
                   <input v-model="config.retrieval_config.enable_parent_context" type="checkbox" class="sr-only peer">
@@ -342,7 +355,7 @@
             <div class="mt-5 space-y-3" :class="{ 'opacity-40 pointer-events-none': !config.retrieval_config.enable_parent_context }">
               <div class="flex items-center justify-between p-3 bg-gray-50 rounded-lg border border-gray-200">
                 <div>
-                  <span class="text-sm font-medium text-gray-700">注入父块窗口内容</span>
+                  <span class="text-sm font-medium text-gray-700">注入父块内容</span>
                   <p class="text-xs text-gray-400 mt-0.5">关闭则直接使用子块，适合精准事实类问题</p>
                 </div>
                 <label class="relative inline-flex items-center cursor-pointer shrink-0">
@@ -351,18 +364,50 @@
                   <div class="absolute top-[2px] left-[2px] bg-white border border-gray-300 rounded-full h-4 w-4 transition-all peer-checked:translate-x-4 peer-checked:border-transparent shadow-sm"></div>
                 </label>
               </div>
-              <div v-if="config.retrieval_config.inject_parent_content" class="flex flex-wrap items-center gap-3 pl-1">
-                <label class="text-xs font-medium text-gray-700 shrink-0">窗口大小 (tokens)</label>
-                <input v-model.number="config.retrieval_config.parent_window_tokens" type="number" min="100" max="2000" step="100"
-                  class="w-24 px-2 py-1 text-xs border border-gray-300 rounded-lg">
-                <span class="text-xs text-gray-400">以子块命中位置为中心截取，前 1/3 后 2/3，典型值 400-800</span>
+              <div v-if="config.retrieval_config.inject_parent_content" class="space-y-3 pl-1">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    class="text-left p-3 rounded-lg border transition-colors"
+                    :class="config.retrieval_config.parent_inject_mode === 'window'
+                      ? 'border-sky-400 bg-sky-50'
+                      : 'border-gray-200 bg-white hover:border-sky-200'"
+                    @click="config.retrieval_config.parent_inject_mode = 'window'"
+                  >
+                    <p class="text-sm font-medium text-gray-800">截取窗口注入</p>
+                    <p class="text-xs text-gray-400 mt-0.5">以命中子块为中心向前后扩展，省 token</p>
+                  </button>
+                  <button
+                    type="button"
+                    class="text-left p-3 rounded-lg border transition-colors"
+                    :class="config.retrieval_config.parent_inject_mode === 'full'
+                      ? 'border-sky-400 bg-sky-50'
+                      : 'border-gray-200 bg-white hover:border-sky-200'"
+                    @click="config.retrieval_config.parent_inject_mode = 'full'"
+                  >
+                    <p class="text-sm font-medium text-gray-800">父块全文注入</p>
+                    <p class="text-xs text-gray-400 mt-0.5">整章进入生成上下文，适合小说/长叙事</p>
+                  </button>
+                </div>
+                <div v-if="config.retrieval_config.parent_inject_mode === 'window'" class="flex flex-wrap items-center gap-3">
+                  <label class="text-xs font-medium text-gray-700 shrink-0">窗口大小 (tokens)</label>
+                  <input v-model.number="config.retrieval_config.parent_window_tokens" type="number" min="100" max="4000" step="100"
+                    class="w-24 px-2 py-1 text-xs border border-gray-300 rounded-lg">
+                  <span class="text-xs text-gray-400">以子块命中位置为中心，前 1/3 后 2/3，典型值 400-800</span>
+                </div>
+                <div v-else class="flex flex-wrap items-center gap-3">
+                  <label class="text-xs font-medium text-gray-700 shrink-0">父块上限 (tokens)</label>
+                  <input v-model.number="config.retrieval_config.parent_max_tokens" type="number" min="512" max="32000" step="256"
+                    class="w-24 px-2 py-1 text-xs border border-gray-300 rounded-lg">
+                  <span class="text-xs text-gray-400">超出则从章首截断；一章 3000-5000 字用 8000 即可</span>
+                </div>
               </div>
             </div>
           </div>
 
           <!-- ⑤ 短期记忆 -->
           <div v-if="activeSection === 'inject'" class="p-6 max-w-5xl mx-auto">
-            <SectionHeader color="#8b5cf6" title="⑤ 短期记忆" desc="把最近 k 轮原文放进生成 messages[]，溢出部分压进会话摘要。固定 token 预算，不做相关性 Top-N。">
+            <SectionHeader color="#8b5cf6" title="⑤ 短期记忆" effect="live" desc="把最近 k 轮原文放进生成 messages[]，溢出部分压进会话摘要。固定 token 预算，不做相关性 Top-N。">
               <template #action>
                 <label class="relative inline-flex items-center cursor-pointer">
                   <input v-model="config.memory_config.stm_enabled" type="checkbox" class="sr-only peer">
@@ -400,7 +445,7 @@
 
           <!-- ⑥ 应答 LLM -->
           <div v-if="activeSection === 'answer'" class="p-6 max-w-5xl mx-auto">
-            <SectionHeader color="#f97316" title="⑥ 应答 LLM" desc="检索完成后生成最终回答的 LLM，支持多 Preset 以便对话时切换模型" :required="true">
+            <SectionHeader color="#f97316" title="⑥ 应答 LLM" effect="live" desc="检索完成后生成最终回答的 LLM，支持多 Preset 以便对话时切换模型" :required="true">
               <template #action>
                 <button type="button" @click="addPreset"
                   class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-orange-50 text-orange-700 hover:bg-orange-100 border border-orange-200 transition-colors">
@@ -447,7 +492,7 @@
 
           <!-- ⑫ 会话后处理 -->
           <div v-if="activeSection === 'postproc'" class="p-6 max-w-5xl mx-auto">
-            <SectionHeader color="#0d9488" title="⑦ 会话后处理" desc="把超过尾巴的旧轮次压进短期记忆槽。用于侧边栏标题，或生成供后续轮次参考的摘要。" />
+            <SectionHeader color="#0d9488" title="⑦ 会话后处理" effect="live" desc="把超过尾巴的旧轮次压进短期记忆槽。用于侧边栏标题，或生成供后续轮次参考的摘要。" />
             <div class="mt-5 space-y-4">
               <!-- 会话标题生成 -->
               <ToggleCard color="#0d9488" :enabled="config.memory_config.summary_scene?.enabled ?? false"
@@ -490,7 +535,7 @@
 
           <!-- ⑧ 长期记忆（跨会话） -->
           <div v-if="activeSection === 'longterm'" class="p-6 max-w-5xl mx-auto">
-            <SectionHeader color="#db2777" title="⑧ 长期记忆（跨会话）" desc="基于 mem0 跨会话抽取并检索用户记忆。默认累计 N 轮后异步写入，且只抽用户原话；后续会话注入相关记忆与画像。模型与向量库留空时沿用问答配置。">
+            <SectionHeader color="#db2777" title="⑧ 长期记忆（跨会话）" effect="live" desc="基于 mem0 跨会话抽取并检索用户记忆。默认累计 N 轮后异步写入，且只抽用户原话；后续会话注入相关记忆与画像。模型与向量库留空时沿用问答配置。">
               <template #action>
                 <label class="relative inline-flex items-center cursor-pointer">
                   <input v-model="config.memory_config.long_term.enabled" type="checkbox" class="sr-only peer">
@@ -603,7 +648,7 @@
 
           <!-- 提示词优化 -->
           <div v-if="activeSection === 'prompt-opt'" class="p-6 max-w-5xl mx-auto">
-            <SectionHeader color="#8b5cf6" title="提示词优化" desc="提示词模版页「一键优化」调用的模型。建议选高质量创作型模型；未配置时降级使用应答模型。" :required="true" />
+            <SectionHeader color="#8b5cf6" title="提示词优化" effect="live" desc="提示词模版页「一键优化」调用的模型。建议选高质量创作型模型；未配置时降级使用应答模型。" :required="true" />
             <div class="mt-5 space-y-4">
               <LLMSceneSelector
                 v-model:llm-config-id="config.fast_llm_config.prompt_optimize.llm_config_id"
@@ -656,7 +701,7 @@
         </div>
       </div>
       <template #footer>
-        <button @click="isPresetDrawerOpen = false" class="px-4 py-2 bg-orange-600 text-white rounded-lg text-sm font-semibold hover:bg-orange-700 transition-colors">完成</button>
+        <button @click="isPresetDrawerOpen = false" class="btn btn-primary">完成</button>
       </template>
     </Drawer>
   </div>
@@ -668,13 +713,14 @@ import { getEmbeddingModels, type EmbeddingModel } from '@/services/ai-config/em
 import { getVectorDatabases, type VectorDatabase } from '@/services/ai-config/vectorDatabaseApi'
 import { getPromptTemplates, type PromptTemplate } from '@/services/ai-config/promptTemplateApi'
 import { getQAConfigDefaults, updateQAConfigDefaults } from '@/services/qa-config/chatConfigApi'
-import { listCollections, type CollectionInfo } from '@/services/resource/collectionApi'
+import { listCollections, type CollectionInfo } from '@/services/pipeline/collectionApi'
 import PageHead from '@/components/ui/PageHead.vue'
 import Drawer from '@/components/ui/Drawer.vue'
+import Switch from '@/components/ui/Switch.vue'
 import LLMSceneSelector from '@/components/llm/LLMSceneSelector.vue'
 import { getProviderExample } from '@/constants/providerExamples'
 import { useToast } from '@/composables/useToast'
-import { computed, defineComponent, h, onMounted, ref, watch, type Ref } from 'vue'
+import { computed, defineComponent, h, nextTick, onMounted, ref, watch, type Ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { createLogger } from '@/utils/logger'
 
@@ -690,17 +736,27 @@ const SectionHeader = defineComponent({
     title: String,
     desc: String,
     required: Boolean,
+    effect: {
+      type: String,
+      default: 'live',
+    },
   },
   setup(props, { slots }) {
+    const isSession = () => props.effect === 'session'
     return () => h('div', { class: 'flex items-start justify-between gap-3' }, [
       h('div', { class: 'flex items-start gap-3' }, [
         h('div', { class: 'w-1 self-stretch min-h-10 rounded-full shrink-0 mt-0.5', style: { background: props.color } }),
         h('div', { class: 'min-w-0' }, [
-          h('div', { class: 'flex items-center gap-2' }, [
+          h('div', { class: 'flex items-center gap-2 flex-wrap' }, [
             h('h3', { class: 'text-base font-bold text-gray-800' }, props.title),
             props.required ? h('span', {
               class: 'text-xs font-semibold px-2 py-0.5 rounded-full bg-red-50 text-red-600 border border-red-200'
             }, ['* 必须']) : null,
+            h('span', {
+              class: isSession()
+                ? 'text-[11px] font-medium px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200'
+                : 'text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200'
+            }, [isSession() ? '仅新会话生效' : '保存后立即生效']),
           ]),
           h('p', { class: 'text-xs text-gray-500 mt-0.5 leading-5' }, props.desc),
         ]),
@@ -735,16 +791,10 @@ const ToggleCard = defineComponent({
             h('p', { class: 'text-xs text-gray-400 mt-0.5' }, props.desc),
           ]),
         ]),
-        h('label', { class: 'relative inline-flex items-center cursor-pointer shrink-0' }, [
-          h('input', {
-            type: 'checkbox',
-            class: 'sr-only peer',
-            checked: props.enabled,
-            onChange: (e: Event) => emit('toggle', (e.target as HTMLInputElement).checked),
-          }),
-          h('div', { class: 'w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:bg-[' + props.color + ']', style: props.enabled ? { background: props.color } : {} }),
-          h('div', { class: 'absolute top-[2px] left-[2px] bg-white border border-gray-300 rounded-full h-4 w-4 transition-all peer-checked:translate-x-4 peer-checked:border-transparent shadow-sm' }),
-        ]),
+        h(Switch, {
+          modelValue: props.enabled,
+          'onUpdate:modelValue': (v: boolean) => emit('toggle', v),
+        }),
       ]),
       props.enabled && (slots.content || slots.default)
         ? h('div', { class: 'mt-2 pt-2 border-t border-gray-100/80' }, (slots.content || slots.default)!())
@@ -757,8 +807,7 @@ const ToggleCard = defineComponent({
 const sections = [
   { key: 'intent',     label: '① 意图识别',    color: '#f59e0b', desc: 'classify_intent',                   required: true  },
   { key: 'rewrite',    label: '② 规划检索',    color: '#14b8a6', desc: 'rewrite_query',                     required: true  },
-  { key: 'kb',         label: '默认知识库',    color: '#0f766e', desc: '知识问答新会话绑定的集合',         required: true  },
-  { key: 'retrieve',   label: '③ 知识检索',    color: '#06b6d4', desc: 'retrieve',                          required: true  },
+  { key: 'retrieve',   label: '③ 知识检索',    color: '#06b6d4', desc: 'N/K/Rerank，保存后立即生效',                          required: true  },
   { key: 'parent',     label: '④ 父块注入',    color: '#0ea5e9', desc: 'inject_parent',                     required: false },
   { key: 'inject',     label: '⑤ 短期记忆',    color: '#8b5cf6', desc: 'complete（最近 k 轮 STM）',  required: false },
   { key: 'answer',     label: '⑥ 应答 LLM',   color: '#f97316', desc: 'complete → LLM 回答生成',           required: true  },
@@ -767,48 +816,52 @@ const sections = [
   { key: 'prompt-opt', label: '提示词优化',    color: '#64748b', desc: '「一键优化」调用的模型，非管线节点', required: true  },
 ]
 
+const sectionByKey = (key: string) => sections.find(s => s.key === key)!
+
 // ── 导航分组定义 ─────────────────────────────────────────────────────────────
 const navigationGroups = [
   {
     key: 'pre-query',
     label: '前置处理',
     desc: '意图识别、规划检索',
-    items: [sections[0], sections[1]]
+    items: [sectionByKey('intent'), sectionByKey('rewrite')],
   },
   {
     key: 'retrieval',
     label: '检索核心',
-    desc: '默认知识库、向量检索、混合检索、Rerank',
-    items: [sections[2], sections[3]]
+    desc: '向量检索、混合检索、Rerank',
+    items: [sectionByKey('retrieve')],
   },
   {
     key: 'context',
     label: '上下文处理',
     desc: '短期记忆、父块注入',
-    items: [sections[5], sections[4]]
+    items: [sectionByKey('inject'), sectionByKey('parent')],
   },
   {
     key: 'answer',
     label: '应答生成',
     desc: 'LLM 应答模型配置',
-    items: [sections[6]]
+    items: [sectionByKey('answer')],
   },
   {
     key: 'post-process',
     label: '后置处理',
     desc: '摘要溢出、长期记忆',
-    items: [sections[8], sections[7]]
+    items: [sectionByKey('longterm'), sectionByKey('postproc')],
   },
   {
     key: 'tool',
     label: '工具配置',
     desc: '提示词优化等独立工具',
-    items: [sections[9]]
-  }
+    items: [sectionByKey('prompt-opt')],
+  },
 ]
 
 const activeGroup = ref('pre-query')
 const activeSection = ref('intent')
+const kbBarHighlight = ref(false)
+let kbHighlightTimer: ReturnType<typeof setTimeout> | null = null
 
 // 当前分组内的项目
 const currentGroupItems = computed(() => {
@@ -837,13 +890,12 @@ watch(activeGroup, (newGroup) => {
   activeSection.value = group.items[0].key
 })
 
-// 监听section切换，自动切换到对应分组；集合列表只在进入默认知识库时拉取
+// 监听section切换，自动切换到对应分组
 watch(activeSection, (newSection) => {
   const group = navigationGroups.find(g => g.items.some(s => s.key === newSection))
   if (group) {
     activeGroup.value = group.key
   }
-  if (newSection === 'kb') void loadKbCollections()
 })
 
 const getSectionEnabled = (key: string): boolean => {
@@ -901,6 +953,7 @@ const RETRIEVAL_DEFAULTS = {
   hybrid_fallback_strategy: 'dense_only',
   enable_parent_context: false,
   inject_parent_content: true,
+  parent_inject_mode: 'window' as 'window' | 'full',
   parent_window_tokens: 600,
   parent_max_tokens: 8000,
 }
@@ -1005,8 +1058,7 @@ const rerankModelLabel = (model: any) => {
 
 const embeddingLabel = (m: EmbeddingModel) => {
   const provider = m.provider_display_name || m.provider || '未知厂商'
-  const dims = Array.isArray(m.dimensions) ? m.dimensions.join('/') : ''
-  const base = `${provider} · ${m.model_name}（${dims}维）`
+  const base = `${provider} · ${m.model_name}`
   return m.is_enabled ? base : `${base}（已禁用）`
 }
 
@@ -1091,9 +1143,25 @@ const loadKbCollections = async () => {
   }
 }
 
+const focusKnowledgeSpace = () => {
+  kbBarHighlight.value = true
+  if (kbHighlightTimer) clearTimeout(kbHighlightTimer)
+  kbHighlightTimer = setTimeout(() => {
+    kbBarHighlight.value = false
+    kbHighlightTimer = null
+  }, 2400)
+  void nextTick(() => {
+    document.getElementById('kb-binding')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  })
+}
+
 const applyRouteSection = () => {
   const section = typeof route.query.section === 'string' ? route.query.section : ''
   if (!section) return
+  if (section === 'kb') {
+    focusKnowledgeSpace()
+    return
+  }
   if (sections.some(item => item.key === section)) {
     activeSection.value = section
   }
@@ -1483,6 +1551,7 @@ const loadCurrentConfig = async () => {
           hybrid_fallback_strategy: retrieval.hybrid_fallback_strategy ?? RETRIEVAL_DEFAULTS.hybrid_fallback_strategy,
           enable_parent_context: retrieval.enable_parent_context ?? RETRIEVAL_DEFAULTS.enable_parent_context,
           inject_parent_content: retrieval.inject_parent_content ?? RETRIEVAL_DEFAULTS.inject_parent_content,
+          parent_inject_mode: retrieval.parent_inject_mode ?? RETRIEVAL_DEFAULTS.parent_inject_mode,
           parent_window_tokens: retrieval.parent_window_tokens ?? RETRIEVAL_DEFAULTS.parent_window_tokens,
           parent_max_tokens: retrieval.parent_max_tokens ?? RETRIEVAL_DEFAULTS.parent_max_tokens,
         },
@@ -1561,7 +1630,7 @@ const loadCurrentConfig = async () => {
     initialLoading.value = false
     setTimeout(() => { isLoadingConfig.value = false }, 100)
   }
-  if (activeSection.value === 'kb') void loadKbCollections()
+  void loadKbCollections()
 }
 
 // ── 保存配置 ────────────────────────────────────────────────────────────────
@@ -1761,5 +1830,9 @@ input[type="range"]:disabled { opacity: .5; cursor: not-allowed; }
   background: linear-gradient(135deg, #e2e8f0 0%, #cbd5e1 100%);
   color: #334155;
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12);
+}
+
+.kb-space-highlight {
+  box-shadow: inset 0 0 0 2px #0f766e;
 }
 </style>

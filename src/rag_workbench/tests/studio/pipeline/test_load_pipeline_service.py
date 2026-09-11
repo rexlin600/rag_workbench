@@ -35,9 +35,10 @@ def _make_loader_instance(docs):
     return inst
 
 
-def _make_document(content: str):
+def _make_document(content: str, metadata=None):
     doc = MagicMock()
     doc.content = content
+    doc.metadata = metadata or {}
     return doc
 
 
@@ -90,6 +91,32 @@ class TestLoadDocument:
         assert "metadata" in result
         assert len(result["documents"]) == 2
         assert result["documents"][0]["content"] == "hello world"
+        assert "record" not in result["documents"][0]
+
+    def test_load_document_keeps_structured_record(self, tmp_path):
+        from rag_workbench.studio.services.pipeline.load_pipeline_service import LoadDocumentService
+
+        docs = [_make_document("第3章", {"record": {"chapter_no": 3, "title": "出山"}})]
+        loader_record = _make_loader_record("json_loader")
+        loader_instance = _make_loader_instance(docs)
+        mock_db = MagicMock()
+
+        with patch("rag_workbench.studio.services.pipeline.load_pipeline_service.LoadConfigurationService") as mock_cfg, \
+             patch("rag_workbench.studio.services.pipeline.load_pipeline_service.LoaderFactory") as mock_factory, \
+             patch("rag_workbench.studio.services.pipeline.load_pipeline_service.extract_default_values", return_value={}), \
+             patch("rag_workbench.utils.datahub.file_util.write_jsonl_file"):
+            mock_cfg.get_document_loader_by_code_sync.return_value = loader_record
+            mock_factory.get_loader_class.return_value = None
+            mock_factory.create.return_value = loader_instance
+
+            svc = LoadDocumentService(load_dir=tmp_path)
+            result = svc.load_document(
+                file_path=str(tmp_path / "chapters.jsonl"),
+                loader_id="json_loader",
+                db=mock_db,
+            )
+
+        assert result["documents"][0]["record"] == {"chapter_no": 3, "title": "出山"}
 
     def test_load_document_writes_file(self, tmp_path):
         docs = [_make_document("content")]

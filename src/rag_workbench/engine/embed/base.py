@@ -84,9 +84,17 @@ class BaseEmbeddingStrategy(ABC):
         """
         original_token_count = self.count_tokens(text)
 
-        if dimension not in self.dimensions:
-            raise ValueError(
-                f"维度 {dimension} 不在模型支持的维度列表 {self.dimensions} 中"
+        # 白名单为空表示配置未加载（例如并行节点抢用同一 AsyncSession 失败），
+        # 此时不能把「未知」当成「不支持任何维度」，否则检索会误伤。
+        if self.dimensions:
+            if dimension not in self.dimensions:
+                raise ValueError(
+                    f"维度 {dimension} 不在模型支持的维度列表 {self.dimensions} 中"
+                )
+        else:
+            self.logger.warning(
+                "模型 %s/%s 未配置维度白名单，跳过校验 requested=%s",
+                self.provider, self.model_name, dimension,
             )
 
         if self.max_input_length:

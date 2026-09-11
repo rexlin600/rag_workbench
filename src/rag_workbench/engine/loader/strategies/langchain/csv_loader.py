@@ -299,9 +299,12 @@ class CSVLoader(BaseLoader):
                     ) from last_error
             raise last_error
 
+        rows = self._read_csv_records(file_path, encoding, csv_args)
+
         # 转换为我们的 Document 模型
         documents = []
-        for langchain_doc in langchain_docs:
+        for index, langchain_doc in enumerate(langchain_docs):
+            record = rows[index] if index < len(rows) else {}
             documents.append(
                 Document(
                     content=langchain_doc.page_content,
@@ -311,11 +314,28 @@ class CSVLoader(BaseLoader):
                         "type": "csv",
                         "file_type": "csv",
                         "encoding": encoding,
+                        **({"record": record} if record else {}),
                     },
                 )
             )
 
         return documents
+
+    @staticmethod
+    def _read_csv_records(file_path: str, encoding: str, csv_args: dict) -> list:
+        """用与加载器相同的 CSV 参数再读一遍行，作为结构化 record。"""
+        import csv
+
+        reader_kwargs = {}
+        for key in ("delimiter", "quotechar", "escapechar", "fieldnames"):
+            if key in csv_args and csv_args[key] is not None:
+                reader_kwargs[key] = csv_args[key]
+        try:
+            with open(file_path, encoding=encoding, newline="") as handle:
+                reader = csv.DictReader(handle, **reader_kwargs)
+                return [dict(row) for row in reader]
+        except Exception:
+            return []
 
     # chunk 方法使用基类的默认实现
 

@@ -7,7 +7,6 @@ import asyncio
 import json
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.core.database import get_session, get_sync_db
@@ -211,7 +210,7 @@ async def start_chunk_document(
                 "timestamp": metadata.get("timestamp", ""),
             }
 
-            # 限制预览返回条数，避免超大响应体阻塞前端（切块文件已落盘，全量数据可通过资源管理访问）
+            # 限制预览返回条数，避免超大响应体阻塞前端（切块文件已落盘，全量数据可通过切块记录接口访问）
             PREVIEW_LIMIT = 200
             preview_chunks = transformed_chunks[:PREVIEW_LIMIT]
             transformed_metadata["chunk"]["preview_total"] = len(preview_chunks)
@@ -244,115 +243,25 @@ async def stream_chunk_document(
     http_request: Request = None,
     session: AsyncSession = Depends(get_session),
 ):
-    """
-    流式切块文档（使用 SSE 返回进度和结果）
+    """提交后台切块任务并观看进度。断开连接不会取消任务。"""
+    from rag_workbench.engine.structured.record_util import parse_json_object
+    from rag_workbench.studio.routers.pipeline.pipeline_job_router import stream_job_response
+    from rag_workbench.studio.services.pipeline.pipeline_job_manager import get_pipeline_job_manager
 
-    SSE 事件格式：
-    - data: {"type": "progress", "value": 0-100, "message": "状态文字"}
-    - data: {"type": "done", "metadata": {...}, "chunks": [...前200条预览...], "total": 总切块数}
-    - data: {"type": "error", "message": "错误信息"}
-    """
-    async def event_generator():
+    params_dict = None
+    if chunk_strategy_params:
         try:
-            # 解析切块策略参数
-            chunk_strategy_params_dict = None
-            if chunk_strategy_params:
-                try:
-                    chunk_strategy_params_dict = json.loads(chunk_strategy_params)
-                except json.JSONDecodeError as e:
-                    yield f"data: {json.dumps({'type': 'error', 'message': f'切块策略参数格式错误: {str(e)}'})}\n\n"
-                    return
+            params_dict = parse_json_object(chunk_strategy_params, "chunk_strategy_params") or None
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-            # 阶段1：准备切块
-            yield f"data: {json.dumps({'type': 'progress', 'value': 5, 'message': '准备切块...'})}\n\n"
-            await asyncio.sleep(0)
-
-            # 阶段2：读取已加载文档
-            yield f"data: {json.dumps({'type': 'progress', 'value': 15, 'message': '读取已加载文档...'})}\n\n"
-            await asyncio.sleep(0)
-
-            # 阶段3：执行切块算法（在线程中运行同步服务，避免阻塞事件循环）
-            # 提前在异步上下文中捕获 loop，回调在子线程中通过闭包引用
-            # 不能在子线程内调用 asyncio.get_event_loop()，子线程无 event loop
-            _loop = asyncio.get_running_loop()
-            queue: asyncio.Queue = asyncio.Queue()
-
-            def sync_progress_callback(val: int, msg: str):
-                asyncio.run_coroutine_threadsafe(
-                    queue.put({"type": "progress", "value": val, "message": msg}),
-                    _loop
-                )
-
-            # 在后台线程运行耗时的切块任务
-            async def run_chunk_task():
-                sync_db = get_sync_db()
-                try:
-                    chunk_service = ChunkDocumentService()
-                    result = await asyncio.to_thread(
-                        chunk_service.chunk_document,
-                        file_id=file_id,
-                        chunk_strategy_code=chunk_strategy,
-                        chunk_strategy_params=chunk_strategy_params_dict,
-                        db=sync_db,
-                        progress_callback=sync_progress_callback
-                    )
-                    await queue.put({"type": "result", "data": result})
-                except Exception as e:
-                    await queue.put({"type": "error", "message": str(e)})
-                finally:
-                    sync_db.close()
-
-            # 启动切块任务
-            task = asyncio.create_task(run_chunk_task())
-
-            # 监听队列并发送 SSE 事件
-            final_result = None
-            while True:
-                if http_request and await http_request.is_disconnected():
-                    task.cancel()
-                    break
-
-                msg = await queue.get()
-                if msg["type"] == "progress":
-                    yield f"data: {json.dumps(msg)}\n\n"
-                elif msg["type"] == "result":
-                    final_result = msg["data"]
-                    break
-                elif msg["type"] == "error":
-                    yield f"data: {json.dumps(msg)}\n\n"
-                    return
-
-            if not final_result or not final_result.get("success", False):
-                yield f"data: {json.dumps({'type': 'error', 'message': '文档切块失败'})}\n\n"
-                return
-
-            # 阶段4：整理切块结果（由于 Service 已优化，这里只需转发元数据）
-            yield f"data: {json.dumps({'type': 'progress', 'value': 98, 'message': '正在准备预览...'})}\n\n"
-            await asyncio.sleep(0)
-
-            metadata = final_result.get("metadata", {})
-            chunk_info = metadata.get("chunk", {})
-            total_chunks = chunk_info.get("total", 0)
-
-            # 发送 done 事件
-            done_event = {
-                "type": "done",
-                "metadata": metadata,
-                "chunks": [], # 流式处理后预览由前端独立请求，避免 SSE 数据量过大
-                "total": total_chunks,
-            }
-            yield f"data: {json.dumps(done_event, ensure_ascii=False)}\n\n"
-
-        except Exception as e:
-            logger.error("[文档切块流] 切块失败 错误=%s", e, exc_info=True)
-            yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
-
-    return StreamingResponse(
-        event_generator(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
+    job = get_pipeline_job_manager().submit(
+        "chunk",
+        {
+            "file_id": file_id,
+            "chunk_strategy": chunk_strategy,
+            "chunk_strategy_params": params_dict,
         },
+        label=f"{file_id}:{chunk_strategy}",
     )
+    return stream_job_response(job.id, http_request, include_snapshot=False)

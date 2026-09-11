@@ -36,4 +36,5 @@ export const STORAGE_KEYS = {
   LAST_QUESTION:     'last_question',
   PENDING_QUESTION:  'pending_question',
   ACTIVE_TASKS:      'active_tasks',
+  KB_HEADER_CACHE:   'kb_header_cache',
 } as const

@@ -22,6 +22,10 @@ class TestChunkStrategyFactory:
         from rag_workbench.engine.chunk.factory import ChunkStrategyFactory
         assert ChunkStrategyFactory.is_registered("semantic") is True
 
+    def test_is_registered_record(self):
+        from rag_workbench.engine.chunk.factory import ChunkStrategyFactory
+        assert ChunkStrategyFactory.is_registered("record") is True
+
     def test_is_registered_unknown_false(self):
         from rag_workbench.engine.chunk.factory import ChunkStrategyFactory
         assert ChunkStrategyFactory.is_registered("unknown_xyz") is False
@@ -37,6 +41,12 @@ class TestChunkStrategyFactory:
         from rag_workbench.engine.chunk.strategies.no_chunk import NoChunk
         strategy = ChunkStrategyFactory.create("no_chunk")
         assert isinstance(strategy, NoChunk)
+
+    def test_create_record_returns_instance(self):
+        from rag_workbench.engine.chunk.factory import ChunkStrategyFactory
+        from rag_workbench.engine.chunk.strategies.record_chunk import RecordChunk
+        strategy = ChunkStrategyFactory.create("record")
+        assert isinstance(strategy, RecordChunk)
 
     def test_create_unknown_raises(self):
         from rag_workbench.engine.chunk.factory import ChunkStrategyFactory

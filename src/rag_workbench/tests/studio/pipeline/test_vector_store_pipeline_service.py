@@ -186,6 +186,66 @@ class TestStoreVectors:
         assert mock_strategy.batch_insert_vectors.call_count == 3
         assert result["stored_count"] == 6
 
+    def test_store_vectors_applies_field_map_and_strips_record(self, tmp_path):
+        file = tmp_path / "embed_record.jsonl"
+        metadata = {
+            "id": "embed_meta_id",
+            "doc_id": "doc123",
+            "doc_name": "chapters.jsonl",
+            "embedding": {
+                "provider_code": "test",
+                "embedding_model": "m",
+                "embedding_model_name": "Test Model",
+                "embedding_params": {"dimension": 8},
+                "total": 1,
+            },
+        }
+        item = {
+            "id": "eid_0",
+            "content": "第3章",
+            "vector": [0.1] * 8,
+            "dimension": 8,
+            "record": {"title": "出山", "no": "3"},
+        }
+        with open(file, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps({"type": "metadata", **metadata}) + "\n")
+            handle.write(json.dumps({"type": "document", **item}) + "\n")
+
+        mock_strategy = MagicMock()
+        mock_strategy.batch_insert_vectors.return_value = 1
+        mock_strategy.flush.return_value = None
+        mock_db = MagicMock()
+
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+
+        with patch.object(VectorStoreService, "_get_vector_database", return_value=_make_vector_db()), \
+             patch("rag_workbench.studio.services.pipeline.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
+             patch("rag_workbench.studio.services.pipeline.vector_store_pipeline_service.SyncCollectionMetadataService") as mock_meta_svc, \
+             patch("rag_workbench.studio.services.pipeline.vector_store_pipeline_service.write_jsonl_file"):
+            mock_factory.get_strategy.return_value = mock_strategy
+            meta_instance = MagicMock()
+            meta_instance.is_hybrid_enabled.return_value = False
+            meta_instance.upsert_collection_metadata.return_value = None
+            mock_meta_svc.return_value = meta_instance
+
+            svc = VectorStoreService(embed_dir=tmp_path, log_dir=tmp_path)
+            svc.store_vectors(
+                file_path=str(file),
+                provider="Milvus",
+                vector_db_name="Milvus",
+                collection_name="test_col",
+                dimension=8,
+                batch_size=10,
+                db=mock_db,
+                field_map={"book_title": "title", "chapter_no": "no"},
+                schema_types={"book_title": "string", "chapter_no": "int"},
+            )
+
+        written = mock_strategy.batch_insert_vectors.call_args[0][1]
+        assert written[0]["book_title"] == "出山"
+        assert written[0]["chapter_no"] == 3
+        assert "record" not in written[0]
+
     def test_store_vectors_raises_when_db_not_found(self, tmp_path):
         mock_db = MagicMock()
 

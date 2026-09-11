@@ -8,7 +8,6 @@ import json
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.core.database import get_session, get_sync_db
@@ -48,7 +47,7 @@ async def start_load_document(
     """
     temp_file_path = None
     try:
-        from rag_workbench.core.config import ORIGINAL_DOCUMENT_DIR
+        from rag_workbench.utils.runtime_paths_util import ORIGINAL_DOCUMENT_DIR
 
         # 1. 保存上传的文件到 original_document 目录
         ORIGINAL_DOCUMENT_DIR.mkdir(parents=True, exist_ok=True)
@@ -131,77 +130,36 @@ async def stream_load_document(
     session: AsyncSession = Depends(get_session),
     batch_size: int = Form(10, description="每批返回的文档数量"),
 ):
-    """
-    流式加载文档（使用 SSE 返回进度和结果）
+    """提交后台加载任务并观看进度。断开连接不会取消任务。"""
+    from rag_workbench.engine.structured.record_util import parse_json_object
+    from rag_workbench.studio.routers.pipeline.pipeline_job_router import stream_job_response
+    from rag_workbench.studio.services.pipeline.pipeline_job_manager import get_pipeline_job_manager
+    from rag_workbench.utils.runtime_paths_util import ORIGINAL_DOCUMENT_DIR
 
-    SSE 事件格式：
-    - data: {"type": "progress", "value": 50, "message": "处理中..."}
-    - data: {"type": "document_batch", "documents": [...], "batch_index": 0}
-    - data: {"type": "done", "metadata": {...}, "total_documents": 100}
-    - data: {"type": "error", "message": "错误信息"}
-    """
-    async def event_generator():
+    ORIGINAL_DOCUMENT_DIR.mkdir(parents=True, exist_ok=True)
+    original_filename = file.filename or "unknown"
+    safe_filename = Path(original_filename).name
+    temp_file_path = ORIGINAL_DOCUMENT_DIR / safe_filename
+    content = await file.read()
+    temp_file_path.write_bytes(content)
+
+    loader_params_dict = None
+    if loader_params:
         try:
-            from rag_workbench.core.config import ORIGINAL_DOCUMENT_DIR
+            loader_params_dict = parse_json_object(loader_params, "loader_params") or None
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-            ORIGINAL_DOCUMENT_DIR.mkdir(parents=True, exist_ok=True)
-
-            original_filename = file.filename or "unknown"
-            safe_filename = Path(original_filename).name
-            temp_file_path = ORIGINAL_DOCUMENT_DIR / safe_filename
-
-            content = await file.read()
-            file_size = len(content)
-            with open(temp_file_path, "wb") as f:
-                f.write(content)
-
-            file_extension = Path(file.filename or "").suffix.lower().lstrip(".")
-
-            loader_params_dict = None
-            if loader_params:
-                try:
-                    loader_params_dict = json.loads(loader_params)
-                except json.JSONDecodeError as e:
-                    yield f"data: {json.dumps({'type': 'error', 'message': f'参数格式错误: {str(e)}'})}\n\n"
-                    return
-
-            yield f"data: {json.dumps({'type': 'progress', 'value': 0, 'message': '开始加载文档...'})}\n\n"
-
-            sync_db = get_sync_db()
-            try:
-                loading_service = LoadDocumentService()
-
-                def progress_callback(value: int, message: str):
-                    return json.dumps({"type": "progress", "value": value, "message": message})
-
-                async for event in loading_service.load_document_stream(
-                    file_path=temp_file_path,
-                    loader_id=loader_id,
-                    loader_params=loader_params_dict,
-                    file_size=file_size,
-                    file_extension=file_extension,
-                    db=sync_db,
-                    batch_size=batch_size,
-                    progress_callback=progress_callback
-                ):
-                    if http_request and await http_request.is_disconnected():
-                        logger.info("[文档加载流] 客户端已断开 已停止流式传输")
-                        break
-                    yield f"data: {event}\n\n"
-                    await asyncio.sleep(0)
-            finally:
-                sync_db.close()
-
-        except Exception as e:
-            logger.error("[文档加载流] 加载失败 错误=%s", e, exc_info=True)
-            yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
-
-    return StreamingResponse(
-        event_generator(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        }
+    job = get_pipeline_job_manager().submit(
+        "load",
+        {
+            "file_path": str(temp_file_path),
+            "loader_id": loader_id,
+            "loader_params": loader_params_dict,
+            "file_size": len(content),
+            "file_extension": Path(original_filename).suffix.lower().lstrip("."),
+            "batch_size": batch_size,
+        },
+        label=safe_filename,
     )
+    return stream_job_response(job.id, http_request, include_snapshot=False)

@@ -4,3 +4,4 @@
 export * from './formatters'
 export * from './parameterConverter'
 export * from './logger'
+export * from './parentInject'

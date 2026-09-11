@@ -9,6 +9,7 @@ class EvalRunResp(BaseModel):
     name: Optional[str] = None
     llm_config_id: Optional[int] = None
     collection_config: Optional[Dict[str, Any]] = None
+    sample_config: Optional[Dict[str, Any]] = None
     status: str
     total_items: int
     scored_items: int

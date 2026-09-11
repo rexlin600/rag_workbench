@@ -410,7 +410,7 @@ import { getVectorDatabases, type VectorDatabase } from '@/services/ai-config/ve
 import { getEmbeddingModels, type EmbeddingModel } from '@/services/ai-config/embeddingModelApi'
 import { getRerankModels, type RerankModel } from '@/services/ai-config/rerankModelApi'
 import { getQAConfigDefaults, type QAConfigDefaults } from '@/services/qa-config/chatConfigApi'
-import { listCollections, type CollectionInfo } from '@/services/resource/collectionApi'
+import { listCollections, type CollectionInfo } from '@/services/pipeline/collectionApi'
 import { createLogger } from '@/utils/logger'
 
 const logger = createLogger('SimilaritySearch')

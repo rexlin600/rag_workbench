@@ -6,6 +6,7 @@
           v-model="inputText"
           ref="textareaRef"
           rows="2"
+          class="unstyled"
           :maxlength="maxLength"
           :placeholder="placeholder"
           :disabled="disabled"
@@ -108,7 +109,7 @@
                       <!-- Toggle switch -->
                       <div
                         style="position: relative; width: 36px; height: 20px; border-radius: 10px; transition: background 0.2s; flex-shrink: 0;"
-                        :style="localThinkingEnabled ? 'background: var(--accent-600);' : 'background: var(--border-strong);'"
+                        :style="localThinkingEnabled ? 'background: var(--ink-950);' : 'background: var(--ink-200);'"
                       >
                         <div
                           style="position: absolute; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: left 0.18s;"

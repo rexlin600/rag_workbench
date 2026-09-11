@@ -129,6 +129,7 @@ export interface RetrievalConfig {
   // 父子切块 Small-to-Big：命中子块后注入父块作为生成上下文
   enable_parent_context?: boolean
   inject_parent_content?: boolean
+  parent_inject_mode?: 'window' | 'full'
   parent_window_tokens?: number
   parent_max_tokens?: number
   adaptive_routing?: AdaptiveRoutingConfig

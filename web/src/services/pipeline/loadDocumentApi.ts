@@ -1,11 +1,8 @@
 /**
  * 文档加载 API 服务
  */
-import api, { API_BASE_URL } from '../axios'
-import { createParser } from 'eventsource-parser'
-import { createLogger } from '@/utils/logger'
-
-const logger = createLogger('loadDocumentApi')
+import api from '../axios'
+import { markJobFinished, submitLoadJob, watchPipelineJob } from './pipelineJobApi'
 
 export interface LoadDocumentRequest {
   file: File
@@ -121,82 +118,25 @@ export async function* loadDocumentStream(
   batchSize: number = 10,
   signal?: AbortSignal
 ): AsyncGenerator<StreamEvent, void, unknown> {
-  const url = `${API_BASE_URL}/api/v1/load-document/stream`
-  const token = localStorage.getItem('access_token')
-
   const formData = new FormData()
   formData.append('file', request.file)
   formData.append('loader_id', request.loader_id)
   formData.append('batch_size', batchSize.toString())
-
   if (request.loader_params) {
     formData.append('loader_params', JSON.stringify(request.loader_params))
   }
-
-  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
-  const parser = createParser({
-    onEvent: (event) => {
-      try {
-        pending.push(JSON.parse(event.data))
-      } catch (e) {
-        logger.error('Failed to parse SSE chunk:', e, event.data)
-      }
-    },
-  })
-  const pending: StreamEvent[] = []
-
   try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Accept': 'text/event-stream',
-        ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
-      },
-      body: formData,
-      signal,
-    })
-
-    if (!response.ok) {
-      if (response.status === 401) {
-        localStorage.removeItem('access_token')
-        localStorage.removeItem('user_info')
-        if (window.location.pathname !== '/login') {
-          window.location.href = '/login'
-        }
-      }
-      const errorText = await response.text()
-      throw new Error(`HTTP ${response.status}: ${errorText}`)
-    }
-
-    reader = response.body?.getReader()
-    if (!reader) {
-      throw new Error('Response body is not readable')
-    }
-
-    const decoder = new TextDecoder()
-
-    try {
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) {
-          const tail = decoder.decode(undefined, { stream: false })
-          if (tail) parser.feed(tail)
-          yield* pending.splice(0)
-          break
-        }
-        parser.feed(decoder.decode(value, { stream: true }))
-        yield* pending.splice(0)
-      }
-    } finally {
-      parser.reset()
-      try { reader.releaseLock() } catch { /* already released */ }
+    const job = await submitLoadJob(formData)
+    for await (const event of watchPipelineJob<StreamEvent>(job.id, signal)) {
+      if ((event as { type?: string }).type === 'snapshot') continue
+      if (event.type === 'done' || event.type === 'error') markJobFinished('load')
+      yield event
     }
   } catch (error) {
-    // Intentional cancellations (unmount / navigation) should not surface as errors
     if (error instanceof DOMException && error.name === 'AbortError') return
     yield {
       type: 'error',
-      message: error instanceof Error ? error.message : '未知错误'
+      message: error instanceof Error ? error.message : '提交加载任务失败',
     }
   }
 }

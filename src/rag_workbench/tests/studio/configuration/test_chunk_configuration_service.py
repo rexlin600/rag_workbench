@@ -83,7 +83,9 @@ class TestChunkConfigurationService:
         count_r.scalar.return_value = 2
         list_r = MagicMock()
         list_r.scalars.return_value.all.return_value = strategies
-        mock_session.execute = AsyncMock(side_effect=[count_r, list_r])
+        ensure_r = MagicMock()
+        ensure_r.scalar_one_or_none.return_value = strategies[0]
+        mock_session.execute = AsyncMock(side_effect=[ensure_r, count_r, list_r])
 
         with patch.object(ChunkingStrategyRead, 'model_validate', return_value=MagicMock()):
             result = await service.get_chunk_strategies_paginated(page=1, page_size=10)

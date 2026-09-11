@@ -129,10 +129,12 @@ class EmbeddingDocumentService:
             processed_docs = []
             for doc in documents:
                 if isinstance(doc, dict):
-                    content = doc.get("content", "")
-                    processed_docs.append({"content": content})
+                    processed_docs.append({
+                        "content": doc.get("content", ""),
+                        "record": doc.get("record") if isinstance(doc.get("record"), dict) else None,
+                    })
                 else:
-                    processed_docs.append({"content": str(doc)})
+                    processed_docs.append({"content": str(doc), "record": None})
             documents = processed_docs
         elif source_type == "chunked":
             source_data = self._load_chunked_document(source_id)
@@ -154,15 +156,17 @@ class EmbeddingDocumentService:
                     content = chunk.get("content", "")
                     chunk_id = chunk.get("id", "")
                     token_count = chunk.get("token_count")
+                    record = chunk.get("record") if isinstance(chunk.get("record"), dict) else None
                     if chunk_id:
                         chunks_info_map[chunk_id] = {
                             "token_count": token_count,
                             "chunk_level": chunk.get("chunk_level"),
                             "parent_id": chunk.get("parent_id"),
+                            "record": record,
                         }
-                    documents.append({"content": content, "chunk_id": chunk_id})
+                    documents.append({"content": content, "chunk_id": chunk_id, "record": record})
                 else:
-                    documents.append({"content": str(chunk), "chunk_id": ""})
+                    documents.append({"content": str(chunk), "chunk_id": "", "record": None})
         else:
             raise ValueError(f"不支持的源类型: {source_type}，必须是 'loaded' 或 'chunked'")
 
@@ -197,6 +201,7 @@ class EmbeddingDocumentService:
                 "content": content,
                 "chunk_id": chunk_id,
                 "index": i,
+                "record": doc.get("record") if isinstance(doc, dict) else None,
             })
 
         api_indices = [
@@ -364,9 +369,12 @@ class EmbeddingDocumentService:
             processed_docs = []
             for doc in documents:
                 if isinstance(doc, dict):
-                    processed_docs.append({"content": doc.get("content", "")})
+                    processed_docs.append({
+                        "content": doc.get("content", ""),
+                        "record": doc.get("record") if isinstance(doc.get("record"), dict) else None,
+                    })
                 else:
-                    processed_docs.append({"content": str(doc)})
+                    processed_docs.append({"content": str(doc), "record": None})
             documents = processed_docs
         elif source_type == "chunked":
             source_data = self._load_chunked_document(source_id)
@@ -386,15 +394,17 @@ class EmbeddingDocumentService:
                     content = chunk.get("content", "")
                     chunk_id = chunk.get("id", "")
                     token_count = chunk.get("token_count")
+                    record = chunk.get("record") if isinstance(chunk.get("record"), dict) else None
                     if chunk_id:
                         chunks_info_map[chunk_id] = {
                             "token_count": token_count,
                             "chunk_level": chunk.get("chunk_level"),
                             "parent_id": chunk.get("parent_id"),
+                            "record": record,
                         }
-                    documents.append({"content": content, "chunk_id": chunk_id})
+                    documents.append({"content": content, "chunk_id": chunk_id, "record": record})
                 else:
-                    documents.append({"content": str(chunk), "chunk_id": ""})
+                    documents.append({"content": str(chunk), "chunk_id": "", "record": None})
         else:
             raise ValueError(f"不支持的源类型: {source_type}")
 
@@ -441,7 +451,12 @@ class EmbeddingDocumentService:
             elif max_input_length and embedding_model.tokenizer_path:
                 if count_tokens(content, embedding_model.tokenizer_path) > max_input_length:
                     content = truncate_by_tokens(content, max_input_length, embedding_model.tokenizer_path)
-            preprocessed_docs.append({"content": content, "chunk_id": chunk_id, "index": i})
+            preprocessed_docs.append({
+                "content": content,
+                "chunk_id": chunk_id,
+                "index": i,
+                "record": doc.get("record") if isinstance(doc, dict) else None,
+            })
 
             if (i + 1) % _PREPROCESS_PROGRESS_STEP == 0 or (i + 1) == total_items:
                 yield {
@@ -668,7 +683,7 @@ class EmbeddingDocumentService:
                         f"子块 {chunk_id} 的父块 {parent_chunk_id} 不在本次嵌入文件中，父子关系断裂"
                     )
 
-            embedded_items.append({
+            item = {
                 "id": f"{metadata_id}_{i}",
                 "content": content,
                 "vector": embedding,
@@ -678,7 +693,11 @@ class EmbeddingDocumentService:
                 "dimension": dimension,
                 "chunk_level": chunk_level,
                 "parent_id": parent_id,
-            })
+            }
+            record = doc.get("record") or chunk_info.get("record")
+            if isinstance(record, dict) and record:
+                item["record"] = record
+            embedded_items.append(item)
 
         return embedded_items
 

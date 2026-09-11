@@ -93,9 +93,9 @@
                 {{ kbSnapshot.dimension }}D
               </span>
               <span class="kb-pill kb-pill-indigo">
-                N={{ kbSnapshot.retrieve_n ?? retrieveN }}, K={{ kbSnapshot.top_k ?? topK }}
+                N={{ retrieveN }}, K={{ topK }}
               </span>
-              <span v-if="kbSnapshot.enable_rerank" class="kb-pill kb-pill-emerald">
+              <span v-if="rerankModel" class="kb-pill kb-pill-emerald">
                 Rerank
               </span>
             </template>
@@ -105,7 +105,7 @@
             <button class="btn-orange" type="button" @click="showRagFlow = true">
               流程编排
             </button>
-            <button v-if="qaDefaults" class="btn-orange-outline" type="button" @click="goToConfigPage">
+            <button v-if="isAuthenticated" class="btn-orange-outline" type="button" @click="goToConfigPage">
               管理配置
               <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
             </button>
@@ -408,7 +408,7 @@ import {
   type MessageInfo
 } from '@/services/chat/chatApi'
 import { listActiveQATasks, submitQATask } from '@/services/chat/documentQAApi'
-import { listCollections, type CollectionInfo } from '@/services/resource/collectionApi'
+import { listCollections, type CollectionInfo } from '@/services/pipeline/collectionApi'
 import { getEmbeddingModels, type EmbeddingModel } from '@/services/ai-config/embeddingModelApi'
 import { getQAConfigDefaults, type QAConfigDefaults } from '@/services/qa-config/chatConfigApi'
 import { getVectorDatabases, type VectorDatabase } from '@/services/ai-config/vectorDatabaseApi'
@@ -416,15 +416,17 @@ import DocumentRetrievalLoadingItem from '@/components/chat/DocumentRetrievalLoa
 import DocumentRetrievalStreamItem from '@/components/chat/DocumentRetrievalStreamItem.vue'
 import ChatMessage from '@/components/chat/ChatMessage.vue'
 import ChatComposer from '@/components/chat/ChatComposer.vue'
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
-import { useQASessionStore, type SessionItem } from '@/stores/qaSessionStore'
+import { useQASessionStore, type KbSnapshot, type SessionItem } from '@/stores/qaSessionStore'
 import { DynamicScroller, DynamicScrollerItem } from 'vue-virtual-scroller'
 import 'vue-virtual-scroller/dist/vue-virtual-scroller.css'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 import { appStorage, STORAGE_KEYS } from '@/utils/storage'
 import { createLogger } from '@/utils/logger'
+
+defineOptions({ name: 'KnowledgeChat' })
 
 const logger = createLogger('KnowledgeChat')
 
@@ -501,26 +503,8 @@ const clearLastQuestionCache = () => {
   appStorage.removeItem(STORAGE_KEYS.LAST_QUESTION)
 }
 
-type KbSnapshot = {
-  qa_config_id?: number
-  captured_at?: string
-  provider: string
-  vector_db_name: string
-  collection_name: string
-  embedding_config_id?: number
-  embedding_provider: string
-  embedding_model: string
-  dimension?: number
-  metric_type?: string
-  retrieve_n?: number
-  top_k?: number
-  similarity_threshold?: number
-  enable_rerank?: boolean
-  rerank_provider?: string
-  rerank_model?: string
-  rerank_top_n?: number
-  rerank_threshold?: number
-}
+const qaSessionStore = useQASessionStore()
+const { sessions, selectedSessionId, sessionsLoading, kbSnapshot, qaDefaults } = storeToRefs(qaSessionStore)
 
 // 向量数据库相关
 const vectorDbs = ref<VectorDatabase[]>([])
@@ -557,9 +541,9 @@ const selectedDimension = ref<number | null>(null)
 const loadingEmbeddingModels = ref(false)
 const initializingKnowledgeConfig = ref(false)
 const isApplyingAutoConfig = ref(false)
+const knowledgeChatActivated = ref(false)
 const configSource = ref<ConfigSource>('unconfigured')
 const configStatusNotice = ref('')
-const kbSnapshot = ref<KbSnapshot | null>(null)
 const kbUnavailableReason = ref('')
 
 // 从默认配置加载的检索参数
@@ -575,7 +559,6 @@ const rerankThreshold = ref(0.0)
 // 提示词和 LLM 配置（从全局默认配置加载）
 const promptConfig = ref<any>({ prompt_template_mode: 'system' })
 const llmConfig = ref<any>({})
-const qaDefaults = ref<QAConfigDefaults | null>(null)
 const loadingDefaults = ref(false)
 
 // 多 preset 支持
@@ -599,6 +582,49 @@ watch(selectedPresetId, (newId) => {
     thinkingEnabled.value = detectThinkingFromPreset(preset)
   }
 })
+
+const applyQADefaultsToLocalState = (data: QAConfigDefaults) => {
+  promptConfig.value = {
+    prompt_template_mode: data.answer_llm_config?.prompt_template_mode || 'system',
+    prompt_template_id: data.answer_llm_config?.prompt_template_id
+  }
+  llmConfig.value = {
+    llm_provider: data.llm_config?.provider,
+    llm_model: data.llm_config?.model_name,
+    llm_parameters: data.answer_llm_config?.llm_parameters || {}
+  }
+  const presets = (data.answer_llm_config?.presets || []).filter(
+    (p: any) => p.llm_is_enabled === true
+  )
+  availablePresets.value = presets
+  if (presets.length > 0) {
+    const currentStillValid = presets.some((p: any) => p.id === selectedPresetId.value)
+    if (!currentStillValid) {
+      const defaultPreset = presets.find((p: any) => p.is_default) ?? presets[0]
+      selectedPresetId.value = defaultPreset.id
+      thinkingEnabled.value = detectThinkingFromPreset(defaultPreset)
+    }
+  } else {
+    selectedPresetId.value = null
+  }
+  retrieveN.value = data.retrieval_config?.retrieve_n || 100
+  topK.value = data.retrieval_config?.top_k || 10
+  similarityThreshold.value = data.retrieval_config?.similarity_threshold || 0.0
+  rerankModel.value = data.rerank_model || null
+  rerankTopN.value = data.retrieval_config?.rerank_top_n || 5
+  rerankThreshold.value = data.retrieval_config?.rerank_threshold || 0.0
+}
+
+if (qaDefaults.value) {
+  applyQADefaultsToLocalState(qaDefaults.value)
+}
+
+if (kbSnapshot.value?.provider && kbSnapshot.value.collection_name) {
+  selectedCollectionName.value = kbSnapshot.value.collection_name
+  selectedDimension.value = kbSnapshot.value.dimension ?? null
+  configSource.value = 'session_snapshot'
+  configStatusNotice.value = '当前会话锁定创建时绑定的知识库；N / K / Rerank 跟随问答编排，保存后下一问生效。'
+}
 
 // 问题输入
 const question = ref('')
@@ -634,8 +660,6 @@ const retrievalDetailsCache = new Map<number, Array<Record<string, any>>>()
 
 // UI 状态
 
-const qaSessionStore = useQASessionStore()
-const { sessions, selectedSessionId, sessionsLoading } = storeToRefs(qaSessionStore)
 let sessionsLoadingTimer: ReturnType<typeof setTimeout> | null = null
 const showSessionSidebar = ref(true)
 const isRenameModalOpen = ref(false)
@@ -653,6 +677,19 @@ const knowledgeConfigLoading = computed(() => (
   loadingCollections.value ||
   loadingEmbeddingModels.value ||
   loadingDefaults.value
+))
+
+const hasDisplayableKb = computed(() => !!(
+  kbSnapshot.value?.provider
+  && kbSnapshot.value.collection_name
+  && kbSnapshot.value.embedding_model
+))
+
+const showConfigPreparing = computed(() => (
+  isAuthenticated.value
+  && knowledgeConfigLoading.value
+  && !hasDisplayableKb.value
+  && !kbUnavailableReason.value
 ))
 
 const canAsk = computed(() => {
@@ -675,23 +712,24 @@ const canSubmit = computed(() => {
 
 const configStatusLabel = computed(() => {
   if (!isAuthenticated.value) return '登录后可用'
-  if (knowledgeConfigLoading.value) return '正在准备'
   if (kbUnavailableReason.value) return '绑定不可用'
   if (canAsk.value) return '可直接提问'
+  if (showConfigPreparing.value) return '正在准备'
   return '未绑定知识库'
 })
 
 const configStatusBadgeClass = computed(() => {
   if (!isAuthenticated.value) return 'kb-pill-slate'
-  if (knowledgeConfigLoading.value) return 'kb-pill-sky'
+  if (kbUnavailableReason.value) return 'kb-pill-amber'
   if (canAsk.value) return 'kb-pill-green'
+  if (showConfigPreparing.value) return 'kb-pill-sky'
   return 'kb-pill-amber'
 })
 
 const configStatusMessage = computed(() => {
   if (!isAuthenticated.value) return '登录后会使用问答编排中绑定的默认知识库。'
-  if (configStatusNotice.value) return configStatusNotice.value
-  if (knowledgeConfigLoading.value) return '正在读取会话绑定的知识库快照。'
+  if (configStatusNotice.value && !showConfigPreparing.value) return configStatusNotice.value
+  if (showConfigPreparing.value) return '正在读取会话绑定的知识库快照。'
   if (kbUnavailableReason.value) return kbUnavailableReason.value
   if (canAsk.value) return '当前会话已绑定知识库，可以直接提问。'
   return '请先在问答编排中绑定默认知识库。'
@@ -699,45 +737,45 @@ const configStatusMessage = computed(() => {
 
 const compactConfigStatusMessage = computed(() => {
   if (!isAuthenticated.value) return '登录后使用默认知识库开始问答。'
-  if (knowledgeConfigLoading.value) return '正在准备知识库配置...'
   if (kbUnavailableReason.value) return kbUnavailableReason.value
-  if (configSource.value === 'session_snapshot' && canAsk.value) return '当前会话使用创建时绑定的知识库，可直接提问。'
+  if (configSource.value === 'session_snapshot' && canAsk.value) return '当前会话锁定集合；检索策略跟随问答编排。'
   if (canAsk.value) return '知识库已就绪，可直接提问。'
+  if (showConfigPreparing.value) return '正在准备知识库配置...'
   return '请先在问答编排中绑定默认知识库。'
 })
 
 const configStatusMessageClass = computed(() => {
   if (!isAuthenticated.value) return ''
-  if (knowledgeConfigLoading.value) return ''
+  if (showConfigPreparing.value) return ''
   if (canAsk.value) return ''
   return ''
 })
 
 const emptyStateTitle = computed(() => {
   if (!isAuthenticated.value) return '登录后开始知识问答'
-  if (knowledgeConfigLoading.value) return '正在为你准备知识库'
   if (canAsk.value) return '直接开始提问'
+  if (showConfigPreparing.value) return '正在为你准备知识库'
   return '请先绑定默认知识库'
 })
 
 const emptyStateDescription = computed(() => {
   if (!isAuthenticated.value) return '登录后会使用问答编排中绑定的默认知识库。'
-  if (knowledgeConfigLoading.value) return '系统正在读取当前会话绑定的知识库快照。'
   if (kbUnavailableReason.value) return kbUnavailableReason.value
   if (canAsk.value) return '当前知识库已就绪，在下方输入问题即可开始对话。'
+  if (showConfigPreparing.value) return '系统正在读取当前会话绑定的知识库快照。'
   return '请到问答编排绑定默认知识库。已有会话不会跟随默认配置变更。'
 })
 
 const inputPlaceholder = computed(() => {
   if (!isAuthenticated.value) return '登录后开始提问'
-  if (knowledgeConfigLoading.value) return '正在准备知识库...'
   if (kbUnavailableReason.value) return '当前会话绑定的知识库不可用'
-  if (!canAsk.value) return '请先在问答编排中绑定默认知识库'
-  return '例如：总结这份资料的关键结论，并给出对应依据'
+  if (canAsk.value) return '例如：总结这份资料的关键结论，并给出对应依据'
+  if (showConfigPreparing.value) return '正在准备知识库...'
+  return '请先在问答编排中绑定默认知识库'
 })
 
 const loadingConfigHint = computed(() => {
-  if (knowledgeConfigLoading.value) return '系统正在准备知识库，请稍候...'
+  if (showConfigPreparing.value) return '系统正在准备知识库，请稍候...'
   if (kbUnavailableReason.value) return kbUnavailableReason.value
   return '请先在问答编排中绑定默认知识库'
 })
@@ -1113,7 +1151,8 @@ const loadSessions = async () => {
     questionIndexNextBeforeId.value = null
     return
   }
-  sessionsLoading.value = true
+  const showSkeleton = sessions.value.length === 0
+  if (showSkeleton) sessionsLoading.value = true
   const startAt = Date.now()
   try {
     const res = await listSessions(1, 50)
@@ -1122,12 +1161,22 @@ const loadSessions = async () => {
     const targetSessionId = res.items.length > 0 ? res.items[0].id : null
     selectedSessionId.value = targetSessionId
     persistSelectedSessionId(targetSessionId)
+    const currentSession = targetSessionId
+      ? sessions.value.find(s => s.id === targetSessionId) ?? null
+      : null
+    if (!hydrateHeaderFromSession(currentSession)) {
+      hydrateHeaderFromDefaults()
+    }
     if (targetSessionId) {
       await loadSessionMessages(targetSessionId)
     }
   } catch (error: any) {
     toast.error(error.message || '加载会话失败')
   } finally {
+    if (!showSkeleton) {
+      sessionsLoading.value = false
+      return
+    }
     const elapsed = Date.now() - startAt
     const minDelay = 220
     const remaining = Math.max(minDelay - elapsed, 0)
@@ -1522,42 +1571,13 @@ const loadCollections = async (provider?: string, vectorDbName?: string) => {
   }
 }
 const loadQAConfigDefaults = async () => {
-  loadingDefaults.value = true
+  const silent = !!qaDefaults.value
+  if (!silent) loadingDefaults.value = true
   try {
     const res = await getQAConfigDefaults()
     if (res.success && res.data) {
       qaDefaults.value = res.data
-      // 设置提示词配置
-      promptConfig.value = {
-        prompt_template_mode: res.data.answer_llm_config?.prompt_template_mode || 'system',
-        prompt_template_id: res.data.answer_llm_config?.prompt_template_id
-      }
-      // 设置 LLM 配置（兼容旧格式）
-      llmConfig.value = {
-        llm_provider: res.data.llm_config?.provider,
-        llm_model: res.data.llm_config?.model_name,
-        llm_parameters: res.data.answer_llm_config?.llm_parameters || {}
-      }
-      // 加载 preset 列表（仅启用的 LLM）
-      const presets = (res.data.answer_llm_config?.presets || []).filter(
-        (p: any) => p.llm_is_enabled === true
-      )
-      availablePresets.value = presets
-      if (presets.length > 0) {
-        const defaultPreset = presets.find((p: any) => p.is_default) ?? presets[0]
-        selectedPresetId.value = defaultPreset.id
-        thinkingEnabled.value = detectThinkingFromPreset(defaultPreset)
-      } else {
-        selectedPresetId.value = null
-      }
-      // 设置检索配置（从默认配置加载）
-      retrieveN.value = res.data.retrieval_config?.retrieve_n || 100
-      topK.value = res.data.retrieval_config?.top_k || 10
-      similarityThreshold.value = res.data.retrieval_config?.similarity_threshold || 0.0
-      // 设置 Rerank 配置
-      rerankModel.value = res.data.rerank_model || null
-      rerankTopN.value = res.data.retrieval_config?.rerank_top_n || 5
-      rerankThreshold.value = res.data.retrieval_config?.rerank_threshold || 0.0
+      applyQADefaultsToLocalState(res.data)
     }
   } catch (error) {
     logger.error('加载默认配置失败:', error)
@@ -1629,28 +1649,18 @@ const buildRequestPayload = (questionText: string) => ({
   embedding_provider: kbSnapshot.value?.embedding_provider || selectedEmbeddingModel.value!.provider,
   embedding_model: kbSnapshot.value?.embedding_model || selectedEmbeddingModel.value!.model_name,
   dimension: kbSnapshot.value?.dimension ?? selectedDimension.value ?? selectedCollection.value!.dimension,
-  top_k: kbSnapshot.value?.top_k ?? topK.value,
-  recall_top_k: kbSnapshot.value?.retrieve_n ?? retrieveN.value,
-  threshold: (kbSnapshot.value?.similarity_threshold ?? similarityThreshold.value) > 0
-    ? (kbSnapshot.value?.similarity_threshold ?? similarityThreshold.value)
-    : undefined,
+  top_k: topK.value,
+  recall_top_k: retrieveN.value,
+  threshold: similarityThreshold.value > 0 ? similarityThreshold.value : undefined,
   metric_type: kbSnapshot.value?.metric_type || selectedCollection.value?.metric_type,
-  rerank_provider: kbSnapshot.value?.enable_rerank
-    ? kbSnapshot.value.rerank_provider
-    : rerankModel.value?.provider,
-  rerank_model: kbSnapshot.value?.enable_rerank
-    ? kbSnapshot.value.rerank_model
-    : rerankModel.value?.model_name,
-  rerank_top_n: kbSnapshot.value?.enable_rerank
-    ? kbSnapshot.value.rerank_top_n
-    : (rerankModel.value ? rerankTopN.value : undefined),
-  rerank_threshold: kbSnapshot.value?.enable_rerank
-    ? kbSnapshot.value.rerank_threshold
-    : (rerankModel.value && rerankThreshold.value > 0 ? rerankThreshold.value : undefined),
+  rerank_provider: rerankModel.value?.provider,
+  rerank_model: rerankModel.value?.model_name,
+  rerank_top_n: rerankModel.value ? rerankTopN.value : undefined,
+  rerank_threshold: rerankModel.value && rerankThreshold.value > 0 ? rerankThreshold.value : undefined,
   ...promptConfig.value,
   ...(availablePresets.value.length > 0
     ? {
-        preset_id: selectedPresetId.value,
+        ...(selectedPresetId.value != null ? { preset_id: String(selectedPresetId.value) } : {}),
         thinking_enabled: thinkingEnabled.value,
       }
     : llmConfig.value),
@@ -1660,7 +1670,24 @@ const saveSessionConfig = async (_sessionId: number) => {
   // 会话知识库由后端 kb_snapshot 冻结，前端不再回写 kb_config
 }
 
-const applySnapshotToUi = async (snapshot: KbSnapshot) => {
+const extractKbSnapshot = (session?: SessionItem | null): KbSnapshot | null => {
+  const snapshot = (session?.metadata?.kb_snapshot || session?.metadata?.kb_config) as KbSnapshot | undefined
+  if (!snapshot?.provider || !snapshot.collection_name) return null
+  return {
+    qa_config_id: snapshot.qa_config_id,
+    captured_at: snapshot.captured_at,
+    provider: snapshot.provider,
+    vector_db_name: snapshot.vector_db_name,
+    collection_name: snapshot.collection_name,
+    embedding_config_id: snapshot.embedding_config_id,
+    embedding_provider: snapshot.embedding_provider,
+    embedding_model: snapshot.embedding_model,
+    dimension: snapshot.dimension,
+    metric_type: snapshot.metric_type,
+  }
+}
+
+const paintKbSnapshot = (snapshot: KbSnapshot) => {
   kbSnapshot.value = snapshot
   selectedCollectionName.value = snapshot.collection_name
   selectedDimension.value = snapshot.dimension ?? null
@@ -1672,13 +1699,48 @@ const applySnapshotToUi = async (snapshot: KbSnapshot) => {
     m => m.provider === snapshot.embedding_provider && m.model_name === snapshot.embedding_model
   )
   selectedEmbeddingModelId.value = matchedModel?.id ?? snapshot.embedding_config_id ?? null
-  if (snapshot.retrieve_n) retrieveN.value = snapshot.retrieve_n
-  if (snapshot.top_k) topK.value = snapshot.top_k
-  if (snapshot.similarity_threshold != null) similarityThreshold.value = snapshot.similarity_threshold
-  if (snapshot.enable_rerank) {
-    rerankTopN.value = snapshot.rerank_top_n ?? rerankTopN.value
-    rerankThreshold.value = snapshot.rerank_threshold ?? rerankThreshold.value
-  }
+}
+
+const hydrateHeaderFromSession = (session?: SessionItem | null) => {
+  const snapshot = extractKbSnapshot(session)
+  if (!snapshot) return false
+  paintKbSnapshot(snapshot)
+  setKnowledgeConfigNotice('session_snapshot', '当前会话锁定创建时绑定的知识库；N / K / Rerank 跟随问答编排。')
+  return true
+}
+
+const hydrateHeaderFromDefaults = () => {
+  const defaultKb = qaDefaults.value?.knowledge_base
+  if (!defaultKb?.provider || !defaultKb.collection_name) return false
+  const embedding = embeddingModels.value.find(m => m.id === defaultKb.embedding_config_id)
+  paintKbSnapshot({
+    provider: defaultKb.provider,
+    vector_db_name: defaultKb.vector_db_name,
+    collection_name: defaultKb.collection_name,
+    embedding_config_id: defaultKb.embedding_config_id,
+    embedding_provider: embedding?.provider || kbSnapshot.value?.embedding_provider || '',
+    embedding_model: embedding?.model_name || kbSnapshot.value?.embedding_model || '',
+    dimension: defaultKb.dimension,
+  })
+  setKnowledgeConfigNotice('session_snapshot', '已使用问答编排中的默认知识库。新对话将锁定该集合；检索策略保存后立即生效。')
+  return true
+}
+
+if (sessions.value.length > 0) {
+  const existingSession = selectedSessionId.value
+    ? sessions.value.find(s => s.id === selectedSessionId.value) ?? sessions.value[0]
+    : sessions.value[0]
+  if (!hydrateHeaderFromSession(existingSession)) hydrateHeaderFromDefaults()
+}
+
+const applySnapshotToUi = async (snapshot: KbSnapshot) => {
+  paintKbSnapshot(snapshot)
+  const matchedDb = vectorDbs.value.find(
+    db => db.provider === snapshot.provider && db.vector_db_name === snapshot.vector_db_name
+  )
+  const matchedModel = embeddingModels.value.find(
+    m => m.provider === snapshot.embedding_provider && m.model_name === snapshot.embedding_model
+  )
 
   await loadCollections(snapshot.provider, snapshot.vector_db_name)
   const collectionExists = collections.value.some(item => item.name === snapshot.collection_name)
@@ -1697,37 +1759,23 @@ const applySnapshotToUi = async (snapshot: KbSnapshot) => {
 
 const syncKnowledgeConfigState = async (session?: SessionItem | null) => {
   if (!isAuthenticated.value) return
-  initializingKnowledgeConfig.value = true
   isApplyingAutoConfig.value = true
-  configStatusNotice.value = '正在读取会话绑定的知识库快照。'
   kbUnavailableReason.value = ''
 
+  const painted = hydrateHeaderFromSession(session)
+  if (!painted && !hasDisplayableKb.value) {
+    initializingKnowledgeConfig.value = true
+    configStatusNotice.value = '正在读取会话绑定的知识库快照。'
+  }
+
   try {
-    const snapshot = (session?.metadata?.kb_snapshot || session?.metadata?.kb_config) as KbSnapshot | undefined
-    if (snapshot?.provider && snapshot.collection_name) {
-      const normalized: KbSnapshot = {
-        provider: snapshot.provider,
-        vector_db_name: snapshot.vector_db_name,
-        collection_name: snapshot.collection_name,
-        embedding_config_id: snapshot.embedding_config_id,
-        embedding_provider: snapshot.embedding_provider,
-        embedding_model: snapshot.embedding_model,
-        dimension: snapshot.dimension,
-        metric_type: snapshot.metric_type,
-        retrieve_n: snapshot.retrieve_n ?? (snapshot as any).recall_top_k,
-        top_k: snapshot.top_k,
-        similarity_threshold: snapshot.similarity_threshold ?? (snapshot as any).threshold,
-        enable_rerank: snapshot.enable_rerank ?? Boolean(snapshot.rerank_provider),
-        rerank_provider: snapshot.rerank_provider,
-        rerank_model: snapshot.rerank_model,
-        rerank_top_n: snapshot.rerank_top_n,
-        rerank_threshold: snapshot.rerank_threshold,
-      }
-      await applySnapshotToUi(normalized)
+    const snapshot = extractKbSnapshot(session)
+    if (snapshot) {
+      await applySnapshotToUi(snapshot)
       if (kbUnavailableReason.value) {
         setKnowledgeConfigNotice('unavailable', kbUnavailableReason.value)
       } else {
-        setKnowledgeConfigNotice('session_snapshot', '当前会话使用创建时绑定的知识库，可以直接提问。')
+        setKnowledgeConfigNotice('session_snapshot', '当前会话锁定创建时绑定的知识库；N / K / Rerank 跟随问答编排。')
       }
       return
     }
@@ -1743,19 +1791,11 @@ const syncKnowledgeConfigState = async (session?: SessionItem | null) => {
         embedding_provider: embedding?.provider || '',
         embedding_model: embedding?.model_name || '',
         dimension: defaultKb.dimension,
-        retrieve_n: retrieveN.value,
-        top_k: topK.value,
-        similarity_threshold: similarityThreshold.value,
-        enable_rerank: Boolean(rerankModel.value),
-        rerank_provider: rerankModel.value?.provider,
-        rerank_model: rerankModel.value?.model_name,
-        rerank_top_n: rerankTopN.value,
-        rerank_threshold: rerankThreshold.value,
       })
       if (kbUnavailableReason.value) {
         setKnowledgeConfigNotice('unavailable', kbUnavailableReason.value)
       } else {
-        setKnowledgeConfigNotice('session_snapshot', '已使用问答编排中的默认知识库。新对话将冻结该绑定。')
+        setKnowledgeConfigNotice('session_snapshot', '已使用问答编排中的默认知识库。新对话将锁定该集合；检索策略保存后立即生效。')
       }
       return
     }
@@ -1782,7 +1822,9 @@ const summarizeSearchResults = (results: any) => {
       rerank_score: item.rerank_score,
       custom_fields: item.custom_fields ? {
         parent_injected: item.custom_fields.parent_injected,
+        parent_inject_mode: item.custom_fields.parent_inject_mode,
         child_content: item.custom_fields.child_content,
+        child_count: item.custom_fields.child_count,
         chunk_level: item.custom_fields.chunk_level,
       } : undefined,
     }))
@@ -2321,27 +2363,47 @@ onMounted(async () => {
   await loadSessions()
   if (!isAuthenticated.value) return
   void refreshGeneratingSessions()
-  activeTasksTimer = setInterval(() => { void refreshGeneratingSessions() }, 5000)
-  
-  initializingKnowledgeConfig.value = true
-  isApplyingAutoConfig.value = true
-  
+  if (!activeTasksTimer) {
+    activeTasksTimer = setInterval(() => { void refreshGeneratingSessions() }, 5000)
+  }
+
+  const currentSession = selectedSessionId.value
+    ? sessions.value.find(s => s.id === selectedSessionId.value) ?? null
+    : null
+
+  if (!hydrateHeaderFromSession(currentSession)) {
+    hydrateHeaderFromDefaults()
+  }
+
+  if (!hasDisplayableKb.value) {
+    initializingKnowledgeConfig.value = true
+    isApplyingAutoConfig.value = true
+  }
+
   try {
-    // 并行加载核心资源
     await Promise.all([
       loadVectorDatabases(),
       loadEmbeddingModels(),
       loadQAConfigDefaults()
     ])
-
-    const currentSession = selectedSessionId.value
-      ? sessions.value.find(s => s.id === selectedSessionId.value) ?? null
-      : null
     await syncKnowledgeConfigState(currentSession)
   } finally {
     isApplyingAutoConfig.value = false
-  initializingKnowledgeConfig.value = false
+    initializingKnowledgeConfig.value = false
   }
+})
+
+onActivated(() => {
+  refreshAuthState()
+  if (!isAuthenticated.value) return
+  if (!activeTasksTimer) {
+    void refreshGeneratingSessions()
+    activeTasksTimer = setInterval(() => { void refreshGeneratingSessions() }, 5000)
+  }
+  if (knowledgeChatActivated.value) {
+    void loadQAConfigDefaults()
+  }
+  knowledgeChatActivated.value = true
 })
 
 const handleRagFlowKeydown = (event: KeyboardEvent) => {

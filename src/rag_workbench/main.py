@@ -22,7 +22,9 @@ os.environ.setdefault("HF_HOME", str(_HF_CACHE_ROOT))
 os.environ.setdefault("HF_HUB_CACHE", str(_HF_CACHE_ROOT / "hub"))
 os.environ.setdefault("SENTENCE_TRANSFORMERS_HOME", str(_HF_CACHE_ROOT / "sentence-transformers"))
 
-from fastapi import FastAPI  # noqa: E402
+from fastapi import FastAPI, Request  # noqa: E402
+from fastapi.encoders import jsonable_encoder  # noqa: E402
+from fastapi.exceptions import RequestValidationError  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
 
@@ -103,6 +105,17 @@ async def lifespan(app: FastAPI):
     )
     logger.info("[启动] app_context 注入完成")
 
+    if os.getenv("TESTING") != "true":
+        try:
+            from rag_workbench.rag.services.eval.eval_run_service import EvalRunService
+
+            async with _AsyncSessionLocal() as session:
+                n = await EvalRunService(session).fail_orphaned_runs()
+            if n:
+                logger.info("[启动] 已将 %d 条中断的评测任务标记为失败", n)
+        except Exception as e:
+            logger.warning("[启动] 回收中断评测任务失败 错误=%s", e)
+
     yield
 
     await close_database()
@@ -138,6 +151,18 @@ def create_app() -> FastAPI:
     app.include_router(shared_router, prefix="/api/v1")
     app.include_router(studio_router, prefix="/api/v1")
     app.include_router(rag_router, prefix="/api/v1")
+
+    @app.exception_handler(RequestValidationError)
+    async def request_validation_exception_handler(
+        request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        logger.warning(
+            "[请求校验失败] 方法=%s 路径=%s 错误=%s",
+            request.method,
+            request.url.path,
+            json.dumps(jsonable_encoder(exc.errors()), ensure_ascii=False),
+        )
+        return JSONResponse(status_code=422, content={"detail": jsonable_encoder(exc.errors())})
 
     @app.get("/api/health", tags=["health"])
     async def health() -> JSONResponse:

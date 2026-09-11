@@ -8,7 +8,6 @@ from rag_workbench.rag.services.chat.kb_snapshot import (
     KnowledgeBaseUnavailable,
     KbSnapshotService,
     apply_snapshot_to_request,
-    apply_snapshot_to_resolved,
     is_complete_snapshot,
     normalize_binding,
 )
@@ -94,21 +93,36 @@ class TestApplySnapshot:
         apply_snapshot_to_request(request, _snapshot())
         assert request.collection_name == "candidate_resume"
         assert request.provider == "Milvus"
-        assert request.top_k == 100
-        assert request.recall_top_k == 200
-        assert request.rerank_model == "gte-rerank"
+        assert request.embedding_model == "text-embedding-v4"
+        assert request.top_k == 3
+        assert request.recall_top_k == 10
+        assert request.rerank_model == "z"
+        assert request.threshold == 0.1
 
-    def test_resolved_retrieval_uses_frozen_n_k(self):
-        retrieval = SimpleNamespace(
-            retrieve_n=10, top_k=5, similarity_threshold=0.0,
-            enable_rerank=False, rerank_top_n=3, rerank_threshold=0.0,
+    def test_request_retrieval_strategy_is_not_frozen(self):
+        """旧快照里即便带 N/K/Rerank，也不能覆盖当次请求的检索策略。"""
+        request = SimpleNamespace(
+            provider="Other",
+            vector_db_name="other",
+            collection_name="hacked",
+            embedding_provider="X",
+            embedding_model="y",
+            dimension=8,
+            metric_type="L2",
+            top_k=3,
+            recall_top_k=10,
+            threshold=0.1,
+            rerank_provider="Z",
+            rerank_model="z",
+            rerank_top_n=1,
+            rerank_threshold=0.2,
         )
-        resolved = SimpleNamespace(retrieval_config=retrieval, rerank_model="keep")
-        apply_snapshot_to_resolved(resolved, _snapshot(enable_rerank=False))
-        assert retrieval.retrieve_n == 200
-        assert retrieval.top_k == 100
-        assert retrieval.enable_rerank is False
-        assert resolved.rerank_model is None
+        apply_snapshot_to_request(request, _snapshot(enable_rerank=False, top_k=100, retrieve_n=200))
+        assert request.collection_name == "candidate_resume"
+        assert request.top_k == 3
+        assert request.recall_top_k == 10
+        assert request.rerank_provider == "Z"
+        assert request.rerank_model == "z"
 
 
 class TestValidateBinding:

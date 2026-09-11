@@ -11,9 +11,10 @@ from typing import Any, Dict, Generator, Optional
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
+from rag_workbench.engine.structured.record_util import apply_field_map
 from rag_workbench.models.vector_database import VectorDatabase
 from rag_workbench.engine.vector.store.factory import VectorStoreStrategyFactory
-from rag_workbench.studio.services.resource.collection_resource_service import SyncCollectionMetadataService
+from rag_workbench.studio.services.pipeline.collection_resource_service import SyncCollectionMetadataService
 from rag_workbench.utils.datahub.file_util import write_jsonl_file
 
 logger = logging.getLogger(__name__)
@@ -50,6 +51,8 @@ class VectorStoreService:
         dimension: int,
         batch_size: int = 10,
         db: Optional[Session] = None,
+        field_map: Optional[Dict[str, str]] = None,
+        schema_types: Optional[Dict[str, str]] = None,
     ) -> Dict[str, Any]:
         """
         将嵌入文档批量存储到向量数据库（流式读取，节省内存）
@@ -124,8 +127,9 @@ class VectorStoreService:
                 continue
 
             try:
+                prepared_items = self._prepare_store_items(batch_items, field_map, schema_types)
                 success_count = strategy.batch_insert_vectors(
-                    collection_name, batch_items, dimension,
+                    collection_name, prepared_items, dimension,
                     enable_hybrid_search=enable_hybrid_search,
                 )
                 stored_count += success_count
@@ -230,6 +234,8 @@ class VectorStoreService:
         dimension: int,
         batch_size: int = 10,
         db: Optional[Session] = None,
+        field_map: Optional[Dict[str, str]] = None,
+        schema_types: Optional[Dict[str, str]] = None,
     ) -> Generator[Dict[str, Any], None, None]:
         """
         将嵌入文档批量存储到向量数据库（SSE 流式版本）
@@ -297,8 +303,9 @@ class VectorStoreService:
                 continue
 
             try:
+                prepared_items = self._prepare_store_items(batch_items, field_map, schema_types)
                 success_count = strategy.batch_insert_vectors(
-                    collection_name, batch_items, dimension,
+                    collection_name, prepared_items, dimension,
                     enable_hybrid_search=enable_hybrid_search,
                 )
                 stored_count += success_count
@@ -435,6 +442,15 @@ class VectorStoreService:
         except Exception as e:
             self.logger.error("读取 metadata 失败, path=%s, 错误=%s", file_path, str(e))
             return None
+
+    @staticmethod
+    def _prepare_store_items(
+        batch_items: list,
+        field_map: Optional[Dict[str, str]] = None,
+        schema_types: Optional[Dict[str, str]] = None,
+    ) -> list:
+        """列投射后去掉 record，避免把嵌套对象写入向量库。"""
+        return [apply_field_map(item, field_map, schema_types) for item in batch_items]
 
     def _read_embedded_document_in_batches(self, file_path: Path, batch_size: int):
         """流式读取嵌入文档，按批次返回数据"""

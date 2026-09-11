@@ -1,11 +1,8 @@
 /**
  * 向量存储 API 服务
  */
-import api, { API_BASE_URL } from '../axios'
-import { createParser } from 'eventsource-parser'
-import { createLogger } from '@/utils/logger'
-
-const logger = createLogger('vectorStoreApi')
+import api from '../axios'
+import { markJobFinished, submitPipelineJob, watchPipelineJob } from './pipelineJobApi'
 
 export interface VectorStoreRequest {
   file_path: string
@@ -14,6 +11,8 @@ export interface VectorStoreRequest {
   collection_name: string
   dimension: number
   batch_size?: number
+  field_map?: Record<string, string>
+  schema_types?: Record<string, string>
 }
 
 export interface VectorStoreResponse {
@@ -53,6 +52,12 @@ export async function startVectorStore(
   if (request.batch_size !== null && request.batch_size !== undefined) {
     formData.append('batch_size', request.batch_size.toString())
   }
+  if (request.field_map && Object.keys(request.field_map).length > 0) {
+    formData.append('field_map', JSON.stringify(request.field_map))
+  }
+  if (request.schema_types && Object.keys(request.schema_types).length > 0) {
+    formData.append('schema_types', JSON.stringify(request.schema_types))
+  }
 
   const response = await api.post<VectorStoreResponse>(
     '/api/v1/vector-store/start',
@@ -85,9 +90,6 @@ export async function* startVectorStoreStream(
   request: VectorStoreRequest,
   signal?: AbortSignal
 ): AsyncGenerator<VectorStoreStreamEvent, void, unknown> {
-  const url = `${API_BASE_URL}/api/v1/vector-store/stream`
-  const token = localStorage.getItem('access_token')
-
   const formData = new FormData()
   formData.append('file_path', request.file_path)
   formData.append('provider', request.provider)
@@ -97,69 +99,25 @@ export async function* startVectorStoreStream(
   if (request.batch_size !== null && request.batch_size !== undefined) {
     formData.append('batch_size', request.batch_size.toString())
   }
-
-  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
-  const pending: VectorStoreStreamEvent[] = []
-  const parser = createParser({
-    onEvent: (event) => {
-      try {
-        pending.push(JSON.parse(event.data))
-      } catch (e) {
-        logger.error('Failed to parse SSE chunk:', e, event.data)
-      }
-    },
-  })
-
+  if (request.field_map && Object.keys(request.field_map).length > 0) {
+    formData.append('field_map', JSON.stringify(request.field_map))
+  }
+  if (request.schema_types && Object.keys(request.schema_types).length > 0) {
+    formData.append('schema_types', JSON.stringify(request.schema_types))
+  }
   try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        Accept: 'text/event-stream',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: formData,
-      signal,
-    })
-
-    if (!response.ok) {
-      if (response.status === 401) {
-        localStorage.removeItem('access_token')
-        localStorage.removeItem('user_info')
-        if (window.location.pathname !== '/login') {
-          window.location.href = '/login'
-        }
-      }
-      const errorText = await response.text()
-      throw new Error(`HTTP ${response.status}: ${errorText}`)
-    }
-
-    reader = response.body?.getReader()
-    if (!reader) {
-      throw new Error('Response body is not readable')
-    }
-
-    const decoder = new TextDecoder()
-    try {
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) {
-          const tail = decoder.decode(undefined, { stream: false })
-          if (tail) parser.feed(tail)
-          yield* pending.splice(0)
-          break
-        }
-        parser.feed(decoder.decode(value, { stream: true }))
-        yield* pending.splice(0)
-      }
-    } finally {
-      parser.reset()
-      try { reader.releaseLock() } catch { /* already released */ }
+    const job = await submitPipelineJob('store', formData)
+    for await (const event of watchPipelineJob<VectorStoreStreamEvent>(job.id, signal)) {
+      if ((event as { type?: string }).type === 'snapshot') continue
+      if (event.type === 'done' || event.type === 'error') markJobFinished('store')
+      yield event
     }
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') return
     yield {
       type: 'error',
-      message: error instanceof Error ? error.message : '未知错误',
+      message: error instanceof Error ? error.message : '提交写入任务失败',
     }
   }
 }
+

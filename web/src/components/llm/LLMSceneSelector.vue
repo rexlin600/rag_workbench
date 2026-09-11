@@ -76,13 +76,13 @@
           to="/ai-config/prompt-templates"
           target="_blank"
           rel="noopener noreferrer"
-          class="inline-flex items-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
+          class="btn"
         >
           去提示词模版编辑
         </router-link>
         <button
           type="button"
-          class="rounded-lg bg-gray-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-gray-800"
+          class="btn btn-primary"
           @click="previewOpen = false"
         >
           关闭

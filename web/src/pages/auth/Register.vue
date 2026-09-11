@@ -36,7 +36,7 @@
             <input
               v-model="form.email"
               type="email"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900 focus:border-transparent"
+              class="input"
               placeholder="name@example.com"
               required
             />
@@ -46,7 +46,7 @@
             <input
               v-model="form.password"
               type="password"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900 focus:border-transparent"
+              class="input"
               placeholder="至少 6 位"
               required
             />
@@ -56,7 +56,7 @@
             <input
               v-model="form.confirmPassword"
               type="password"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900 focus:border-transparent"
+              class="input"
               placeholder="再次输入密码"
               required
             />
@@ -66,7 +66,7 @@
 
           <button
             type="submit"
-            class="w-full py-2.5 rounded-lg bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 transition-colors mt-2"
+            class="btn btn-primary btn-lg w-full mt-2"
             :disabled="loading"
           >
             {{ loading ? '注册中...' : '注册' }}

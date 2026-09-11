@@ -21,6 +21,7 @@ class ChunkStrategyFactory:
         from rag_workbench.engine.chunk.strategies.layered_chunk import LayeredChunk
         from rag_workbench.engine.chunk.strategies.no_chunk import NoChunk
         from rag_workbench.engine.chunk.strategies.parent_child_chunk import ParentChildChunk
+        from rag_workbench.engine.chunk.strategies.record_chunk import RecordChunk
         from rag_workbench.engine.chunk.strategies.semantic_chunk import SemanticChunk
         from rag_workbench.engine.chunk.strategies.simple_chunk import SimpleChunk
 
@@ -30,6 +31,7 @@ class ChunkStrategyFactory:
             "no_chunk": NoChunk,
             "semantic": SemanticChunk,
             "parent_child": ParentChildChunk,
+            "record": RecordChunk,
         }
 
     @classmethod

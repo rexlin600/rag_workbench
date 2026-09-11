@@ -44,7 +44,6 @@ import {
   Box,
   Layers,
   Database,
-  FileText,
   Search,
   Cpu,
   SortAsc,
@@ -76,7 +75,6 @@ const listRef = ref<HTMLElement | null>(null)
 
 const groupMap: Record<string, string> = {
   pipeline: '文档加工',
-  resource: '资源管理',
   workbench: '知识问答',
   evaluation: '问答评估',
   'ai-config': 'AI 配置',
@@ -84,7 +82,7 @@ const groupMap: Record<string, string> = {
   other: '其他',
 }
 
-const GROUP_ORDER = ['知识问答', '问答配置', '问答评估', '文档加工', '资源管理', 'AI 配置', '其他']
+const GROUP_ORDER = ['知识问答', '问答配置', '问答评估', '文档加工', 'AI 配置', '其他']
 
 const iconMap: Record<string, any> = {
   '/pipeline/document-load': Upload,
@@ -93,11 +91,6 @@ const iconMap: Record<string, any> = {
   '/pipeline/vector-store': Database,
   '/pipeline/collection-func': Layers,
   '/pipeline/similarity-search': Search,
-  '/resource/loaded-documents': FileText,
-  '/resource/chunked-documents': Scissors,
-  '/resource/embedded-documents': Box,
-  '/resource/collections': Layers,
-  '/resource/vector-stores': Database,
   '/workbench/qna': FileSearch,
   '/workbench/retrieval-quality': BarChart2,
   '/workbench/memory-management': Brain,

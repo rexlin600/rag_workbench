@@ -17,16 +17,16 @@
       </span>
     </div>
 
-    <!-- Badge row: parent window injection -->
+    <!-- Badge row: parent chunk injection -->
     <div v-if="parentInjected" class="grading-row">
       <span
         class="grading-badge badge-window"
-        title="Sentence-Window：以命中子块为中心截取父块上下文窗口"
-      >窗口截取</span>
+        :title="parentInjectBadgeTitle(parentInjectMode)"
+      >{{ parentInjectLabel(parentInjectMode) }}</span>
     </div>
 
-    <!-- Matched child snippet (search hit within the window) -->
-    <p v-if="parentInjected && childSnippet" class="child-snippet" title="向量召回命中片段（窗口中心）">
+    <!-- Matched child snippet (search hit) -->
+    <p v-if="parentInjected && childSnippet" class="child-snippet" :title="parentInjectMode === 'full' ? '向量召回命中片段' : '向量召回命中片段（窗口中心）'">
       {{ childSnippet }}
     </p>
 
@@ -39,6 +39,11 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import {
+  parentInjectBadgeTitle,
+  parentInjectLabel,
+  resolveParentInjectMode,
+} from '../../utils/parentInject'
 
 const props = defineProps<{
   index: number
@@ -81,6 +86,7 @@ const formatFloat = (num: number): string => {
 }
 
 const parentInjected = computed(() => !!props.citation.custom_fields?.parent_injected)
+const parentInjectMode = computed(() => resolveParentInjectMode(props.citation.custom_fields))
 const childSnippet = computed(() => {
   const c = props.citation.custom_fields?.child_content as string | undefined
   return c?.trim() ? c.slice(0, 60) + (c.length > 60 ? '…' : '') : ''

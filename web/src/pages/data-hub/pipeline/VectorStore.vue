@@ -1,28 +1,16 @@
 <template>
   <div class="flex flex-col h-full">
     <PageHead
-      title="写入向量"
+      title="向量写入"
       subtitle="把已嵌入的向量写入向量数据库，并构建索引"
-    >
-      <template #meta>
-        <button class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors" @click="router.push({ name: 'VectorStores' })">
-          向量分区
-          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-          </svg>
-        </button>
-      </template>
-    </PageHead>
-    <div class="px-6 py-4">
-      <MiniStepper :steps="PIPELINE_STEPS" current="store" />
-    </div>
+    />
 
     <!-- 主内容区域 -->
     <div class="flex gap-4 flex-1 min-h-0 px-6 pb-6">
     <!-- 左侧功能区 -->
     <div class="w-80 bg-white border border-gray-200 rounded-lg p-4 flex flex-col gap-4 overflow-y-auto">
       <h2 class="text-lg font-bold text-gray-900 pb-2 border-b border-gray-200">
-        写入向量
+        向量写入
       </h2>
 
       <!-- 向量数据库选择 -->
@@ -165,6 +153,46 @@
         </div>
       </div>
 
+      <!-- 列映射：结构化 record → 集合 Schema -->
+      <div v-if="selectedCollection && selectedEmbeddedDocument" class="space-y-2">
+        <h3 class="text-sm font-semibold text-gray-700">列映射</h3>
+        <p v-if="mappableSchemaFields.length === 0" class="text-[11px] leading-5 text-gray-500">
+          当前集合没有可映射的自定义列。列投射只适用于 JSON / JSONL / CSV / Excel（按行）加载后「按记录切分」的嵌入结果。
+        </p>
+        <p v-else-if="recordKeys.length === 0" class="text-[11px] leading-5 text-amber-800 bg-amber-50 border border-amber-200 rounded-md p-2">
+          这份嵌入文档没有结构化 record，无法映射列。请用 JSON / JSONL / CSV / Excel（按行）加载，切块选「按记录切分」，再重新嵌入。
+        </p>
+        <div v-else class="space-y-2">
+          <p class="text-[11px] leading-5 text-gray-500">
+            把记录字段写入集合列。未映射的列不写；空值不会写入，避免过滤时误伤。
+          </p>
+          <div class="border border-gray-200 rounded-md overflow-hidden">
+            <div class="grid grid-cols-[1fr_1fr_auto] gap-1 px-2 py-1 bg-gray-50 text-[11px] text-gray-500">
+              <span>集合列</span>
+              <span>记录字段</span>
+              <span>填充</span>
+            </div>
+            <div
+              v-for="field in mappableSchemaFields"
+              :key="field.name"
+              class="grid grid-cols-[1fr_1fr_auto] gap-1 px-2 py-1.5 items-center border-t border-gray-100"
+            >
+              <span class="text-[11px] font-mono text-gray-800 truncate" :title="field.type">
+                {{ field.name }}
+              </span>
+              <select
+                v-model="fieldMap[field.name]"
+                class="w-full min-w-0 px-1 py-0.5 border border-gray-300 rounded text-[11px]"
+              >
+                <option value="">不映射</option>
+                <option v-for="key in recordKeys" :key="key" :value="key">{{ key }}</option>
+              </select>
+              <span class="text-[11px] text-gray-500 w-10 text-right">{{ fillRateLabel(field.name) }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- 操作按钮 -->
       <button
         class="w-full py-2.5 bg-indigo-600 text-white rounded-md text-sm font-medium hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
@@ -187,242 +215,43 @@
             :style="{ width: storeProgress.percent + '%' }"
           ></div>
         </div>
+        <p class="text-[11px] leading-5 text-gray-500 mt-2">离开或关闭页面不会中断任务，回来后会继续显示进度。</p>
       </div>
       <p v-if="canStartVectorStore && !isDimensionMatched" class="text-xs text-red-600 text-center">
         请选择维度匹配的嵌入文档
       </p>
     </div>
 
-    <!-- 右侧数据预览区 (74%) -->
-    <div class="flex-1 bg-white rounded-lg shadow p-6 overflow-y-auto relative">
-      <div v-if="!storeResult" class="text-center text-gray-500 py-12">
-        <svg class="mx-auto h-24 w-24 text-gray-300 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
-        </svg>
-        <p class="text-lg font-medium">请选择向量数据库、Collection 和嵌入文档</p>
-        <p class="text-sm mt-2">完成选择后点击「开始写入向量」按钮</p>
-      </div>
-
-      <div v-else class="space-y-6">
-        <!-- 顶部统计信息 -->
-        <div class="flex items-center justify-between border-b border-gray-200 pb-4">
-          <div>
-            <h3 class="text-xl font-bold text-gray-900">写入向量结果</h3>
-            <p class="text-sm text-gray-500 mt-1">
-              成功存储 {{ storeResult.metadata.stored_count }} 个向量
-            </p>
-          </div>
-          <div class="flex items-center gap-4">
-            <div class="text-right">
-              <p class="text-sm text-gray-600">耗时</p>
-              <p class="text-lg font-semibold text-indigo-600">{{ storeResult.metadata.duration }}秒</p>
-            </div>
-            <div class="text-right">
-              <p class="text-sm text-gray-600">成功率</p>
-              <p class="text-lg font-semibold text-green-600">{{ storeResult.metadata.success_rate }}%</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- 存储信息卡片 -->
-        <details class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl shadow-sm" :open="isMetadataExpanded">
-          <summary class="cursor-pointer p-6 text-sm font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-50 select-none rounded-xl transition-colors">
-            存储元数据信息
-          </summary>
-          <div class="p-6 pt-0 space-y-4">
-            <div class="grid grid-cols-2 gap-4">
-              <div class="bg-white rounded-lg border border-gray-100 p-4">
-                <label class="text-sm font-semibold text-gray-600 flex items-center gap-2">
-                  <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
-                  </svg>
-                  向量数据库
-                </label>
-                <p class="text-sm text-gray-900 mt-2 font-medium">{{ storeResult.metadata.vector_db }}</p>
-              </div>
-              <div class="bg-white rounded-lg border border-gray-100 p-4">
-                <label class="text-sm font-semibold text-gray-600 flex items-center gap-2">
-                  <svg class="w-4 h-4 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-                  </svg>
-                  Collection
-                </label>
-                <p class="text-sm text-gray-900 mt-2 font-medium">{{ storeResult.metadata.collection_name }}</p>
-              </div>
-              <div class="bg-white rounded-lg border border-gray-100 p-4">
-                <label class="text-sm font-semibold text-gray-600 flex items-center gap-2">
-                  <svg class="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                  </svg>
-                  源文档
-                </label>
-                <p class="text-sm text-gray-900 mt-2 font-medium">{{ storeResult.metadata.source_file }}</p>
-              </div>
-              <div class="bg-white rounded-lg border border-gray-100 p-4">
-                <label class="text-sm font-semibold text-gray-600 flex items-center gap-2">
-                  <svg class="w-4 h-4 text-orange-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01" />
-                  </svg>
-                  向量维度
-                </label>
-                <p class="text-sm text-gray-900 mt-2 font-medium">{{ storeResult.metadata.dimension }}</p>
-              </div>
-              <div class="bg-white rounded-lg border border-gray-100 p-4">
-                <label class="text-sm font-semibold text-gray-600">总向量数</label>
-                <p class="text-sm text-gray-900 mt-2 font-medium">{{ storeResult.metadata.total_vectors }}</p>
-              </div>
-              <div class="bg-white rounded-lg border border-gray-100 p-4">
-                <label class="text-sm font-semibold text-gray-600">成功存储</label>
-                <p class="text-sm text-green-600 mt-2 font-semibold">{{ storeResult.metadata.stored_count }}</p>
-              </div>
-              <div class="bg-white rounded-lg border border-gray-100 p-4">
-                <label class="text-sm font-semibold text-gray-600">存储时间</label>
-                <p class="text-sm text-gray-900 mt-2 font-medium">{{ formatTimestamp(storeResult.metadata.timestamp) }}</p>
-              </div>
-              <div class="bg-white rounded-lg border border-gray-100 p-4">
-                <label class="text-sm font-semibold text-gray-600">度量方式</label>
-                <p class="text-sm text-gray-900 mt-2 font-medium uppercase">{{ storeResult.metadata.metric_type }}</p>
-              </div>
-            </div>
-          </div>
-        </details>
-
-        <!-- 存储详情列表 -->
-        <div v-if="totalDetailsCount > 0" class="space-y-4">
-          <h4 class="text-lg font-semibold text-gray-900 flex items-center gap-2">
-            <svg class="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
-            </svg>
-            存储详情
-            <svg
-              v-if="loadingDetails"
-              class="animate-spin h-4 w-4 text-indigo-600 ml-2"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <circle
-                class="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                stroke-width="4"
-              ></circle>
-              <path
-                class="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-              ></path>
-            </svg>
-          </h4>
-
-          <div class="border border-gray-200 rounded-xl overflow-hidden">
-            <div class="overflow-x-auto">
-              <table class="min-w-full divide-y divide-gray-200">
-                <thead class="bg-gray-50">
-                  <tr>
-                    <th scope="col" class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                      索引
-                    </th>
-                    <th scope="col" class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                      向量 ID
-                    </th>
-                    <th scope="col" class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                      内容预览
-                    </th>
-                    <th scope="col" class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                      状态
-                    </th>
-                  </tr>
-                </thead>
-                <tbody class="bg-white divide-y divide-gray-200">
-                  <tr
-                    v-for="(detail, index) in paginatedDetails"
-                    :key="index"
-                    class="hover:bg-gray-50 transition-colors"
-                  >
-                    <td class="px-4 py-4 whitespace-nowrap">
-                      <span class="text-sm font-medium text-gray-900">#{{ getDetailNumber(index) }}</span>
-                    </td>
-                    <td class="px-4 py-4 whitespace-nowrap">
-                      <span class="text-sm font-mono text-gray-600">{{ detail.vector_id }}</span>
-                    </td>
-                    <td class="px-4 py-4">
-                      <div class="text-sm text-gray-900 truncate max-w-md" :title="detail.content">
-                        {{ detail.content }}
-                      </div>
-                    </td>
-                    <td class="px-4 py-4 whitespace-nowrap">
-                      <span
-                        :class="detail.status === 'success' ? 'bg-green-100 text-green-800 border-green-200' : 'bg-red-100 text-red-800 border-red-200'"
-                        class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border"
-                      >
-                        {{ detail.status === 'success' ? '成功' : '失败' }}
-                      </span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <!-- 分页控制 -->
-          <div
-            v-if="totalDetailsCount > pageSize"
-            class="flex items-center justify-between pt-4 px-2"
-          >
-            <div class="text-sm text-gray-600">
-              显示第 <span class="font-semibold text-gray-900">{{ (currentPage - 1) * pageSize + 1 }}</span>
-              至 <span class="font-semibold text-gray-900">{{ (currentPage - 1) * pageSize + storeResult.details.length }}</span>
-              条，共 <span class="font-semibold text-gray-900">{{ totalDetailsCount }}</span> 条
-            </div>
-            <div class="flex items-center gap-2">
-              <button
-                class="px-4 py-2 text-sm font-medium border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white transition-colors"
-                :disabled="currentPage === 1 || loadingDetails"
-                @click="loadEmbeddedDocumentDetails(currentPage - 1)"
-              >
-                上一页
-              </button>
-              <span class="text-sm text-gray-600 px-2">
-                第 <span class="font-semibold text-indigo-600">{{ currentPage }}</span> / {{ totalPages }} 页
-              </span>
-              <button
-                class="px-4 py-2 text-sm font-medium border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white transition-colors"
-                :disabled="currentPage === totalPages || loadingDetails"
-                @click="loadEmbeddedDocumentDetails(currentPage + 1)"
-              >
-                下一页
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
+    <div class="flex-1 min-h-0 bg-white rounded-lg border border-gray-200 p-4 overflow-hidden">
+      <VectorDataList ref="listRef" />
     </div>
+    <Dialog v-model:visible="showResultDialog" title="写入完成">
+      <p class="text-sm text-gray-700">{{ resultSummary }}</p>
+      <p class="text-xs text-gray-500 mt-2">可在右侧选择集合后查看向量分区。</p>
+      <template #footer>
+        <button class="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-lg" @click="showResultDialog = false">知道了</button>
+      </template>
+    </Dialog>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { useResumePipelineJob } from '@/composables/useResumePipelineJob'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { getVectorDatabases, type VectorDatabase } from '@/services/ai-config/vectorDatabaseApi'
-import { listCollections, type CollectionInfo } from '@/services/resource/collectionApi'
-import { getEmbeddedDocuments, getEmbeddedDocumentDetail, type EmbeddedDocumentListItem } from '@/services/resource/embeddedDocumentApi'
+import { listCollections, type CollectionInfo } from '@/services/pipeline/collectionApi'
+import { getEmbeddedDocuments, getEmbeddedDocumentDetail, type EmbeddedDocumentListItem } from '@/services/pipeline/embeddedDocumentApi'
 import { startVectorStoreStream } from '@/services/pipeline/vectorStoreApi'
 import { useToast } from '@/composables/useToast'
 import PageHead from '@/components/ui/PageHead.vue'
-import MiniStepper from '@/components/ui/MiniStepper.vue'
-
-const PIPELINE_STEPS = [
-  { id: 'load', title: '加载文档', path: '/pipeline/document-load' },
-  { id: 'chunk', title: '切分文档', path: '/pipeline/document-chunk' },
-  { id: 'embed', title: '向量嵌入', path: '/pipeline/document-embed' },
-  { id: 'store', title: '写入向量', path: '/pipeline/vector-store' },
-]
+import Dialog from '@/components/ui/Dialog.vue'
+import VectorDataList from '@/components/pipeline/lists/VectorDataList.vue'
 
 const toast = useToast()
-const router = useRouter()
+const listRef = ref<{ refresh: () => void } | null>(null)
+const showResultDialog = ref(false)
+const resultSummary = ref('')
 
 // 部署类型选项
 const deploymentTypes = [
@@ -487,11 +316,85 @@ const storeResult = ref<StoreResult | null>(null)
 const loading = ref(false)
 const storeProgress = ref({ current: 0, total: 0, percent: 0 })
 let storeAbortController: AbortController | null = null
+let storeFinal = { stored: 0, total: 0, failed: 0, duration: 0 }
+
+const applyStoreStreamEvent = (event: {
+  type?: string
+  total_count?: number
+  stored_count?: number
+  failed_count?: number
+  duration?: number
+  message?: string
+}) => {
+  if (event.type === 'batch') {
+    const total = event.total_count || 0
+    const current = event.stored_count || 0
+    storeProgress.value = {
+      current,
+      total,
+      percent: total > 0 ? Math.round((current / total) * 100) : 0,
+    }
+    return
+  }
+  if (event.type === 'done') {
+    storeFinal = {
+      stored: event.stored_count || 0,
+      total: event.total_count || 0,
+      failed: event.failed_count || 0,
+      duration: event.duration || 0,
+    }
+    storeProgress.value = {
+      current: storeFinal.stored,
+      total: storeFinal.total,
+      percent: storeFinal.total > 0 ? Math.round((storeFinal.stored / storeFinal.total) * 100) : 0,
+    }
+    if (storeFinal.failed > 0) {
+      toast.error(`写入向量完成，但有 ${storeFinal.failed} 条失败`)
+    } else {
+      toast.success(`写入向量成功！已存储 ${storeFinal.stored}/${storeFinal.total} 个向量`)
+    }
+    resultSummary.value = `已存储 ${storeFinal.stored}/${storeFinal.total} 个向量`
+    showResultDialog.value = true
+    listRef.value?.refresh()
+    return
+  }
+  if (event.type === 'error') {
+    toast.error(event.message || '写入向量失败')
+  }
+}
+
+const { resume: resumeStoreJob } = useResumePipelineJob(
+  'store',
+  applyStoreStreamEvent,
+  (job) => {
+    loading.value = true
+    const current = Number(job.progress?.current || 0)
+    const total = Number(job.progress?.total || 0)
+    storeProgress.value = {
+      current,
+      total,
+      percent: total > 0 ? Math.round((current / total) * 100) : Number(job.progress?.value || 0),
+    }
+  },
+)
+
+onBeforeUnmount(() => {
+  storeAbortController?.abort()
+})
 const loadingDetails = ref(false)
 const totalDetailsCount = ref(0) // 嵌入文档总数（用于分页）
 
 // 元数据折叠状态
 const isMetadataExpanded = ref(false)
+
+const RESERVED_SCHEMA_FIELDS = new Set([
+  'id', 'content', 'vector', 'embedding_id', 'word_count', 'token_count',
+  'dimension', 'ref_chunk_id', 'chunk_level', 'parent_id',
+])
+const fieldMap = ref<Record<string, string>>({})
+const recordKeys = ref<string[]>([])
+const recordSamples = ref<Array<Record<string, unknown>>>([])
+const loadingFieldMap = ref(false)
 
 // 分页相关
 const currentPage = ref(1)
@@ -526,26 +429,72 @@ const canStartVectorStore = computed(() => {
   )
 })
 
-// 返回当前页的详情（直接返回后端分页数据）
-const paginatedDetails = computed(() => {
-  if (!storeResult.value?.details) return []
-  return storeResult.value.details
+const mappableSchemaFields = computed(() => {
+  const schema = selectedCollection.value?.fields_schema || {}
+  return Object.entries(schema)
+    .filter(([name]) => !RESERVED_SCHEMA_FIELDS.has(name))
+    .map(([name, type]) => ({ name, type }))
 })
 
-// 计算总页数
-const totalPages = computed(() => {
-  if (totalDetailsCount.value === 0) return 1
-  return Math.ceil(totalDetailsCount.value / pageSize.value)
+const schemaTypes = computed(() => {
+  const types: Record<string, string> = {}
+  for (const field of mappableSchemaFields.value) {
+    types[field.name] = field.type
+  }
+  return types
 })
 
-// 获取详情编号（考虑分页）
-const getDetailNumber = (index: number) => {
-  return (currentPage.value - 1) * pageSize.value + index + 1
+const activeFieldMap = computed(() => {
+  const mapped: Record<string, string> = {}
+  for (const [dest, src] of Object.entries(fieldMap.value)) {
+    if (src) mapped[dest] = src
+  }
+  return mapped
+})
+
+const fillRateLabel = (dest: string) => {
+  const src = fieldMap.value[dest]
+  if (!src || recordSamples.value.length === 0) return '—'
+  const hit = recordSamples.value.filter((record) => {
+    const value = record[src]
+    return value !== undefined && value !== null && value !== ''
+  }).length
+  return `${Math.round((hit / recordSamples.value.length) * 100)}%`
 }
 
-// 格式化时间戳
-const formatTimestamp = (timestamp: string): string => {
-  return new Date(timestamp).toLocaleString('zh-CN')
+const resetFieldMapState = () => {
+  fieldMap.value = {}
+  recordKeys.value = []
+  recordSamples.value = []
+}
+
+const loadRecordPreview = async () => {
+  resetFieldMapState()
+  if (!selectedEmbeddedDocument.value) return
+  loadingFieldMap.value = true
+  try {
+    const response = await getEmbeddedDocumentDetail(selectedEmbeddedDocument.value.id, 1, 50)
+    if (!response.success || !response.data) return
+    const keys = new Set<string>()
+    const samples: Array<Record<string, unknown>> = []
+    for (const item of response.data.embeddings || []) {
+      const record = item.record
+      if (!record || typeof record !== 'object') continue
+      samples.push(record)
+      Object.keys(record).forEach((key) => keys.add(key))
+    }
+    recordKeys.value = Array.from(keys).sort()
+    recordSamples.value = samples
+    const nextMap: Record<string, string> = {}
+    for (const field of mappableSchemaFields.value) {
+      nextMap[field.name] = keys.has(field.name) ? field.name : ''
+    }
+    fieldMap.value = nextMap
+  } catch {
+    resetFieldMapState()
+  } finally {
+    loadingFieldMap.value = false
+  }
 }
 
 // 加载向量数据库列表
@@ -630,6 +579,7 @@ const handleDeploymentTypeChange = () => {
   storeResult.value = null
   totalDetailsCount.value = 0
   currentPage.value = 1
+  resetFieldMapState()
 }
 
 // 处理向量数据库变更
@@ -640,6 +590,7 @@ const handleVectorDbChange = () => {
   storeResult.value = null
   totalDetailsCount.value = 0
   currentPage.value = 1
+  resetFieldMapState()
   // 加载集合列表
   loadCollections()
 }
@@ -650,6 +601,7 @@ const handleCollectionChange = () => {
   storeResult.value = null
   totalDetailsCount.value = 0
   currentPage.value = 1
+  resetFieldMapState()
   // 加载嵌入文档列表
   loadEmbeddedDocuments()
 }
@@ -659,6 +611,7 @@ const handleEmbeddedDocumentChange = () => {
   storeResult.value = null
   totalDetailsCount.value = 0
   currentPage.value = 1
+  loadRecordPreview()
 }
 
 // 加载嵌入文档详情（分页）
@@ -725,10 +678,7 @@ const handleStartVectorStore = async () => {
 
   try {
     storeAbortController = new AbortController()
-    let finalStored = 0
-    let finalTotal = 0
-    let finalFailed = 0
-    let finalDuration = 0
+    storeFinal = { stored: 0, total: 0, failed: 0, duration: 0 }
 
     for await (const event of startVectorStoreStream(
       {
@@ -738,50 +688,31 @@ const handleStartVectorStore = async () => {
         collection_name: selectedCollection.value.name,
         dimension,
         batch_size: 10,
+        field_map: Object.keys(activeFieldMap.value).length > 0 ? activeFieldMap.value : undefined,
+        schema_types: Object.keys(schemaTypes.value).length > 0 ? schemaTypes.value : undefined,
       },
       storeAbortController.signal
     )) {
-      if (event.type === 'batch') {
-        const total = event.total_count || 0
-        const current = event.stored_count
-        storeProgress.value = {
-          current,
-          total,
-          percent: total > 0 ? Math.round((current / total) * 100) : 0,
-        }
-      } else if (event.type === 'done') {
-        finalStored = event.stored_count
-        finalTotal = event.total_count
-        finalFailed = event.failed_count
-        finalDuration = event.duration
-        storeProgress.value = {
-          current: event.stored_count,
-          total: event.total_count,
-          percent: event.total_count > 0
-            ? Math.round((event.stored_count / event.total_count) * 100)
-            : 0,
-        }
-      } else if (event.type === 'error') {
-        toast.error(event.message || '写入向量失败')
-        return
-      }
+      applyStoreStreamEvent(event)
+      if (event.type === 'error') return
     }
 
-    if (finalTotal === 0) {
+    if (storeAbortController.signal.aborted) return
+    if (storeFinal.total === 0) {
       toast.error('写入向量未完成')
       return
     }
 
-    const successRate = finalTotal > 0 ? Math.round((finalStored / finalTotal) * 10000) / 100 : 0
+    const successRate = storeFinal.total > 0 ? Math.round((storeFinal.stored / storeFinal.total) * 10000) / 100 : 0
     storeResult.value = {
       metadata: {
         vector_db: selectedVectorDb.value.vector_db_display_name || selectedVectorDb.value.vector_db_name,
         collection_name: selectedCollection.value.name,
         source_file: selectedEmbeddedDocument.value.file_name || selectedEmbeddedDocument.value.doc_name,
         dimension,
-        total_vectors: finalTotal,
-        stored_count: finalStored,
-        duration: finalDuration,
+        total_vectors: storeFinal.total,
+        stored_count: storeFinal.stored,
+        duration: storeFinal.duration,
         success_rate: successRate,
         timestamp: new Date().toISOString(),
         metric_type: selectedCollection.value.metric_type || 'Cosine',
@@ -790,12 +721,6 @@ const handleStartVectorStore = async () => {
     }
 
     currentPage.value = 1
-    if (finalFailed > 0) {
-      toast.error(`写入向量完成，但有 ${finalFailed} 条失败`)
-    } else {
-      toast.success(`写入向量成功！已存储 ${finalStored}/${finalTotal} 个向量`)
-    }
-
     await loadEmbeddedDocumentDetails(1)
   } catch (error: any) {
     toast.error(error.response?.data?.detail || error.message || '写入向量失败')
@@ -808,6 +733,13 @@ const handleStartVectorStore = async () => {
 // 组件挂载时的初始化
 onMounted(() => {
   loadVectorDatabases()
+  void (async () => {
+    try {
+      await resumeStoreJob()
+    } finally {
+      loading.value = false
+    }
+  })()
 })
 </script>
 

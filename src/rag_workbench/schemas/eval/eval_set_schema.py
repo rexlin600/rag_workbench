@@ -8,6 +8,10 @@ class EvalSetResp(BaseModel):
     name: str
     description: Optional[str] = None
     item_count: int
+    category_count: int = 0
+    easy_count: int = 0
+    medium_count: int = 0
+    hard_count: int = 0
     created_at: Optional[datetime] = None
 
     class Config:
@@ -29,7 +33,6 @@ class EvalSetItemResp(BaseModel):
     expected_keywords: Optional[str] = None
     source: Optional[str] = None
     remark: Optional[str] = None
-    document_ids: Optional[str] = None
     created_at: Optional[datetime] = None
 
     class Config:
@@ -44,15 +47,10 @@ class EvalSetItemInput(BaseModel):
     expected_keywords: Optional[str] = None
     source: Optional[str] = None
     remark: Optional[str] = None
-    document_ids: Optional[str] = None
+
 
 class BulkAddItemsReq(BaseModel):
     items: List[EvalSetItemInput]
-
-
-class UpdateItemDocsReq(BaseModel):
-    document_ids: Optional[str] = None
-
 
 
 class PaginatedItemsResp(BaseModel):

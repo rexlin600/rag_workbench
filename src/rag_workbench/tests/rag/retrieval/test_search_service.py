@@ -483,6 +483,86 @@ class TestSearchServiceWithSession:
 
         assert isinstance(result, VectorSearchResponseData)
 
+    def test_embed_config_extra_does_not_override_dimensions(self):
+        """model_config_extra 里的 dimensions 不能覆盖 ORM 列。"""
+        from rag_workbench.rag.services.retrieval.search_service import _embed_config_from_record
+
+        record = MagicMock()
+        record.dimensions = [1024, 768]
+        record.max_input_length = 8192
+        record.is_local = False
+        record.tokenizer_path = None
+        record.base_url = "https://example.com"
+        record.api_key_env = "KEY"
+        record.model_config_extra = {"dimensions": [], "foo": 1}
+
+        cfg = _embed_config_from_record(record)
+        assert cfg["dimensions"] == [1024, 768]
+        assert cfg["foo"] == 1
+
+    async def test_concurrent_search_serializes_session_db_access(self):
+        """同一 session 上并行 search 必须串行 execute，避免 dimensions 读空。"""
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock as AM
+
+        request = _make_request(top_k=3)
+        raw_items = [_make_vector_result_item("0", 0.9)]
+        store_result = _make_raw_store_results(raw_items)
+
+        session = SimpleNamespace(info={})
+        in_flight = 0
+        max_in_flight = 0
+
+        mock_emb_record = MagicMock()
+        mock_emb_record.dimensions = [1024]
+        mock_emb_record.max_input_length = 512
+        mock_emb_record.is_local = False
+        mock_emb_record.tokenizer_path = None
+        mock_emb_record.base_url = None
+        mock_emb_record.api_key_env = "OPENAI_API_KEY"
+        mock_emb_record.model_config_extra = {}
+
+        async def slow_get_embed(*_args, **_kwargs):
+            nonlocal in_flight, max_in_flight
+            in_flight += 1
+            max_in_flight = max(max_in_flight, in_flight)
+            await asyncio.sleep(0.05)
+            in_flight -= 1
+            return mock_emb_record
+
+        mock_emb_svc = AM()
+        mock_emb_svc.get_by_provider_and_model = slow_get_embed
+        mock_vdb_svc = AM()
+        mock_vdb_svc.get_by_provider_and_name = AM(return_value=None)
+
+        with (
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingConfigCRUDService",
+                  return_value=mock_emb_svc),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorDatabaseCRUDService",
+                  return_value=mock_vdb_svc),
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+                  return_value=MagicMock()),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+                  return_value=MagicMock(
+                      similarity_search=MagicMock(return_value=store_result),
+                      get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
+                  )),
+            patch("asyncio.to_thread", new_callable=AM) as mock_to_thread,
+        ):
+            mock_to_thread.side_effect = [
+                [0.1] * 1024, store_result,
+                [0.1] * 1024, store_result,
+            ]
+            from rag_workbench.rag.services.retrieval import search_service
+            results = await asyncio.gather(
+                search_service.search(request, session=session),
+                search_service.search(request, session=session),
+            )
+
+        assert all(isinstance(r, VectorSearchResponseData) for r in results)
+        assert max_in_flight == 1
+
 
 class TestSearchServiceHybridNative:
     async def test_hybrid_native_success_returns_vector_response(self):

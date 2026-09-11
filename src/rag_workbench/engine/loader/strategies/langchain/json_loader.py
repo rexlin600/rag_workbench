@@ -67,8 +67,19 @@ class JSONLoader(BaseLoader):
         if content_key is not None:
             loader_kwargs["content_key"] = content_key
 
+        def _attach_record(sample, metadata):
+            if isinstance(sample, dict):
+                metadata["record"] = dict(sample)
+            return metadata
+
+        loader_kwargs["metadata_func"] = _attach_record
+
         # 创建 LangChain 加载器
-        loader = LangChainJSONLoader(**loader_kwargs)
+        try:
+            loader = LangChainJSONLoader(**loader_kwargs)
+        except TypeError:
+            loader_kwargs.pop("metadata_func", None)
+            loader = LangChainJSONLoader(**loader_kwargs)
 
         # 加载文档（捕获 text_content 参数相关的错误）
         try:

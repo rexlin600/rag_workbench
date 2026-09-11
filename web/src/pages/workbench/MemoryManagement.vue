@@ -1,6 +1,17 @@
 <template>
   <div class="flex flex-col h-full">
     <PageHead title="长期记忆" subtitle="查看、搜索和删除 AI 积累的用户长期记忆">
+      <template #meta>
+        <button
+          type="button"
+          @click="handleRefreshList"
+          :disabled="loading || searching"
+          class="btn"
+        >
+          <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': loading || searching }" />
+          {{ loading || searching ? '刷新中...' : '刷新' }}
+        </button>
+      </template>
     </PageHead>
 
     <div class="flex-1 overflow-y-auto p-6 space-y-4">
@@ -77,14 +88,14 @@
           <button
             @click="handleQuery"
             :disabled="loading || searching"
-            class="px-4 py-1.5 text-sm font-medium bg-gray-900 text-white rounded-lg hover:bg-gray-800 disabled:opacity-40 transition-colors shadow-sm"
+            class="btn btn-primary"
           >
             {{ (loading || searching) ? '查询中...' : '查询' }}
           </button>
           <button
             v-if="isSearchMode"
             @click="exitSearch"
-            class="px-3 py-1.5 text-sm border border-gray-300 text-gray-700 bg-white rounded-lg hover:bg-gray-50 transition-colors shadow-sm"
+            class="btn"
           >返回列表</button>
         </div>
         <!-- 提示信息 -->
@@ -203,7 +214,7 @@
           <button
             @click="changePage(pagination.page - 1)"
             :disabled="pagination.page <= 1"
-            class="inline-flex items-center justify-center rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium transition-colors hover:bg-gray-50 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 h-8"
+            class="btn btn-sm"
           >
             上一页
           </button>
@@ -213,7 +224,7 @@
           <button
             @click="changePage(pagination.page + 1)"
             :disabled="pagination.page >= pagination.total_pages"
-            class="inline-flex items-center justify-center rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium transition-colors hover:bg-gray-50 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 h-8"
+            class="btn btn-sm"
           >
             下一页
           </button>
@@ -407,6 +418,14 @@ const load = async () => {
 
 const loadProfile = async () => {
   try { profile.value = await api.get('/api/v1/memory/profile') } catch { /* ignore */ }
+}
+
+const handleRefreshList = async () => {
+  if (isSearchMode.value && searchQuery.value.trim()) {
+    await handleQuery()
+  } else {
+    await Promise.all([load(), loadProfile()])
+  }
 }
 
 const refreshingProfile = ref(false)

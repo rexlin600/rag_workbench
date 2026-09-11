@@ -11,6 +11,7 @@ class EmbeddingItem(BaseModel):
     word_count: int = Field(description="文件字符总数")
     token_count: Optional[int] = Field(None, description="Token 数")
     dimension: Optional[int] = Field(None, description="向量维度")
+    record: Optional[Dict[str, Any]] = Field(None, description="结构化记录，供入库列投射")
 
 
 class EmbeddedEmbeddingInfo(BaseModel):

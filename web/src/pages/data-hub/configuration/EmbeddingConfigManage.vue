@@ -4,7 +4,7 @@
       <template #meta>
         <button
           @click="openCreate"
-          class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-white bg-gray-900 rounded-lg hover:bg-gray-800 transition-all"
+          class="btn btn-primary"
         >
           <Plus class="h-4 w-4" />
           新增配置
@@ -175,7 +175,7 @@
 
             <div class="flex justify-end gap-3 pt-4 border-t border-gray-200">
               <button @click="closeDrawer" type="button" class="inline-flex items-center justify-center rounded-xl border-2 border-gray-300 bg-white px-5 py-2 text-sm font-semibold text-gray-700 shadow-sm transition-all hover:bg-gray-50 hover:border-gray-400 h-9">取消</button>
-              <button type="submit" :disabled="saving" class="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 px-5 py-2 text-sm font-semibold text-white shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed h-9">
+              <button type="submit" :disabled="saving" class="btn">
                 {{ saving ? '保存中...' : '保存' }}
               </button>
             </div>

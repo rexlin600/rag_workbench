@@ -141,7 +141,7 @@ class LayeredChunk(BaseChunkStrategy):
                     - name: 元数据键名（用于元数据键，如 "Header 1", "section"）
                 - strip_headers: 是否从内容中移除标题（默认 True）
                 - return_each_line: 是否返回每一行（默认 False）
-                - include_headers: 是否在切块内容中包含层级标题（默认 False）
+                - include_headers: 是否在切块内容中包含层级标题（默认 True）
 
         Returns:
             List[Document]: 切块后的文档列表
@@ -150,7 +150,7 @@ class LayeredChunk(BaseChunkStrategy):
         headers_to_split_on = kwargs.get("headers_to_split_on", [])
         strip_headers = kwargs.get("strip_headers", True)
         return_each_line = kwargs.get("return_each_line", False)
-        include_headers = kwargs.get("include_headers", False)
+        include_headers = kwargs.get("include_headers", True)
 
         # 验证 headers_to_split_on 参数
         if not isinstance(headers_to_split_on, list):

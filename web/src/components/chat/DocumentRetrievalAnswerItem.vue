@@ -60,12 +60,12 @@
                 </span>
                 <!-- 数据库ID -->
                 <span class="text-xs font-mono text-gray-400 truncate opacity-75">#{{ result.id }}</span>
-                <!-- Sentence-Window 注入标识 -->
+                <!-- 父块注入标识 -->
                 <span
                   v-if="result.custom_fields?.parent_injected"
                   class="text-xs font-bold px-1 py-0.5 rounded bg-cyan-50 text-cyan-700 border border-cyan-100 shrink-0"
-                  :title="`Sentence-Window：以命中子块为中心截取父块上下文窗口${result.custom_fields?.child_count > 1 ? `（${result.custom_fields.child_count} 个子块命中同一父块）` : ''}`"
-                >窗口截取</span>
+                  :title="parentInjectBadgeTitle(resolveParentInjectMode(result.custom_fields), result.custom_fields?.child_count)"
+                >{{ parentInjectLabel(resolveParentInjectMode(result.custom_fields)) }}</span>
               </div>
               <!-- 分数 -->
               <span
@@ -76,7 +76,7 @@
               </span>
             </div>
 
-            <!-- 简略内容：Sentence-Window 时优先展示命中子块片段（hover 查看窗口内容） -->
+            <!-- 简略内容：父块注入时优先展示命中子块片段（hover 查看注入内容） -->
             <p class="text-xs text-gray-600 leading-relaxed line-clamp-3 group-hover:text-gray-900 transition-colors">
               {{ (result.custom_fields?.parent_injected && result.custom_fields?.child_content) || getResultContent(result) || '暂无内容' }}
             </p>
@@ -259,7 +259,7 @@
                 <span class="process-detail-value">找到 {{ item.searchResults?.results?.length || 0 }} 条检索依据</span>
               </div>
               <div class="process-detail-row" v-if="item.qaStats?.parent_context_applied">
-                <span class="process-detail-label">窗口截取</span>
+                <span class="process-detail-label">{{ parentInjectLabel(parentInjectMode) }}</span>
                 <span class="process-detail-value">{{ parentContextText }}</span>
               </div>
               <div class="process-detail-row">
@@ -300,6 +300,13 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import {
+  parentInjectBadgeTitle,
+  parentInjectCountText,
+  parentInjectLabel,
+  parentInjectSummary,
+  resolveParentInjectMode,
+} from '../../utils/parentInject'
 type AnyItem = Record<string, any>
 
 const props = defineProps<{
@@ -420,10 +427,15 @@ const memoryPreviewTurns = computed(() => {
   return Array.isArray(turns) ? turns : []
 })
 
+const parentInjectMode = computed(() => (
+  resolveParentInjectMode(props.item.qaStats?.parent_stats)
+))
+
 const parentContextText = computed(() => {
   const stats = props.item.qaStats?.parent_stats
-  if (!stats) return 'Sentence-Window 窗口截取'
-  const segments: string[] = [`窗口截取 ${stats.injected ?? stats.unique_parents ?? 0} 块`]
+  const mode = parentInjectMode.value
+  if (!stats) return parentInjectSummary(mode)
+  const segments: string[] = [parentInjectCountText(mode, stats.injected ?? stats.unique_parents ?? 0)]
   if (stats.dedup_merged) segments.push(`合并 ${stats.dedup_merged} 个同父子块`)
   if (stats.backfilled) segments.push(`回补 ${stats.backfilled} 条`)
   if (stats.cache_hits != null) segments.push(`缓存命中 ${stats.cache_hits}`)
@@ -445,7 +457,7 @@ const processSummary = computed(() => {
   }
 
   if (props.item.qaStats?.parent_context_applied) {
-    parts.push('Sentence-Window 窗口截取')
+    parts.push(parentInjectSummary(parentInjectMode.value))
   }
 
   return parts.join('，')

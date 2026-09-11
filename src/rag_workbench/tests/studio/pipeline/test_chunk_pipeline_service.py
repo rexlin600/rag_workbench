@@ -269,6 +269,20 @@ class TestChunkDocument:
         assert result["success"] is True
         assert result["chunks"] == []
 
+    def test_record_strategy_rejected_for_plain_text(self, tmp_path):
+        mock_db = MagicMock()
+
+        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import ChunkDocumentService
+
+        with patch.object(ChunkDocumentService, "_load_document_by_id", return_value=_loaded_doc_fixture()):
+            svc = ChunkDocumentService(chunk_dir=tmp_path)
+            with pytest.raises(ValueError, match="按记录切分需要每条文档带结构化 record"):
+                svc.chunk_document(
+                    file_id="abcd1234",
+                    chunk_strategy_code="record",
+                    db=mock_db,
+                )
+
 
 class TestChunkDocumentLoadById:
     def test_load_document_by_id_returns_none_when_dir_missing(self, tmp_path):

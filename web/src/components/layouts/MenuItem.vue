@@ -5,7 +5,7 @@
     v-slot="{ navigate, isActive, isExactActive }"
   >
     <div
-      :class="['nav-item', collapsed ? 'is-collapsed' : '', nested ? 'is-nested' : '', (isActive || isExactActive) ? 'active' : '']"
+      :class="['nav-item', collapsed ? 'is-collapsed' : '', nested ? 'is-nested' : '', (isActive || isExactActive || isNestedActive) ? 'active' : '']"
       @click="navigate"
       role="link"
       :title="collapsed ? labelText : undefined"
@@ -24,6 +24,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import { useRoute } from "vue-router";
 
 import {
   Upload,
@@ -98,6 +99,11 @@ const iconMap: Record<string, unknown> = {
   PlayCircle,
 };
 
+const route = useRoute();
 const iconComponent = computed(() => iconMap[props.icon] || FileText);
 const labelText = computed(() => props.label);
+const isNestedActive = computed(() => {
+  const base = props.to.endsWith("/") ? props.to.slice(0, -1) : props.to;
+  return route.path === base || route.path.startsWith(`${base}/`);
+});
 </script>

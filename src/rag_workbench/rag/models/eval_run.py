@@ -5,9 +5,11 @@ from typing import List, Optional
 
 from typing import Any, Dict
 
-from sqlalchemy import BigInteger, Boolean, Integer, Numeric, String, Text, TIMESTAMP, func
+from sqlalchemy import JSON, BigInteger, Boolean, Integer, Numeric, String, Text, TIMESTAMP, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, Field, SQLModel
+
+_JSONB = JSON().with_variant(JSONB(), "postgresql")
 
 
 class EvalRun(SQLModel, table=True):
@@ -27,8 +29,13 @@ class EvalRun(SQLModel, table=True):
     )
     collection_config: Optional[Dict[str, Any]] = Field(
         default=None,
-        sa_column=Column(JSONB, nullable=True),
+        sa_column=Column(_JSONB, nullable=True),
         description="本次运行使用的知识库连接参数",
+    )
+    sample_config: Optional[Dict[str, Any]] = Field(
+        default=None,
+        sa_column=Column(_JSONB, nullable=True),
+        description="抽样参数 {method, size, categories}，供中断后重试复用",
     )
     status: str = Field(
         default="pending",
@@ -108,7 +115,7 @@ class EvalRunItem(SQLModel, table=True):
     )
     retrieved_contexts: Optional[List[str]] = Field(
         default=None,
-        sa_column=Column(JSONB, nullable=True),
+        sa_column=Column(_JSONB, nullable=True),
         description="传给 RAGAS 的 contexts 列表（存为 JSON array）",
     )
     faithfulness: Optional[float] = Field(

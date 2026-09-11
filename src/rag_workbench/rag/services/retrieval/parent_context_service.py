@@ -7,7 +7,7 @@
 1. 防御性剔除被召回的父块记录（chunk_level == "parent"）
 2. 按 parent_id（父块 embedding_id）去重合并 —— 多个子块命中同一父块时取最高分代表
 3. Redis 读穿缓存 → miss 走向量库批量反查（engine 能力矩阵 fetch_by_doc_id）
-4. parent_max_tokens 总预算控制，超出截断
+4. 按 parent_inject_mode 注入：window 截取窗口，full 注入全文（超长按 parent_max_tokens 从章首截断）
 5. 父块去重导致条数收缩时，从候选池回补凑满目标条数
 6. 全链路异常降级为子块直出，绝不阻断问答主流程
 """
@@ -60,6 +60,7 @@ class ParentContextService:
         target_count: int,
         parent_max_tokens: int,
         window_tokens: int = 600,
+        inject_mode: str = "window",
         llm_provider: Optional[str] = None,
         llm_model: Optional[str] = None,
     ) -> Tuple[List[Any], Dict[str, Any]]:
@@ -70,12 +71,16 @@ class ParentContextService:
             results: 检索/Rerank 后的最终结果（VectorSearchResultItem 或 RerankResultItem）
             candidates: 截断前的宽候选池（用于父块去重后的回补），可为 None
             target_count: 目标输出条数（rerank_top_n 或 top_k）
-            parent_max_tokens: 单个父块注入的 token 上限
+            parent_max_tokens: full 模式单个父块注入的 token 上限
+            window_tokens: window 模式以子块为中心的窗口大小
+            inject_mode: window（默认）或 full
             llm_provider / llm_model: 用于 token 计数的应答 LLM（可选，缺省走字符估算）
 
         Returns:
             (替换后的结果列表, parent_stats 统计)
         """
+        if inject_mode not in {"window", "full"}:
+            inject_mode = "window"
         start = time.time()
         stats: Dict[str, Any] = {"parent_context_applied": False}
 
@@ -148,6 +153,7 @@ class ParentContextService:
             new_results, truncated, fallback_children, truncation_details = self._assemble(
                 groups,
                 parent_contents,
+                inject_mode=inject_mode,
                 window_tokens=window_tokens,
                 parent_max_tokens=parent_max_tokens,
                 llm_provider=llm_provider,
@@ -157,6 +163,7 @@ class ParentContextService:
 
             stats.update({
                 "parent_context_applied": True,
+                "inject_mode": inject_mode,
                 "unique_parents": len(parent_ids),
                 "dedup_merged": dedup_merged,
                 "backfilled": backfilled,
@@ -385,6 +392,7 @@ class ParentContextService:
         groups: List[Dict[str, Any]],
         parent_contents: Dict[str, str],
         *,
+        inject_mode: str = "window",
         window_tokens: int = 600,
         parent_max_tokens: int = 8000,
         llm_provider: Optional[str],
@@ -394,14 +402,15 @@ class ParentContextService:
         """
         组装最终结果：父块内容替换子块内容。
 
-        使用 Sentence-Window 模式：以子块命中位置为中心提取 window_tokens 大小的窗口，
-        而非注入整个父块。父块缺失时优先用 ref_chunk_id 兜底，仍缺失则回退子块直出。
+        window：以子块命中位置为中心提取窗口。
+        full：注入父块全文，超出 parent_max_tokens 时从章首截断。
+        父块缺失时优先用 ref_chunk_id 兜底，仍缺失则回退子块直出。
 
         Returns:
-            (结果列表, 窗口截取数, 回退子块直出的组数, 截取详情列表)
+            (结果列表, 截取/截断数, 回退子块直出的组数, 截取详情列表)
         """
         new_results: List[Any] = []
-        windowed = 0
+        truncated = 0
         fallback_children = 0
         truncation_details: List[Dict[str, Any]] = []
 
@@ -424,19 +433,39 @@ class ParentContextService:
                 new_results.append(item)
                 continue
 
-            # Sentence-Window：以子块命中位置为中心截取窗口
-            window_content = ParentContextService._extract_window(
-                child_content=item.content or "",
-                parent_content=parent_content,
-                window_tokens=window_tokens,
-                llm_provider=llm_provider,
-                llm_model=llm_model,
+            parent_tokens = count_tokens(
+                parent_content, provider=llm_provider, model_name=llm_model
             )
-            windowed += 1
+            if inject_mode == "full":
+                injected = parent_content
+                injected_tokens = parent_tokens
+                if parent_tokens > parent_max_tokens:
+                    injected = truncate_by_tokens(
+                        parent_content, parent_max_tokens,
+                        provider=llm_provider, model_name=llm_model,
+                    )
+                    injected_tokens = count_tokens(
+                        injected, provider=llm_provider, model_name=llm_model
+                    )
+                    truncated += 1
+            else:
+                injected = ParentContextService._extract_window(
+                    child_content=item.content or "",
+                    parent_content=parent_content,
+                    window_tokens=window_tokens,
+                    llm_provider=llm_provider,
+                    llm_model=llm_model,
+                )
+                injected_tokens = count_tokens(
+                    injected, provider=llm_provider, model_name=llm_model
+                )
+                truncated += 1
+
             truncation_details.append({
                 "parent_id": parent_id,
-                "parent_tokens": count_tokens(parent_content, provider=llm_provider, model_name=llm_model),
-                "window_tokens": count_tokens(window_content, provider=llm_provider, model_name=llm_model),
+                "parent_tokens": parent_tokens,
+                "window_tokens": injected_tokens,
+                "inject_mode": inject_mode,
             })
 
             updated_fields = dict(item.custom_fields or {})
@@ -447,10 +476,11 @@ class ParentContextService:
                 "child_content": item.content,
                 "child_count": group["child_count"],
                 "chunk_level": "child",
+                "parent_inject_mode": inject_mode,
             })
             new_results.append(item.model_copy(update={
-                "content": window_content,
+                "content": injected,
                 "custom_fields": updated_fields,
             }))
 
-        return new_results, windowed, fallback_children, truncation_details
+        return new_results, truncated, fallback_children, truncation_details

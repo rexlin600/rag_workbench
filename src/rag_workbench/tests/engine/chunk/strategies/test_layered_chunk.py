@@ -122,6 +122,32 @@ class TestLayeredChunkImpl:
         full_text = " ".join(c.content for c in result)
         assert "Chapter" in full_text
 
+    def test_chunk_includes_headers_by_default(self):
+        """Markdown 切块默认把标题写回正文，避免只留下被剥掉标题的段落。"""
+        strategy = _make_strategy()
+        content = "# 第一章 山边小村\n\n二愣子睁大双眼，直望着茅草和烂泥糊成的黑屋子。\n"
+        docs = [_make_doc(content)]
+        params = {
+            "headers_to_split_on": [{"symbol": "#", "name": "Header 1"}],
+        }
+        result = strategy.chunk(docs, params)
+        assert result
+        assert result[0].content.startswith("# 第一章 山边小村\n")
+        assert "二愣子睁大双眼" in result[0].content
+
+    def test_chunk_include_headers_false_omits_header_text(self):
+        strategy = _make_strategy()
+        content = "# 第一章 山边小村\n\n正文段落。\n"
+        docs = [_make_doc(content)]
+        params = {
+            "headers_to_split_on": [{"symbol": "#", "name": "Header 1"}],
+            "include_headers": False,
+            "strip_headers": True,
+        }
+        result = strategy.chunk(docs, params)
+        assert result
+        assert not result[0].content.startswith("# 第一章 山边小村")
+
     def test_chunk_strip_headers_false_keeps_headers(self):
         strategy = _make_strategy()
         content = "# Title\n\nBody text.\n"

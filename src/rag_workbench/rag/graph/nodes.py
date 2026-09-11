@@ -118,6 +118,8 @@ def _get_node_log_details(node_name: str, state: dict, result: dict) -> str:
             details.append(f"注入后={count}条")
             parent_stats = result.get("parent_stats") or {}
             if parent_stats.get("parent_context_applied"):
+                inject_mode = parent_stats.get("inject_mode") or "window"
+                details.append("模式=父块全文注入" if inject_mode == "full" else "模式=窗口截取")
                 unique_parents = parent_stats.get("unique_parents", 0)
                 cache_hits = parent_stats.get("cache_hits", 0)
                 if unique_parents > 0:
@@ -306,10 +308,23 @@ async def resolve_config(state: dict, *, session, request) -> dict:
             default_preset = next((p for p in presets if p.is_default), presets[0])
             _apply_thinking(resolved, default_preset, thinking_enabled)
 
-        # 4. 检索参数覆盖
-        resolved.retrieval_config.top_k = request.top_k
-        if request.threshold is not None:
-            resolved.retrieval_config.similarity_threshold = request.threshold
+        # 4. 检索参数覆盖：无会话时允许请求体覆盖（评测/调试）；
+        # 有会话快照时 N/K/Rerank 以编排实时配置为准，请求体不得改检索策略。
+        snapshot = state.get("kb_snapshot") if isinstance(state, dict) else None
+        if not snapshot:
+            resolved.retrieval_config.top_k = request.top_k
+            if request.threshold is not None:
+                resolved.retrieval_config.similarity_threshold = request.threshold
+
+            if request.rerank_provider and request.rerank_model:
+                resolved.retrieval_config.enable_rerank = True
+                rerank_svc = RerankConfigService(session)
+                manual_rerank = await rerank_svc.get_by_provider_and_model(request.rerank_provider, request.rerank_model)
+                if manual_rerank:
+                    resolved.rerank_model = manual_rerank
+        else:
+            from rag_workbench.rag.services.chat.kb_snapshot import apply_snapshot_to_request
+            apply_snapshot_to_request(request, snapshot)
 
         # force_rag：评测场景强制走 RAG 路径，禁用自适应路由（防止 no_retrieval 意图导致 contexts 为空）
         if getattr(request, "force_rag", False):
@@ -320,33 +335,6 @@ async def resolve_config(state: dict, *, session, request) -> dict:
                 except Exception:
                     pass
             logger.debug("[配置解析] force_rag=True，已禁用自适应路由")
-
-        if request.rerank_provider and request.rerank_model:
-            resolved.retrieval_config.enable_rerank = True
-            rerank_svc = RerankConfigService(session)
-            manual_rerank = await rerank_svc.get_by_provider_and_model(request.rerank_provider, request.rerank_model)
-            if manual_rerank:
-                resolved.rerank_model = manual_rerank
-
-        # 会话知识库快照覆盖库检索参数（后写覆盖请求体，禁止已有会话改库）
-        snapshot = state.get("kb_snapshot") if isinstance(state, dict) else None
-        if snapshot:
-            from rag_workbench.rag.services.chat.kb_snapshot import (
-                apply_snapshot_to_request,
-                apply_snapshot_to_resolved,
-            )
-            apply_snapshot_to_request(request, snapshot)
-            apply_snapshot_to_resolved(resolved, snapshot)
-            if snapshot.get("enable_rerank") and snapshot.get("rerank_provider") and snapshot.get("rerank_model"):
-                rerank_svc = RerankConfigService(session)
-                frozen_rerank = await rerank_svc.get_by_provider_and_model(
-                    snapshot["rerank_provider"], snapshot["rerank_model"]
-                )
-                if frozen_rerank:
-                    resolved.rerank_model = frozen_rerank
-            elif not snapshot.get("enable_rerank"):
-                resolved.retrieval_config.enable_rerank = False
-                resolved.rerank_model = None
 
         # 5. 提示词覆盖
         if request.prompt_template_id:
@@ -1056,6 +1044,9 @@ async def inject_parent(state: dict, *, service, session, request) -> dict:
     target_count = retrieval_config.rerank_top_n if enable_rerank else retrieval_config.top_k
     answer_llm = getattr(config, "answer_llm", None)
 
+    inject_mode = getattr(retrieval_config, "parent_inject_mode", None) or "window"
+    if inject_mode not in {"window", "full"}:
+        inject_mode = "window"
     new_results, parent_stats = await ParentContextService(session).inject(
         list(search_results.results),
         getattr(search_results, "candidates", None),
@@ -1065,6 +1056,7 @@ async def inject_parent(state: dict, *, service, session, request) -> dict:
         target_count=target_count,
         parent_max_tokens=getattr(retrieval_config, "parent_max_tokens", 8000),
         window_tokens=getattr(retrieval_config, "parent_window_tokens", 600),
+        inject_mode=inject_mode,
         llm_provider=getattr(answer_llm, "provider", None),
         llm_model=getattr(answer_llm, "model_name", None),
     )
@@ -1082,16 +1074,15 @@ async def inject_parent(state: dict, *, service, session, request) -> dict:
         _cache_hits = parent_stats.get("cache_hits", 0)
         if _cache_hits < _unique_parents:
             logger.warning("[父块注入] 缓存未全命中 %d/%d 已从向量库补查", _cache_hits, _unique_parents)
-        _window_tokens = getattr(retrieval_config, "parent_window_tokens", 600)
         if parent_stats.get("truncated", 0) > 0:
             _details = parent_stats.get("truncation_details", [])
             _detail_strs = [
-                f"{d['parent_id']}(父块={d.get('parent_tokens','?')} 窗口={d.get('window_tokens','?')})"
+                f"{d['parent_id']}(父块={d.get('parent_tokens','?')} 注入={d.get('window_tokens','?')})"
                 for d in _details
             ]
             logger.debug(
-                "[父块注入] %d个父块已窗口截取 window_tokens=%d 详情=[%s]",
-                parent_stats["truncated"], _window_tokens, "; ".join(_detail_strs[:3]),
+                "[父块注入] %d个父块已截取/截断 mode=%s 详情=[%s]",
+                parent_stats["truncated"], inject_mode, "; ".join(_detail_strs[:3]),
             )
         if parent_stats.get("fallback_children", 0) > 0:
             logger.warning("[父块注入] %d个父块内容缺失 已降级为子块直出", parent_stats["fallback_children"])

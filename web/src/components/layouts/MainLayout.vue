@@ -61,29 +61,12 @@
           @toggle="toggleSection('文档加工')"
           @expand-sidebar="expandSidebar"
         >
-          <MenuItem :collapsed="isCollapsed" to="/pipeline/document-load" icon="Upload" label="加载文档">加载文档</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/pipeline/document-chunk" icon="Scissors" label="切分文档">切分文档</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/pipeline/document-load" icon="Upload" label="文档加载">文档加载</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/pipeline/document-chunk" icon="Scissors" label="文档切块">文档切块</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/pipeline/document-embed" icon="Box" label="向量嵌入">向量嵌入</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/pipeline/vector-store" icon="Database" label="写入向量">写入向量</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/pipeline/collection-func" icon="Layers" label="管理集合">管理集合</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/pipeline/vector-store" icon="Database" label="向量写入">向量写入</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/pipeline/collection-func" icon="Layers" label="集合管理">集合管理</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/pipeline/similarity-search" icon="Search" label="检索调试">检索调试</MenuItem>
-        </MenuSection>
-
-        <MenuSection
-          v-if="isSystem"
-          :collapsed="isCollapsed"
-          title="资源管理"
-          icon="Folder"
-          :expanded="sectionExpanded['资源管理'] ?? false"
-          :active="route.path.startsWith('/resource')"
-          @toggle="toggleSection('资源管理')"
-          @expand-sidebar="expandSidebar"
-        >
-          <MenuItem :collapsed="isCollapsed" to="/resource/loaded-documents" icon="FileText" label="加载记录">加载记录</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/resource/chunked-documents" icon="Scissors" label="切块记录">切块记录</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/resource/embedded-documents" icon="Box" label="嵌入记录">嵌入记录</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/resource/vector-stores" icon="Database" label="向量分区">向量分区</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/resource/collections" icon="Layers" label="集合列表">集合列表</MenuItem>
         </MenuSection>
 
         <MenuSection
@@ -145,7 +128,9 @@
       <div class="content">
         <router-view v-slot="{ Component }">
           <transition name="fade" mode="out-in">
-            <component :is="Component" />
+            <keep-alive include="KnowledgeChat">
+              <component :is="Component" />
+            </keep-alive>
           </transition>
         </router-view>
       </div>
@@ -382,7 +367,7 @@ const SECTION_BY_PREFIX: [string, string][] = [
   ["/workbench/memory-management", "问答配置"],
   ["/evaluation", "问答评估"],
   ["/pipeline", "文档加工"],
-  ["/resource", "资源管理"],
+  ["/resource", "文档加工"],
   ["/ai-config", "AI 配置"],
   ["/qa-config", "问答配置"],
 ];

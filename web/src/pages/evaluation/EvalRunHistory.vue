@@ -2,13 +2,24 @@
   <div class="flex flex-col h-full bg-gray-50/30">
     <PageHead title="评测任务" subtitle="启动 RAG 系统多维度指标评测，跟踪及分析历史任务进度">
       <template #meta>
-        <button
-          @click="openCreate"
-          class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-white bg-gray-900 rounded-lg hover:bg-gray-800 transition-colors shadow-sm"
-        >
-          <Plus class="h-4 w-4" />
-          发起评测
-        </button>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            @click="loadRuns"
+            :disabled="loading"
+            class="btn"
+          >
+            <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': loading }" />
+            {{ loading ? '刷新中...' : '刷新' }}
+          </button>
+          <button
+            @click="openCreate"
+            class="btn btn-primary"
+          >
+            <Plus class="h-4 w-4" />
+            发起评测
+          </button>
+        </div>
       </template>
     </PageHead>
 
@@ -57,7 +68,7 @@
                 </th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">完成时间</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm min-w-[180px]">备注</th>
-                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm w-32">操作</th>
+                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm min-w-[200px]">操作</th>
               </tr>
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
@@ -108,7 +119,15 @@
                       详情
                     </button>
                     <button
-                      @click="doDelete(run)"
+                      v-if="run.status === 'failed'"
+                      @click="openRetry(run)"
+                      :disabled="retryingId === run.id"
+                      class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors text-amber-600 hover:text-amber-900 hover:underline disabled:opacity-50"
+                    >
+                      {{ retryingId === run.id ? '重试中' : '重试' }}
+                    </button>
+                    <button
+                      @click="openDelete(run)"
                       class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors text-red-600 hover:text-red-900 hover:underline"
                     >
                       删除
@@ -123,7 +142,53 @@
     </div>
 
     <!-- Detail drawer -->
-    <EvalRunDetailDrawer :open="detailOpen" :run="selectedRun" :llm-list="llmList" @close="detailOpen = false" />
+    <EvalRunDetailDrawer
+      :open="detailOpen"
+      :run="selectedRun"
+      :llm-list="llmList"
+      :retrying="selectedRun ? retryingId === selectedRun.id : false"
+      @close="detailOpen = false"
+      @retry="openRetry"
+    />
+
+    <Dialog
+      v-model:visible="retryOpen"
+      title="确认重试"
+      width="max-w-md"
+      close-on-click-outside
+    >
+      <p class="text-sm text-gray-700">
+        将清空「{{ retryTarget?.name || `#${retryTarget?.id}` }}」的本题结果，并按原题目重新执行。
+      </p>
+      <p v-if="retryError" class="mt-3 text-sm text-red-600">{{ retryError }}</p>
+      <template #footer>
+        <button
+          type="button"
+          class="px-5 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors disabled:opacity-50"
+          :disabled="retryingId !== null"
+          @click="retryOpen = false"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="px-6 py-2 border border-transparent rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 transition-colors"
+          :disabled="retryingId !== null"
+          @click="confirmRetry"
+        >
+          {{ retryingId !== null ? '重试中...' : '确认重试' }}
+        </button>
+      </template>
+    </Dialog>
+
+    <DeleteConfirmDialog
+      v-model:visible="deleteOpen"
+      :title="deleteTarget?.name || ''"
+      :message="`确定要删除评测任务「${deleteTarget?.name || `#${deleteTarget?.id}`}」吗？`"
+      :loading="deleting"
+      :error="deleteError"
+      @confirm="confirmDelete"
+    />
 
     <!-- Create run modal -->
     <Teleport to="body">
@@ -339,11 +404,13 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import PageHead from '@/components/ui/PageHead.vue'
-import { X, Plus } from 'lucide-vue-next'
+import Dialog from '@/components/ui/Dialog.vue'
+import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
+import { X, Plus, RefreshCw } from 'lucide-vue-next'
 import MetricScoreCell from '@/components/eval/MetricScoreCell.vue'
 import EvalRunDetailDrawer from '@/components/eval/EvalRunDetailDrawer.vue'
 import {
-  listEvalRuns, createEvalRun, deleteEvalRun, getEvalRun,
+  listEvalRuns, createEvalRun, deleteEvalRun, retryEvalRun, getEvalRun,
   listEvalSets, getEvalSetFilterOptions,
 } from '@/services/eval/evalApi'
 import type { EvalRunRead, EvalSetRead } from '@/services/eval/evalApi'
@@ -354,8 +421,8 @@ import type { LLMConfig } from '@/services/ai-config/llmConfigApi'
 import type { EmbeddingModel } from '@/services/ai-config/embeddingModelApi'
 import { getVectorDatabases } from '@/services/ai-config/vectorDatabaseApi'
 import type { VectorDatabase } from '@/services/ai-config/vectorDatabaseApi'
-import { listCollections } from '@/services/resource/collectionApi'
-import type { CollectionInfo } from '@/services/resource/collectionApi'
+import { listCollections } from '@/services/pipeline/collectionApi'
+import type { CollectionInfo } from '@/services/pipeline/collectionApi'
 
 const loading = ref(false)
 const runs = ref<EvalRunRead[]>([])
@@ -414,10 +481,66 @@ const pollRunning = async () => {
 // ─── Run actions ──────────────────────────────────────────────────────────
 const openDetail = (run: EvalRunRead) => { selectedRun.value = run; detailOpen.value = true }
 
-const doDelete = async (run: EvalRunRead) => {
-  if (!confirm(`确认删除运行「${run.name || `#${run.id}`}」？`)) return
-  await deleteEvalRun(run.id)
-  runs.value = runs.value.filter(r => r.id !== run.id)
+const retryingId = ref<number | null>(null)
+const retryOpen = ref(false)
+const retryTarget = ref<EvalRunRead | null>(null)
+const retryError = ref('')
+
+const openRetry = (run: EvalRunRead) => {
+  retryTarget.value = run
+  retryError.value = ''
+  retryOpen.value = true
+}
+
+const confirmRetry = async () => {
+  const run = retryTarget.value
+  if (!run) return
+  retryError.value = ''
+  retryingId.value = run.id
+  try {
+    const updated = await retryEvalRun(run.id)
+    const idx = runs.value.findIndex(r => r.id === updated.id)
+    if (idx !== -1) runs.value[idx] = updated
+    if (selectedRun.value?.id === updated.id) selectedRun.value = updated
+    retryOpen.value = false
+    schedulePolling()
+  } catch (e: any) {
+    retryError.value = e?.response?.data?.detail || '重试失败'
+  } finally {
+    retryingId.value = null
+  }
+}
+
+const deleteOpen = ref(false)
+const deleteTarget = ref<EvalRunRead | null>(null)
+const deleting = ref(false)
+const deleteError = ref('')
+
+const openDelete = (run: EvalRunRead) => {
+  deleteTarget.value = run
+  deleteError.value = ''
+  deleteOpen.value = true
+}
+
+const confirmDelete = async () => {
+  const run = deleteTarget.value
+  if (!run) return
+  deleteError.value = ''
+  deleting.value = true
+  try {
+    await deleteEvalRun(run.id)
+    runs.value = runs.value.filter(r => r.id !== run.id)
+    if (selectedRun.value?.id === run.id) {
+      selectedRun.value = null
+      detailOpen.value = false
+    }
+    deleteOpen.value = false
+    deleteTarget.value = null
+  } catch (e: any) {
+    deleteError.value = e?.response?.data?.detail || '删除失败'
+  } finally {
+    deleting.value = false
+  }
 }
 
 // ─── Create run modal ─────────────────────────────────────────────────────

@@ -13,6 +13,7 @@ from typing import Any, AsyncGenerator, Callable, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
+from rag_workbench.engine.structured.record_util import extract_record_from_metadata
 from rag_workbench.schemas.pipeline.dto.load_structure_dto import (
     LoadingInfo,
     LoadingMetadata,
@@ -40,6 +41,20 @@ class LoadDocumentService:
         self.load_dir = Path(load_dir)
         self.load_dir.mkdir(parents=True, exist_ok=True)
         self.logger = logger
+
+    @staticmethod
+    def _serialize_loaded_item(doc: Any, item_id: str) -> Dict[str, Any]:
+        """落盘一条加载结果；结构化文档额外保留 record。"""
+        content = doc.content if hasattr(doc, "content") else str(doc)
+        item: Dict[str, Any] = {
+            "id": item_id,
+            "content": content,
+            "word_count": len(content) if content else 0,
+        }
+        record = extract_record_from_metadata(getattr(doc, "metadata", None))
+        if record:
+            item["record"] = record
+        return item
 
     def _extract_defaults(self, parameters: Optional[List[Dict[str, Any]]]) -> Dict[str, Any]:
         """
@@ -162,9 +177,7 @@ class LoadDocumentService:
 
         documents_list = []
         for idx, doc in enumerate(documents, start=1):
-            content = doc.content if hasattr(doc, 'content') else str(doc)
-            word_count = len(content) if content else 0
-            documents_list.append({"id": f"{metadata_id}_{idx}", "content": content, "word_count": word_count})
+            documents_list.append(self._serialize_loaded_item(doc, f"{metadata_id}_{idx}"))
 
         from rag_workbench.utils.datahub.file_util import write_jsonl_file
 
@@ -317,9 +330,7 @@ class LoadDocumentService:
                 batch_documents = []
 
                 for idx, doc in enumerate(batch, start=i + 1):
-                    content = doc.content if hasattr(doc, 'content') else str(doc)
-                    word_count = len(content) if content else 0
-                    item = {"id": f"{metadata_id}_{idx}", "content": content, "word_count": word_count}
+                    item = self._serialize_loaded_item(doc, f"{metadata_id}_{idx}")
                     batch_documents.append(item)
                     all_documents_list.append(item)
 

@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import * as authApi from '@/services/auth/authApi'
 import { createLogger } from '@/utils/logger'
+import { useQASessionStore } from '@/stores/qaSessionStore'
 
 const logger = createLogger('userStore')
 
@@ -83,6 +84,7 @@ export const useUserStore = defineStore('user', () => {
       currentUser.value = null
       localStorage.removeItem('access_token')
       localStorage.removeItem('user_info')
+      useQASessionStore().clearHeaderCache()
     }
   }
 
@@ -105,6 +107,7 @@ export const useUserStore = defineStore('user', () => {
       currentUser.value = null
       localStorage.removeItem('access_token')
       localStorage.removeItem('user_info')
+      useQASessionStore().clearHeaderCache()
       return false
     }
   }

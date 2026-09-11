@@ -54,7 +54,7 @@
             <input
               v-model="form.email"
               type="email"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900 focus:border-transparent"
+              class="input"
               placeholder="name@example.com"
               required
             />
@@ -68,13 +68,13 @@
               <input
                 v-model="form.password"
                 :type="showPassword ? 'text' : 'password'"
-                class="w-full rounded-lg border border-gray-300 px-3 py-2.5 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900 focus:border-transparent"
+                class="input pr-10"
                 placeholder="请输入密码"
                 required
               />
               <button
                 type="button"
-                class="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                class="unstyled absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
                 @click="showPassword = !showPassword"
                 tabindex="-1"
               >
@@ -99,7 +99,7 @@
 
           <button
             type="submit"
-            class="w-full py-2.5 rounded-lg bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 transition-colors mt-2"
+            class="btn btn-primary btn-lg w-full mt-2"
             :disabled="loading"
           >
             {{ loading ? '登录中...' : '登录' }}
