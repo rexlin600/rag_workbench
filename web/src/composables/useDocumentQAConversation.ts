@@ -14,6 +14,21 @@ type StreamOutcome = 'done' | 'cancelled' | 'error' | 'detached' | 'dropped'
 const TERMINAL_TASK_STATUSES = new Set(['done', 'error', 'cancelled'])
 const GENERATION_FAILED_ANSWER = '本次回答生成失败，请重试。'
 
+function formatSubmitError(err: any): string {
+  const detail = err?.response?.data?.detail
+  if (Array.isArray(detail) && detail.length) {
+    return detail.map((item: any) => {
+      const loc = Array.isArray(item.loc)
+        ? item.loc.filter((part: unknown) => part !== 'body').join('.')
+        : ''
+      const msg = item.msg || '参数校验失败'
+      return loc ? `${loc}: ${msg}` : msg
+    }).join('；')
+  }
+  if (typeof detail === 'string' && detail) return detail
+  return err?.message || '提交问答失败'
+}
+
 function readActiveTasks(): Record<string, ActiveTaskEntry> {
   try {
     return JSON.parse(appStorage.getItem(STORAGE_KEYS.ACTIVE_TASKS) || '{}')
@@ -585,7 +600,10 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
       }
     }
 
-    const request = requestOverride ?? options.buildRequestPayload(questionText)
+    const request = {
+      ...(requestOverride ?? options.buildRequestPayload(questionText)),
+      session_id: sessionId,
+    }
     const llmParameters = request?.llm_parameters || {}
     const enableStream = llmParameters.stream !== false
     const isTaskMode = enableStream && Boolean(options.submitQuestion)
@@ -605,7 +623,7 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
           try {
             submitResult = await options.submitQuestion(request, cid, askOptions.persistUser)
           } catch (err: any) {
-            options.toast.error(err.message || '提交问答失败')
+            options.toast.error(formatSubmitError(err))
             isProcessing.value = false
             currentStreamSessionId.value = null
             return
@@ -782,7 +800,8 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
       options.toast.warning('未找到对应的提问，无法重新生成')
       return
     }
-    await startAsk(questionText, { persistUser: false, pushUser: false })
+    // 作为新一轮提问展示并落库，避免新回答出现在底部却对不上问题
+    await startAsk(questionText, { persistUser: true, pushUser: true })
   }
 
   return {

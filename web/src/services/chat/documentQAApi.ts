@@ -173,7 +173,15 @@ export async function submitQATask(
   userClientId: string,
   persistUser = true
 ): Promise<QASubmitResponse> {
-  const payload = { ...request, user_client_id: userClientId, persist_user: persistUser }
+  const payload: Record<string, unknown> = {
+    ...request,
+    user_client_id: userClientId,
+    persist_user: persistUser,
+  }
+  if (payload.preset_id != null) payload.preset_id = String(payload.preset_id)
+  Object.keys(payload).forEach((key) => {
+    if (payload[key] === undefined) delete payload[key]
+  })
   return await api.post<QASubmitResponse>('/api/v1/document-qa/submit', payload)
 }
 

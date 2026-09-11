@@ -40,7 +40,12 @@
           </div>
           <span v-if="isStreaming" class="streaming-cursor"></span>
 
-          <div v-if="message.status === 'failed'" class="status-error-inline">
+          <div v-if="isGenerationFailed" class="status-error-inline">
+            <AlertCircle :size="12" />
+            <span>生成失败</span>
+            <button class="retry-link" @click="$emit('regenerate', message._listIndex)">重试</button>
+          </div>
+          <div v-else-if="message.status === 'failed'" class="status-error-inline">
             <AlertCircle :size="12" />
             <span>保存失败</span>
             <button class="retry-link" @click="$emit('retry', message)">重试</button>
@@ -117,6 +122,7 @@ import AnswerMetaBar from './AnswerMetaBar.vue'
 import CitationsList from './CitationsList.vue'
 import MarkdownPreview from './MarkdownPreview.vue'
 import { repairAnswerCitations } from '../../utils/citationRepair'
+import { parentInjectDescription, parentInjectLabel, resolveParentInjectMode } from '../../utils/parentInject'
 
 type AnyRecord = Record<string, any>
 
@@ -146,6 +152,10 @@ const emit = defineEmits<{
 const isUserMessage = computed(() => {
   return props.message.role === 'user' || props.message.type === 'question'
 })
+
+const isGenerationFailed = computed(() => (
+  props.message.generationOutcome === 'error' || Boolean(props.message.qaStats?.generation_failed)
+))
 
 const reasoningText = computed(() => (
   props.message.thought_content || props.message.reasoningContent || ''
@@ -284,9 +294,10 @@ const processRows = computed(() => {
     })
   }
   if (stats.parent_context_applied) {
+    const mode = resolveParentInjectMode(stats.parent_stats)
     rows.push({
-      key: '窗口截取',
-      val: 'Sentence-Window：以命中子块为中心截取父块上下文窗口',
+      key: parentInjectLabel(mode),
+      val: parentInjectDescription(mode),
     })
   }
   return rows

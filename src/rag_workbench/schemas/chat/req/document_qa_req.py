@@ -1,6 +1,6 @@
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class DocumentQARequest(BaseModel):
@@ -14,7 +14,7 @@ class DocumentQARequest(BaseModel):
     embedding_provider: str = Field(..., description="嵌入模型提供商")
     embedding_model: str = Field(..., description="嵌入模型名称")
     dimension: Optional[int] = Field(None, description="向量维度")
-    top_k: int = Field(5, ge=1, le=100, description="召回数量")
+    top_k: int = Field(5, ge=1, le=1000, description="召回数量 Top-K，上限与问答编排 retrieve_n 一致")
     threshold: Optional[float] = Field(None, ge=0.0, le=1.0, description="相似度阈值")
     filter_expression: Optional[str] = Field(None, description="过滤表达式")
     metric_type: Optional[str] = Field("COSINE", description="相似度度量类型")
@@ -39,6 +39,13 @@ class DocumentQARequest(BaseModel):
     user_id: Optional[int] = Field(None, description="用户 ID（服务内部注入，长期记忆召回用；不由客户端传入）")
     force_rag: bool = Field(False, description="强制走 RAG 检索路径，忽略自适应路由（评测场景使用，防止 no_retrieval 意图导致 contexts 为空）")
     eval_mode: bool = Field(False, description="评测轻量模式：跳过查询重写、查询扩展、生成自检，减少每题 LLM 调用次数，提升评测吞吐，同时避免触发 API 限流")
+
+    @field_validator("preset_id", mode="before")
+    @classmethod
+    def _coerce_preset_id(cls, value: Any) -> Optional[str]:
+        if value is None or value == "":
+            return None
+        return str(value)
 
     model_config = ConfigDict(
         json_schema_extra={
