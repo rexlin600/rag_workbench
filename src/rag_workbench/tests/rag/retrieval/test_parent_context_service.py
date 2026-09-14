@@ -294,6 +294,81 @@ class TestRerankItems:
         assert new_results[0].custom_fields["parent_injected"] is True
 
 
+class TestExpandForRerank:
+    async def test_expands_copy_with_parent_window_without_polluting_child(self, fake_redis):
+        child_content = "天哭现身"
+        parent = ("前情" * 200) + child_content + "韩立祭出辟邪神雷灭杀其元婴" + ("后文" * 200)
+        child_start = parent.index(child_content)
+        child = _item("c1", content=child_content, parent_id="p1")
+        child.custom_fields.update({
+            "child_start": child_start,
+            "child_end": child_start + len(child_content),
+        })
+        original_fields = dict(child.custom_fields)
+
+        service = ParentContextService()
+        p1, p2 = _patch_env(fake_redis, _make_store({"p1": parent}))
+        with p1, p2:
+            expanded, stats = await service.expand_for_rerank(
+                [child],
+                provider="Alibaba",
+                vector_db_name="DashVector",
+                collection_name="fanren_story",
+                window_tokens=120,
+            )
+
+        assert expanded[0].id == child.id
+        assert "天哭" in expanded[0].content
+        assert "辟邪神雷" in expanded[0].content
+        assert expanded[0].metadata == child.metadata
+        assert expanded[0].custom_fields == original_fields
+        assert "child_content" not in expanded[0].custom_fields
+        assert child.content == child_content
+        assert stats["contextualized"] == 1
+        assert stats["fallback"] == 0
+
+    async def test_missing_parent_returns_original_child(self, fake_redis):
+        child = _item("c1", content="原始子块", parent_id="missing")
+        service = ParentContextService()
+        p1, p2 = _patch_env(fake_redis, _make_store({}))
+        with p1, p2:
+            expanded, stats = await service.expand_for_rerank(
+                [child],
+                provider="Alibaba",
+                vector_db_name="DashVector",
+                collection_name="fanren_story",
+                window_tokens=120,
+            )
+
+        assert expanded[0] is child
+        assert expanded[0].content == "原始子块"
+        assert stats["contextualized"] == 0
+        assert stats["fallback"] == 1
+
+    async def test_parent_fetch_failure_returns_all_original_children(self, fake_redis):
+        children = [
+            _item("c1", content="子块一", parent_id="p1"),
+            _item("c2", content="子块二", parent_id="p2"),
+        ]
+        store = _make_store({})
+        store.get_vectors_by_doc_ids.side_effect = RuntimeError("vector store unavailable")
+        service = ParentContextService()
+        p1, p2 = _patch_env(fake_redis, store)
+        with p1, p2:
+            expanded, stats = await service.expand_for_rerank(
+                children,
+                provider="Alibaba",
+                vector_db_name="DashVector",
+                collection_name="fanren_story",
+                window_tokens=120,
+            )
+
+        assert expanded is children
+        assert stats["contextualized"] == 0
+        assert stats["fallback"] == 2
+        assert stats["reason"].startswith("parent_fetch_degraded")
+
+
 class TestInjectMode:
     async def test_window_mode_keeps_child_neighborhood(self, fake_redis):
         child = "命中子块锚点"
@@ -329,6 +404,44 @@ class TestInjectMode:
         assert new_results[0].custom_fields["parent_inject_mode"] == "full"
         assert stats["inject_mode"] == "full"
         assert stats["truncated"] == 0
+
+    async def test_window_mode_uses_precise_offset_when_available(self, fake_redis):
+        """child_start/child_end 精确命中时应直接按偏移开窗，而非退化为头部截取；
+        且这条路径不应计入 head_fallback 统计。"""
+        child = "命中子块锚点"
+        # 构造一个父块中包含两处相同文本，只有精确偏移才能定位到第二处（真实命中位置）
+        decoy = "干扰" * 800
+        parent = decoy + child + ("后" * 800)
+        child_start = len(decoy)
+        child_end = child_start + len(child)
+
+        service = ParentContextService()
+        store = _make_store({"p1": parent})
+        p1, p2 = _patch_env(fake_redis, store)
+        item = _item("c1", content=child, parent_id="p1")
+        item.custom_fields["child_start"] = child_start
+        item.custom_fields["child_end"] = child_end
+        with p1, p2:
+            new_results, stats = await service.inject(
+                [item], None, **_kwargs(inject_mode="window", window_tokens=120),
+            )
+        assert child in new_results[0].content
+        assert stats["head_fallback"] == 0
+
+    async def test_window_mode_falls_back_to_head_when_no_match(self, fake_redis):
+        """既无精确偏移，字符串查找也定位不到时，退化为头部截取，且计入 head_fallback。"""
+        service = ParentContextService()
+        parent = "父块正文" * 500
+        store = _make_store({"p1": parent})
+        p1, p2 = _patch_env(fake_redis, store)
+        with p1, p2:
+            new_results, stats = await service.inject(
+                [_item("c1", content="完全不在父块中的摘要文本", parent_id="p1")],
+                None,
+                **_kwargs(inject_mode="window", window_tokens=120),
+            )
+        assert new_results[0].content.startswith("父块正文")
+        assert stats["head_fallback"] == 1
 
     async def test_full_mode_truncates_from_start(self, fake_redis):
         service = ParentContextService()

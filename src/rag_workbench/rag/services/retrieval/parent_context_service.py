@@ -49,6 +49,91 @@ class ParentContextService:
     def __init__(self, session: Optional[AsyncSession] = None):
         self.session = session
 
+    async def expand_for_rerank(
+        self,
+        results: List[Any],
+        *,
+        provider: str,
+        vector_db_name: str,
+        collection_name: str,
+        window_tokens: int,
+        llm_provider: Optional[str] = None,
+        llm_model: Optional[str] = None,
+    ) -> Tuple[List[Any], Dict[str, Any]]:
+        """为 Rerank 构造父块局部窗口副本，不改变原始召回结果。"""
+        parent_ids = [
+            parent_id
+            for item in results
+            if (parent_id := (item.custom_fields or {}).get("parent_id"))
+        ]
+        try:
+            parent_contents, fetch_stats = await self._fetch_parents(
+                parent_ids,
+                provider,
+                vector_db_name,
+                collection_name,
+            )
+        except Exception as exc:
+            logger.warning("[Rerank上下文] 父块读取失败，全部回退子块: %s", exc)
+            return results, {
+                "contextualized": 0,
+                "fallback": len(results),
+                "head_fallback": 0,
+                "reason": f"parent_fetch_degraded: {exc}",
+            }
+
+        expanded: List[Any] = []
+        contextualized = 0
+        head_fallback = 0
+        for item in results:
+            fields = item.custom_fields or {}
+            parent_content = parent_contents.get(fields.get("parent_id"))
+            if not parent_content:
+                expanded.append(item)
+                continue
+
+            try:
+                window, used_head_fallback = self._extract_window(
+                    child_content=item.content or "",
+                    parent_content=parent_content,
+                    window_tokens=window_tokens,
+                    llm_provider=llm_provider,
+                    llm_model=llm_model,
+                    child_start=fields.get("child_start"),
+                    child_end=fields.get("child_end"),
+                )
+            except Exception as exc:
+                logger.warning(
+                    "[Rerank上下文] 父窗口构造失败，回退子块 child_id=%s: %s",
+                    item.id,
+                    exc,
+                )
+                expanded.append(item)
+                continue
+
+            # 仅替换临时副本正文；ID、metadata、custom_fields 均沿用原子块，
+            # 避免父正文或 child_content 泄漏到最终检索结果。
+            expanded.append(item.model_copy(update={"content": window}))
+            contextualized += 1
+            head_fallback += int(used_head_fallback)
+
+        stats = {
+            **fetch_stats,
+            "contextualized": contextualized,
+            "fallback": len(results) - contextualized,
+            "head_fallback": head_fallback,
+            "window_tokens": window_tokens,
+        }
+        logger.debug(
+            "[Rerank上下文] 候选=%d 上下文化=%d 回退=%d 头部兜底=%d window_tokens=%d",
+            len(results),
+            stats["contextualized"],
+            stats["fallback"],
+            stats["head_fallback"],
+            window_tokens,
+        )
+        return expanded, stats
+
     async def inject(
         self,
         results: List[Any],
@@ -150,7 +235,7 @@ class ParentContextService:
                     len(ref_fallback_ids) - len(ref_contents),
                 )
 
-            new_results, truncated, fallback_children, truncation_details = self._assemble(
+            new_results, truncated, fallback_children, head_fallback, truncation_details = self._assemble(
                 groups,
                 parent_contents,
                 inject_mode=inject_mode,
@@ -170,14 +255,22 @@ class ParentContextService:
                 "truncated": truncated,
                 "truncation_details": truncation_details,
                 "fallback_children": fallback_children,
+                "head_fallback": head_fallback,
                 "injected": len(new_results),
                 "latency_ms": round((time.time() - start) * 1000, 1),
             })
+            if inject_mode == "window" and head_fallback:
+                logger.warning(
+                    "[父块注入][诊断] window 模式下 %d/%d 个子块未定位到精确位置，"
+                    "降级为父块头部截取（多为旧数据缺少 child_start/child_end，"
+                    "重新入库后可恢复精确定位）",
+                    head_fallback, truncated,
+                )
             logger.debug(
-                "[父块注入] 完成 候选=%d 去重合并=%d 回补=%d 父块=%d 缓存命中=%d 反查=%d 截断=%d 降级子块=%d 耗时=%.1fms",
+                "[父块注入] 完成 候选=%d 去重合并=%d 回补=%d 父块=%d 缓存命中=%d 反查=%d 截断=%d 头部兜底=%d 降级子块=%d 耗时=%.1fms",
                 len(pool), dedup_merged, backfilled, len(parent_ids),
                 stats.get("cache_hits", 0), stats.get("fetched", 0),
-                truncated, fallback_children, stats["latency_ms"],
+                truncated, head_fallback, fallback_children, stats["latency_ms"],
             )
             return new_results, stats
         except Exception as e:
@@ -354,29 +447,53 @@ class ParentContextService:
         window_tokens: int,
         llm_provider: Optional[str] = None,
         llm_model: Optional[str] = None,
-    ) -> str:
+        child_start: Optional[int] = None,
+        child_end: Optional[int] = None,
+    ) -> Tuple[str, bool]:
         """
         从父块中提取以子块命中位置为中心的窗口片段（Sentence-Window）。
 
         窗口分配：子块前 1/3，子块及后文 2/3（叙事文本中答案多在命中区域之后）。
-        子块文本未在父块中找到时（摘要型/改写型子块），降级为从父块头部截取。
-        """
-        child_stripped = child_content.strip() if child_content else ""
-        child_pos = parent_content.find(child_stripped) if child_stripped else -1
 
-        if child_pos == -1:
-            return truncate_by_tokens(
+        定位方式（优先级从高到低）：
+        1. 精确偏移：切块阶段已算好 child_start/child_end（子块正文在父块全文中的
+           字符区间），直接使用，不受入库后文本清洗/重写差异影响，100% 命中。
+        2. 字符串查找兜底：仅当偏移缺失时（旧数据未带 child_start/child_end，或
+           摘要型/改写型子块），退化为在父块中 find 子块原文定位。
+        3. 头部截断兜底：以上两种都定位不到时，才退化为从父块头部截取——
+           这是最后一道防线，不应作为常态命中路径。
+
+        Returns:
+            (窗口文本, 是否命中头部截断兜底)
+        """
+        pos: Optional[Tuple[int, int]] = None
+
+        if (
+            child_start is not None
+            and child_end is not None
+            and 0 <= child_start < child_end <= len(parent_content)
+        ):
+            pos = (child_start, child_end)
+        else:
+            child_stripped = child_content.strip() if child_content else ""
+            child_pos = parent_content.find(child_stripped) if child_stripped else -1
+            if child_pos != -1:
+                pos = (child_pos, child_pos + len(child_stripped))
+
+        if pos is None:
+            window = truncate_by_tokens(
                 parent_content, window_tokens,
                 provider=llm_provider, model_name=llm_model,
             )
+            return window, True
 
-        child_end = child_pos + len(child_stripped)
+        hit_start, hit_end = pos
         # 中文约 1 char/token，窗口字符数 ≈ token 数
         before_chars = window_tokens // 3
         after_chars = window_tokens * 2 // 3
 
-        start = max(0, child_pos - before_chars)
-        end = min(len(parent_content), child_end + after_chars)
+        start = max(0, hit_start - before_chars)
+        end = min(len(parent_content), hit_end + after_chars)
         window = parent_content[start:end]
 
         # 精确 token 控制（字符估算有误差时兜底）
@@ -385,7 +502,7 @@ class ParentContextService:
                 window, window_tokens,
                 provider=llm_provider, model_name=llm_model,
             )
-        return window
+        return window, False
 
     @staticmethod
     def _assemble(
@@ -398,7 +515,7 @@ class ParentContextService:
         llm_provider: Optional[str],
         llm_model: Optional[str],
         ref_contents: Optional[Dict[str, str]] = None,
-    ) -> Tuple[List[Any], int, int, List[Dict[str, Any]]]:
+    ) -> Tuple[List[Any], int, int, int, List[Dict[str, Any]]]:
         """
         组装最终结果：父块内容替换子块内容。
 
@@ -407,11 +524,12 @@ class ParentContextService:
         父块缺失时优先用 ref_chunk_id 兜底，仍缺失则回退子块直出。
 
         Returns:
-            (结果列表, 截取/截断数, 回退子块直出的组数, 截取详情列表)
+            (结果列表, 截取/截断数, 回退子块直出的组数, 头部截断兜底数, 截取详情列表)
         """
         new_results: List[Any] = []
         truncated = 0
         fallback_children = 0
+        head_fallback = 0
         truncation_details: List[Dict[str, Any]] = []
 
         for group in groups:
@@ -449,17 +567,27 @@ class ParentContextService:
                     )
                     truncated += 1
             else:
-                injected = ParentContextService._extract_window(
+                child_fields = item.custom_fields or {}
+                injected, used_head_fallback = ParentContextService._extract_window(
                     child_content=item.content or "",
                     parent_content=parent_content,
                     window_tokens=window_tokens,
                     llm_provider=llm_provider,
                     llm_model=llm_model,
+                    child_start=child_fields.get("child_start"),
+                    child_end=child_fields.get("child_end"),
                 )
                 injected_tokens = count_tokens(
                     injected, provider=llm_provider, model_name=llm_model
                 )
                 truncated += 1
+                if used_head_fallback:
+                    head_fallback += 1
+                    logger.debug(
+                        "[父块注入] 子块未定位到父块中的精确位置，降级为父块头部截取 "
+                        "parent_id=%s child_id=%s",
+                        parent_id, item.id,
+                    )
 
             truncation_details.append({
                 "parent_id": parent_id,
@@ -483,4 +611,4 @@ class ParentContextService:
                 "custom_fields": updated_fields,
             }))
 
-        return new_results, truncated, fallback_children, truncation_details
+        return new_results, truncated, fallback_children, head_fallback, truncation_details

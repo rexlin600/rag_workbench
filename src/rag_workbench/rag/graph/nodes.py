@@ -114,6 +114,11 @@ def _get_node_log_details(node_name: str, state: dict, result: dict) -> str:
             tokens = getattr(res_obj, "rerank_tokens", 0)
             if tokens:
                 details.append(f"Tokens={tokens}")
+            context_stats = result.get("rerank_context_stats") or {}
+            if context_stats.get("contextualized", 0):
+                details.append(f"父窗口={context_stats['contextualized']}条")
+            if context_stats.get("fallback", 0):
+                details.append(f"子块回退={context_stats['fallback']}条")
         elif node_name == "inject_parent":
             res_obj = result.get("search_results")
             count = len(getattr(res_obj, "results", []) or [])
@@ -886,6 +891,25 @@ async def rerank(state: dict, *, service, session, request) -> dict:
 
     query_text = state.get("query_text") or state.get("question", "")
     results = list(getattr(merged_results, "results", []) or [])
+    original_by_id = {str(item.id): item for item in results}
+    rerank_inputs = results
+    context_stats = {"contextualized": 0, "fallback": len(results)}
+
+    if getattr(retrieval_config, "enable_parent_context", False):
+        from rag_workbench.rag.services.retrieval.parent_context_service import (
+            ParentContextService,
+        )
+
+        answer_llm = getattr(config, "answer_llm", None)
+        rerank_inputs, context_stats = await ParentContextService(session).expand_for_rerank(
+            results,
+            provider=request.provider,
+            vector_db_name=request.vector_db_name,
+            collection_name=request.collection_name,
+            window_tokens=getattr(retrieval_config, "parent_window_tokens", 600),
+            llm_provider=getattr(answer_llm, "provider", None),
+            llm_model=getattr(answer_llm, "model_name", None),
+        )
 
     logger.debug(
         "[Rerank] 开始精排 查询=%r 候选数=%d top_n=%d 阈值=%.2f",
@@ -903,7 +927,7 @@ async def rerank(state: dict, *, service, session, request) -> dict:
     _rerank_start = time.time()
     rerank_resp = await rerank_strategy.rerank(
         query=query_text,
-        search_results=results,
+        search_results=rerank_inputs,
         top_n=retrieval_config.rerank_top_n,
     )
     rerank_time = time.time() - _rerank_start
@@ -912,15 +936,16 @@ async def rerank(state: dict, *, service, session, request) -> dict:
     # 构建Rerank结果项
     rerank_items: List[RerankResultItem] = []
     for rr in rerank_resp.results:
+        original = original_by_id[str(rr.id)]
         rerank_items.append(RerankResultItem(
-            id=rr.id,
+            id=original.id,
             original_rank=rr.original_rank,
             original_score=rr.original_score,
             original_raw_score=rr.original_raw_score,
             score=rr.rerank_score,
-            content=rr.content,
-            metadata=rr.metadata,
-            custom_fields=rr.custom_fields,
+            content=original.content,
+            metadata=original.metadata,
+            custom_fields=original.custom_fields,
             rerank_score=rr.rerank_score,
             rerank_rank=rr.rerank_rank,
             score_delta=rr.score_delta,
@@ -963,6 +988,7 @@ async def rerank(state: dict, *, service, session, request) -> dict:
         "rerank_applied": True,
         "rerank_time": rerank_time,
         "rerank_tokens": rerank_tokens,
+        "rerank_context_stats": context_stats,
     }
 
 

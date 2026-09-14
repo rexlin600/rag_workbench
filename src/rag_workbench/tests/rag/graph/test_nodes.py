@@ -238,6 +238,110 @@ class TestMergeResultsNode:
         asyncio.get_event_loop().run_until_complete(_run())
 
 
+class TestRerankNode:
+    def test_scores_parent_windows_but_returns_original_children(self):
+        async def _run():
+            from rag_workbench.engine.rerank.types import RerankResponse, RerankResult
+            from rag_workbench.rag.graph.nodes import rerank
+            from rag_workbench.rag.services.retrieval.search_types import (
+                VectorSearchResponseData,
+                VectorSearchResultItem,
+            )
+
+            child = VectorSearchResultItem(
+                id="c1",
+                content="天哭现身",
+                metadata={"source": "chapter"},
+                custom_fields={"parent_id": "p1", "child_start": 10, "child_end": 14},
+                score=0.4,
+                raw_score=0.35,
+                rank=1,
+            )
+            expanded = child.model_copy(update={"content": "天哭现身。韩立用辟邪神雷灭杀其元婴。"})
+            rerank_response = RerankResponse(
+                results=[RerankResult(
+                    id="c1",
+                    original_rank=1,
+                    original_score=0.4,
+                    original_raw_score=0.35,
+                    content=expanded.content,
+                    metadata={"temporary": True},
+                    custom_fields={"temporary": True},
+                    rerank_score=0.95,
+                    rerank_rank=1,
+                    score_delta=0.55,
+                    rank_delta=0,
+                    provider_raw_data={"rerank_score": 0.95},
+                )],
+                total=1,
+                query="韩立如何击杀天哭",
+                model_used="reranker",
+                execution_time=5.0,
+                provider="test",
+                recall_count=1,
+                rerank_count=1,
+                rerank_tokens=42,
+            )
+            strategy = MagicMock()
+            strategy.rerank = AsyncMock(return_value=rerank_response)
+
+            retrieval = MagicMock()
+            retrieval.enable_rerank = True
+            retrieval.enable_parent_context = True
+            retrieval.enable_hybrid_search = True
+            retrieval.rerank_top_n = 1
+            retrieval.rerank_threshold = None
+            retrieval.parent_window_tokens = 1000
+            config = MagicMock()
+            config.retrieval_config = retrieval
+            config.rerank_model = MagicMock(
+                provider="test", model_name="reranker", tokenizer_path=None
+            )
+            config.answer_llm = MagicMock(provider="alibaba", model_name="qwen-max")
+            response = VectorSearchResponseData(results=[child], total=1)
+            request = MagicMock(
+                provider="Alibaba",
+                vector_db_name="DashVector",
+                collection_name="fanren_story",
+            )
+
+            with (
+                patch(
+                    "rag_workbench.rag.graph.nodes.RerankStrategyFactory.create",
+                    return_value=strategy,
+                ),
+                patch(
+                    "rag_workbench.rag.services.retrieval.parent_context_service."
+                    "ParentContextService.expand_for_rerank",
+                    new=AsyncMock(return_value=(
+                        [expanded], {"contextualized": 1, "fallback": 0}
+                    )),
+                ) as expand,
+            ):
+                result = _without_trace(await rerank(
+                    {
+                        "question": "韩立如何击杀天哭",
+                        "query_text": "韩立击杀天哭的过程",
+                        "config": config,
+                        "merged_results": response,
+                    },
+                    service=MagicMock(),
+                    session=MagicMock(),
+                    request=request,
+                ))
+
+            assert strategy.rerank.await_args.kwargs["search_results"] == [expanded]
+            assert result["search_results"].results[0].content == child.content
+            assert result["search_results"].results[0].metadata == child.metadata
+            assert result["search_results"].results[0].custom_fields == child.custom_fields
+            assert result["rerank_context_stats"] == {"contextualized": 1, "fallback": 0}
+            assert expand.await_args.kwargs["window_tokens"] == 1000
+            assert expand.await_args.kwargs["llm_provider"] == "alibaba"
+            assert expand.await_args.kwargs["llm_model"] == "qwen-max"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+
 class TestCheckRetrievalHit:
     def test_no_hit_returns_early_return(self):
         async def _run():
