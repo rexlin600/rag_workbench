@@ -11,6 +11,7 @@ from typing import List, Optional, Union
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.engine.embed.factory import EmbeddingStrategyFactory
+from rag_workbench.engine.sparse_encoder import _tokenize, pick_quota_terms
 from rag_workbench.engine.vector.search.factory import VectorStoreStrategyFactory
 from rag_workbench.engine.rerank.factory import RerankStrategyFactory
 from rag_workbench.rag.services.retrieval.search_types import (
@@ -25,6 +26,7 @@ from rag_workbench.utils.parameter_util import parameters_to_dict
 from rag_workbench.services.configuration.vector_database_crud_service import VectorDatabaseCRUDService
 from rag_workbench.services.configuration.embedding_config_crud_service import EmbeddingConfigCRUDService
 from rag_workbench.core.rate_limit import SemaphorePool
+from rag_workbench.rag.services.retrieval.rrf import rrf_fuse
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +66,36 @@ def _get_session_lock(session: AsyncSession) -> asyncio.Lock:
         except TypeError:
             pass
     return lock
+
+
+def _raw_to_items(
+    raw_results,
+    request: SimilaritySearchRequest,
+) -> List[VectorSearchResultItem]:
+    """将向量库原始命中转为检索条目，并按需丢掉父块。"""
+    results: List[VectorSearchResultItem] = []
+    dropped = 0
+    for r in getattr(raw_results, "results", []) or []:
+        custom_fields = r.custom_fields if hasattr(r, "custom_fields") else {}
+        if request.exclude_parent_chunks and (custom_fields or {}).get("chunk_level") == "parent":
+            dropped += 1
+            continue
+        results.append(VectorSearchResultItem(
+            id=str(r.id),
+            content=r.content or "",
+            vector=r.vector if hasattr(r, "vector") else [],
+            metadata=r.metadata if hasattr(r, "metadata") else {},
+            custom_fields=custom_fields,
+            score=r.score,
+            raw_score=getattr(r, "raw_score", r.score),
+            rank=len(results) + 1,
+        ))
+    if dropped:
+        logger.info(
+            "[检索] 父子切块过滤：剔除父块命中 %d 条 collection=%s",
+            dropped, request.collection_name,
+        )
+    return results
 
 
 def _embed_config_from_record(emb_record) -> dict:
@@ -127,39 +159,30 @@ async def search(
     if session:
         async with _get_session_lock(session):
             await _load_db_configs()
-
-    embed_strategy = EmbeddingStrategyFactory.create(
-        provider=request.embedding_provider,
-        model_name=request.embedding_model,
-        model_config=embed_config,
-    )
-    # Provider-Aware Semaphore：限制同时进入 embed API 的并发数，防止多用户叠加触发厂商限速
-    # 并发上限由 get_concurrency_limit(provider, "embed") 决定，支持环境变量覆盖
-    # 例：EMBED_CONCURRENCY_ALIBABA=5  EMBED_CONCURRENCY_ZHIPUAI=8
-    async with _get_embed_sem_pool().acquire(request.embedding_provider, "embed"):
-        vectors = await asyncio.to_thread(
-            embed_strategy.embed, request.query_text, request.dimension or 1024
-        )
-    query_vector = vectors if isinstance(vectors, list) and vectors and isinstance(vectors[0], float) else vectors[0]
-
-    # 2. Vector Search
-    # Rerank 需要更宽的召回窗口（recall_top_k），否则只取 top_k
-    search_start = time.time()
-    # Rerank 与父块回补（keep_candidates）均需要更宽的召回窗口
-    _need_wider_recall = bool(request.rerank_provider) or request.keep_candidates
-    _vector_top_k = (request.recall_top_k or request.top_k) if _need_wider_recall else request.top_k
+            if not request.exclude_parent_chunks:
+                try:
+                    from rag_workbench.studio.services.pipeline.collection_resource_service import (
+                        CollectionMetadataService,
+                    )
+                    if await CollectionMetadataService(session).is_parent_child_enabled(
+                        request.provider, request.vector_db_name, request.collection_name
+                    ):
+                        request.exclude_parent_chunks = True
+                        logger.info(
+                            "[检索] 集合为父子切块，自动剔除父块召回 collection=%s",
+                            request.collection_name,
+                        )
+                except Exception as exc:
+                    logger.debug("[检索] 读取父子切块标志失败，按请求参数处理 错误=%s", exc)
 
     store = VectorStoreStrategyFactory.get_strategy(
         vector_db_name=request.vector_db_name,
         provider_config=provider_config,
     )
-
     search_kwargs = request.search_params or {}
     if request.metric_type:
         search_kwargs["metric_type"] = request.metric_type
 
-    # 父子切块：在查询前将父块排除，避免父块占用召回槽位后再丢弃
-    # 只在启用父块注入时生效，不影响普通集合
     _effective_filter = request.filter_expression
     if request.exclude_parent_chunks:
         _parent_exclusion = "chunk_level = 'child'"
@@ -170,102 +193,207 @@ async def search(
         )
         logger.debug("[检索] 父子切块模式：搜索前注入过滤器 filter=%r", _effective_filter)
 
-    async def _dense_search():
-        return await asyncio.to_thread(
-            store.similarity_search,
-            collection_name=request.collection_name,
-            query_vector=query_vector,
-            top_k=_vector_top_k,
-            expr=_effective_filter,
-            output_fields=request.output_fields,
-            **search_kwargs,
-        )
-
-    # 三态路由：原生混合 / 不支持时按策略降级 / 纯向量
     capability = store.get_capabilities()
     want_hybrid = bool(request.enable_hybrid_search)
     can_hybrid = capability.hybrid_search == "native"
+    # 混合 / 精排 / 父块回补都需要宽召回窗口；融合前禁止按 top_k 截断
+    _need_wider_recall = bool(request.rerank_provider) or request.keep_candidates or want_hybrid
+    _vector_top_k = (request.recall_top_k or request.top_k) if _need_wider_recall else request.top_k
 
-    if want_hybrid and can_hybrid:
-        logger.debug(
-            "[检索] 模式=BM25 混合检索（稀疏+稠密 RRF 融合）提供方=%s db=%s collection=%s dense_top_k=%d sparse_top_k=%d 降级策略=%s",
-            request.provider, request.vector_db_name, request.collection_name,
-            _vector_top_k, _vector_top_k * 3, request.hybrid_fallback_strategy,
+    async def _sparse_search():
+        return await asyncio.to_thread(
+            store.sparse_search,
+            collection_name=request.collection_name,
+            query_text=request.query_text,
+            top_k=_vector_top_k,
+            expr=_effective_filter,
+        )
+
+    async def _collect_sparse_quota_candidates() -> List[VectorSearchResultItem]:
+        """宽召回锚点词，并只返回正文中存在精确 token 的正分命中。
+
+        返回值通过 must_recall_candidates 独立通道交给图融合层，不修改主稀疏
+        结果的分数、排序或截断语义。
+        """
+        if request.sparse_quota_terms <= 0:
+            return []
+        quota_source = request.quota_query_text or request.query_text
+        quota_terms = pick_quota_terms(
+            quota_source,
+            request.query_text,
+            request.sparse_quota_terms,
+        )
+        if not quota_terms:
+            return []
+
+        quota_recall_k = min(
+            max(request.recall_top_k or request.top_k, 100),
+            1024,
+        )
+
+        async def _quota_term_search(term: str):
+            try:
+                raw = await asyncio.to_thread(
+                    store.sparse_search,
+                    collection_name=request.collection_name,
+                    query_text=term,
+                    top_k=quota_recall_k,
+                    expr=_effective_filter,
+                )
+                return term, raw
+            except (RuntimeError, NotImplementedError) as e:
+                logger.warning("[检索] 稀疏配额子查询失败 term=%r 错误=%s", term, e)
+                return term, None
+
+        term_responses = await asyncio.gather(*[_quota_term_search(t) for t in quota_terms])
+        must_recall: List[VectorSearchResultItem] = []
+        seen_ids: set[str] = set()
+        raw_count = 0
+        positive_count = 0
+        validated_count = 0
+        for term, raw in term_responses:
+            if raw is None:
+                continue
+            kept_for_term = 0
+            for item in _raw_to_items(raw, request):
+                raw_count += 1
+                if item.score <= 0:
+                    continue
+                positive_count += 1
+                if term not in set(_tokenize(item.content or "")):
+                    continue
+                validated_count += 1
+                if item.id in seen_ids:
+                    continue
+                if kept_for_term >= request.sparse_quota_top_k:
+                    continue
+                seen_ids.add(item.id)
+                kept_for_term += 1
+                item.custom_fields = {
+                    **(item.custom_fields or {}),
+                    "must_recall": True,
+                    "sparse_quota_term": term,
+                }
+                must_recall.append(item)
+        logger.info(
+            "[检索] 稀疏锚点 collection=%s 挑词=%s recall_k=%d "
+            "原始=%d 正分=%d 正文校验=%d 保留=%d",
+            request.collection_name,
+            quota_terms,
+            quota_recall_k,
+            raw_count,
+            positive_count,
+            validated_count,
+            len(must_recall),
+        )
+        return must_recall
+
+    search_start = time.time()
+    query_vector = None
+    raw_results = None
+    skip_similarity_threshold = False
+    sparse_path_used = False
+    must_recall_candidates: List[VectorSearchResultItem] = []
+
+    if request.sparse_only:
+        logger.info(
+            "[检索] 模式=全库稀疏检索 提供方=%s db=%s collection=%s top_k=%d",
+            request.provider, request.vector_db_name, request.collection_name, _vector_top_k,
         )
         try:
-            raw_results = await asyncio.to_thread(
-                store.hybrid_search,
+            raw_results = await _sparse_search()
+        except (RuntimeError, NotImplementedError) as sparse_err:
+            raise RuntimeError(
+                f"向量数据库 '{request.vector_db_name}' 稀疏检索失败: {sparse_err}"
+            ) from sparse_err
+        results = _raw_to_items(raw_results, request)
+        skip_similarity_threshold = True
+        sparse_path_used = True
+    else:
+        embed_strategy = EmbeddingStrategyFactory.create(
+            provider=request.embedding_provider,
+            model_name=request.embedding_model,
+            model_config=embed_config,
+        )
+        async with _get_embed_sem_pool().acquire(request.embedding_provider, "embed"):
+            vectors = await asyncio.to_thread(
+                embed_strategy.embed, request.query_text, request.dimension or 1024
+            )
+        query_vector = (
+            vectors
+            if isinstance(vectors, list) and vectors and isinstance(vectors[0], float)
+            else vectors[0]
+        )
+
+        async def _dense_search():
+            return await asyncio.to_thread(
+                store.similarity_search,
                 collection_name=request.collection_name,
                 query_vector=query_vector,
-                query_text=request.query_text,
                 top_k=_vector_top_k,
-                sparse_top_k=_vector_top_k * 3,
                 expr=_effective_filter,
-                metric_type=search_kwargs.get("metric_type", "COSINE"),
-                dense_search_params=search_kwargs.get("params"),
+                output_fields=request.output_fields,
+                **search_kwargs,
             )
-        except (RuntimeError, NotImplementedError) as hybrid_err:
-            if request.hybrid_fallback_strategy == "reject":
-                logger.error(
-                    "[检索] 混合检索失败且降级策略=reject provider=%s db=%s: %s",
+
+        if want_hybrid and can_hybrid:
+            logger.info(
+                "[检索] 模式=双路全库 RRF 提供方=%s db=%s collection=%s 窗口=%d 降级策略=%s",
+                request.provider, request.vector_db_name, request.collection_name,
+                _vector_top_k, request.hybrid_fallback_strategy,
+            )
+            try:
+                dense_raw, sparse_raw = await asyncio.gather(_dense_search(), _sparse_search())
+                results = rrf_fuse(
+                    [_raw_to_items(dense_raw, request), _raw_to_items(sparse_raw, request)],
+                    limit=_vector_top_k,
+                )
+                raw_results = dense_raw
+                skip_similarity_threshold = True
+                sparse_path_used = True
+            except (RuntimeError, NotImplementedError) as hybrid_err:
+                if request.hybrid_fallback_strategy == "reject":
+                    logger.error(
+                        "[检索] 混合检索失败且降级策略=reject provider=%s db=%s: %s",
+                        request.provider, request.vector_db_name, hybrid_err,
+                    )
+                    raise RuntimeError(
+                        f"向量数据库 '{request.vector_db_name}' 混合检索失败: {hybrid_err}"
+                    ) from hybrid_err
+                logger.warning(
+                    "[检索] 混合检索降级为纯向量 provider=%s db=%s 原因=%s",
                     request.provider, request.vector_db_name, hybrid_err,
                 )
-                # 统一上抛 RuntimeError；与下方"能力不支持+reject"分支共用一种异常类型
+                raw_results = await _dense_search()
+                results = _raw_to_items(raw_results, request)
+        elif want_hybrid and not can_hybrid:
+            if request.hybrid_fallback_strategy == "reject":
                 raise RuntimeError(
-                    f"向量数据库 '{request.vector_db_name}' 混合检索失败: {hybrid_err}"
-                ) from hybrid_err
+                    f"向量数据库 '{request.vector_db_name}' 不支持混合检索（hybrid_support=none），"
+                    f"请在向量库配置中将 hybrid_support 改为 native，或关闭混合检索开关。"
+                )
             logger.warning(
-                "[检索] 混合检索降级为纯向量 provider=%s db=%s 原因=%s",
-                request.provider, request.vector_db_name, hybrid_err,
+                "[检索] 数据库不支持混合检索，静默降级为纯向量 provider=%s db=%s",
+                request.provider, request.vector_db_name,
             )
             raw_results = await _dense_search()
-    elif want_hybrid and not can_hybrid:
-        if request.hybrid_fallback_strategy == "reject":
-            raise RuntimeError(
-                f"向量数据库 '{request.vector_db_name}' 不支持混合检索（hybrid_support=none），"
-                f"请在向量库配置中将 hybrid_support 改为 native，或关闭混合检索开关。"
+            results = _raw_to_items(raw_results, request)
+        else:
+            logger.info(
+                "[检索] 模式=纯向量检索 提供方=%s db=%s collection=%s top_k=%d hybrid_request=%s",
+                request.provider, request.vector_db_name, request.collection_name,
+                _vector_top_k, want_hybrid,
             )
-        logger.warning(
-            "[检索] 数据库不支持混合检索，静默降级为纯向量 provider=%s db=%s",
-            request.provider, request.vector_db_name,
-        )
-        raw_results = await _dense_search()
-    else:
-        logger.info(
-            "[检索] 模式=纯向量检索 提供方=%s db=%s collection=%s top_k=%d hybrid_request=%s",
-            request.provider, request.vector_db_name, request.collection_name,
-            _vector_top_k, want_hybrid,
-        )
-        raw_results = await _dense_search()
+            raw_results = await _dense_search()
+            results = _raw_to_items(raw_results, request)
+
+    if sparse_path_used:
+        must_recall_candidates = await _collect_sparse_quota_candidates()
+
     search_time_ms = (time.time() - search_start) * 1000
 
-    # Convert to response items
-    results: List[VectorSearchResultItem] = []
-    _parent_hits_dropped = 0
-    for r in raw_results.results:
-        _custom_fields = r.custom_fields if hasattr(r, "custom_fields") else {}
-        # 父子切块：父块记录不参与召回排序（客户端后过滤，三后端/混合/legacy 集合均安全）
-        if request.exclude_parent_chunks and (_custom_fields or {}).get("chunk_level") == "parent":
-            _parent_hits_dropped += 1
-            continue
-        results.append(VectorSearchResultItem(
-            id=str(r.id),
-            content=r.content or "",
-            vector=r.vector if hasattr(r, "vector") else [],
-            metadata=r.metadata if hasattr(r, "metadata") else {},
-            custom_fields=_custom_fields,
-            score=r.score,
-            raw_score=getattr(r, "raw_score", r.score),
-            rank=len(results) + 1,
-        ))
-    if _parent_hits_dropped:
-        logger.info(
-            "[检索] 父子切块过滤：剔除父块命中 %d 条 collection=%s",
-            _parent_hits_dropped, request.collection_name,
-        )
-
-    # Apply threshold filter
-    if request.threshold is not None:
+    # 相似度阈值只作用于纯稠密路；融合分 / 稀疏分不是余弦，不能套同一阈值
+    if request.threshold is not None and not skip_similarity_threshold:
         results = [r for r in results if r.score >= request.threshold]
 
     # 3. Optional Rerank
@@ -299,7 +427,7 @@ async def search(
                 provider_raw_data=rr.provider_raw_data,
             ))
 
-        if request.rerank_threshold is not None:
+        if request.rerank_threshold is not None and not want_hybrid:
             rerank_items = [r for r in rerank_items if r.rerank_score >= request.rerank_threshold]
 
         return RerankSearchResponseData(
@@ -316,6 +444,7 @@ async def search(
             search_latency_ms=search_time_ms,
             # Rerank 前的召回池供父块去重后回补
             candidates=results if request.keep_candidates else None,
+            must_recall_candidates=must_recall_candidates,
         )
 
     # No rerank — 截取 top_k（keep_candidates 时保留截断前候选池供父块回补）
@@ -326,10 +455,12 @@ async def search(
         results=results,
         total=len(results),
         query_vector=query_vector,
-        metric_type=raw_results.metric_type or request.metric_type,
+        metric_type=(getattr(raw_results, "metric_type", None) if raw_results is not None else None)
+        or request.metric_type,
         vector_db_name=request.vector_db_name,
         search_latency_ms=search_time_ms,
         candidates=candidates,
+        must_recall_candidates=must_recall_candidates,
     )
 
 

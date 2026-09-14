@@ -21,6 +21,7 @@ def _make_request(
     threshold: float = None,
     enable_hybrid: bool = False,
     hybrid_fallback: str = "dense_only",
+    exclude_parent_chunks: bool = False,
 ) -> SimilaritySearchRequest:
     return SimilaritySearchRequest(
         provider="milvus",
@@ -37,16 +38,20 @@ def _make_request(
         threshold=threshold,
         enable_hybrid_search=enable_hybrid,
         hybrid_fallback_strategy=hybrid_fallback,
+        exclude_parent_chunks=exclude_parent_chunks,
     )
 
 
-def _make_vector_result_item(doc_id: str, score: float, rank: int = 1) -> VectorSearchResultItem:
+def _make_vector_result_item(
+    doc_id: str, score: float, rank: int = 1, custom_fields: dict | None = None,
+) -> VectorSearchResultItem:
     return VectorSearchResultItem(
         id=doc_id,
         content=f"content_{doc_id}",
         score=score,
         raw_score=score,
         rank=rank,
+        custom_fields=custom_fields or {},
     )
 
 
@@ -77,7 +82,7 @@ def _make_raw_store_results(items: List[VectorSearchResultItem]):
         r.raw_score = item.score
         r.vector = []
         r.metadata = {}
-        r.custom_fields = {}
+        r.custom_fields = getattr(item, "custom_fields", None) or {}
         raw_items.append(r)
     result.results = raw_items
     result.metric_type = "COSINE"
@@ -566,44 +571,87 @@ class TestSearchServiceWithSession:
 
 class TestSearchServiceHybridNative:
     async def test_hybrid_native_success_returns_vector_response(self):
-        """数据库支持混合检索时执行 hybrid_search"""
+        """数据库支持混合检索时跑稠密+稀疏双路再 RRF"""
         request = _make_request(top_k=3, enable_hybrid=True, hybrid_fallback="dense_only")
-        raw_items = [_make_vector_result_item(str(i), 0.9) for i in range(3)]
-        store_result = _make_raw_store_results(raw_items)
+        dense_items = [_make_vector_result_item(f"d{i}", 0.9) for i in range(3)]
+        sparse_items = [_make_vector_result_item("tianku", 1.0)] + [
+            _make_vector_result_item(f"s{i}", 0.5) for i in range(2)
+        ]
+        dense_result = _make_raw_store_results(dense_items)
+        sparse_result = _make_raw_store_results(sparse_items)
 
         mock_store = MagicMock()
-        mock_store.hybrid_search.return_value = store_result
-        mock_store.similarity_search.return_value = store_result
+        mock_store.similarity_search.return_value = dense_result
+        mock_store.sparse_search.return_value = sparse_result
         mock_store.get_capabilities.return_value = MagicMock(hybrid_search="native")
+
+        async def mock_to_thread(func, *args, **kwargs):
+            if func is mock_store.sparse_search:
+                return sparse_result
+            if func is mock_store.similarity_search:
+                return dense_result
+            return [0.1] * 1024
 
         with (
             patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
             patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
                   return_value=mock_store),
-            patch("asyncio.to_thread", new_callable=AsyncMock) as mock_to_thread,
+            patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
-            mock_to_thread.side_effect = [[0.1] * 1024, store_result]
-
             from rag_workbench.rag.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
         assert isinstance(result, VectorSearchResponseData)
+        assert "tianku" in [item.id for item in result.results]
+        mock_store.hybrid_search.assert_not_called()
+
+    async def test_hybrid_skips_similarity_threshold_on_fused_scores(self):
+        """混合检索不对 RRF 融合分套相似度阈值"""
+        request = _make_request(top_k=5, enable_hybrid=True, hybrid_fallback="dense_only")
+        request.threshold = 0.8
+        dense_items = [_make_vector_result_item("d0", 0.4)]
+        sparse_items = [_make_vector_result_item("tianku", 0.3)]
+        dense_result = _make_raw_store_results(dense_items)
+        sparse_result = _make_raw_store_results(sparse_items)
+        mock_store = MagicMock()
+        mock_store.similarity_search.return_value = dense_result
+        mock_store.sparse_search.return_value = sparse_result
+        mock_store.get_capabilities.return_value = MagicMock(hybrid_search="native")
+
+        async def mock_to_thread(func, *args, **kwargs):
+            if func is mock_store.sparse_search:
+                return sparse_result
+            if func is mock_store.similarity_search:
+                return dense_result
+            return [0.1] * 1024
+
+        with (
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+                  return_value=MagicMock()),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+                  return_value=mock_store),
+            patch("asyncio.to_thread", side_effect=mock_to_thread),
+        ):
+            from rag_workbench.rag.services.retrieval import search_service
+            result = await search_service.search(request, session=None)
+
+        assert len(result.results) >= 1
 
     async def test_hybrid_native_failure_with_reject_raises(self):
         """混合检索抛出异常且降级策略为 reject 时抛出 RuntimeError"""
         request = _make_request(top_k=3, enable_hybrid=True, hybrid_fallback="reject")
 
-        call_count = {"n": 0}
-
-        async def mock_to_thread_fn(func, *args, **kwargs):
-            call_count["n"] += 1
-            if call_count["n"] == 1:
-                return [0.1] * 1024
-            raise RuntimeError("hybrid search failed")
-
         mock_store = MagicMock()
         mock_store.get_capabilities.return_value = MagicMock(hybrid_search="native")
+        mock_store.sparse_search.side_effect = RuntimeError("hybrid search failed")
+
+        async def mock_to_thread_fn(func, *args, **kwargs):
+            if func is mock_store.sparse_search:
+                raise RuntimeError("hybrid search failed")
+            if func is mock_store.similarity_search:
+                return _make_raw_store_results([])
+            return [0.1] * 1024
 
         with (
             patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
@@ -623,19 +671,24 @@ class TestSearchServiceHybridNative:
         store_result = _make_raw_store_results(raw_items)
 
         mock_store = MagicMock()
-        mock_store.hybrid_search.side_effect = RuntimeError("hybrid failed")
+        mock_store.sparse_search.side_effect = RuntimeError("hybrid failed")
         mock_store.similarity_search.return_value = store_result
         mock_store.get_capabilities.return_value = MagicMock(hybrid_search="native")
+
+        async def mock_to_thread(func, *args, **kwargs):
+            if func is mock_store.sparse_search:
+                raise RuntimeError("hybrid failed")
+            if func is mock_store.similarity_search:
+                return store_result
+            return [0.1] * 1024
 
         with (
             patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
             patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
                   return_value=mock_store),
-            patch("asyncio.to_thread", new_callable=AsyncMock) as mock_to_thread,
+            patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
-            mock_to_thread.side_effect = [[0.1] * 1024, store_result]
-
             from rag_workbench.rag.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
@@ -705,6 +758,328 @@ class TestSearchServiceRerankThreshold:
         assert all(item.rerank_score >= 0.8 for item in result.results)
 
 
+class TestSearchServiceHybridRerank:
+    async def test_hybrid_rerank_keeps_low_scores_without_threshold(self):
+        """混合检索开启时精排忽略 rerank_threshold，只按 Top-N 返回"""
+        request = SimilaritySearchRequest(
+            provider="milvus",
+            vector_db_name="test_db",
+            collection_name="test_col",
+            query_text="test",
+            embedding_provider="openai",
+            embedding_model="text-embedding-3-small",
+            dimension=1024,
+            top_k=5,
+            recall_top_k=10,
+            enable_hybrid_search=True,
+            rerank_provider="cohere",
+            rerank_model="rerank-v3",
+            rerank_threshold=0.8,
+            rerank_top_n=2,
+        )
+        dense_result = _make_raw_store_results([_make_vector_result_item("0", 0.9)])
+        sparse_result = _make_raw_store_results([_make_vector_result_item("1", 0.4)])
+        mock_store = MagicMock()
+        mock_store.similarity_search.return_value = dense_result
+        mock_store.sparse_search.return_value = sparse_result
+        mock_store.get_capabilities.return_value = MagicMock(hybrid_search="native")
+
+        mock_rerank_response = MagicMock()
+        mock_rerank_response.results = [
+            MagicMock(
+                id="0", original_rank=1, original_score=0.9, original_raw_score=0.9,
+                rerank_score=0.9, rerank_rank=1, score_delta=0.0, rank_delta=0,
+                content="high", metadata={}, custom_fields={}, provider_raw_data=None,
+            ),
+            MagicMock(
+                id="1", original_rank=2, original_score=0.4, original_raw_score=0.4,
+                rerank_score=0.5, rerank_rank=2, score_delta=0.1, rank_delta=0,
+                content="low", metadata={}, custom_fields={}, provider_raw_data=None,
+            ),
+        ]
+        mock_rerank_response.execution_time = 0.05
+        mock_rerank_response.recall_count = 2
+        mock_rerank_response.rerank_count = 2
+        mock_rerank_response.rerank_tokens = 10
+        mock_rerank_strategy = MagicMock()
+        mock_rerank_strategy.rerank = AsyncMock(return_value=mock_rerank_response)
+
+        async def mock_to_thread(func, *args, **kwargs):
+            if func is mock_store.sparse_search:
+                return sparse_result
+            if func is mock_store.similarity_search:
+                return dense_result
+            return [0.1] * 1024
+
+        with (
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+                  return_value=MagicMock()),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+                  return_value=mock_store),
+            patch("rag_workbench.rag.services.retrieval.search_service.RerankStrategyFactory.create",
+                  return_value=mock_rerank_strategy),
+            patch("asyncio.to_thread", side_effect=mock_to_thread),
+        ):
+            from rag_workbench.rag.services.retrieval import search_service
+            result = await search_service.search(request, session=None)
+
+        assert isinstance(result, RerankSearchResponseData)
+        assert len(result.results) == 2
+        assert any(item.rerank_score < 0.8 for item in result.results)
+
+
+class TestSearchServiceSparseOnly:
+    async def test_sparse_only_skips_embedding(self):
+        request = _make_request(top_k=3)
+        request.sparse_only = True
+        store_result = _make_raw_store_results([_make_vector_result_item("tianku", 0.9)])
+        mock_store = MagicMock()
+        mock_store.sparse_search.return_value = store_result
+        mock_store.get_capabilities.return_value = MagicMock(hybrid_search="native")
+        mock_embed = MagicMock()
+
+        async def mock_to_thread(func, *args, **kwargs):
+            if func is mock_store.sparse_search:
+                return store_result
+            raise AssertionError(f"unexpected to_thread target: {func}")
+
+        with (
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+                  return_value=mock_embed),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+                  return_value=mock_store),
+            patch("asyncio.to_thread", side_effect=mock_to_thread),
+        ):
+            from rag_workbench.rag.services.retrieval import search_service
+            result = await search_service.search(request, session=None)
+
+        mock_embed.embed.assert_not_called()
+        assert result.results[0].id == "tianku"
+
+
+class TestSparseQuota:
+    """稀疏锚点：宽召回后验证正文命中，并通过独立通道返回。"""
+
+    def _make_quota_request(self, query_text: str, sparse_quota_terms: int, sparse_quota_top_k: int = 3):
+        request = _make_request(top_k=10)
+        request.query_text = query_text
+        request.sparse_only = True
+        request.sparse_quota_terms = sparse_quota_terms
+        request.sparse_quota_top_k = sparse_quota_top_k
+        return request
+
+    async def test_quota_uses_original_query_and_returns_independent_candidates(self):
+        """锚点从原问题选择，命中不污染稀疏主查询的自然排序。"""
+        request = self._make_quota_request("韩立击败对手", sparse_quota_terms=1)
+        request.quota_query_text = "韩立如何击杀天哭的"
+        main_result = _make_raw_store_results([_make_vector_result_item("main-hit", 0.9)])
+        quota_item = _make_vector_result_item("quota-hit", 0.3)
+        quota_item.content = "韩立最终击杀了天哭"
+        quota_result = _make_raw_store_results([quota_item])
+
+        mock_store = MagicMock()
+        mock_store.get_capabilities.return_value = MagicMock(hybrid_search="native")
+
+        async def mock_to_thread(func, *args, **kwargs):
+            if func is mock_store.sparse_search:
+                if kwargs.get("query_text") == request.query_text:
+                    return main_result
+                return quota_result
+            return [0.1] * 1024
+
+        with (
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+                  return_value=MagicMock()),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+                  return_value=mock_store),
+            patch("asyncio.to_thread", side_effect=mock_to_thread),
+        ):
+            from rag_workbench.rag.services.retrieval import search_service
+            result = await search_service.search(request, session=None)
+
+        assert [item.id for item in result.results] == ["main-hit"]
+        assert [item.id for item in result.must_recall_candidates] == ["quota-hit"]
+        assert result.must_recall_candidates[0].custom_fields["must_recall"] is True
+
+    async def test_quota_hit_tagged_with_source_term(self):
+        request = self._make_quota_request("韩立 天哭", sparse_quota_terms=1)
+        main_result = _make_raw_store_results([_make_vector_result_item("main-hit", 0.9)])
+        quota_item = _make_vector_result_item("quota-hit", 0.3)
+        quota_item.content = "韩立与天哭交战"
+        quota_result = _make_raw_store_results([quota_item])
+        mock_store = MagicMock()
+        mock_store.get_capabilities.return_value = MagicMock(hybrid_search="native")
+
+        async def mock_to_thread(func, *args, **kwargs):
+            if func is mock_store.sparse_search:
+                if kwargs.get("query_text") == request.query_text:
+                    return main_result
+                return quota_result
+            return [0.1] * 1024
+
+        with (
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+                  return_value=MagicMock()),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+                  return_value=mock_store),
+            patch("asyncio.to_thread", side_effect=mock_to_thread),
+        ):
+            from rag_workbench.rag.services.retrieval import search_service
+            result = await search_service.search(request, session=None)
+
+        quota_item = result.must_recall_candidates[0]
+        assert quota_item.custom_fields.get("sparse_quota_term")
+        assert quota_item.custom_fields.get("must_recall") is True
+
+    async def test_quota_uses_wide_recall_filters_and_caps_validated_hits(self):
+        request = self._make_quota_request("天哭", sparse_quota_terms=1, sparse_quota_top_k=2)
+        request.recall_top_k = 7
+        main_result = _make_raw_store_results([_make_vector_result_item("main", 0.9)])
+        zero_score = _make_vector_result_item("zero", 0.0)
+        zero_score.content = "天哭"
+        substring_only = _make_vector_result_item("substring", 0.8)
+        substring_only.content = "惊天哭声响起"
+        valid_one = _make_vector_result_item("valid-1", 0.7)
+        valid_one.content = "天哭 身死"
+        valid_duplicate = _make_vector_result_item("valid-1", 0.6)
+        valid_duplicate.content = "天哭 元婴"
+        valid_two = _make_vector_result_item("valid-2", 0.5)
+        valid_two.content = "韩立 击杀 天哭"
+        over_cap = _make_vector_result_item("valid-3", 0.4)
+        over_cap.content = "天哭 逃遁"
+        quota_result = _make_raw_store_results([
+            zero_score, substring_only, valid_one, valid_duplicate, valid_two, over_cap,
+        ])
+        mock_store = MagicMock()
+        mock_store.get_capabilities.return_value = MagicMock(hybrid_search="native")
+        quota_top_k_values = []
+        sparse_calls = 0
+
+        async def mock_to_thread(func, *args, **kwargs):
+            nonlocal sparse_calls
+            if func is mock_store.sparse_search:
+                sparse_calls += 1
+                if sparse_calls == 1:
+                    return main_result
+                quota_top_k_values.append(kwargs["top_k"])
+                return quota_result
+            return [0.1] * 1024
+
+        with (
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+                  return_value=MagicMock()),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+                  return_value=mock_store),
+            patch("asyncio.to_thread", side_effect=mock_to_thread),
+        ):
+            from rag_workbench.rag.services.retrieval import search_service
+            result = await search_service.search(request, session=None)
+
+        assert quota_top_k_values == [100]
+        assert [item.id for item in result.must_recall_candidates] == ["valid-1", "valid-2"]
+        assert all(item.score > 0 for item in result.must_recall_candidates)
+
+    async def test_quota_recall_window_is_capped_at_provider_limit(self):
+        request = self._make_quota_request("天哭", sparse_quota_terms=1)
+        request.recall_top_k = 1000
+        main_result = _make_raw_store_results([])
+        quota_result = _make_raw_store_results([])
+        quota_top_k_values = []
+        mock_store = MagicMock()
+        mock_store.get_capabilities.return_value = MagicMock(hybrid_search="native")
+        sparse_calls = 0
+
+        async def mock_to_thread(func, *args, **kwargs):
+            nonlocal sparse_calls
+            if func is mock_store.sparse_search:
+                sparse_calls += 1
+                if sparse_calls == 1:
+                    return main_result
+                quota_top_k_values.append(kwargs["top_k"])
+                return quota_result
+            return [0.1] * 1024
+
+        with (
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+                  return_value=MagicMock()),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+                  return_value=mock_store),
+            patch("asyncio.to_thread", side_effect=mock_to_thread),
+        ):
+            from rag_workbench.rag.services.retrieval import search_service
+            result = await search_service.search(request, session=None)
+
+        assert quota_top_k_values == [1000]
+        assert result.must_recall_candidates == []
+
+    def test_must_recall_candidates_are_not_serialized(self):
+        response = VectorSearchResponseData(
+            results=[],
+            must_recall_candidates=[_make_vector_result_item("hidden", 0.5)],
+        )
+
+        assert response.must_recall_candidates[0].id == "hidden"
+        assert "must_recall_candidates" not in response.model_dump()
+
+    async def test_zero_quota_terms_disables_mechanism(self):
+        """sparse_quota_terms=0 时完全不发配额子查询。"""
+        request = self._make_quota_request("韩立 天哭", sparse_quota_terms=0)
+        main_result = _make_raw_store_results([_make_vector_result_item("main-hit", 0.9)])
+        mock_store = MagicMock()
+        mock_store.get_capabilities.return_value = MagicMock(hybrid_search="native")
+
+        call_count = {"n": 0}
+
+        async def mock_to_thread(func, *args, **kwargs):
+            if func is mock_store.sparse_search:
+                call_count["n"] += 1
+                return main_result
+            return [0.1] * 1024
+
+        with (
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+                  return_value=MagicMock()),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+                  return_value=mock_store),
+            patch("asyncio.to_thread", side_effect=mock_to_thread),
+        ):
+            from rag_workbench.rag.services.retrieval import search_service
+            result = await search_service.search(request, session=None)
+
+        assert call_count["n"] == 1  # 只有主查询这一次调用，没有额外的配额子查询
+        assert [item.id for item in result.results] == ["main-hit"]
+
+    async def test_quota_not_applied_when_pure_dense_search(self):
+        """纯向量检索（未开混合、非 sparse_only）不应触发配额逻辑。"""
+        request = _make_request(top_k=5, enable_hybrid=False)
+        request.query_text = "韩立 天哭"
+        request.sparse_quota_terms = 2
+        raw_items = [_make_vector_result_item("d0", 0.9)]
+        store_result = _make_raw_store_results(raw_items)
+        mock_store = MagicMock()
+        mock_store.similarity_search.return_value = store_result
+        mock_store.get_capabilities.return_value = MagicMock(hybrid_search="none")
+
+        async def mock_to_thread(func, *args, **kwargs):
+            if func is mock_store.sparse_search:
+                raise AssertionError("纯向量检索不应调用 sparse_search")
+            if func is mock_store.similarity_search:
+                return store_result
+            return [0.1] * 1024
+
+        with (
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+                  return_value=MagicMock()),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+                  return_value=mock_store),
+            patch("asyncio.to_thread", side_effect=mock_to_thread),
+        ):
+            from rag_workbench.rag.services.retrieval import search_service
+            result = await search_service.search(request, session=None)
+
+        assert [item.id for item in result.results] == ["d0"]
+
+
 class TestCreateEmbedFnWithSession:
     async def test_create_embed_fn_with_session_loads_config(self):
         """create_embed_fn 在 session 不为 None 时加载嵌入配置"""
@@ -759,3 +1134,64 @@ class TestCreateEmbedFnWithSession:
             )
 
         assert callable(embed_fn)
+
+
+class TestSearchServiceParentChild:
+    async def test_exclude_parent_chunks_drops_parent_hits(self):
+        request = _make_request(top_k=10, exclude_parent_chunks=True)
+        store_result = _make_raw_store_results([
+            _make_vector_result_item("parent", 0.99, custom_fields={"chunk_level": "parent"}),
+            _make_vector_result_item("child", 0.88, custom_fields={"chunk_level": "child"}),
+        ])
+
+        with (
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+                  return_value=MagicMock()),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+                  return_value=MagicMock(
+                      similarity_search=MagicMock(return_value=store_result),
+                      get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
+                  )),
+            patch("asyncio.to_thread", new_callable=AsyncMock) as mock_to_thread,
+        ):
+            mock_to_thread.side_effect = [[0.1] * 1024, store_result]
+            from rag_workbench.rag.services.retrieval import search_service
+            result = await search_service.search(request, session=None)
+
+        assert [item.id for item in result.results] == ["child"]
+
+    async def test_parent_child_collection_auto_excludes_parents(self):
+        from unittest.mock import AsyncMock as AM
+        request = _make_request(top_k=10)
+        store_result = _make_raw_store_results([
+            _make_vector_result_item("parent", 0.99, custom_fields={"chunk_level": "parent"}),
+            _make_vector_result_item("child", 0.88, custom_fields={"chunk_level": "child"}),
+        ])
+        mock_session = AM()
+        mock_meta_svc = AM()
+        mock_meta_svc.is_parent_child_enabled = AM(return_value=True)
+
+        with (
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingConfigCRUDService",
+                  return_value=AM(get_by_provider_and_model=AM(return_value=None))),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorDatabaseCRUDService",
+                  return_value=AM(get_by_provider_and_name=AM(return_value=None))),
+            patch(
+                "rag_workbench.studio.services.pipeline.collection_resource_service.CollectionMetadataService",
+                return_value=mock_meta_svc,
+            ),
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+                  return_value=MagicMock()),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+                  return_value=MagicMock(
+                      similarity_search=MagicMock(return_value=store_result),
+                      get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
+                  )),
+            patch("asyncio.to_thread", new_callable=AM) as mock_to_thread,
+        ):
+            mock_to_thread.side_effect = [[0.1] * 1024, store_result]
+            from rag_workbench.rag.services.retrieval import search_service
+            result = await search_service.search(request, session=mock_session)
+
+        assert [item.id for item in result.results] == ["child"]
+        assert request.exclude_parent_chunks is True

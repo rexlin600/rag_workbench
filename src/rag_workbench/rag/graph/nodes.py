@@ -27,9 +27,8 @@ from rag_workbench.rag.services.retrieval.search_types import (
     RerankResultItem,
     RerankSearchResponseData,
     VectorSearchResponseData,
-    VectorSearchResultItem,
 )
-from rag_workbench.engine.bm25 import BM25Scorer
+from rag_workbench.rag.services.retrieval.rrf import rrf_fuse
 from rag_workbench.rag.models.prompt_template import PromptTemplate
 from rag_workbench.schemas.common.runtime_config import PromptTemplateRuntime
 import functools
@@ -44,8 +43,8 @@ _NODE_NAME_ZH = {
     "classify_intent": "意图分类",
     "preload_memory": "加载记忆",
     "rewrite_query": "规划检索",
-    "vector_retrieve": "向量检索",
-    "bm25_retrieve": "BM25检索",
+    "vector_retrieve": "稠密检索",
+    "bm25_retrieve": "稀疏检索",
     "merge_results": "结果融合",
     "rerank": "重排精排",
     "top_k_filter": "TopK过滤",
@@ -125,6 +124,12 @@ def _get_node_log_details(node_name: str, state: dict, result: dict) -> str:
                 if unique_parents > 0:
                     hit_rate = (cache_hits / unique_parents) * 100
                     details.append(f"缓存命中率={hit_rate:.1f}%({cache_hits}/{unique_parents})")
+                head_fallback = parent_stats.get("head_fallback", 0)
+                truncated = parent_stats.get("truncated", 0)
+                if inject_mode == "window" and truncated:
+                    details.append(f"精确定位={truncated - head_fallback}/{truncated}")
+                    if head_fallback:
+                        details.append(f"头部兜底={head_fallback}（旧数据缺少偏移量）")
         elif node_name == "web_search_retrieve":
             triggered = result.get("web_search_triggered", False)
             elapsed = result.get("web_search_time")
@@ -635,19 +640,23 @@ async def rewrite_query(state: dict, *, service, session, request) -> dict:
 
 @graph_node_tracer
 async def vector_retrieve(state: dict, *, service, session, request) -> dict:
-    """向量检索节点：纯向量检索，不包含混合检索和Rerank。
-
-    这是核心检索节点，负责基础的向量相似度检索。
-    """
+    """稠密向量检索。混合检索开启时本节点只跑稠密全库召回，稀疏由 bm25_retrieve 并行执行。"""
     config = state["config"]
     retrieval_config = config.retrieval_config
     query_text = state.get("query_text", state.get("question", ""))
+    enable_hybrid = bool(getattr(retrieval_config, "enable_hybrid_search", False))
+    pool_size = (
+        getattr(retrieval_config, "retrieve_n", None)
+        or getattr(retrieval_config, "recall_top_k", None)
+        or retrieval_config.top_k
+    )
 
     logger.debug(
-        "[向量检索] 开始 查询=%r recall_top_k=%d retrieve_n=%d",
+        "[向量检索] 开始 查询=%r recall_top_k=%d retrieve_n=%d hybrid=%s",
         query_text[:60],
         getattr(retrieval_config, "recall_top_k", retrieval_config.top_k),
         retrieval_config.retrieve_n,
+        enable_hybrid,
     )
 
     search_request = service._build_search_request(
@@ -656,6 +665,16 @@ async def vector_retrieve(state: dict, *, service, session, request) -> dict:
         query_text=query_text,
         rerank_model=None,
     )
+    if enable_hybrid:
+        # 双路并行：本节点只出稠密；融合前不要用 top_k / 相似度阈值截断
+        search_request = search_request.model_copy(
+            update={
+                "enable_hybrid_search": False,
+                "threshold": None,
+                "top_k": pool_size,
+                "recall_top_k": pool_size,
+            }
+        )
 
     search_start = time.time()
     search_results = await service.search_service.search(search_request, session=session)
@@ -677,14 +696,9 @@ async def vector_retrieve(state: dict, *, service, session, request) -> dict:
 
 @graph_node_tracer
 async def bm25_retrieve(state: dict, *, service, session, request) -> dict:
-    """BM25 检索节点：基于关键词精确匹配的独立词法排序。
+    """全库稀疏/词法召回。
 
-    仅当 enable_hybrid_search 启用时才调用此节点。
-
-    实现：从向量库召回一个较宽的候选池（dense recall），对池内文档执行真正的
-    BM25 词法打分得到一路独立排序，再由 merge_results 与稠密排序做 RRF 融合。
-    对原生支持稀疏向量的库（如 Milvus），search_service 内部已走原生混合检索，
-    此处仍可作为对 Chroma / DashVector 等不支持原生稀疏库的补充路径。
+    仅当 enable_hybrid_search 启用时调用。必须覆盖整库，禁止先稠密再在候选池上打 BM25。
     """
     config = state["config"]
     retrieval_config = config.retrieval_config
@@ -693,15 +707,13 @@ async def bm25_retrieve(state: dict, *, service, session, request) -> dict:
         return {"bm25_results": None}
 
     query_text = state.get("query_text", state.get("question", ""))
-
-    # 候选池大小：优先 recall_top_k，其次 retrieve_n，最后退化为 top_k 的 5 倍
     pool_size = (
-        getattr(retrieval_config, "recall_top_k", None)
-        or getattr(retrieval_config, "retrieve_n", None)
+        getattr(retrieval_config, "retrieve_n", None)
+        or getattr(retrieval_config, "recall_top_k", None)
         or (retrieval_config.top_k * 5)
     )
 
-    logger.debug("[BM25检索] 开始 查询=%r 候选池=%d", query_text[:60], pool_size)
+    logger.debug("[BM25检索] 开始全库稀疏 查询=%r 窗口=%d", query_text[:60], pool_size)
 
     base_request = service._build_search_request(
         request=request,
@@ -709,11 +721,11 @@ async def bm25_retrieve(state: dict, *, service, session, request) -> dict:
         query_text=query_text,
         rerank_model=None,
     )
-    # 构建纯稠密的宽召回请求作为 BM25 语料池：
-    # 关闭混合开关避免与原生混合重复，关闭阈值/Rerank 以获得完整候选池
-    pool_request = base_request.model_copy(
+    sparse_request = base_request.model_copy(
         update={
             "enable_hybrid_search": False,
+            "sparse_only": True,
+            "quota_query_text": state.get("question", query_text),
             "top_k": pool_size,
             "recall_top_k": pool_size,
             "threshold": None,
@@ -724,51 +736,18 @@ async def bm25_retrieve(state: dict, *, service, session, request) -> dict:
     )
 
     try:
-        pool_resp = await service.search_service.search(pool_request, session=session)
+        sparse_resp = await service.search_service.search(sparse_request, session=session)
     except Exception as e:
-        logger.warning("[BM25检索] 候选池召回失败，将降级为纯向量检索 错误=%s", e)
+        logger.warning("[BM25检索] 全库稀疏召回失败，将降级为纯向量检索 错误=%s", e)
         return {"bm25_results": None, "bm25_error": str(e)}
 
-    pool_items = list(getattr(pool_resp, "results", []) or [])
+    pool_items = list(getattr(sparse_resp, "results", []) or [])
     if not pool_items:
-        logger.debug("[BM25检索] 候选池为空，跳过 BM25")
+        logger.debug("[BM25检索] 稀疏结果为空，跳过融合")
         return {"bm25_results": None}
 
-    # BM25 词法打分
-    corpus = [service._extract_content_from_result(it) for it in pool_items]
-    scorer = BM25Scorer().index(corpus)
-    hits = scorer.search(query_text, top_k=pool_size)
-
-    if not hits:
-        logger.debug("[BM25检索] 无词法命中，跳过 BM25 融合")
-        return {"bm25_results": None}
-
-    # 归一化（除以最高分），构建独立的 BM25 排序结果
-    max_score = hits[0][1] or 1.0
-    bm25_results_items: List[VectorSearchResultItem] = []
-    for new_rank, (idx, score) in enumerate(hits, 1):
-        src = pool_items[idx]
-        bm25_results_items.append(
-            src.model_copy(
-                update={
-                    "score": float(score) / max_score,
-                    "raw_score": float(score),
-                    "rank": new_rank,
-                }
-            )
-        )
-
-    logger.debug(
-        "[BM25检索] 完成 候选池=%d条 词法命中=%d条",
-        len(pool_items), len(bm25_results_items),
-    )
-
-    bm25_results = VectorSearchResponseData(
-        results=bm25_results_items,
-        total=len(bm25_results_items),
-        vector_db_name=getattr(pool_resp, "vector_db_name", None),
-    )
-    return {"bm25_results": bm25_results}
+    logger.debug("[BM25检索] 完成 全库稀疏命中=%d条", len(pool_items))
+    return {"bm25_results": sparse_resp}
 
 
 @graph_node_tracer
@@ -813,35 +792,8 @@ async def merge_results(state: dict) -> dict:
     )
 
     # RRF 融合（reciprocal rank fusion）
-    rrf_k = 60
-    doc_scores: dict = {}
-    doc_items: dict = {}
-    for result_list in [vector_list, bm25_list]:
-        for rank, item in enumerate(result_list, 1):
-            doc_id = str(item.id)
-            doc_scores[doc_id] = doc_scores.get(doc_id, 0.0) + 1.0 / (rrf_k + rank)
-            if doc_id not in doc_items:
-                doc_items[doc_id] = item
     retrieve_n = retrieval_config.retrieve_n or (len(vector_list) + len(bm25_list))
-    sorted_ids = sorted(doc_scores, key=lambda x: doc_scores[x], reverse=True)[:retrieve_n]
-    if sorted_ids:
-        max_score = doc_scores[sorted_ids[0]]
-        merged = []
-        for _rank, doc_id in enumerate(sorted_ids, 1):
-            item = doc_items[doc_id]
-            fused = doc_scores[doc_id] / max_score
-            upd: dict = {}
-            if hasattr(item, "score"):
-                upd["score"] = fused
-            if hasattr(item, "rank"):
-                upd["rank"] = _rank
-            if hasattr(item, "rerank_score"):
-                upd["rerank_score"] = fused
-            if hasattr(item, "rerank_rank"):
-                upd["rerank_rank"] = _rank
-            merged.append(item.model_copy(update=upd))
-    else:
-        merged = []
+    merged = rrf_fuse([vector_list, bm25_list], limit=retrieve_n)
 
     logger.debug(
         "[结果融合] RRF融合完成 向量=%d条 BM25=%d条 → 融合后=%d条",
@@ -926,8 +878,9 @@ async def rerank(state: dict, *, service, session, request) -> dict:
             provider_raw_data=rr.provider_raw_data,
         ))
 
-    # 阈值过滤
-    if retrieval_config.rerank_threshold:
+    # 阈值过滤：混合双路时精排只取 Top-N，不用分数硬闸
+    enable_hybrid = bool(getattr(retrieval_config, "enable_hybrid_search", False))
+    if retrieval_config.rerank_threshold and not enable_hybrid:
         before_threshold = len(rerank_items)
         rerank_items = [r for r in rerank_items if r.rerank_score >= retrieval_config.rerank_threshold]
         logger.debug(
