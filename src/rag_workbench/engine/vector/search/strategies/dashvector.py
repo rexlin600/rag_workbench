@@ -33,6 +33,9 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             logger.error("未安装 dashvector 库，无法使用 DashVector 策略")
             raise RuntimeError("请安装 dashvector 库: pip install dashvector")
         self.client = self._init_client()
+        # collection_name -> 稠密维度缓存，避免 sparse_search 每次都发一次 describe() 请求。
+        # 维度在集合生命周期内不会变化，命中缓存后与旧实现相比不增加额外 RPC。
+        self._dense_dimension_cache: Dict[str, int] = {}
 
     def _init_client(self):
         """初始化 DashVector 客户端 - 复用 collection 策略的初始化模式"""
@@ -595,3 +598,81 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
         except Exception as e:
             logger.error("[DashVector 混合检索] 失败: %s", e, exc_info=True)
             raise RuntimeError(f"DashVector 混合检索失败: {e}")
+
+    def _get_dense_dimension(self, collection_name: str) -> int:
+        """探测集合的稠密向量维度，供纯稀疏检索时构造占位稠密向量（带缓存）。
+
+        DashVector `query()` 只有传入 `vector`（或 `id`）才会触发相似度排序，
+        单独传 `sparse_vector` 会被服务端降级为「无排序的 filter-only 查询」
+        （见官方文档 Query for documents：vector/id 均为空时不参与排序，
+        sparse_vector 会被直接忽略）。因此纯稀疏检索必须同时带一个全 0 的
+        占位稠密向量，靠 dotproduct 度量下占位向量点积恒为 0，只让
+        sparse_vector 参与排序。维度在集合生命周期内不变，缓存后避免每次
+        查询都多打一次 describe() RPC。
+        """
+        cached = self._dense_dimension_cache.get(collection_name)
+        if cached is not None:
+            return cached
+
+        desc_resp = self.client.describe(collection_name)
+        if not desc_resp or desc_resp.code != 0 or not desc_resp.output:
+            raise RuntimeError(
+                f"DashVector 稀疏检索：无法获取 Collection '{collection_name}' 的维度信息"
+            )
+        dimension = getattr(desc_resp.output, "dimension", None)
+        if not dimension:
+            raise RuntimeError(
+                f"DashVector 稀疏检索：Collection '{collection_name}' 未返回有效维度"
+            )
+        dimension = int(dimension)
+        self._dense_dimension_cache[collection_name] = dimension
+        return dimension
+
+    def sparse_search(
+        self,
+        collection_name: str,
+        query_text: str,
+        top_k: int = 10,
+        expr: Optional[str] = None,
+        **kwargs: Any,
+    ) -> VectorSearchResponse:
+        """DashVector 全库稀疏召回：sparse_vector + 全 0 占位稠密向量（dotproduct 下点积恒为 0）。
+
+        注意：不能只传 sparse_vector。DashVector 服务端只有在收到 vector 或 id 参数时
+        才会按相似度排序；否则整次调用被当作「无排序的 filter-only 查询」，
+        sparse_vector 会被直接忽略，返回结果与词法相关性无关。
+        """
+        try:
+            collection = self.client.get(collection_name)
+            if not collection:
+                raise RuntimeError(f"DashVector Collection '{collection_name}' 不存在")
+
+            sparse_vec = encode_sparse_tf(query_text)
+            if not sparse_vec:
+                raise RuntimeError(
+                    f"DashVector 稀疏检索：query_text 分词为空，无法生成稀疏向量。query='{query_text[:64]}'"
+                )
+            dimension = self._get_dense_dimension(collection_name)
+            placeholder_vector = [0.0] * dimension
+            logger.debug(
+                "[DashVector 稀疏检索] collection=%s 查询=%r 稀疏维度=%d 占位稠密维度=%d top_k=%d",
+                collection_name, (query_text or "")[:60], len(sparse_vec), dimension, top_k,
+            )
+            resp = collection.query(
+                vector=placeholder_vector,
+                sparse_vector=sparse_vec,
+                topk=top_k,
+                filter=expr,
+            )
+            if not resp or not resp.output:
+                logger.warning("[DashVector 稀疏检索] 无结果 collection=%s", collection_name)
+                return VectorSearchResponse(results=[], total=0, query_vector=[])
+
+            logger.info(
+                "[DashVector 稀疏检索] 完成 collection=%s 结果数=%d",
+                collection_name, len(resp.output),
+            )
+            return self._convert_docs_to_response(resp.output, [])
+        except Exception as e:
+            logger.error("[DashVector 稀疏检索] 失败: %s", e, exc_info=True)
+            raise RuntimeError(f"DashVector 稀疏检索失败: {e}")

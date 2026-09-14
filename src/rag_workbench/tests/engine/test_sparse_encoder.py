@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from rag_workbench.engine.sparse_encoder import (
     VOCAB_SIZE,
     _hash_token,
@@ -168,3 +170,17 @@ class TestPickQuotaTerms:
 
     def test_default_max_terms_is_two(self):
         assert pick_quota_terms("韩立 击杀 天哭") == ["韩立", "击杀"]
+
+
+def test_runtime_source_has_no_sparse_stats_dependency():
+    source_root = Path(__file__).parents[2]
+    forbidden = ("SparseCorpusStats", "SparseStatsService", "sparse_stats=")
+    offenders = []
+    for path in source_root.rglob("*.py"):
+        relative_path = path.relative_to(source_root)
+        if any(part in {".venv", "tests"} for part in relative_path.parts):
+            continue
+        text = path.read_text(encoding="utf-8")
+        if any(marker in text for marker in forbidden):
+            offenders.append(relative_path.as_posix())
+    assert offenders == []

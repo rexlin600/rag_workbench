@@ -5,7 +5,6 @@ from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
 from dataclasses import dataclass
 
-
 # 扁平化架构的保留字段名（Milvus Collection 预定义字段）
 RESERVED_FIELD_NAMES = {
     "id",            # 主键字段
@@ -365,6 +364,20 @@ class BaseVectorStoreStrategy(ABC):
         """混合检索默认实现：不支持时抛出 NotImplementedError，由调用层按降级策略处理"""
         raise NotImplementedError(
             f"{self.__class__.__name__} 未实现混合检索（hybrid_search），"
+            f"请检查向量库 hybrid_support 配置是否与实际能力匹配。"
+        )
+
+    def sparse_search(
+        self,
+        collection_name: str,
+        query_text: str,
+        top_k: int = 10,
+        expr: Optional[str] = None,
+        **kwargs: Any,
+    ) -> "VectorSearchResponse":
+        """全库稀疏/词法召回。不支持时抛出 NotImplementedError，由调用层按降级策略处理。"""
+        raise NotImplementedError(
+            f"{self.__class__.__name__} 未实现稀疏检索（sparse_search），"
             f"请检查向量库 hybrid_support 配置是否与实际能力匹配。"
         )
 
