@@ -3,6 +3,7 @@ from rag_workbench.engine.sparse_encoder import (
     _hash_token,
     _tokenize,
     encode_sparse_tf,
+    pick_quota_terms,
 )
 
 
@@ -141,3 +142,29 @@ class TestVocabSize:
 
     def test_vocab_size_is_positive(self):
         assert VOCAB_SIZE > 0
+
+
+class TestPickQuotaTerms:
+    """锚点只取自查询本身，不依赖集合级语料统计。"""
+
+    def test_selects_target_query_anchors(self):
+        assert pick_quota_terms(
+            "韩立是如何击杀天哭的", "韩立击杀天哭的过程", 3
+        ) == ["韩立", "击杀", "天哭"]
+
+    def test_drops_low_information_and_duplicates(self):
+        assert pick_quota_terms(
+            "天哭 天哭 是 如何 死亡 的", "天哭 死亡 过程", 3
+        ) == ["天哭", "死亡"]
+
+    def test_prefers_terms_preserved_by_rewrite(self):
+        assert pick_quota_terms(
+            "罕见长词 韩立 天哭", "韩立 天哭", 2
+        ) == ["韩立", "天哭"]
+
+    def test_blank_or_disabled_returns_empty(self):
+        assert pick_quota_terms("", None, 3) == []
+        assert pick_quota_terms("韩立天哭", None, 0) == []
+
+    def test_default_max_terms_is_two(self):
+        assert pick_quota_terms("韩立 击杀 天哭") == ["韩立", "击杀"]
