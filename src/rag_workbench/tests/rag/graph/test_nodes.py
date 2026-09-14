@@ -144,6 +144,100 @@ class TestCompleteNode:
         asyncio.get_event_loop().run_until_complete(_run())
 
 
+class TestMergeResultsNode:
+    @staticmethod
+    def _response(result_ids, required_ids=()):
+        from rag_workbench.rag.services.retrieval.search_types import (
+            VectorSearchResponseData,
+            VectorSearchResultItem,
+        )
+
+        def item(doc_id, rank, *, required=False):
+            return VectorSearchResultItem(
+                id=doc_id,
+                content=f"content_{doc_id}",
+                score=1.0 / rank,
+                raw_score=1.0 / rank,
+                rank=rank,
+                custom_fields={"must_recall": True} if required else {},
+            )
+
+        results = [item(doc_id, rank) for rank, doc_id in enumerate(result_ids, 1)]
+        required = [
+            item(doc_id, rank, required=True)
+            for rank, doc_id in enumerate(required_ids, 1)
+        ]
+        return VectorSearchResponseData(
+            results=results,
+            total=len(results),
+            must_recall_candidates=required,
+        )
+
+    @staticmethod
+    def _state(vector_results, bm25_results, retrieve_n=3):
+        config = MagicMock()
+        config.retrieval_config.retrieve_n = retrieve_n
+        return {
+            "config": config,
+            "search_results": vector_results,
+            "bm25_results": bm25_results,
+        }
+
+    def test_rrf_then_required_candidates_are_reserved(self):
+        async def _run():
+            from rag_workbench.rag.graph.nodes import merge_results
+
+            vector = self._response(["dense-a", "dense-b", "dense-c"])
+            bm25 = self._response(["sparse-a", "sparse-b"], ["target"])
+            result = _without_trace(
+                await merge_results(self._state(vector, bm25, retrieve_n=3))
+            )
+
+            merged = result["merged_results"]
+            assert [item.id for item in merged.results] == [
+                "target",
+                "dense-a",
+                "sparse-a",
+            ]
+            assert merged.candidates == merged.results
+            assert result["merge_stats"]["must_recall_count"] == 1
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_vector_only_fallback_keeps_required_candidates(self):
+        async def _run():
+            from rag_workbench.rag.graph.nodes import merge_results
+
+            vector = self._response(["a", "b", "c"], ["target"])
+            result = _without_trace(
+                await merge_results(self._state(vector, None, retrieve_n=2))
+            )
+
+            merged = result["merged_results"]
+            assert [item.id for item in merged.results] == ["target", "a"]
+            assert merged.candidates == merged.results
+            assert result["merge_stats"]["must_recall_count"] == 1
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_bm25_only_fallback_keeps_required_candidates(self):
+        async def _run():
+            from rag_workbench.rag.graph.nodes import merge_results
+
+            bm25 = self._response(["a", "b", "c"], ["target"])
+            result = _without_trace(
+                await merge_results(self._state(None, bm25, retrieve_n=2))
+            )
+
+            merged = result["merged_results"]
+            assert [item.id for item in merged.results] == ["target", "a"]
+            assert merged.candidates == merged.results
+            assert result["merge_stats"]["must_recall_count"] == 1
+            assert result["merge_stats"]["fallback_reason"] == "one_path_failed"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+
 class TestCheckRetrievalHit:
     def test_no_hit_returns_early_return(self):
         async def _run():

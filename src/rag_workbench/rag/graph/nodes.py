@@ -28,7 +28,10 @@ from rag_workbench.rag.services.retrieval.search_types import (
     RerankSearchResponseData,
     VectorSearchResponseData,
 )
-from rag_workbench.rag.services.retrieval.rrf import rrf_fuse
+from rag_workbench.rag.services.retrieval.rrf import (
+    merge_required_candidates,
+    rrf_fuse,
+)
 from rag_workbench.rag.models.prompt_template import PromptTemplate
 from rag_workbench.schemas.common.runtime_config import PromptTemplateRuntime
 import functools
@@ -763,37 +766,82 @@ async def merge_results(state: dict) -> dict:
     vector_results = state.get("search_results")
     bm25_results = state.get("bm25_results")
 
+    vector_list = list(getattr(vector_results, "results", []) or [])
+    bm25_list = list(getattr(bm25_results, "results", []) or [])
+    required = [
+        *(getattr(vector_results, "must_recall_candidates", None) or []),
+        *(getattr(bm25_results, "must_recall_candidates", None) or []),
+    ]
+    retrieve_n = (
+        retrieval_config.retrieve_n
+        or len(vector_list)
+        or len(bm25_list)
+        or len(required)
+    )
+
+    def _with_required(response, ranked):
+        merged_items = merge_required_candidates(ranked, required, retrieve_n)
+        must_recall_count = sum(
+            bool((getattr(item, "custom_fields", None) or {}).get("must_recall"))
+            for item in merged_items
+        )
+        return response.model_copy(
+            update={
+                "results": merged_items,
+                "total": len(merged_items),
+                "candidates": merged_items,
+            }
+        ), must_recall_count
+
     if bm25_results is None:
         # 纯向量检索模式
         logger.debug("[结果融合] 纯向量检索模式，跳过融合")
+        if vector_results is None:
+            return {
+                "merged_results": None,
+                "merge_applied": False,
+                "merge_stats": {
+                    "required_count": len(required),
+                    "must_recall_count": 0,
+                },
+            }
+        available, must_recall_count = _with_required(vector_results, vector_list)
         return {
-            "merged_results": vector_results,
+            "merged_results": available,
             "merge_applied": False,
-            "merge_stats": {}
+            "merge_stats": {
+                "required_count": len(required),
+                "must_recall_count": must_recall_count,
+            },
         }
 
     if vector_results is None:
         # 向量检索失败，直接用 BM25 结果
         logger.warning("[结果融合] 向量检索结果为空，使用 BM25 结果")
-        available = bm25_results
+        available, must_recall_count = _with_required(bm25_results, bm25_list)
         return {
             "merged_results": available,
             "merge_applied": False,
-            "merge_stats": {"fallback_reason": "one_path_failed"}
+            "merge_stats": {
+                "fallback_reason": "one_path_failed",
+                "required_count": len(required),
+                "must_recall_count": must_recall_count,
+            },
         }
 
     # RRF 融合向量检索和BM25检索结果
-    vector_list = list(getattr(vector_results, "results", []) or [])
-    bm25_list = list(getattr(bm25_results, "results", []) or [])
-
     logger.debug(
         "[结果融合] 开始 RRF融合 向量=%d条 BM25=%d条",
         len(vector_list), len(bm25_list),
     )
 
     # RRF 融合（reciprocal rank fusion）
-    retrieve_n = retrieval_config.retrieve_n or (len(vector_list) + len(bm25_list))
     merged = rrf_fuse([vector_list, bm25_list], limit=retrieve_n)
+    merged = merge_required_candidates(merged, required, retrieve_n)
+    must_recall_count = sum(
+        bool((getattr(item, "custom_fields", None) or {}).get("must_recall"))
+        for item in merged
+    )
 
     logger.debug(
         "[结果融合] RRF融合完成 向量=%d条 BM25=%d条 → 融合后=%d条",
@@ -812,7 +860,9 @@ async def merge_results(state: dict) -> dict:
         "merge_stats": {
             "vector_count": len(vector_list),
             "bm25_count": len(bm25_list),
-            "merged_count": len(merged)
+            "merged_count": len(merged),
+            "required_count": len(required),
+            "must_recall_count": must_recall_count,
         }
     }
 
