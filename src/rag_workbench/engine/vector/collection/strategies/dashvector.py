@@ -177,6 +177,7 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
                 "int": int,
                 # 长整数类型（64位，范围 -2^63 ~ 2^63-1）
                 "long": int,
+                "int64": int,  # 与 Milvus DataType 命名对齐的别名
                 # 浮点类型
                 "float": float,
                 # 布尔类型

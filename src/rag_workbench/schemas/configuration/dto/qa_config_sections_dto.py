@@ -164,10 +164,22 @@ class RetrievalConfig(BaseModel):
     rerank_model_id: Optional[int] = Field(None, description="Rerank 模型 ID")
     rerank_top_n: int = Field(5, ge=1, le=200, description="Rerank 后返回的 Top-N")
     rerank_threshold: float = Field(0.0, ge=0.0, le=1.0, description="Rerank 阈值")
-    enable_hybrid_search: bool = Field(False, description="启用混合检索（向量 + BM25 RRF 融合）")
+    enable_hybrid_search: bool = Field(False, description="启用混合检索（向量 + 稀疏 RRF 融合）")
     hybrid_fallback_strategy: str = Field(
         "dense_only",
         description="混合检索降级策略: dense_only（静默降级为纯向量）| reject（不支持时报错）",
+    )
+    sparse_quota_terms: int = Field(
+        2, ge=0, le=10,
+        description=(
+            "稀疏锚点数：从原始问题和改写问题中确定性选择 N 个信息词，逐词宽召回；"
+            "仅将正分且正文精确命中的结果保底送入重排候选池，不修改检索分数。"
+            "0 = 关闭，仅在混合检索开启时生效。"
+        ),
+    )
+    sparse_quota_top_k: int = Field(
+        3, ge=1, le=20,
+        description="每个配额词保底拼入候选池的命中条数",
     )
     rewrite_scene: Optional[RewriteSceneConfig] = Field(None, description="查询重写场景配置")
     enable_parent_context: bool = Field(

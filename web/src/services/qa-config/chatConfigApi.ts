@@ -125,6 +125,9 @@ export interface RetrievalConfig {
   enable_hybrid_search?: boolean
   enable_bm25?: boolean // 兼容旧字段
   hybrid_fallback_strategy?: 'dense_only' | 'reject'
+  // 稀疏配额：确定性选择 N 个信息锚点逐词宽召回，有效命中保底进入重排候选池
+  sparse_quota_terms?: number
+  sparse_quota_top_k?: number
   rewrite_scene?: RewriteSceneConfig
   // 父子切块 Small-to-Big：命中子块后注入父块作为生成上下文
   enable_parent_context?: boolean

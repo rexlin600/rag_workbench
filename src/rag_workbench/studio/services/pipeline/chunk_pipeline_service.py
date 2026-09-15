@@ -209,6 +209,10 @@ class ChunkDocumentService:
                     parent_local_id = strategy_meta.get("parent_local_id")
                     parent_id = _stream_local_to_chunk_id.get(parent_local_id)
 
+                # 子块在父块全文中的精确字符区间（切块阶段算出，供父块窗口截取直接定位）
+                child_start = strategy_meta.get("child_start") if chunk_level == "child" else None
+                child_end = strategy_meta.get("child_end") if chunk_level == "child" else None
+
                 # 每处理 500 个或每秒更新一次进度
                 current_time = time.time()
                 if idx % 500 == 0 or current_time - processed_stats["last_progress_time"] > 1.0:
@@ -224,6 +228,9 @@ class ChunkDocumentService:
                     "chunk_level": chunk_level,
                     "parent_id": parent_id,
                 }
+                if child_start is not None and child_end is not None:
+                    item["child_start"] = child_start
+                    item["child_end"] = child_end
                 if chunk_strategy_code == RECORD_STRATEGY_CODE:
                     record = strategy_meta.get("record")
                     if isinstance(record, dict) and record:

@@ -1315,3 +1315,60 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         except Exception as e:
             logger.error("[Milvus 混合检索] 异常: %s", e, exc_info=True)
             raise RuntimeError(f"Milvus 混合检索失败: {e}")
+
+    def sparse_search(
+        self,
+        collection_name: str,
+        query_text: str,
+        top_k: int = 10,
+        expr: Optional[str] = None,
+        **kwargs: Any,
+    ) -> VectorSearchResponse:
+        """Milvus 全库 BM25 稀疏召回（不走稠密 ANN）。"""
+        try:
+            from pymilvus import Collection, MilvusException
+        except ImportError:
+            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
+
+        try:
+            collection = Collection(collection_name, using=self.connection_alias)
+            collection.load()
+            sparse_field = self._detect_sparse_field(collection)
+            if not sparse_field:
+                raise RuntimeError(
+                    f"集合 '{collection_name}' 不含 SPARSE_FLOAT_VECTOR 字段，无法执行稀疏检索。"
+                )
+
+            logger.debug(
+                "[Milvus 稀疏检索] collection=%s field=%s top_k=%d 查询=%r",
+                collection_name, sparse_field, top_k, (query_text or "")[:60],
+            )
+            results = collection.search(
+                data=[query_text],
+                anns_field=sparse_field,
+                param={"metric_type": "BM25"},
+                limit=top_k,
+                expr=expr,
+                output_fields=["*"],
+            )
+            hit_list = results[0] if results else []
+            vector_results = self._convert_hybrid_hits(
+                hit_list, collection.schema.fields, [],
+            )
+            logger.info(
+                "[Milvus 稀疏检索] 完成 collection=%s 结果数=%d",
+                collection_name, len(vector_results),
+            )
+            return VectorSearchResponse(
+                results=vector_results,
+                total=len(vector_results),
+                query_vector=[],
+            )
+        except MilvusException as e:
+            logger.error("[Milvus 稀疏检索] MilvusException: %s", e, exc_info=True)
+            raise RuntimeError(f"Milvus 稀疏检索失败: {e}")
+        except RuntimeError:
+            raise
+        except Exception as e:
+            logger.error("[Milvus 稀疏检索] 异常: %s", e, exc_info=True)
+            raise RuntimeError(f"Milvus 稀疏检索失败: {e}")

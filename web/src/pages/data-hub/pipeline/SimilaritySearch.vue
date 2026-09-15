@@ -144,10 +144,31 @@
                 max="1"
                 step="0.01"
                 class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-cyan"
+                :disabled="form.enableHybrid"
                 :style="getRangeStyle(form.threshold, 0, 1, '#06b6d4')"
               >
+              <p v-if="form.enableHybrid" class="text-xs text-gray-400 mt-1">混合检索开启时不套相似度阈值（RRF 分不是余弦）</p>
             </div>
           </div>
+        </div>
+
+        <!-- 混合检索 -->
+        <div class="space-y-2 mt-4">
+          <div class="flex items-center justify-between">
+            <h3 class="text-lg font-bold text-indigo-500 flex items-center gap-2">
+              混合检索
+            </h3>
+            <label class="inline-flex items-center cursor-pointer" :class="(!selectedVectorDb || !hybridSupported) && 'opacity-50 cursor-not-allowed'">
+              <div class="relative">
+                <input type="checkbox" v-model="form.enableHybrid" class="sr-only peer" :disabled="!selectedVectorDb || !hybridSupported">
+                <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-300 rounded-full transition-colors duration-200 peer-checked:bg-indigo-500"></div>
+                <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all duration-200 peer-checked:translate-x-5 peer-checked:border-white shadow-sm"></div>
+              </div>
+            </label>
+          </div>
+          <p class="text-xs text-gray-500">
+            {{ hybridSupported ? '稠密 + 稀疏全库双路，RRF 融合。打开后可用短专名验收词法召回。' : '当前向量库 hybrid_support 不是 native，无法启用混合检索。' }}
+          </p>
         </div>
 
         <!-- 3. Rerank -->
@@ -215,8 +236,10 @@
                 step="0.01"
                 class="w-full h-2 rounded-lg appearance-none cursor-pointer range-green"
                 style="accent-color: #10b981;"
+                :disabled="form.enableHybrid"
                 :style="getRangeStyle(form.rerankThreshold, 0, 1, '#14b8a6')"
               >
+              <p v-if="form.enableHybrid" class="text-xs text-gray-400 mt-1">混合检索开启时精排只取 Top-N</p>
             </div>
           </div>
         </div>
@@ -341,8 +364,16 @@
                   <!-- 内容 -->
                   <div class="flex-1 min-w-0">
                     <div class="flex items-center justify-between mb-2">
-                      <div class="flex items-center gap-2">
-                        <span class="text-sm font-mono text-gray-500">#{{ result.id }}</span>
+                      <div class="flex items-center gap-2 min-w-0">
+                        <span class="text-sm font-mono text-gray-500 truncate">#{{ result.id }}</span>
+                        <span
+                          v-if="chunkLevel(result) === 'parent'"
+                          class="shrink-0 px-1.5 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200"
+                        >父块</span>
+                        <span
+                          v-else-if="chunkLevel(result) === 'child'"
+                          class="shrink-0 px-1.5 py-0.5 rounded text-xs font-semibold bg-sky-100 text-sky-800 border border-sky-200"
+                        >子块</span>
                       </div>
                       <div class="flex items-center gap-1.5">
                         <!-- 普通检索分数 -->
@@ -449,6 +480,7 @@ const form = ref({
   topN: 100,
   topK: 10,
   threshold: 0.0,
+  enableHybrid: false,
   enableRerank: false,
   rerankModelId: null as number | null,
   rerankTopN: 5,
@@ -458,6 +490,8 @@ const form = ref({
 const selectedVectorDb = computed(() =>
   vectorDbs.value.find(db => db.id === selectedVectorDbId.value)
 )
+
+const hybridSupported = computed(() => selectedVectorDb.value?.hybrid_support === 'native')
 
 const selectedCollection = computed(() => 
   collections.value.find(c => c.name === form.value.collectionName)
@@ -597,12 +631,16 @@ const handleSearch = async () => {
       embedding_model: selectedEmbeddingModel.value.model_name,
       dimension: selectedEmbeddingModel.value.dimensions[0],
       top_k: form.value.enableRerank ? form.value.topN : form.value.topK,
-      threshold: form.value.threshold > 0 ? form.value.threshold : undefined,
+      threshold: form.value.enableHybrid || form.value.threshold <= 0 ? undefined : form.value.threshold,
+      enable_hybrid_search: form.value.enableHybrid,
+      hybrid_fallback_strategy: 'dense_only',
       rerank_provider: rerankModel?.provider,
       rerank_model: rerankModel?.model_name,
-      recall_top_k: form.value.enableRerank ? form.value.topN : undefined,
+      recall_top_k: (form.value.enableRerank || form.value.enableHybrid) ? form.value.topN : undefined,
       rerank_top_n: rerankModel ? form.value.rerankTopN : undefined,
-      rerank_threshold: rerankModel && form.value.rerankThreshold > 0 ? form.value.rerankThreshold : undefined,
+      rerank_threshold: form.value.enableHybrid
+        ? undefined
+        : (rerankModel && form.value.rerankThreshold > 0 ? form.value.rerankThreshold : undefined),
     })
 
     // 严谨提取结果数据
@@ -634,10 +672,16 @@ const resetToQaDefaults = () => {
   form.value.topN = rc.retrieve_n ?? 100
   form.value.topK = rc.top_k ?? 10
   form.value.threshold = rc.similarity_threshold ?? 0.0
+  form.value.enableHybrid = Boolean(rc.enable_hybrid_search) && hybridSupported.value
   form.value.enableRerank = rc.enable_rerank ?? false
   form.value.rerankTopN = rc.rerank_top_n ?? 5
   form.value.rerankThreshold = rc.rerank_threshold ?? 0.0
   toast.success('已重置为知识问答配置默认值')
+}
+
+const chunkLevel = (result: { custom_fields?: Record<string, any>; metadata?: Record<string, any> }) => {
+  const level = result.custom_fields?.chunk_level ?? result.metadata?.chunk_level
+  return typeof level === 'string' ? level : ''
 }
 
 const formatFloat = (num: number | null | undefined): string => {
@@ -676,6 +720,10 @@ watch(() => form.value.enableRerank, (enabled) => {
   if (enabled && !form.value.rerankModelId && enabledRerankModels.value.length > 0) {
     form.value.rerankModelId = enabledRerankModels.value[0].id
   }
+})
+
+watch(hybridSupported, (ok) => {
+  if (!ok) form.value.enableHybrid = false
 })
 
 onMounted(async () => {

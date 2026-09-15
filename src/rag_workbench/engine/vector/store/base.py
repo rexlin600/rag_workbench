@@ -17,10 +17,16 @@ RESERVED_FIELD_NAMES = {
     "ref_chunk_id",  # 来源切块 ID
     "chunk_level",   # 块层级（parent/child，父子切块）
     "parent_id",     # 父块 embedding_id（父子切块）
+    "child_start",   # 子块正文在父块全文中的起始字符偏移（父子切块，窗口截取用）
+    "child_end",     # 子块正文在父块全文中的结束字符偏移（父子切块，窗口截取用）
 }
 
 # 父子切块在向量库中的关联字段（由 embed 流水线生成，flatten 时透传）
 PARENT_CHILD_FIELD_NAMES = ("chunk_level", "parent_id")
+
+# 子块偏移字段：仅当来源确为父子切块且集合支持该字段时才写入，不强制要求，
+# 缺失时检索侧会降级为原先的字符串查找兜底，兼容未升级 schema 的旧集合
+PARENT_CHILD_OFFSET_FIELD_NAMES = ("child_start", "child_end")
 
 
 def flatten_metadata(metadata: Dict[str, Any], dimension: int) -> Dict[str, Any]:
@@ -76,6 +82,10 @@ def flatten_metadata(metadata: Dict[str, Any], dimension: int) -> Dict[str, Any]
     if metadata.get("chunk_level") is not None:
         flattened["chunk_level"] = metadata["chunk_level"]
         flattened["parent_id"] = metadata.get("parent_id") or ""
+        # 子块偏移量为可选增强字段，缺失时不写入（由检索侧字符串查找兜底）
+        if metadata.get("child_start") is not None and metadata.get("child_end") is not None:
+            flattened["child_start"] = metadata["child_start"]
+            flattened["child_end"] = metadata["child_end"]
 
     # 提取自定义字段（从 schema.fields 中）
     schema = metadata.get("schema", {})

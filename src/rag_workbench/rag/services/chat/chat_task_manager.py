@@ -295,6 +295,142 @@ class QATaskManager:
             await r.srem(key, *stale)
         return items
 
+    async def _mark_task_cancelled(self, task_id: str, *, reason: str = "") -> bool:
+        """Mark a non-terminal task as cancelled and append a cancelled chunk.
+
+        Returns True if the status was updated.
+        """
+        meta = await self.get_task_meta(task_id)
+        if not meta:
+            return False
+        if _as_str(meta.get("status")) in TERMINAL_STATUSES:
+            return False
+        extra = {"error": reason} if reason else {}
+        await self.set_status(task_id, QATaskStatus.CANCELLED, **extra)
+        chunk: dict = {"type": "cancelled"}
+        if reason:
+            chunk["reason"] = reason
+        await self.append_chunk(task_id, json.dumps(chunk))
+        return True
+
+    async def reclaim_session_slots(
+        self,
+        session_id: int,
+        *,
+        reason: str = "orphan_reclaim",
+    ) -> int:
+        """Cancel active + queued tasks for a session and clear Redis slots.
+
+        Does not start any queued work (behavior B). Returns cancelled task count.
+        """
+        cancelled = 0
+        user_ids: set[int] = set()
+
+        active_id = await self.get_session_active_task(session_id)
+        if active_id:
+            tid = _as_str(active_id)
+            meta = await self.get_task_meta(tid)
+            if meta and meta.get("user_id"):
+                try:
+                    user_ids.add(int(_as_str(meta["user_id"])))
+                except ValueError:
+                    pass
+            if await self._mark_task_cancelled(tid, reason=reason):
+                cancelled += 1
+            await self.clear_session_active_task(session_id)
+
+        queued = await self.get_session_queued(session_id)
+        if queued:
+            if queued.get("user_id") is not None:
+                try:
+                    user_ids.add(int(queued["user_id"]))
+                except (TypeError, ValueError):
+                    pass
+            qtid = queued.get("task_id")
+            if qtid:
+                meta = await self.get_task_meta(str(qtid))
+                if meta and meta.get("user_id"):
+                    try:
+                        user_ids.add(int(_as_str(meta["user_id"])))
+                    except ValueError:
+                        pass
+                if await self._mark_task_cancelled(str(qtid), reason=reason):
+                    cancelled += 1
+            await self.clear_session_queued(session_id)
+
+        for uid in user_ids:
+            await self.refresh_user_generating(uid, session_id)
+        return cancelled
+
+    async def reclaim_stale_session_if_needed(self, session_id: int) -> bool:
+        """If the session active slot has no live local runner, reclaim slots.
+
+        Returns True when a reclaim ran. Safe under the single-process model
+        where generation is always bound to ``_RUNNING_TASKS``.
+        """
+        active_id = await self.get_session_active_task(session_id)
+        if not active_id:
+            return False
+        tid = _as_str(active_id)
+        running = _RUNNING_TASKS.get(tid)
+        if running is not None and not running.done():
+            return False
+        logger.warning(
+            "[问答任务] 回收僵死会话槽 会话ID=%s 任务ID=%s",
+            session_id, tid,
+        )
+        await self.reclaim_session_slots(session_id, reason="stale_active_no_runner")
+        return True
+
+    @staticmethod
+    def _parse_session_id_from_slot_key(key: str, suffix: str) -> Optional[int]:
+        # qa:session:{session_id}:active|queue
+        parts = key.split(":")
+        if (
+            len(parts) == 4
+            and parts[0] == "qa"
+            and parts[1] == "session"
+            and parts[3] == suffix
+        ):
+            try:
+                return int(parts[2])
+            except ValueError:
+                return None
+        return None
+
+    async def reclaim_orphaned_tasks(self) -> int:
+        """Startup reclaim: cancel all Redis active/queued QA slots (no runners).
+
+        Behavior B: do not auto-start queued tasks. Returns cancelled task count.
+        """
+        r = get_redis()
+        session_ids: set[int] = set()
+
+        async for raw_key in r.scan_iter(match="qa:session:*:active", count=100):
+            sid = self._parse_session_id_from_slot_key(_as_str(raw_key), "active")
+            if sid is not None:
+                session_ids.add(sid)
+
+        async for raw_key in r.scan_iter(match="qa:session:*:queue", count=100):
+            sid = self._parse_session_id_from_slot_key(_as_str(raw_key), "queue")
+            if sid is not None:
+                session_ids.add(sid)
+
+        async for raw_key in r.scan_iter(match="qa:user:*:generating", count=100):
+            members = await r.smembers(raw_key)
+            for member in members:
+                try:
+                    session_ids.add(int(_as_str(member)))
+                except ValueError:
+                    continue
+
+        total = 0
+        for sid in session_ids:
+            total += await self.reclaim_session_slots(sid, reason="process_restart")
+        if total:
+            logger.info("[问答任务] 启动回收孤儿任务 已取消=%d 会话数=%d", total, len(session_ids))
+        return total
+
     async def request_cancel(self, task_id: str, user_id: int) -> str:
         """Cancel a task. Returns the resulting status.
 
@@ -317,8 +453,7 @@ class QATaskManager:
             running.cancel()
             return QATaskStatus.CANCELLED
 
-        await self.set_status(task_id, QATaskStatus.CANCELLED)
-        await self.append_chunk(task_id, json.dumps({"type": "cancelled"}))
+        await self._mark_task_cancelled(task_id)
         session_raw = meta.get("session_id")
         if session_raw:
             sid = int(_as_str(session_raw))

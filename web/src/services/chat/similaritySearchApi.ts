@@ -17,6 +17,8 @@ export interface SimilaritySearchRequest {
   recall_top_k?: number
   rerank_top_n?: number
   rerank_threshold?: number
+  enable_hybrid_search?: boolean
+  hybrid_fallback_strategy?: string
 }
 
 export interface SearchResultItem {

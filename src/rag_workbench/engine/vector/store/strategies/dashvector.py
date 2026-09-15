@@ -117,6 +117,10 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                     "fields": fields,
                 }
                 if enable_hybrid_search:
+                    # 统一用纯 TF 编码，不按 IDF 加权（回退原因：稀有词一旦被赋予过高权重，
+                    # 会在排序阶段压过真正相关的高频语义匹配，导致精排/答案方向被误导，
+                    # 风险高于「漏召回」）。稀有专名的召回保底改由查询侧的稀疏配额机制
+                    # （单词子查询 + 保底拼入候选池）负责，不再需要在向量本身里做 IDF 加权。
                     sparse_vec = encode_sparse_tf(content)
                     if sparse_vec:
                         doc_kwargs["sparse_vector"] = sparse_vec

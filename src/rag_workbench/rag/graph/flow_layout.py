@@ -8,8 +8,8 @@ VueFlow 流程图布局计算
 对齐的水平/垂直边走直线，转向边用直角折线）：
   Row 0:  [Start] S1(配置) → S2(意图) → S3(检索准备)
                                           ↓
-  Row 1:  [End] ← S5(生成) ←—————— S4(向量∥BM25
-                                  融合→精排→Top-K→父块→Web)
+  Row 1:  [End] ← S5(生成) ←—————— S4(稠密∥稀疏
+                                  RRF→精排→Top-K→父块→Web)
   Row 2:                         S6(异步后处理)
 """
 from __future__ import annotations
@@ -48,8 +48,8 @@ NODE_META: Dict[str, Dict[str, str]] = {
     "classify_intent":  {"label": "意图分类",      "type": "intent"},
     "preload_memory":   {"label": "记忆预加载",    "type": "preload"},
     "rewrite_query":    {"label": "规划检索",      "type": "rewrite"},
-    "vector_retrieve":  {"label": "向量检索",      "type": "vector"},
-    "bm25_retrieve":    {"label": "BM25检索",      "type": "bm25"},
+    "vector_retrieve":  {"label": "稠密检索",      "type": "vector"},
+    "bm25_retrieve":    {"label": "稀疏检索",      "type": "bm25"},
     "merge_results":    {"label": "融合去重",      "type": "merge"},
     "rerank":           {"label": "精排重排",      "type": "rerank"},
     "top_k_filter":     {"label": "Top-K过滤",     "type": "topk"},
@@ -104,8 +104,8 @@ EDGE_DEFS: List[Tuple[str, str, Optional[str], bool]] = [
     ("early_return",     "__end__",          None,         True),
     ("rewrite_query",    "vector_retrieve",  None,         False),
     ("rewrite_query",    "bm25_retrieve",    None,         False),
-    ("vector_retrieve",  "merge_results",    None,         False),
-    ("bm25_retrieve",    "merge_results",    None,         False),
+    ("vector_retrieve",  "merge_results",    "稠密",       False),
+    ("bm25_retrieve",    "merge_results",    "稀疏",       False),
     ("merge_results",    "rerank",           None,         False),
     ("rerank",           "top_k_filter",     None,         False),
     ("top_k_filter",     "inject_parent",    None,         False),
@@ -357,6 +357,8 @@ def _fallback_handles(src_pos: Dict[str, Any], tgt_pos: Dict[str, Any]) -> Tuple
 LABEL_NUDGE: Dict[Tuple[str, str], Tuple[int, int]] = {
     ("classify_intent", "early_return"): (-36, 0),
     ("classify_intent", "preload_memory"): (0, -22),
+    ("vector_retrieve", "merge_results"): (22, 0),
+    ("bm25_retrieve", "merge_results"): (10, 8),
 }
 
 PLANE_EPS = 1
@@ -406,8 +408,10 @@ def _build_edge_defs(
     edges.append((last_prep, "vector_retrieve", None, False))
     if vis("bm25_retrieve"):
         edges.append((last_prep, "bm25_retrieve", None, False))
-        edges.append(("bm25_retrieve", "merge_results", None, False))
-    edges.append(("vector_retrieve", "merge_results", None, False))
+        edges.append(("bm25_retrieve", "merge_results", "稀疏", False))
+        edges.append(("vector_retrieve", "merge_results", "稠密", False))
+    else:
+        edges.append(("vector_retrieve", "merge_results", None, False))
 
     chain = [nid for nid in RECALL_CHAIN if vis(nid)]
     for src, tgt in zip(chain, chain[1:]):

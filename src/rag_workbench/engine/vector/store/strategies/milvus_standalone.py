@@ -5,6 +5,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from rag_workbench.engine.vector.store.base import (
+    PARENT_CHILD_OFFSET_FIELD_NAMES,
     RESERVED_FIELD_NAMES,
     BaseVectorStoreStrategy,
     VectorDataListResponse,
@@ -221,6 +222,21 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             # 扁平化的字段数据（包含基础字段和自定义字段）
             flattened_fields_data: Dict[str, List[Any]] = {}
 
+            # 子块偏移量等增强字段是可选的：老 Collection 未声明这些列且未开
+            # dynamic field 时，写入会直接报错，因此按 schema 能力静默丢弃，
+            # 不影响 chunk_level/parent_id 等既有父子切块字段的正常入库
+            schema_field_names = {f.name for f in schema_fields}
+            enable_dynamic_field = bool(getattr(collection.schema, "enable_dynamic_field", False))
+            unsupported_optional_fields = {
+                name for name in PARENT_CHILD_OFFSET_FIELD_NAMES
+                if name not in schema_field_names and not enable_dynamic_field
+            }
+            if unsupported_optional_fields:
+                logger.debug(
+                    "Collection '%s' 未声明可选字段 %s 且未开启 dynamic field，入库时将忽略这些字段",
+                    collection_name, unsupported_optional_fields,
+                )
+
             for item in vectors:
                 # 确保 content 是字符串
                 content = item.get("content", "")
@@ -250,6 +266,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                 flattened = {
                     k: v for k, v in item.items()
                     if k not in ("content", "vector", "type")
+                    and k not in unsupported_optional_fields
                 }
                 # 用 id 填充 embedding_id（Milvus schema 仍以 embedding_id 为业务主键列）
                 if "id" in flattened and "embedding_id" not in flattened:

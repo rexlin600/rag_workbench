@@ -56,6 +56,8 @@ RESERVED_STORE_FIELDS = frozenset(
         "ref_chunk_id",
         "chunk_level",
         "parent_id",
+        "child_start",
+        "child_end",
     }
 )
 

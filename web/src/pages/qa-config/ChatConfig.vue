@@ -261,10 +261,10 @@
 
           <!-- ③ 知识检索 -->
           <div v-if="activeSection === 'retrieve'" class="p-6 max-w-5xl mx-auto">
-            <SectionHeader color="#06b6d4" title="③ 知识检索" effect="live" desc="多路并行向量检索、RRF 融合，可选 BM25 混合与 Rerank 精排。保存后立即对所有进行中的会话生效，不会被会话快照锁住。" :required="true" />
+            <SectionHeader color="#06b6d4" title="③ 知识检索" effect="live" desc="稠密与稀疏各跑全库一路、RRF 融合，可选混合检索与 Rerank 精排。保存后立即对所有进行中的会话生效，不会被会话快照锁住。" :required="true" />
             <div class="mt-5 space-y-5">
               <div class="rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-sm text-emerald-800">
-                保存后立即生效：候选数 N、最终召回 K、相似度阈值、BM25、Rerank 开关与阈值。正在进行的对话下一问就会用新策略，无需新开会话。
+                保存后立即生效：候选数 N、最终召回 K、相似度阈值、混合检索、Rerank 开关与阈值。正在进行的对话下一问就会用新策略，无需新开会话。
               </div>
               <!-- 基础参数 -->
               <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 p-4 bg-cyan-50/40 rounded-xl border border-cyan-100">
@@ -292,13 +292,13 @@
                   <input v-model.number="config.retrieval_config.similarity_threshold" type="range" min="0" max="1" step="0.01"
                     class="range-cyan h-2 rounded-lg appearance-none cursor-pointer"
                     :style="getRangeStyle(config.retrieval_config.similarity_threshold, 0, 1, '#06b6d4')">
-                  <p class="text-xs text-gray-400">向量相似度低于此值不返回（0 = 不过滤）；保存后立即生效</p>
+                  <p class="text-xs text-gray-400">向量相似度低于此值不返回（0 = 不过滤）；混合检索开启时此阈值不作用于融合结果；保存后立即生效</p>
                 </div>
               </div>
 
-              <!-- BM25 -->
+              <!-- 双路混合 -->
               <ToggleCard color="#6366f1" :enabled="config.retrieval_config.enable_hybrid_search ?? false"
-                title="BM25 混合检索" desc="稀疏与稠密向量并行召回，服务端 RRF 融合（需向量库支持）"
+                title="双路混合检索" desc="稠密与稀疏各跑全库一路，RRF 融合后再精排 Top-N（需向量库 hybrid_support=native）"
                 @toggle="config.retrieval_config.enable_hybrid_search = $event">
                 <template #content>
                   <div class="flex flex-wrap items-center gap-3 mt-2">
@@ -308,6 +308,20 @@
                       <option value="dense_only">静默降级为纯向量检索（推荐）</option>
                       <option value="reject">不支持时直接报错</option>
                     </select>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-3 mt-3 pt-3 border-t border-gray-100">
+                    <label class="text-xs font-medium text-gray-700 shrink-0">稀疏配额</label>
+                    <input v-model.number="config.retrieval_config.sparse_quota_terms" type="number" min="0" max="10"
+                      class="w-16 px-2 py-1 text-xs border border-gray-300 rounded-lg" title="挑词数，0=关闭">
+                    <span class="text-xs text-gray-400">个信息锚点 ×</span>
+                    <input v-model.number="config.retrieval_config.sparse_quota_top_k" type="number" min="1" max="20"
+                      class="w-16 px-2 py-1 text-xs border border-gray-300 rounded-lg" title="每个词保底拼入条数"
+                      :disabled="!config.retrieval_config.sparse_quota_terms">
+                    <span class="text-xs text-gray-400">条/词，保底拼入候选池</span>
+                    <p class="w-full text-xs text-gray-400 mt-1">
+                      从原始问题与改写问题中选择信息锚点并逐词宽召回；仅将正分且正文精确命中的结果
+                      保底送入重排候选池，不修改检索分数。0 = 关闭配额，仅依赖双路 RRF 融合窗口召回。
+                    </p>
                   </div>
                 </template>
               </ToggleCard>
@@ -335,6 +349,7 @@
                       class="w-24 h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-green-600"
                       :style="getRangeStyle(config.retrieval_config.rerank_threshold, 0, 1, '#10b981')">
                     <span class="text-xs font-bold text-green-600 w-8">{{ (config.retrieval_config.rerank_threshold ?? 0).toFixed(2) }}</span>
+                    <p v-if="config.retrieval_config.enable_hybrid_search" class="w-full text-xs text-gray-400 mt-1">混合检索开启时精排只取 Top-N，忽略分数阈值；此处可先调好，关闭混合检索后立即生效</p>
                   </div>
                 </template>
               </ToggleCard>
@@ -829,7 +844,7 @@ const navigationGroups = [
   {
     key: 'retrieval',
     label: '检索核心',
-    desc: '向量检索、混合检索、Rerank',
+    desc: '稠密/稀疏双路、RRF、Rerank',
     items: [sectionByKey('retrieve')],
   },
   {
@@ -951,6 +966,8 @@ const RETRIEVAL_DEFAULTS = {
   rerank_threshold: 0.5,
   enable_hybrid_search: false,
   hybrid_fallback_strategy: 'dense_only',
+  sparse_quota_terms: 2,
+  sparse_quota_top_k: 3,
   enable_parent_context: false,
   inject_parent_content: true,
   parent_inject_mode: 'window' as 'window' | 'full',
@@ -1549,6 +1566,8 @@ const loadCurrentConfig = async () => {
           rerank_threshold: retrieval.rerank_threshold ?? RETRIEVAL_DEFAULTS.rerank_threshold,
           enable_hybrid_search: retrieval.enable_hybrid_search ?? retrieval.enable_bm25 ?? RETRIEVAL_DEFAULTS.enable_hybrid_search,
           hybrid_fallback_strategy: retrieval.hybrid_fallback_strategy ?? RETRIEVAL_DEFAULTS.hybrid_fallback_strategy,
+          sparse_quota_terms: retrieval.sparse_quota_terms ?? RETRIEVAL_DEFAULTS.sparse_quota_terms,
+          sparse_quota_top_k: retrieval.sparse_quota_top_k ?? RETRIEVAL_DEFAULTS.sparse_quota_top_k,
           enable_parent_context: retrieval.enable_parent_context ?? RETRIEVAL_DEFAULTS.enable_parent_context,
           inject_parent_content: retrieval.inject_parent_content ?? RETRIEVAL_DEFAULTS.inject_parent_content,
           parent_inject_mode: retrieval.parent_inject_mode ?? RETRIEVAL_DEFAULTS.parent_inject_mode,

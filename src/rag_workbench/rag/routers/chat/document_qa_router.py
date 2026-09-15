@@ -141,6 +141,9 @@ async def document_qa_submit(
 
     task_id = await task_manager.create_task(user_id, session_id, QATaskStatus.PENDING)
 
+    # Reload / 进程重启后 Redis 可能残留无 runner 的 active 锁，先回收再占槽
+    await task_manager.reclaim_stale_session_if_needed(session_id)
+
     active_task_id = await task_manager.get_session_active_task(session_id)
     if active_task_id and await task_manager.is_task_alive(active_task_id):
         await task_manager.set_status(task_id, QATaskStatus.QUEUED)

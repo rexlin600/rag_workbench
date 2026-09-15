@@ -111,14 +111,27 @@ class TestSnakeWrapLayout:
         assert positions["__end__"]["x"] < positions["complete"]["x"] < positions["web_search_retrieve"]["x"]
         assert positions["__end__"]["x"] == positions["__start__"]["x"]
 
-    def test_only_intent_fork_keeps_edge_labels(self):
+    def test_hybrid_recall_uses_two_path_labels(self):
+        data = build_flow_data()
+        by_id = {n["id"]: n for n in data["nodes"]}
+        by_pair = {(e["source"], e["target"]): e for e in data["edges"]}
+
+        assert by_id["vector_retrieve"]["data"]["label"] == "稠密检索"
+        assert by_id["bm25_retrieve"]["data"]["label"] == "稀疏检索"
+        assert by_pair[("vector_retrieve", "merge_results")]["label"] == "稠密"
+        assert by_pair[("bm25_retrieve", "merge_results")]["label"] == "稀疏"
+
+    def test_only_intent_fork_and_recall_paths_keep_edge_labels(self):
         data = build_flow_data()
         by_pair = {(e["source"], e["target"]): e for e in data["edges"]}
 
         assert "label" not in by_pair[("merge_results", "rerank")]
         assert "label" not in by_pair[("top_k_filter", "inject_parent")]
+        assert "label" not in by_pair[("rewrite_query", "vector_retrieve")]
         assert by_pair[("classify_intent", "preload_memory")]["label"] == "知识库问答"
         assert by_pair[("classify_intent", "early_return")]["label"] == "提前返回"
+        assert by_pair[("vector_retrieve", "merge_results")]["label"] == "稠密"
+        assert by_pair[("bm25_retrieve", "merge_results")]["label"] == "稀疏"
 
     def test_labeled_edges_use_small_markers(self):
         data = build_flow_data()
@@ -151,6 +164,7 @@ class TestSnakeWrapLayout:
         assert "S6" not in group_ids
         assert ("rewrite_query", "bm25_retrieve") not in pairs
         assert ("rewrite_query", "vector_retrieve") in pairs
+        assert "label" not in {(e["source"], e["target"]): e for e in data["edges"]}[("vector_retrieve", "merge_results")]
         assert ("merge_results", "top_k_filter") in pairs
         assert ("top_k_filter", "complete") in pairs
         assert ("complete", "__end__") in pairs

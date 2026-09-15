@@ -49,7 +49,7 @@
           <div>
             <h2 class="text-sm font-semibold text-blue-700 mb-1">RAG 流程编排</h2>
             <p class="text-sm text-blue-600 leading-6">
-              流程图按当前问答配置的启用项渲染：未启用的节点不展示，打开对应开关后重新进入本页即可自动出现。
+              流程图按当前问答配置的启用项渲染：未启用的节点不展示，打开对应开关后重新进入本页即可自动出现。混合检索开启时，检索召回为稠密与稀疏两条全库路，经 RRF 融合后再精排 Top-N。
             </p>
           </div>
         </div>

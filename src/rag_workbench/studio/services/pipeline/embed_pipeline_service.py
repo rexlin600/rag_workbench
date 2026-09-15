@@ -162,6 +162,8 @@ class EmbeddingDocumentService:
                             "token_count": token_count,
                             "chunk_level": chunk.get("chunk_level"),
                             "parent_id": chunk.get("parent_id"),
+                            "child_start": chunk.get("child_start"),
+                            "child_end": chunk.get("child_end"),
                             "record": record,
                         }
                     documents.append({"content": content, "chunk_id": chunk_id, "record": record})
@@ -400,6 +402,8 @@ class EmbeddingDocumentService:
                             "token_count": token_count,
                             "chunk_level": chunk.get("chunk_level"),
                             "parent_id": chunk.get("parent_id"),
+                            "child_start": chunk.get("child_start"),
+                            "child_end": chunk.get("child_end"),
                             "record": record,
                         }
                     documents.append({"content": content, "chunk_id": chunk_id, "record": record})
@@ -694,6 +698,14 @@ class EmbeddingDocumentService:
                 "chunk_level": chunk_level,
                 "parent_id": parent_id,
             }
+            # 子块在父块全文中的精确字符区间，随嵌入产物透传入库，
+            # 供检索阶段父块窗口截取直接定位，无需再靠字符串查找猜测位置
+            if chunk_level == "child":
+                child_start = chunk_info.get("child_start")
+                child_end = chunk_info.get("child_end")
+                if child_start is not None and child_end is not None:
+                    item["child_start"] = child_start
+                    item["child_end"] = child_end
             record = doc.get("record") or chunk_info.get("record")
             if isinstance(record, dict) and record:
                 item["record"] = record

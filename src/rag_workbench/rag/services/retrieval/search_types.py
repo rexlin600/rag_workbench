@@ -38,9 +38,9 @@ class SimilaritySearchRequest(BaseModel):
     hybrid_fallback_strategy: str = "dense_only"
     # 问答图稀疏节点：只跑全库词法召回，不嵌入、不融合
     sparse_only: bool = False
-    # 稀疏配额：从查询里挑最稀有的 N 个词，各自单独发一次稀疏子查询，命中结果
-    # 无条件拼入候选池（不参与排序打分），保证低频专名不会因为长问句里被高频词
-    # 稀释而彻底漏召回。0 = 关闭。仅在 enable_hybrid_search / sparse_only 时生效
+    # 稀疏配额：从原始问题和改写问题中确定性选择 N 个信息锚点，逐词宽召回；
+    # 正分且正文精确命中的结果通过 must-recall 通道保底进入重排候选池，不修改分数。
+    # 0 = 关闭。仅在 enable_hybrid_search / sparse_only 时生效
     sparse_quota_terms: int = Field(2, ge=0, le=10, description="稀疏配额挑词数，0 关闭")
     sparse_quota_top_k: int = Field(3, ge=1, le=20, description="每个配额词保底拼入的命中条数")
     rerank_provider: Optional[str] = None

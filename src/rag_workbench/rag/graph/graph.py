@@ -32,9 +32,9 @@ RAG_NODE_META: Dict[str, Dict[str, str]] = {
     "preload_memory": {"label": "记忆预加载", "description": "意图分流后加载短期/长期记忆，供规划检索与生成使用", "color": "#c084fc", "icon": "memory"},
     "__end__": {"label": "输出", "description": "流程结束", "color": "#3b82f6", "icon": "check"},
     "rewrite_query": {"label": "规划检索", "description": "根据对话历史生成离开对话也能检索的查询；不把上一轮助手结论写入检索句", "color": "#14b8a6", "icon": "rewrite"},
-    "vector_retrieve": {"label": "向量检索", "description": "基于语义相似度召回候选文档", "color": "#06b6d4", "icon": "search"},
-    "bm25_retrieve": {"label": "BM25检索", "description": "稀疏向量检索，基于关键词精确匹配（可选）", "color": "#6366f1", "icon": "doc"},
-    "merge_results": {"label": "融合去重", "description": "RRF算法融合多路召回结果，去重后输出候选池", "color": "#8b5cf6", "icon": "merge"},
+    "vector_retrieve": {"label": "稠密检索", "description": "全库稠密召回；混合开启时不在此节点做融合", "color": "#06b6d4", "icon": "search"},
+    "bm25_retrieve": {"label": "稀疏检索", "description": "全库稀疏/词法召回，与稠密路并行后再 RRF（可选）", "color": "#6366f1", "icon": "doc"},
+    "merge_results": {"label": "融合去重", "description": "混合开启时用 RRF 融合双路全库结果；关闭时稠密路直通", "color": "#8b5cf6", "icon": "merge"},
     "rerank": {"label": "精排重排", "description": "Cross-Encoder重新排序，过滤无关内容提升精度（可选）", "color": "#10b981", "icon": "sort"},
     "top_k_filter": {"label": "Top-K过滤", "description": "根据配置截取最终的K个结果", "color": "#f59e0b", "icon": "filter"},
     "inject_parent": {"label": "父块注入", "description": "Small-to-Big：命中子块后按窗口或全文注入父块（可选）", "color": "#0ea5e9", "icon": "expand"},
@@ -65,8 +65,8 @@ _NODE_MAP: Dict[str, tuple] = {
     "classify_intent":  ("意图分类",      "diamond", "intentNode"),
     "preload_memory":   ("记忆预加载",    "rect",    "preloadNode"),
     "rewrite_query":    ("规划检索",      "rect",    "rewriteNode"),
-    "vector_retrieve":  ("向量检索",      "rect",    "vectorRetrieveNode"),
-    "bm25_retrieve":    ("BM25检索",      "rect",    "bm25RetrieveNode"),
+    "vector_retrieve":  ("稠密检索",      "rect",    "vectorRetrieveNode"),
+    "bm25_retrieve":    ("稀疏检索",      "rect",    "bm25RetrieveNode"),
     "merge_results":    ("融合去重",      "rect",    "mergeNode"),
     "rerank":           ("精排重排",      "rect",    "rerankNode"),
     "top_k_filter":     ("Top-K过滤",     "rect",    "topKFilterNode"),
@@ -107,8 +107,8 @@ _EDGES = [
     ("early_return",     "__end__",          None,         "solid"),
     ("rewrite_query",    "vector_retrieve",  None,         "solid"),
     ("rewrite_query",    "bm25_retrieve",    None,         "solid"),
-    ("vector_retrieve",  "merge_results",    None,         "solid"),
-    ("bm25_retrieve",    "merge_results",    None,         "solid"),
+    ("vector_retrieve",  "merge_results",    "稠密",       "solid"),
+    ("bm25_retrieve",    "merge_results",    "稀疏",       "solid"),
     ("merge_results",    "rerank",           None,         "solid"),
     ("rerank",           "top_k_filter",     None,         "solid"),
     ("top_k_filter",     "inject_parent",    None,         "solid"),
@@ -271,21 +271,32 @@ def build_node_params(full_config: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
             "llm_id": rewrite_llm_id
         }
 
-    # vector_retrieve
-    params["vector_retrieve"] = {
-        "params": f"retrieve_n={retrieval.get('retrieve_n', 100)}, threshold={retrieval.get('similarity_threshold', 0)}"
+    hybrid = bool(retrieval.get("enable_hybrid_search"))
+    retrieve_n = retrieval.get("retrieve_n", 100)
+
+    # vector_retrieve：混合时稠密全库、不展示相似度阈值
+    if hybrid:
+        params["vector_retrieve"] = {"params": f"稠密全库 · retrieve_n={retrieve_n}"}
+    else:
+        params["vector_retrieve"] = {
+            "params": f"retrieve_n={retrieve_n}, threshold={retrieval.get('similarity_threshold', 0)}"
+        }
+
+    # bm25_retrieve：全库稀疏，窗口与稠密路相同
+    params["bm25_retrieve"] = {"params": f"稀疏全库 · retrieve_n={retrieve_n}"}
+
+    # merge_results：混合走 RRF 条数窗口；关闭则稠密直通
+    params["merge_results"] = {
+        "params": f"RRF · 窗口={retrieve_n}" if hybrid else "直通"
     }
 
-    # bm25_retrieve
-    params["bm25_retrieve"] = {"params": f"retrieve_n={retrieval.get('retrieve_n', 100)}"}
-
-    # merge_results
-    params["merge_results"] = {"params": "RRF"}
-
-    # rerank（不含 llm_id，模型在 rerank_config 表）
+    # rerank（不含 llm_id，模型在 rerank_config 表）；混合时只取 Top-N
     rerank_model = full_config.get("rerank_model")
     rerank_model_name = getattr(rerank_model, "model_name", "") if rerank_model else ""
-    rerank_params = f"top_n={retrieval.get('rerank_top_n', 5)}, threshold={retrieval.get('rerank_threshold', 0)}"
+    if hybrid:
+        rerank_params = f"top_n={retrieval.get('rerank_top_n', 5)} · 无阈值"
+    else:
+        rerank_params = f"top_n={retrieval.get('rerank_top_n', 5)}, threshold={retrieval.get('rerank_threshold', 0)}"
     if rerank_model_name:
         rerank_params = f"{rerank_model_name} · {rerank_params}"
     params["rerank"] = {
@@ -590,7 +601,7 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
     graph.add_edge("preload_memory", "rewrite_query")
     graph.add_edge("early_return", END)
 
-    # 规划后向量与 BM25 并行召回，再 fan-in 到融合；未开混合时 BM25 节点内部空返回
+    # 规划后稠密与全库稀疏并行召回，再 fan-in 到 RRF 融合；未开混合时 BM25 节点内部空返回
     graph.add_edge("rewrite_query", "vector_retrieve")
     graph.add_edge("rewrite_query", "bm25_retrieve")
     graph.add_edge("vector_retrieve", "merge_results")

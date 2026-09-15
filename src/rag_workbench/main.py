@@ -116,6 +116,15 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.warning("[启动] 回收中断评测任务失败 错误=%s", e)
 
+        try:
+            from rag_workbench.rag.services.chat.chat_task_manager import QATaskManager
+
+            n = await QATaskManager().reclaim_orphaned_tasks()
+            if n:
+                logger.info("[启动] 已取消 %d 个孤儿问答任务", n)
+        except Exception as e:
+            logger.warning("[启动] 回收孤儿问答任务失败 错误=%s", e)
+
     yield
 
     await close_database()

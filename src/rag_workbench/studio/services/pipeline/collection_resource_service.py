@@ -133,6 +133,18 @@ class CollectionMetadataService:
         records = result.scalars().all()
         return {record.collection_name: _record_to_payload(record) for record in records}
 
+    async def is_parent_child_enabled(
+        self, provider: str, vector_db_name: str, collection_name: str
+    ) -> bool:
+        """查询某 Collection 是否声明了父子切块字段（建表时勾选 enable_parent_child）。"""
+        record = await self._get_record(provider, vector_db_name, collection_name)
+        if record is None:
+            return False
+        meta = record.metadata_json or {}
+        if not isinstance(meta, dict):
+            return False
+        return bool(meta.get("enable_parent_child"))
+
     async def upsert_collection_metadata(
         self,
         provider: str,
@@ -363,7 +375,10 @@ class SyncCollectionMetadataService:
         record = self._get_record(provider, vector_db_name, collection_name)
         if record is None:
             return False
-        return bool((record.metadata_json or {}).get("enable_parent_child"))
+        meta = record.metadata_json or {}
+        if not isinstance(meta, dict):
+            return False
+        return bool(meta.get("enable_parent_child"))
 
     def delete_collection_metadata(
         self, provider: str, vector_db_name: str, collection_name: str

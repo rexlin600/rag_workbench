@@ -54,6 +54,24 @@ class TestParentChildRecursive:
             if doc.metadata["chunk_level"] == "child":
                 assert doc.content in parent_map[doc.metadata["parent_local_id"]]
 
+    def test_child_offset_matches_parent_position(self):
+        """child_start/child_end 必须精确指向子块正文在父块全文中的位置，
+        供检索阶段父块窗口截取直接使用（不再依赖事后字符串查找）。"""
+        strategy = _make_strategy(parent_chunk_size=300, child_chunk_size=80, child_chunk_overlap=16)
+        docs = [_make_doc("法律条文内容句子，包含多个标点。" * 60)]
+        result = strategy.chunk(docs, {})
+        parent_map = {
+            d.metadata["local_id"]: d.content
+            for d in result if d.metadata["chunk_level"] == "parent"
+        }
+        for doc in result:
+            if doc.metadata["chunk_level"] != "child":
+                continue
+            parent_content = parent_map[doc.metadata["parent_local_id"]]
+            start = doc.metadata["child_start"]
+            end = doc.metadata["child_end"]
+            assert parent_content[start:end] == doc.content
+
     def test_empty_document_returns_empty(self):
         strategy = _make_strategy()
         assert strategy.chunk([_make_doc("")], {}) == []

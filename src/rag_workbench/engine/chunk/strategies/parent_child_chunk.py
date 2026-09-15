@@ -195,21 +195,26 @@ class ParentChildChunk(BaseChunkStrategy):
                 parent_full_text = prefix + body
                 result.append(Document(content=parent_full_text, metadata=parent_metadata))
 
-                child_texts = self._split_children(
+                children = self._split_children(
                     body,
                     prefix,
                     child_chunk_size,
                     child_chunk_overlap,
                     child_separators,
                 )
-                for child_index, child_text in enumerate(child_texts):
+                for child_index, child in enumerate(children):
                     child_metadata = doc.metadata.copy()
                     child_metadata["chunk_level"] = "child"
                     child_metadata["parent_local_id"] = local_id
                     child_metadata["chunk_index"] = child_index
                     child_metadata["source_document_index"] = doc_index
+                    # 子块正文在 parent_full_text（prefix + body）中的精确字符区间，
+                    # 切分时一次性算准，供检索阶段父块窗口截取直接定位，
+                    # 避免事后用字符串查找去猜测位置（不可靠且会静默退化为截头）
+                    child_metadata["child_start"] = len(prefix) + child["body_start"]
+                    child_metadata["child_end"] = len(prefix) + child["body_end"]
                     result.append(
-                        Document(content=child_text, metadata=child_metadata)
+                        Document(content=child["text"], metadata=child_metadata)
                     )
 
         return result
@@ -355,12 +360,18 @@ class ParentChildChunk(BaseChunkStrategy):
         child_chunk_size: int,
         child_chunk_overlap: int,
         child_separators: List[str],
-    ) -> List[str]:
+    ) -> List[dict]:
         """
         子层切分：
         1. 动态调整有效切分大小（减去前缀长度）
-        2. 注入前缀到每个子块
-        3. 智能合并：处理首部和尾部的细碎块
+        2. 定位每个子块正文在 body_text 中的精确字符区间（切分时一次性算准，
+           供检索阶段父块窗口截取直接使用，不再依赖事后的字符串查找）
+        3. 智能合并：处理首部和尾部的细碎块（合并时同步合并区间）
+        4. 注入前缀到每个子块
+
+        Returns:
+            [{"text": 含前缀的子块全文, "body_start": 正文起始偏移, "body_end": 正文结束偏移}, ...]
+            偏移均相对 body_text（即父块 parent_full_text = prefix + body_text 去掉 prefix 部分）。
         """
         # 预留给前缀的空间，如果前缀太长（超过 1/2 size），截断前缀以保证正文空间
         max_prefix_len = child_chunk_size // 2
@@ -377,22 +388,53 @@ class ParentChildChunk(BaseChunkStrategy):
 
         raw_children = child_splitter.split_text(body_text)
         if not raw_children:
-            return [effective_prefix] if effective_prefix else []
+            if effective_prefix:
+                return [{"text": effective_prefix, "body_start": 0, "body_end": 0}]
+            return []
+
+        spans = self._locate_spans(body_text, raw_children)
 
         # 1. 智能合并 - 首部碎块合并（处理孤立标题/短行）
         min_head = max(child_chunk_overlap, child_chunk_size // 4)
         if len(raw_children) > 1 and len(raw_children[0]) < min_head:
             merged = self._merge_with_overlap(raw_children[0], raw_children[1])
+            merged_span = (spans[0][0], spans[1][1])
             raw_children = [merged] + raw_children[2:]
+            spans = [merged_span] + spans[2:]
 
         # 2. 智能合并 - 尾部碎块合并（原有逻辑）
         min_tail = max(child_chunk_overlap, child_chunk_size // 4)
         if len(raw_children) > 1 and len(raw_children[-1]) < min_tail:
             merged = self._merge_with_overlap(raw_children[-2], raw_children[-1])
+            merged_span = (spans[-2][0], spans[-1][1])
             raw_children = raw_children[:-2] + [merged]
+            spans = spans[:-2] + [merged_span]
 
         # 3. 注入语境前缀
-        return [effective_prefix + c for c in raw_children]
+        return [
+            {"text": effective_prefix + c, "body_start": start, "body_end": end}
+            for c, (start, end) in zip(raw_children, spans)
+        ]
+
+    @staticmethod
+    def _locate_spans(body_text: str, chunks: List[str]) -> List[tuple[int, int]]:
+        """按顺序在 body_text 中定位每个子块正文的 [start, end) 字符区间。
+
+        子块由 body_text 递归切分而来，天然是 body_text 的精确子串；相邻子块间
+        可能因 chunk_overlap 而重叠，因此每次都从「上一个子块起始位置」开始查找，
+        保证即使正文中出现重复片段也能按切分顺序单调定位，不会跳到后面的重复处。
+        """
+        spans: List[tuple[int, int]] = []
+        search_from = 0
+        for chunk in chunks:
+            pos = body_text.find(chunk, search_from) if chunk else -1
+            if pos == -1:
+                # 理论上不会发生（chunk 必为 body_text 子串）；保底退化为顺序拼接，
+                # 避免因防御性失误抛出异常中断整条流水线
+                pos = search_from
+            spans.append((pos, pos + len(chunk)))
+            search_from = pos
+        return spans
 
     @staticmethod
     def _merge_with_overlap(prev: str, tail: str) -> str:

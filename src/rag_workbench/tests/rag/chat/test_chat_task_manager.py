@@ -492,6 +492,85 @@ class TestUserGeneratingIndex:
         assert items[0]["status"] == QATaskStatus.GENERATING
 
 
+class TestOrphanReclaim:
+    async def test_reclaim_session_slots_cancels_active_and_queue(self, task_manager, fake_redis):
+        """reclaim_session_slots 取消 active + queue 并清槽（行为 B，不拉起排队）"""
+        active_id = await task_manager.create_task(1, 10, QATaskStatus.GENERATING)
+        queued_id = await task_manager.create_task(1, 10, QATaskStatus.QUEUED)
+        await task_manager.try_set_active(10, active_id)
+        await task_manager.set_session_queued(
+            10, {"task_id": queued_id, "user_id": 1, "session_id": 10},
+        )
+        await task_manager.refresh_user_generating(1, 10)
+
+        n = await task_manager.reclaim_session_slots(10, reason="process_restart")
+
+        assert n == 2
+        assert await task_manager.get_session_active_task(10) is None
+        assert await task_manager.get_session_queued(10) is None
+        assert (await task_manager.get_task_meta(active_id))["status"] == QATaskStatus.CANCELLED
+        assert (await task_manager.get_task_meta(queued_id))["status"] == QATaskStatus.CANCELLED
+        members = await fake_redis.smembers("qa:user:1:generating")
+        assert len(members) == 0
+
+    async def test_reclaim_stale_session_skips_live_runner(self, task_manager):
+        """有本地 runner 时不回收"""
+        from rag_workbench.rag.services.chat.chat_task_manager import create_bg_task
+
+        started = asyncio.Event()
+
+        async def _hang():
+            started.set()
+            await asyncio.sleep(30)
+
+        task_id = await task_manager.create_task(1, 10, QATaskStatus.GENERATING)
+        await task_manager.try_set_active(10, task_id)
+        bg = create_bg_task(_hang(), name="live", qa_task_id=task_id)
+        await started.wait()
+
+        reclaimed = await task_manager.reclaim_stale_session_if_needed(10)
+
+        assert reclaimed is False
+        active = await task_manager.get_session_active_task(10)
+        assert (active.decode() if isinstance(active, bytes) else active) == task_id
+        bg.cancel()
+        try:
+            await bg
+        except asyncio.CancelledError:
+            pass
+
+    async def test_reclaim_stale_session_clears_orphan_active(self, task_manager):
+        """无 runner 的 active 锁视为僵死并回收"""
+        task_id = await task_manager.create_task(1, 10, QATaskStatus.GENERATING)
+        await task_manager.try_set_active(10, task_id)
+
+        reclaimed = await task_manager.reclaim_stale_session_if_needed(10)
+
+        assert reclaimed is True
+        assert await task_manager.get_session_active_task(10) is None
+        assert (await task_manager.get_task_meta(task_id))["status"] == QATaskStatus.CANCELLED
+
+    async def test_reclaim_orphaned_tasks_scans_redis_slots(self, task_manager):
+        """启动回收扫描 active/queue 并全部取消"""
+        a1 = await task_manager.create_task(1, 11, QATaskStatus.GENERATING)
+        q1 = await task_manager.create_task(1, 11, QATaskStatus.QUEUED)
+        a2 = await task_manager.create_task(2, 22, QATaskStatus.GENERATING)
+        await task_manager.try_set_active(11, a1)
+        await task_manager.set_session_queued(11, {"task_id": q1, "user_id": 1})
+        await task_manager.try_set_active(22, a2)
+        await task_manager.refresh_user_generating(1, 11)
+        await task_manager.refresh_user_generating(2, 22)
+
+        n = await task_manager.reclaim_orphaned_tasks()
+
+        assert n == 3
+        assert await task_manager.get_session_active_task(11) is None
+        assert await task_manager.get_session_active_task(22) is None
+        assert await task_manager.get_session_queued(11) is None
+        for tid in (a1, q1, a2):
+            assert (await task_manager.get_task_meta(tid))["status"] == QATaskStatus.CANCELLED
+
+
 class TestRequestCancel:
     async def test_cancel_missing_task_raises_key_error(self, task_manager):
         with pytest.raises(KeyError):

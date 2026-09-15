@@ -18,9 +18,17 @@ logger = logging.getLogger(__name__)
 
 # 父子切块在向量库中的关联字段定义；"string" 在 Milvus（别名→VARCHAR）与
 # DashVector（str/string）的类型映射中均有效，Chroma metadata 本身 schema-free
+#
+# chunk_level / parent_id 为必需的父子关联字段；child_start / child_end
+# 为可选增强字段（子块正文在父块全文中的精确字符偏移），用于检索阶段父块
+# 窗口截取直接定位命中位置，避免运行时用字符串查找猜测位置（不可靠，
+# 匹配失败会静默退化为从父块头部截取）。"int64" 同时兼容 Milvus 原生类型
+# 与 DashVector 别名（见 dashvector.py type_map）。
 PARENT_CHILD_SCHEMA_FIELDS = [
     {"name": "chunk_level", "type": "string"},
     {"name": "parent_id", "type": "string"},
+    {"name": "child_start", "type": "int64"},
+    {"name": "child_end", "type": "int64"},
 ]
 
 

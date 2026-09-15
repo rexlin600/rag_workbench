@@ -1038,14 +1038,14 @@ class DocumentQAService:
                 return "根据对话生成检索句" if output.get("rewrite_applied") else None
 
             if node in ("retrieve", "vector_retrieve"):
-                return f"检索文档，召回 {_result_count(output.get('search_results'))} 条"
+                return f"稠密检索，召回 {_result_count(output.get('search_results'))} 条"
 
             if node == "bm25_retrieve":
                 count = _result_count(output.get("bm25_results"))
-                return f"BM25检索，召回 {count} 条" if count else None
+                return f"稀疏检索，召回 {count} 条" if count else None
 
             if node == "merge_results":
-                return f"融合去重，保留 {_result_count(output.get('merged_results'))} 条"
+                return f"RRF融合，保留 {_result_count(output.get('merged_results'))} 条"
 
             if node == "rerank":
                 return f"重排精排，保留 {_result_count(output.get('search_results'))} 条"
@@ -1805,6 +1805,8 @@ class DocumentQAService:
             # 混合检索配置
             enable_hybrid_search=retrieval_config.enable_hybrid_search,
             hybrid_fallback_strategy=retrieval_config.hybrid_fallback_strategy,
+            sparse_quota_terms=retrieval_config.sparse_quota_terms,
+            sparse_quota_top_k=retrieval_config.sparse_quota_top_k,
             # Rerank 配置
             rerank_provider=rerank_model.provider if enable_rerank else None,
             rerank_model=rerank_model.model_name if enable_rerank else None,
