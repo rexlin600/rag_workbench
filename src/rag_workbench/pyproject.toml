@@ -104,6 +104,8 @@ dependencies = [
     "dashvector>=1.0.23",
     "chromadb>=1.5.9",
     "vikingdb-python-sdk>=0.1.9",
+    # Graph DB (GraphRAG G0+)
+    "neo4j>=5.0",
     # Eval / memory
     "ragas>=0.2.0,<0.3",
     "mem0ai[nlp]==2.0.6",
