@@ -70,6 +70,7 @@ RUNTIME_LOG_ROOT = ensure_dir(_resolve_root("RAGWB_LOG_DIR", _platform_log_dir))
 COLLECTION_META_DIR = ensure_dir(RUNTIME_DATA_ROOT / "collection_meta")
 DB_DIR = ensure_dir(RUNTIME_DATA_ROOT / "db")
 DOCS_DIR = ensure_dir(RUNTIME_DATA_ROOT / "docs")
+SPARSE_ENCODER_DIR = ensure_dir(RUNTIME_DATA_ROOT / "sparse_encoders")
 
 TEMP_DIR = ensure_dir(RUNTIME_CACHE_ROOT / "temp")
 TOKENIZER_CACHE_ROOT = ensure_dir(RUNTIME_CACHE_ROOT / "tokenizer")

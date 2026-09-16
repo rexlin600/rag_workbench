@@ -9,12 +9,13 @@ class TestBuildNodeParamsRetrieve:
                 "retrieve_n": 200,
                 "similarity_threshold": 0.4,
                 "rerank_top_n": 5,
+                "top_k": 5,
                 "rerank_threshold": 0.55,
             }
         })
         assert params["vector_retrieve"]["params"] == "retrieve_n=200, threshold=0.4"
         assert params["merge_results"]["params"] == "直通"
-        assert params["rerank"]["params"] == "top_n=5, threshold=0.55"
+        assert params["rerank"]["params"] == "top_k=5, threshold=0.55"
 
     def test_hybrid_omits_thresholds_and_shows_rrf_window(self):
         params = build_node_params({
@@ -23,13 +24,14 @@ class TestBuildNodeParamsRetrieve:
                 "retrieve_n": 200,
                 "similarity_threshold": 0.4,
                 "rerank_top_n": 5,
+                "top_k": 5,
                 "rerank_threshold": 0.55,
             }
         })
         assert params["vector_retrieve"]["params"] == "稠密全库 · retrieve_n=200"
         assert params["bm25_retrieve"]["params"] == "稀疏全库 · retrieve_n=200"
         assert params["merge_results"]["params"] == "RRF · 窗口=200"
-        assert params["rerank"]["params"] == "top_n=5 · 无阈值"
+        assert params["rerank"]["params"] == "top_k=5 · 无阈值"
 
     def test_mermaid_uses_sparse_dense_titles(self):
         mermaid = get_rag_graph_mermaid()

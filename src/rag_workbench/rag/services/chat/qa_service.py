@@ -1811,7 +1811,8 @@ class DocumentQAService:
             rerank_provider=rerank_model.provider if enable_rerank else None,
             rerank_model=rerank_model.model_name if enable_rerank else None,
             recall_top_k=retrieval_config.retrieve_n if need_wider_recall else None,
-            rerank_top_n=retrieval_config.rerank_top_n if enable_rerank else None,
+            # 精排截取与最终进模型条数统一为 top_k（主流单闸门）
+            rerank_top_n=retrieval_config.top_k if enable_rerank else None,
             rerank_threshold=retrieval_config.rerank_threshold if enable_rerank else None,
             # 父子切块：剔除父块命中 + 保留截断前候选池供父块去重后回补
             exclude_parent_chunks=enable_parent_context,

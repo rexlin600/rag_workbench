@@ -911,10 +911,11 @@ async def rerank(state: dict, *, service, session, request) -> dict:
             llm_model=getattr(answer_llm, "model_name", None),
         )
 
+    final_k = retrieval_config.top_k
     logger.debug(
-        "[Rerank] 开始精排 查询=%r 候选数=%d top_n=%d 阈值=%.2f",
+        "[Rerank] 开始精排 查询=%r 候选数=%d top_k=%d 阈值=%.2f",
         query_text[:60], len(results),
-        retrieval_config.rerank_top_n,
+        final_k,
         retrieval_config.rerank_threshold,
     )
 
@@ -928,7 +929,7 @@ async def rerank(state: dict, *, service, session, request) -> dict:
     rerank_resp = await rerank_strategy.rerank(
         query=query_text,
         search_results=rerank_inputs,
-        top_n=retrieval_config.rerank_top_n,
+        top_n=final_k,
     )
     rerank_time = time.time() - _rerank_start
     rerank_tokens = rerank_resp.rerank_tokens
@@ -953,7 +954,7 @@ async def rerank(state: dict, *, service, session, request) -> dict:
             provider_raw_data=rr.provider_raw_data,
         ))
 
-    # 阈值过滤：混合双路时精排只取 Top-N，不用分数硬闸
+    # 阈值过滤：混合双路时精排只取 Top-K，不用分数硬闸（CE 分与向量分不可比）
     enable_hybrid = bool(getattr(retrieval_config, "enable_hybrid_search", False))
     if retrieval_config.rerank_threshold and not enable_hybrid:
         before_threshold = len(rerank_items)
@@ -1069,8 +1070,7 @@ async def inject_parent(state: dict, *, service, session, request) -> dict:
 
     from rag_workbench.rag.services.retrieval.parent_context_service import ParentContextService
 
-    enable_rerank = bool(getattr(retrieval_config, "enable_rerank", False) and config.rerank_model)
-    target_count = retrieval_config.rerank_top_n if enable_rerank else retrieval_config.top_k
+    target_count = retrieval_config.top_k
     answer_llm = getattr(config, "answer_llm", None)
 
     inject_mode = getattr(retrieval_config, "parent_inject_mode", None) or "window"

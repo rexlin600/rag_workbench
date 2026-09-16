@@ -184,3 +184,121 @@ def test_runtime_source_has_no_sparse_stats_dependency():
         if any(marker in text for marker in forbidden):
             offenders.append(relative_path.as_posix())
     assert offenders == []
+
+
+class TestDashTextSparseEncoder:
+    def test_document_and_query_differ_for_same_text(self):
+        from rag_workbench.engine.sparse_encoder import get_dashvector_sparse_encoder
+
+        enc = get_dashvector_sparse_encoder()
+        text = "韩立是如何击杀天哭的"
+        doc = enc.encode_document(text)
+        qry = enc.encode_query(text)
+        assert isinstance(doc, dict) and isinstance(qry, dict)
+        assert len(doc) > 0 and len(qry) > 0
+        assert all(isinstance(k, int) and isinstance(v, float) for k, v in doc.items())
+        assert doc != qry
+
+    def test_empty_text_returns_empty(self):
+        from rag_workbench.engine.sparse_encoder import get_dashvector_sparse_encoder
+
+        enc = get_dashvector_sparse_encoder()
+        assert enc.encode_document("") == {}
+        assert enc.encode_query("   ") == {}
+
+    def test_encoder_metadata(self):
+        from rag_workbench.engine.sparse_encoder import (
+            DASHTEXT_ENCODER_ID,
+            DASHTEXT_ENCODER_VERSION,
+            get_dashvector_sparse_encoder,
+        )
+
+        enc = get_dashvector_sparse_encoder()
+        assert enc.encoder_id == DASHTEXT_ENCODER_ID
+        assert enc.encoder_version == DASHTEXT_ENCODER_VERSION
+
+
+class TestDashTextModelCache:
+    def test_uses_local_cache_without_network(self, tmp_path, monkeypatch):
+        from rag_workbench.engine import sparse_encoder as se
+
+        cache = tmp_path / "bm25_zh_default.json"
+        cache.write_text('{"ok": true}', encoding="utf-8")
+
+        calls = {"load": [], "dump": []}
+
+        class FakeEncoder:
+            def load(self, path):
+                calls["load"].append(path)
+
+            def dump(self, path):
+                calls["dump"].append(path)
+
+        monkeypatch.setattr(
+            "dashtext.SparseVectorEncoder",
+            lambda: FakeEncoder(),
+        )
+        monkeypatch.setattr(se, "dashtext_cache_path", lambda: cache)
+
+        enc = se.load_dashtext_vector_encoder(
+            source="https://example.com/should-not-fetch.json",
+            cache_path=cache,
+        )
+        assert isinstance(enc, FakeEncoder)
+        assert calls["load"] == [str(cache)]
+        assert calls["dump"] == []
+
+    def test_downloads_then_dumps_to_cache(self, tmp_path, monkeypatch):
+        from rag_workbench.engine import sparse_encoder as se
+
+        cache = tmp_path / "sparse_encoders" / "bm25_zh_default.json"
+        source = "https://example.com/bm25_zh_default.json"
+        calls = {"load": [], "dump": []}
+
+        class FakeEncoder:
+            def load(self, path):
+                calls["load"].append(path)
+
+            def dump(self, path):
+                calls["dump"].append(path)
+                Path(path).parent.mkdir(parents=True, exist_ok=True)
+                Path(path).write_bytes(b"cached-model")
+
+        monkeypatch.setattr(
+            "dashtext.SparseVectorEncoder",
+            lambda: FakeEncoder(),
+        )
+
+        enc = se.load_dashtext_vector_encoder(source=source, cache_path=cache)
+        assert isinstance(enc, FakeEncoder)
+        assert calls["load"] == [source]
+        assert calls["dump"] == [str(cache)]
+        assert cache.is_file()
+        assert cache.read_bytes() == b"cached-model"
+
+    def test_local_source_copied_into_cache(self, tmp_path, monkeypatch):
+        from rag_workbench.engine import sparse_encoder as se
+
+        source_file = tmp_path / "upstream.json"
+        source_file.write_text("upstream", encoding="utf-8")
+        cache = tmp_path / "cache" / "bm25_zh_default.json"
+        calls = {"load": [], "dump": []}
+
+        class FakeEncoder:
+            def load(self, path):
+                calls["load"].append(path)
+
+            def dump(self, path):
+                calls["dump"].append(path)
+                Path(path).parent.mkdir(parents=True, exist_ok=True)
+                Path(path).write_text("cached", encoding="utf-8")
+
+        monkeypatch.setattr(
+            "dashtext.SparseVectorEncoder",
+            lambda: FakeEncoder(),
+        )
+
+        se.load_dashtext_vector_encoder(source=str(source_file), cache_path=cache)
+        assert calls["load"] == [str(source_file.resolve())]
+        assert calls["dump"] == [str(cache)]
+        assert cache.read_text(encoding="utf-8") == "cached"

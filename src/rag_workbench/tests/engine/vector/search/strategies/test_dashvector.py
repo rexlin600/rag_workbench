@@ -120,8 +120,16 @@ class TestDashVectorVectorStoreStrategy:
         mock_resp.output = [mock_doc]
         mock_collection.query.return_value = mock_resp
 
-        result = strategy.hybrid_search("col", [0.1] * 4, "test query", top_k=5)
+        fake = MagicMock()
+        fake.encode_query.return_value = {1: 0.5, 2: 0.5}
+        with patch(
+            "rag_workbench.engine.vector.search.strategies.dashvector.get_dashvector_sparse_encoder",
+            return_value=fake,
+        ):
+            result = strategy.hybrid_search("col", [0.1] * 4, "test query", top_k=5)
         assert result.total == 1
+        fake.encode_query.assert_called_once_with("test query")
+        assert mock_collection.query.call_args.kwargs["sparse_vector"] == {1: 0.5, 2: 0.5}
 
     def test_sparse_search_sends_placeholder_dense_vector(self):
         """DashVector 服务端只有收到 vector/id 才会按相似度排序，
@@ -145,11 +153,18 @@ class TestDashVectorVectorStoreStrategy:
         mock_resp.output = [mock_doc]
         mock_collection.query.return_value = mock_resp
 
-        result = strategy.sparse_search("col", "天哭", top_k=5)
+        fake = MagicMock()
+        fake.encode_query.return_value = {42: 1.0}
+        with patch(
+            "rag_workbench.engine.vector.search.strategies.dashvector.get_dashvector_sparse_encoder",
+            return_value=fake,
+        ):
+            result = strategy.sparse_search("col", "天哭", top_k=5)
         assert result.total == 1
         kwargs = mock_collection.query.call_args.kwargs
-        assert "sparse_vector" in kwargs
+        assert kwargs.get("sparse_vector") == {42: 1.0}
         assert kwargs.get("vector") == [0.0, 0.0, 0.0, 0.0]
+        fake.encode_query.assert_called_once_with("天哭")
 
     def test_sparse_search_raises_when_dimension_unavailable(self):
         strategy, mock_dv, mock_client = _build_strategy()
@@ -162,8 +177,14 @@ class TestDashVectorVectorStoreStrategy:
         mock_desc_resp.output = None
         mock_client.describe.return_value = mock_desc_resp
 
-        with pytest.raises(RuntimeError, match="维度"):
-            strategy.sparse_search("col", "天哭", top_k=5)
+        fake = MagicMock()
+        fake.encode_query.return_value = {1: 1.0}
+        with patch(
+            "rag_workbench.engine.vector.search.strategies.dashvector.get_dashvector_sparse_encoder",
+            return_value=fake,
+        ):
+            with pytest.raises(RuntimeError, match="维度"):
+                strategy.sparse_search("col", "天哭", top_k=5)
 
     def test_sparse_search_caches_dimension_across_calls(self):
         """维度在集合生命周期内不变，重复检索不应重复发 describe() RPC。"""
@@ -177,11 +198,20 @@ class TestDashVectorVectorStoreStrategy:
         mock_desc_resp.output = MagicMock(dimension=4)
         mock_client.describe.return_value = mock_desc_resp
 
+        mock_doc = MagicMock()
+        mock_doc.id = "doc1"
+        mock_doc.score = 0.8
+        mock_doc.fields = {"content": "x"}
         mock_resp = MagicMock()
-        mock_resp.output = []
+        mock_resp.output = [mock_doc]
         mock_collection.query.return_value = mock_resp
 
-        strategy.sparse_search("col", "天哭", top_k=5)
-        strategy.sparse_search("col", "天哭", top_k=5)
-
+        fake = MagicMock()
+        fake.encode_query.return_value = {7: 1.0}
+        with patch(
+            "rag_workbench.engine.vector.search.strategies.dashvector.get_dashvector_sparse_encoder",
+            return_value=fake,
+        ):
+            strategy.sparse_search("col", "天哭", top_k=5)
+            strategy.sparse_search("col", "天哭", top_k=5)
         assert mock_client.describe.call_count == 1

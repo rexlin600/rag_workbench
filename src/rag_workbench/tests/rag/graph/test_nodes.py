@@ -289,6 +289,7 @@ class TestRerankNode:
             retrieval.enable_rerank = True
             retrieval.enable_parent_context = True
             retrieval.enable_hybrid_search = True
+            retrieval.top_k = 1
             retrieval.rerank_top_n = 1
             retrieval.rerank_threshold = None
             retrieval.parent_window_tokens = 1000

@@ -155,7 +155,7 @@ class ParentContextService:
         Args:
             results: 检索/Rerank 后的最终结果（VectorSearchResultItem 或 RerankResultItem）
             candidates: 截断前的宽候选池（用于父块去重后的回补），可为 None
-            target_count: 目标输出条数（rerank_top_n 或 top_k）
+            target_count: 目标输出条数（最终 top_k）
             parent_max_tokens: full 模式单个父块注入的 token 上限
             window_tokens: window 模式以子块为中心的窗口大小
             inject_mode: window（默认）或 full

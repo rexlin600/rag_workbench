@@ -5,7 +5,7 @@ import os
 import time
 from typing import Any, Dict, List, Optional
 
-from rag_workbench.engine.sparse_encoder import encode_sparse_tf
+from rag_workbench.engine.sparse_encoder import get_dashvector_sparse_encoder
 from rag_workbench.engine.vector.search.base import (
     BaseVectorStoreStrategy,
     VectorDataQueryResult,
@@ -534,11 +534,11 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
         **kwargs: Any,
     ) -> VectorSearchResponse:
         """
-        DashVector 混合检索：密集向量 + BM25 稀疏向量（服务端 RRF 融合）。
+        DashVector 混合检索：密集向量 + DashText BM25 稀疏向量（服务端点积；主链仍用双路客户端 RRF）。
 
         前置条件：
           1. Collection 须以 metric=dotproduct 创建。
-          2. doc_studio 入库时已使用相同 hash 规则写入 sparse_vector 字段。
+          2. 入库时已使用同一 DashText 模型 encode_documents 写入 sparse_vector。
         若服务端不支持 sparse_vector 参数，会抛出异常；调用层按降级策略处理。
         """
         try:
@@ -547,11 +547,12 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                 raise RuntimeError(f"DashVector Collection '{collection_name}' 不存在")
 
             _encode_start = time.time()
-            sparse_vec = encode_sparse_tf(query_text)
+            encoder = get_dashvector_sparse_encoder()
+            sparse_vec = encoder.encode_query(query_text)
             _encode_ms = (time.time() - _encode_start) * 1000
             if not sparse_vec:
                 raise RuntimeError(
-                    f"DashVector 混合检索：query_text 分词为空，无法生成稀疏向量。query='{query_text[:64]}'"
+                    f"DashVector 混合检索：query_text 稀疏编码为空，无法生成稀疏向量。query='{query_text[:64]}'"
                 )
             _tf_values = list(sparse_vec.values())
             logger.debug(
@@ -647,10 +648,10 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             if not collection:
                 raise RuntimeError(f"DashVector Collection '{collection_name}' 不存在")
 
-            sparse_vec = encode_sparse_tf(query_text)
+            sparse_vec = get_dashvector_sparse_encoder().encode_query(query_text)
             if not sparse_vec:
                 raise RuntimeError(
-                    f"DashVector 稀疏检索：query_text 分词为空，无法生成稀疏向量。query='{query_text[:64]}'"
+                    f"DashVector 稀疏检索：query_text 稀疏编码为空，无法生成稀疏向量。query='{query_text[:64]}'"
                 )
             dimension = self._get_dense_dimension(collection_name)
             placeholder_vector = [0.0] * dimension

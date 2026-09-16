@@ -107,6 +107,7 @@ dependencies = [
     # Eval / memory
     "ragas>=0.2.0,<0.3",
     "mem0ai[nlp]==2.0.6",
+    "dashtext>=0.0.7",
 ]
 
 [project.optional-dependencies]
@@ -129,15 +130,15 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/rag_workbench"]
 
+[[tool.uv.index]]
+name = "tuna"
+url = "https://pypi.org/simple"
+default = true
+
 [tool.uv]
 link-mode = "copy"
 constraint-dependencies = ["llvmlite>=0.43.0,<0.44.0", "cbor2<6", "bcrypt>=3.1.5,<4.1", "datasets>=2.19"]
 package = false
-
-[[tool.uv.index]]
-name = "tuna"
-url = "https://pypi.tuna.tsinghua.edu.cn/simple"
-default = true
 
 [tool.black]
 line-length = 100

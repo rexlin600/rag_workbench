@@ -551,9 +551,8 @@ const retrieveN = ref(100)
 const topK = ref(10)
 const similarityThreshold = ref(0.0)
 
-// Rerank 参数（从默认配置加载）
+// Rerank 参数（从默认配置加载；截取条数与 topK 对齐）
 const rerankModel = ref<any>(null)
-const rerankTopN = ref(5)
 const rerankThreshold = ref(0.0)
 
 // 提示词和 LLM 配置（从全局默认配置加载）
@@ -611,7 +610,6 @@ const applyQADefaultsToLocalState = (data: QAConfigDefaults) => {
   topK.value = data.retrieval_config?.top_k || 10
   similarityThreshold.value = data.retrieval_config?.similarity_threshold || 0.0
   rerankModel.value = data.rerank_model || null
-  rerankTopN.value = data.retrieval_config?.rerank_top_n || 5
   rerankThreshold.value = data.retrieval_config?.rerank_threshold || 0.0
 }
 
@@ -1655,7 +1653,7 @@ const buildRequestPayload = (questionText: string) => ({
   metric_type: kbSnapshot.value?.metric_type || selectedCollection.value?.metric_type,
   rerank_provider: rerankModel.value?.provider,
   rerank_model: rerankModel.value?.model_name,
-  rerank_top_n: rerankModel.value ? rerankTopN.value : undefined,
+  rerank_top_n: rerankModel.value ? topK.value : undefined,
   rerank_threshold: rerankModel.value && rerankThreshold.value > 0 ? rerankThreshold.value : undefined,
   ...promptConfig.value,
   ...(availablePresets.value.length > 0

@@ -102,7 +102,7 @@
             <!-- Top-N -->
             <div>
               <div class="flex justify-between items-center mb-1.5">
-                <label class="text-sm font-semibold text-cyan-600">向量检索候选数 Top-N</label>
+                <label class="text-sm font-semibold text-cyan-600">召回窗口 N</label>
                 <span class="text-sm font-semibold text-cyan-600">{{ form.topN }}</span>
               </div>
               <input
@@ -118,7 +118,7 @@
             <!-- Top-K -->
             <div>
               <div class="flex justify-between items-center mb-1.5">
-                <label class="text-sm font-semibold text-cyan-600">最终返回数量 Top-K</label>
+                <label class="text-sm font-semibold text-cyan-600">最终返回 Top-K</label>
                 <span class="text-sm font-semibold text-cyan-600">{{ form.topK }}</span>
               </div>
               <input
@@ -129,6 +129,7 @@
                 class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
                 :style="getRangeStyle(form.topK, 1, 200, '#3b82f6')"
               >
+              <p class="text-xs text-gray-400 mt-1">开启精排时精排亦截取为 K</p>
             </div>
 
             <!-- 阈值 -->
@@ -205,29 +206,13 @@
               </select>
             </div>
 
-            <!-- Rerank Top-N -->
-            <div>
-              <div class="flex justify-between items-center mb-1.5">
-                <label class="text-sm font-semibold text-green-500">Rerank 返回数量 Top-N</label>
-                <span class="text-sm font-semibold text-green-500">{{ form.rerankTopN }}</span>
-              </div>
-              <input
-                type="range"
-                v-model.number="form.rerankTopN"
-                min="1"
-                max="200"
-                class="w-full h-2 rounded-lg appearance-none cursor-pointer range-green"
-                style="accent-color: #10b981;"
-                :style="getRangeStyle(form.rerankTopN, 1, 200, '#14b8a6')"
-              >
-            </div>
-
             <!-- Rerank 阈值 -->
             <div>
               <div class="flex justify-between items-center mb-1.5">
                 <label class="text-sm font-semibold text-green-500">Rerank 阈值</label>
                 <span class="text-sm font-semibold text-green-500">{{ form.rerankThreshold.toFixed(2) }}</span>
               </div>
+              <p class="text-xs text-gray-400 mb-1">截取条数 = 最终 Top-K（{{ form.topK }}）</p>
               <input
                 type="range"
                 v-model.number="form.rerankThreshold"
@@ -239,7 +224,7 @@
                 :disabled="form.enableHybrid"
                 :style="getRangeStyle(form.rerankThreshold, 0, 1, '#14b8a6')"
               >
-              <p v-if="form.enableHybrid" class="text-xs text-gray-400 mt-1">混合检索开启时精排只取 Top-N</p>
+              <p v-if="form.enableHybrid" class="text-xs text-gray-400 mt-1">混合检索开启时精排只取 Top-K，忽略分数阈值</p>
             </div>
           </div>
         </div>
@@ -323,7 +308,7 @@
               </div>
               <div class="text-right">
                 <p class="text-sm text-gray-500">Top-K</p>
-                <p class="text-xl font-bold" :class="isRerankResult ? 'text-green-600' : 'text-indigo-600'">{{ isRerankResult ? form.rerankTopN : form.topK }}</p>
+                <p class="text-xl font-bold" :class="isRerankResult ? 'text-green-600' : 'text-indigo-600'">{{ form.topK }}</p>
               </div>
             </div>
 
@@ -483,7 +468,6 @@ const form = ref({
   enableHybrid: false,
   enableRerank: false,
   rerankModelId: null as number | null,
-  rerankTopN: 5,
   rerankThreshold: 0.0,
 })
 
@@ -630,14 +614,14 @@ const handleSearch = async () => {
       embedding_provider: selectedEmbeddingModel.value.provider,
       embedding_model: selectedEmbeddingModel.value.model_name,
       dimension: selectedEmbeddingModel.value.dimensions[0],
-      top_k: form.value.enableRerank ? form.value.topN : form.value.topK,
+      top_k: form.value.topK,
       threshold: form.value.enableHybrid || form.value.threshold <= 0 ? undefined : form.value.threshold,
       enable_hybrid_search: form.value.enableHybrid,
       hybrid_fallback_strategy: 'dense_only',
       rerank_provider: rerankModel?.provider,
       rerank_model: rerankModel?.model_name,
       recall_top_k: (form.value.enableRerank || form.value.enableHybrid) ? form.value.topN : undefined,
-      rerank_top_n: rerankModel ? form.value.rerankTopN : undefined,
+      rerank_top_n: rerankModel ? form.value.topK : undefined,
       rerank_threshold: form.value.enableHybrid
         ? undefined
         : (rerankModel && form.value.rerankThreshold > 0 ? form.value.rerankThreshold : undefined),
@@ -674,7 +658,6 @@ const resetToQaDefaults = () => {
   form.value.threshold = rc.similarity_threshold ?? 0.0
   form.value.enableHybrid = Boolean(rc.enable_hybrid_search) && hybridSupported.value
   form.value.enableRerank = rc.enable_rerank ?? false
-  form.value.rerankTopN = rc.rerank_top_n ?? 5
   form.value.rerankThreshold = rc.rerank_threshold ?? 0.0
   toast.success('已重置为知识问答配置默认值')
 }
@@ -701,19 +684,13 @@ const getRangeStyle = (value: unknown, min: unknown, max: unknown, color = '#3b8
   return { '--progress': `${percentage}%`, '--progress-color': color }
 }
 
-// 级联约束
+// 级联约束：K ≤ N
 watch(() => form.value.topN, (val) => {
   if (form.value.topK > val) form.value.topK = val
-  if (form.value.rerankTopN > form.value.topK) form.value.rerankTopN = form.value.topK
 })
 
 watch(() => form.value.topK, (val) => {
   if (val > form.value.topN) form.value.topK = form.value.topN
-  if (form.value.rerankTopN > val) form.value.rerankTopN = val
-})
-
-watch(() => form.value.rerankTopN, (val) => {
-  if (val > form.value.topK) form.value.rerankTopN = form.value.topK
 })
 
 watch(() => form.value.enableRerank, (enabled) => {
@@ -747,7 +724,6 @@ onMounted(async () => {
       form.value.topK = rc.top_k ?? 10
       form.value.threshold = rc.similarity_threshold ?? 0.0
       form.value.enableRerank = rc.enable_rerank ?? false
-      form.value.rerankTopN = rc.rerank_top_n ?? 5
       form.value.rerankThreshold = rc.rerank_threshold ?? 0.0
     }
 

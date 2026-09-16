@@ -106,3 +106,9 @@ DB_POOL_RECYCLE = int(os.getenv("DB_POOL_RECYCLE", "3600"))
 DB_ECHO = os.getenv("DB_ECHO", "false").lower() == "true"
 
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
+
+# DashText BM25 稀疏模型（~81MB）；首次从该地址下载后缓存到 RAGWB_DATA_DIR/sparse_encoders/
+DASHTEXT_BM25_MODEL_URL = os.getenv(
+    "DASHTEXT_BM25_MODEL_URL",
+    "https://dashvector-data.oss-cn-beijing.aliyuncs.com/public/sparsevector/bm25_zh_default.json",
+).strip()

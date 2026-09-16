@@ -37,4 +37,5 @@ from rag_workbench.core.config.config import (
     DB_POOL_RECYCLE as DB_POOL_RECYCLE,
     DB_ECHO as DB_ECHO,
     LOG_LEVEL as LOG_LEVEL,
+    DASHTEXT_BM25_MODEL_URL as DASHTEXT_BM25_MODEL_URL,
 )

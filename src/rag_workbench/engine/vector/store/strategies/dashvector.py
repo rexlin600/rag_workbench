@@ -5,7 +5,7 @@ import logging
 import os
 from typing import Any, Dict, List, Optional
 
-from rag_workbench.engine.sparse_encoder import encode_sparse_tf
+from rag_workbench.engine.sparse_encoder import get_dashvector_sparse_encoder
 from rag_workbench.engine.vector.store.base import (
     BaseVectorStoreStrategy,
     VectorDataListResponse,
@@ -117,16 +117,16 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                     "fields": fields,
                 }
                 if enable_hybrid_search:
-                    # 统一用纯 TF 编码，不按 IDF 加权（回退原因：稀有词一旦被赋予过高权重，
-                    # 会在排序阶段压过真正相关的高频语义匹配，导致精排/答案方向被误导，
-                    # 风险高于「漏召回」）。稀有专名的召回保底改由查询侧的稀疏配额机制
-                    # （单词子查询 + 保底拼入候选池）负责，不再需要在向量本身里做 IDF 加权。
-                    sparse_vec = encode_sparse_tf(content)
+                    # DashText BM25：文档侧 encode_documents；与查询侧 encode_queries 分侧。
+                    # 旧 TF-hash 集合与此不兼容，需重建或全量重写 sparse_vector。
+                    encoder = get_dashvector_sparse_encoder()
+                    sparse_vec = encoder.encode_document(content)
                     if sparse_vec:
                         doc_kwargs["sparse_vector"] = sparse_vec
                     else:
                         logger.debug(
-                            "[DashVector 入库] chunk 文本分词为空，跳过稀疏向量 id=%s", doc_id,
+                            "[DashVector 入库] chunk 稀疏编码为空，跳过 sparse_vector id=%s encoder=%s/%s",
+                            doc_id, encoder.encoder_id, encoder.encoder_version,
                         )
                 doc = self.dashvector.Doc(**doc_kwargs)
                 docs.append(doc)

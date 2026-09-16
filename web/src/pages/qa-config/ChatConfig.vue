@@ -264,25 +264,25 @@
             <SectionHeader color="#06b6d4" title="③ 知识检索" effect="live" desc="稠密与稀疏各跑全库一路、RRF 融合，可选混合检索与 Rerank 精排。保存后立即对所有进行中的会话生效，不会被会话快照锁住。" :required="true" />
             <div class="mt-5 space-y-5">
               <div class="rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-sm text-emerald-800">
-                保存后立即生效：候选数 N、最终召回 K、相似度阈值、混合检索、Rerank 开关与阈值。正在进行的对话下一问就会用新策略，无需新开会话。
+                保存后立即生效：召回窗口 N、最终 Top-K、相似度阈值、混合检索、Rerank 开关与阈值。正在进行的对话下一问就会用新策略，无需新开会话。
               </div>
               <!-- 基础参数 -->
               <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 p-4 bg-cyan-50/40 rounded-xl border border-cyan-100">
                 <div class="flex flex-col gap-1.5">
                   <label class="text-xs font-semibold text-cyan-700 uppercase flex items-center gap-1">
-                    <span class="text-red-500">*</span> 候选数 N
+                    <span class="text-red-500">*</span> 召回窗口 N
                   </label>
                   <input v-model.number="config.retrieval_config.retrieve_n" type="number" min="10" max="1000"
                     class="w-full px-2 py-1.5 border border-cyan-200 rounded-lg focus:ring-1 focus:ring-cyan-400 text-sm">
-                  <p class="text-xs text-gray-400">RRF 融合候选池大小；保存后立即生效</p>
+                  <p class="text-xs text-gray-400">稠密/稀疏/RRF 候选池大小；保存后立即生效</p>
                 </div>
                 <div class="flex flex-col gap-1.5">
                   <label class="text-xs font-semibold text-cyan-700 uppercase flex items-center gap-1">
-                    <span class="text-red-500">*</span> 最终召回 K
+                    <span class="text-red-500">*</span> 最终 Top-K
                   </label>
                   <input v-model.number="config.retrieval_config.top_k" type="number" min="1" :max="config.retrieval_config.retrieve_n || 100"
                     class="w-full px-2 py-1.5 border border-cyan-200 rounded-lg focus:ring-1 focus:ring-cyan-400 text-sm">
-                  <p class="text-xs text-gray-400">最终返回条数（K ≤ N）；保存后立即生效</p>
+                  <p class="text-xs text-gray-400">进模型条数；开启精排时精排也截取为 K（K ≤ N）</p>
                 </div>
                 <div class="flex flex-col gap-1.5 col-span-2">
                   <div class="flex items-center justify-between">
@@ -292,13 +292,13 @@
                   <input v-model.number="config.retrieval_config.similarity_threshold" type="range" min="0" max="1" step="0.01"
                     class="range-cyan h-2 rounded-lg appearance-none cursor-pointer"
                     :style="getRangeStyle(config.retrieval_config.similarity_threshold, 0, 1, '#06b6d4')">
-                  <p class="text-xs text-gray-400">向量相似度低于此值不返回（0 = 不过滤）；混合检索开启时此阈值不作用于融合结果；保存后立即生效</p>
+                  <p class="text-xs text-gray-400">仅纯稠密路生效（0 = 不过滤）；混合检索不对融合分套此阈值</p>
                 </div>
               </div>
 
               <!-- 双路混合 -->
               <ToggleCard color="#6366f1" :enabled="config.retrieval_config.enable_hybrid_search ?? false"
-                title="双路混合检索" desc="稠密与稀疏各跑全库一路，RRF 融合后再精排 Top-N（需向量库 hybrid_support=native）"
+                title="双路混合检索" desc="稠密与稀疏各跑全库一路，RRF 融合后再精排到 Top-K（需向量库 hybrid_support=native）"
                 @toggle="config.retrieval_config.enable_hybrid_search = $event">
                 <template #content>
                   <div class="flex flex-wrap items-center gap-3 mt-2">
@@ -328,7 +328,7 @@
 
               <!-- Rerank -->
               <ToggleCard color="#10b981" :enabled="enableRerank"
-                title="Rerank 精排" desc="Cross-Encoder 重排序。保存后立即对所有会话生效，不会被当前对话快照锁住。"
+                title="Rerank 精排" desc="Cross-Encoder 重排序，截取条数与最终 Top-K 相同。保存后立即对所有会话生效。"
                 @toggle="enableRerank = $event">
                 <template #content>
                   <div class="flex flex-wrap items-center gap-3 mt-2">
@@ -341,15 +341,14 @@
                       <option :value="undefined">{{ loadingRerankModels ? '加载中...' : '请选择模型' }}</option>
                       <option v-for="model in availableRerankModels" :key="model.id" :value="model.id">{{ rerankModelLabel(model) }}</option>
                     </select>
-                    <label class="text-xs font-medium text-gray-700 ml-2 shrink-0">返回条数</label>
-                    <input v-model.number="config.retrieval_config.rerank_top_n" type="number" min="1" :max="config.retrieval_config.top_k || 5"
-                      class="w-16 px-2 py-1 text-xs border border-gray-300 rounded-lg">
+                    <span class="text-xs text-gray-500 ml-2">截取 = 最终 Top-K（{{ config.retrieval_config.top_k }}）</span>
                     <label class="text-xs font-semibold text-green-600 ml-2 shrink-0">阈值</label>
                     <input v-model.number="config.retrieval_config.rerank_threshold" type="range" min="0" max="1" step="0.01"
                       class="w-24 h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-green-600"
                       :style="getRangeStyle(config.retrieval_config.rerank_threshold, 0, 1, '#10b981')">
                     <span class="text-xs font-bold text-green-600 w-8">{{ (config.retrieval_config.rerank_threshold ?? 0).toFixed(2) }}</span>
-                    <p v-if="config.retrieval_config.enable_hybrid_search" class="w-full text-xs text-gray-400 mt-1">混合检索开启时精排只取 Top-N，忽略分数阈值；此处可先调好，关闭混合检索后立即生效</p>
+                    <p v-if="config.retrieval_config.enable_hybrid_search" class="w-full text-xs text-gray-400 mt-1">混合检索开启时精排只取 Top-K，忽略分数阈值；关闭混合后阈值立即生效</p>
+                    <p v-else class="w-full text-xs text-gray-400 mt-1">精排阈值与向量相似度是不同量纲，互不约束</p>
                   </div>
                 </template>
               </ToggleCard>
@@ -962,7 +961,7 @@ const RETRIEVAL_DEFAULTS = {
   similarity_threshold: 0.35,
   enable_rerank: false,
   rerank_model_id: undefined as number | undefined,
-  rerank_top_n: 5,
+  rerank_top_n: 10, // 兼容字段，与 top_k 对齐
   rerank_threshold: 0.5,
   enable_hybrid_search: false,
   hybrid_fallback_strategy: 'dense_only',
@@ -1562,7 +1561,7 @@ const loadCurrentConfig = async () => {
           similarity_threshold: retrieval.similarity_threshold ?? RETRIEVAL_DEFAULTS.similarity_threshold,
           enable_rerank: retrieval.enable_rerank ?? RETRIEVAL_DEFAULTS.enable_rerank,
           rerank_model_id: retrieval.rerank_model_id ?? undefined,
-          rerank_top_n: retrieval.rerank_top_n ?? RETRIEVAL_DEFAULTS.rerank_top_n,
+          rerank_top_n: retrieval.top_k ?? RETRIEVAL_DEFAULTS.top_k,
           rerank_threshold: retrieval.rerank_threshold ?? RETRIEVAL_DEFAULTS.rerank_threshold,
           enable_hybrid_search: retrieval.enable_hybrid_search ?? retrieval.enable_bm25 ?? RETRIEVAL_DEFAULTS.enable_hybrid_search,
           hybrid_fallback_strategy: retrieval.hybrid_fallback_strategy ?? RETRIEVAL_DEFAULTS.hybrid_fallback_strategy,
@@ -1671,9 +1670,10 @@ const handleSave = async () => {
   }
 
   const rc = config.value.retrieval_config
-  if (rc.top_k > rc.retrieve_n) errors.push('知识检索：召回数量 K 不得超过候选数 N')
+  if (rc.top_k > rc.retrieve_n) errors.push('知识检索：最终 Top-K 不得超过召回窗口 N')
   if (rc.enable_rerank && !rc.rerank_model_id) errors.push('知识检索：开启 Rerank 时需选择精排模型')
-  if (rc.enable_rerank && rc.rerank_top_n > rc.top_k) errors.push('知识检索：Rerank 返回数不得超过 K')
+  // 精排截取 = top_k，不再校验独立 rerank_top_n
+  rc.rerank_top_n = rc.top_k
 
   if (!config.value.rewrite_scene?.llm_config_id) {
     errors.push('规划检索：必须选择规划模型')

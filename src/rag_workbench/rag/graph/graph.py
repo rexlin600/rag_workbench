@@ -33,7 +33,7 @@ RAG_NODE_META: Dict[str, Dict[str, str]] = {
     "__end__": {"label": "输出", "description": "流程结束", "color": "#3b82f6", "icon": "check"},
     "rewrite_query": {"label": "规划检索", "description": "根据对话历史生成离开对话也能检索的查询；不把上一轮助手结论写入检索句", "color": "#14b8a6", "icon": "rewrite"},
     "vector_retrieve": {"label": "稠密检索", "description": "全库稠密召回；混合开启时不在此节点做融合", "color": "#06b6d4", "icon": "search"},
-    "bm25_retrieve": {"label": "稀疏检索", "description": "全库稀疏/词法召回，与稠密路并行后再 RRF（可选）", "color": "#6366f1", "icon": "doc"},
+    "bm25_retrieve": {"label": "稀疏检索", "description": "全库 DashText BM25 / 服务端稀疏召回，与稠密路并行后再 RRF（可选）", "color": "#6366f1", "icon": "doc"},
     "merge_results": {"label": "融合去重", "description": "混合开启时用 RRF 融合双路全库结果；关闭时稠密路直通", "color": "#8b5cf6", "icon": "merge"},
     "rerank": {"label": "精排重排", "description": "Cross-Encoder重新排序，过滤无关内容提升精度（可选）", "color": "#10b981", "icon": "sort"},
     "top_k_filter": {"label": "Top-K过滤", "description": "根据配置截取最终的K个结果", "color": "#f59e0b", "icon": "filter"},
@@ -290,21 +290,22 @@ def build_node_params(full_config: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
         "params": f"RRF · 窗口={retrieve_n}" if hybrid else "直通"
     }
 
-    # rerank（不含 llm_id，模型在 rerank_config 表）；混合时只取 Top-N
+    # rerank（不含 llm_id，模型在 rerank_config 表）；最终条数统一为 top_k
+    final_k = retrieval.get("top_k", 10)
     rerank_model = full_config.get("rerank_model")
     rerank_model_name = getattr(rerank_model, "model_name", "") if rerank_model else ""
     if hybrid:
-        rerank_params = f"top_n={retrieval.get('rerank_top_n', 5)} · 无阈值"
+        rerank_params = f"top_k={final_k} · 无阈值"
     else:
-        rerank_params = f"top_n={retrieval.get('rerank_top_n', 5)}, threshold={retrieval.get('rerank_threshold', 0)}"
+        rerank_params = f"top_k={final_k}, threshold={retrieval.get('rerank_threshold', 0)}"
     if rerank_model_name:
         rerank_params = f"{rerank_model_name} · {rerank_params}"
     params["rerank"] = {
         "params": rerank_params
     }
 
-    # top_k_filter
-    params["top_k_filter"] = {"params": f"top_k={retrieval.get('top_k', 10)}"}
+    # top_k_filter（精排已截到 K 时此处多为幂等保险）
+    params["top_k_filter"] = {"params": f"top_k={final_k}"}
 
     # inject_parent
     inject_mode = retrieval.get("parent_inject_mode", "window")
