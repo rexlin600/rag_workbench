@@ -454,6 +454,7 @@ CREATE TABLE public.eval_set_items (
     ground_truth text NOT NULL,
     category character varying(64),
     difficulty character varying(16),
+    query_kind character varying(16) DEFAULT 'single',
     expected_keywords text,
     source character varying(128),
     remark text,
@@ -465,6 +466,8 @@ CREATE TABLE public.eval_set_items (
 CREATE INDEX idx_eval_set_items_category ON public.eval_set_items USING btree (category);
 
 CREATE INDEX idx_eval_set_items_difficulty ON public.eval_set_items USING btree (difficulty);
+
+CREATE INDEX idx_eval_set_items_query_kind ON public.eval_set_items USING btree (query_kind);
 
 CREATE INDEX idx_eval_set_items_set_id ON public.eval_set_items USING btree (eval_set_id);
 
@@ -502,6 +505,7 @@ CREATE TABLE public.eval_run_items (
     ground_truth text NOT NULL,
     category character varying(64),
     difficulty character varying(16),
+    query_kind character varying(16) DEFAULT 'single',
     generated_answer text,
     retrieved_contexts jsonb,
     faithfulness numeric(6,4),
@@ -515,3 +519,15 @@ CREATE TABLE public.eval_run_items (
 );
 
 CREATE INDEX idx_eval_run_items_run_id ON public.eval_run_items USING btree (eval_run_id);
+
+-- ---------------------------------------------------------------------------
+-- GraphRAG G0 / query_kind：已有库增量迁移（新建库走上方 CREATE，无需再跑）
+-- ---------------------------------------------------------------------------
+-- ALTER TABLE public.eval_set_items
+--   ADD COLUMN IF NOT EXISTS query_kind character varying(16) DEFAULT 'single';
+-- CREATE INDEX IF NOT EXISTS idx_eval_set_items_query_kind
+--   ON public.eval_set_items USING btree (query_kind);
+-- ALTER TABLE public.eval_run_items
+--   ADD COLUMN IF NOT EXISTS query_kind character varying(16) DEFAULT 'single';
+-- UPDATE public.eval_set_items SET query_kind = 'single' WHERE query_kind IS NULL;
+-- UPDATE public.eval_run_items SET query_kind = 'single' WHERE query_kind IS NULL;

@@ -85,6 +85,7 @@ class EvalRunItemResp(BaseModel):
     ground_truth: str
     category: Optional[str] = None
     difficulty: Optional[str] = None
+    query_kind: Optional[str] = "single"
     generated_answer: Optional[str] = None
     retrieved_contexts: Optional[List[str]] = None
     faithfulness: Optional[float] = None
@@ -125,3 +126,4 @@ class BreakdownRowResp(BaseModel):
 class BreakdownResp(BaseModel):
     by_category: List[BreakdownRowResp]
     by_difficulty: List[BreakdownRowResp]
+    by_query_kind: List[BreakdownRowResp] = Field(default_factory=list)

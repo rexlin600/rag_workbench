@@ -110,6 +110,10 @@ class EvalRunItem(SQLModel, table=True):
     ground_truth: str = Field(sa_column=Column(Text, nullable=False))
     category: Optional[str] = Field(default=None, sa_column=Column(String(64), nullable=True))
     difficulty: Optional[str] = Field(default=None, sa_column=Column(String(16), nullable=True))
+    query_kind: Optional[str] = Field(
+        default="single",
+        sa_column=Column(String(16), nullable=True, server_default="single"),
+    )
     generated_answer: Optional[str] = Field(
         default=None, sa_column=Column(Text, nullable=True)
     )

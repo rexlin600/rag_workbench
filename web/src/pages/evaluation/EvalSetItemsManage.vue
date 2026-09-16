@@ -124,6 +124,7 @@
                   <tr class="border-b border-gray-200 bg-gray-50/50 hover:bg-gray-50/80">
                     <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-28 whitespace-nowrap">分类</th>
                     <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-24 whitespace-nowrap">难度</th>
+                    <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-24 whitespace-nowrap">题型</th>
                     <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-[30%]">问题</th>
                     <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-[30%]">参考答案</th>
                     <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs">关键词</th>
@@ -143,6 +144,11 @@
                         {{ item.difficulty }}
                       </span>
                       <span v-else class="text-gray-400">—</span>
+                    </td>
+                    <td class="h-10 px-4 align-middle text-xs whitespace-nowrap">
+                      <span class="inline-flex items-center px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-medium">
+                        {{ item.query_kind || 'single' }}
+                      </span>
                     </td>
                     <td class="h-10 px-4 align-middle text-xs text-gray-900 max-w-[240px] truncate" :title="item.question">
                       {{ item.question }}

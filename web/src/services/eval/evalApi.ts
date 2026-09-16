@@ -26,6 +26,7 @@ export interface EvalSetItemRead {
   ground_truth: string
   category: string | null
   difficulty: string | null
+  query_kind?: string | null
   expected_keywords: string | null
   source: string | null
   remark: string | null
@@ -37,6 +38,7 @@ export interface EvalSetItemInput {
   ground_truth: string
   category?: string | null
   difficulty?: string | null
+  query_kind?: string | null
   expected_keywords?: string | null
   source?: string | null
   remark?: string | null
@@ -237,6 +239,7 @@ export interface EvalRunBreakdownRow {
 export interface EvalRunBreakdown {
   by_category: EvalRunBreakdownRow[]
   by_difficulty: EvalRunBreakdownRow[]
+  by_query_kind?: EvalRunBreakdownRow[]
 }
 
 export const getEvalRunBreakdown = (runId: number): Promise<EvalRunBreakdown> =>

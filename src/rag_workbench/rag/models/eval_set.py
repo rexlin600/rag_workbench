@@ -61,6 +61,11 @@ class EvalSetItem(SQLModel, table=True):
         default=None, sa_column=Column(String(16), nullable=True),
         description="简单 / 中等 / 困难"
     )
+    query_kind: Optional[str] = Field(
+        default="single",
+        sa_column=Column(String(16), nullable=True, server_default="single"),
+        description="single / multi / global",
+    )
     expected_keywords: Optional[str] = Field(
         default=None, sa_column=Column(Text, nullable=True),
         description="逗号分隔关键词"

@@ -124,8 +124,8 @@
           该数据集暂无已完成的运行，图表将在首次运行完成后展示
         </div>
 
-        <!-- Per-category / difficulty breakdown -->
-        <template v-if="primaryRun && breakdown && (breakdown.by_category.length > 0 || breakdown.by_difficulty.length > 0)">
+        <!-- Per-category / difficulty / query_kind breakdown -->
+        <template v-if="primaryRun && breakdown && (breakdown.by_category.length > 0 || breakdown.by_difficulty.length > 0 || (breakdown.by_query_kind && breakdown.by_query_kind.length > 0))">
           <div class="mb-4 flex items-baseline gap-2">
             <h4 class="text-base font-semibold text-gray-900">分组明细</h4>
             <span class="text-xs text-gray-500">运行「{{ primaryRun.name || `#${primaryRun.id}` }}」各分组平均分</span>
@@ -182,6 +182,34 @@
                           {{ row.group }}
                         </span>
                       </td>
+                      <td class="h-10 px-4 align-middle text-sm text-gray-600">{{ row.count }}</td>
+                      <td v-for="key in BREAKDOWN_METRIC_KEYS" :key="String(key)" class="h-10 px-4 align-middle text-sm">
+                        <MetricScoreCell :value="row[key] as number | null" />
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div v-if="breakdown.by_query_kind && breakdown.by_query_kind.length" class="bg-white border border-gray-200 rounded-lg overflow-hidden shadow-sm">
+              <div class="px-4 py-3 bg-gray-50/50 border-b border-gray-200">
+                <span class="text-xs font-semibold text-gray-700 uppercase tracking-wider">按 Query Kind</span>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full border-collapse">
+                  <thead>
+                    <tr class="border-b border-gray-200 bg-gray-50/20">
+                      <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs">题型</th>
+                      <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs">题数</th>
+                      <th v-for="l in BREAKDOWN_METRIC_LABELS" :key="l.en" class="px-4 text-left align-middle font-medium text-gray-700" style="height:44px">
+                        <span class="block text-xs leading-tight">{{ l.cn }}</span>
+                        <span class="block text-xs font-normal text-gray-400 leading-tight">{{ l.en }}</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody class="[&_tr:last-child]:border-0">
+                    <tr v-for="row in breakdown.by_query_kind" :key="row.group" class="border-b border-gray-200 transition-colors hover:bg-gray-50/50">
+                      <td class="h-10 px-4 align-middle text-sm font-medium text-gray-900">{{ row.group || 'single' }}</td>
                       <td class="h-10 px-4 align-middle text-sm text-gray-600">{{ row.count }}</td>
                       <td v-for="key in BREAKDOWN_METRIC_KEYS" :key="String(key)" class="h-10 px-4 align-middle text-sm">
                         <MetricScoreCell :value="row[key] as number | null" />

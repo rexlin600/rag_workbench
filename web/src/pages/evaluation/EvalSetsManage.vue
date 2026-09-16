@@ -214,11 +214,12 @@
             </div>
             <div class="text-xs text-gray-500 bg-gray-100 p-2.5 rounded-lg leading-relaxed space-y-1">
               <div>
-                <strong>支持中文表头：</strong>问题（必填）、参考答案（必填）、分类、难度、期望关键词、来源、备注
+                <strong>支持中文表头：</strong>问题（必填）、参考答案（必填）、分类、难度、题型、期望关键词、来源、备注
               </div>
               <div>
-                <strong>英文表头：</strong>question（必填）、ground_truth（必填）、category、difficulty、expected_keywords、source、remark
+                <strong>英文表头：</strong>question（必填）、ground_truth（必填）、category、difficulty、query_kind、expected_keywords、source、remark
               </div>
+              <div class="text-gray-400">题型取值：single / multi / global（缺省按 single）</div>
               <div class="mt-1">
                 <button
                   type="button"

@@ -108,6 +108,7 @@ def _item_view_from_run_item(row: EvalRunItem) -> SimpleNamespace:
         ground_truth=row.ground_truth,
         category=row.category,
         difficulty=row.difficulty,
+        query_kind=getattr(row, "query_kind", None) or "single",
     )
 
 
@@ -213,6 +214,7 @@ def _build_run_item(
         ground_truth=item.ground_truth,
         category=getattr(item, "category", None),
         difficulty=getattr(item, "difficulty", None),
+        query_kind=getattr(item, "query_kind", None) or "single",
         generated_answer=row.get("answer") or None,
         retrieved_contexts=row.get("contexts") or None,
         faithfulness=scores.get("faithfulness"),
@@ -252,6 +254,7 @@ async def _ensure_run_item_stubs(session: AsyncSession, run_id: int, items: List
                 ground_truth=item.ground_truth,
                 category=getattr(item, "category", None),
                 difficulty=getattr(item, "difficulty", None),
+                query_kind=getattr(item, "query_kind", None) or "single",
             )
         )
 
@@ -328,7 +331,7 @@ class EvalRunService(BaseService):
         return cats, diffs
 
     async def get_breakdown(self, run_id: int) -> Dict:
-        """按 category / difficulty 分组的指标均值（SQL GROUP BY，无行数上限）。"""
+        """按 category / difficulty / query_kind 分组的指标均值（SQL GROUP BY，无行数上限）。"""
         def _group_stmt(col):
             return (
                 select(
@@ -358,9 +361,11 @@ class EvalRunService(BaseService):
 
         cat_rows = (await self.session.execute(_group_stmt(EvalRunItem.category))).all()
         diff_rows = (await self.session.execute(_group_stmt(EvalRunItem.difficulty))).all()
+        kind_rows = (await self.session.execute(_group_stmt(EvalRunItem.query_kind))).all()
         return {
             "by_category": [_to_row(r) for r in cat_rows],
             "by_difficulty": [_to_row(r) for r in diff_rows],
+            "by_query_kind": [_to_row(r) for r in kind_rows],
         }
 
     async def get_run_items(

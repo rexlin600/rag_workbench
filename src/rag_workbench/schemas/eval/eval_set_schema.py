@@ -30,6 +30,7 @@ class EvalSetItemResp(BaseModel):
     ground_truth: str
     category: Optional[str] = None
     difficulty: Optional[str] = None
+    query_kind: Optional[str] = "single"
     expected_keywords: Optional[str] = None
     source: Optional[str] = None
     remark: Optional[str] = None
@@ -44,9 +45,22 @@ class EvalSetItemInput(BaseModel):
     ground_truth: str = Field(min_length=1)
     category: Optional[str] = None
     difficulty: Optional[str] = None
+    query_kind: Optional[str] = "single"
     expected_keywords: Optional[str] = None
     source: Optional[str] = None
     remark: Optional[str] = None
+
+    @field_validator("query_kind")
+    @classmethod
+    def _normalize_query_kind(cls, v: Optional[str]) -> str:
+        raw = (v or "single").strip().lower()
+        if raw in {"单跳", "single"}:
+            return "single"
+        if raw in {"多跳", "multi", "multi_hop", "multihop"}:
+            return "multi"
+        if raw in {"全局", "global"}:
+            return "global"
+        return "single"
 
 
 class BulkAddItemsReq(BaseModel):

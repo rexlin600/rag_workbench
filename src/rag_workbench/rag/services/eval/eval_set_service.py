@@ -22,6 +22,8 @@ _CN_HEADER_MAP: Dict[str, str] = {
     "参考答案": "ground_truth",
     "分类": "category",
     "难度": "difficulty",
+    "题型": "query_kind",
+    "query_kind": "query_kind",
     "期望关键词": "expected_keywords",
     "来源": "source",
     "备注": "remark",
@@ -183,6 +185,7 @@ class EvalSetService(BaseService):
                 ground_truth=gt,
                 category=(item.get("category") or "").strip() or None,
                 difficulty=(item.get("difficulty") or "").strip() or None,
+                query_kind=(item.get("query_kind") or "single").strip() or "single",
                 expected_keywords=(item.get("expected_keywords") or "").strip() or None,
                 source=(item.get("source") or "").strip() or None,
                 remark=(item.get("remark") or "").strip() or None,
@@ -284,7 +287,7 @@ class EvalSetService(BaseService):
         ws = wb.active
         ws.title = "评测数据集模版"
 
-        headers = ["问题", "参考答案", "分类", "难度", "期望关键词", "来源", "备注"]
+        headers = ["问题", "参考答案", "分类", "难度", "题型", "期望关键词", "来源", "备注"]
         header_fill = PatternFill(start_color="D9D9D9", end_color="D9D9D9", fill_type="solid")
         header_font = Font(bold=True)
 
