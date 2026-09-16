@@ -14,6 +14,7 @@ RESERVED_FIELD_NAMES = {
     "word_count",    # 字符数
     "token_count",   # Token 数
     "dimension",     # 向量维度
+    "doc_id",        # 来源文档 ID（GraphRAG 溯源）
     "ref_chunk_id",  # 来源切块 ID
     "chunk_level",   # 块层级（parent/child，父子切块）
     "parent_id",     # 父块 embedding_id（父子切块）

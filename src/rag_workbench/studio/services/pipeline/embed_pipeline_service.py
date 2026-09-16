@@ -243,6 +243,7 @@ class EmbeddingDocumentService:
             metadata_id,
             dimension,
             embedding_model.tokenizer_path,
+            doc_id=doc_id,
         )
 
         def generate_embedded_items():
@@ -532,6 +533,7 @@ class EmbeddingDocumentService:
             metadata_id,
             dimension,
             embedding_model.tokenizer_path,
+            doc_id=doc_id,
         )
 
         safe_file_name = re.sub(r"[^\w\-]", "_", Path(doc_name).stem) if doc_name else "unknown"
@@ -655,6 +657,7 @@ class EmbeddingDocumentService:
         metadata_id: str,
         dimension: int,
         tokenizer_path: Optional[str],
+        doc_id: str,
     ) -> list:
         """按原始顺序构建嵌入产物条目，并将子块 parent_id 重写为父块 embedding_id"""
         len(preprocessed_docs)
@@ -691,6 +694,7 @@ class EmbeddingDocumentService:
                 "id": f"{metadata_id}_{i}",
                 "content": content,
                 "vector": embedding,
+                "doc_id": doc_id,
                 "ref_chunk_id": chunk_id if chunk_id else None,
                 "word_count": word_count,
                 "token_count": token_count,
