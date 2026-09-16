@@ -67,7 +67,6 @@
                   <span class="block text-xs text-gray-400 leading-tight">单位：K</span>
                 </th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">完成时间</th>
-                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm min-w-[180px]">备注</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm min-w-[200px]">操作</th>
               </tr>
             </thead>
@@ -97,18 +96,6 @@
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500">
                   {{ run.finished_at ? fmtTime(run.finished_at) : '—' }}
-                </td>
-                <td class="h-12 px-4 align-middle text-sm max-w-[260px]">
-                  <template v-if="run.error_message">
-                    <span
-                      class="cursor-default"
-                      :class="run.status === 'failed' ? 'text-red-500' : 'text-amber-600'"
-                      :title="run.error_message"
-                    >
-                      {{ run.error_message.length > 40 ? run.error_message.slice(0, 40) + '…' : run.error_message }}
-                    </span>
-                  </template>
-                  <span v-else class="text-gray-300">—</span>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-left">
                   <div class="flex items-center gap-2">
