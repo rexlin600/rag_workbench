@@ -34,6 +34,7 @@ rag_workbench/
 | 后端 | Python 3.10+ / FastAPI / SQLModel / PostgreSQL / Redis / LangGraph |
 | 前端 | Vue 3 / Vite / TypeScript / Tailwind CSS / Pinia |
 | 向量数据库 | Milvus / Chroma / DashVector |
+| 图存储（实验） | Neo4j（可选；业务经 `GraphStore`，默认关图检索） |
 | 包管理 | uv（后端）/ npm（前端）|
 
 ## 环境要求
@@ -141,6 +142,13 @@ npm run build
 Linux 默认目录分别为 `~/.local/share/rag-workbench`、`~/.cache/rag-workbench`、`~/.local/state/rag-workbench`。
 
 `main.py` 启动时会把 `HF_HOME` / `HF_HUB_CACHE` / `SENTENCE_TRANSFORMERS_HOME` 指到 `RAGWB_CACHE_DIR/huggingface/`，避免模型下载到工程目录。
+
+## GraphRAG G0（实验）
+
+- 问答侧已预留 `graph_retrieve`，**默认关闭**；开启前需配置 `NEO4J_*`（或使用 Memory 策略做单测）。
+- 图块经 must-recall 保送进候选，**不做**与向量等权的三路 RRF（加权融合属后续阶段）。
+- 评测题可标 `query_kind`（`single` / `multi` / `global`），分析页按题型分组。已有库请执行 `sql/schema.sql` 末尾注释中的 `ALTER`。
+- 设计与实现计划见 `docs/superpowers/specs/2026-09-16-graphrag-g0-design.md`。
 
 ## Tokenizer 策略
 
