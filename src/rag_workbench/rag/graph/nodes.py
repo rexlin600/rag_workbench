@@ -759,29 +759,145 @@ async def bm25_retrieve(state: dict, *, service, session, request) -> dict:
 
 
 @graph_node_tracer
-async def merge_results(state: dict) -> dict:
-    """结果融合节点：RRF算法融合向量检索和BM25检索的结果。
+async def graph_retrieve(state: dict, *, service, session, request) -> dict:
+    """图检索节点（G0）：默认关闭；开启时 link→expand→serialize，经 must-recall 保送。
 
-    处理多种情况：
-    - 纯向量检索：直接返回向量检索结果
-    - 向量+BM25：RRF融合两路结果
-    - 去重和候选池管理
+    不做与 ANN/BM25 的等权 RRF；失败 fail-open。
     """
+    retrieval_config = state["config"].retrieval_config
+    if not getattr(retrieval_config, "enable_graph_retrieve", False):
+        return {
+            "graph_results": None,
+            "graph_trace": {"status": "skipped"},
+            "graph_error": None,
+        }
+
+    try:
+        import re
+
+        from rag_workbench.engine.graph.factory import GraphStoreFactory
+        from rag_workbench.rag.services.retrieval.search_types import (
+            VectorSearchResultItem,
+        )
+
+        graph_id = (
+            (getattr(retrieval_config, "graph_id", None) or "").strip()
+            or str(
+                (state.get("kb_snapshot") or {}).get("collection_name")
+                or (state.get("kb_snapshot") or {}).get("collection_id")
+                or "default"
+            )
+        )
+        store_name = getattr(retrieval_config, "graph_store", None) or "memory"
+        store = GraphStoreFactory.get_store(store_name, {})
+
+        query_text = state.get("query_text") or state.get("question") or ""
+        names = re.findall(r"[\u4e00-\u9fff]{2,8}", query_text)
+        names = list(dict.fromkeys(names))[:8]
+        linked = store.link_entities(graph_id, names) if names else []
+        if not linked:
+            return {
+                "graph_results": VectorSearchResponseData(
+                    results=[], total=0, must_recall_candidates=[]
+                ),
+                "graph_trace": {
+                    "status": "no_link",
+                    "graph_id": graph_id,
+                    "names": names,
+                },
+                "graph_error": None,
+            }
+
+        hops = int(getattr(retrieval_config, "graph_max_hops", 2) or 2)
+        limit = int(getattr(retrieval_config, "graph_result_limit", 20) or 20)
+        edge_types = list(
+            getattr(retrieval_config, "graph_edge_type_allowlist", None) or []
+        )
+        sub = store.expand(
+            graph_id,
+            [e.id for e in linked],
+            hops=hops,
+            edge_types=edge_types or None,
+            limit=max(limit * 5, 50),
+        )
+        blocks = store.serialize_subgraph(graph_id, sub)[:limit]
+        items: List[VectorSearchResultItem] = []
+        for i, block in enumerate(blocks, start=1):
+            key = block.stable_key or block.chunk_id or str(i)
+            items.append(
+                VectorSearchResultItem(
+                    id=f"graph:{key}",
+                    content=block.content,
+                    score=0.0,
+                    raw_score=0.0,
+                    rank=i,
+                    metadata={},
+                    custom_fields={
+                        "source": "graph",
+                        "doc_id": block.doc_id,
+                        "chunk_id": block.chunk_id,
+                        "must_recall": True,
+                        "entity_ids": block.entity_ids,
+                        "relation_ids": block.relation_ids,
+                    },
+                )
+            )
+        response = VectorSearchResponseData(
+            results=items,
+            total=len(items),
+            candidates=items,
+            must_recall_candidates=items,
+        )
+        return {
+            "graph_results": response,
+            "graph_trace": {
+                "status": "ok",
+                "graph_id": graph_id,
+                "linked": [e.id for e in linked],
+                "hops": hops,
+                "block_count": len(items),
+            },
+            "graph_error": None,
+        }
+    except Exception as e:
+        logger.exception("[graph_retrieve] fail-open: %s", e)
+        return {
+            "graph_results": None,
+            "graph_trace": {"status": "error"},
+            "graph_error": str(e),
+        }
+
+
+@graph_node_tracer
+async def merge_results(state: dict) -> dict:
+    """结果融合：稠密∥稀疏走 RRF；图块经 must-recall 保送（G0 不做图等权 RRF）。"""
     retrieval_config = state["config"].retrieval_config
     vector_results = state.get("search_results")
     bm25_results = state.get("bm25_results")
+    graph_results = state.get("graph_results")
 
     vector_list = list(getattr(vector_results, "results", []) or [])
     bm25_list = list(getattr(bm25_results, "results", []) or [])
+    graph_required = list(
+        getattr(graph_results, "must_recall_candidates", None) or []
+    )
+    if not graph_required and graph_results is not None:
+        graph_required = [
+            item
+            for item in (getattr(graph_results, "results", None) or [])
+            if (getattr(item, "custom_fields", None) or {}).get("source") == "graph"
+        ]
     required = [
         *(getattr(vector_results, "must_recall_candidates", None) or []),
         *(getattr(bm25_results, "must_recall_candidates", None) or []),
+        *graph_required,
     ]
     retrieve_n = (
         retrieval_config.retrieve_n
         or len(vector_list)
         or len(bm25_list)
         or len(required)
+        or 0
     )
 
     def _with_required(response, ranked):
@@ -798,8 +914,7 @@ async def merge_results(state: dict) -> dict:
             }
         ), must_recall_count
 
-    if bm25_results is None:
-        # 纯向量检索模式
+    if bm25_results is None and not graph_required:
         logger.debug("[结果融合] 纯向量检索模式，跳过融合")
         if vector_results is None:
             return {
@@ -808,6 +923,7 @@ async def merge_results(state: dict) -> dict:
                 "merge_stats": {
                     "required_count": len(required),
                     "must_recall_count": 0,
+                    "graph_required_count": 0,
                 },
             }
         available, must_recall_count = _with_required(vector_results, vector_list)
@@ -817,11 +933,36 @@ async def merge_results(state: dict) -> dict:
             "merge_stats": {
                 "required_count": len(required),
                 "must_recall_count": must_recall_count,
+                "graph_required_count": 0,
+            },
+        }
+
+    if bm25_results is None and graph_required:
+        if vector_results is None:
+            shell = VectorSearchResponseData(results=[], total=0)
+            available, must_recall_count = _with_required(shell, [])
+            return {
+                "merged_results": available,
+                "merge_applied": False,
+                "merge_stats": {
+                    "required_count": len(required),
+                    "must_recall_count": must_recall_count,
+                    "graph_required_count": len(graph_required),
+                    "fallback_reason": "graph_only",
+                },
+            }
+        available, must_recall_count = _with_required(vector_results, vector_list)
+        return {
+            "merged_results": available,
+            "merge_applied": False,
+            "merge_stats": {
+                "required_count": len(required),
+                "must_recall_count": must_recall_count,
+                "graph_required_count": len(graph_required),
             },
         }
 
     if vector_results is None:
-        # 向量检索失败，直接用 BM25 结果
         logger.warning("[结果融合] 向量检索结果为空，使用 BM25 结果")
         available, must_recall_count = _with_required(bm25_results, bm25_list)
         return {
@@ -831,16 +972,17 @@ async def merge_results(state: dict) -> dict:
                 "fallback_reason": "one_path_failed",
                 "required_count": len(required),
                 "must_recall_count": must_recall_count,
+                "graph_required_count": len(graph_required),
             },
         }
 
-    # RRF 融合向量检索和BM25检索结果
     logger.debug(
-        "[结果融合] 开始 RRF融合 向量=%d条 BM25=%d条",
-        len(vector_list), len(bm25_list),
+        "[结果融合] 开始 RRF融合 向量=%d条 BM25=%d条 图保送=%d条",
+        len(vector_list),
+        len(bm25_list),
+        len(graph_required),
     )
 
-    # RRF 融合（reciprocal rank fusion）
     merged = rrf_fuse([vector_list, bm25_list], limit=retrieve_n)
     merged = merge_required_candidates(merged, required, retrieve_n)
     must_recall_count = sum(
@@ -850,7 +992,9 @@ async def merge_results(state: dict) -> dict:
 
     logger.debug(
         "[结果融合] RRF融合完成 向量=%d条 BM25=%d条 → 融合后=%d条",
-        len(vector_list), len(bm25_list), len(merged),
+        len(vector_list),
+        len(bm25_list),
+        len(merged),
     )
 
     return {
@@ -858,7 +1002,7 @@ async def merge_results(state: dict) -> dict:
             update={
                 "results": merged,
                 "total": len(merged),
-                "candidates": merged,  # 保留候选池供Rerank使用
+                "candidates": merged,
             }
         ),
         "merge_applied": True,
@@ -868,7 +1012,8 @@ async def merge_results(state: dict) -> dict:
             "merged_count": len(merged),
             "required_count": len(required),
             "must_recall_count": must_recall_count,
-        }
+            "graph_required_count": len(graph_required),
+        },
     }
 
 

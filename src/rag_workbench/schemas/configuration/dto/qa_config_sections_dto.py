@@ -178,6 +178,24 @@ class RetrievalConfig(BaseModel):
         "dense_only",
         description="混合检索降级策略: dense_only（静默降级为纯向量）| reject（不支持时报错）",
     )
+    enable_graph_retrieve: bool = Field(
+        False,
+        description="启用图检索（实验；默认关闭。图块经 must-recall 保送，不做等权 RRF 第三路）",
+    )
+    graph_max_hops: int = Field(2, ge=1, le=2, description="图局部展开最大跳数")
+    graph_result_limit: int = Field(20, ge=1, le=100, description="图序列化块数上限")
+    graph_edge_type_allowlist: List[str] = Field(
+        default_factory=list,
+        description="可展开的关系 type 白名单；空=不按 type 过滤",
+    )
+    graph_id: Optional[str] = Field(
+        None,
+        description="图作用域；空则运行时从当前知识库/collection 解析",
+    )
+    graph_store: str = Field(
+        "memory",
+        description="GraphStore 实现：memory | neo4j",
+    )
     sparse_quota_terms: int = Field(
         2, ge=0, le=10,
         description=(

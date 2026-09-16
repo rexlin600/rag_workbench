@@ -34,7 +34,8 @@ RAG_NODE_META: Dict[str, Dict[str, str]] = {
     "rewrite_query": {"label": "规划检索", "description": "根据对话历史生成离开对话也能检索的查询；不把上一轮助手结论写入检索句", "color": "#14b8a6", "icon": "rewrite"},
     "vector_retrieve": {"label": "稠密检索", "description": "全库稠密召回；混合开启时不在此节点做融合", "color": "#06b6d4", "icon": "search"},
     "bm25_retrieve": {"label": "稀疏检索", "description": "全库 DashText BM25 / 服务端稀疏召回，与稠密路并行后再 RRF（可选）", "color": "#6366f1", "icon": "doc"},
-    "merge_results": {"label": "融合去重", "description": "混合开启时用 RRF 融合双路全库结果；关闭时稠密路直通", "color": "#8b5cf6", "icon": "merge"},
+    "graph_retrieve": {"label": "图检索", "description": "实体链接 + 受限 hop；默认关闭，图块经 must-recall 保送（可选）", "color": "#059669", "icon": "doc"},
+    "merge_results": {"label": "融合去重", "description": "混合开启时用 RRF 融合双路全库结果；图块 must-recall 保送；关闭时稠密路直通", "color": "#8b5cf6", "icon": "merge"},
     "rerank": {"label": "精排重排", "description": "Cross-Encoder重新排序，过滤无关内容提升精度（可选）", "color": "#10b981", "icon": "sort"},
     "top_k_filter": {"label": "Top-K过滤", "description": "根据配置截取最终的K个结果", "color": "#f59e0b", "icon": "filter"},
     "inject_parent": {"label": "父块注入", "description": "Small-to-Big：命中子块后按窗口或全文注入父块（可选）", "color": "#0ea5e9", "icon": "expand"},
@@ -67,6 +68,7 @@ _NODE_MAP: Dict[str, tuple] = {
     "rewrite_query":    ("规划检索",      "rect",    "rewriteNode"),
     "vector_retrieve":  ("稠密检索",      "rect",    "vectorRetrieveNode"),
     "bm25_retrieve":    ("稀疏检索",      "rect",    "bm25RetrieveNode"),
+    "graph_retrieve":   ("图检索",        "rect",    "graphRetrieveNode"),
     "merge_results":    ("融合去重",      "rect",    "mergeNode"),
     "rerank":           ("精排重排",      "rect",    "rerankNode"),
     "top_k_filter":     ("Top-K过滤",     "rect",    "topKFilterNode"),
@@ -89,7 +91,7 @@ _SUBGRAPH_GROUPS = [
     ("S3", "③ 检索准备",   "#ecfeff", "#a5f3fc", "#0e7490",
      ["preload_memory", "rewrite_query"]),
     ("S4", "④ 检索召回",   "#e0f2fe", "#7dd3fc", "#0369a1",
-     ["vector_retrieve", "bm25_retrieve", "merge_results", "rerank", "top_k_filter", "inject_parent", "web_search_retrieve"]),
+     ["vector_retrieve", "bm25_retrieve", "graph_retrieve", "merge_results", "rerank", "top_k_filter", "inject_parent", "web_search_retrieve"]),
     ("S5", "⑤ 生成输出",   "#f0fdf4", "#bbf7d0", "#166534",
      ["complete", "__end__"]),
     ("S6", "⑥ 会话后处理（异步）", "#fdf4ff", "#e9d5ff", "#6b21a8",
@@ -107,8 +109,10 @@ _EDGES = [
     ("early_return",     "__end__",          None,         "solid"),
     ("rewrite_query",    "vector_retrieve",  None,         "solid"),
     ("rewrite_query",    "bm25_retrieve",    None,         "solid"),
+    ("rewrite_query",    "graph_retrieve",   None,         "solid"),
     ("vector_retrieve",  "merge_results",    "稠密",       "solid"),
     ("bm25_retrieve",    "merge_results",    "稀疏",       "solid"),
+    ("graph_retrieve",   "merge_results",    "图",         "solid"),
     ("merge_results",    "rerank",           None,         "solid"),
     ("rerank",           "top_k_filter",     None,         "solid"),
     ("top_k_filter",     "inject_parent",    None,         "solid"),
@@ -174,6 +178,7 @@ def build_active_nodes(full_config: Dict[str, Any]) -> Dict[str, bool]:
         "rewrite_query": rewrite_ctx_on or rewrite_on,
         "vector_retrieve": True,
         "bm25_retrieve": bool(retrieval_config.get("enable_hybrid_search")),
+        "graph_retrieve": bool(retrieval_config.get("enable_graph_retrieve")),
         "merge_results": True,
         "rerank": bool(
             retrieval_config.get("enable_rerank") and full_config.get("rerank_model") is not None
@@ -526,6 +531,7 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         rewrite_query,
         vector_retrieve,
         bm25_retrieve,
+        graph_retrieve,
         merge_results,
         rerank,
         top_k_filter,
@@ -558,6 +564,10 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
     graph.add_node(
         "bm25_retrieve",
         partial(bm25_retrieve, service=service, session=session, request=request),
+    )
+    graph.add_node(
+        "graph_retrieve",
+        partial(graph_retrieve, service=service, session=session, request=request),
     )
     # merge_results 不需要运行时参数
     graph.add_node("merge_results", merge_results)
@@ -605,8 +615,10 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
     # 规划后稠密与全库稀疏并行召回，再 fan-in 到 RRF 融合；未开混合时 BM25 节点内部空返回
     graph.add_edge("rewrite_query", "vector_retrieve")
     graph.add_edge("rewrite_query", "bm25_retrieve")
+    graph.add_edge("rewrite_query", "graph_retrieve")
     graph.add_edge("vector_retrieve", "merge_results")
     graph.add_edge("bm25_retrieve", "merge_results")
+    graph.add_edge("graph_retrieve", "merge_results")
 
     graph.add_conditional_edges(
         "merge_results",

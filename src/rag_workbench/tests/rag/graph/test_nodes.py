@@ -237,6 +237,64 @@ class TestMergeResultsNode:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    def test_graph_must_recall_not_rrf_third_path(self):
+        async def _run():
+            from rag_workbench.rag.graph.nodes import merge_results
+            from rag_workbench.rag.services.retrieval.search_types import (
+                VectorSearchResponseData,
+                VectorSearchResultItem,
+            )
+
+            vector = self._response(["v1", "v2"])
+            g = VectorSearchResultItem(
+                id="graph:r1",
+                content="图块",
+                score=0.0,
+                raw_score=0.0,
+                rank=1,
+                custom_fields={
+                    "doc_id": "d1",
+                    "chunk_id": "c1",
+                    "source": "graph",
+                    "must_recall": True,
+                },
+            )
+            graph = VectorSearchResponseData(
+                results=[g],
+                total=1,
+                must_recall_candidates=[g],
+            )
+            state = self._state(vector, None, retrieve_n=10)
+            state["graph_results"] = graph
+            result = _without_trace(await merge_results(state))
+            ids = [item.id for item in result["merged_results"].results]
+            assert "graph:r1" in ids
+            graph_item = next(
+                x for x in result["merged_results"].results if x.id == "graph:r1"
+            )
+            assert (graph_item.custom_fields or {}).get("must_recall") is True
+            assert result["merge_stats"]["graph_required_count"] == 1
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_graph_retrieve_skipped_when_disabled(self):
+        async def _run():
+            from rag_workbench.rag.graph.nodes import graph_retrieve
+
+            config = MagicMock()
+            config.retrieval_config.enable_graph_retrieve = False
+            out = _without_trace(
+                await graph_retrieve(
+                    {"config": config, "query_text": "甲的师傅是谁"},
+                    service=None,
+                    session=None,
+                    request=None,
+                )
+            )
+            assert out.get("graph_trace", {}).get("status") == "skipped"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
 
 class TestRerankNode:
     def test_scores_parent_windows_but_returns_original_children(self):

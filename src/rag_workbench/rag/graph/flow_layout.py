@@ -50,6 +50,7 @@ NODE_META: Dict[str, Dict[str, str]] = {
     "rewrite_query":    {"label": "规划检索",      "type": "rewrite"},
     "vector_retrieve":  {"label": "稠密检索",      "type": "vector"},
     "bm25_retrieve":    {"label": "稀疏检索",      "type": "bm25"},
+    "graph_retrieve":   {"label": "图检索",        "type": "graph"},
     "merge_results":    {"label": "融合去重",      "type": "merge"},
     "rerank":           {"label": "精排重排",      "type": "rerank"},
     "top_k_filter":     {"label": "Top-K过滤",     "type": "topk"},
@@ -78,7 +79,7 @@ GROUP_DEFS: List[Tuple[str, str, str, str, str, int, int, List[List[Optional[str
         ["rewrite_query"],
     ]),
     ("S4", "④ 检索召回",   "#e0f2fe", "#7dd3fc", "#0369a1", 1, 2, [
-        ["vector_retrieve", "bm25_retrieve"],
+        ["vector_retrieve", "bm25_retrieve", "graph_retrieve"],
         ["merge_results", None],
         ["rerank", None],
         ["top_k_filter", None],
@@ -104,8 +105,10 @@ EDGE_DEFS: List[Tuple[str, str, Optional[str], bool]] = [
     ("early_return",     "__end__",          None,         True),
     ("rewrite_query",    "vector_retrieve",  None,         False),
     ("rewrite_query",    "bm25_retrieve",    None,         False),
+    ("rewrite_query",    "graph_retrieve",   None,         False),
     ("vector_retrieve",  "merge_results",    "稠密",       False),
     ("bm25_retrieve",    "merge_results",    "稀疏",       False),
+    ("graph_retrieve",   "merge_results",    "图",         False),
     ("merge_results",    "rerank",           None,         False),
     ("rerank",           "top_k_filter",     None,         False),
     ("top_k_filter",     "inject_parent",    None,         False),
@@ -412,6 +415,18 @@ def _build_edge_defs(
         edges.append(("vector_retrieve", "merge_results", "稠密", False))
     else:
         edges.append(("vector_retrieve", "merge_results", None, False))
+    if vis("graph_retrieve"):
+        edges.append((last_prep, "graph_retrieve", None, False))
+        edges.append(("graph_retrieve", "merge_results", "图", False))
+        if not vis("bm25_retrieve"):
+            # 确保向量边存在
+            if ("vector_retrieve", "merge_results", None, False) not in edges and (
+                "vector_retrieve",
+                "merge_results",
+                "稠密",
+                False,
+            ) not in edges:
+                edges.append(("vector_retrieve", "merge_results", "稠密", False))
 
     chain = [nid for nid in RECALL_CHAIN if vis(nid)]
     for src, tgt in zip(chain, chain[1:]):

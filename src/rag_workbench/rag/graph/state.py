@@ -54,6 +54,10 @@ class RAGState(TypedDict, total=False):
     rerank_applied: bool
     filter_applied: bool
     filtered_count: int
+    # GraphRAG G0：图检索旁路（默认关闭；经 must-recall 保送）
+    graph_results: Optional[Any]
+    graph_trace: Dict[str, Any]
+    graph_error: Optional[str]
     # rewrite_query 节点写入（memory_context_for_rewrite 用于重写上下文，区别于注入上下文）
     memory_context_for_rewrite: Optional[str]
     # Mode A: Web Search 降级

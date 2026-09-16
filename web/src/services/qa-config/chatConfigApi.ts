@@ -125,6 +125,12 @@ export interface RetrievalConfig {
   enable_hybrid_search?: boolean
   enable_bm25?: boolean // 兼容旧字段
   hybrid_fallback_strategy?: 'dense_only' | 'reject'
+  enable_graph_retrieve?: boolean
+  graph_max_hops?: number
+  graph_result_limit?: number
+  graph_edge_type_allowlist?: string[]
+  graph_id?: string
+  graph_store?: 'memory' | 'neo4j'
   // 稀疏配额：确定性选择 N 个信息锚点逐词宽召回，有效命中保底进入重排候选池
   sparse_quota_terms?: number
   sparse_quota_top_k?: number

@@ -13,6 +13,7 @@ RESERVED_FIELD_NAMES = {
     "embedding_id",  # 嵌入 ID
     "word_count",    # 字数统计
     "dimension",     # 向量维度
+    "doc_id",        # 来源文档 ID（GraphRAG 溯源）
 }
 
 

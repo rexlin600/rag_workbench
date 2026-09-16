@@ -317,11 +317,29 @@
                     <input v-model.number="config.retrieval_config.sparse_quota_top_k" type="number" min="1" max="20"
                       class="w-16 px-2 py-1 text-xs border border-gray-300 rounded-lg" title="每个词保底拼入条数"
                       :disabled="!config.retrieval_config.sparse_quota_terms">
-                    <span class="text-xs text-gray-400">条/词，保底拼入候选池</span>
-                    <p class="w-full text-xs text-gray-400 mt-1">
-                      从原始问题与改写问题中选择信息锚点并逐词宽召回；仅将正分且正文精确命中的结果
-                      保底送入重排候选池，不修改检索分数。0 = 关闭配额，仅依赖双路 RRF 融合窗口召回。
-                    </p>
+                    <span class="text-xs text-gray-400">条保底</span>
+                  </div>
+                </template>
+              </ToggleCard>
+
+              <!-- 图检索（G0 实验） -->
+              <ToggleCard color="#059669" :enabled="config.retrieval_config.enable_graph_retrieve ?? false"
+                title="图检索（实验）" desc="实体链接 + 受限 hop；图块经 must-recall 保送，默认关闭，不影响向量基线"
+                @toggle="config.retrieval_config.enable_graph_retrieve = $event">
+                <template #content>
+                  <div class="flex flex-wrap items-center gap-3 mt-2">
+                    <label class="text-xs font-medium text-gray-700 shrink-0">最大跳数</label>
+                    <input v-model.number="config.retrieval_config.graph_max_hops" type="number" min="1" max="2"
+                      class="w-16 px-2 py-1 text-xs border border-gray-300 rounded-lg">
+                    <label class="text-xs font-medium text-gray-700 shrink-0">块数上限</label>
+                    <input v-model.number="config.retrieval_config.graph_result_limit" type="number" min="1" max="100"
+                      class="w-16 px-2 py-1 text-xs border border-gray-300 rounded-lg">
+                    <label class="text-xs font-medium text-gray-700 shrink-0">存储</label>
+                    <select v-model="config.retrieval_config.graph_store"
+                      class="px-2 py-1 text-xs border border-gray-300 rounded-lg">
+                      <option value="memory">memory</option>
+                      <option value="neo4j">neo4j</option>
+                    </select>
                   </div>
                 </template>
               </ToggleCard>
@@ -965,6 +983,10 @@ const RETRIEVAL_DEFAULTS = {
   rerank_threshold: 0.5,
   enable_hybrid_search: false,
   hybrid_fallback_strategy: 'dense_only',
+  enable_graph_retrieve: false,
+  graph_max_hops: 2,
+  graph_result_limit: 20,
+  graph_store: 'memory' as 'memory' | 'neo4j',
   sparse_quota_terms: 2,
   sparse_quota_top_k: 3,
   enable_parent_context: false,
