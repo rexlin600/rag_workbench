@@ -64,7 +64,15 @@ read_dotenv() {
 
 port_is_open() {
     local port="$1"
-    python - "$port" <<'PY'
+    # 不用裸 python：交互 shell 常有 alias/pyenv，搬迁后的 activate 也可能污染 PATH
+    local py="${VENV_PYTHON:-}"
+    if [[ -z "$py" || ! -x "$py" ]]; then
+        py="$(command -v python3 || command -v python || true)"
+    fi
+    if [[ -z "$py" ]]; then
+        return 1
+    fi
+    "$py" - "$port" <<'PY'
 import socket, sys
 port = int(sys.argv[1])
 try:
@@ -106,15 +114,29 @@ else
     echo ""
 fi
 
-if [[ ! -f "$SRC_DIR/.venv/bin/activate" ]]; then
-    error "未找到虚拟环境: $SRC_DIR/.venv"
+VENV_PYTHON="$SRC_DIR/.venv/bin/python"
+if [[ ! -x "$VENV_PYTHON" ]]; then
+    error "未找到虚拟环境 Python: $VENV_PYTHON"
     echo "请先执行: $ROOT_DIR/scripts/install.sh"
     exit 1
 fi
 
-# shellcheck disable=SC1091
-source "$SRC_DIR/.venv/bin/activate"
-info "已激活虚拟环境: $SRC_DIR/.venv"
+# 项目目录搬迁后，旧 .venv 的 activate / 脚本 shebang 仍指向原路径，
+# source activate 会把失效 PATH 插到最前，导致落到系统/pyenv Python。
+# 因此这里不用 activate，始终用当前目录下的解释器。
+if grep -q "VIRTUAL_ENV=.*" "$SRC_DIR/.venv/bin/activate" 2>/dev/null \
+    && ! grep -Fq "VIRTUAL_ENV='$SRC_DIR/.venv'" "$SRC_DIR/.venv/bin/activate" 2>/dev/null; then
+    warn "检测到 .venv 路径已过期（项目可能曾搬迁），正在重建虚拟环境..."
+    rm -rf "$SRC_DIR/.venv"
+    SKIP_FRONTEND=1 "$INSTALL_SH" ensure
+    if [[ ! -x "$VENV_PYTHON" ]]; then
+        error "重建虚拟环境失败: $VENV_PYTHON"
+        exit 1
+    fi
+    echo ""
+fi
+
+info "使用虚拟环境: $VENV_PYTHON"
 echo ""
 
 HOST="${HOST:-$(read_dotenv "$SRC_DIR/.env" HOST 0.0.0.0)}"
@@ -137,7 +159,7 @@ echo ""
 
 (
     cd "$SRC_DIR"
-    PYTHONUNBUFFERED=1 python -m uvicorn rag_workbench.main:app \
+    PYTHONUNBUFFERED=1 "$VENV_PYTHON" -m uvicorn rag_workbench.main:app \
         --host "$HOST" \
         --port "$PORT" \
         --reload \
