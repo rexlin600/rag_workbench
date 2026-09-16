@@ -1633,6 +1633,7 @@ fabric.properties
 .codex
 .cursor
 docs
+.superpowers
 
 # Tokenizer runtime data (downloaded to RAGWB_CACHE_DIR)
 models.json

@@ -12,16 +12,18 @@ rag_workbench/
 ├── sql/
 │   ├── schema.sql           # 仅 DDL（统一 public 业务表）
 │   └── init.sql             # 仅目录型种子（不含会话 / eval 运行史）
+├── docs/                    # 设计稿与迭代规格（superpowers）
 ├── src/rag_workbench/
 │   ├── core/                # 配置、鉴权、数据库、缓存
-│   ├── engine/              # 加载 / 切块 / 嵌入 / 向量 / LLM / Rerank
+│   ├── engine/              # 加载 / 切块 / 嵌入 / 向量 / LLM / Rerank / 稀疏编码
 │   ├── models/              # 共享 ORM（sys_user / llm / embedding / vector / rerank / prompt / web search）
-│   ├── studio/              # 文档加工
+│   ├── studio/              # 文档加工流水线与集合管理
 │   ├── rag/                 # 问答、评测、LangGraph
 │   ├── main.py
 │   └── start-local.sh       # 只起后端 :8080
 ├── web/
 │   └── start-local.sh       # 只起前端 :9999
+├── README.md
 └── 功能迭代计划.md
 ```
 
@@ -29,7 +31,7 @@ rag_workbench/
 
 | 层 | 技术 |
 |---|---|
-| 后端 | Python 3.10+ / FastAPI / SQLModel / PostgreSQL / Redis |
+| 后端 | Python 3.10+ / FastAPI / SQLModel / PostgreSQL / Redis / LangGraph |
 | 前端 | Vue 3 / Vite / TypeScript / Tailwind CSS / Pinia |
 | 向量数据库 | Milvus / Chroma / DashVector |
 | 包管理 | uv（后端）/ npm（前端）|
@@ -88,9 +90,29 @@ web/start-local.sh
 
 ## 侧栏与默认路由
 
-前端默认进入 `/workbench/qna`（知识问答）。侧栏顺序：知识问答 / 问答配置 / 问答评估 / 文档加工 / AI 配置。系统账号可访问加工、评测与配置；普通用户默认使用知识问答。
+前端默认进入 `/workbench/qna`（知识问答）。侧栏分组：
 
-配置页拆成两套：AI 配置（大语言模型 / 嵌入模型 / 向量数据库 / 重排序模型 / 提示词模版 / 联网检索）挂在独立目录；问答编排 / 长期记忆归入问答配置。检索质量挂在问答评估（在线会话召回，与离线评测分析互补）。旧路径 `/configuration/*` 会重定向到 `/ai-config/*` 或 `/qa-config/*`。文档加工五个阶段各自左操作、右列表；旧路径 `/resource/*` 会重定向到对应加工页。
+| 分组 | 内容 |
+|---|---|
+| 知识问答 | `/workbench/qna` |
+| 问答配置 | 问答编排、长期记忆 |
+| 问答评估 | 评测数据、评测任务、评测分析、检索质量 |
+| 文档加工 | 文档加载 → 切块 → 嵌入 → 向量写入 → 集合管理 → 检索调试 |
+| AI 配置 | 大语言模型 / 嵌入模型 / 向量数据库 / 重排序 / 提示词 / 联网检索 |
+
+系统账号可访问加工、评测与配置；普通用户默认使用知识问答。
+
+配置页拆成两套：AI 配置挂在 `/ai-config/*`；问答编排 / 长期记忆归入 `/qa-config/*` 与记忆管理页。旧路径 `/configuration/*`、`/resource/*` 会重定向到对应新路径。
+
+## 问答主链（摘要）
+
+`意图 → 记忆预加载 → 规划检索 → 稠密∥稀疏 → RRF（可选锚点保底）→ Rerank（父窗）→ Top-K → 父块注入 → 生成`。
+
+- 混合检索 = 双路全库召回 + 客户端 RRF；本地空结果才 Web 降级。
+- 父子切块开启时：检索只打子块；精排可用父块局部窗口；生成前再按 window/full 注入父块。
+- 切块策略共 6 种：不切块、递归、Markdown 标题、语义、父子、按记录。
+
+细节与路线图见 [功能迭代计划.md](./功能迭代计划.md)。
 
 ## 开发
 
