@@ -132,7 +132,7 @@ packages = ["src/rag_workbench"]
 
 [[tool.uv.index]]
 name = "tuna"
-url = "https://pypi.org/simple"
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
 default = true
 
 [tool.uv]
