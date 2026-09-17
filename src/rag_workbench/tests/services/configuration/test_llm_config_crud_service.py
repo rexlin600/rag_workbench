@@ -101,6 +101,26 @@ class TestLLMConfigCRUDService:
         assert existing.model_display_name == "GPT-4 Turbo"
         mock_session.commit.assert_awaited_once()
 
+    async def test_update_model_name_and_provider(self, mock_session):
+        """编辑表单可改模型名称/供应商标识，更新必须落库。"""
+        service = LLMConfigCRUDService(mock_session)
+        existing = _make_config(model_name="qwen3.6-flash")
+        mock_session.execute = AsyncMock(return_value=_mock_exec_result(existing))
+
+        result = await service.update(
+            1,
+            {
+                "provider": "Alibaba",
+                "model_name": "qwen3.8-flash",
+                "model_display_name": "Qwen3.8-Flash",
+            },
+        )
+        assert result is existing
+        assert existing.provider == "Alibaba"
+        assert existing.model_name == "qwen3.8-flash"
+        assert existing.model_display_name == "Qwen3.8-Flash"
+        mock_session.commit.assert_awaited_once()
+
     async def test_update_not_found_returns_none(self, mock_session):
         service = LLMConfigCRUDService(mock_session)
         mock_session.execute = AsyncMock(return_value=_mock_exec_result(None))

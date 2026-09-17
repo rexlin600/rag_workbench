@@ -45,8 +45,13 @@ class LLMReorderItem(BaseModel):
 
 
 class LLMConfigUpdateReq(BaseModel):
+    """更新请求；字段与编辑表单对齐，未传字段保持原值（exclude_unset）。"""
+
+    provider: Optional[str] = Field(default=None, max_length=64)
     provider_display_name: Optional[str] = None
+    model_name: Optional[str] = Field(default=None, max_length=100)
     model_display_name: Optional[str] = None
+    model_type: Optional[str] = Field(default=None, max_length=32)
     description: Optional[str] = None
     base_url: Optional[str] = None
     api_key_env: Optional[str] = None
