@@ -6,37 +6,37 @@ RAG Graph 节点函数
 """
 from __future__ import annotations
 
-import asyncio
+import functools
+import logging
 import time
 from dataclasses import replace as dc_replace
 from typing import Any, Dict, List, Optional
 
-import logging
-from rag_workbench.utils.logging_ctx_util import request_id_var
-from rag_workbench.utils.app_context_util import get_async_session_local
-
-def AsyncSessionLocal():
-    return get_async_session_local()()
-
-from rag_workbench.rag.services.configuration.qa_config_resolver import QAConfigResolver
+from rag_workbench.engine.llm.factory import _ALIBABA_PROVIDERS
+from rag_workbench.engine.rerank.factory import RerankStrategyFactory
 from rag_workbench.rag.services.configuration.llm_config_service import LLMConfigService
+from rag_workbench.rag.services.configuration.qa_config_resolver import QAConfigResolver
+from rag_workbench.rag.services.configuration.required_prompt_template_service import (
+    require_prompt_template,
+)
 from rag_workbench.rag.services.configuration.rerank_config_service import RerankConfigService
 from rag_workbench.rag.services.memory.memory_builder_service import MemoryBuilderService
-from rag_workbench.engine.rerank.factory import RerankStrategyFactory
+from rag_workbench.rag.services.retrieval.search_service import ConfigLoadStrictError
+from rag_workbench.rag.services.retrieval.rrf import (
+    merge_required_candidates,
+    rrf_fuse,
+)
 from rag_workbench.rag.services.retrieval.search_types import (
     RerankResultItem,
     RerankSearchResponseData,
     VectorSearchResponseData,
 )
-from rag_workbench.rag.services.retrieval.rrf import (
-    merge_required_candidates,
-    rrf_fuse,
-)
-from rag_workbench.rag.models.prompt_template import PromptTemplate
-from rag_workbench.schemas.common.runtime_config import PromptTemplateRuntime
-import functools
-from sqlalchemy import select as sa_select
-from rag_workbench.engine.llm.factory import _ALIBABA_PROVIDERS
+from rag_workbench.utils.app_context_util import get_async_session_local
+from rag_workbench.utils.logging_ctx_util import request_id_var
+
+
+def AsyncSessionLocal():
+    return get_async_session_local()()
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +62,7 @@ def _get_node_log_details(node_name: str, state: dict, result: dict) -> str:
     try:
         details = []
         query = state.get("query_text") or state.get("question", "")
-        
+
         if node_name == "resolve_config":
             config = result.get("config")
             if config:
@@ -156,7 +156,7 @@ def _get_node_log_details(node_name: str, state: dict, result: dict) -> str:
             elapsed = time.time() - workflow_start if workflow_start else 0.0
             details.append(f"最终结果={count}条")
             details.append(f"全流程总耗时={elapsed:.3f}s")
-            
+
         return " ".join(details)
     except Exception:
         return ""
@@ -204,17 +204,20 @@ def graph_node_tracer(func):
     return wrapper
 
 
-def _apply_thinking(resolved, preset, thinking_enabled: Optional[bool]) -> None:
+def _apply_thinking(resolved, thinking_enabled: Optional[bool]) -> None:
     """覆盖 provider_extra 中的思考模式参数（按厂商格式写入）。
 
     - Alibaba/Qwen 系列：enable_thinking = bool
     - DeepSeek / 字节跳动 Doubao / ZhipuAI 等：thinking.type = "enabled" | "disabled"
     """
-    thinking = getattr(preset, "thinking", None)
-    if not thinking or not thinking.supported or thinking_enabled is None:
+    llm_config = resolved.answer_llm
+    if (
+        llm_config is None
+        or not getattr(llm_config, "supports_reasoning", False)
+        or thinking_enabled is None
+    ):
         return
 
-    llm_config = resolved.answer_llm
     provider = (getattr(llm_config, "provider", "") or "").lower()
     pe = resolved.answer_llm_config.llm_parameters.setdefault("provider_extra", {})
 
@@ -237,7 +240,7 @@ async def resolve_config(state: dict, *, session, request) -> dict:
     """Step 0: 解析 QA 默认配置并合并请求级覆盖"""
     resolver = QAConfigResolver(session)
     base_resolved = await resolver.resolve_active()
-    
+
     # 使用克隆，避免污染全局缓存
     resolved = dc_replace(base_resolved)
     # 对于 Pydantic 模型，需要进行深拷贝或 model_copy
@@ -248,78 +251,52 @@ async def resolve_config(state: dict, *, session, request) -> dict:
     try:
         llm_svc = LLMConfigService(session)
 
-        # 1. Preset 选择（优先于 llm_provider/llm_model 手动覆盖）
-        preset_id = getattr(request, "preset_id", None)
+        # 1. 从 AI 配置的已启用模型中选择；为空时沿用默认应答模型。
+        answer_llm_config_id = getattr(request, "answer_llm_config_id", None)
         thinking_enabled = getattr(request, "thinking_enabled", None)
-        presets = resolved.answer_llm_config.presets or []
 
-        if preset_id and presets:
-            preset = next((p for p in presets if p.id == preset_id), None)
-            if preset:
-                preset_llm = await llm_svc.get_by_id(preset.llm_config_id)
-                if preset_llm:
-                    resolved.answer_llm = preset_llm
-                    resolved.answer_llm_config.llm_config_id = preset.llm_config_id
-                    resolved.answer_llm_config.llm_parameters = dict(preset.llm_parameters)
-                _apply_thinking(resolved, preset, thinking_enabled)
-                # 应用 preset 专属提示词模板（覆盖 config 级共用模板）
-                preset_tpl_id = getattr(preset, "prompt_template_id", None)
-                if preset_tpl_id:
-                    resolved.answer_llm_config.prompt_template_id = preset_tpl_id
-                    stmt = sa_select(PromptTemplate).where(
-                        PromptTemplate.id == preset_tpl_id,
-                        PromptTemplate.is_enabled,
-                        PromptTemplate.deleted_flag.is_(False),
-                    )
-                    tpl_result = await session.execute(stmt)
-                    tpl_orm = tpl_result.scalar_one_or_none()
-                    if tpl_orm and tpl_orm.template_type == 1:
-                        resolved.prompt_template = PromptTemplateRuntime(
-                            id=tpl_orm.id,
-                            template_code=tpl_orm.template_code,
-                            template_name=tpl_orm.template_name,
-                            template_type=tpl_orm.template_type,
-                            language=tpl_orm.language,
-                            version=tpl_orm.version,
-                            system_prompt=tpl_orm.system_prompt,
-                            user_prompt_template=tpl_orm.user_prompt_template,
-                            variables=dict(tpl_orm.variables or {}),
-                            example_input=None,
-                            example_output=None,
-                            description=tpl_orm.description,
-                            is_enabled=tpl_orm.is_enabled,
-                            deleted_flag=tpl_orm.deleted_flag,
-                        )
-                label = getattr(preset, "label", None) or preset.id
-                logger.info("[配置解析] 已应用 Preset: id=%s label=%s prompt_template_id=%s",
-                            preset.id, label, preset_tpl_id)
+        if answer_llm_config_id is not None:
+            selected_llm = await llm_svc.get_by_id(answer_llm_config_id)
+            resolved.answer_llm = selected_llm
+            resolved.answer_llm_config.llm_config_id = answer_llm_config_id
+            # 模型参数由 AI 配置统一管理，问答编排不复制模型参数。
+            resolved.answer_llm_config.llm_parameters = {}
+            _apply_thinking(resolved, thinking_enabled)
+            logger.info(
+                "[配置解析] 已选择应答 LLM config_id=%s provider=%s model=%s",
+                answer_llm_config_id,
+                selected_llm.provider,
+                selected_llm.model_name,
+            )
 
         elif request.llm_provider and request.llm_model:
-            # 2. 手动 LLM 覆盖（无 preset_id 时）
+            # 2. 旧 provider/model 手动覆盖兼容路径。
             manual_llm = await llm_svc.get_by_provider_and_model(request.llm_provider, request.llm_model)
-            if manual_llm:
-                resolved.answer_llm = manual_llm
-                # 深度合并 llm_parameters
-                req_params = request.llm_parameters or {}
-                for key in ["default_parameters", "provider_extra", "extra_headers"]:
-                    if key in req_params and isinstance(req_params[key], dict):
-                        base_val = resolved.answer_llm_config.llm_parameters.get(key)
-                        if isinstance(base_val, dict):
-                            base_val.update(req_params[key])
-                        else:
-                            resolved.answer_llm_config.llm_parameters[key] = req_params[key]
-                    elif key in req_params:
+            if manual_llm is None:
+                raise ValueError(
+                    f"请求覆盖的应答 LLM 不存在或未启用：{request.llm_provider}/{request.llm_model}"
+                )
+            resolved.answer_llm = manual_llm
+            # 深度合并 llm_parameters
+            req_params = request.llm_parameters or {}
+            for key in ["default_parameters", "provider_extra", "extra_headers"]:
+                if key in req_params and isinstance(req_params[key], dict):
+                    base_val = resolved.answer_llm_config.llm_parameters.get(key)
+                    if isinstance(base_val, dict):
+                        base_val.update(req_params[key])
+                    else:
                         resolved.answer_llm_config.llm_parameters[key] = req_params[key]
-                for k, v in req_params.items():
-                    if k not in ["default_parameters", "provider_extra", "extra_headers"]:
-                        resolved.answer_llm_config.llm_parameters[k] = v
-                logger.debug("[配置解析] 已深度合并 LLM 覆盖参数: 提供方=%s 模型=%s",
-                            request.llm_provider, request.llm_model)
+                elif key in req_params:
+                    resolved.answer_llm_config.llm_parameters[key] = req_params[key]
+            for k, v in req_params.items():
+                if k not in ["default_parameters", "provider_extra", "extra_headers"]:
+                    resolved.answer_llm_config.llm_parameters[k] = v
+            logger.debug("[配置解析] 已深度合并 LLM 覆盖参数: 提供方=%s 模型=%s",
+                        request.llm_provider, request.llm_model)
 
-        elif thinking_enabled is not None and presets:
-            # 3. 仅切换思考模式（不切换 preset），应用到默认 preset
-            default_preset = next((p for p in presets if p.is_default), presets[0])
-            _apply_thinking(resolved, default_preset, thinking_enabled)
+        elif thinking_enabled is not None:
+            # 3. 仅切换思考模式时应用到默认应答模型。
+            _apply_thinking(resolved, thinking_enabled)
 
         # 4. 检索参数覆盖：无会话时允许请求体覆盖（评测/调试）；
         # 有会话快照时 N/K/Rerank 以编排实时配置为准，请求体不得改检索策略。
@@ -353,9 +330,16 @@ async def resolve_config(state: dict, *, session, request) -> dict:
         if request.prompt_template_id:
             resolved.answer_llm_config.prompt_template_id = request.prompt_template_id
             resolved.answer_llm_config.prompt_template_mode = request.prompt_template_mode or "system"
+            resolved.prompt_template = await require_prompt_template(
+                session,
+                template_id=request.prompt_template_id,
+                expected_type=1,
+                scene_name="请求覆盖的应答模板",
+            )
 
     except Exception as e:
-        logger.warning("[配置解析] 合并覆盖参数失败，将沿用默认配置。错误=%s", e)
+        logger.error("[配置解析] 请求覆盖无效，终止任务。错误=%s", e)
+        raise
 
     return {
         "config": resolved,
@@ -375,8 +359,9 @@ async def classify_intent(state: dict, *, service) -> dict:
 
     intent = await service._classify_intent(
         question,
-        config.intent_llm or config.fast_llm,
-        config.intent_llm_config.llm_parameters if config.intent_llm else config.fast_llm_config.llm_parameters,
+        config.intent_llm,
+        config.intent_llm_config.llm_parameters,
+        config.intent_prompt_template,
         adaptive_routing=adaptive_routing,
         kb_snapshot=state.get("kb_snapshot") if isinstance(state, dict) else None,
     )
@@ -386,25 +371,11 @@ async def classify_intent(state: dict, *, service) -> dict:
     if not adaptive_enabled and intent in ("no_retrieval", "web_search"):
         intent = "rag"
 
-    early_answer = None
-    early_reason = None
-    if intent == "quick_reply":
-        # 关键词区分日常闲聊（有专属问候回复）和超出范围（告知用户）
-        greetings = ("你好", "您好", "哈罗", "hello", "hi", "谢谢", "再见", "早上好", "下午好", "晚上好", "thank")
-        is_chitchat = any(g in question.lower() for g in greetings)
-        if is_chitchat:
-            early_answer = "你好！很高兴为你服务。如果你有关于知识库的问题，随时告诉我。"
-            early_reason = "chitchat"
-        else:
-            early_answer = "抱歉，该问题超出了知识库的范围，我无法提供准确的解答。请尝试提问与知识库相关的内容。"
-            early_reason = "out_of_scope"
-    # no_retrieval / web_search：不设置 early_answer，路由决定后续行为
-
-    logger.debug("[意图分类] 结果=%s%s", intent, " 触发提前返回" if early_reason else "")
+    logger.debug("[意图分类] 结果=%s", intent)
     return {
         "intent": intent,
-        "early_answer": early_answer,
-        "early_reason": early_reason,
+        "early_answer": None,
+        "early_reason": None,
         "original_query": question,
         "query_text": question,
     }
@@ -432,22 +403,18 @@ def _rewrite_scene_enabled(config) -> bool:
 
 
 def _resolve_plan_llm(config):
-    """规划检索使用 rewrite_llm，缺失时回退 answer_llm，不用意图分类模型。"""
-    if config is None:
-        return None, {}
+    """规划检索仅使用场景绑定的 LLM 与参数。"""
+    if config is None or getattr(config, "rewrite_llm", None) is None:
+        raise ValueError("规划检索 LLM 未配置")
     rewrite_llm = getattr(config, "rewrite_llm", None)
-    answer_llm = getattr(config, "answer_llm", None)
-    plan_llm = rewrite_llm or answer_llm
     scene = getattr(config, "rewrite_scene", None)
     plan_params = (getattr(scene, "llm_parameters", None) or {}) if scene else {}
-    if not plan_params and getattr(config, "fast_llm_config", None):
-        plan_params = getattr(config.fast_llm_config, "llm_parameters", None) or {}
-    return plan_llm, plan_params
+    return rewrite_llm, plan_params
 
 
 @graph_node_tracer
 async def preload_memory(state: dict, *, service, session, request) -> dict:
-    """意图分流后执行：DB 加载去噪后的时间序轮次，供规划检索与生成组装 STM。
+    """意图分流后执行：按配置加载时间序轮次，供规划检索与生成组装 STM。
 
     仅知识库问答路径进入本节点。不再按相关性 Top-N 截断工作记忆。
     """
@@ -459,7 +426,6 @@ async def preload_memory(state: dict, *, service, session, request) -> dict:
         "preloaded_summary": None,
         "preloaded_turns": [],
         "preloaded_context_for_rewrite": "",
-        "preloaded_user_preferences": [],
         "preloaded_long_term_memories": [],
         "preloaded_core_memory_block": "",
         "user_id": getattr(request, "user_id", None),
@@ -478,7 +444,9 @@ async def preload_memory(state: dict, *, service, session, request) -> dict:
         facts, core_block = [], ""
         try:
             from rag_workbench.rag.services.memory.mem0_service import Mem0Service
-            from rag_workbench.rag.services.memory.memory_profile_service import MemoryProfileService
+            from rag_workbench.rag.services.memory.memory_profile_service import (
+                MemoryProfileService,
+            )
 
             embedding_override = {
                 "provider": getattr(request, "embedding_provider", None),
@@ -522,7 +490,6 @@ async def preload_memory(state: dict, *, service, session, request) -> dict:
         or _get_memory_config_bool(memory_config, "stm_enabled", False)
         or _get_memory_config_bool(memory_config, "inject_enabled", False)
         or _get_memory_config_bool(memory_config, "enabled", False)  # 旧字段向后兼容
-        or _rewrite_scene_enabled(config)
     )
     if not session_id or not memory_active:
         empty["preloaded_long_term_memories"], empty["preloaded_core_memory_block"] = await _recall_long_term()
@@ -531,8 +498,8 @@ async def preload_memory(state: dict, *, service, session, request) -> dict:
     try:
         memory_builder = MemoryBuilderService(session)
 
-        # 时间序去噪加载（最多 50 轮）；规划上下文只取最近 min(2, k) 轮 + 摘要
-        summary, denoised_turns, memory_context_for_rewrite = await memory_builder.extract_short_term_memory_for_rewrite(
+        # 按配置轮次加载时间序短期记忆，并按记忆预算截取规划上下文。
+        summary, configured_turns, memory_context_for_rewrite = await memory_builder.extract_short_term_memory_for_rewrite(
             session_id=session_id,
             memory_config=memory_config,
             current_question=state["question"],
@@ -540,16 +507,14 @@ async def preload_memory(state: dict, *, service, session, request) -> dict:
             collection_name=getattr(request, "collection_name", None),
         )
 
-        user_preferences = await service._load_session_preferences(session_id)
         lt_facts, lt_core = await _recall_long_term()
 
-        logger.debug("[预加载记忆] 完成 摘要=%s 历史轮次=%d 偏好=%d 长期记忆=%d",
-                     "有" if summary else "无", len(denoised_turns), len(user_preferences), len(lt_facts))
+        logger.debug("[预加载记忆] 完成 摘要=%s 历史轮次=%d 长期记忆=%d",
+                     "有" if summary else "无", len(configured_turns), len(lt_facts))
         return {
             "preloaded_summary": summary,
-            "preloaded_turns": denoised_turns,
+            "preloaded_turns": configured_turns,
             "preloaded_context_for_rewrite": memory_context_for_rewrite,
-            "preloaded_user_preferences": user_preferences,
             "preloaded_long_term_memories": lt_facts,
             "preloaded_core_memory_block": lt_core,
             "user_id": lt_user_id,
@@ -574,34 +539,27 @@ async def rewrite_query(state: dict, *, service, session, request) -> dict:
     # 评测轻量模式：跳过重写，透传原始问题
     if getattr(request, "eval_mode", False):
         logger.debug("[规划检索] eval_mode=True，跳过规划，透传原始问题")
-        return {"query_text": state["question"], "rewrite_applied": False, "memory_context_for_rewrite": ""}
+        return {
+            "query_text": state["question"],
+            "rewrite_applied": False,
+            "memory_context_for_rewrite": "",
+            "use_history": False,
+        }
 
     config = state["config"]
     memory_config = getattr(config, "memory_config", None)
     session_id = getattr(request, "session_id", None)
-
-    rewrite_ctx_on = _rewrite_scene_enabled(config)
-    if memory_config:
-        rewrite_ctx_on = rewrite_ctx_on or (
+    history_enabled = bool(
+        session_id
+        and (
             _get_memory_config_bool(memory_config, "rewrite_context_enabled", False)
             or _get_memory_config_bool(memory_config, "enabled", False)
         )
-
-    # 获取用户偏好与规划上下文，及长期记忆与画像
-    user_preferences = state.get("preloaded_user_preferences")
+    )
     memory_context_for_rewrite = state.get("preloaded_context_for_rewrite")
-    long_term_memories = state.get("preloaded_long_term_memories")
-    user_profile = state.get("preloaded_core_memory_block")
 
-    if session_id:
-        if user_preferences is None:
-            try:
-                user_preferences = await service._load_session_preferences(session_id)
-            except Exception as exc:
-                logger.warning("[规划检索] 加载用户偏好失败: %s", exc)
-                user_preferences = []
-
-        if rewrite_ctx_on and memory_context_for_rewrite is None:
+    if history_enabled and memory_context_for_rewrite is None:
+        if session_id:
             try:
                 memory_builder = MemoryBuilderService(session)
                 _, _, memory_context_for_rewrite = await memory_builder.extract_short_term_memory_for_rewrite(
@@ -614,24 +572,20 @@ async def rewrite_query(state: dict, *, service, session, request) -> dict:
             except Exception as exc:
                 logger.warning("[规划检索] 动态加载记忆历史失败，回退到空: %s", exc)
                 memory_context_for_rewrite = ""
-    else:
-        user_preferences = []
-        memory_context_for_rewrite = ""
 
-    context_to_use = memory_context_for_rewrite or ""
+    context_to_use = (memory_context_for_rewrite or "") if history_enabled else ""
     plan_llm, plan_params = _resolve_plan_llm(config)
-
-    query_text = await service._rewrite_query(
+    rewrite_scene = config.rewrite_scene
+    plan = await service._rewrite_query(
         state["question"],
         context_to_use,
         plan_llm,
         plan_params,
-        config.fast_llm_config,
-        user_preferences=user_preferences,
-        rewrite_scene=config.rewrite_scene,
-        long_term_memories=long_term_memories,
-        user_profile=user_profile,
+        config.rewrite_prompt_template,
+        history_enabled=history_enabled,
+        max_query_chars=getattr(rewrite_scene, "max_query_chars", 1000),
     )
+    query_text = plan.retrieval_query
     rewrite_applied = query_text != state["question"]
 
     if rewrite_applied:
@@ -643,6 +597,7 @@ async def rewrite_query(state: dict, *, service, session, request) -> dict:
         "query_text": query_text,
         "rewrite_applied": rewrite_applied,
         "memory_context_for_rewrite": memory_context_for_rewrite,
+        "use_history": plan.use_history,
     }
 
 
@@ -745,6 +700,13 @@ async def bm25_retrieve(state: dict, *, service, session, request) -> dict:
 
     try:
         sparse_resp = await service.search_service.search(sparse_request, session=session)
+    except ConfigLoadStrictError as e:
+        # 严格模式（评测场景）下配置加载类异常不允许降级吞掉，否则会悄悄变成
+        # 纯向量检索却仍按 hybrid 记账，污染 RAGAS 统计；直接向上抛出让本题失败。
+        # 注意：只拦截「配置加载」这一类基础设施异常，稀疏编码为空等业务性检索
+        # 失败仍按原逻辑降级，不应因个别词条编码失败就中止整题。
+        logger.error("[BM25检索][ALERT] 严格模式下配置加载失败，中止本题 错误=%s", e)
+        raise
     except Exception as e:
         logger.warning("[BM25检索] 全库稀疏召回失败，将降级为纯向量检索 错误=%s", e)
         return {"bm25_results": None, "bm25_error": str(e)}
@@ -775,7 +737,7 @@ async def graph_retrieve(state: dict, *, service, session, request) -> dict:
     try:
         import re
 
-        from rag_workbench.engine.graph.factory import GraphStoreFactory
+        from rag_workbench.engine.graph.factory import GraphStorageFactory
         from rag_workbench.rag.services.retrieval.search_types import (
             VectorSearchResultItem,
         )
@@ -789,12 +751,12 @@ async def graph_retrieve(state: dict, *, service, session, request) -> dict:
             )
         )
         store_name = getattr(retrieval_config, "graph_store", None) or "memory"
-        store = GraphStoreFactory.get_store(store_name, {})
+        adapter = GraphStorageFactory.get_adapter(store_name, {})
 
         query_text = state.get("query_text") or state.get("question") or ""
         names = re.findall(r"[\u4e00-\u9fff]{2,8}", query_text)
         names = list(dict.fromkeys(names))[:8]
-        linked = store.link_entities(graph_id, names) if names else []
+        linked = adapter.link_entities(graph_id, names) if names else []
         if not linked:
             return {
                 "graph_results": VectorSearchResponseData(
@@ -813,14 +775,14 @@ async def graph_retrieve(state: dict, *, service, session, request) -> dict:
         edge_types = list(
             getattr(retrieval_config, "graph_edge_type_allowlist", None) or []
         )
-        sub = store.expand(
+        sub = adapter.expand(
             graph_id,
             [e.id for e in linked],
             hops=hops,
             edge_types=edge_types or None,
             limit=max(limit * 5, 50),
         )
-        blocks = store.serialize_subgraph(graph_id, sub)[:limit]
+        blocks = adapter.serialize_subgraph(graph_id, sub)[:limit]
         items: List[VectorSearchResultItem] = []
         for i, block in enumerate(blocks, start=1):
             key = block.stable_key or block.chunk_id or str(i)
@@ -1276,7 +1238,7 @@ async def inject_parent(state: dict, *, service, session, request) -> dict:
 async def complete(state: dict, *, service=None, session=None, request=None) -> dict:
     """检索阶段完成，退出 LangGraph 进入后续 LLM 回答生成。
 
-    按固定预算组装短期尾巴 + 摘要 + 画像/长期事实，供生成 messages[] 使用。
+    按配置预算组装短期尾巴 + 画像/长期事实，供生成 messages[] 使用。
     评测模式 / 无会话不拼 STM 尾巴。
     """
     from rag_workbench.rag.services.memory.stm_assembler import (
@@ -1292,10 +1254,12 @@ async def complete(state: dict, *, service=None, session=None, request=None) -> 
     session_id = getattr(request, "session_id", None) if request else None
     eval_mode = bool(request and getattr(request, "eval_mode", False))
     memory_config = getattr(config, "memory_config", None) if config else None
+    use_history = bool(state.get("use_history", False))
 
     stm_on = bool(
         session_id
         and not eval_mode
+        and use_history
         and (
             _get_memory_config_bool(memory_config, "stm_enabled", False)
             or _get_memory_config_bool(memory_config, "inject_enabled", False)
@@ -1336,11 +1300,14 @@ async def complete(state: dict, *, service=None, session=None, request=None) -> 
                 user=t.get("q") or "",
                 assistant=assistant,
                 assistant_rating=rating if rating is True or rating is False else None,
+                turn_id=t.get("turn_id"),
+                user_message_id=t.get("q_id"),
+                assistant_message_id=t.get("a_id"),
             ))
 
-    lt_raw = state.get("preloaded_long_term_memories") or []
+    lt_raw = (state.get("preloaded_long_term_memories") or []) if use_history else []
     lt_facts = [m for m in lt_raw if isinstance(m, str) and m.strip()] if isinstance(lt_raw, list) else []
-    core_block = state.get("preloaded_core_memory_block") or ""
+    core_block = (state.get("preloaded_core_memory_block") or "") if use_history else ""
     if not isinstance(core_block, str):
         core_block = ""
 
@@ -1380,7 +1347,7 @@ async def complete(state: dict, *, service=None, session=None, request=None) -> 
             stm_tail_turns=stm_tail_turns_of(memory_config),
             memory_token_budget=memory_token_budget_of(memory_config),
             count_tokens=_count_tokens,
-            include_summary=stm_on,
+            include_summary=False,
         )
         memory_context = assembled_history_text(assembled)
         res.update({
@@ -1388,6 +1355,7 @@ async def complete(state: dict, *, service=None, session=None, request=None) -> 
             "memory_tokens": assembled.memory_tokens,
             "memory_stats": dict(assembled.stats),
             "assembled_memory": assembled_to_dict(assembled),
+            "use_history": use_history,
         })
         if assembled.stats.get("memory_used"):
             logger.info(
@@ -1397,14 +1365,6 @@ async def complete(state: dict, *, service=None, session=None, request=None) -> 
                 "有" if assembled.profile_block else "无",
                 assembled.memory_tokens,
             )
-
-    if session_id and service and request:
-        async def _bg_update_prefs():
-            try:
-                await service._update_session_preferences(session_id, request.question)
-            except Exception as exc:
-                logger.warning("[用户偏好] 后台更新失败: %s", exc)
-        asyncio.create_task(_bg_update_prefs())
 
     return res
 

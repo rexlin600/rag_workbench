@@ -123,132 +123,27 @@
         <div v-else-if="!loadingRuns" class="bg-white border border-gray-200 rounded-lg p-8 text-center text-gray-500 text-sm mb-6 shadow-sm">
           该数据集暂无已完成的运行，图表将在首次运行完成后展示
         </div>
-
-        <!-- Per-category / difficulty / query_kind breakdown -->
-        <template v-if="primaryRun && breakdown && (breakdown.by_category.length > 0 || breakdown.by_difficulty.length > 0 || (breakdown.by_query_kind && breakdown.by_query_kind.length > 0))">
-          <div class="mb-4 flex items-baseline gap-2">
-            <h4 class="text-base font-semibold text-gray-900">分组明细</h4>
-            <span class="text-xs text-gray-500">运行「{{ primaryRun.name || `#${primaryRun.id}` }}」各分组平均分</span>
-          </div>
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div v-if="breakdown.by_category.length" class="bg-white border border-gray-200 rounded-lg overflow-hidden shadow-sm">
-              <div class="px-4 py-3 bg-gray-50/50 border-b border-gray-200">
-                <span class="text-xs font-semibold text-gray-700 uppercase tracking-wider">按 Category</span>
-              </div>
-              <div class="overflow-x-auto">
-                <table class="w-full border-collapse">
-                  <thead>
-                    <tr class="border-b border-gray-200 bg-gray-50/20">
-                      <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs">Category</th>
-                      <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs">题数</th>
-                      <th v-for="l in BREAKDOWN_METRIC_LABELS" :key="l.en" class="px-4 text-left align-middle font-medium text-gray-700" style="height:44px">
-                        <span class="block text-xs leading-tight">{{ l.cn }}</span>
-                        <span class="block text-xs font-normal text-gray-400 leading-tight">{{ l.en }}</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody class="[&_tr:last-child]:border-0">
-                    <tr v-for="row in breakdown.by_category" :key="row.group" class="border-b border-gray-200 transition-colors hover:bg-gray-50/50">
-                      <td class="h-10 px-4 align-middle text-sm font-medium text-gray-900">{{ row.group }}</td>
-                      <td class="h-10 px-4 align-middle text-sm text-gray-600">{{ row.count }}</td>
-                      <td v-for="key in BREAKDOWN_METRIC_KEYS" :key="String(key)" class="h-10 px-4 align-middle text-sm">
-                        <MetricScoreCell :value="row[key] as number | null" />
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-            <div v-if="breakdown.by_difficulty.length" class="bg-white border border-gray-200 rounded-lg overflow-hidden shadow-sm">
-              <div class="px-4 py-3 bg-gray-50/50 border-b border-gray-200">
-                <span class="text-xs font-semibold text-gray-700 uppercase tracking-wider">按 Difficulty</span>
-              </div>
-              <div class="overflow-x-auto">
-                <table class="w-full border-collapse">
-                  <thead>
-                    <tr class="border-b border-gray-200 bg-gray-50/20">
-                      <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs">Difficulty</th>
-                      <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs">题数</th>
-                      <th v-for="l in BREAKDOWN_METRIC_LABELS" :key="l.en" class="px-4 text-left align-middle font-medium text-gray-700" style="height:44px">
-                        <span class="block text-xs leading-tight">{{ l.cn }}</span>
-                        <span class="block text-xs font-normal text-gray-400 leading-tight">{{ l.en }}</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody class="[&_tr:last-child]:border-0">
-                    <tr v-for="row in breakdown.by_difficulty" :key="row.group" class="border-b border-gray-200 transition-colors hover:bg-gray-50/50">
-                      <td class="h-10 px-4 align-middle text-sm font-medium">
-                        <span :class="getDiffBadgeClass(row.group)" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium">
-                          {{ row.group }}
-                        </span>
-                      </td>
-                      <td class="h-10 px-4 align-middle text-sm text-gray-600">{{ row.count }}</td>
-                      <td v-for="key in BREAKDOWN_METRIC_KEYS" :key="String(key)" class="h-10 px-4 align-middle text-sm">
-                        <MetricScoreCell :value="row[key] as number | null" />
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-            <div v-if="breakdown.by_query_kind && breakdown.by_query_kind.length" class="bg-white border border-gray-200 rounded-lg overflow-hidden shadow-sm">
-              <div class="px-4 py-3 bg-gray-50/50 border-b border-gray-200">
-                <span class="text-xs font-semibold text-gray-700 uppercase tracking-wider">按 Query Kind</span>
-              </div>
-              <div class="overflow-x-auto">
-                <table class="w-full border-collapse">
-                  <thead>
-                    <tr class="border-b border-gray-200 bg-gray-50/20">
-                      <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs">题型</th>
-                      <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs">题数</th>
-                      <th v-for="l in BREAKDOWN_METRIC_LABELS" :key="l.en" class="px-4 text-left align-middle font-medium text-gray-700" style="height:44px">
-                        <span class="block text-xs leading-tight">{{ l.cn }}</span>
-                        <span class="block text-xs font-normal text-gray-400 leading-tight">{{ l.en }}</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody class="[&_tr:last-child]:border-0">
-                    <tr v-for="row in breakdown.by_query_kind" :key="row.group" class="border-b border-gray-200 transition-colors hover:bg-gray-50/50">
-                      <td class="h-10 px-4 align-middle text-sm font-medium text-gray-900">{{ row.group || 'single' }}</td>
-                      <td class="h-10 px-4 align-middle text-sm text-gray-600">{{ row.count }}</td>
-                      <td v-for="key in BREAKDOWN_METRIC_KEYS" :key="String(key)" class="h-10 px-4 align-middle text-sm">
-                        <MetricScoreCell :value="row[key] as number | null" />
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        </template>
       </template>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import PageHead from '@/components/ui/PageHead.vue'
-import MetricScoreCell from '@/components/eval/MetricScoreCell.vue'
 import MetricLineChart from '@/components/eval/MetricLineChart.vue'
 import MetricRadarChart from '@/components/eval/MetricRadarChart.vue'
 import type { RadarDataset } from '@/components/eval/MetricRadarChart.vue'
-import { listEvalSets, listEvalRuns, getEvalRunBreakdown } from '@/services/eval/evalApi'
-import type { EvalRunRead, EvalRunBreakdown, EvalRunBreakdownRow, EvalSetRead } from '@/services/eval/evalApi'
+import { listEvalSets, listEvalRuns } from '@/services/eval/evalApi'
+import type { EvalRunRead, EvalSetRead } from '@/services/eval/evalApi'
 import { METRIC_KEYS, METRIC_LABELS_CN, METRIC_COLORS, fmtTime } from '@/utils/evalUtils'
 
 const MAX_COMPARE = 4
 
-const BREAKDOWN_METRIC_KEYS: (keyof EvalRunBreakdownRow)[] = [
-  'avg_faithfulness', 'avg_answer_relevancy', 'avg_context_precision', 'avg_context_recall', 'avg_answer_correctness',
-]
-const BREAKDOWN_METRIC_LABELS = [
-  { cn: '忠实度', en: 'Faithfulness' },
-  { cn: '答案相关性', en: 'Ans Relevancy' },
-  { cn: '上下文精确率', en: 'Ctx Precision' },
-  { cn: '上下文召回率', en: 'Ctx Recall' },
-  { cn: '答案正确性', en: 'Ans Correctness' },
-]
+/** 雷达图仅展示四核心指标（综合分单独在趋势/表格展示） */
+const RADAR_METRIC_KEYS = [
+  'avg_faithfulness', 'avg_answer_relevancy', 'avg_context_precision', 'avg_context_recall',
+] as const
 
 const RADAR_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6']
 
@@ -260,14 +155,13 @@ const loadingRuns = ref(false)
 const selectedRunIds = ref<Set<number>>(new Set())
 const selectedRunOrder = ref<number[]>([])   // 维护选入顺序，决定颜色与分组主运行
 const runDropdownOpen = ref(false)
-const breakdown = ref<EvalRunBreakdown | null>(null)
 
 // ─── Derived ──────────────────────────────────────────────────────────────
 const doneRuns = computed(() =>
   [...runs.value].filter(r => r.status === 'done').sort((a, b) => a.id - b.id)
 )
 
-// 第一条选中的运行作为分组明细主运行
+// 第一条选中的运行作为主运行
 const primaryRun = computed<EvalRunRead | null>(() =>
   selectedRunOrder.value.length
     ? (runs.value.find(r => r.id === selectedRunOrder.value[0]) ?? null)
@@ -308,7 +202,7 @@ const radarDatasets = computed<RadarDataset[]>(() =>
       if (!run) return null
       return {
         label: run.name || `#${run.id}`,
-        values: METRIC_KEYS.map(k => run[k] ?? null),
+        values: RADAR_METRIC_KEYS.map(k => run[k] ?? null),
         color: RADAR_COLORS[i % RADAR_COLORS.length],
       }
     })
@@ -331,15 +225,6 @@ const toggleRun = (run: EvalRunRead) => {
   selectedRunOrder.value = order
 }
 
-const loadBreakdown = async (run: EvalRunRead) => {
-  breakdown.value = null
-  try {
-    breakdown.value = await getEvalRunBreakdown(run.id)
-  } catch {
-    breakdown.value = null
-  }
-}
-
 const loadRuns = async () => {
   if (!selectedSetId.value) return
   loadingRuns.value = true
@@ -359,26 +244,11 @@ const loadRuns = async () => {
   }
 }
 
-watch(primaryRun, (run) => {
-  if (run) loadBreakdown(run)
-  else breakdown.value = null
-})
-
 const onSetChange = () => {
   runs.value = []
   selectedRunIds.value = new Set()
   selectedRunOrder.value = []
-  breakdown.value = null
   loadRuns()
-}
-
-const getDiffBadgeClass = (diff: string) => {
-  switch (diff) {
-    case '简单': return 'bg-green-50 text-green-700 border border-green-100'
-    case '中等': return 'bg-amber-50 text-amber-700 border border-amber-100'
-    case '困难': return 'bg-red-50 text-red-700 border border-red-100'
-    default: return 'bg-gray-50 text-gray-700 border border-gray-100'
-  }
 }
 
 onMounted(async () => {

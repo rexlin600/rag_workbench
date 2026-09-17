@@ -30,6 +30,12 @@ from rag_workbench.rag.services.retrieval.rrf import rrf_fuse
 
 logger = logging.getLogger(__name__)
 
+
+class ConfigLoadStrictError(RuntimeError):
+    """严格模式下 Embedding/向量库配置加载异常（区别于稀疏编码为空等业务性检索失败），
+    调用方应据此判断是否需要向上中止整题，而不是当作普通检索失败静默降级。"""
+
+
 # 按 event loop 分离的 SemaphorePool（与 cache.py 的 Redis 客户端同模式）
 # 主链路（FastAPI loop）和评测线程（独立 loop）各自持有独立池，避免跨 loop 共享 Semaphore
 _embed_sem_pools: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
@@ -140,7 +146,20 @@ async def search(
                     request.embedding_provider, request.embedding_model,
                 )
         except Exception as e:
-            logger.warning("[检索服务] 加载嵌入配置失败，使用默认配置 错误=%s", e)
+            # 区别于「未配置」：这里是基础设施异常（DB 连接池耗尽/超时等），继续用空配置
+            # 会让 EmbeddingStrategyFactory 用未经校验的默认维度/base_url 编码，产生与
+            # 集合实际写入模型不一致的向量而不报错——必须显式告警，严格模式下直接失败，
+            # 避免脏数据静默混入检索结果 / 评测统计。
+            logger.error(
+                "[检索服务][ALERT] 加载嵌入配置失败 provider=%s model=%s strict=%s 错误=%s",
+                request.embedding_provider, request.embedding_model,
+                request.strict_config_load, e,
+            )
+            if request.strict_config_load:
+                raise ConfigLoadStrictError(
+                    f"加载嵌入配置失败（严格模式已开启，禁止静默降级为默认配置）："
+                    f"provider={request.embedding_provider} model={request.embedding_model} 错误={e}"
+                ) from e
         try:
             svc = VectorDatabaseCRUDService(session)
             db_config = await svc.get_by_provider_and_name(request.provider, request.vector_db_name)
@@ -154,7 +173,15 @@ async def search(
                     request.provider, request.vector_db_name,
                 )
         except Exception as e:
-            logger.warning("[检索服务] 加载数据库配置失败，将尝试使用环境变量 错误=%s", e)
+            logger.error(
+                "[检索服务][ALERT] 加载数据库配置失败 provider=%s db=%s strict=%s 错误=%s",
+                request.provider, request.vector_db_name, request.strict_config_load, e,
+            )
+            if request.strict_config_load:
+                raise ConfigLoadStrictError(
+                    f"加载向量库配置失败（严格模式已开启，禁止静默降级为环境变量默认配置）："
+                    f"provider={request.provider} db={request.vector_db_name} 错误={e}"
+                ) from e
 
     if session:
         async with _get_session_lock(session):

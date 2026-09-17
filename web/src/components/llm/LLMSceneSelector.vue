@@ -26,7 +26,7 @@
         @change="onTemplateChange"
       >
         <option :value="undefined">{{ loadingTemplates ? '加载中...' : templatePlaceholder }}</option>
-        <option v-for="t in templateList" :key="t.id" :value="t.id">{{ t.template_name }}</option>
+        <option v-for="t in compatibleTemplates" :key="t.id" :value="t.id">{{ t.template_name }}</option>
       </select>
       <button
         type="button"
@@ -113,6 +113,7 @@ interface Props {
   showPromptTemplate?: boolean
   llmList: LLMConfig[]
   templateList?: PromptTemplate[]
+  expectedTemplateType?: number
   loadingLlm?: boolean
   loadingTemplates?: boolean
   modelPlaceholder?: string
@@ -144,8 +145,14 @@ const selectedLLM = computed(() =>
   props.llmList.find(l => l.id === props.llmConfigId)
 )
 
+const compatibleTemplates = computed(() =>
+  props.expectedTemplateType == null
+    ? props.templateList
+    : props.templateList.filter(t => t.template_type === props.expectedTemplateType)
+)
+
 const selectedTemplate = computed(() =>
-  props.templateList.find(t => t.id === props.promptTemplateId) ?? null
+  compatibleTemplates.value.find(t => t.id === props.promptTemplateId) ?? null
 )
 
 const previewTitle = computed(() =>

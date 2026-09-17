@@ -34,11 +34,13 @@ class TestSnakeWrapLayout:
         assert s4["size"]["width"] >= 2 * NODE_W
 
         assert positions["vector_retrieve"]["y"] == positions["bm25_retrieve"]["y"]
-        assert positions["vector_retrieve"]["x"] < positions["bm25_retrieve"]["x"]
+        assert positions["vector_retrieve"]["y"] == positions["graph_retrieve"]["y"]
+        assert positions["vector_retrieve"]["x"] < positions["bm25_retrieve"]["x"] < positions["graph_retrieve"]["x"]
         assert positions["vector_retrieve"]["y"] < positions["merge_results"]["y"]
         assert positions["merge_results"]["y"] < positions["rerank"]["y"] < positions["top_k_filter"]["y"]
         assert positions["top_k_filter"]["y"] < positions["inject_parent"]["y"] < positions["web_search_retrieve"]["y"]
-        assert positions["vector_retrieve"]["x"] == positions["merge_results"]["x"]
+        # 三路时 merge 居中（与稀疏同列），左右侧路汇入
+        assert positions["bm25_retrieve"]["x"] == positions["merge_results"]["x"]
         assert positions["merge_results"]["x"] == positions["rerank"]["x"]
         assert positions["rerank"]["x"] == positions["top_k_filter"]["x"]
         assert positions["top_k_filter"]["x"] == positions["inject_parent"]["x"]
@@ -54,7 +56,7 @@ class TestSnakeWrapLayout:
         )
         width = max_x - min_x
         height = max_y - min(p["y"] for p in positions.values())
-        assert width < 1900
+        assert width < 2000
         assert height < 1300
 
     def test_build_flow_data_keeps_core_nodes_and_aligned_routes(self):
@@ -80,13 +82,24 @@ class TestSnakeWrapLayout:
         assert by_pair[("rerank", "top_k_filter")]["data"]["route"] == "v"
         assert by_pair[("rewrite_query", "vector_retrieve")]["data"]["route"] == "v"
         assert by_pair[("rewrite_query", "bm25_retrieve")]["data"]["route"] == "step"
-        assert by_pair[("bm25_retrieve", "merge_results")]["data"]["route"] == "ell"
+        assert by_pair[("rewrite_query", "graph_retrieve")]["data"]["route"] == "step"
+        assert by_pair[("bm25_retrieve", "merge_results")]["data"]["route"] == "v"
+        assert by_pair[("vector_retrieve", "merge_results")]["data"]["route"] == "ell"
+        assert by_pair[("graph_retrieve", "merge_results")]["data"]["route"] == "ell"
         assert by_pair[("early_return", "__end__")]["data"]["route"] == "hook"
         assert by_pair[("classify_intent", "early_return")]["data"].get("dashed") is True
         assert by_pair[("classify_intent", "preload_memory")]["data"].get("dashed") is True
         assert by_pair[("early_return", "__end__")]["data"].get("dashed") is True
+        assert by_pair[("rewrite_query", "bm25_retrieve")]["data"].get("dashed") is True
+        assert by_pair[("bm25_retrieve", "merge_results")]["data"].get("dashed") is True
+        assert by_pair[("rewrite_query", "graph_retrieve")]["data"].get("dashed") is True
+        assert by_pair[("graph_retrieve", "merge_results")]["data"].get("dashed") is True
+        assert by_pair[("rewrite_query", "vector_retrieve")]["data"].get("dashed") is not True
+        assert by_pair[("vector_retrieve", "merge_results")]["data"].get("dashed") is not True
         assert edge_handles[("rewrite_query", "vector_retrieve")] == ("s-bottom", "t-top")
-        assert edge_handles[("bm25_retrieve", "merge_results")] == ("s-bottom", "t-right")
+        assert edge_handles[("bm25_retrieve", "merge_results")] == ("s-bottom", "t-top")
+        assert edge_handles[("vector_retrieve", "merge_results")] == ("s-bottom", "t-left")
+        assert edge_handles[("graph_retrieve", "merge_results")] == ("s-bottom", "t-right")
         assert edge_handles[("merge_results", "rerank")] == ("s-bottom", "t-top")
         assert edge_handles[("top_k_filter", "inject_parent")] == ("s-bottom", "t-top")
         assert edge_handles[("inject_parent", "web_search_retrieve")] == ("s-bottom", "t-top")
@@ -118,8 +131,25 @@ class TestSnakeWrapLayout:
 
         assert by_id["vector_retrieve"]["data"]["label"] == "稠密检索"
         assert by_id["bm25_retrieve"]["data"]["label"] == "稀疏检索"
+        assert by_id["graph_retrieve"]["data"]["label"] == "图检索"
         assert by_pair[("vector_retrieve", "merge_results")]["label"] == "稠密"
         assert by_pair[("bm25_retrieve", "merge_results")]["label"] == "稀疏"
+        assert by_pair[("graph_retrieve", "merge_results")]["label"] == "图"
+
+    def test_dual_path_keeps_merge_under_dense(self):
+        """关闭图检索时拓扑仍保留图节点（灰显），三路居中汇合不变。"""
+        _, positions = _compute_layout({"graph_retrieve": False})
+        assert "graph_retrieve" in positions
+        assert positions["bm25_retrieve"]["x"] == positions["merge_results"]["x"]
+        data = build_flow_data({"graph_retrieve": False})
+        by_id = {n["id"]: n for n in data["nodes"]}
+        by_pair = {(e["source"], e["target"]): e for e in data["edges"]}
+        assert by_id["graph_retrieve"]["data"]["status"] == "disabled"
+        assert ("rewrite_query", "graph_retrieve") in by_pair
+        assert by_pair[("rewrite_query", "graph_retrieve")]["data"].get("dashed") is True
+        assert by_pair[("bm25_retrieve", "merge_results")]["data"]["route"] == "v"
+        assert by_pair[("vector_retrieve", "merge_results")]["data"]["route"] == "ell"
+        assert by_pair[("graph_retrieve", "merge_results")]["data"]["route"] == "ell"
 
     def test_only_intent_fork_and_recall_paths_keep_edge_labels(self):
         data = build_flow_data()
@@ -132,6 +162,7 @@ class TestSnakeWrapLayout:
         assert by_pair[("classify_intent", "early_return")]["label"] == "提前返回"
         assert by_pair[("vector_retrieve", "merge_results")]["label"] == "稠密"
         assert by_pair[("bm25_retrieve", "merge_results")]["label"] == "稀疏"
+        assert by_pair[("graph_retrieve", "merge_results")]["label"] == "图"
 
     def test_labeled_edges_use_small_markers(self):
         data = build_flow_data()
@@ -146,6 +177,7 @@ class TestSnakeWrapLayout:
     def test_disabled_nodes_are_omitted_and_edges_rewire(self):
         data = build_flow_data({
             "bm25_retrieve": False,
+            "graph_retrieve": False,
             "rerank": False,
             "inject_parent": False,
             "web_search_retrieve": False,
@@ -155,16 +187,22 @@ class TestSnakeWrapLayout:
         node_ids = {n["id"] for n in data["nodes"]}
         group_ids = {g["id"] for g in data["groups"]}
         pairs = {(e["source"], e["target"]) for e in data["edges"]}
+        by_id = {n["id"]: n for n in data["nodes"]}
 
-        assert "bm25_retrieve" not in node_ids
+        # 召回三路骨架始终保留（未启用灰显）；精排/父块/Web/异步仍可省略
+        assert "bm25_retrieve" in node_ids
+        assert "graph_retrieve" in node_ids
+        assert by_id["bm25_retrieve"]["data"]["status"] == "disabled"
+        assert by_id["graph_retrieve"]["data"]["status"] == "disabled"
         assert "rerank" not in node_ids
         assert "inject_parent" not in node_ids
         assert "web_search_retrieve" not in node_ids
         assert "session_summary" not in node_ids
         assert "S6" not in group_ids
-        assert ("rewrite_query", "bm25_retrieve") not in pairs
+        assert ("rewrite_query", "bm25_retrieve") in pairs
+        assert ("rewrite_query", "graph_retrieve") in pairs
         assert ("rewrite_query", "vector_retrieve") in pairs
-        assert "label" not in {(e["source"], e["target"]): e for e in data["edges"]}[("vector_retrieve", "merge_results")]
+        assert by_id["vector_retrieve"]["data"]["status"] == "active"
         assert ("merge_results", "top_k_filter") in pairs
         assert ("top_k_filter", "complete") in pairs
         assert ("complete", "__end__") in pairs

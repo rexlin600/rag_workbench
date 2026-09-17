@@ -1,5 +1,6 @@
 """graphrag_app MemoryBuilderService 单元测试"""
 from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
 
 import pytest
 
@@ -42,28 +43,6 @@ def mock_session():
 @pytest.fixture
 def memory_service(mock_session):
     return MemoryBuilderService(mock_session)
-
-
-class TestIsLowValueTurn:
-    def test_low_value_greeting_returns_true(self):
-        """问候语视为低价值轮次"""
-        assert MemoryBuilderService._is_low_value_turn("好的", "收到") is True
-
-    def test_low_value_exact_match_returns_true(self):
-        """精确匹配低价值词集合返回 True"""
-        assert MemoryBuilderService._is_low_value_turn("谢谢", "不客气") is True
-
-    def test_meaningful_question_returns_false(self):
-        """有实质内容的问题不视为低价值"""
-        assert MemoryBuilderService._is_low_value_turn("什么是向量数据库", "向量数据库是...") is False
-
-    def test_short_qa_without_substance_returns_true(self):
-        """Q+A 都极短且无实质内容时视为低价值"""
-        assert MemoryBuilderService._is_low_value_turn("ok", "好") is True
-
-    def test_qa_with_digits_not_low_value(self):
-        """含数字的内容不视为低价值"""
-        assert MemoryBuilderService._is_low_value_turn("第3章是什么", "第3章讲述了...") is False
 
 
 class TestTurnSimilarity:
@@ -412,6 +391,70 @@ class TestBuildSingleStage:
 
 
 class TestExtractShortTermMemory:
+    async def test_pairs_interleaved_messages_by_turn_identity(self, memory_service, mock_session):
+        from rag_workbench.rag.models.message import Message
+
+        turn_1 = uuid4()
+        turn_2 = uuid4()
+        q1 = Message(id=1, session_id=1, role="user", content="问题一", turn_id=turn_1)
+        q2 = Message(id=2, session_id=1, role="user", content="问题二", turn_id=turn_2)
+        a1 = Message(
+            id=3,
+            session_id=1,
+            role="assistant",
+            content="回答一",
+            turn_id=turn_1,
+            reply_to_message_id=1,
+        )
+        a2 = Message(
+            id=4,
+            session_id=1,
+            role="assistant",
+            content="回答二",
+            turn_id=turn_2,
+            reply_to_message_id=2,
+        )
+        msg_result = MagicMock()
+        msg_result.scalars.return_value.all.return_value = [a2, a1, q2, q1]
+        mock_session.execute = AsyncMock(return_value=msg_result)
+
+        selected, _, _, _ = await memory_service._extract_short_term_memory(
+            session_id=1,
+            turns=5,
+            dedup_threshold=1.0,
+        )
+
+        assert [(item["q"], item["a"]) for item in selected] == [
+            ("问题一", "回答一"),
+            ("问题二", "回答二"),
+        ]
+        assert [item["turn_id"] for item in selected] == [str(turn_1), str(turn_2)]
+
+    async def test_omits_downvoted_identified_turn(self, memory_service, mock_session):
+        from rag_workbench.rag.models.message import Message
+
+        turn_id = uuid4()
+        user = Message(id=1, session_id=1, role="user", content="问题", turn_id=turn_id)
+        assistant = Message(
+            id=2,
+            session_id=1,
+            role="assistant",
+            content="错误回答",
+            turn_id=turn_id,
+            reply_to_message_id=1,
+            rating=False,
+        )
+        msg_result = MagicMock()
+        msg_result.scalars.return_value.all.return_value = [assistant, user]
+        mock_session.execute = AsyncMock(return_value=msg_result)
+
+        selected, _, _, _ = await memory_service._extract_short_term_memory(
+            session_id=1,
+            turns=5,
+        )
+
+        assert selected == []
+
     async def test_load_with_zero_turns_returns_empty(self, memory_service, mock_session):
         result = await memory_service._extract_short_term_memory(
             session_id=1, turns=0

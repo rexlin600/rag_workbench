@@ -10,7 +10,7 @@ class TestRAGState:
         annotations = RAGState.__annotations__
         required_fields = [
             "question", "intent", "memory_context", "query_text",
-            "search_results", "expansion_queries",
+            "search_results", "use_history",
         ]
         for field in required_fields:
             assert field in annotations, f"字段 {field} 缺失"
@@ -40,4 +40,3 @@ class TestRAGState:
         assert "preloaded_summary" in annotations
         assert "preloaded_turns" in annotations
         assert "preloaded_context_for_rewrite" in annotations
-        assert "preloaded_user_preferences" in annotations

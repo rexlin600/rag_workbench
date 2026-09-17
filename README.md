@@ -147,8 +147,9 @@ Linux 默认目录分别为 `~/.local/share/rag-workbench`、`~/.cache/rag-workb
 
 - 问答侧已预留 `graph_retrieve`，**默认关闭**；开启前需配置 `NEO4J_*`（或使用 Memory 策略做单测）。
 - 图块经 must-recall 保送进候选，**不做**与向量等权的三路 RRF（加权融合属后续阶段）。
-- 评测题可标 `query_kind`（`single` / `multi` / `global`），分析页按题型分组。已有库请执行 `sql/schema.sql` 末尾注释中的 `ALTER`。
+- 评测题可标 `query_kind`（`single` / `multi` / `global`），分析页按题型分组。已有库需手工 `ALTER` 加列（见发布说明；`schema.sql` 仅保留 CREATE）。
 - 设计与实现计划见 `docs/superpowers/specs/2026-09-16-graphrag-g0-design.md`。
+- 图检索 UI 默认：关、跳数 `2`、块数 `20`、存储 `memory`（未落库字段加载时自动补齐）。
 
 ## Tokenizer 策略
 

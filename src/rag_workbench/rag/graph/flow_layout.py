@@ -8,9 +8,12 @@ VueFlow 流程图布局计算
 对齐的水平/垂直边走直线，转向边用直角折线）：
   Row 0:  [Start] S1(配置) → S2(意图) → S3(检索准备)
                                           ↓
-  Row 1:  [End] ← S5(生成) ←—————— S4(稠密∥稀疏
-                                  RRF→精排→Top-K→父块→Web)
+  Row 1:  [End] ← S5(生成) ←—————— S4(稠密∥稀疏∥图
+                                  居中汇合→精排→Top-K→父块→Web)
   Row 2:                         S6(异步后处理)
+
+S4 三路召回时 merge 落在中间列，左右侧路用 ell 汇入，避免交叉；
+可选旁路（意图分流 / 稀疏 / 图）用虚线，主链用实线。
 """
 from __future__ import annotations
 
@@ -38,7 +41,19 @@ REDUNDANT_EDGE_LABELS = {
     ("inject_parent", "web_search_retrieve"),
     ("rewrite_query", "bm25_retrieve"),
     ("rewrite_query", "vector_retrieve"),
+    ("rewrite_query", "graph_retrieve"),
 }
+
+RECALL_PATH_NODES = ("vector_retrieve", "bm25_retrieve", "graph_retrieve")
+# 拓扑图始终展示三路召回骨架（未启用则灰显 + 虚线），避免关图后整条路径消失
+TOPOLOGY_PINNED_NODES = frozenset(RECALL_PATH_NODES)
+S4_CHAIN_NODES = (
+    "merge_results",
+    "rerank",
+    "top_k_filter",
+    "inject_parent",
+    "web_search_retrieve",
+)
 
 
 # ── 节点元数据（id → 标题, VueFlow type）─────────────────
@@ -79,12 +94,13 @@ GROUP_DEFS: List[Tuple[str, str, str, str, str, int, int, List[List[Optional[str
         ["rewrite_query"],
     ]),
     ("S4", "④ 检索召回",   "#e0f2fe", "#7dd3fc", "#0369a1", 1, 2, [
+        # 占位；实际网格由 _build_s4_node_rows 按启用路径生成（三路时 merge 居中）
         ["vector_retrieve", "bm25_retrieve", "graph_retrieve"],
-        ["merge_results", None],
-        ["rerank", None],
-        ["top_k_filter", None],
-        ["inject_parent", None],
-        ["web_search_retrieve", None],
+        [None, "merge_results", None],
+        [None, "rerank", None],
+        [None, "top_k_filter", None],
+        [None, "inject_parent", None],
+        [None, "web_search_retrieve", None],
     ]),
     ("S5", "⑤ 生成输出",   "#f0fdf4", "#bbf7d0", "#166534", 1, 0, [
         ["complete"],
@@ -94,8 +110,8 @@ GROUP_DEFS: List[Tuple[str, str, str, str, str, int, int, List[List[Optional[str
     ]),
 ]
 
-# ── 边定义 ────────────────────────────────────────────────
-# (from, to, 标签|None, 是否虚线)
+# ── 边定义（文档用；运行时以 _build_edge_defs 为准）────────
+# (from, to, 标签|None, 是否虚线)  虚线 = 可选旁路
 EDGE_DEFS: List[Tuple[str, str, Optional[str], bool]] = [
     ("__start__",        "resolve_config",   None,         False),
     ("resolve_config",   "classify_intent",  None,         False),
@@ -104,11 +120,11 @@ EDGE_DEFS: List[Tuple[str, str, Optional[str], bool]] = [
     ("preload_memory",   "rewrite_query",    None,         False),
     ("early_return",     "__end__",          None,         True),
     ("rewrite_query",    "vector_retrieve",  None,         False),
-    ("rewrite_query",    "bm25_retrieve",    None,         False),
-    ("rewrite_query",    "graph_retrieve",   None,         False),
+    ("rewrite_query",    "bm25_retrieve",    None,         True),
+    ("rewrite_query",    "graph_retrieve",   None,         True),
     ("vector_retrieve",  "merge_results",    "稠密",       False),
-    ("bm25_retrieve",    "merge_results",    "稀疏",       False),
-    ("graph_retrieve",   "merge_results",    "图",         False),
+    ("bm25_retrieve",    "merge_results",    "稀疏",       True),
+    ("graph_retrieve",   "merge_results",    "图",         True),
     ("merge_results",    "rerank",           None,         False),
     ("rerank",           "top_k_filter",     None,         False),
     ("top_k_filter",     "inject_parent",    None,         False),
@@ -139,11 +155,41 @@ RECALL_ALIGN_NODES = (
 
 
 def _is_visible(nid: Optional[str], active_nodes: Optional[Dict[str, bool]]) -> bool:
+    """配置开关是否启用该节点（未出现在 active_nodes 中视为启用）。"""
     if not nid:
         return False
     if active_nodes is None or nid not in active_nodes:
         return True
     return bool(active_nodes[nid])
+
+
+def _is_laid_out(nid: Optional[str], active_nodes: Optional[Dict[str, bool]]) -> bool:
+    """拓扑是否占位：召回三路始终占位，其余跟开关走。"""
+    if not nid:
+        return False
+    if nid in TOPOLOGY_PINNED_NODES:
+        return True
+    return _is_visible(nid, active_nodes)
+
+
+def _build_s4_node_rows(
+    active_nodes: Optional[Dict[str, bool]],
+) -> List[List[Optional[str]]]:
+    """按召回路径生成 S4 网格。
+
+    稠密 / 稀疏 / 图三路在拓扑中始终占位（未启用灰显）；
+    merge 居中，左右 ell 汇入，避免交叉。
+    精排 / 父块 / Web 等仍按开关省略并重连。
+    """
+    paths = [nid for nid in RECALL_PATH_NODES if _is_laid_out(nid, active_nodes)]
+    chain = [nid for nid in S4_CHAIN_NODES if _is_visible(nid, active_nodes)]
+    if not paths and not chain:
+        return []
+    if len(paths) <= 1:
+        return [[p] for p in paths] + [[c] for c in chain]
+    if len(paths) == 2:
+        return [paths] + [[c, None] for c in chain]
+    return [paths] + [[None, c, None] for c in chain]
 
 
 def _filter_node_rows(
@@ -166,7 +212,10 @@ def _iter_group_defs(
 ) -> List[Tuple[str, str, str, str, str, int, int, List[List[Optional[str]]]]]:
     groups = []
     for gid, title, fill, stroke, color, row, col, node_rows in GROUP_DEFS:
-        filtered = _filter_node_rows(node_rows, active_nodes)
+        if gid == "S4":
+            filtered = _build_s4_node_rows(active_nodes)
+        else:
+            filtered = _filter_node_rows(node_rows, active_nodes)
         if not filtered:
             continue
         groups.append((gid, title, fill, stroke, color, row, col, filtered))
@@ -321,6 +370,7 @@ def _compute_layout(
 
 
 # 边连线点硬编码映射字典，确保蛇形折行后走线规整
+# 召回汇入 merge 的 handle 按坐标动态决定（见 _merge_fan_in_handles）
 HANDLE_DEFS: Dict[Tuple[str, str], Tuple[str, str]] = {
     ("__start__", "resolve_config"): ("s-right", "t-left"),
     ("resolve_config", "classify_intent"): ("s-right", "t-left"),
@@ -332,9 +382,8 @@ HANDLE_DEFS: Dict[Tuple[str, str], Tuple[str, str]] = {
     ("preload_memory", "rewrite_query"): ("s-bottom", "t-top"),
     ("rewrite_query", "vector_retrieve"): ("s-bottom", "t-top"),
     ("rewrite_query", "bm25_retrieve"): ("s-bottom", "t-top"),
+    ("rewrite_query", "graph_retrieve"): ("s-bottom", "t-top"),
 
-    ("vector_retrieve", "merge_results"): ("s-bottom", "t-top"),
-    ("bm25_retrieve", "merge_results"): ("s-bottom", "t-right"),
     ("merge_results", "rerank"): ("s-bottom", "t-top"),
     ("rerank", "top_k_filter"): ("s-bottom", "t-top"),
     ("top_k_filter", "inject_parent"): ("s-bottom", "t-top"),
@@ -357,11 +406,24 @@ def _fallback_handles(src_pos: Dict[str, Any], tgt_pos: Dict[str, Any]) -> Tuple
     return "s-top", "t-bottom"
 
 
+def _merge_fan_in_handles(
+    src_pos: Dict[str, Any],
+    tgt_pos: Dict[str, Any],
+) -> Tuple[str, str]:
+    """召回节点 → merge：同列竖直，左侧进左柄，右侧进右柄。"""
+    if abs(src_pos["x"] - tgt_pos["x"]) <= PLANE_EPS:
+        return "s-bottom", "t-top"
+    if src_pos["x"] < tgt_pos["x"]:
+        return "s-bottom", "t-left"
+    return "s-bottom", "t-right"
+
+
 LABEL_NUDGE: Dict[Tuple[str, str], Tuple[int, int]] = {
     ("classify_intent", "early_return"): (-36, 0),
     ("classify_intent", "preload_memory"): (0, -22),
-    ("vector_retrieve", "merge_results"): (22, 0),
-    ("bm25_retrieve", "merge_results"): (10, 8),
+    ("vector_retrieve", "merge_results"): (-18, 8),
+    ("bm25_retrieve", "merge_results"): (0, -10),
+    ("graph_retrieve", "merge_results"): (18, 8),
 }
 
 PLANE_EPS = 1
@@ -376,9 +438,11 @@ def _edge_route(
     """同一水平面走水平直线，同一竖轴走垂直直线，否则直角折线。"""
     if (src, tgt) == ("early_return", "__end__"):
         return "hook"
-    if (src, tgt) == ("bm25_retrieve", "merge_results"):
+    if tgt == "merge_results" and src in RECALL_PATH_NODES:
+        if abs(src_pos["x"] - tgt_pos["x"]) <= PLANE_EPS:
+            return "v"
         return "ell"
-    if (src, tgt) == ("rewrite_query", "bm25_retrieve"):
+    if src == "rewrite_query" and tgt in ("bm25_retrieve", "graph_retrieve"):
         return "step"
     if abs(src_pos["y"] - tgt_pos["y"]) <= PLANE_EPS:
         return "h"
@@ -390,9 +454,16 @@ def _edge_route(
 def _build_edge_defs(
     active_nodes: Optional[Dict[str, bool]],
 ) -> List[Tuple[str, str, Optional[str], bool]]:
-    """按当前启用节点生成边：未启用节点不占位，前后直连。"""
+    """按当前启用节点生成边：未启用节点不占位，前后直连。
+
+    召回三路（稠密/稀疏/图）在拓扑中始终保留：稀疏/图为虚线可选旁路。
+    第四项 True = 虚线（可选旁路）；False = 实线（主链必经）。
+    """
     def vis(nid: str) -> bool:
         return _is_visible(nid, active_nodes)
+
+    def laid(nid: str) -> bool:
+        return _is_laid_out(nid, active_nodes)
 
     edges: List[Tuple[str, str, Optional[str], bool]] = [
         ("__start__", "resolve_config", None, False),
@@ -409,24 +480,14 @@ def _build_edge_defs(
 
     last_prep = prep_visible[-1] if prep_visible else "classify_intent"
     edges.append((last_prep, "vector_retrieve", None, False))
-    if vis("bm25_retrieve"):
-        edges.append((last_prep, "bm25_retrieve", None, False))
-        edges.append(("bm25_retrieve", "merge_results", "稀疏", False))
-        edges.append(("vector_retrieve", "merge_results", "稠密", False))
-    else:
-        edges.append(("vector_retrieve", "merge_results", None, False))
-    if vis("graph_retrieve"):
-        edges.append((last_prep, "graph_retrieve", None, False))
-        edges.append(("graph_retrieve", "merge_results", "图", False))
-        if not vis("bm25_retrieve"):
-            # 确保向量边存在
-            if ("vector_retrieve", "merge_results", None, False) not in edges and (
-                "vector_retrieve",
-                "merge_results",
-                "稠密",
-                False,
-            ) not in edges:
-                edges.append(("vector_retrieve", "merge_results", "稠密", False))
+    edges.append(("vector_retrieve", "merge_results", "稠密", False))
+
+    if laid("bm25_retrieve"):
+        edges.append((last_prep, "bm25_retrieve", None, True))
+        edges.append(("bm25_retrieve", "merge_results", "稀疏", True))
+    if laid("graph_retrieve"):
+        edges.append((last_prep, "graph_retrieve", None, True))
+        edges.append(("graph_retrieve", "merge_results", "图", True))
 
     chain = [nid for nid in RECALL_CHAIN if vis(nid)]
     for src, tgt in zip(chain, chain[1:]):
@@ -470,9 +531,10 @@ def build_flow_data(
     # 组装业务节点
     nodes: List[Dict[str, Any]] = []
     for nid, pos_info in node_positions.items():
-        if not _is_visible(nid, active_nodes):
+        if not _is_laid_out(nid, active_nodes):
             continue
         meta = NODE_META[nid]
+        is_active = _is_visible(nid, active_nodes)
 
         # 副标题：参数 + 模型名
         sub_parts: List[str] = []
@@ -486,6 +548,11 @@ def build_flow_data(
                 if name:
                     sub_parts.append(name)
 
+        reason = None
+        if not is_active:
+            reason = (disabled_reasons or {}).get(nid) or "未启用"
+            sub_parts.append(f"({reason})")
+
         subtitle = " · ".join(sub_parts) if sub_parts else None
 
         nodes.append({
@@ -496,8 +563,8 @@ def build_flow_data(
                 "kind": meta["type"],
                 "label": meta["label"],
                 "subtitle": subtitle,
-                "status": "active",
-                "disabled_reason": None,
+                "status": "active" if is_active else "disabled",
+                "disabled_reason": reason,
             },
             "zIndex": 5,
         })
@@ -545,15 +612,16 @@ def build_flow_data(
         }
 
         handles = HANDLE_DEFS.get((src, tgt))
+        src_pos = node_positions.get(src)
+        tgt_pos = node_positions.get(tgt)
+        if not handles and src in RECALL_PATH_NODES and tgt == "merge_results" and src_pos and tgt_pos:
+            handles = _merge_fan_in_handles(src_pos, tgt_pos)
         if handles:
             edge["sourceHandle"], edge["targetHandle"] = handles
-        else:
-            src_pos = node_positions.get(src)
-            tgt_pos = node_positions.get(tgt)
-            if src_pos and tgt_pos:
-                edge["sourceHandle"], edge["targetHandle"] = _fallback_handles(src_pos, tgt_pos)
+        elif src_pos and tgt_pos:
+            edge["sourceHandle"], edge["targetHandle"] = _fallback_handles(src_pos, tgt_pos)
 
-        visual = _edge_visual_data(src, tgt, node_positions.get(src), node_positions.get(tgt))
+        visual = _edge_visual_data(src, tgt, src_pos, tgt_pos)
         if dashed:
             visual["dashed"] = True
         if visual:

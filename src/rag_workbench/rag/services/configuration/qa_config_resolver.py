@@ -4,8 +4,11 @@ QA 默认配置解析层
 """
 from __future__ import annotations
 
+import asyncio
+import logging
 import os
 import time
+import weakref as _weakref
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple
 
@@ -13,24 +16,25 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.rag.models.qa_config_defaults import QAConfigDefaults
-from rag_workbench.rag.models.prompt_template import PromptTemplate
+from rag_workbench.rag.services.configuration.llm_config_service import LLMConfigService
+from rag_workbench.rag.services.configuration.required_prompt_template_service import (
+    require_prompt_template,
+)
+from rag_workbench.rag.services.configuration.rerank_config_service import RerankConfigService
+from rag_workbench.schemas.common.runtime_config import (
+    LLMRuntimeConfig,
+    PromptTemplateRuntime,
+    RerankRuntimeConfig,
+)
+from rag_workbench.schemas.configuration.dto._migrate import migrate_fast_llm_to_scenes
 from rag_workbench.schemas.configuration.dto.qa_config_sections_dto import (
     AnswerLLMConfig,
     IntentLLMConfig,
     MemoryConfig,
     RetrievalConfig,
 )
-from rag_workbench.schemas.configuration.dto._migrate import migrate_fast_llm_to_scenes
-from rag_workbench.schemas.common.runtime_config import (
-    LLMRuntimeConfig,
-    RerankRuntimeConfig,
-    PromptTemplateRuntime,
-)
 from rag_workbench.services.base_service import BaseService
-from rag_workbench.rag.services.configuration.llm_config_service import LLMConfigService
-from rag_workbench.rag.services.configuration.rerank_config_service import RerankConfigService
 
-import logging
 logger = logging.getLogger(__name__)
 
 # 模块级 TTL 缓存：(ResolvedQAConfig, expire_timestamp)
@@ -40,16 +44,15 @@ _CACHE_TTL = int(os.getenv("QA_CONFIG_CACHE_TTL", "30"))
 # Cache Stampede 防护：按 event loop 懒创建 asyncio.Lock（与 cache.py Redis 客户端同模式）
 # 问题：缓存 TTL 过期时，并发协程同时绕过缓存检查，全部发起 DB 查询（雷击效应）
 # 解法：asyncio.Lock + double-check，确保同一 loop 内只有一个协程执行 DB 重载
-import weakref as _weakref
+
 _cache_locks: _weakref.WeakKeyDictionary = _weakref.WeakKeyDictionary()
 
 
 def _get_cache_lock() -> "asyncio.Lock":
     """获取当前 event loop 绑定的 Cache Lock（懒创建，评测线程独立 loop 获得独立锁）。"""
-    import asyncio as _asyncio
-    loop = _asyncio.get_running_loop()
+    loop = asyncio.get_running_loop()
     if loop not in _cache_locks:
-        _cache_locks[loop] = _asyncio.Lock()
+        _cache_locks[loop] = asyncio.Lock()
     return _cache_locks[loop]
 
 
@@ -103,6 +106,12 @@ class ResolvedQAConfig:
     summary_scene: Optional[SummarySceneConfig]
     rewrite_scene: Optional[RewriteSceneConfig]
     rerank_model: Optional[RerankRuntimeConfig]
+    intent_prompt_template: Optional[PromptTemplateRuntime] = None
+    rewrite_prompt_template: Optional[PromptTemplateRuntime] = None
+    summary_prompt_template: Optional[PromptTemplateRuntime] = None
+    direct_generation_prompt_template: Optional[PromptTemplateRuntime] = None
+    profile_llm: Optional[LLMRuntimeConfig] = None
+    profile_prompt_template: Optional[PromptTemplateRuntime] = None
     web_search_fallback: Optional["WebSearchFallbackRuntimeConfig"] = None
 
     @property
@@ -192,52 +201,29 @@ class QAConfigResolver(BaseService):
             llm_svc = LLMConfigService(self.session)
             rerank_svc = RerankConfigService(self.session)
 
-            async def _load_prompt_template(cfg: AnswerLLMConfig) -> Optional[PromptTemplateRuntime]:
-                if cfg.prompt_template_mode != "system" or not cfg.prompt_template_id:
-                    return None
-                stmt = select(PromptTemplate).where(
-                    PromptTemplate.id == cfg.prompt_template_id,
-                    PromptTemplate.is_enabled,
-                    PromptTemplate.deleted_flag.is_(False),
-                )
-                result = await self.session.execute(stmt)
-                orm = result.scalar_one_or_none()
-                if not orm or orm.template_type != 1:
-                    return None
-                return PromptTemplateRuntime(
-                    id=orm.id,
-                    template_code=orm.template_code,
-                    template_name=orm.template_name,
-                    template_type=orm.template_type,
-                    language=orm.language,
-                    version=orm.version,
-                    system_prompt=orm.system_prompt,
-                    user_prompt_template=orm.user_prompt_template,
-                    variables=dict(orm.variables or {}),
-                    example_input=None,
-                    example_output=None,
-                    description=orm.description,
-                    is_enabled=orm.is_enabled,
-                    deleted_flag=orm.deleted_flag,
-                )
-
             async def _load_llm(llm_config_id: Optional[int]) -> Optional[LLMRuntimeConfig]:
                 if not llm_config_id:
                     return None
                 return await llm_svc.get_by_id(llm_config_id)
 
-            # 如果没有配置单应答 LLM，但配置了多应答 Presets，则默认采用 is_default 的 preset 或者第一个 preset 兜底
-            if not answer_llm_config.llm_config_id and answer_llm_config.presets:
-                default_preset = next((p for p in answer_llm_config.presets if p.is_default), answer_llm_config.presets[0])
-                answer_llm_config.llm_config_id = default_preset.llm_config_id
-                if not answer_llm_config.llm_parameters and default_preset.llm_parameters:
-                    answer_llm_config.llm_parameters = dict(default_preset.llm_parameters)
-                if not answer_llm_config.prompt_template_id and default_preset.prompt_template_id:
-                    answer_llm_config.prompt_template_id = default_preset.prompt_template_id
-
-            prompt_template = await _load_prompt_template(answer_llm_config)
+            prompt_template = await require_prompt_template(
+                self.session,
+                template_id=answer_llm_config.prompt_template_id,
+                expected_type=1,
+                scene_name="应答 LLM",
+            )
             answer_llm = await _load_llm(answer_llm_config.llm_config_id)
             intent_llm = await _load_llm(intent_llm_config.llm_config_id)
+            if answer_llm is None:
+                raise ValueError("应答 LLM 配置不存在或未启用")
+            if intent_llm is None:
+                raise ValueError("意图识别 LLM 配置不存在或未启用")
+            intent_prompt_template = await require_prompt_template(
+                self.session,
+                template_id=intent_llm_config.prompt_template_id,
+                expected_type=12,
+                scene_name="意图识别",
+            )
 
             # rerank
             rerank_model: Optional[RerankRuntimeConfig] = None
@@ -255,6 +241,59 @@ class QAConfigResolver(BaseService):
             rewrite_llm = None
             if rewrite_scene and getattr(rewrite_scene, 'enabled', False):
                 rewrite_llm = await _load_llm(getattr(rewrite_scene, 'llm_config_id', None))
+            if rewrite_llm is None:
+                raise ValueError("规划检索 LLM 配置不存在、未启用或场景未开启")
+            rewrite_prompt_template = await require_prompt_template(
+                self.session,
+                template_id=getattr(rewrite_scene, "prompt_template_id", None),
+                expected_type=2,
+                scene_name="规划检索",
+            )
+
+            summary_prompt_template = None
+            if summary_scene and getattr(summary_scene, "enabled", False):
+                if summary_llm is None:
+                    raise ValueError("摘要场景 LLM 配置不存在或未启用")
+                summary_prompt_template = await require_prompt_template(
+                    self.session,
+                    template_id=getattr(summary_scene, "prompt_template_id", None),
+                    expected_type=5,
+                    scene_name="摘要场景",
+                )
+
+            direct_generation_prompt_template = None
+            adaptive_routing = getattr(retrieval_config, "adaptive_routing", None)
+            if adaptive_routing and adaptive_routing.enabled:
+                direct_generation_prompt_template = await require_prompt_template(
+                    self.session,
+                    template_id=adaptive_routing.direct_generation_prompt_template_id,
+                    expected_type=16,
+                    scene_name="直接生成",
+                )
+
+            profile_llm = None
+            profile_prompt_template = None
+            long_term = getattr(memory_config, "long_term", None)
+            if long_term and long_term.enabled:
+                await require_prompt_template(
+                    self.session,
+                    template_id=long_term.extraction_prompt_template_id,
+                    expected_type=18,
+                    scene_name="长期记忆抽取",
+                )
+            if long_term and long_term.enabled and long_term.profile_enabled:
+                profile_scene = getattr(long_term, "profile_scene", None)
+                if not profile_scene or not profile_scene.enabled:
+                    raise ValueError("用户画像提炼已启用，但场景配置缺失或未启用")
+                profile_llm = await _load_llm(profile_scene.llm_config_id)
+                if profile_llm is None:
+                    raise ValueError("用户画像提炼 LLM 配置不存在或未启用")
+                profile_prompt_template = await require_prompt_template(
+                    self.session,
+                    template_id=profile_scene.prompt_template_id,
+                    expected_type=17,
+                    scene_name="用户画像提炼",
+                )
 
             # Mode A: Web Search 降级配置
             web_search_fallback_dto = getattr(retrieval_config, 'web_search_fallback', None)
@@ -263,8 +302,9 @@ class QAConfigResolver(BaseService):
                 ws_config_id = getattr(web_search_fallback_dto, 'web_search_config_id', None)
                 ws_runtime = None
                 if ws_config_id:
-                    from rag_workbench.models.web_search_config import WebSearchConfig
                     from sqlalchemy import select as _select
+
+                    from rag_workbench.models.web_search_config import WebSearchConfig
                     _ws_stmt = _select(WebSearchConfig).where(
                         WebSearchConfig.id == ws_config_id,
                         WebSearchConfig.deleted_flag.is_(False),
@@ -293,6 +333,12 @@ class QAConfigResolver(BaseService):
                 retrieval_config=retrieval_config,
                 memory_config=memory_config,
                 prompt_template=prompt_template,
+                intent_prompt_template=intent_prompt_template,
+                rewrite_prompt_template=rewrite_prompt_template,
+                summary_prompt_template=summary_prompt_template,
+                direct_generation_prompt_template=direct_generation_prompt_template,
+                profile_llm=profile_llm,
+                profile_prompt_template=profile_prompt_template,
                 answer_llm=answer_llm,
                 intent_llm=intent_llm,
                 summary_llm=summary_llm,

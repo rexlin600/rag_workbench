@@ -1,5 +1,11 @@
 """graphrag_app Mem0Service 单元测试（不依赖 mem0 实例，仅覆盖纯逻辑）。"""
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
 from rag_workbench.rag.services.memory.mem0_service import Mem0Service
+from rag_workbench.schemas.common.runtime_config import PromptTemplateRuntime
 
 
 class TestHasMemoryChanges:
@@ -57,8 +63,6 @@ class TestResolveApiKey:
 class TestResolveVectorStore:
     """_resolve_vector_store 的内置 pgvector 映射判定。"""
 
-    import pytest
-
     @pytest.mark.asyncio
     async def test_resolve_vector_store_always_returns_pgvector(self):
         from unittest.mock import AsyncMock
@@ -81,3 +85,54 @@ class TestResolveVectorStore:
         assert "password" in config["config"]
         assert "host" in config["config"]
         assert "port" in config["config"]
+
+
+class TestBuildConfig:
+    @pytest.mark.asyncio
+    async def test_uses_required_managed_extraction_template(self):
+        session = AsyncMock()
+        service = Mem0Service(session)
+        service._resolve_embedding = AsyncMock(
+            return_value={"provider": "embedding", "config": {}, "dim": 1024}
+        )
+        service._resolve_llm = AsyncMock(return_value={"provider": "llm", "config": {}})
+        service._resolve_vector_store = AsyncMock(
+            return_value={"provider": "pgvector", "config": {}}
+        )
+        template = PromptTemplateRuntime(
+            id=44,
+            template_code="memory_extraction_v1",
+            template_name="Memory extraction",
+            template_type=18,
+            language=1,
+            version="v1.0",
+            system_prompt=None,
+            user_prompt_template="managed extraction policy",
+            variables={},
+            example_input=None,
+            example_output=None,
+            description=None,
+            is_enabled=True,
+            deleted_flag=False,
+        )
+        config = SimpleNamespace(
+            llm_config_id=1,
+            embedding_config_id=2,
+            vector_db_provider=None,
+            vector_db_name=None,
+            extraction_prompt_template_id=44,
+        )
+
+        with patch(
+            "rag_workbench.rag.services.memory.mem0_service.require_prompt_template",
+            AsyncMock(return_value=template),
+        ) as require_template:
+            result = await service._build_config(config)
+
+        require_template.assert_awaited_once_with(
+            session,
+            template_id=44,
+            expected_type=18,
+            scene_name="长期记忆抽取",
+        )
+        assert result["custom_instructions"] == "managed extraction policy"

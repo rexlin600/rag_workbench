@@ -7,10 +7,6 @@ export interface EvalSetRead {
   name: string
   description: string | null
   item_count: number
-  category_count: number
-  easy_count: number
-  medium_count: number
-  hard_count: number
   created_at: string
 }
 
@@ -24,24 +20,16 @@ export interface EvalSetItemRead {
   eval_set_id: number
   question: string
   ground_truth: string
-  category: string | null
-  difficulty: string | null
-  query_kind?: string | null
-  expected_keywords: string | null
-  source: string | null
-  remark: string | null
+  external_id: string | null
+  raw_extra: Record<string, unknown> | null
   created_at: string
 }
 
 export interface EvalSetItemInput {
   question: string
   ground_truth: string
-  category?: string | null
-  difficulty?: string | null
-  query_kind?: string | null
-  expected_keywords?: string | null
-  source?: string | null
-  remark?: string | null
+  external_id?: string | null
+  raw_extra?: Record<string, unknown> | null
 }
 
 export interface EvalSetItemBulkCreate {
@@ -94,17 +82,9 @@ export const uploadEvalSet = (file: File, name: string, description?: string): P
 
 export const listEvalSetItems = (
   setId: number,
-  params: { page?: number; page_size?: number; category?: string; difficulty?: string } = {}
+  params: { page?: number; page_size?: number } = {}
 ): Promise<EvalSetItemListResponse> =>
   api.get(`/api/v1/eval/sets/${setId}/items`, { params })
-
-export interface EvalSetFilterOptions {
-  categories: string[]
-  difficulties: string[]
-}
-
-export const getEvalSetFilterOptions = (setId: number): Promise<EvalSetFilterOptions> =>
-  api.get(`/api/v1/eval/sets/${setId}/filter-options`)
 
 export const bulkAddEvalSetItems = (
   setId: number,
@@ -137,7 +117,7 @@ export interface EvalRunRead {
   avg_answer_relevancy: number | null
   avg_context_precision: number | null
   avg_context_recall: number | null
-  avg_answer_correctness: number | null
+  avg_ragas_score: number | null
   eval_tokens_used: number
   error_message: string | null
   started_at: string | null
@@ -146,9 +126,8 @@ export interface EvalRunRead {
 }
 
 export interface EvalRunSampleConfig {
-  method: 'random' | 'stratified' | string
+  method: 'random' | string
   size: number
-  categories: string[] | null
 }
 
 export interface EvalRunCollectionConfig {
@@ -165,9 +144,8 @@ export interface EvalRunCreate {
   name?: string | null
   llm_config_id: number
   collection_config: EvalRunCollectionConfig
-  sample_method?: 'random' | 'stratified'
+  sample_method?: 'random'
   sample_size?: number
-  sample_categories?: string[] | null
 }
 
 export interface EvalRunItemRead {
@@ -176,15 +154,13 @@ export interface EvalRunItemRead {
   eval_set_item_id: number
   question: string
   ground_truth: string
-  category: string | null
-  difficulty: string | null
   generated_answer: string | null
   retrieved_contexts: string[] | null
   faithfulness: number | null
   answer_relevancy: number | null
   context_precision: number | null
   context_recall: number | null
-  answer_correctness: number | null
+  ragas_score: number | null
   item_tokens_used: number
   error_message: string | null
   created_at: string
@@ -214,35 +190,6 @@ export const retryEvalRun = (runId: number): Promise<EvalRunRead> =>
 
 export const listEvalRunItems = (
   runId: number,
-  params: { page?: number; page_size?: number; category?: string; difficulty?: string } = {}
+  params: { page?: number; page_size?: number } = {}
 ): Promise<EvalRunItemListResponse> =>
   api.get(`/api/v1/eval/runs/${runId}/items`, { params })
-
-export interface EvalRunFilterOptions {
-  categories: string[]
-  difficulties: string[]
-}
-
-export const getEvalRunFilterOptions = (runId: number): Promise<EvalRunFilterOptions> =>
-  api.get(`/api/v1/eval/runs/${runId}/filter-options`)
-
-export interface EvalRunBreakdownRow {
-  group: string
-  count: number
-  avg_faithfulness: number | null
-  avg_answer_relevancy: number | null
-  avg_context_precision: number | null
-  avg_context_recall: number | null
-  avg_answer_correctness: number | null
-}
-
-export interface EvalRunBreakdown {
-  by_category: EvalRunBreakdownRow[]
-  by_difficulty: EvalRunBreakdownRow[]
-  by_query_kind?: EvalRunBreakdownRow[]
-}
-
-export const getEvalRunBreakdown = (runId: number): Promise<EvalRunBreakdown> =>
-  api.get(`/api/v1/eval/runs/${runId}/breakdown`)
-
-

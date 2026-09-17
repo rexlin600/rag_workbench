@@ -7,6 +7,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.models.llm_config import LLMConfig
+from rag_workbench.rag.services.configuration.llm_config_service import LLMConfigService
+from rag_workbench.rag.services.configuration.qa_config_resolver import (
+    invalidate_qa_config_cache,
+)
 from rag_workbench.services.base_service import BaseService
 
 logger = logging.getLogger(__name__)
@@ -15,6 +19,12 @@ logger = logging.getLogger(__name__)
 class LLMConfigCRUDService(BaseService):
     def __init__(self, session: AsyncSession):
         super().__init__(session)
+
+    @staticmethod
+    def _invalidate_runtime_caches() -> None:
+        """使模型启停与参数修改对下一次问答立即生效。"""
+        LLMConfigService.clear_cache()
+        invalidate_qa_config_cache()
 
     async def list_all(self, provider: Optional[str] = None) -> List[LLMConfig]:
         stmt = select(LLMConfig).where(LLMConfig.deleted_flag.is_(False))
@@ -31,6 +41,7 @@ class LLMConfigCRUDService(BaseService):
             if config:
                 config.sort_order = item["sort_order"]
         await self.session.commit()
+        self._invalidate_runtime_caches()
         return True
 
     async def get_by_id(self, config_id: int) -> Optional[LLMConfig]:
@@ -46,6 +57,7 @@ class LLMConfigCRUDService(BaseService):
         self.session.add(config)
         await self.session.commit()
         await self.session.refresh(config)
+        self._invalidate_runtime_caches()
         return config
 
     async def update(self, config_id: int, data: Dict[str, Any]) -> Optional[LLMConfig]:
@@ -57,6 +69,7 @@ class LLMConfigCRUDService(BaseService):
                 setattr(config, key, value)
         await self.session.commit()
         await self.session.refresh(config)
+        self._invalidate_runtime_caches()
         return config
 
     async def toggle_enable(self, config_id: int, enable: bool) -> Optional[LLMConfig]:
@@ -66,6 +79,7 @@ class LLMConfigCRUDService(BaseService):
         config.is_enabled = enable
         await self.session.commit()
         await self.session.refresh(config)
+        self._invalidate_runtime_caches()
         return config
 
     async def soft_delete(self, config_id: int) -> bool:
@@ -74,4 +88,5 @@ class LLMConfigCRUDService(BaseService):
             return False
         config.deleted_flag = True
         await self.session.commit()
+        self._invalidate_runtime_caches()
         return True

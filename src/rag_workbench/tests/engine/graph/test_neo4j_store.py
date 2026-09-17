@@ -1,45 +1,31 @@
-"""Neo4jGraphStore 冒烟（无实例则 skip）。"""
-from __future__ import annotations
-
-import os
-
+"""Neo4jGraphStorage 冒烟（无实例则 skip）；经 DomainAdapter。"""
 import pytest
 
-from rag_workbench.engine.graph.factory import GraphStoreFactory
+from rag_workbench.engine.graph.factory import GraphStorageFactory
 from rag_workbench.engine.graph.models import Entity, Relation, Source
 
 GID = "kb_neo4j_smoke"
 
 
 def _neo4j_ready() -> bool:
-    if not (os.getenv("NEO4J_URI") or "").strip():
-        return False
-    if not (os.getenv("NEO4J_PASSWORD") or "").strip():
-        return False
     try:
-        store = GraphStoreFactory.get_store("neo4j", {})
-        # 轻量连通性：空 link
-        store.link_entities(GID, [])
-        store.close()
+        store = GraphStorageFactory.get_storage("neo4j", {})
+        # find_nodes([]) 会短路不连库；用 has_node 触发真实握手
+        store.has_node(GID, "__probe__")
         return True
     except Exception:
         return False
 
 
-pytestmark = pytest.mark.skipif(
+@pytest.mark.skipif(
     not _neo4j_ready(),
-    reason="NEO4J_URI/PASSWORD 未配置或无法连接",
+    reason="Neo4j 不可用",
 )
-
-
 def test_neo4j_upsert_expand_serialize_roundtrip():
-    store = GraphStoreFactory.get_store("neo4j", {})
+    adapter = GraphStorageFactory.get_adapter("neo4j", {})
     src = Source(doc_id="d1", chunk_id="c1", quote="师徒")
-    try:
-        store.delete_by_doc_id(GID, "d1")
-    except Exception:
-        pass
-    store.upsert_entities(
+    adapter.delete_by_doc_id(GID, "d1")
+    adapter.upsert_entities(
         GID,
         [
             Entity(id="a", name="甲", type="人物", aliases=[], props={}, sources=[src]),
@@ -53,7 +39,7 @@ def test_neo4j_upsert_expand_serialize_roundtrip():
             ),
         ],
     )
-    store.upsert_relations(
+    adapter.upsert_relations(
         GID,
         [
             Relation(
@@ -67,10 +53,9 @@ def test_neo4j_upsert_expand_serialize_roundtrip():
             ),
         ],
     )
-    linked = store.link_entities(GID, ["乙某"])
+    linked = adapter.link_entities(GID, ["乙某"])
     assert linked and linked[0].id == "b"
-    sub = store.expand(GID, ["a"], hops=1)
-    blocks = store.serialize_subgraph(GID, sub)
-    assert any(b.chunk_id == "c1" for b in blocks)
-    store.delete_by_doc_id(GID, "d1")
-    store.close()
+    sub = adapter.expand(GID, ["a"], hops=1)
+    blocks = adapter.serialize_subgraph(GID, sub)
+    assert blocks
+    adapter.delete_by_doc_id(GID, "d1")

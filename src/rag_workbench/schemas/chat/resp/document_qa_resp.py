@@ -38,6 +38,8 @@ class StreamChunk(BaseModel):
     stats: Optional[DocumentQAStats] = Field(None, description="统计信息")
     error: Optional[str] = Field(None, description="错误信息")
     status: Optional[str] = Field(None, description="任务状态")
+    task_id: Optional[str] = Field(None, description="后台任务 ID")
+    turn_id: Optional[str] = Field(None, description="问答轮次 ID")
 
 
 class QASubmitResponse(BaseModel):
@@ -45,6 +47,10 @@ class QASubmitResponse(BaseModel):
 
     task_id: str = Field(..., description="任务 ID，用于订阅 SSE 流")
     status: str = Field(..., description="任务状态: generating | queued")
+    turn_id: Optional[str] = None
+    user_message_id: Optional[int] = None
+    user_client_id: Optional[str] = None
+    question: Optional[str] = None
 
 
 class QASessionStatusResponse(BaseModel):
@@ -52,13 +58,26 @@ class QASessionStatusResponse(BaseModel):
 
     active_task_id: Optional[str] = None
     active_task_status: Optional[str] = None
+    active_turn_id: Optional[str] = None
+    active_user_message_id: Optional[int] = None
+    active_user_client_id: Optional[str] = None
+    active_question: Optional[str] = None
     has_queued: bool = False
+    queued_task_id: Optional[str] = None
+    queued_turn_id: Optional[str] = None
+    queued_user_message_id: Optional[int] = None
+    queued_user_client_id: Optional[str] = None
+    queued_question: Optional[str] = None
 
 
 class QAActiveTaskItem(BaseModel):
     session_id: int
     task_id: str
     status: str
+    turn_id: Optional[str] = None
+    user_message_id: Optional[int] = None
+    user_client_id: Optional[str] = None
+    question: Optional[str] = None
 
 
 class QAActiveTasksResponse(BaseModel):

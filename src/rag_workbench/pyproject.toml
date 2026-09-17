@@ -107,7 +107,7 @@ dependencies = [
     # Graph DB (GraphRAG G0+)
     "neo4j>=5.0",
     # Eval / memory
-    "ragas>=0.2.0,<0.3",
+    "ragas>=0.3,<0.4",
     "mem0ai[nlp]==2.0.6",
     "dashtext>=0.0.7",
 ]
@@ -139,7 +139,7 @@ default = true
 
 [tool.uv]
 link-mode = "copy"
-constraint-dependencies = ["llvmlite>=0.43.0,<0.44.0", "cbor2<6", "bcrypt>=3.1.5,<4.1", "datasets>=2.19"]
+constraint-dependencies = ["llvmlite>=0.43.0,<0.44.0", "cbor2<6", "bcrypt>=3.1.5,<4.1"]
 package = false
 
 [tool.black]
@@ -177,6 +177,10 @@ filterwarnings = [
     "ignore:'crypt' is deprecated and slated for removal in Python 3.13:DeprecationWarning",
     "ignore:Field name \"schema\" in \".*\" shadows an attribute in parent \"BaseModel\":UserWarning",
     "ignore:The 'app' shortcut is now deprecated.*:DeprecationWarning",
+    # ragas>=0.3：LangchainLLMWrapper/LangchainEmbeddingsWrapper 已弃用（推荐 llm_factory），
+    # 但项目多厂商 LLM 走自建 _get_or_build_chat_model 工厂，暂沿用旧包装器，跟踪见迭代计划。
+    "ignore:LangchainLLMWrapper is deprecated.*:DeprecationWarning",
+    "ignore:LangchainEmbeddingsWrapper is deprecated.*:DeprecationWarning",
 ]
 
 [dependency-groups]

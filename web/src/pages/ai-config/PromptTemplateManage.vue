@@ -664,6 +664,9 @@ const TEMPLATE_TYPE_OPTIONS: Record<number, string> = {
   13: '文档分级',
   14: '提示词优化',
   15: '上下文压缩',
+  16: '直接生成',
+  17: '用户画像提炼',
+  18: '长期记忆抽取',
 }
 
 // 语言选项
@@ -735,6 +738,14 @@ const TEMPLATE_TYPE_SPECS: Record<number, TemplateTypeSpec> = {
     { name: '{{question}}', description: '用户当前问题', example: '宁姚的功法有哪些？' },
     { name: '{{document}}', description: '待压缩的文档片段内容', example: '宁姚自幼习剑，以纯粹剑意著称...' },
   ]},
+  16: { typeName: '直接生成', params: [
+    { name: '{{question}}', description: '用户当前问题', example: '解释一下什么是 RAG？' },
+    { name: '{{history}}', description: '对话历史 Q&A（用于保持多轮上下文）', example: 'Q1: ...\nA1: ...' },
+  ]},
+  17: { typeName: '用户画像提炼', params: [
+    { name: '{{memories}}', description: '待提炼的长期记忆事实列表', example: '- 用户偏好中文回答\n- 用户关注 RAG 配置' },
+  ]},
+  18: { typeName: '长期记忆抽取', params: [] },
 }
 
 const placeholderHints = computed(() => {
@@ -878,6 +889,9 @@ const getTemplateTypeColorClass = (type: number): string => {
     13: 'bg-orange-100 text-orange-800 border-orange-200', // 文档分级 - 橙色（质量评估）
     14: 'bg-rose-100 text-rose-800 border-rose-200',       // 提示词优化 - 玫瑰色（优化改进）
     15: 'bg-violet-100 text-violet-800 border-violet-200', // 上下文压缩 - 紫罗兰色（与压缩卡片配色一致）
+    16: 'bg-sky-100 text-sky-800 border-sky-200',          // 直接生成 - 天蓝色（无检索路径）
+    17: 'bg-purple-100 text-purple-800 border-purple-200', // 用户画像提炼 - 紫色（用户特征）
+    18: 'bg-teal-100 text-teal-800 border-teal-200',       // 长期记忆抽取 - 青绿色（记忆存储）
   }
   return colors[type] || 'bg-gray-100 text-gray-800 border-gray-200'
 }

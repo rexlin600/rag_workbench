@@ -75,7 +75,7 @@ class TestRenderTemplate:
         assert "S" in result
 
     @pytest.mark.parametrize("type_id,expected_params", [
-        (1, ["context", "question", "history"]),
+        (1, ["context", "question", "history", "profile", "long_term_memory"]),
         (2, ["history", "question"]),
         (3, ["question"]),
         (5, ["dialog", "summary"]),
@@ -87,5 +87,5 @@ class TestRenderTemplate:
             assert param in spec.param_names()
 
     def test_all_registered_type_ids_exist(self):
-        expected_ids = {1, 2, 3, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15}
+        expected_ids = {1, 2, 3, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18}
         assert expected_ids == set(TEMPLATE_TYPE_SPECS.keys())

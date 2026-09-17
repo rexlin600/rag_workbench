@@ -5,7 +5,7 @@
       class="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-3 py-1.5"
     >
       <p class="min-w-0 truncate text-xs text-slate-500">
-        只展示当前已启用的节点；配置开关变化后重新打开即可自动重排。蛇形折返，召回主链自上而下。混合开启时稠密∥稀疏双路、RRF 融合后再精排 Top-N。虚线为意图分流。后处理异步，不在请求图内。
+        召回主链自上而下；稠密∥稀疏∥图三路骨架始终展示（未启用灰显）。实线=必经主链，虚线=可选旁路（意图分流 / 稀疏 / 图）。后处理异步，不在请求图内。
       </p>
       <div class="flex shrink-0 items-center gap-2">
         <button class="zoom-btn" type="button" @click="handleZoomOut">-</button>

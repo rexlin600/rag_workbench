@@ -178,15 +178,29 @@ const geometry = computed(() => {
     const arrowLen = ARROW_LEN
     const sourceX = props.sourceX
     const sourceY = props.sourceY + TIP_GAP
-    const tipX = props.targetX + TIP_GAP
     const tipY = props.targetY
-    const lineTargetX = tipX + arrowLen
+    const fromRight = sourceX > props.targetX
+    if (fromRight) {
+      // 右侧召回 → 汇入 merge 右柄
+      const tipX = props.targetX + TIP_GAP
+      const lineTargetX = tipX + arrowLen
+      const path = `M ${sourceX} ${sourceY} L ${sourceX} ${tipY} L ${lineTargetX} ${tipY}`
+      return {
+        path,
+        labelX: (sourceX + tipX) / 2,
+        labelY: tipY,
+        arrowPath: hollowTriangle(tipX, tipY, -1, 0, arrowLen),
+      }
+    }
+    // 左侧召回 → 汇入 merge 左柄
+    const tipX = props.targetX - TIP_GAP
+    const lineTargetX = tipX - arrowLen
     const path = `M ${sourceX} ${sourceY} L ${sourceX} ${tipY} L ${lineTargetX} ${tipY}`
     return {
       path,
       labelX: (sourceX + tipX) / 2,
       labelY: tipY,
-      arrowPath: hollowTriangle(tipX, tipY, -1, 0, arrowLen),
+      arrowPath: hollowTriangle(tipX, tipY, 1, 0, arrowLen),
     }
   }
 
@@ -196,7 +210,9 @@ const geometry = computed(() => {
     const sourceY = props.sourceY + TIP_GAP
     const tipX = props.targetX
     const tipY = props.targetY - TIP_GAP
-    const turnY = sourceY + Math.min(34, Math.max(20, Math.abs(dy) * 0.28))
+    // 按水平跨度错开折点，避免多条 step（稀疏/图）叠在同一水平线上交叉
+    const rank = Math.max(0, Math.round(Math.abs(dx) / 280))
+    const turnY = sourceY + 20 + rank * 14
     const lineTargetY = tipY - arrowLen
     const path = `M ${sourceX} ${sourceY} L ${sourceX} ${turnY} L ${tipX} ${turnY} L ${tipX} ${lineTargetY}`
     return {

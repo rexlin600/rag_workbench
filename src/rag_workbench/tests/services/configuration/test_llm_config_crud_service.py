@@ -3,6 +3,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 from rag_workbench.models.llm_config import LLMConfig
 from rag_workbench.services.configuration.llm_config_crud_service import LLMConfigCRUDService
+from rag_workbench.rag.services.configuration import qa_config_resolver
+from rag_workbench.rag.services.configuration import llm_config_service
 
 
 @pytest.fixture
@@ -115,6 +117,18 @@ class TestLLMConfigCRUDService:
         assert result is existing
         assert existing.is_enabled is False
         mock_session.commit.assert_awaited_once()
+
+    async def test_toggle_enable_invalidates_runtime_caches(self, mock_session):
+        service = LLMConfigCRUDService(mock_session)
+        existing = _make_config(enabled=True)
+        mock_session.execute = AsyncMock(return_value=_mock_exec_result(existing))
+        llm_config_service._cache[1] = (MagicMock(), float("inf"))
+        qa_config_resolver._resolved_cache = (MagicMock(), float("inf"))
+
+        await service.toggle_enable(1, False)
+
+        assert llm_config_service._cache == {}
+        assert qa_config_resolver._resolved_cache is None
 
     async def test_toggle_enable_not_found_returns_none(self, mock_session):
         service = LLMConfigCRUDService(mock_session)

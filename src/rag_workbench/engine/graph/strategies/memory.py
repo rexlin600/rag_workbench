@@ -1,37 +1,42 @@
-"""内存 GraphStore：单测与无 Neo4j 联调。按 graph_id 隔离。"""
+"""内存通用图存储：按 graph_id 隔离。"""
 from __future__ import annotations
 
-from collections import defaultdict, deque
+from collections import defaultdict
 from copy import deepcopy
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from rag_workbench.engine.graph.base import (
-    BaseGraphStore,
-    GraphStoreCapability,
+    BaseGraphStorage,
+    EdgeRef,
+    GraphStorageCapability,
     require_graph_id,
-    require_sources,
-)
-from rag_workbench.engine.graph.models import (
-    Entity,
-    GraphContextBlock,
-    Relation,
-    Subgraph,
 )
 
 
-class MemoryGraphStore(BaseGraphStore):
-    """进程内图：{graph_id: {entities, relations}}。"""
+def _strip_doc_sources(data: Dict[str, Any], doc_id: str) -> bool:
+    """去掉该 doc 的 source；若无剩余 source 返回 True（应删除对象）。"""
+    sources = [
+        s
+        for s in (data.get("sources") or [])
+        if not (isinstance(s, dict) and s.get("doc_id") == doc_id)
+    ]
+    data["sources"] = sources
+    return len(sources) == 0
+
+
+class MemoryGraphStorage(BaseGraphStorage):
+    """进程内图：{graph_id: {nodes, edges}}。"""
 
     def __init__(self, config: Optional[dict] = None):
         super().__init__(config)
         self._graphs: Dict[str, Dict[str, dict]] = defaultdict(
-            lambda: {"entities": {}, "relations": {}}
+            lambda: {"nodes": {}, "edges": {}}
         )
 
-    def get_capabilities(self) -> GraphStoreCapability:
-        return GraphStoreCapability(
-            local_expand="native",
-            entity_link="name",
+    def get_capabilities(self) -> GraphStorageCapability:
+        return GraphStorageCapability(
+            find_by_name="native",
+            local_expand="edges",
             community="none",
             cypher_raw="forbidden",
             scoped="required",
@@ -40,45 +45,110 @@ class MemoryGraphStore(BaseGraphStore):
     def _bucket(self, graph_id: str) -> dict:
         return self._graphs[require_graph_id(graph_id)]
 
-    def upsert_entities(self, graph_id: str, entities: List[Entity]) -> None:
+    def upsert_node(self, graph_id: str, node_id: str, data: Dict[str, Any]) -> None:
         bucket = self._bucket(graph_id)
-        for ent in entities:
-            require_sources(f"Entity({ent.id})", ent.sources)
-            bucket["entities"][ent.id] = deepcopy(ent)
+        nid = (node_id or "").strip()
+        if not nid:
+            raise ValueError("node_id 不能为空")
+        payload = deepcopy(data or {})
+        payload["id"] = nid
+        bucket["nodes"][nid] = payload
 
-    def upsert_relations(self, graph_id: str, relations: List[Relation]) -> None:
-        bucket = self._bucket(graph_id)
-        for rel in relations:
-            require_sources(f"Relation({rel.id})", rel.sources)
-            if rel.from_entity_id not in bucket["entities"]:
-                raise ValueError(f"关系 {rel.id} 的起点实体不存在: {rel.from_entity_id}")
-            if rel.to_entity_id not in bucket["entities"]:
-                raise ValueError(f"关系 {rel.id} 的终点实体不存在: {rel.to_entity_id}")
-            bucket["relations"][rel.id] = deepcopy(rel)
-
-    def merge_entities(
-        self, graph_id: str, survivor_id: str, merged_ids: List[str]
+    def upsert_edge(
+        self,
+        graph_id: str,
+        edge_id: str,
+        source_id: str,
+        target_id: str,
+        data: Dict[str, Any],
     ) -> None:
         bucket = self._bucket(graph_id)
-        survivor = bucket["entities"].get(survivor_id)
-        if survivor is None:
-            raise ValueError(f"survivor 实体不存在: {survivor_id}")
-        for mid in merged_ids:
-            if mid == survivor_id:
+        eid = (edge_id or "").strip()
+        if not eid:
+            raise ValueError("edge_id 不能为空")
+        if source_id not in bucket["nodes"]:
+            raise ValueError(f"边 {eid} 的起点不存在: {source_id}")
+        if target_id not in bucket["nodes"]:
+            raise ValueError(f"边 {eid} 的终点不存在: {target_id}")
+        payload = deepcopy(data or {})
+        payload["id"] = eid
+        payload["source_id"] = source_id
+        payload["target_id"] = target_id
+        bucket["edges"][eid] = payload
+
+    def has_node(self, graph_id: str, node_id: str) -> bool:
+        return node_id in self._bucket(graph_id)["nodes"]
+
+    def get_node(self, graph_id: str, node_id: str) -> Optional[Dict[str, Any]]:
+        node = self._bucket(graph_id)["nodes"].get(node_id)
+        return deepcopy(node) if node else None
+
+    def get_nodes_batch(
+        self, graph_id: str, node_ids: Sequence[str]
+    ) -> Dict[str, Dict[str, Any]]:
+        bucket = self._bucket(graph_id)
+        out: Dict[str, Dict[str, Any]] = {}
+        for nid in node_ids:
+            node = bucket["nodes"].get(nid)
+            if node is not None:
+                out[nid] = deepcopy(node)
+        return out
+
+    def get_node_edges(self, graph_id: str, node_id: str) -> List[EdgeRef]:
+        bucket = self._bucket(graph_id)
+        refs: List[EdgeRef] = []
+        for edge in bucket["edges"].values():
+            src = edge["source_id"]
+            tgt = edge["target_id"]
+            if node_id == src:
+                neighbor = tgt
+            elif node_id == tgt:
+                neighbor = src
+            else:
                 continue
-            other = bucket["entities"].pop(mid, None)
-            if other is None:
-                continue
-            for alias in other.aliases + [other.name]:
-                if alias and alias not in survivor.aliases and alias != survivor.name:
-                    survivor.aliases.append(alias)
-            survivor.sources.extend(other.sources)
-            for rel in bucket["relations"].values():
-                if rel.from_entity_id == mid:
-                    rel.from_entity_id = survivor_id
-                if rel.to_entity_id == mid:
-                    rel.to_entity_id = survivor_id
-        bucket["entities"][survivor_id] = survivor
+            refs.append(
+                EdgeRef(
+                    edge_id=edge["id"],
+                    neighbor_id=neighbor,
+                    data=deepcopy(edge),
+                    source_id=src,
+                    target_id=tgt,
+                )
+            )
+        return refs
+
+    def find_nodes(
+        self, graph_id: str, names: Sequence[str]
+    ) -> List[Tuple[str, Dict[str, Any]]]:
+        bucket = self._bucket(graph_id)
+        wanted = {(n or "").strip().lower() for n in names if (n or "").strip()}
+        if not wanted:
+            return []
+        hit: List[Tuple[str, Dict[str, Any]]] = []
+        seen = set()
+        for nid, node in bucket["nodes"].items():
+            keys = {
+                str(node.get("name") or "").lower(),
+                *[str(a).lower() for a in (node.get("aliases") or []) if a],
+            }
+            if keys & wanted and nid not in seen:
+                seen.add(nid)
+                hit.append((nid, deepcopy(node)))
+        return hit
+
+    def remove_node(self, graph_id: str, node_id: str) -> None:
+        bucket = self._bucket(graph_id)
+        bucket["nodes"].pop(node_id, None)
+        drop = [
+            eid
+            for eid, e in bucket["edges"].items()
+            if e["source_id"] == node_id or e["target_id"] == node_id
+        ]
+        for eid in drop:
+            del bucket["edges"][eid]
+
+    def remove_edge(self, graph_id: str, edge_id: str) -> None:
+        self._bucket(graph_id)["edges"].pop(edge_id, None)
 
     def delete_by_doc_id(self, graph_id: str, doc_id: str) -> None:
         bucket = self._bucket(graph_id)
@@ -86,110 +156,26 @@ class MemoryGraphStore(BaseGraphStore):
         if not doc_id:
             raise ValueError("doc_id 不能为空")
 
-        def _strip_sources(obj) -> bool:
-            obj.sources = [s for s in obj.sources if s.doc_id != doc_id]
-            return len(obj.sources) == 0
-
-        drop_entities = [
-            eid
-            for eid, ent in list(bucket["entities"].items())
-            if _strip_sources(ent)
+        drop_nodes = [
+            nid
+            for nid, node in list(bucket["nodes"].items())
+            if _strip_doc_sources(node, doc_id)
         ]
-        for eid in drop_entities:
-            del bucket["entities"][eid]
+        for nid in drop_nodes:
+            self.remove_node(graph_id, nid)
 
-        drop_rels = []
-        for rid, rel in list(bucket["relations"].items()):
-            if _strip_sources(rel) or rel.from_entity_id not in bucket["entities"] or rel.to_entity_id not in bucket["entities"]:
-                drop_rels.append(rid)
-        for rid in drop_rels:
-            del bucket["relations"][rid]
+        drop_edges = []
+        for eid, edge in list(bucket["edges"].items()):
+            if _strip_doc_sources(edge, doc_id):
+                drop_edges.append(eid)
+            elif (
+                edge["source_id"] not in bucket["nodes"]
+                or edge["target_id"] not in bucket["nodes"]
+            ):
+                drop_edges.append(eid)
+        for eid in drop_edges:
+            bucket["edges"].pop(eid, None)
 
-    def link_entities(self, graph_id: str, names: List[str]) -> List[Entity]:
-        bucket = self._bucket(graph_id)
-        wanted = {(n or "").strip().lower() for n in names if (n or "").strip()}
-        if not wanted:
-            return []
-        hit: List[Entity] = []
-        seen: Set[str] = set()
-        for ent in bucket["entities"].values():
-            keys = {ent.name.lower(), *[a.lower() for a in ent.aliases if a]}
-            if keys & wanted and ent.id not in seen:
-                seen.add(ent.id)
-                hit.append(deepcopy(ent))
-        return hit
 
-    def expand(
-        self,
-        graph_id: str,
-        entity_ids: List[str],
-        hops: int = 2,
-        edge_types: Optional[List[str]] = None,
-        limit: int = 200,
-    ) -> Subgraph:
-        bucket = self._bucket(graph_id)
-        hops = max(1, min(2, int(hops or 1)))
-        allow = {t for t in (edge_types or []) if t} or None
-        start = [eid for eid in entity_ids if eid in bucket["entities"]]
-        if not start:
-            return Subgraph()
-
-        # 无向邻接
-        adj: Dict[str, List[Tuple[str, str]]] = defaultdict(list)
-        for rel in bucket["relations"].values():
-            if allow is not None and rel.type not in allow:
-                continue
-            adj[rel.from_entity_id].append((rel.to_entity_id, rel.id))
-            adj[rel.to_entity_id].append((rel.from_entity_id, rel.id))
-
-        visited_e: Set[str] = set(start)
-        visited_r: Set[str] = set()
-        q: deque[Tuple[str, int]] = deque((eid, 0) for eid in start)
-        while q and len(visited_r) < limit:
-            node, depth = q.popleft()
-            if depth >= hops:
-                continue
-            for nxt, rid in adj.get(node, []):
-                if rid in visited_r:
-                    continue
-                visited_r.add(rid)
-                visited_e.add(nxt)
-                if depth + 1 < hops:
-                    q.append((nxt, depth + 1))
-                if len(visited_r) >= limit:
-                    break
-
-        return Subgraph(
-            entities=[deepcopy(bucket["entities"][eid]) for eid in visited_e if eid in bucket["entities"]],
-            relations=[deepcopy(bucket["relations"][rid]) for rid in visited_r if rid in bucket["relations"]],
-        )
-
-    def serialize_subgraph(
-        self, graph_id: str, subgraph: Subgraph
-    ) -> List[GraphContextBlock]:
-        require_graph_id(graph_id)
-        ent_map = {e.id: e for e in subgraph.entities}
-        blocks: List[GraphContextBlock] = []
-        for rel in subgraph.relations:
-            frm = ent_map.get(rel.from_entity_id)
-            to = ent_map.get(rel.to_entity_id)
-            if not frm or not to:
-                continue
-            src = rel.sources[0] if rel.sources else None
-            if src is None:
-                continue
-            quote = src.quote or ""
-            content = f"{frm.name} -[{rel.type}]-> {to.name}"
-            if quote:
-                content = f"{content}\n依据：{quote}"
-            blocks.append(
-                GraphContextBlock(
-                    content=content,
-                    doc_id=src.doc_id,
-                    chunk_id=src.chunk_id,
-                    entity_ids=[frm.id, to.id],
-                    relation_ids=[rel.id],
-                    stable_key=rel.id,
-                )
-            )
-        return blocks
+# 兼容旧名
+MemoryGraphStore = MemoryGraphStorage

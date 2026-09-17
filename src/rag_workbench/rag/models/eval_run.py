@@ -1,9 +1,7 @@
 """评估运行 ORM 模型"""
 
 from datetime import datetime
-from typing import List, Optional
-
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy import JSON, BigInteger, Boolean, Integer, Numeric, String, Text, TIMESTAMP, func
 from sqlalchemy.dialects.postgresql import JSONB
@@ -35,7 +33,7 @@ class EvalRun(SQLModel, table=True):
     sample_config: Optional[Dict[str, Any]] = Field(
         default=None,
         sa_column=Column(_JSONB, nullable=True),
-        description="抽样参数 {method, size, categories}，供中断后重试复用",
+        description="抽样参数 {method, size}，供中断后重试复用",
     )
     status: str = Field(
         default="pending",
@@ -60,7 +58,7 @@ class EvalRun(SQLModel, table=True):
     avg_context_recall: Optional[float] = Field(
         default=None, sa_column=Column(Numeric(6, 4), nullable=True)
     )
-    avg_answer_correctness: Optional[float] = Field(
+    avg_ragas_score: Optional[float] = Field(
         default=None, sa_column=Column(Numeric(6, 4), nullable=True)
     )
     eval_tokens_used: int = Field(
@@ -108,12 +106,6 @@ class EvalRunItem(SQLModel, table=True):
     eval_set_item_id: int = Field(sa_column=Column(BigInteger, nullable=False))
     question: str = Field(sa_column=Column(Text, nullable=False))
     ground_truth: str = Field(sa_column=Column(Text, nullable=False))
-    category: Optional[str] = Field(default=None, sa_column=Column(String(64), nullable=True))
-    difficulty: Optional[str] = Field(default=None, sa_column=Column(String(16), nullable=True))
-    query_kind: Optional[str] = Field(
-        default="single",
-        sa_column=Column(String(16), nullable=True, server_default="single"),
-    )
     generated_answer: Optional[str] = Field(
         default=None, sa_column=Column(Text, nullable=True)
     )
@@ -134,7 +126,7 @@ class EvalRunItem(SQLModel, table=True):
     context_recall: Optional[float] = Field(
         default=None, sa_column=Column(Numeric(6, 4), nullable=True)
     )
-    answer_correctness: Optional[float] = Field(
+    ragas_score: Optional[float] = Field(
         default=None, sa_column=Column(Numeric(6, 4), nullable=True)
     )
     item_tokens_used: int = Field(

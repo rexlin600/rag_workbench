@@ -39,7 +39,6 @@ class TestBuildNodeParamsRetrieve:
         assert "稀疏检索" in mermaid
         assert "BM25检索" not in mermaid
         assert "-->|稠密|" in mermaid
-        assert "-->|稀疏|" in mermaid
 
 
 class TestBuildNodeParamsComplete:

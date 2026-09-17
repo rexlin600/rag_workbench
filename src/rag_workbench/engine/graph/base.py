@@ -1,95 +1,105 @@
-"""GraphStore 协议与能力矩阵。"""
+"""通用图存储协议与能力矩阵（G0 修订）。"""
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import List, Optional, Sequence
-
-from rag_workbench.engine.graph.models import (
-    Entity,
-    GraphContextBlock,
-    Relation,
-    Subgraph,
-)
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 
 @dataclass
-class GraphStoreCapability:
+class GraphStorageCapability:
     """图存储能力声明（对齐 VectorDBCapability 风格）。"""
 
-    local_expand: str = "none"  # native | none
-    entity_link: str = "none"  # name | embedding | none
+    find_by_name: str = "none"  # native | none
+    local_expand: str = "none"  # edges | none（经 get_node_edges BFS）
     community: str = "none"  # native | none；G0 固定 none
     cypher_raw: str = "forbidden"  # 永远 forbidden
     scoped: str = "required"  # 必须 graph_id
 
 
+@dataclass
+class EdgeRef:
+    """无向邻接的一条边引用。"""
+
+    edge_id: str
+    neighbor_id: str
+    data: Dict[str, Any]
+    source_id: str
+    target_id: str
+
+
 def require_graph_id(graph_id: str) -> str:
     gid = (graph_id or "").strip()
     if not gid:
-        raise ValueError("graph_id 不能为空：GraphStore 读写必须带作用域以隔离知识库")
+        raise ValueError("graph_id 不能为空：GraphStorage 读写必须带作用域以隔离知识库")
     return gid
 
 
-def require_sources(label: str, sources: Sequence) -> None:
-    if not sources:
-        raise ValueError(f"{label} 缺少 source：每个实体/关系至少一条 doc_id+chunk_id 溯源")
-    for s in sources:
-        if not getattr(s, "doc_id", None) or not getattr(s, "chunk_id", None):
-            raise ValueError(f"{label} 的 source 必须同时包含 doc_id 与 chunk_id")
+class BaseGraphStorage(ABC):
+    """通用图存储：业务不得依赖具体图数据库驱动。
 
-
-class BaseGraphStore(ABC):
-    """图存储抽象：业务只依赖本协议，不直接使用图数据库驱动。"""
+    节点/边 ``data`` 为自由 dict（name/type/aliases/props/sources 等由上层约定）。
+    """
 
     def __init__(self, config: Optional[dict] = None):
         self.config = config or {}
 
     @abstractmethod
-    def get_capabilities(self) -> GraphStoreCapability:
+    def get_capabilities(self) -> GraphStorageCapability:
         raise NotImplementedError
 
     @abstractmethod
-    def upsert_entities(self, graph_id: str, entities: List[Entity]) -> None:
+    def upsert_node(self, graph_id: str, node_id: str, data: Dict[str, Any]) -> None:
         raise NotImplementedError
 
     @abstractmethod
-    def upsert_relations(self, graph_id: str, relations: List[Relation]) -> None:
-        raise NotImplementedError
-
-    @abstractmethod
-    def merge_entities(
-        self, graph_id: str, survivor_id: str, merged_ids: List[str]
+    def upsert_edge(
+        self,
+        graph_id: str,
+        edge_id: str,
+        source_id: str,
+        target_id: str,
+        data: Dict[str, Any],
     ) -> None:
         raise NotImplementedError
 
     @abstractmethod
+    def has_node(self, graph_id: str, node_id: str) -> bool:
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_node(self, graph_id: str, node_id: str) -> Optional[Dict[str, Any]]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_nodes_batch(
+        self, graph_id: str, node_ids: Sequence[str]
+    ) -> Dict[str, Dict[str, Any]]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_node_edges(self, graph_id: str, node_id: str) -> List[EdgeRef]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def find_nodes(self, graph_id: str, names: Sequence[str]) -> List[Tuple[str, Dict[str, Any]]]:
+        """按 name / aliases 大小写不敏感匹配，返回 (node_id, data)。"""
+        raise NotImplementedError
+
+    @abstractmethod
+    def remove_node(self, graph_id: str, node_id: str) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    def remove_edge(self, graph_id: str, edge_id: str) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
     def delete_by_doc_id(self, graph_id: str, doc_id: str) -> None:
+        """删除 sources 中含该 doc_id 的节点/边（运维接口）。"""
         raise NotImplementedError
 
-    @abstractmethod
-    def link_entities(self, graph_id: str, names: List[str]) -> List[Entity]:
-        raise NotImplementedError
 
-    @abstractmethod
-    def expand(
-        self,
-        graph_id: str,
-        entity_ids: List[str],
-        hops: int = 2,
-        edge_types: Optional[List[str]] = None,
-        limit: int = 200,
-    ) -> Subgraph:
-        raise NotImplementedError
-
-    @abstractmethod
-    def serialize_subgraph(
-        self, graph_id: str, subgraph: Subgraph
-    ) -> List[GraphContextBlock]:
-        raise NotImplementedError
-
-    def get_communities(self, graph_id: str, **kwargs):
-        raise NotImplementedError("community 能力未实现（G3）")
-
-    def get_community_summary(self, graph_id: str, community_id: str, **kwargs):
-        raise NotImplementedError("community 能力未实现（G3）")
+# 兼容旧名
+GraphStoreCapability = GraphStorageCapability
+BaseGraphStore = BaseGraphStorage

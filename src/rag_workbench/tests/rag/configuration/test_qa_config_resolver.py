@@ -3,7 +3,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from datetime import datetime
 
 from rag_workbench.rag.models.qa_config_defaults import QAConfigDefaults
-from rag_workbench.schemas.common.runtime_config import LLMRuntimeConfig, RerankRuntimeConfig
+from rag_workbench.schemas.common.runtime_config import (
+    LLMRuntimeConfig,
+    PromptTemplateRuntime,
+    RerankRuntimeConfig,
+)
 from rag_workbench.rag.services.configuration.qa_config_resolver import (
     QAConfigResolver,
     ResolvedQAConfig,
@@ -22,6 +26,47 @@ def clear_resolver_cache():
 @pytest.fixture
 def mock_session():
     return AsyncMock()
+
+
+def _make_prompt_runtime(template_id: int, template_type: int) -> PromptTemplateRuntime:
+    variables_by_type = {
+        1: ["context", "question", "history", "profile", "long_term_memory"],
+        2: ["history", "question"],
+        5: ["dialog", "summary"],
+        12: ["question", "knowledge_base", "allowed_intents"],
+    }
+    body = " ".join(f"{{{{{name}}}}}" for name in variables_by_type[template_type])
+    return PromptTemplateRuntime(
+        id=template_id,
+        template_code=f"type-{template_type}",
+        template_name=f"type-{template_type}",
+        template_type=template_type,
+        language=1,
+        version="1.0",
+        system_prompt="contract",
+        user_prompt_template=body,
+        variables={},
+        example_input=None,
+        example_output=None,
+        description=None,
+        is_enabled=True,
+        deleted_flag=False,
+    )
+
+
+@pytest.fixture(autouse=True)
+def mock_required_template():
+    async def _load(_session, *, template_id, expected_type, scene_name):
+        del scene_name
+        if template_id is None:
+            raise ValueError("missing template")
+        return _make_prompt_runtime(template_id, expected_type)
+
+    with patch(
+        "rag_workbench.rag.services.configuration.qa_config_resolver.require_prompt_template",
+        AsyncMock(side_effect=_load),
+    ) as mocked:
+        yield mocked
 
 
 def _make_llm_runtime(llm_id=1, provider="openai", model_name="gpt-4"):
@@ -54,14 +99,23 @@ def _make_qa_defaults(cfg_id=1, with_rerank=False):
     cfg.is_active = True
     cfg.deleted_flag = False
     cfg.updated_at = datetime(2024, 1, 1)
-    cfg.answer_llm_config = {"llm_config_id": 1, "prompt_template_mode": "system"}
+    cfg.answer_llm_config = {
+        "llm_config_id": 1,
+        "prompt_template_mode": "system",
+        "prompt_template_id": 1,
+    }
     cfg.retrieval_config = {
         "retrieve_n": 100, "top_k": 10, "similarity_threshold": 0.0,
         "enable_rerank": with_rerank,
         "rerank_model_id": 1 if with_rerank else None,
         "rerank_top_n": 5, "rerank_threshold": 0.0,
         "enable_hybrid_search": False, "hybrid_fallback_strategy": "dense_only",
-        "rewrite_scene": None,
+        "rewrite_scene": {
+            "enabled": True,
+            "llm_config_id": 4,
+            "llm_parameters": {},
+            "prompt_template_id": 2,
+        },
     }
     cfg.memory_config = {
         "enabled": True, "related_top_n": 3, "scan_limit_turns": 3,
@@ -71,7 +125,13 @@ def _make_qa_defaults(cfg_id=1, with_rerank=False):
         "summary_scene": None,
     }
     cfg.intent_llm_config = {}
-    cfg.fast_llm_config = None
+    cfg.fast_llm_config = {
+        "intent": {
+            "llm_config_id": 2,
+            "prompt_template_id": 12,
+            "llm_parameters": {},
+        }
+    }
     return cfg
 
 
@@ -226,7 +286,9 @@ class TestQAConfigResolver:
         assert result.prompt_template is not None
         assert result.prompt_template.id == 10
 
-    async def test_resolve_active_prompt_template_wrong_type_returns_none(self, mock_session):
+    async def test_resolve_active_prompt_template_wrong_type_fails_fast(
+        self, mock_session, mock_required_template
+    ):
         resolver = QAConfigResolver(mock_session)
         qa_defaults = _make_qa_defaults()
         qa_defaults.answer_llm_config = {
@@ -245,6 +307,7 @@ class TestQAConfigResolver:
         mock_session.execute = AsyncMock(side_effect=exec_results)
         llm_runtime = _make_llm_runtime()
 
+        mock_required_template.side_effect = ValueError("提示词模板类型错误")
         with patch(
             "rag_workbench.rag.services.configuration.qa_config_resolver.LLMConfigService"
         ) as mock_llm_cls, patch(
@@ -254,11 +317,12 @@ class TestQAConfigResolver:
             mock_llm_inst.get_by_id = AsyncMock(return_value=llm_runtime)
             mock_llm_cls.return_value = mock_llm_inst
 
-            result = await resolver.resolve_active()
+            with pytest.raises(ValueError, match="类型错误"):
+                await resolver.resolve_active()
 
-        assert result.prompt_template is None
-
-    async def test_resolve_active_prompt_template_not_found_returns_none(self, mock_session):
+    async def test_resolve_active_prompt_template_not_found_fails_fast(
+        self, mock_session, mock_required_template
+    ):
         resolver = QAConfigResolver(mock_session)
         qa_defaults = _make_qa_defaults()
         qa_defaults.answer_llm_config = {
@@ -271,6 +335,7 @@ class TestQAConfigResolver:
         mock_session.execute = AsyncMock(side_effect=exec_results)
         llm_runtime = _make_llm_runtime()
 
+        mock_required_template.side_effect = ValueError("提示词模板不存在")
         with patch(
             "rag_workbench.rag.services.configuration.qa_config_resolver.LLMConfigService"
         ) as mock_llm_cls, patch(
@@ -280,9 +345,8 @@ class TestQAConfigResolver:
             mock_llm_inst.get_by_id = AsyncMock(return_value=llm_runtime)
             mock_llm_cls.return_value = mock_llm_inst
 
-            result = await resolver.resolve_active()
-
-        assert result.prompt_template is None
+            with pytest.raises(ValueError, match="不存在"):
+                await resolver.resolve_active()
 
     async def test_resolve_active_with_summary_scene(self, mock_session):
         resolver = QAConfigResolver(mock_session)
@@ -292,7 +356,12 @@ class TestQAConfigResolver:
             "denoise_enabled": True, "dedup_threshold": 0.9, "relevance_min_score": 0.5,
             "coreference_detection_enabled": True, "rewrite_context_min_score": 0.3,
             "session_history_scan_enabled": False, "session_history_max_messages": 2000,
-            "summary_scene": {"enabled": True, "llm_config_id": 3, "llm_parameters": {}},
+            "summary_scene": {
+                "enabled": True,
+                "llm_config_id": 3,
+                "llm_parameters": {},
+                "prompt_template_id": 5,
+            },
         }
         mock_session.execute = AsyncMock(return_value=_mock_exec(qa_defaults))
 
@@ -305,7 +374,14 @@ class TestQAConfigResolver:
             "rag_workbench.rag.services.configuration.qa_config_resolver.RerankConfigService"
         ):
             mock_llm_inst = AsyncMock()
-            mock_llm_inst.get_by_id = AsyncMock(side_effect=[answer_llm, summary_llm])
+            mock_llm_inst.get_by_id = AsyncMock(
+                side_effect=lambda config_id: {
+                    1: answer_llm,
+                    2: answer_llm,
+                    3: summary_llm,
+                    4: answer_llm,
+                }[config_id]
+            )
             mock_llm_cls.return_value = mock_llm_inst
 
             result = await resolver.resolve_active()
@@ -321,7 +397,12 @@ class TestQAConfigResolver:
             "rerank_threshold": 0.0, "enable_hybrid_search": False,
             "hybrid_fallback_strategy": "dense_only", "query_expansion_enabled": False,
             "query_expansion_count": 2, "expansion_scene": None,
-            "rewrite_scene": {"enabled": True, "llm_config_id": 4, "llm_parameters": {}},
+            "rewrite_scene": {
+                "enabled": True,
+                "llm_config_id": 4,
+                "llm_parameters": {},
+                "prompt_template_id": 2,
+            },
         }
         mock_session.execute = AsyncMock(return_value=_mock_exec(qa_defaults))
 
@@ -334,7 +415,13 @@ class TestQAConfigResolver:
             "rag_workbench.rag.services.configuration.qa_config_resolver.RerankConfigService"
         ):
             mock_llm_inst = AsyncMock()
-            mock_llm_inst.get_by_id = AsyncMock(side_effect=[answer_llm, rewrite_llm])
+            mock_llm_inst.get_by_id = AsyncMock(
+                side_effect=lambda config_id: {
+                    1: answer_llm,
+                    2: answer_llm,
+                    4: rewrite_llm,
+                }[config_id]
+            )
             mock_llm_cls.return_value = mock_llm_inst
 
             result = await resolver.resolve_active()

@@ -19,7 +19,7 @@ class PromptTemplateBase(SQLModel):
     template_name: str = Field(max_length=100, description="模板名称")
     template_type: int = Field(
         sa_column=Column(SmallInteger, nullable=False),
-        description="模板类型: 1-rag查询 2-查询重写 3-hyde 4-重排序 5-摘要 6-查询扩展 7-查询分解 8-问答 9-翻译 10-答案精炼 11-格式转换 12-意图识别 13-文档分级 14-提示词优化",
+        description="模板类型: 1-rag查询 2-查询重写 3-hyde 4-重排序 5-摘要 6-查询扩展 7-查询分解 8-问答 9-翻译 10-答案精炼 11-格式转换 12-意图识别 13-文档分级 14-提示词优化 15-上下文压缩 16-直接生成 17-用户画像提炼 18-长期记忆抽取",
     )
     language: int = Field(
         default=1,

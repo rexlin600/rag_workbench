@@ -5,7 +5,6 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-
 # ── 场景级 LLM 配置 ──────────────────────────────────────────────────────────
 
 
@@ -50,7 +49,12 @@ class SummarySceneConfig(SceneLLMConfig):
 class RewriteSceneConfig(SceneLLMConfig):
     """查询重写场景配置（嵌入 RetrievalConfig）"""
 
-    pass
+    max_query_chars: int = Field(
+        1000,
+        ge=1,
+        le=10000,
+        description="规划输出 retrieval_query 的最大字符数；默认/建议值 1000",
+    )
 
 
 class AdaptiveRoutingConfig(BaseModel):
@@ -61,6 +65,10 @@ class AdaptiveRoutingConfig(BaseModel):
     enabled: bool = Field(
         default=False,
         description="启用自适应路由。关闭时所有非闲聊/超范围问题均走完整 RAG 流程。开启时：可能落在已绑定知识库中的问题默认检索；仅与库无关的计算/编程/翻译才允许跳过检索。",
+    )
+    direct_generation_prompt_template_id: Optional[int] = Field(
+        None,
+        description="直接生成路径使用的提示词模板 ID；使用本次选择的应答模型",
     )
 
 
@@ -83,36 +91,33 @@ class WebSearchFallbackConfig(BaseModel):
 # ── LLM 配置 ──────────────────────────────────────────────────────────────────
 
 
-class ThinkingConfig(BaseModel):
-    """思考模式配置（仅标记支持状态；enable_thinking/thinking_budget 由 llm_parameters.provider_extra 管理）"""
-
-    model_config = ConfigDict(extra="allow")
-
-    supported: bool = Field(False, description="该 LLM 是否支持思考模式（用于前端决定是否显示 toggle）")
-
-
-class AnswerLLMPreset(BaseModel):
-    """单个应答 LLM Preset"""
-
-    model_config = ConfigDict(extra="allow")
-
-    id: str = Field(..., description="Preset 标识符（slug，前端用于选择）")
-    label: str = Field(default="", description="前端显示名称（留空由前端取 model_name）")
-    llm_config_id: int = Field(..., description="关联的 LLM 配置 ID")
-    llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="LLM 参数覆盖")
-    thinking: Optional[ThinkingConfig] = Field(None, description="思考模式配置")
-    is_default: bool = Field(False, description="是否为默认 Preset")
-    prompt_template_id: Optional[int] = Field(None, description="Preset 专用提示词模板 ID")
-
-
 class AnswerLLMConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    llm_config_id: Optional[int] = Field(None, description="应答 LLM 配置 ID（单 preset 兼容字段）")
-    llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="应答 LLM 参数")
+    llm_config_id: Optional[int] = Field(None, description="默认应答 LLM 配置 ID")
+    llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="旧应答参数覆盖；新配置保持为空")
     prompt_template_mode: str = Field("system", description="提示词模式: system")
-    prompt_template_id: Optional[int] = Field(None, description="提示词模板 ID（所有 preset 共用）")
-    presets: List[AnswerLLMPreset] = Field(default_factory=list, description="多应答 LLM Preset 列表")
+    prompt_template_id: Optional[int] = Field(None, description="所有应答模型共用的提示词模板 ID")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_legacy_presets(cls, value):
+        """读取旧 JSON 时折叠旧默认项；新模型不再暴露旧候选列表。"""
+        if not isinstance(value, dict):
+            return value
+        data = dict(value)
+        presets = data.pop("presets", None)
+        if not data.get("llm_config_id") and isinstance(presets, list) and presets:
+            default = next(
+                (item for item in presets if isinstance(item, dict) and item.get("is_default")),
+                presets[0],
+            )
+            if isinstance(default, dict):
+                data["llm_config_id"] = default.get("llm_config_id")
+                data["prompt_template_id"] = (
+                    data.get("prompt_template_id") or default.get("prompt_template_id")
+                )
+        return data
 
 
 class IntentLLMConfig(BaseModel):
@@ -287,6 +292,10 @@ class LongTermMemoryConfig(BaseModel):
 
     enabled: bool = Field(False, description="启用长期记忆（跨会话 mem0）")
     llm_config_id: Optional[int] = Field(None, description="mem0 抽取/更新 LLM；留空回退快速/摘要 LLM")
+    extraction_prompt_template_id: Optional[int] = Field(
+        None,
+        description="mem0 抽取/更新使用的 18-长期记忆抽取模板",
+    )
     embedding_config_id: Optional[int] = Field(None, description="记忆向量化嵌入模型；留空回退问答嵌入模型")
     vector_db_provider: Optional[str] = Field(None, description="记忆向量库供应商；留空回退问答向量库")
     vector_db_name: Optional[str] = Field(None, description="记忆向量库名称；留空回退问答向量库")
@@ -294,6 +303,10 @@ class LongTermMemoryConfig(BaseModel):
     retrieval_threshold: float = Field(0.3, ge=0.0, le=1.0, description="mem0 召回相似度阈值")
     collection_isolation: bool = Field(False, description="按知识库隔离记忆；关闭为用户级全局记忆")
     profile_enabled: bool = Field(True, description="维护用户画像 JSON 作为常驻上下文")
+    profile_scene: Optional[SceneLLMConfig] = Field(
+        None,
+        description="用户画像提炼场景；与 profile_enabled 相邻配置",
+    )
     profile_max_items: int = Field(20, ge=1, le=200, description="用户画像条目上限")
     profile_max_chars: int = Field(800, ge=100, le=4000, description="用户画像渲染块字数上限")
     flush_every_n_turns: int = Field(5, ge=1, le=50, description="累计多少轮对话后才调用 mem0 抽取")

@@ -53,6 +53,10 @@ class SimilaritySearchRequest(BaseModel):
     exclude_parent_chunks: bool = False
     # 保留截断前候选池（响应 candidates 字段），供父块去重后的回补
     keep_candidates: bool = False
+    # 严格模式：Embedding/向量库配置加载失败（DB 异常，非「未配置」）时显式抛错，
+    # 而非静默回退为默认配置继续检索。评测/评估场景应开启，避免脏配置产出的结果
+    # 悄悄污染 RAGAS 统计；在线问答默认关闭以保持可用性优先。
+    strict_config_load: bool = False
 
 
 # ── Response ───────────────────────────────────────────────────────────────

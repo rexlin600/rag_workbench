@@ -2,18 +2,18 @@
 对话历史 Service
 """
 
-import re
 import asyncio
+import re
 from typing import Any, Dict, List, Optional, Tuple
+from uuid import UUID
 
 from fastapi.encoders import jsonable_encoder
-from sqlalchemy import select, func, update
-from sqlalchemy.orm import aliased
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from rag_workbench.rag.models.chat_session import ChatSession
 from rag_workbench.rag.models.message import Message
-from rag_workbench.rag.models.prompt_template import PromptTemplate
 from rag_workbench.rag.models.message_retrieval_detail import MessageRetrievalDetail
 from rag_workbench.rag.services.configuration.qa_config_resolver import QAConfigResolver
 from rag_workbench.rag.services.memory.memory_summary_service import generate_summary
@@ -37,7 +37,21 @@ class ChatService(BaseService):
             normalized["retrieval_refs"] = jsonable_encoder(normalized["retrieval_refs"])
         if "statistics_data" in normalized:
             normalized["statistics_data"] = jsonable_encoder(normalized["statistics_data"])
+        if normalized.get("turn_id") and not isinstance(normalized["turn_id"], UUID):
+            normalized["turn_id"] = UUID(str(normalized["turn_id"]))
         return normalized
+
+    @staticmethod
+    def _validate_deduplicated_identity(existing: Message, incoming: Dict[str, Any]) -> None:
+        """防止 client_message_id 重试把另一个 turn 错认成本次消息。"""
+        incoming_turn_id = incoming.get("turn_id")
+        if incoming_turn_id is None:
+            return
+        existing_turn_id = getattr(existing, "turn_id", None)
+        if existing_turn_id is None or str(existing_turn_id) != str(incoming_turn_id):
+            raise ValueError(
+                "client_message_id 已属于其他 turn_id，拒绝跨轮次复用"
+            )
 
     async def _append_message_pair_impl(
         self,
@@ -46,6 +60,8 @@ class ChatService(BaseService):
         user_msg: Dict[str, Any],
         assistant_msg: Dict[str, Any],
     ) -> bool:
+        user_msg = self._normalize_message_json_fields(user_msg)
+        assistant_msg = self._normalize_message_json_fields(assistant_msg)
         stmt = select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id)
         session = (await self.session.execute(stmt)).scalar_one_or_none()
         if not session:
@@ -60,11 +76,20 @@ class ChatService(BaseService):
                 Message.client_message_id == user_client_id,
             )
             user_message = (await self.session.execute(exists_stmt)).scalar_one_or_none()
+            if user_message:
+                self._validate_deduplicated_identity(user_message, user_msg)
 
         if not user_message:
             user_message = Message(session_id=session_id, **user_msg)
             self.session.add(user_message)
             await self.session.flush()
+
+        if (
+            assistant_msg.get("turn_id")
+            and assistant_msg.get("reply_to_message_id") is None
+            and user_message.id is not None
+        ):
+            assistant_msg["reply_to_message_id"] = user_message.id
 
         assistant_client_id = assistant_msg.get("client_message_id")
         if assistant_client_id:
@@ -73,6 +98,8 @@ class ChatService(BaseService):
                 Message.client_message_id == assistant_client_id,
             )
             assistant_message = (await self.session.execute(exists_stmt)).scalar_one_or_none()
+            if assistant_message:
+                self._validate_deduplicated_identity(assistant_message, assistant_msg)
 
         if not assistant_message:
             assistant_message = Message(session_id=session_id, **assistant_msg)
@@ -114,6 +141,7 @@ class ChatService(BaseService):
         session_id: int,
         message: Dict[str, Any],
     ) -> Optional[Message]:
+        message = self._normalize_message_json_fields(message)
         stmt = select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id)
         session = (await self.session.execute(stmt)).scalar_one_or_none()
         if not session:
@@ -127,6 +155,7 @@ class ChatService(BaseService):
             )
             existing = (await self.session.execute(exists_stmt)).scalar_one_or_none()
             if existing:
+                self._validate_deduplicated_identity(existing, message)
                 return existing
 
         new_message = Message(session_id=session_id, **message)
@@ -498,22 +527,12 @@ class ChatService(BaseService):
                 if not new_turns_text.strip():
                     return
 
-                template = None
-                if summary_scene.prompt_template_id:
-                    t_stmt = select(PromptTemplate).where(
-                        PromptTemplate.id == summary_scene.prompt_template_id,
-                        PromptTemplate.is_enabled,
-                    )
-                    t_stmt = self.filter_not_deleted(t_stmt, PromptTemplate)
-                    template = (await session.execute(t_stmt)).scalar_one_or_none()
-
                 read_data = {
                     "resolved": resolved,
                     "old_summary": session_row.summary,
                     "new_turns_text": new_turns_text,
                     "summary_max_tokens": summary_max_tokens,
-                    "system_prompt": template.system_prompt if template else None,
-                    "user_prompt_template": template.user_prompt_template if template else None,
+                    "prompt_template": resolved.summary_prompt_template,
                     "last_message_id": messages[-1].id,
                     "metadata": metadata,
                 }
@@ -533,8 +552,7 @@ class ChatService(BaseService):
                 summary=read_data["old_summary"],
                 new_turns_text=read_data["new_turns_text"],
                 max_tokens=read_data["summary_max_tokens"],
-                system_prompt=read_data["system_prompt"],
-                user_prompt_template=read_data["user_prompt_template"],
+                prompt_template=read_data["prompt_template"],
             )
         except Exception as e:
             self.logger.warning("[摘要] 会话 %s LLM 生成失败 错误=%s", session_id, e)
@@ -694,7 +712,9 @@ class ChatService(BaseService):
         # ── 阶段二：mem0.add + 刷新用户画像（独立 session）────────────────────
         try:
             from rag_workbench.rag.services.memory.mem0_service import Mem0Service
-            from rag_workbench.rag.services.memory.memory_profile_service import MemoryProfileService
+            from rag_workbench.rag.services.memory.memory_profile_service import (
+                MemoryProfileService,
+            )
 
             async with AsyncSessionLocal() as session:
                 mem0_service = Mem0Service(session)

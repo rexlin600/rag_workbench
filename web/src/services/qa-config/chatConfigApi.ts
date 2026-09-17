@@ -40,29 +40,11 @@ export interface LLMConfigItem {
 }
 
 
-export interface ThinkingConfig {
-  supported: boolean
-  enabled_by_default?: boolean
-  budget?: number
-}
-
-export interface AnswerLLMPreset {
-  id: string
-  label: string
-  llm_config_id: number
-  llm_parameters: Record<string, any>
-  thinking?: ThinkingConfig
-  is_default: boolean
-  prompt_template_id?: number
-  llm_is_enabled?: boolean
-}
-
 export interface AnswerLLMConfig {
   llm_config_id?: number
   llm_parameters?: Record<string, any>
   prompt_template_mode?: string
   prompt_template_id?: number
-  presets?: AnswerLLMPreset[]
 }
 
 // 场景 LLM 配置（摘要生成、查询重写等）
@@ -79,10 +61,13 @@ export interface SummarySceneConfig extends SceneLLMConfig {
   summary_update?: 'on_overflow' | 'every_turn'
 }
 
-export interface RewriteSceneConfig extends SceneLLMConfig {}
+export interface RewriteSceneConfig extends SceneLLMConfig {
+  max_query_chars?: number
+}
 
 export interface AdaptiveRoutingConfig {
   enabled: boolean
+  direct_generation_prompt_template_id?: number
 }
 
 export interface WebSearchFallbackConfig {
@@ -148,6 +133,7 @@ export interface RetrievalConfig {
 export interface LongTermMemoryConfig {
   enabled?: boolean
   llm_config_id?: number
+  extraction_prompt_template_id?: number
   embedding_config_id?: number
   vector_db_provider?: string
   vector_db_name?: string
@@ -155,6 +141,7 @@ export interface LongTermMemoryConfig {
   retrieval_threshold?: number
   collection_isolation?: boolean
   profile_enabled?: boolean
+  profile_scene?: SceneLLMConfig
   profile_max_items?: number
   profile_max_chars?: number
   flush_every_n_turns?: number
@@ -243,7 +230,7 @@ export interface UpdateQAConfigDefaultsRequest {
 
 // 问答请求扩展字段（前端调用时附加）
 export interface QAChatOverride {
-  preset_id?: string
+  answer_llm_config_id?: number
   thinking_enabled?: boolean
 }
 

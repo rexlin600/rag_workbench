@@ -76,7 +76,7 @@ import { Handle, Position } from '@vue-flow/core'
 import { 
   User, Settings, Cpu, Brain, Search, Database,
   Sparkles, Sliders, CheckCircle2, AlertCircle, Activity,
-  Globe
+  Globe, Network
 } from 'lucide-vue-next'
 
 interface RagNodeData {
@@ -104,6 +104,7 @@ const NODE_ICONS: Record<string, any> = {
   expand:       Sparkles,
   vector:       Search,
   bm25:         Search,
+  graph:        Network,
   merge:        Database,
   conflict:     AlertCircle,
   rerank:       Sliders,
@@ -172,6 +173,7 @@ const TYPE_STYLES: Record<string, { fill: string; stroke: string; text: string }
   expand:       { fill: '#ecfeff', stroke: '#0891b2', text: '#0e7490' },
   vector:       { fill: '#e0f2fe', stroke: '#06b6d4', text: '#0e7490' },
   bm25:         { fill: '#eef2ff', stroke: '#6366f1', text: '#4338ca' },
+  graph:        { fill: '#ecfdf5', stroke: '#059669', text: '#065f46' },
   merge:        { fill: '#f3f4ff', stroke: '#8b5cf6', text: '#5b21b6' },
   conflict:     { fill: '#fffbeb', stroke: '#d97706', text: '#92400e' },
   rerank:       { fill: '#ecfdf3', stroke: '#10b981', text: '#065f46' },

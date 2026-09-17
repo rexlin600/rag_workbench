@@ -1,10 +1,13 @@
 """评测集 ORM 模型"""
 
 from datetime import datetime
-from typing import Optional
+from typing import Any, Dict, Optional
 
-from sqlalchemy import BigInteger, Boolean, Integer, String, Text, TIMESTAMP, func
+from sqlalchemy import JSON, BigInteger, Boolean, Integer, String, Text, TIMESTAMP, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, Field, SQLModel
+
+_JSONB = JSON().with_variant(JSONB(), "postgresql")
 
 
 class EvalSet(SQLModel, table=True):
@@ -42,6 +45,8 @@ class EvalSet(SQLModel, table=True):
 
 
 class EvalSetItem(SQLModel, table=True):
+    """评测题：仅保留 RAGAS 最小契约 + 外部溯源。"""
+
     __tablename__ = "eval_set_items"
     __table_args__ = {}
 
@@ -54,27 +59,15 @@ class EvalSetItem(SQLModel, table=True):
     )
     question: str = Field(sa_column=Column(Text, nullable=False))
     ground_truth: str = Field(sa_column=Column(Text, nullable=False))
-    category: Optional[str] = Field(
-        default=None, sa_column=Column(String(64), nullable=True)
+    external_id: Optional[str] = Field(
+        default=None,
+        sa_column=Column(String(128), nullable=True),
+        description="外部数据集题 ID（HF / CRUD-RAG 等）",
     )
-    difficulty: Optional[str] = Field(
-        default=None, sa_column=Column(String(16), nullable=True),
-        description="简单 / 中等 / 困难"
-    )
-    query_kind: Optional[str] = Field(
-        default="single",
-        sa_column=Column(String(16), nullable=True, server_default="single"),
-        description="single / multi / global",
-    )
-    expected_keywords: Optional[str] = Field(
-        default=None, sa_column=Column(Text, nullable=True),
-        description="逗号分隔关键词"
-    )
-    source: Optional[str] = Field(
-        default=None, sa_column=Column(String(128), nullable=True)
-    )
-    remark: Optional[str] = Field(
-        default=None, sa_column=Column(Text, nullable=True)
+    raw_extra: Optional[Dict[str, Any]] = Field(
+        default=None,
+        sa_column=Column(_JSONB, nullable=True),
+        description="外部原始扩展字段（context_id / evidence 等），不参与评测契约",
     )
     deleted_flag: bool = Field(
         default=False,

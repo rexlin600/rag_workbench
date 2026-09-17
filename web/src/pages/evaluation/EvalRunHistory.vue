@@ -59,8 +59,8 @@
                   <span class="block text-xs text-gray-400 leading-tight">Ctx Recall</span>
                 </th>
                 <th class="px-4 text-left align-middle font-medium text-gray-700" style="height:52px">
-                  <span class="block text-sm leading-tight">答案正确性</span>
-                  <span class="block text-xs text-gray-400 leading-tight">Ans Correctness</span>
+                  <span class="block text-sm leading-tight">RAGAS 综合分</span>
+                  <span class="block text-xs text-gray-400 leading-tight">RAGAS Score</span>
                 </th>
                 <th class="px-4 text-left align-middle font-medium text-gray-700" style="height:52px">
                   <span class="block text-sm leading-tight">Token 用量</span>
@@ -90,7 +90,7 @@
                 <td class="h-12 px-4 align-middle text-sm"><MetricScoreCell :value="run.avg_answer_relevancy" /></td>
                 <td class="h-12 px-4 align-middle text-sm"><MetricScoreCell :value="run.avg_context_precision" /></td>
                 <td class="h-12 px-4 align-middle text-sm"><MetricScoreCell :value="run.avg_context_recall" /></td>
-                <td class="h-12 px-4 align-middle text-sm"><MetricScoreCell :value="run.avg_answer_correctness" /></td>
+                <td class="h-12 px-4 align-middle text-sm"><MetricScoreCell :value="run.avg_ragas_score" /></td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-600">
                   {{ (run.eval_tokens_used / 1000).toFixed(1) }}K
                 </td>
@@ -278,14 +278,10 @@
               <div class="flex flex-col gap-1.5 shrink-0">
                 <label class="text-sm font-medium text-gray-700">抽样方式</label>
                 <div class="flex gap-2">
-                  <button v-for="opt in [{value:'random',label:'随机抽样'},{value:'stratified',label:'分类抽样'}]"
-                    :key="opt.value" type="button"
-                    @click="createForm.sample_method = opt.value as 'random'|'stratified'"
+                  <button type="button"
                     :class="['px-4 py-2 text-sm font-medium rounded-lg border transition-colors whitespace-nowrap',
-                      createForm.sample_method === opt.value
-                        ? 'bg-gray-900 text-white border-gray-900'
-                        : 'bg-white text-gray-700 border-gray-300 hover:border-gray-400']">
-                    {{ opt.label }}
+                      'bg-gray-900 text-white border-gray-900']">
+                    随机抽样
                   </button>
                 </div>
               </div>
@@ -303,39 +299,8 @@
                     {{ n }}
                   </button>
                 </div>
-                <p class="text-xs text-gray-400">实际不超过{{ createForm.sample_method === 'stratified' && createForm.sample_categories.length ? '所选分类总量' : '数据集总量' }}</p>
+                <p class="text-xs text-gray-400">实际不超过数据集总量</p>
               </div>
-            </div>
-
-            <!-- Row 4: 分类选择（内联 chip，仅分类抽样时展示） -->
-            <div v-if="createForm.sample_method === 'stratified'" class="flex flex-col gap-2">
-              <div class="flex items-center justify-between">
-                <label class="text-sm font-medium text-gray-700">选择分类 <span class="text-red-500">*</span></label>
-                <div v-if="availableCategories.length" class="flex items-center gap-3 text-xs">
-                  <span class="text-gray-400">已选 {{ createForm.sample_categories.length }} / {{ availableCategories.length }}</span>
-                  <button type="button" @click="createForm.sample_categories = [...availableCategories]"
-                    class="text-blue-600 hover:text-blue-700 font-medium">全选</button>
-                  <button type="button" @click="createForm.sample_categories = []"
-                    class="text-gray-500 hover:text-gray-700">清空</button>
-                </div>
-              </div>
-              <div v-if="loadingCategories" class="text-xs text-gray-400 py-2">加载分类中...</div>
-              <div v-else-if="!availableCategories.length" class="text-xs text-amber-600 px-3 py-2 bg-amber-50 border border-amber-100 rounded-lg">
-                该数据集暂无分类信息，将对全量题目进行均衡抽样
-              </div>
-              <div v-else class="flex flex-wrap gap-2 p-3 bg-gray-50 border border-gray-200 rounded-lg max-h-36 overflow-y-auto">
-                <label v-for="cat in availableCategories" :key="cat"
-                  class="inline-flex items-center px-3 py-1.5 rounded-full border text-sm cursor-pointer transition-colors select-none"
-                  :class="createForm.sample_categories.includes(cat)
-                    ? 'bg-blue-600 border-blue-600 text-white'
-                    : 'bg-white border-gray-200 text-gray-600 hover:border-blue-300 hover:text-blue-600'">
-                  <input type="checkbox" :value="cat" v-model="createForm.sample_categories" class="hidden" />
-                  {{ cat }}
-                </label>
-              </div>
-              <p v-if="createForm.sample_categories.length" class="text-xs text-gray-400">
-                按比例从各分类中均衡抽取
-              </p>
             </div>
 
             <!-- 评测 Pipeline 说明 -->
@@ -398,7 +363,7 @@ import MetricScoreCell from '@/components/eval/MetricScoreCell.vue'
 import EvalRunDetailDrawer from '@/components/eval/EvalRunDetailDrawer.vue'
 import {
   listEvalRuns, createEvalRun, deleteEvalRun, retryEvalRun, getEvalRun,
-  listEvalSets, getEvalSetFilterOptions,
+  listEvalSets,
 } from '@/services/eval/evalApi'
 import type { EvalRunRead, EvalSetRead } from '@/services/eval/evalApi'
 import { fmtTime, statusLabel } from '@/utils/evalUtils'
@@ -538,9 +503,8 @@ const createForm = ref({
   name: '',
   eval_set_id: 0,
   llm_config_id: 0,
-  sample_method: 'random' as 'random' | 'stratified',
+  sample_method: 'random' as const,
   sample_size: 10,
-  sample_categories: [] as string[],
 })
 
 // 发起评测弹窗内独立的知识库选择状态
@@ -582,34 +546,6 @@ const autoMatchEmbedding = (collectionName: string) => {
 
 const SAMPLE_SIZES = [1, 5, 10, 25, 50]
 
-// 分类抽样 — 下拉多选
-const availableCategories = ref<string[]>([])
-const loadingCategories = ref(false)
-
-const fetchCategories = async (setId: number) => {
-  if (!setId) { availableCategories.value = []; return }
-  loadingCategories.value = true
-  try {
-    const res = await getEvalSetFilterOptions(setId)
-    availableCategories.value = res.categories || []
-    // 默认选中第一个分类
-    createForm.value.sample_categories = availableCategories.value.length
-      ? [availableCategories.value[0]]
-      : []
-  } catch {
-    availableCategories.value = []
-  } finally {
-    loadingCategories.value = false
-  }
-}
-
-const toggleCategory = (cat: string) => {
-  const idx = createForm.value.sample_categories.indexOf(cat)
-  if (idx >= 0) createForm.value.sample_categories.splice(idx, 1)
-  else createForm.value.sample_categories.push(cat)
-}
-
-
 const openCreate = () => {
   const lastLlmId = runs.value.find(r => r.llm_config_id)?.llm_config_id
   createForm.value = {
@@ -618,32 +554,17 @@ const openCreate = () => {
     llm_config_id: lastLlmId || llmList.value[0]?.id || 0,
     sample_method: 'random',
     sample_size: 10,
-    sample_categories: [],
   }
   runVectorDbId.value = 0
   runCollectionName.value = ''
   runCollections.value = []
   runEmbeddingId.value = embList.value[0]?.id || 0
-  availableCategories.value = []
   createError.value = ''
   createOpen.value = true
 }
 
 watch(runVectorDbId, (id) => loadRunCollections(id))
 watch(runCollectionName, (name) => { if (name) autoMatchEmbedding(name) })
-
-watch(() => createForm.value.eval_set_id, (newId) => {
-  createForm.value.sample_categories = []
-  if (newId && createForm.value.sample_method === 'stratified') fetchCategories(newId)
-})
-
-watch(() => createForm.value.sample_method, (method) => {
-  if (method === 'stratified' && createForm.value.eval_set_id) {
-    if (!availableCategories.value.length) fetchCategories(createForm.value.eval_set_id)
-  } else {
-    createForm.value.sample_categories = []
-  }
-})
 
 const doCreate = async () => {
   createError.value = ''
@@ -652,9 +573,6 @@ const doCreate = async () => {
   if (!runCollectionName.value) { createError.value = '请选择知识库集合'; return }
   if (!runEmbeddingId.value) { createError.value = '请选择 Embedding 模型'; return }
   if (!createForm.value.llm_config_id) { createError.value = '请选择评估 LLM'; return }
-  if (createForm.value.sample_method === 'stratified' && !createForm.value.sample_categories.length) {
-    createError.value = '分类抽样时请至少选择一个分类'; return
-  }
 
   const db = vectorDbs.value.find(d => d.id === runVectorDbId.value)!
   const col = runCollections.value.find(c => c.name === runCollectionName.value)!
@@ -677,8 +595,6 @@ const doCreate = async () => {
       },
       sample_method: createForm.value.sample_method,
       sample_size: createForm.value.sample_size,
-      sample_categories: createForm.value.sample_method === 'stratified'
-        ? createForm.value.sample_categories : null,
     })
     runs.value.unshift(run)
     createOpen.value = false

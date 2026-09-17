@@ -3,24 +3,27 @@
 提供知识问答默认配置的业务逻辑处理（仅 JSONB 分区）
 """
 
+import logging
 from typing import Any, Dict, Optional
 
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-import logging
+from rag_workbench.rag.models.prompt_template import PromptTemplate
 from rag_workbench.rag.models.qa_config_defaults import QAConfigDefaults
+from rag_workbench.rag.services.configuration.llm_config_service import LLMConfigService
+from rag_workbench.rag.services.configuration.required_prompt_template_service import (
+    require_prompt_template,
+)
+from rag_workbench.rag.services.configuration.rerank_config_service import RerankConfigService
+from rag_workbench.schemas.configuration.dto._migrate import migrate_fast_llm_to_scenes
 from rag_workbench.schemas.configuration.dto.qa_config_sections_dto import (
     AnswerLLMConfig,
     IntentLLMConfig,
     MemoryConfig,
     RetrievalConfig,
 )
-from rag_workbench.schemas.configuration.dto._migrate import migrate_fast_llm_to_scenes
 from rag_workbench.services.base_service import BaseService
-from rag_workbench.rag.services.configuration.llm_config_service import LLMConfigService
-from rag_workbench.rag.services.configuration.rerank_config_service import RerankConfigService
-from rag_workbench.rag.models.prompt_template import PromptTemplate
 
 logger = logging.getLogger(__name__)
 
@@ -63,14 +66,7 @@ class QAConfigDefaultsService(BaseService):
     def _sanitize_scene_config(raw: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         if not raw:
             return None
-        sanitized = dict(raw)
-        if sanitized.get("enabled") and not sanitized.get("llm_config_id"):
-            logger.warning(
-                "场景配置已启用但缺少 llm_config_id，自动降级为禁用 scene=%s",
-                sanitized,
-            )
-            sanitized["enabled"] = False
-        return sanitized
+        return dict(raw)
 
     @staticmethod
     def _merge_section(base: Dict[str, Any], patch: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -118,6 +114,7 @@ class QAConfigDefaultsService(BaseService):
         intent_llm: IntentLLMConfig,
         retrieval: RetrievalConfig,
         memory: MemoryConfig,
+        fast_llm_config: Optional[Dict[str, Any]] = None,
     ) -> None:
         llm_svc = LLMConfigService(self.session)
         rerank_svc = RerankConfigService(self.session)
@@ -132,62 +129,66 @@ class QAConfigDefaultsService(BaseService):
                 raise ValueError(f"未找到或未启用{label}配置")
             return orm
 
-        async def _validate_prompt(template_id: int, label: str) -> None:
-            stmt = select(PromptTemplate).where(
-                PromptTemplate.id == template_id,
-                PromptTemplate.is_enabled,
-                PromptTemplate.deleted_flag.is_(False),
+        async def _validate_prompt(template_id: int | None, label: str, template_type: int) -> None:
+            await require_prompt_template(
+                self.session,
+                template_id=template_id,
+                expected_type=template_type,
+                scene_name=label,
             )
-            result = await self.session.execute(stmt)
-            if not result.scalar_one_or_none():
-                raise ValueError(f"未找到或未启用{label}")
 
         async def _validate_answer_like_config(cfg: AnswerLLMConfig, label: str, require_llm: bool = True) -> None:
-            # 多 preset 模式：默认 Preset 必须可用；非默认允许暂挂已禁用模型，
-            # 避免用户只改意图识别等其它分区时被无关 Preset 整单拦截。
-            if cfg.presets:
-                enabled_presets = 0
-                for preset in cfg.presets:
-                    if not preset.llm_config_id:
-                        raise ValueError(f"{label}Preset 必须选择 LLM 配置")
-                    orm = await _validate_llm(
-                        preset.llm_config_id,
-                        f"{label}Preset",
-                        require_enabled=bool(preset.is_default),
-                    )
-                    if orm.is_enabled:
-                        enabled_presets += 1
-                    tpl_id = getattr(preset, "prompt_template_id", None)
-                    if tpl_id:
-                        await _validate_prompt(tpl_id, f"{label}Preset 提示词模板")
-                if enabled_presets == 0:
-                    raise ValueError(f"{label}至少需要一个已启用模型的 Preset")
-                return
-            # 单 LLM 兼容模式
             if not cfg.llm_config_id:
                 if require_llm:
                     raise ValueError(f"{label}必须选择 LLM 配置")
                 return
             await _validate_llm(cfg.llm_config_id, label)
-            if cfg.prompt_template_mode == "system":
-                if not cfg.prompt_template_id:
-                    raise ValueError(f"{label}必须选择提示词模板")
-                await _validate_prompt(cfg.prompt_template_id, label)
+            if not cfg.prompt_template_id:
+                raise ValueError(f"{label}必须选择提示词模板")
+            await _validate_prompt(cfg.prompt_template_id, label, 1)
 
-        async def _validate_scene(scene, label: str) -> None:
+        async def _validate_scene(scene, label: str, template_type: int) -> None:
             if not scene or not scene.enabled:
                 return
             await _validate_llm(scene.llm_config_id, label)
-            if scene.prompt_template_id:
-                await _validate_prompt(scene.prompt_template_id, label)
+            await _validate_prompt(scene.prompt_template_id, label, template_type)
 
         await _validate_answer_like_config(answer_llm, "应答 LLM ", require_llm=True)
-        if intent_llm.llm_config_id:
-            await _validate_llm(intent_llm.llm_config_id, "意图识别 LLM ")
-            if intent_llm.prompt_template_id:
-                await _validate_prompt(intent_llm.prompt_template_id, "意图识别提示词模板")
-        await _validate_scene(memory.summary_scene, "摘要场景 ")
-        await _validate_scene(retrieval.rewrite_scene, "规划检索场景 ")
+        if not intent_llm.llm_config_id:
+            raise ValueError("意图识别必须选择 LLM 配置")
+        await _validate_llm(intent_llm.llm_config_id, "意图识别 LLM ")
+        await _validate_prompt(intent_llm.prompt_template_id, "意图识别", 12)
+        await _validate_scene(memory.summary_scene, "摘要场景", 5)
+        await _validate_scene(retrieval.rewrite_scene, "规划检索场景", 2)
+
+        adaptive = retrieval.adaptive_routing
+        if adaptive and adaptive.enabled:
+            await _validate_prompt(
+                adaptive.direct_generation_prompt_template_id,
+                "直接生成",
+                16,
+            )
+
+        long_term = memory.long_term
+        if long_term and long_term.enabled:
+            await _validate_prompt(
+                long_term.extraction_prompt_template_id,
+                "长期记忆抽取",
+                18,
+            )
+        if long_term and long_term.enabled and long_term.profile_enabled:
+            if not long_term.profile_scene or not long_term.profile_scene.enabled:
+                raise ValueError("用户画像提炼已启用，必须配置画像提炼场景")
+            await _validate_scene(long_term.profile_scene, "用户画像提炼", 17)
+
+        prompt_optimize = (fast_llm_config or {}).get("prompt_optimize") or {}
+        if prompt_optimize.get("llm_config_id"):
+            await _validate_llm(prompt_optimize["llm_config_id"], "提示词优化 LLM ")
+            await _validate_prompt(
+                prompt_optimize.get("prompt_template_id"),
+                "提示词优化",
+                14,
+            )
 
         if retrieval.enable_rerank and retrieval.rerank_model_id:
             config = await rerank_svc.get_by_id(retrieval.rerank_model_id)
@@ -231,8 +232,8 @@ class QAConfigDefaultsService(BaseService):
         self, raw: Optional[Dict[str, Any]]
     ) -> Optional[Dict[str, Any]]:
         from rag_workbench.rag.services.chat.kb_snapshot import (
-            KnowledgeBaseUnavailable,
             KbSnapshotService,
+            KnowledgeBaseUnavailable,
         )
 
         try:
@@ -280,34 +281,7 @@ class QAConfigDefaultsService(BaseService):
                 except ValueError:
                     llm_config = None
 
-            # 为每个 preset 注入 model_display_name、llm_is_enabled 和 sort_order。
-            # 用 ORM 读取，避免 get_by_id 对禁用模型抛错导致 enrichment 静默失败。
-            # 同时以 LLM 实际 supports_reasoning 覆盖 preset 存储的 thinking.supported。
             answer_llm_dict = answer_llm.model_dump()
-            if answer_llm.presets:
-                enriched_presets = []
-                for p in answer_llm.presets:
-                    p_dict = p.model_dump()
-                    p_dict.setdefault("_sort_order", 0)
-                    p_dict["llm_is_enabled"] = False
-                    if p.llm_config_id:
-                        orm = await llm_svc.get_orm_by_id(p.llm_config_id)
-                        if orm:
-                            p_dict["llm_is_enabled"] = bool(orm.is_enabled)
-                            p_dict["model_display_name"] = orm.model_display_name or orm.model_name or ""
-                            p_dict["provider_display_name"] = orm.provider_display_name or orm.provider or ""
-                            if not isinstance(p_dict.get("thinking"), dict):
-                                p_dict["thinking"] = {}
-                            p_dict["thinking"]["supported"] = bool(orm.supports_reasoning)
-                            p_dict["_sort_order"] = orm.sort_order
-                    enriched_presets.append(p_dict)
-                # 排序：默认 preset 始终置顶，其余按 LLM sort_order 升序
-                enriched_presets.sort(
-                    key=lambda x: (0 if x.get("is_default") else 1, x.get("_sort_order", 0))
-                )
-                for p_dict in enriched_presets:
-                    p_dict.pop("_sort_order", None)
-                answer_llm_dict["presets"] = enriched_presets
 
             rerank_model = None
             if retrieval.enable_rerank and retrieval.rerank_model_id:
@@ -411,12 +385,21 @@ class QAConfigDefaultsService(BaseService):
             fast_llm_patch = config_data.get("fast_llm_config") or {}
             merged_fast = {**base_fast, **fast_llm_patch}
 
+            rewrite_scene = self._resolve_rewrite_scene(config, config_data)
+            if rewrite_scene is not None:
+                retrieval_dict = {**retrieval_dict, "rewrite_scene": rewrite_scene}
+
             answer_llm, intent_llm, retrieval, memory = self._parse_sections(
                 answer_dict, retrieval_dict, memory_dict,
                 fast_llm_config=merged_fast,
             )
-            await self._validate_refs(answer_llm, intent_llm, retrieval, memory)
-            rewrite_scene = self._resolve_rewrite_scene(config, config_data)
+            await self._validate_refs(
+                answer_llm,
+                intent_llm,
+                retrieval,
+                memory,
+                merged_fast,
+            )
             self._assert_required_rewrite_scene(rewrite_scene)
 
             if "knowledge_base" in config_data:

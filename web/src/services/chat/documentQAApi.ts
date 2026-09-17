@@ -49,9 +49,11 @@ export interface DocumentQARequest {
   prompt_template_id?: number
 
   // LLM 配置
-  llm_provider: string
-  llm_model: string
-  llm_parameters: Record<string, any>
+  answer_llm_config_id?: number
+  thinking_enabled?: boolean
+  llm_provider?: string
+  llm_model?: string
+  llm_parameters?: Record<string, any>
 }
 
 export interface DocumentQAStats {
@@ -124,6 +126,8 @@ export interface StreamChunk {
   data?: any
   stats?: DocumentQAStats
   error?: string
+  task_id?: string | null
+  turn_id?: string | null
 }
 
 // ==================== API 函数 ====================
@@ -146,18 +150,35 @@ export async function documentQASearch(
 export interface QASubmitResponse {
   task_id: string
   status: 'generating' | 'queued'
+  turn_id?: string | null
+  user_message_id?: number | null
+  user_client_id?: string | null
+  question?: string | null
 }
 
 export interface QASessionStatusResponse {
   active_task_id: string | null
   active_task_status: string | null
+  active_turn_id?: string | null
+  active_user_message_id?: number | null
+  active_user_client_id?: string | null
+  active_question?: string | null
   has_queued: boolean
+  queued_task_id?: string | null
+  queued_turn_id?: string | null
+  queued_user_message_id?: number | null
+  queued_user_client_id?: string | null
+  queued_question?: string | null
 }
 
 export interface QAActiveTaskItem {
   session_id: number
   task_id: string
   status: 'generating' | 'queued' | string
+  turn_id?: string | null
+  user_message_id?: number | null
+  user_client_id?: string | null
+  question?: string | null
 }
 
 export interface QAActiveTasksResponse {
@@ -178,7 +199,6 @@ export async function submitQATask(
     user_client_id: userClientId,
     persist_user: persistUser,
   }
-  if (payload.preset_id != null) payload.preset_id = String(payload.preset_id)
   Object.keys(payload).forEach((key) => {
     if (payload[key] === undefined) delete payload[key]
   })

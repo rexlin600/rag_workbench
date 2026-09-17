@@ -8,12 +8,12 @@ Design:
 """
 import asyncio
 import json
+import logging
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import AsyncGenerator, Optional
 
 from rag_workbench.utils.app_context_util import get_redis
-import logging
 
 logger = logging.getLogger(__name__)
 
@@ -87,15 +87,25 @@ class QATaskManager:
         user_id: int,
         session_id: Optional[int],
         status: str = QATaskStatus.PENDING,
+        *,
+        task_id: Optional[str] = None,
+        turn_id: Optional[str] = None,
+        user_message_id: Optional[int] = None,
+        user_client_id: Optional[str] = None,
+        question: Optional[str] = None,
     ) -> str:
         r = get_redis()
-        task_id = str(uuid.uuid4())
+        task_id = task_id or str(uuid.uuid4())
         task_key = self._task_key(task_id)
         meta = {
             "status": status,
             "user_id": str(user_id),
             "session_id": str(session_id) if session_id is not None else "",
-            "created_at": datetime.utcnow().isoformat(),
+            "turn_id": turn_id or "",
+            "user_message_id": str(user_message_id) if user_message_id is not None else "",
+            "user_client_id": user_client_id or "",
+            "question": question or "",
+            "created_at": datetime.now(timezone.utc).isoformat(),
         }
         pipe = r.pipeline()
         self._queue_hset_fields(pipe, task_key, meta)
@@ -103,6 +113,13 @@ class QATaskManager:
         await pipe.execute()
         logger.debug("[问答任务] 已创建 任务ID=%s 状态=%s", task_id, status)
         return task_id
+
+    async def delete_task(self, task_id: str) -> None:
+        r = get_redis()
+        pipe = r.pipeline()
+        pipe.delete(self._task_key(task_id))
+        pipe.delete(self._chunks_key(task_id))
+        await pipe.execute()
 
     async def set_status(self, task_id: str, status: str, **extra) -> None:
         r = get_redis()
@@ -282,12 +299,25 @@ class QATaskManager:
                 if status in TERMINAL_STATUSES:
                     stale.append(str(sid))
                     continue
-                items.append({"session_id": sid, "task_id": tid, "status": status})
+                items.append({
+                    "session_id": sid,
+                    "task_id": tid,
+                    "status": status,
+                    "turn_id": (meta or {}).get("turn_id") or None,
+                    "user_message_id": int(meta["user_message_id"])
+                    if (meta or {}).get("user_message_id") else None,
+                    "user_client_id": (meta or {}).get("user_client_id") or None,
+                    "question": (meta or {}).get("question") or None,
+                })
             elif queued and queued.get("task_id"):
                 items.append({
                     "session_id": sid,
                     "task_id": queued["task_id"],
                     "status": QATaskStatus.QUEUED,
+                    "turn_id": queued.get("turn_id"),
+                    "user_message_id": queued.get("user_message_id"),
+                    "user_client_id": queued.get("user_client_id"),
+                    "question": queued.get("question"),
                 })
             else:
                 stale.append(str(sid))
@@ -307,7 +337,11 @@ class QATaskManager:
             return False
         extra = {"error": reason} if reason else {}
         await self.set_status(task_id, QATaskStatus.CANCELLED, **extra)
-        chunk: dict = {"type": "cancelled"}
+        chunk: dict = {
+            "type": "cancelled",
+            "task_id": task_id,
+            "turn_id": meta.get("turn_id") or None,
+        }
         if reason:
             chunk["reason"] = reason
         await self.append_chunk(task_id, json.dumps(chunk))

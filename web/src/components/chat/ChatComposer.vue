@@ -29,17 +29,17 @@
               {{ inputText.length }}/{{ maxLength }}
             </span>
 
-            <!-- 模型 + 思考 组合 Pill（仅有 preset 时显示） -->
-            <div v-if="presets.length > 0" style="position: relative;" ref="pillRef">
+            <!-- 模型 + 思考组合：候选模型直接来自 AI 配置 -->
+            <div v-if="models.length > 0" style="position: relative;" ref="pillRef">
               <button
                 class="btn btn-ghost btn-sm"
                 style="padding: 0 10px 0 8px; gap: 5px; font-size: var(--text-sm); color: var(--fg-muted); border: 1px solid var(--border-default); border-radius: 999px; height: 30px; white-space: nowrap;"
-                @click.stop="openPresetMenu($event)"
+                @click.stop="openModelMenu($event)"
                 :title="'切换模型 / 思考模式'"
               >
                 <!-- 思考已启用时在模型名前显示标记 -->
                 <span
-                  v-if="selectedPreset?.thinking?.supported && localThinkingEnabled"
+                  v-if="selectedModel?.supports_reasoning && localThinkingEnabled"
                   style="display: inline-flex; align-items: center; gap: 2px; font-size: var(--text-xs); font-weight: 600; color: var(--accent-600); background: var(--accent-50); border-radius: 5px; padding: 1px 5px; line-height: 1.4;"
                 >
                   <svg width="10" height="10" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -47,7 +47,7 @@
                   </svg>
                   思考
                 </span>
-                <span>{{ selectedPreset?.model_display_name || selectedPreset?.label || '选择模型' }}</span>
+                <span>{{ selectedModel?.model_display_name || selectedModel?.model_name || '选择模型' }}</span>
                 <svg style="flex-shrink:0;" width="10" height="10" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/>
                 </svg>
@@ -56,7 +56,7 @@
               <!-- 下拉菜单（Teleport to body，从右侧定位） -->
               <Teleport to="body">
                 <div
-                  v-if="showPresetMenu"
+                  v-if="showModelMenu"
                   style="position: fixed; z-index: 9999; min-width: 220px; background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: var(--radius-xl); box-shadow: var(--shadow-lg); overflow: hidden;"
                   :style="menuStyle"
                   @click.stop
@@ -64,35 +64,35 @@
                   <!-- 模型列表 -->
                   <div style="padding: 4px 0;">
                     <button
-                      v-for="p in presets"
-                      :key="p.id"
-                      @click="selectPreset(p.id)"
+                      v-for="model in models"
+                      :key="model.id"
+                      @click="selectModel(model.id)"
                       style="width: 100%; text-align: left; padding: 9px 14px; font-size: var(--text-sm); cursor: pointer; display: flex; align-items: center; gap: 8px; border: none; background: none; transition: background 0.1s;"
-                      :style="p.id === selectedPresetId ? 'background: var(--bg-surface-2);' : ''"
+                      :style="model.id === selectedModelId ? 'background: var(--bg-surface-2);' : ''"
                       @mouseenter="($event.currentTarget as HTMLElement).style.background = 'var(--bg-surface-2)'"
-                      @mouseleave="($event.currentTarget as HTMLElement).style.background = p.id === selectedPresetId ? 'var(--bg-surface-2)' : 'transparent'"
+                      @mouseleave="($event.currentTarget as HTMLElement).style.background = model.id === selectedModelId ? 'var(--bg-surface-2)' : 'transparent'"
                     >
                       <!-- 选中勾 -->
-                      <svg v-if="p.id === selectedPresetId" width="14" height="14" fill="currentColor" viewBox="0 0 20 20" style="color: var(--accent-600); flex-shrink: 0;">
+                      <svg v-if="model.id === selectedModelId" width="14" height="14" fill="currentColor" viewBox="0 0 20 20" style="color: var(--accent-600); flex-shrink: 0;">
                         <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
                       </svg>
                       <span v-else style="width: 14px; flex-shrink: 0;"></span>
 
                       <div style="flex: 1; min-width: 0;">
                         <div style="font-weight: 500; color: var(--fg-default); line-height: 1.3;">
-                          {{ p.model_display_name || p.label || p.id }}
+                          {{ model.model_display_name || model.model_name }}
                         </div>
                       </div>
 
                       <!-- 思考标签 -->
-                      <span v-if="p.thinking?.supported"
+                      <span v-if="model.supports_reasoning"
                         style="flex-shrink: 0; font-size: var(--text-xs); color: var(--fg-subtle); background: var(--bg-surface-2); border: 1px solid var(--border-default); border-radius: 4px; padding: 1px 5px;"
                       >思考</span>
                     </button>
                   </div>
 
-                  <!-- 思考模式开关（仅当前 preset 支持思考时显示） -->
-                  <template v-if="selectedPreset?.thinking?.supported">
+                  <!-- 思考模式开关（仅当前模型支持思考时显示） -->
+                  <template v-if="selectedModel?.supports_reasoning">
                     <div style="border-top: 1px solid var(--border-default); margin: 0;"></div>
                     <div
                       style="padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; transition: background 0.1s;"
@@ -159,24 +159,12 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 
-interface ThinkingConfig {
-  supported: boolean
-  enabled_by_default?: boolean
-  budget?: number
-}
-
-interface AnswerLLMPreset {
-  id: string
-  label: string
-  llm_config_id: number
-  thinking?: ThinkingConfig
-  is_default: boolean
+interface AnswerLLMOption {
+  id: number
+  model_name: string
   model_display_name?: string
-  llm_parameters?: {
-    provider_extra?: Record<string, unknown>
-    default_parameters?: Record<string, unknown>
-    extra_headers?: Record<string, string> | null
-  }
+  supports_reasoning: boolean
+  provider_extra?: Record<string, unknown>
 }
 
 const props = withDefaults(defineProps<{
@@ -187,8 +175,8 @@ const props = withDefaults(defineProps<{
   chips?: string[]
   hintText?: string
   modelValue?: string
-  presets?: AnswerLLMPreset[]
-  selectedPresetId?: string | null
+  models?: AnswerLLMOption[]
+  selectedModelId?: number | null
   thinkingEnabled?: boolean | null
 }>(), {
   disabled: false,
@@ -198,8 +186,8 @@ const props = withDefaults(defineProps<{
   chips: () => [],
   hintText: '',
   modelValue: '',
-  presets: () => [],
-  selectedPresetId: null,
+  models: () => [],
+  selectedModelId: null,
   thinkingEnabled: null,
 })
 
@@ -207,38 +195,36 @@ const emit = defineEmits<{
   send: [message: string]
   stop: []
   'update:modelValue': [value: string]
-  'update:selectedPresetId': [value: string | null]
+  'update:selectedModelId': [value: number | null]
   'update:thinkingEnabled': [value: boolean]
 }>()
 
 const inputText = ref(props.modelValue)
 const textareaRef = ref<HTMLTextAreaElement>()
 const pillRef = ref<HTMLElement>()
-const showPresetMenu = ref(false)
+const showModelMenu = ref(false)
 const menuStyle = ref<Record<string, string>>({})
 
 const localThinkingEnabled = ref<boolean>(false)
 
-const selectedPreset = computed(() =>
-  props.presets.find(p => p.id === props.selectedPresetId)
-  ?? props.presets.find(p => p.is_default)
-  ?? props.presets[0]
+const selectedModel = computed(() =>
+  props.models.find(model => model.id === props.selectedModelId)
   ?? null
 )
 
-/** 从 preset 的 provider_extra 检测当前思考模式状态（兼容 Alibaba enable_thinking 和 DeepSeek/Bytedance/ZhipuAI thinking.type）*/
-function detectThinkingFromPreset(preset: AnswerLLMPreset | null): boolean {
-  if (!preset?.thinking?.supported) return false
-  const pe = preset.llm_parameters?.provider_extra
+/** 从模型配置检测默认思考模式。 */
+function detectThinkingFromModel(model: AnswerLLMOption | null): boolean {
+  if (!model?.supports_reasoning) return false
+  const pe = model.provider_extra
   if (!pe) return false
   if (typeof pe.enable_thinking === 'boolean') return pe.enable_thinking
   if (pe.thinking && typeof pe.thinking === 'object' && (pe.thinking as Record<string, unknown>).type === 'enabled') return true
   return false
 }
 
-watch(selectedPreset, (preset) => {
-  if (preset?.thinking?.supported) {
-    localThinkingEnabled.value = detectThinkingFromPreset(preset)
+watch(selectedModel, (model) => {
+  if (model?.supports_reasoning) {
+    localThinkingEnabled.value = detectThinkingFromModel(model)
   } else {
     localThinkingEnabled.value = false
   }
@@ -253,9 +239,9 @@ const primaryDisabled = computed(() => {
   return props.disabled || !inputText.value.trim()
 })
 
-const selectPreset = (id: string) => {
-  emit('update:selectedPresetId', id)
-  showPresetMenu.value = false
+const selectModel = (id: number) => {
+  emit('update:selectedModelId', id)
+  showModelMenu.value = false
 }
 
 const toggleThinking = () => {
@@ -264,9 +250,9 @@ const toggleThinking = () => {
 }
 
 // 菜单从 pill 右侧对齐，向上弹出
-const openPresetMenu = (event: MouseEvent) => {
-  if (showPresetMenu.value) {
-    showPresetMenu.value = false
+const openModelMenu = (event: MouseEvent) => {
+  if (showModelMenu.value) {
+    showModelMenu.value = false
     return
   }
   const btn = event.currentTarget as HTMLElement
@@ -276,11 +262,11 @@ const openPresetMenu = (event: MouseEvent) => {
     right: `${window.innerWidth - rect.right}px`,
     transform: 'translateY(-100%) translateY(-6px)',
   }
-  showPresetMenu.value = true
+  showModelMenu.value = true
 }
 
 const closeMenuOnClickOutside = () => {
-  showPresetMenu.value = false
+  showModelMenu.value = false
 }
 
 onMounted(() => document.addEventListener('click', closeMenuOnClickOutside))

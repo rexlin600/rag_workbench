@@ -86,8 +86,9 @@ class TestAssembleMemory:
             current_user_content="当前问题",
         )
         assert msgs[0]["role"] == "system"
-        assert "用户画像" in msgs[0]["content"]
-        assert any(m["role"] == "system" and "会话摘要" in m["content"] for m in msgs)
+        assert msgs[0]["content"] == "规则"
+        assert not any("用户画像" in m["content"] for m in msgs)
+        assert not any("会话摘要" in m["content"] for m in msgs)
         assert msgs[-1] == {"role": "user", "content": "当前问题"}
         roles = [m["role"] for m in msgs]
         assert "assistant" in roles
@@ -96,12 +97,21 @@ class TestAssembleMemory:
         assert is_stm_enabled({"inject_enabled": True}) is True
         assert is_stm_enabled({"stm_enabled": False, "inject_enabled": False}) is False
 
-    def test_planner_context_caps_at_two_turns(self):
+    def test_planner_context_uses_configured_turns(self):
         from rag_workbench.rag.services.memory.stm_assembler import build_planner_rewrite_context
 
         turns = [{"q": f"q{i}", "a": f"a{i}"} for i in range(10)]
         text = build_planner_rewrite_context(turns, "旧摘要", stm_tail_turns=5)
         assert "旧摘要" in text
-        assert "q8" in text and "q9" in text
+        assert all(f"q{i}" in text for i in range(5, 10))
         assert "q0" not in text
-        assert "q7" not in text
+
+    def test_planner_context_zero_turns_keeps_no_tail(self):
+        from rag_workbench.rag.services.memory.stm_assembler import build_planner_rewrite_context
+
+        text = build_planner_rewrite_context(
+            [{"q": "old q", "a": "old a"}],
+            "摘要",
+            stm_tail_turns=0,
+        )
+        assert "old q" not in text

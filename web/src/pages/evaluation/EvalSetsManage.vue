@@ -48,10 +48,6 @@
               <tr class="border-b border-gray-200 bg-gray-50/50 hover:bg-gray-50/80">
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">名称</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">题目数</th>
-                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">题目分类数</th>
-                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">简单题数</th>
-                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">中等题数</th>
-                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">困难题数</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">描述</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">创建时间</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm w-44">操作</th>
@@ -61,10 +57,6 @@
               <tr v-for="s in sets" :key="s.id" class="border-b border-gray-200 transition-colors hover:bg-gray-50/50">
                 <td class="h-12 px-4 align-middle text-sm font-semibold text-gray-900">{{ s.name }}</td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-600">{{ s.item_count }}</td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-600">{{ s.category_count }}</td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-600">{{ s.easy_count }}</td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-600">{{ s.medium_count }}</td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-600">{{ s.hard_count }}</td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500 max-w-[200px] truncate" :title="s.description || ''">
                   {{ s.description || '—' }}
                 </td>
@@ -214,12 +206,11 @@
             </div>
             <div class="text-xs text-gray-500 bg-gray-100 p-2.5 rounded-lg leading-relaxed space-y-1">
               <div>
-                <strong>支持中文表头：</strong>问题（必填）、参考答案（必填）、分类、难度、题型、期望关键词、来源、备注
+                <strong>支持中文表头：</strong>问题（必填）、参考答案（必填）、外部题号、扩展字段
               </div>
               <div>
-                <strong>英文表头：</strong>question（必填）、ground_truth（必填）、category、difficulty、query_kind、expected_keywords、source、remark
+                <strong>英文表头：</strong>question（必填）、ground_truth（必填）、external_id、raw_extra
               </div>
-              <div class="text-gray-400">题型取值：single / multi / global（缺省按 single）</div>
               <div class="mt-1">
                 <button
                   type="button"

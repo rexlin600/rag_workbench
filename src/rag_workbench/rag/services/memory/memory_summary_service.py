@@ -3,27 +3,19 @@
 """
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any, Dict, Optional
 
-import logging
-from rag_workbench.schemas.common.runtime_config import LLMRuntimeConfig
-from rag_workbench.utils.template_params import render_template
+from rag_workbench.rag.services.configuration.required_prompt_template_service import (
+    render_required_template,
+)
+from rag_workbench.schemas.common.runtime_config import (
+    LLMRuntimeConfig,
+    PromptTemplateRuntime,
+)
 
 logger = logging.getLogger(__name__)
-
-
-SUMMARY_SYSTEM_PROMPT = """你是会话摘要助手。请基于历史摘要和新增对话，生成一段简洁摘要。
-要求：不得引入新事实；不要把助手回答写成事实结论，助手内容仅作对话线索；
-保留关键实体、用户约束与尚未解决的问题；输出纯文本。"""
-
-
-def build_summary_prompt(summary: Optional[str], new_turns_text: str) -> str:
-    return (
-        f"历史摘要:\n{summary or ''}\n\n"
-        f"新增对话:\n{new_turns_text}\n\n"
-        "请输出新的摘要："
-    )
 
 
 async def generate_summary(
@@ -32,8 +24,7 @@ async def generate_summary(
     summary: Optional[str],
     new_turns_text: str,
     max_tokens: int,
-    system_prompt: Optional[str] = None,
-    user_prompt_template: Optional[str] = None,
+    prompt_template: PromptTemplateRuntime,
 ) -> Optional[str]:
     if not new_turns_text.strip():
         return None
@@ -54,12 +45,12 @@ async def generate_summary(
     from rag_workbench.engine.llm.runnable import LLMRunnable
     from rag_workbench.engine.llm.types import build_messages as _build_messages
 
-    user_prompt = (
-        render_template(5, user_prompt_template, dialog=new_turns_text, summary=summary or "")
-        if user_prompt_template
-        else build_summary_prompt(summary, new_turns_text)
+    user_prompt = render_required_template(
+        prompt_template,
+        dialog=new_turns_text,
+        summary=summary or "",
     )
-    messages = _build_messages(system_prompt or SUMMARY_SYSTEM_PROMPT, user_prompt)
+    messages = _build_messages(prompt_template.system_prompt or "", user_prompt)
 
     _summary_start = time.time()
     try:

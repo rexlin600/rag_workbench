@@ -1,31 +1,26 @@
 """
 用户画像服务
 
-维护 graphrag.user_memory_profiles 表：从 mem0 的长期记忆派生出轻量级的
-用户画像 JSON 与渲染后的【用户画像】常驻上下文块（rendered_block），供检索
-阶段快速注入（不再每次聚合 mem0 全量记忆）。
-
-刷新逻辑保持纯粹：直接由 mem0.get_all 的记忆条目派生，不额外调用 LLM。
+维护 graphrag.user_memory_profiles 表：使用长期记忆配置中紧邻的画像场景
+与托管模板，从 mem0 事实提炼画像 JSON 和常驻上下文块。
 """
 from __future__ import annotations
 
+import json
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import select
 
 from rag_workbench.rag.models.user_memory_profile import UserMemoryProfile
+from rag_workbench.rag.services.configuration.llm_config_service import LLMConfigService
+from rag_workbench.rag.services.configuration.required_prompt_template_service import (
+    render_required_template,
+    require_prompt_template,
+)
 from rag_workbench.services.base_service import BaseService
 
 _DEFAULT_MAX_ITEMS = 20
 _DEFAULT_MAX_CHARS = 800
-
-PROFILE_SYSTEM_PROMPT = """你是用户画像分析助手。请根据给定的多条用户长期记忆（碎片化事实），进行去重、过滤、分类与归纳整理，总结提炼出 3-5 条高度精炼的用户画像特质或核心事实背景。
-要求：
-1. 语言极其简练，条理清晰，每条以“ - ”开头。
-2. 合并重复、相似或过于琐碎的碎片记忆，提炼出更高层面的用户特征或设定。
-3. 严格基于输入记忆，不得凭空捏造事实。
-4. 只返回画像列表本身，不要包含任何引导语、过渡句或多余的标点符号。"""
-
 
 class MemoryProfileService(BaseService):
     """用户画像缓存的读写。"""
@@ -68,10 +63,7 @@ class MemoryProfileService(BaseService):
         vector_db_override: Optional[Dict[str, Any]] = None,
         llm_override: Optional[Any] = None,
     ) -> None:
-        """从 mem0 拉取全量记忆，派生画像 JSON + rendered_block 并 upsert。
-
-        后台安全：任何异常仅记录，不抛出。
-        """
+        """从 mem0 拉取事实，经配置场景提炼后 upsert；配置错误立即抛出。"""
         if not user_id:
             return
         try:
@@ -97,44 +89,44 @@ class MemoryProfileService(BaseService):
                 if len(facts) >= max_items:
                     break
 
-            # 引入大模型进行去重和总结提炼，如果失败或未配置 LLM，则优雅降级为原始记忆列表
+            # 画像提炼仅由长期记忆中紧邻的场景配置与模板驱动。
             summarized_facts: List[str] = []
             if facts:
-                try:
-                    from rag_workbench.rag.services.configuration.llm_config_service import LLMConfigService
-                    from rag_workbench.engine.llm.runnable import LLMRunnable
-                    from rag_workbench.engine.llm.types import build_messages
+                from rag_workbench.engine.llm.runnable import LLMRunnable
+                from rag_workbench.engine.llm.types import build_messages
 
-                    llm_config = None
-                    llm_config_id = getattr(lt_cfg, "llm_config_id", None)
-                    if llm_config_id:
-                        llm_config = await LLMConfigService(self.session).get_by_id(llm_config_id)
-                    if llm_config is None:
-                        llm_config = llm_override
+                profile_scene = getattr(lt_cfg, "profile_scene", None)
+                if not profile_scene or not getattr(profile_scene, "enabled", False):
+                    raise ValueError("用户画像提炼场景未配置或未启用")
+                llm_config = await LLMConfigService(self.session).get_by_id(
+                    profile_scene.llm_config_id
+                )
+                if llm_config is None:
+                    raise ValueError("用户画像提炼 LLM 不存在或未启用")
+                prompt_template = await require_prompt_template(
+                    self.session,
+                    template_id=profile_scene.prompt_template_id,
+                    expected_type=17,
+                    scene_name="用户画像提炼",
+                )
+                user_prompt = render_required_template(
+                    prompt_template,
+                    memories=json.dumps(facts, ensure_ascii=False),
+                )
+                messages = build_messages(prompt_template.system_prompt or "", user_prompt)
+                response = await LLMRunnable(
+                    llm_config,
+                    runtime_params=profile_scene.llm_parameters,
+                ).ainvoke(messages)
+                llm_out = (response.content or "").strip()
+                if not llm_out:
+                    raise ValueError("用户画像提炼模型返回空内容")
+                for line in llm_out.splitlines():
+                    normalized = line.strip().lstrip("-* ").strip()
+                    if normalized:
+                        summarized_facts.append(normalized)
 
-                    if llm_config:
-                        facts_text = "\n".join([f"- {f}" for f in facts])
-                        messages = build_messages(
-                            PROFILE_SYSTEM_PROMPT,
-                            f"以下是收集到的用户长期记忆片段：\n{facts_text}\n\n请总结提炼用户画像："
-                        )
-                        response = await LLMRunnable(llm_config).ainvoke(messages)
-                        llm_out = (response.content or "").strip()
-                        if llm_out:
-                            for line in llm_out.split("\n"):
-                                line = line.strip()
-                                # 剥离前导的列表符
-                                if line.startswith("-") or line.startswith("*"):
-                                    line = line[1:].strip()
-                                elif line and line[0].isdigit() and (line[1:].startswith(".") or line[1:].startswith("、")):
-                                    parts = line.split(".", 1) if "." in line else line.split("、", 1)
-                                    line = parts[1].strip()
-                                if line:
-                                    summarized_facts.append(line)
-                except Exception as llm_exc:
-                    self.logger.warning("[用户画像] 调用大模型提炼画像失败，将降级使用原始记忆: %s", llm_exc)
-
-            final_facts = summarized_facts if summarized_facts else facts
+            final_facts = summarized_facts
             profile = {"facts": final_facts}
             rendered_block = self._render_block(final_facts, max_chars)
 
@@ -158,6 +150,7 @@ class MemoryProfileService(BaseService):
         except Exception as exc:  # noqa: BLE001
             await self.session.rollback()
             self.logger.warning("[用户画像] 刷新失败 user_id=%s 错误=%s", user_id, exc)
+            raise
 
     async def get_profile(self, user_id: int) -> Dict[str, Any]:
         """返回画像 JSON（含 rendered_block），未命中返回空结构。"""

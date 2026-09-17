@@ -59,27 +59,29 @@ async def _add_run(session, *, status="failed", deleted=False, **kwargs) -> Eval
 
 
 class TestSampleConfigHelpers:
-    def test_build_sample_config_normalizes_empty_categories(self):
-        assert build_sample_config("stratified", 25, []) == {
-            "method": "stratified",
+    def test_build_sample_config(self):
+        assert build_sample_config("random", 25) == {
+            "method": "random",
             "size": 25,
-            "categories": None,
         }
 
     def test_resolve_prefers_request_over_stored(self):
-        method, size, cats = resolve_sample_args(
-            "stratified",
+        method, size = resolve_sample_args(
+            "random",
             20,
-            ["人物"],
-            {"method": "random", "size": 10, "categories": None},
+            {"method": "random", "size": 10},
         )
-        assert (method, size, cats) == ("stratified", 20, ["人物"])
+        assert (method, size) == ("random", 20)
 
     def test_resolve_falls_back_to_stored_then_default(self):
-        method, size, cats = resolve_sample_args(None, None, None, {"method": "random", "size": 7})
-        assert (method, size, cats) == ("random", 7, None)
-        method, size, cats = resolve_sample_args(None, None, None, None)
-        assert (method, size, cats) == ("random", 10, None)
+        method, size = resolve_sample_args(None, None, {"method": "random", "size": 7})
+        assert (method, size) == ("random", 7)
+        method, size = resolve_sample_args(None, None, None)
+        assert (method, size) == ("random", 10)
+
+    def test_non_random_method_normalized(self):
+        method, size = resolve_sample_args("stratified", 5, None)
+        assert (method, size) == ("random", 5)
 
 
 class TestItemView:
@@ -90,8 +92,6 @@ class TestItemView:
                 eval_set_item_id=88,
                 question="韩立是谁？",
                 ground_truth="主角",
-                category="人物",
-                difficulty="简单",
             )
         )
         assert view.id == 88
@@ -138,7 +138,7 @@ class TestRetryRun:
         run = await _add_run(
             run_session,
             status="failed",
-            sample_config={"method": "random", "size": 2, "categories": None},
+            sample_config={"method": "random", "size": 2},
         )
         run_session.add(
             EvalRunItem(
@@ -147,7 +147,6 @@ class TestRetryRun:
                 eval_set_item_id=11,
                 question="韩立是谁？",
                 ground_truth="主角",
-                category="人物",
                 generated_answer="旧答",
                 retrieved_contexts=["旧上下文"],
                 faithfulness=0.9,
@@ -166,6 +165,7 @@ class TestRetryRun:
         assert updated.scored_items == 0
         assert updated.eval_tokens_used == 0
         assert updated.avg_faithfulness is None
+        assert updated.avg_ragas_score is None
         assert updated.finished_at is None
 
         from sqlalchemy import select
@@ -179,6 +179,7 @@ class TestRetryRun:
         assert item.generated_answer is None
         assert item.retrieved_contexts is None
         assert item.faithfulness is None
+        assert item.ragas_score is None
         assert item.item_tokens_used == 0
         assert item.error_message is None
 
@@ -186,12 +187,11 @@ class TestRetryRun:
         run = await _add_run(
             run_session,
             status="pending",
-            sample_config=build_sample_config("stratified", 15, ["功法"]),
+            sample_config=build_sample_config("random", 15),
             error_message=None,
         )
         await run_session.refresh(run)
         assert run.sample_config == {
-            "method": "stratified",
+            "method": "random",
             "size": 15,
-            "categories": ["功法"],
         }

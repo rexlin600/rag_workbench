@@ -86,14 +86,11 @@ async def list_items(
     set_id: int,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
-    category: Optional[str] = Query(default=None),
-    difficulty: Optional[str] = Query(default=None),
     session: AsyncSession = Depends(get_session),
 ):
     svc = EvalSetService(session)
     items, total = await svc.list_items(
         set_id=set_id, page=page, page_size=page_size,
-        category=category, difficulty=difficulty,
     )
     return {"items": items, "total": total, "page": page, "page_size": page_size}
 
@@ -150,14 +147,3 @@ async def delete_item(
     if not ok:
         raise HTTPException(status_code=404, detail="题目不存在")
     return {"success": True}
-
-
-@router.get("/{set_id}/filter-options", summary="获取评测集去重后的分类和难度列表")
-async def get_filter_options(
-    set_id: int,
-    session: AsyncSession = Depends(get_session),
-):
-    svc = EvalSetService(session)
-    cats, diffs = await svc.get_filter_options(set_id)
-    return {"categories": cats, "difficulties": diffs}
-

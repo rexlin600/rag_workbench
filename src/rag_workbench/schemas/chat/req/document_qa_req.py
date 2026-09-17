@@ -1,6 +1,6 @@
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class DocumentQARequest(BaseModel):
@@ -34,18 +34,14 @@ class DocumentQARequest(BaseModel):
     llm_provider: Optional[str] = Field(None, description="LLM 供应商（手动覆盖时提供，使用 preset 时可省略）")
     llm_model: Optional[str] = Field(None, description="LLM 模型名称（手动覆盖时提供）")
     llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="LLM 参数")
-    preset_id: Optional[str] = Field(None, description="指定使用的应答 LLM Preset ID（优先于 llm_provider/llm_model）")
-    thinking_enabled: Optional[bool] = Field(None, description="是否开启思考模式（None = 沿用 preset 默认值）")
+    answer_llm_config_id: Optional[int] = Field(
+        None,
+        description="本次问答使用的已启用 LLM 配置 ID；为空时使用默认应答 LLM",
+    )
+    thinking_enabled: Optional[bool] = Field(None, description="是否开启思考模式（None = 沿用模型默认值）")
     user_id: Optional[int] = Field(None, description="用户 ID（服务内部注入，长期记忆召回用；不由客户端传入）")
     force_rag: bool = Field(False, description="强制走 RAG 检索路径，忽略自适应路由（评测场景使用，防止 no_retrieval 意图导致 contexts 为空）")
     eval_mode: bool = Field(False, description="评测轻量模式：跳过查询重写、查询扩展、生成自检，减少每题 LLM 调用次数，提升评测吞吐，同时避免触发 API 限流")
-
-    @field_validator("preset_id", mode="before")
-    @classmethod
-    def _coerce_preset_id(cls, value: Any) -> Optional[str]:
-        if value is None or value == "":
-            return None
-        return str(value)
 
     model_config = ConfigDict(
         json_schema_extra={

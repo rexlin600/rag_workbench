@@ -5,10 +5,22 @@ import {
   documentQAStream,
   getSessionQAStatus,
   subscribeTaskStream,
+  type QASubmitResponse,
 } from '@/services/chat/documentQAApi'
 import { appStorage, STORAGE_KEYS } from '@/utils/storage'
 
-type ActiveTaskEntry = { taskId: string; question: string; ts: number }
+type ActiveTaskEntry = {
+  taskId: string
+  turnId?: string | null
+  sessionId: number
+  question: string
+  ts: number
+}
+type ActiveTaskStore = {
+  version: 2
+  byTask: Record<string, ActiveTaskEntry>
+  sessionIndex: Record<string, string>
+}
 type StreamOutcome = 'done' | 'cancelled' | 'error' | 'detached' | 'dropped'
 
 const TERMINAL_TASK_STATUSES = new Set(['done', 'error', 'cancelled'])
@@ -29,33 +41,61 @@ function formatSubmitError(err: any): string {
   return err?.message || '提交问答失败'
 }
 
-function readActiveTasks(): Record<string, ActiveTaskEntry> {
+function readActiveTasks(): ActiveTaskStore {
   try {
-    return JSON.parse(appStorage.getItem(STORAGE_KEYS.ACTIVE_TASKS) || '{}')
+    const parsed = JSON.parse(appStorage.getItem(STORAGE_KEYS.ACTIVE_TASKS) || '{}')
+    if (parsed?.version === 2 && parsed.byTask && parsed.sessionIndex) return parsed
+    const migrated: ActiveTaskStore = { version: 2, byTask: {}, sessionIndex: {} }
+    for (const [sessionKey, value] of Object.entries(parsed || {})) {
+      const legacy = value as Partial<ActiveTaskEntry>
+      if (!legacy.taskId) continue
+      const sessionId = Number(sessionKey)
+      migrated.byTask[legacy.taskId] = {
+        taskId: legacy.taskId,
+        sessionId,
+        question: legacy.question || '',
+        ts: legacy.ts || Date.now(),
+      }
+      migrated.sessionIndex[sessionKey] = legacy.taskId
+    }
+    return migrated
   } catch {
-    return {}
+    return { version: 2, byTask: {}, sessionIndex: {} }
   }
 }
 
-function writeActiveTasks(data: Record<string, ActiveTaskEntry>) {
+function writeActiveTasks(data: ActiveTaskStore) {
   appStorage.setItem(STORAGE_KEYS.ACTIVE_TASKS, JSON.stringify(data))
 }
 
-function saveActiveTask(sessionId: number, taskId: string, question: string) {
-  const all = readActiveTasks()
-  all[String(sessionId)] = { taskId, question, ts: Date.now() }
-  writeActiveTasks(all)
+function saveActiveTask(
+  sessionId: number,
+  taskId: string,
+  question: string,
+  turnId?: string | null
+) {
+  const store = readActiveTasks()
+  const sessionKey = String(sessionId)
+  const previousTaskId = store.sessionIndex[sessionKey]
+  if (previousTaskId && previousTaskId !== taskId) delete store.byTask[previousTaskId]
+  store.byTask[taskId] = { taskId, turnId, sessionId, question, ts: Date.now() }
+  store.sessionIndex[sessionKey] = taskId
+  writeActiveTasks(store)
 }
 
 function clearActiveTask(sessionId: number) {
-  const all = readActiveTasks()
-  delete all[String(sessionId)]
-  writeActiveTasks(all)
+  const store = readActiveTasks()
+  const sessionKey = String(sessionId)
+  const taskId = store.sessionIndex[sessionKey]
+  if (taskId) delete store.byTask[taskId]
+  delete store.sessionIndex[sessionKey]
+  writeActiveTasks(store)
 }
 
 function getStoredActiveTask(sessionId: number): ActiveTaskEntry | null {
-  const all = readActiveTasks()
-  const entry = all[String(sessionId)]
+  const store = readActiveTasks()
+  const taskId = store.sessionIndex[String(sessionId)]
+  const entry = taskId ? store.byTask[taskId] : undefined
   if (!entry) return null
   if (Date.now() - entry.ts > 7_200_000) {
     clearActiveTask(sessionId)
@@ -112,7 +152,7 @@ type UseDocumentQAConversationOptions = {
     request: any,
     userClientId: string,
     persistUser: boolean
-  ) => Promise<{ task_id: string; status: string }>
+  ) => Promise<QASubmitResponse>
   persistUserMessage: (sessionId: number, questionText: string, clientMessageId?: string) => Promise<boolean>
   persistAssistantMessage: (
     sessionId: number,
@@ -152,6 +192,7 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
   const currentStreamSessionId = ref<number | null>(null)
   const currentStreamController = ref<AbortController | null>(null)
   const currentTaskId = ref<string | null>(null)
+  const currentTurnId = ref<string | null>(null)
 
   const toggleCurrentStreamResults = () => {
     showCurrentStreamResults.value = !showCurrentStreamResults.value
@@ -257,6 +298,7 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
     currentStreamController.value = null
     currentStreamSessionId.value = null
     currentTaskId.value = null
+    currentTurnId.value = null
     clearStreamState()
     isProcessing.value = false
   }
@@ -332,7 +374,9 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
     generator: AsyncGenerator<any, void>,
     sessionId: number,
     questionText: string,
-    isTaskMode: boolean
+    isTaskMode: boolean,
+    expectedTaskId?: string | null,
+    expectedTurnId?: string | null
   ): Promise<StreamOutcome> => {
     let answerText = ''
     let reasoningText = ''
@@ -371,6 +415,11 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
         if (currentStreamSessionId.value !== streamSessionId) {
           flushStreamUpdates()
           return 'detached'
+        }
+
+        if (isTaskMode) {
+          if (chunk.task_id && expectedTaskId && chunk.task_id !== expectedTaskId) continue
+          if (chunk.turn_id && expectedTurnId && chunk.turn_id !== expectedTurnId) continue
         }
 
         if (!streamStartTime) streamStartTime = Date.now()
@@ -481,17 +530,19 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
   const subscribeTask = async (
     sessionId: number,
     taskId: string,
-    questionText: string
+    questionText: string,
+    turnId?: string | null
   ) => {
     isProcessing.value = true
     currentStreamSessionId.value = sessionId
     currentTaskId.value = taskId
+    currentTurnId.value = turnId || null
     lastAbortReason.value = null
 
     const controller = new AbortController()
     currentStreamController.value = controller
     const gen = subscribeTaskStream(taskId, 0, controller.signal)
-    const outcome = await runStream(gen, sessionId, questionText, true)
+    const outcome = await runStream(gen, sessionId, questionText, true, taskId, turnId)
 
     if (currentStreamSessionId.value === sessionId) {
       currentStreamController.value = null
@@ -518,6 +569,7 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
     if (currentStreamSessionId.value === sessionId) {
       currentStreamSessionId.value = null
       currentTaskId.value = null
+      currentTurnId.value = null
       isProcessing.value = false
     }
   }
@@ -546,12 +598,15 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
       return
     }
 
+    const activeTaskId = status.active_task_id as string
     const stored = getStoredActiveTask(sessionId)
-    const questionText = stored?.question || ''
-    saveActiveTask(sessionId, status.active_task_id as string, questionText)
+    const storedMatchesBackend = stored?.taskId === activeTaskId
+    const questionText = status.active_question || (storedMatchesBackend ? stored?.question : '') || ''
+    const turnId = status.active_turn_id || (storedMatchesBackend ? stored?.turnId : null)
+    saveActiveTask(sessionId, activeTaskId, questionText, turnId)
     ensureQuestionInHistory(questionText)
     clearStreamState()
-    await subscribeTask(sessionId, status.active_task_id as string, questionText)
+    await subscribeTask(sessionId, activeTaskId, questionText, turnId)
   }
 
   const startAsk = async (
@@ -619,7 +674,7 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
             options.saveLastQuestionCache(sessionId, questionText)
           }
 
-          let submitResult: { task_id: string; status: string }
+          let submitResult: QASubmitResponse
           try {
             submitResult = await options.submitQuestion(request, cid, askOptions.persistUser)
           } catch (err: any) {
@@ -630,13 +685,25 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
           }
 
           currentTaskId.value = submitResult.task_id
-          saveActiveTask(sessionId, submitResult.task_id, questionText)
+          currentTurnId.value = submitResult.turn_id || null
+          const boundQuestion = submitResult.question || questionText
+          saveActiveTask(
+            sessionId,
+            submitResult.task_id,
+            boundQuestion,
+            submitResult.turn_id,
+          )
 
           if (submitResult.status === 'queued') {
             options.toast.warning('当前有问答正在生成，已进入排队（队列 1/1）')
           }
 
-          await subscribeTask(sessionId, submitResult.task_id, questionText)
+          await subscribeTask(
+            sessionId,
+            submitResult.task_id,
+            boundQuestion,
+            submitResult.turn_id,
+          )
         } else {
           if (sessionId && askOptions.persistUser) {
             options.saveLastQuestionCache(sessionId, questionText)
@@ -725,6 +792,7 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
         currentStreamController.value = null
         currentStreamSessionId.value = null
         currentTaskId.value = null
+        currentTurnId.value = null
         isProcessing.value = false
       }
     }
@@ -816,6 +884,7 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
     lastAbortReason,
     currentStreamSessionId,
     currentTaskId,
+    currentTurnId,
     toggleCurrentStreamResults,
     detachCurrentStream,
     attachSession,

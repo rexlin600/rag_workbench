@@ -17,7 +17,7 @@ class EvalRunResp(BaseModel):
     avg_answer_relevancy: Optional[float] = None
     avg_context_precision: Optional[float] = None
     avg_context_recall: Optional[float] = None
-    avg_answer_correctness: Optional[float] = None
+    avg_ragas_score: Optional[float] = None
     eval_tokens_used: int
     error_message: Optional[str] = None
     started_at: Optional[datetime] = None
@@ -40,17 +40,13 @@ class EvalRunCreateReq(BaseModel):
     )
     sample_method: str = Field(
         default="random",
-        description="抽样方式：random（随机抽样）/ stratified（分类抽样）",
+        description="抽样方式：目前仅支持 random（随机抽样）",
     )
     sample_size: int = Field(
         default=10,
         ge=1,
         le=10000,
         description="抽样条数，实际条数不超过数据集总量",
-    )
-    sample_categories: Optional[List[str]] = Field(
-        default=None,
-        description="分类抽样时限定的分类列表；None 或空列表表示不限制（从全量分类抽）",
     )
 
     @field_validator("collection_config")
@@ -68,13 +64,13 @@ class EvalRunCreateReq(BaseModel):
             raise ValueError(f"collection_config 缺少字段: {', '.join(missing)}")
         return v
 
-    @field_validator("sample_categories")
+    @field_validator("sample_method")
     @classmethod
-    def clean_categories(cls, v: Optional[List[str]]) -> Optional[List[str]]:
-        if not v:
-            return None
-        cleaned = [c.strip() for c in v if c and c.strip()]
-        return cleaned or None
+    def normalize_sample_method(cls, v: str) -> str:
+        method = (v or "random").strip().lower()
+        if method != "random":
+            raise ValueError("sample_method 仅支持 random")
+        return method
 
 
 class EvalRunItemResp(BaseModel):
@@ -83,16 +79,13 @@ class EvalRunItemResp(BaseModel):
     eval_set_item_id: int
     question: str
     ground_truth: str
-    category: Optional[str] = None
-    difficulty: Optional[str] = None
-    query_kind: Optional[str] = "single"
     generated_answer: Optional[str] = None
     retrieved_contexts: Optional[List[str]] = None
     faithfulness: Optional[float] = None
     answer_relevancy: Optional[float] = None
     context_precision: Optional[float] = None
     context_recall: Optional[float] = None
-    answer_correctness: Optional[float] = None
+    ragas_score: Optional[float] = None
     item_tokens_used: int
     error_message: Optional[str] = None
     created_at: Optional[datetime] = None
@@ -106,24 +99,3 @@ class PaginatedRunItemsResp(BaseModel):
     total: int
     page: int
     page_size: int
-
-
-class FilterOptionsResp(BaseModel):
-    categories: List[str]
-    difficulties: List[str]
-
-
-class BreakdownRowResp(BaseModel):
-    group: str
-    count: int
-    avg_faithfulness: Optional[float] = None
-    avg_answer_relevancy: Optional[float] = None
-    avg_context_precision: Optional[float] = None
-    avg_context_recall: Optional[float] = None
-    avg_answer_correctness: Optional[float] = None
-
-
-class BreakdownResp(BaseModel):
-    by_category: List[BreakdownRowResp]
-    by_difficulty: List[BreakdownRowResp]
-    by_query_kind: List[BreakdownRowResp] = Field(default_factory=list)

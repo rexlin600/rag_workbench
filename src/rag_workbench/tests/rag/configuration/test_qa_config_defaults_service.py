@@ -152,7 +152,7 @@ class TestQAConfigDefaultsService:
         mock_session.execute = AsyncMock(return_value=_mock_single(qa_cfg))
 
         with patch.object(service, '_validate_refs', new=AsyncMock()):
-            with pytest.raises(ValueError, match="规划检索"):
+            with pytest.raises(ValueError, match="启用场景"):
                 await service.update_config({
                     "rewrite_scene": {"enabled": True, "llm_config_id": None},
                 })
@@ -248,10 +248,10 @@ class TestSanitizeMethods:
         assert _Svc._sanitize_scene_config(None) is None
         assert _Svc._sanitize_scene_config({}) is None
 
-    def test_sanitize_scene_config_enabled_without_llm_id_disables(self):
+    def test_sanitize_scene_config_preserves_invalid_state_for_validation(self):
         raw = {"enabled": True, "llm_config_id": None}
         result = _Svc._sanitize_scene_config(raw)
-        assert result["enabled"] is False
+        assert result["enabled"] is True
 
     def test_sanitize_scene_config_enabled_with_llm_id_preserved(self):
         raw = {"enabled": True, "llm_config_id": 5}
@@ -389,7 +389,7 @@ class TestValidateRefs:
             intent_llm = IntentLLMConfig()
             retrieval = RetrievalConfig()
             memory = MemoryConfig()
-            with pytest.raises(ValueError, match="未找到或未启用"):
+            with pytest.raises(ValueError, match="不存在、已禁用或已删除"):
                 await service._validate_refs(answer_llm, intent_llm, retrieval, memory)
 
     async def test_validate_refs_rerank_enabled_disabled_raises(self, mock_session):
@@ -408,7 +408,10 @@ class TestValidateRefs:
             "rag_workbench.rag.services.configuration.qa_config_defaults_service.LLMConfigService"
         ) as mock_llm_cls, patch(
             "rag_workbench.rag.services.configuration.qa_config_defaults_service.RerankConfigService"
-        ) as mock_rerank_cls:
+        ) as mock_rerank_cls, patch(
+            "rag_workbench.rag.services.configuration.qa_config_defaults_service.require_prompt_template",
+            new=AsyncMock(),
+        ):
             mock_llm_inst = AsyncMock()
             mock_llm_inst.get_orm_by_id = AsyncMock(return_value=mock_llm)
             mock_llm_cls.return_value = mock_llm_inst
@@ -417,8 +420,8 @@ class TestValidateRefs:
             mock_rerank_inst.get_by_id = AsyncMock(return_value=mock_rerank)
             mock_rerank_cls.return_value = mock_rerank_inst
 
-            answer_llm = AnswerLLMConfig(llm_config_id=1, prompt_template_mode="default")
-            intent_llm = IntentLLMConfig()
+            answer_llm = AnswerLLMConfig(llm_config_id=1, prompt_template_id=1)
+            intent_llm = IntentLLMConfig(llm_config_id=1, prompt_template_id=12)
             retrieval = RetrievalConfig(enable_rerank=True, rerank_model_id=2)
             memory = MemoryConfig()
             with pytest.raises(ValueError, match="未找到或未启用 Rerank 配置"):
@@ -438,13 +441,18 @@ class TestValidateRefs:
 
         with patch(
             "rag_workbench.rag.services.configuration.qa_config_defaults_service.LLMConfigService"
-        ) as mock_llm_cls:
+        ) as mock_llm_cls, patch(
+            "rag_workbench.rag.services.configuration.qa_config_defaults_service.require_prompt_template",
+            new=AsyncMock(),
+        ):
             mock_inst = AsyncMock()
-            mock_inst.get_orm_by_id = AsyncMock(side_effect=[mock_llm, mock_scene_llm])
+            mock_inst.get_orm_by_id = AsyncMock(
+                side_effect=[mock_llm, mock_llm, mock_scene_llm]
+            )
             mock_llm_cls.return_value = mock_inst
 
-            answer_llm = AnswerLLMConfig(llm_config_id=1, prompt_template_mode="default")
-            intent_llm = IntentLLMConfig()
+            answer_llm = AnswerLLMConfig(llm_config_id=1, prompt_template_id=1)
+            intent_llm = IntentLLMConfig(llm_config_id=2, prompt_template_id=12)
             retrieval = RetrievalConfig()
             memory = MemoryConfig()
             memory_scene = MagicMock()
@@ -456,44 +464,35 @@ class TestValidateRefs:
             with pytest.raises(ValueError, match="未找到或未启用"):
                 await service._validate_refs(answer_llm, intent_llm, retrieval, memory)
 
-    async def test_validate_refs_disabled_non_default_preset_allowed(self, mock_session):
-        """非默认 Preset 引用已禁用模型时，不应阻断整份配置保存。"""
-        service = _Svc(mock_session)
+    def test_answer_config_collapses_legacy_default_preset(self):
         from rag_workbench.schemas.configuration.dto.qa_config_sections_dto import (
             AnswerLLMConfig,
-            AnswerLLMPreset,
-            IntentLLMConfig,
-            RetrievalConfig,
-            MemoryConfig,
         )
 
-        enabled = MagicMock(is_enabled=True, deleted_flag=False)
-        disabled = MagicMock(is_enabled=False, deleted_flag=False)
+        config = AnswerLLMConfig.model_validate({
+            "prompt_template_mode": "system",
+            "presets": [
+                {"id": "first", "llm_config_id": 11, "prompt_template_id": 101},
+                {
+                    "id": "default",
+                    "llm_config_id": 23,
+                    "prompt_template_id": 102,
+                    "is_default": True,
+                },
+            ],
+        })
 
-        with patch(
-            "rag_workbench.rag.services.configuration.qa_config_defaults_service.LLMConfigService"
-        ) as mock_llm_cls:
-            mock_inst = AsyncMock()
-            mock_inst.get_orm_by_id = AsyncMock(side_effect=[enabled, disabled])
-            mock_llm_cls.return_value = mock_inst
+        assert config.llm_config_id == 23
+        assert config.prompt_template_id == 102
+        assert "presets" not in config.model_dump()
 
-            answer_llm = AnswerLLMConfig(presets=[
-                AnswerLLMPreset(id="p-default", llm_config_id=15, is_default=True),
-                AnswerLLMPreset(id="p-disabled", llm_config_id=23, is_default=False),
-            ])
-            intent_llm = IntentLLMConfig()
-            retrieval = RetrievalConfig()
-            memory = MemoryConfig()
-            await service._validate_refs(answer_llm, intent_llm, retrieval, memory)
-
-    async def test_validate_refs_disabled_default_preset_raises(self, mock_session):
+    async def test_validate_refs_disabled_default_llm_raises(self, mock_session):
         service = _Svc(mock_session)
         from rag_workbench.schemas.configuration.dto.qa_config_sections_dto import (
             AnswerLLMConfig,
-            AnswerLLMPreset,
             IntentLLMConfig,
-            RetrievalConfig,
             MemoryConfig,
+            RetrievalConfig,
         )
 
         disabled = MagicMock(is_enabled=False, deleted_flag=False)
@@ -505,73 +504,12 @@ class TestValidateRefs:
             mock_inst.get_orm_by_id = AsyncMock(return_value=disabled)
             mock_llm_cls.return_value = mock_inst
 
-            answer_llm = AnswerLLMConfig(presets=[
-                AnswerLLMPreset(id="p-default", llm_config_id=23, is_default=True),
-            ])
+            answer_llm = AnswerLLMConfig(llm_config_id=23, prompt_template_id=1)
             intent_llm = IntentLLMConfig()
             retrieval = RetrievalConfig()
             memory = MemoryConfig()
             with pytest.raises(ValueError, match="未找到或未启用"):
                 await service._validate_refs(answer_llm, intent_llm, retrieval, memory)
-
-
-class TestGetActiveConfigPresetEnabledFlag:
-    async def test_get_active_config_marks_preset_llm_enabled(self, mock_session):
-        service = QAConfigDefaultsService(mock_session)
-        qa_cfg = _make_qa_config()
-        qa_cfg.answer_llm_config = {
-            "prompt_template_mode": "system",
-            "presets": [
-                {"id": "p-on", "llm_config_id": 1, "is_default": True},
-                {"id": "p-off", "llm_config_id": 2, "is_default": False},
-                {"id": "p-missing", "llm_config_id": 99, "is_default": False},
-            ],
-        }
-        mock_session.execute = AsyncMock(return_value=_mock_single(qa_cfg))
-
-        enabled = MagicMock(
-            is_enabled=True,
-            deleted_flag=False,
-            model_display_name="On",
-            model_name="on",
-            provider_display_name="P",
-            provider="p",
-            supports_reasoning=False,
-            sort_order=0,
-        )
-        disabled = MagicMock(
-            is_enabled=False,
-            deleted_flag=False,
-            model_display_name="Off",
-            model_name="off",
-            provider_display_name="P",
-            provider="p",
-            supports_reasoning=False,
-            sort_order=1,
-        )
-
-        async def orm_by_id(config_id):
-            return {1: enabled, 2: disabled}.get(config_id)
-
-        with patch(
-            "rag_workbench.rag.services.configuration.qa_config_defaults_service.LLMConfigService"
-        ) as mock_llm_cls, patch(
-            "rag_workbench.rag.services.configuration.qa_config_defaults_service.RerankConfigService"
-        ):
-            mock_llm_inst = AsyncMock()
-            mock_llm_inst.get_orm_by_id = AsyncMock(side_effect=orm_by_id)
-            mock_llm_cls.return_value = mock_llm_inst
-
-            result = await service.get_active_config()
-
-        presets = result["answer_llm_config"]["presets"]
-        by_id = {p["id"]: p for p in presets}
-        assert set(by_id) == {"p-on", "p-off", "p-missing"}
-        assert by_id["p-on"]["llm_is_enabled"] is True
-        assert by_id["p-off"]["llm_is_enabled"] is False
-        assert by_id["p-missing"]["llm_is_enabled"] is False
-
-
 class TestGetActiveConfigWithRelatedObjects:
     async def test_get_active_config_with_llm_not_found_uses_none(self, mock_session):
         service = QAConfigDefaultsService(mock_session)

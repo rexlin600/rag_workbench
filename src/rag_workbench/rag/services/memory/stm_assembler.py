@@ -4,7 +4,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-
 CountTokens = Callable[[str], int]
 
 
@@ -13,6 +12,9 @@ class StmTurn:
     user: str
     assistant: str = ""
     assistant_rating: Optional[bool] = None
+    turn_id: Optional[str] = None
+    user_message_id: Optional[int] = None
+    assistant_message_id: Optional[int] = None
 
 
 @dataclass
@@ -82,27 +84,45 @@ def build_planner_rewrite_context(
     turns: Sequence[Any],
     summary: Optional[str],
     stm_tail_turns: int,
+    memory_token_budget: int = 2000,
+    count_tokens: Optional[CountTokens] = None,
 ) -> str:
-    """规划检索只用最近 min(2, k) 轮 + 摘要，避免把 50 轮全文送给规划 LLM。"""
+    """按配置轮数和记忆预算构造规划上下文，优先保留较新的完成 turn。"""
     from rag_workbench.utils.memory_format_util import format_planner_history
 
     k = max(0, int(stm_tail_turns or 0))
-    n = min(2, k)
-    tail = list(turns)[-n:] if n and turns else []
-    pairs = []
-    for t in tail:
-        if isinstance(t, StmTurn):
-            pairs.append((t.user or "", t.assistant or ""))
-        elif isinstance(t, dict):
-            pairs.append((t.get("q") or t.get("user") or "", t.get("a") or t.get("assistant") or ""))
-    text = format_planner_history(pairs) if pairs else ""
+    tail = list(turns)[-k:] if k and turns else []
+
+    def to_pair(turn: Any) -> tuple[str, str]:
+        if isinstance(turn, StmTurn):
+            return turn.user or "", turn.assistant or ""
+        if isinstance(turn, dict):
+            return turn.get("q") or turn.get("user") or "", turn.get("a") or turn.get("assistant") or ""
+        return "", ""
+
+    pairs = [to_pair(t) for t in tail]
+    pairs = [(q, a) for q, a in pairs if q]
+    counter = count_tokens or (lambda text: max(1, len(text) // 3) if text else 0)
+    budget = max(1, int(memory_token_budget or 1))
     summary_use = (summary or "").strip()
-    parts: List[str] = []
-    if summary_use:
-        parts.append(f"【会话摘要】\n{summary_use}")
-    if text:
-        parts.append(text)
-    return "\n\n".join(parts).strip()
+
+    def render() -> str:
+        parts: List[str] = []
+        if summary_use:
+            parts.append(f"【会话摘要】\n{summary_use}")
+        history = format_planner_history(pairs) if pairs else ""
+        if history:
+            parts.append(history)
+        return "\n\n".join(parts).strip()
+
+    while pairs and counter(render()) > budget:
+        pairs.pop(0)
+    text = render()
+    if counter(text) > budget and summary_use:
+        max_chars = max(0, budget * 3)
+        summary_use = summary_use[:max_chars]
+        text = render()
+    return text
 
 
 def assembled_to_dict(assembled: AssembledMemory) -> Dict[str, Any]:
@@ -113,6 +133,9 @@ def assembled_to_dict(assembled: AssembledMemory) -> Dict[str, Any]:
                 "user": t.user,
                 "assistant": t.assistant,
                 "assistant_rating": t.assistant_rating,
+                "turn_id": t.turn_id,
+                "user_message_id": t.user_message_id,
+                "assistant_message_id": t.assistant_message_id,
             }
             for t in assembled.tail
         ],
@@ -131,6 +154,9 @@ def assembled_from_dict(data: Optional[Dict[str, Any]]) -> Optional[AssembledMem
             user=t.get("user") or "",
             assistant=t.get("assistant") or "",
             assistant_rating=t.get("assistant_rating"),
+            turn_id=t.get("turn_id"),
+            user_message_id=t.get("user_message_id"),
+            assistant_message_id=t.get("assistant_message_id"),
         )
         for t in (data.get("tail") or [])
         if isinstance(t, dict)
@@ -218,6 +244,7 @@ def assemble_memory(
         "memory_recent_turns_preview": [
             {"q": (t.user or "")[:80], "a": (t.assistant or "")[:80]} for t in tail[:3]
         ],
+        "memory_turn_ids": [t.turn_id for t in tail if t.turn_id],
     }
     return AssembledMemory(
         summary=summary_use,
@@ -252,19 +279,8 @@ def assembled_to_chat_messages(
 ) -> List[Dict[str, str]]:
     messages: List[Dict[str, str]] = []
     system = (system_prompt or "").strip()
-    extra_blocks: List[str] = []
-    if assembled.profile_block:
-        extra_blocks.append(assembled.profile_block)
-    if assembled.long_term_facts:
-        extra_blocks.append(
-            "【长期记忆】\n" + "\n".join(f"- {fact}" for fact in assembled.long_term_facts)
-        )
-    if extra_blocks:
-        system = (system + "\n\n" + "\n\n".join(extra_blocks)).strip()
     if system:
         messages.append({"role": "system", "content": system})
-    if assembled.summary:
-        messages.append({"role": "system", "content": "【会话摘要】\n" + assembled.summary})
     for turn in assembled.tail:
         if turn.user:
             messages.append({"role": "user", "content": turn.user})

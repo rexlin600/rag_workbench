@@ -8,10 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.core.database import get_session
 from rag_workbench.schemas.eval.eval_run_schema import (
-    BreakdownResp,
     EvalRunCreateReq,
     EvalRunResp,
-    FilterOptionsResp,
     PaginatedRunItemsResp,
 )
 from rag_workbench.rag.services.eval.eval_run_service import (
@@ -46,7 +44,7 @@ async def create_run(
 ):
     llm_record = (
         await session.execute(
-            select(LLMConfig).where(LLMConfig.id == data.llm_config_id, LLMConfig.deleted_flag == False)
+            select(LLMConfig).where(LLMConfig.id == data.llm_config_id, LLMConfig.deleted_flag == False)  # noqa: E712
         )
     ).scalar_one_or_none()
     if not llm_record:
@@ -61,18 +59,9 @@ async def create_run(
         name=data.name,
         llm_config_id=data.llm_config_id,
         collection_config=data.collection_config,
-        sample_config=build_sample_config(
-            data.sample_method,
-            data.sample_size,
-            data.sample_categories,
-        ),
+        sample_config=build_sample_config(data.sample_method, data.sample_size),
     )
-    _spawn_execute_run(
-        run.id,
-        data.sample_method,
-        data.sample_size,
-        data.sample_categories,
-    )
+    _spawn_execute_run(run.id, data.sample_method, data.sample_size)
     return run
 
 
@@ -85,32 +74,16 @@ async def get_run(run_id: int, session: AsyncSession = Depends(get_session)):
     return run
 
 
-@router.get("/{run_id}/filter-options", summary="过滤器选项（category/difficulty 去重列表）", response_model=FilterOptionsResp)
-async def get_run_filter_options(run_id: int, session: AsyncSession = Depends(get_session)):
-    svc = EvalRunService(session)
-    categories, difficulties = await svc.get_filter_options(run_id)
-    return {"categories": categories, "difficulties": difficulties}
-
-
-@router.get("/{run_id}/breakdown", summary="分组明细（按 category/difficulty 的指标均值）", response_model=BreakdownResp)
-async def get_run_breakdown(run_id: int, session: AsyncSession = Depends(get_session)):
-    svc = EvalRunService(session)
-    return await svc.get_breakdown(run_id)
-
-
-@router.get("/{run_id}/items", summary="每题结果（分页，支持 category/difficulty 过滤）", response_model=PaginatedRunItemsResp)
+@router.get("/{run_id}/items", summary="每题结果（分页）", response_model=PaginatedRunItemsResp)
 async def get_run_items(
     run_id: int,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=500),
-    category: Optional[str] = Query(default=None),
-    difficulty: Optional[str] = Query(default=None),
     session: AsyncSession = Depends(get_session),
 ):
     svc = EvalRunService(session)
     items, total = await svc.get_run_items(
         run_id=run_id, page=page, page_size=page_size,
-        category=category, difficulty=difficulty,
     )
     return {"items": items, "total": total, "page": page, "page_size": page_size}
 
@@ -125,10 +98,8 @@ async def retry_run(run_id: int, session: AsyncSession = Depends(get_session)):
     if not run:
         raise HTTPException(status_code=404, detail="评估运行不存在")
 
-    method, size, categories = resolve_sample_args(
-        None, None, None, run.sample_config,
-    )
-    _spawn_execute_run(run.id, method, size, categories)
+    method, size = resolve_sample_args(None, None, run.sample_config)
+    _spawn_execute_run(run.id, method, size)
     return run
 
 
@@ -145,14 +116,12 @@ def _spawn_execute_run(
     run_id: int,
     sample_method: Optional[str],
     sample_size: Optional[int],
-    sample_categories: Optional[List[str]],
 ) -> None:
     task = asyncio.create_task(
         execute_run(
             run_id,
             sample_method=sample_method,
             sample_size=sample_size,
-            sample_categories=sample_categories,
         )
     )
     _background_tasks.add(task)

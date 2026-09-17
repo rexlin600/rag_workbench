@@ -41,9 +41,9 @@ def test_submit_rejects_top_k_above_retrieve_n_cap():
     assert "top_k" in str(exc.value)
 
 
-def test_submit_coerces_numeric_preset_id():
-    req = DocumentQASubmitRequest.model_validate(_payload(preset_id=3))
-    assert req.preset_id == "3"
+def test_submit_accepts_answer_llm_config_id():
+    req = DocumentQASubmitRequest.model_validate(_payload(answer_llm_config_id=7))
+    assert req.answer_llm_config_id == 7
 
 
 def test_submit_allows_persist_user_false():

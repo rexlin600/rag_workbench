@@ -242,8 +242,8 @@
           :is-processing="isSessionStreaming"
           :max-length="MAX_INPUT_LENGTH"
           :hint-text="composerHintText"
-          :presets="availablePresets"
-          v-model:selected-preset-id="selectedPresetId"
+          :models="availableAnswerLLMs"
+          v-model:selected-model-id="selectedAnswerLLMId"
           v-model:thinking-enabled="thinkingEnabled"
           @send="onComposerSend"
           @stop="stopGenerating"
@@ -410,6 +410,7 @@ import {
 import { listActiveQATasks, submitQATask } from '@/services/chat/documentQAApi'
 import { listCollections, type CollectionInfo } from '@/services/pipeline/collectionApi'
 import { getEmbeddingModels, type EmbeddingModel } from '@/services/ai-config/embeddingModelApi'
+import { getLLMConfigs, type LLMConfig } from '@/services/ai-config/llmConfigApi'
 import { getQAConfigDefaults, type QAConfigDefaults } from '@/services/qa-config/chatConfigApi'
 import { getVectorDatabases, type VectorDatabase } from '@/services/ai-config/vectorDatabaseApi'
 import DocumentRetrievalLoadingItem from '@/components/chat/DocumentRetrievalLoadingItem.vue'
@@ -557,28 +558,28 @@ const rerankThreshold = ref(0.0)
 
 // 提示词和 LLM 配置（从全局默认配置加载）
 const promptConfig = ref<any>({ prompt_template_mode: 'system' })
-const llmConfig = ref<any>({})
 const loadingDefaults = ref(false)
 
-// 多 preset 支持
-const availablePresets = ref<any[]>([])
-const selectedPresetId = ref<string | null>(null)
+// 所有候选应答模型直接来自 AI 配置。
+const availableAnswerLLMs = ref<LLMConfig[]>([])
+const selectedAnswerLLMId = ref<number | null>(null)
 const thinkingEnabled = ref<boolean>(false)
 
-/** 从 preset 的 provider_extra 检测思考模式状态（兼容 Alibaba enable_thinking 和 DeepSeek/Bytedance/ZhipuAI thinking.type）*/
-const detectThinkingFromPreset = (preset: any): boolean => {
-  if (!preset?.thinking?.supported) return false
-  const pe = preset.llm_parameters?.provider_extra
+/** 从 AI 模型配置检测默认思考模式。 */
+const detectThinkingFromModel = (model?: LLMConfig): boolean => {
+  if (!model?.supports_reasoning) return false
+  const pe = model.provider_extra
   if (!pe) return false
   if (typeof pe.enable_thinking === 'boolean') return pe.enable_thinking
-  if (pe.thinking?.type === 'enabled') return true
+  if (pe.thinking && typeof pe.thinking === 'object'
+    && (pe.thinking as Record<string, unknown>).type === 'enabled') return true
   return false
 }
 
-watch(selectedPresetId, (newId) => {
-  const preset = availablePresets.value.find((p: any) => p.id === newId)
-  if (preset) {
-    thinkingEnabled.value = detectThinkingFromPreset(preset)
+watch(selectedAnswerLLMId, (newId) => {
+  const model = availableAnswerLLMs.value.find(item => item.id === newId)
+  if (model) {
+    thinkingEnabled.value = detectThinkingFromModel(model)
   }
 })
 
@@ -587,24 +588,14 @@ const applyQADefaultsToLocalState = (data: QAConfigDefaults) => {
     prompt_template_mode: data.answer_llm_config?.prompt_template_mode || 'system',
     prompt_template_id: data.answer_llm_config?.prompt_template_id
   }
-  llmConfig.value = {
-    llm_provider: data.llm_config?.provider,
-    llm_model: data.llm_config?.model_name,
-    llm_parameters: data.answer_llm_config?.llm_parameters || {}
-  }
-  const presets = (data.answer_llm_config?.presets || []).filter(
-    (p: any) => p.llm_is_enabled === true
+  const configuredDefaultId = data.answer_llm_config?.llm_config_id ?? null
+  const currentStillValid = availableAnswerLLMs.value.some(
+    model => model.id === selectedAnswerLLMId.value,
   )
-  availablePresets.value = presets
-  if (presets.length > 0) {
-    const currentStillValid = presets.some((p: any) => p.id === selectedPresetId.value)
-    if (!currentStillValid) {
-      const defaultPreset = presets.find((p: any) => p.is_default) ?? presets[0]
-      selectedPresetId.value = defaultPreset.id
-      thinkingEnabled.value = detectThinkingFromPreset(defaultPreset)
-    }
-  } else {
-    selectedPresetId.value = null
+  if (!currentStillValid) {
+    const selected = availableAnswerLLMs.value.find(model => model.id === configuredDefaultId)
+    selectedAnswerLLMId.value = selected?.id ?? null
+    thinkingEnabled.value = detectThinkingFromModel(selected)
   }
   retrieveN.value = data.retrieval_config?.retrieve_n || 100
   topK.value = data.retrieval_config?.top_k || 10
@@ -1584,6 +1575,25 @@ const loadQAConfigDefaults = async () => {
   }
 }
 
+const loadAnswerLLMs = async () => {
+  try {
+    const res = await getLLMConfigs(1, 200)
+    availableAnswerLLMs.value = res.success
+      ? res.data.items.filter(model => model.is_enabled)
+      : []
+    const configuredDefaultId = qaDefaults.value?.answer_llm_config?.llm_config_id
+    const selected = availableAnswerLLMs.value.find(model => model.id === selectedAnswerLLMId.value)
+      ?? availableAnswerLLMs.value.find(model => model.id === configuredDefaultId)
+      ?? null
+    selectedAnswerLLMId.value = selected?.id ?? null
+    thinkingEnabled.value = detectThinkingFromModel(selected)
+  } catch (error) {
+    logger.error('加载应答模型失败:', error)
+    availableAnswerLLMs.value = []
+    selectedAnswerLLMId.value = null
+  }
+}
+
 // 跳转到问答编排页面
 const goToConfigPage = () => {
   router.push({ path: '/qa-config/chat', query: { section: 'kb' } })
@@ -1656,12 +1666,12 @@ const buildRequestPayload = (questionText: string) => ({
   rerank_top_n: rerankModel.value ? topK.value : undefined,
   rerank_threshold: rerankModel.value && rerankThreshold.value > 0 ? rerankThreshold.value : undefined,
   ...promptConfig.value,
-  ...(availablePresets.value.length > 0
+  ...(selectedAnswerLLMId.value != null
     ? {
-        ...(selectedPresetId.value != null ? { preset_id: String(selectedPresetId.value) } : {}),
+        answer_llm_config_id: selectedAnswerLLMId.value,
         thinking_enabled: thinkingEnabled.value,
       }
-    : llmConfig.value),
+    : {}),
 })
 
 const saveSessionConfig = async (_sessionId: number) => {
@@ -2382,6 +2392,7 @@ onMounted(async () => {
     await Promise.all([
       loadVectorDatabases(),
       loadEmbeddingModels(),
+      loadAnswerLLMs(),
       loadQAConfigDefaults()
     ])
     await syncKnowledgeConfigState(currentSession)
@@ -2399,7 +2410,7 @@ onActivated(() => {
     activeTasksTimer = setInterval(() => { void refreshGeneratingSessions() }, 5000)
   }
   if (knowledgeChatActivated.value) {
-    void loadQAConfigDefaults()
+    void Promise.all([loadAnswerLLMs(), loadQAConfigDefaults()])
   }
   knowledgeChatActivated.value = true
 })

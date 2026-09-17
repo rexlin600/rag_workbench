@@ -1,7 +1,81 @@
 import asyncio
-from unittest.mock import MagicMock, AsyncMock, patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
 
+from rag_workbench.rag.services.chat.query_plan import QueryPlan
 from rag_workbench.tests.rag.graph.conftest import without_trace as _without_trace
+
+
+class TestResolveConfigNode:
+    def test_selects_enabled_answer_llm_by_config_id(self):
+        async def _run():
+            from rag_workbench.rag.graph.nodes import resolve_config
+            from rag_workbench.rag.services.configuration.qa_config_resolver import (
+                ResolvedQAConfig,
+            )
+            from rag_workbench.schemas.configuration.dto.qa_config_sections_dto import (
+                AnswerLLMConfig,
+                IntentLLMConfig,
+                MemoryConfig,
+                RetrievalConfig,
+            )
+
+            selected_llm = SimpleNamespace(
+                id=7,
+                provider="openai",
+                model_name="gpt-selected",
+                supports_reasoning=False,
+            )
+            base = ResolvedQAConfig(
+                answer_llm_config=AnswerLLMConfig(
+                    llm_config_id=1,
+                    llm_parameters={"provider_extra": {"old": True}},
+                    prompt_template_id=11,
+                ),
+                intent_llm_config=IntentLLMConfig(),
+                retrieval_config=RetrievalConfig(),
+                memory_config=MemoryConfig(),
+                prompt_template=SimpleNamespace(id=11),
+                answer_llm=SimpleNamespace(id=1),
+                intent_llm=None,
+                summary_llm=None,
+                rewrite_llm=None,
+                summary_scene=None,
+                rewrite_scene=None,
+                rerank_model=None,
+            )
+            request = SimpleNamespace(
+                answer_llm_config_id=7,
+                thinking_enabled=None,
+                llm_provider=None,
+                llm_model=None,
+                top_k=5,
+                threshold=None,
+                rerank_provider=None,
+                rerank_model=None,
+                force_rag=False,
+                prompt_template_id=None,
+                prompt_template_mode="system",
+            )
+
+            with patch(
+                "rag_workbench.rag.graph.nodes.QAConfigResolver.resolve_active",
+                AsyncMock(return_value=base),
+            ), patch(
+                "rag_workbench.rag.graph.nodes.LLMConfigService.get_by_id",
+                AsyncMock(return_value=selected_llm),
+            ):
+                result = _without_trace(
+                    await resolve_config({}, session=MagicMock(), request=request)
+                )
+
+            resolved = result["config"]
+            assert resolved.answer_llm is selected_llm
+            assert resolved.answer_llm_config.llm_config_id == 7
+            assert resolved.answer_llm_config.llm_parameters == {}
+            assert resolved.prompt_template.id == 11
+
+        asyncio.get_event_loop().run_until_complete(_run())
 
 
 class TestClassifyIntentNode:
@@ -13,9 +87,9 @@ class TestClassifyIntentNode:
             mock_service._classify_intent = AsyncMock(return_value="rag")
 
             mock_config = MagicMock()
-            mock_config.fast_llm = MagicMock()
-            mock_config.fast_llm_config = MagicMock()
-            mock_config.fast_llm_config.llm_parameters = {}
+            mock_config.intent_llm = MagicMock()
+            mock_config.intent_llm_config = MagicMock(llm_parameters={})
+            mock_config.intent_prompt_template = MagicMock()
 
             state = {"question": "What is RAG?", "config": mock_config}
             result = await classify_intent(state, service=mock_service)
@@ -26,7 +100,7 @@ class TestClassifyIntentNode:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
-    def test_classify_intent_chitchat_sets_early_answer(self):
+    def test_classify_intent_quick_reply_defers_generation(self):
         async def _run():
             from rag_workbench.rag.graph.nodes import classify_intent
 
@@ -34,20 +108,20 @@ class TestClassifyIntentNode:
             mock_service._classify_intent = AsyncMock(return_value="quick_reply")
 
             mock_config = MagicMock()
-            mock_config.fast_llm = MagicMock()
-            mock_config.fast_llm_config = MagicMock()
-            mock_config.fast_llm_config.llm_parameters = {}
+            mock_config.intent_llm = MagicMock()
+            mock_config.intent_llm_config = MagicMock(llm_parameters={})
+            mock_config.intent_prompt_template = MagicMock()
 
             state = {"question": "Hello!", "config": mock_config}
             result = await classify_intent(state, service=mock_service)
 
             assert result["intent"] == "quick_reply"
-            assert result["early_answer"] is not None
-            assert result["early_reason"] == "chitchat"
+            assert result["early_answer"] is None
+            assert result["early_reason"] is None
 
         asyncio.get_event_loop().run_until_complete(_run())
 
-    def test_classify_intent_out_of_scope_sets_early_answer(self):
+    def test_classify_intent_never_embeds_fixed_answer(self):
         async def _run():
             from rag_workbench.rag.graph.nodes import classify_intent
 
@@ -55,49 +129,93 @@ class TestClassifyIntentNode:
             mock_service._classify_intent = AsyncMock(return_value="quick_reply")
 
             mock_config = MagicMock()
-            mock_config.fast_llm = MagicMock()
-            mock_config.fast_llm_config = MagicMock()
-            mock_config.fast_llm_config.llm_parameters = {}
+            mock_config.intent_llm = MagicMock()
+            mock_config.intent_llm_config = MagicMock(llm_parameters={})
+            mock_config.intent_prompt_template = MagicMock()
 
             state = {"question": "What is the weather?", "config": mock_config}
             result = await classify_intent(state, service=mock_service)
 
             assert result["intent"] == "quick_reply"
-            assert result["early_answer"] is not None
-            assert result["early_reason"] == "out_of_scope"
+            assert result["early_answer"] is None
+            assert result["early_reason"] is None
 
         asyncio.get_event_loop().run_until_complete(_run())
 
 
 class TestRewriteQueryNode:
+    def test_planner_runs_for_self_contained_question(self):
+        async def _run():
+            from rag_workbench.rag.graph.nodes import rewrite_query
+
+            mock_service = MagicMock()
+            mock_service._rewrite_query = AsyncMock(
+                return_value=QueryPlan(
+                    retrieval_query="韩立击杀过的敌人有哪些？",
+                    use_history=False,
+                )
+            )
+            mock_config = MagicMock()
+            mock_config.memory_config = MagicMock()
+            mock_config.rewrite_scene = MagicMock(enabled=True, max_query_chars=1000)
+            mock_config.rewrite_llm = MagicMock()
+            mock_config.rewrite_prompt_template = MagicMock()
+            mock_request = MagicMock(session_id=1, eval_mode=False)
+            state = {
+                "question": "韩立的敌人有哪些？",
+                "config": mock_config,
+                "preloaded_context_for_rewrite": "旧问题：韩立如何击杀天哭",
+                "preloaded_long_term_memories": [],
+                "preloaded_core_memory_block": "",
+            }
+
+            result = await rewrite_query(
+                state, service=mock_service, session=MagicMock(), request=mock_request
+            )
+
+            assert result["query_text"] == "韩立击杀过的敌人有哪些？"
+            assert result["use_history"] is False
+            mock_service._rewrite_query.assert_awaited_once()
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
     def test_rewrite_query_changed(self):
         async def _run():
             from rag_workbench.rag.graph.nodes import rewrite_query
 
             mock_service = MagicMock()
-            mock_service._rewrite_query = AsyncMock(return_value="rewritten query")
-            mock_service._load_session_preferences = AsyncMock(return_value=[])
+            mock_service._rewrite_query = AsyncMock(
+                return_value=QueryPlan(
+                    retrieval_query="rewritten query",
+                    use_history=True,
+                )
+            )
 
             mock_config = MagicMock()
-            mock_config.fast_llm = MagicMock()
-            mock_config.fast_llm_config = MagicMock()
-            mock_config.fast_llm_config.llm_parameters = {}
-            mock_config.rewrite_scene = None
-            mock_config.memory_config = None
+            mock_config.rewrite_llm = MagicMock()
+            mock_config.rewrite_prompt_template = MagicMock()
+            mock_config.rewrite_scene = MagicMock(
+                enabled=True,
+                llm_parameters={},
+                max_query_chars=1000,
+            )
+            mock_config.memory_config = MagicMock(rewrite_context_enabled=True)
 
             mock_request = MagicMock()
             mock_request.session_id = "test-session"
             mock_request.eval_mode = False
 
             state = {
-                "question": "original question",
+                "question": "它后来怎么样了？",
                 "config": mock_config,
                 "memory_context": "",
+                "preloaded_context_for_rewrite": "Q: RAG\nA: 检索增强生成",
             }
             result = await rewrite_query(state, service=mock_service, session=MagicMock(), request=mock_request)
 
             assert result["query_text"] == "rewritten query"
             assert result["rewrite_applied"] is True
+            assert result["use_history"] is True
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -106,14 +224,22 @@ class TestRewriteQueryNode:
             from rag_workbench.rag.graph.nodes import rewrite_query
 
             mock_service = MagicMock()
-            mock_service._rewrite_query = AsyncMock(return_value="original question")
-            mock_service._load_session_preferences = AsyncMock(return_value=[])
+            mock_service._rewrite_query = AsyncMock(
+                return_value=QueryPlan(
+                    retrieval_query="original question",
+                    use_history=False,
+                )
+            )
 
             mock_config = MagicMock()
-            mock_config.fast_llm = MagicMock()
-            mock_config.fast_llm_config = MagicMock()
-            mock_config.fast_llm_config.llm_parameters = {}
-            mock_config.rewrite_scene = None
+            mock_config.rewrite_llm = MagicMock()
+            mock_config.rewrite_prompt_template = MagicMock()
+            mock_config.rewrite_scene = MagicMock(
+                enabled=True,
+                llm_parameters={},
+                max_query_chars=1000,
+            )
+            mock_config.memory_config = None
 
             mock_request = MagicMock()
             mock_request.session_id = None
@@ -140,6 +266,72 @@ class TestCompleteNode:
             state = {"search_results": mock_results, "search_time": 0.5}
             result = await complete(state)
             assert _without_trace(result) == {}
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_use_history_false_does_not_inject_any_preloaded_memory(self):
+        async def _run():
+            from rag_workbench.rag.graph.nodes import complete
+
+            memory_config = SimpleNamespace(
+                stm_enabled=True,
+                inject_enabled=False,
+                enabled=False,
+                stm_tail_turns=4,
+                memory_token_budget=2000,
+            )
+            state = {
+                "config": SimpleNamespace(memory_config=memory_config, answer_llm=None),
+                "question": "new independent question",
+                "use_history": False,
+                "preloaded_summary": None,
+                "preloaded_turns": [{"q": "old question", "a": "old answer"}],
+                "preloaded_long_term_memories": ["old long-term fact"],
+                "preloaded_core_memory_block": "old profile",
+            }
+            request = SimpleNamespace(session_id=1, eval_mode=False)
+
+            result = _without_trace(await complete(state, request=request))
+
+            assert result == {}
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_use_history_true_injects_configured_preloaded_turns(self):
+        async def _run():
+            from rag_workbench.rag.graph.nodes import complete
+
+            memory_config = SimpleNamespace(
+                stm_enabled=True,
+                inject_enabled=False,
+                enabled=False,
+                stm_tail_turns=4,
+                memory_token_budget=2000,
+            )
+            state = {
+                "config": SimpleNamespace(memory_config=memory_config, answer_llm=None),
+                "question": "follow-up",
+                "use_history": True,
+                "preloaded_summary": None,
+                "preloaded_turns": [{"q": "old question", "a": "old answer"}],
+                "preloaded_long_term_memories": [],
+                "preloaded_core_memory_block": "",
+            }
+            request = SimpleNamespace(session_id=1, eval_mode=False)
+
+            result = _without_trace(await complete(state, request=request))
+
+            assert result["use_history"] is True
+            assert result["assembled_memory"]["tail"] == [
+                {
+                    "user": "old question",
+                    "assistant": "old answer",
+                    "assistant_rating": None,
+                    "turn_id": None,
+                    "user_message_id": None,
+                    "assistant_message_id": None,
+                }
+            ]
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -552,11 +744,9 @@ class TestClassifyIntentAdaptive:
 
     def _make_config(self, adaptive_enabled: bool | None):
         mock_config = MagicMock()
-        mock_config.fast_llm = MagicMock()
-        mock_config.fast_llm_config = MagicMock()
-        mock_config.fast_llm_config.llm_parameters = {}
-        mock_config.intent_llm = None
-        mock_config.intent_llm_config = None
+        mock_config.intent_llm = MagicMock()
+        mock_config.intent_llm_config = MagicMock(llm_parameters={})
+        mock_config.intent_prompt_template = MagicMock()
         if adaptive_enabled is None:
             mock_config.retrieval_config = None
         else:

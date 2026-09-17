@@ -4,42 +4,19 @@
 from __future__ import annotations
 
 import asyncio
-import re
 from difflib import SequenceMatcher
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rag_workbench.engine.tokenizer import count_llm_tokens
 from rag_workbench.rag.models.chat_session import ChatSession
 from rag_workbench.rag.models.message import Message
+from rag_workbench.schemas.common.runtime_config import LLMRuntimeConfig
 from rag_workbench.schemas.configuration.dto.qa_config_sections_dto import MemoryConfig
 from rag_workbench.services.base_service import BaseService
-from rag_workbench.schemas.common.runtime_config import LLMRuntimeConfig
 from rag_workbench.utils.memory_format_util import format_memory_context
-from rag_workbench.engine.tokenizer import count_llm_tokens
-
-# ── 去噪：低价值问题词表 ──────────────────────────────────────────
-_LOW_VALUE_EXACT: frozenset = frozenset({
-    "好", "好的", "好吧", "行", "嗯", "哦", "哦哦", "啊", "噢", "嗯嗯",
-    "谢谢", "谢谢你", "谢谢了", "非常感谢", "感谢", "多谢",
-    "明白", "明白了", "懂了", "知道了", "了解", "了解了", "收到",
-    "好的好的", "可以", "没问题", "没事", "不客气",
-    "ok", "OK", "Ok", "yes", "Yes", "no", "No", "okok",
-    "继续", "继续说", "继续回答",
-})
-
-_LOW_VALUE_PATTERNS: tuple = (
-    "好的，谢谢", "谢谢你的", "感谢你的", "明白了，谢谢",
-    "了解了，谢谢", "好的，我知道了", "知道了，谢谢",
-)
-
-_LOW_VALUE_Q_MAX_LEN = 12
-_MIN_MEANINGFUL_LEN = 15
-
-# 用于统计 Q+A 中有效词字符总数（中文字、ASCII 字母数字、下划线）
-_WORD_CHAR_RE = re.compile(r'[^\s\W]')
-_SUBSTANCE_MIN_WORD_CHARS = 4  # Q+A 合计至少 4 个词字符才视为有实质内容
 
 
 class MemoryBuilderService(BaseService):
@@ -47,23 +24,6 @@ class MemoryBuilderService(BaseService):
 
     def __init__(self, session: AsyncSession):
         super().__init__(session)
-
-    @staticmethod
-    def _detect_coreference_need(question: str) -> bool:
-        """检测问题是否含代词/指代词，需要历史上下文做消解。纯规则，无 LLM 调用。"""
-        _COREFERENCE_PATTERNS = (
-            r'[它这他她其该此][们个件项点种方面级次份位]?',  # 代词及其量词
-            r'这个|那个|这些|那些|其中|其他|其余|两者|双方|其后|随后',
-            r'上述|前述|此前|刚才|上个|上一个|前一个|上面说|之前提到',
-            r'的关系|的影响|的情况|的意思',  # 隐含指代的宾语
-            r'继续.{0,4}说|接着.{0,4}说|再说一下|还有.{0,6}呢|然后.{0,6}呢',
-            r'(是什么|怎么|为什么|如何|有哪些)[^，。！？\s]{0,10}[？?]?$',  # 省略主语短问句
-        )
-        q = question.strip()
-        for pattern in _COREFERENCE_PATTERNS:
-            if re.search(pattern, q):
-                return True
-        return False
 
     async def extract_short_term_memory_for_rewrite(
         self,
@@ -77,7 +37,7 @@ class MemoryBuilderService(BaseService):
 
         将最近 N 轮历史提供给检索规划 LLM，由其生成离开对话也能检索的查询。
 
-        返回: (summary, denoised_turns, memory_text_for_rewrite)
+        返回: (summary, configured_turns, memory_text_for_rewrite)
         """
         # 1. 读取会话摘要（长期记忆）
         summary = None
@@ -87,13 +47,14 @@ class MemoryBuilderService(BaseService):
         if session_row:
             summary = session_row.summary
 
-        # 2. 加载、去噪并返回会话全量历史（作为重写阶段的完整上下文视野）
-        # 为了防止极端长会话导致 Token 溢出，内部设置 50 轮的硬上限，通常足以覆盖完整的短期记忆
-        max_session_turns = 50
-        denoised_turns, _, _, _ = await self._extract_short_term_memory(
+        # 2. 严格按业务配置的轮数加载历史。
+        from rag_workbench.rag.services.memory.stm_assembler import stm_tail_turns_of
+
+        configured_turns = stm_tail_turns_of(memory_config)
+        configured_history_turns, _, _, _ = await self._extract_short_term_memory(
             session_id,
-            max_session_turns,
-            scan_limit_turns=max_session_turns,
+            configured_turns,
+            scan_limit_turns=configured_turns,
             dedup_threshold=memory_config.dedup_threshold,
             current_question="",
             collection_name=collection_name,
@@ -101,17 +62,20 @@ class MemoryBuilderService(BaseService):
 
         from rag_workbench.rag.services.memory.stm_assembler import (
             build_planner_rewrite_context,
-            stm_tail_turns_of,
+            memory_token_budget_of,
         )
 
         memory_text_for_rewrite = build_planner_rewrite_context(
-            denoised_turns or [], summary, stm_tail_turns_of(memory_config)
+            configured_history_turns or [],
+            summary,
+            stm_tail_turns_of(memory_config),
+            memory_token_budget_of(memory_config),
         )
         self.logger.debug(
-            "[预加载记忆] 规划上下文 去噪轮次=%d 规划尾巴+摘要 问题=%r",
-            len(denoised_turns or []), current_question[:40],
+            "[预加载记忆] 规划上下文 配置轮次=%d 问题=%r",
+            len(configured_history_turns or []), current_question[:40],
         )
-        return summary, denoised_turns, memory_text_for_rewrite
+        return summary, configured_history_turns, memory_text_for_rewrite
 
 
     async def build(
@@ -127,7 +91,7 @@ class MemoryBuilderService(BaseService):
     ) -> tuple[str, Dict[str, object]]:
         """构建最终注入 LLM 的记忆上下文。
 
-        preloaded: 若提供 (summary, denoised_turns)，跳过 DB 加载和去噪去重阶段，
+        preloaded: 若提供 (summary, configured_turns)，跳过 DB 加载阶段，
         直接对预加载轮次做相关性评分（用于"先重写后评分"的两阶段流程）。
         """
         if not memory_config.enabled:
@@ -137,7 +101,7 @@ class MemoryBuilderService(BaseService):
         relevance_min_score = memory_config.relevance_min_score
 
         if preloaded is not None:
-            # 两阶段流程：使用外部传入的已去噪数据，两次 embed 调用并行执行
+            # 两阶段流程：使用外部传入的配置轮次，两次 embed 调用并行执行
             summary, preloaded_turns = preloaded
             candidate_count = len(preloaded_turns)
             self.logger.debug("[记忆摘要] 是否存在=%s 来源=预加载", "是" if summary and summary.strip() else "否")
@@ -170,11 +134,13 @@ class MemoryBuilderService(BaseService):
                 summary = session_row.summary
             self.logger.debug("[记忆摘要] 是否存在=%s 来源=会话", "是" if summary and summary.strip() else "否")
 
-            max_session_turns = 50
+            from rag_workbench.rag.services.memory.stm_assembler import stm_tail_turns_of
+
+            configured_turns = stm_tail_turns_of(memory_config)
             related_top_n_data, relevance_mode, after_filter_count, candidate_count = await self._extract_short_term_memory(
                 session_id,
-                memory_config.related_top_n,
-                scan_limit_turns=max_session_turns,
+                configured_turns,
+                scan_limit_turns=configured_turns,
                 dedup_threshold=memory_config.dedup_threshold,
                 current_question=current_question,
                 relevance_min_score=relevance_min_score,
@@ -373,7 +339,7 @@ class MemoryBuilderService(BaseService):
         *,
         quiet: bool = False,
     ) -> Tuple[List[Dict], str, int]:
-        """对已去噪的轮次做相关性评分、语义过滤和语义去重，返回 (selected_turns, mode, after_filter_count)。"""
+        """对配置轮次做相关性评分和去重，返回 (selected_turns, mode, after_filter_count)。"""
         if not current_question or not collected:
             original_count = len(collected)
             if len(collected) > turns:
@@ -496,7 +462,7 @@ class MemoryBuilderService(BaseService):
         embed_fn=None,
         collection_name: Optional[str] = None,
     ) -> Tuple[List[Dict[str, Optional[str]]], str, int, int]:
-        """加载、去噪、去重后调用 _apply_relevance 做相关性筛选，返回 (turns, mode, after_filter_count, pre_relevance_count)。"""
+        """加载配置轮次后调用 _apply_relevance，返回 (turns, mode, after_filter_count, pre_relevance_count)。"""
         if turns <= 0:
             return [], "none", 0, 0
 
@@ -513,13 +479,71 @@ class MemoryBuilderService(BaseService):
             return [], "none", 0, 0
 
         collected: List[Dict[str, Any]] = []
+        identified: Dict[str, Dict[str, Message]] = {}
+        legacy_rows: List[Message] = []
+        cross_collection_skipped = 0
+
+        def _identity_value(value: Any) -> Optional[str]:
+            if value is None or "Mock" in type(value).__name__:
+                return None
+            text = str(value).strip()
+            return text or None
+
+        for msg in rows:
+            turn_id = _identity_value(getattr(msg, "turn_id", None))
+            if turn_id:
+                role = (msg.role or "").lower()
+                if role in {"user", "assistant"}:
+                    identified.setdefault(turn_id, {})[role] = msg
+            else:
+                legacy_rows.append(msg)
+
+        for turn_id, pair in identified.items():
+            user_msg = pair.get("user")
+            assistant_msg = pair.get("assistant")
+            if not user_msg or not assistant_msg:
+                continue
+            reply_to = getattr(assistant_msg, "reply_to_message_id", None)
+            if "Mock" in type(reply_to).__name__:
+                reply_to = None
+            if reply_to is not None and int(reply_to) != int(user_msg.id):
+                self.logger.warning(
+                    "[记忆] 跳过 reply_to 不匹配的 turn turn_id=%s q_id=%s a_id=%s",
+                    turn_id,
+                    user_msg.id,
+                    assistant_msg.id,
+                )
+                continue
+            rating = getattr(assistant_msg, "rating", None)
+            if rating is False:
+                continue
+            stats = (
+                assistant_msg.statistics_data
+                if isinstance(assistant_msg.statistics_data, dict)
+                else {}
+            )
+            answer_collection = stats.get("collection_name")
+            if collection_name and answer_collection and answer_collection != collection_name:
+                cross_collection_skipped += 1
+                continue
+            collected.append(
+                {
+                    "q": user_msg.content,
+                    "a": assistant_msg.content,
+                    "q_id": user_msg.id,
+                    "a_id": assistant_msg.id,
+                    "rating": rating if rating is True else None,
+                    "turn_id": turn_id,
+                }
+            )
+
+        collected.sort(key=lambda item: int(item.get("q_id") or 0))
+
         pending_answer: Optional[str] = None
         pending_answer_id: Optional[int] = None
         pending_answer_collection: Optional[str] = None
         pending_rating: Optional[bool] = None
-        cross_collection_skipped = 0
-
-        for msg in rows:
+        for msg in legacy_rows:
             role = (msg.role or "").lower()
             if role == "assistant" and pending_answer is None:
                 pending_answer = msg.content
@@ -561,30 +585,15 @@ class MemoryBuilderService(BaseService):
                 pending_answer_collection = None
                 pending_rating = None
 
-        collected.reverse()  # 恢复时间正序
-
-        def _q_preview(turn: Dict) -> str:
-            return (turn.get("q") or "")[:30].replace("\n", " ")
+        # legacy_rows 按 id 倒序扫描，刚追加的兼容轮次需要单独恢复正序；
+        # identified 轮次已经按 q_id 正序，因此最后统一排序即可。
+        collected.sort(key=lambda item: int(item.get("q_id") or 0))
 
         after_read = len(collected)
 
         self.logger.info(
             "[记忆] 步骤=历史加载，扫描上限=%d轮，预读=%d条消息(每轮含1问+1答)，配对成功=%d轮，跨知识库过滤=%d轮",
             scan_limit_turns, limit, after_read, cross_collection_skipped,
-        )
-
-        # ── 去噪：过滤低价值轮次 ──
-        removed_noise = [t for t in collected if self._is_low_value_turn(t["q"], t["a"])]
-        collected = [t for t in collected if not self._is_low_value_turn(t["q"], t["a"])]
-        if removed_noise:
-            self.logger.debug(
-                "[记忆] 去噪详情 | 被过滤问题: %s", " / ".join(_q_preview(t) for t in removed_noise),
-            )
-
-        after_denoise = len(collected)
-        self.logger.info(
-            "[记忆] 步骤=低价值过滤，规则=去除寒暄/确认/口头反馈，输入=%d轮，过滤后=%d轮，去除%d",
-            after_read, after_denoise, after_read - after_denoise,
         )
 
         pre_relevance_count = len(collected)
@@ -596,42 +605,6 @@ class MemoryBuilderService(BaseService):
             embed_fn=embed_fn,
         )
         return selected, mode, after_filter, pre_relevance_count
-
-    @staticmethod
-    def _is_low_value_turn(q: str, a: str) -> bool:
-        q_s = (q or "").strip()
-        a_s = (a or "").strip()
-
-        if len(q_s) <= _LOW_VALUE_Q_MAX_LEN and q_s in _LOW_VALUE_EXACT:
-            return True
-
-        for p in _LOW_VALUE_PATTERNS:
-            if q_s.startswith(p):
-                remainder = q_s[len(p):].strip().lstrip("，。！, .")
-                if not remainder or (
-                    not re.search(r'\d', remainder)
-                    and not re.search(r'[^\s\W]{4,}', remainder)
-                    and len(remainder) < _MIN_MEANINGFUL_LEN
-                ):
-                    return True
-                break
-
-        # 规则3：双短 + Q/A 整体均无实质内容
-        if len(q_s) < _MIN_MEANINGFUL_LEN and len(a_s) < _MIN_MEANINGFUL_LEN:
-            combined = q_s + a_s
-            if (not re.search(r'\d', combined)
-                    and len(_WORD_CHAR_RE.findall(combined)) < _SUBSTANCE_MIN_WORD_CHARS):
-                return True
-
-        # 规则4：Q+A 总字数 <= 30 且无实质内容（数字 or 词字符总数 >= 4）
-        combined_len = len(q_s) + len(a_s)
-        if combined_len <= 30:
-            combined = q_s + a_s
-            if (not re.search(r'\d', combined)
-                    and len(_WORD_CHAR_RE.findall(combined)) < _SUBSTANCE_MIN_WORD_CHARS):
-                return True
-
-        return False
 
     @staticmethod
     def _turn_similarity(turn1: Dict, turn2: Dict) -> float:

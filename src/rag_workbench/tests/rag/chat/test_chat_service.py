@@ -1,5 +1,6 @@
 """graphrag_app ChatService 单元测试"""
 from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -340,7 +341,7 @@ class TestFilterSummaryMessages:
         assert len(result) == 2
 
 
-class TestFormatTurnsForSummary:
+class TestFormatTurnsForSummaryRatingFilter:
     def test_format_turns_produces_qa_format(self):
         """_format_turns_for_summary 输出 Q:/A: 格式文本"""
         user_msg = Message(id=1, session_id=1, role="user", content="什么是RAG", deleted_flag=False)
@@ -420,6 +421,71 @@ class TestNormalizeMessageJsonFields:
 
 
 class TestAppendMessagePairImpl:
+    async def test_persists_turn_and_task_identity(self, chat_service, mock_session):
+        cs = _make_chat_session()
+        session_result = MagicMock()
+        session_result.scalar_one_or_none.return_value = cs
+        update_result = MagicMock()
+        mock_session.execute = AsyncMock(side_effect=[session_result, update_result])
+        turn_id = uuid4()
+
+        async def _assign_ids():
+            for index, call in enumerate(mock_session.add.call_args_list, start=101):
+                call.args[0].id = index
+
+        mock_session.flush = AsyncMock(side_effect=_assign_ids)
+
+        ok = await chat_service._append_message_pair_impl(
+            user_id=1,
+            session_id=1,
+            user_msg={
+                "role": "user",
+                "content": "问题",
+                "turn_id": turn_id,
+                "task_id": "task-1",
+            },
+            assistant_msg={
+                "role": "assistant",
+                "content": "回答",
+                "turn_id": turn_id,
+                "task_id": "task-1",
+                "reply_to_message_id": 101,
+            },
+        )
+
+        assert ok is True
+        user_message = mock_session.add.call_args_list[0].args[0]
+        assistant_message = mock_session.add.call_args_list[1].args[0]
+        assert user_message.turn_id == turn_id
+        assert assistant_message.turn_id == turn_id
+        assert assistant_message.task_id == "task-1"
+        assert assistant_message.reply_to_message_id == 101
+
+    async def test_rejects_deduplication_across_different_turns(
+        self, chat_service, mock_session
+    ):
+        cs = _make_chat_session()
+        existing_user_msg = _make_message(msg_id=10)
+        existing_user_msg.turn_id = uuid4()
+        session_result = MagicMock()
+        session_result.scalar_one_or_none.return_value = cs
+        dedup_result = MagicMock()
+        dedup_result.scalar_one_or_none.return_value = existing_user_msg
+        mock_session.execute = AsyncMock(side_effect=[session_result, dedup_result])
+
+        with pytest.raises(ValueError, match="turn_id"):
+            await chat_service._append_message_pair_impl(
+                user_id=1,
+                session_id=1,
+                user_msg={
+                    "role": "user",
+                    "content": "问题",
+                    "client_message_id": "uid-1",
+                    "turn_id": uuid4(),
+                },
+                assistant_msg={"role": "assistant", "content": "回答"},
+            )
+
     async def test_returns_false_when_session_not_found(self, chat_service, mock_session):
         """_append_message_pair_impl 会话不存在时返回 False"""
         result_mock = MagicMock()
@@ -508,6 +574,54 @@ class TestAppendMessagePairImpl:
 
 
 class TestAppendMessageImpl:
+    async def test_persists_single_message_identity(self, chat_service, mock_session):
+        cs = _make_chat_session(title="已有标题")
+        session_result = MagicMock()
+        session_result.scalar_one_or_none.return_value = cs
+        update_result = MagicMock()
+        mock_session.execute = AsyncMock(side_effect=[session_result, update_result])
+        turn_id = uuid4()
+
+        result = await chat_service._append_message_impl(
+            user_id=1,
+            session_id=1,
+            message={
+                "role": "user",
+                "content": "hello",
+                "turn_id": str(turn_id),
+                "task_id": "task-1",
+            },
+        )
+
+        assert result is not None
+        assert isinstance(result.turn_id, UUID)
+        assert result.turn_id == turn_id
+        assert result.task_id == "task-1"
+
+    async def test_rejects_existing_client_message_from_another_turn(
+        self, chat_service, mock_session
+    ):
+        cs = _make_chat_session()
+        existing_msg = _make_message(msg_id=5)
+        existing_msg.turn_id = uuid4()
+        session_result = MagicMock()
+        session_result.scalar_one_or_none.return_value = cs
+        dedup_result = MagicMock()
+        dedup_result.scalar_one_or_none.return_value = existing_msg
+        mock_session.execute = AsyncMock(side_effect=[session_result, dedup_result])
+
+        with pytest.raises(ValueError, match="turn_id"):
+            await chat_service._append_message_impl(
+                user_id=1,
+                session_id=1,
+                message={
+                    "role": "user",
+                    "content": "hello",
+                    "client_message_id": "uid-1",
+                    "turn_id": uuid4(),
+                },
+            )
+
     async def test_returns_none_when_session_not_found(self, chat_service, mock_session):
         """_append_message_impl 会话不存在时返回 None"""
         result_mock = MagicMock()
@@ -1683,7 +1797,7 @@ class TestMaybeUpdateSummaryFullFlow:
 
         mock_gen.assert_called_once()
         call_kwargs = mock_gen.call_args
-        assert call_kwargs.kwargs.get("system_prompt") == "摘要系统提示"
+        assert call_kwargs.kwargs.get("prompt_template") is mock_resolved.summary_prompt_template
 
     async def test_phase3_skips_when_session_row_not_found(self, chat_service):
         """_maybe_update_summary 阶段三查不到会话时不写回摘要"""
@@ -2011,4 +2125,3 @@ class TestRunMemoryExtraction:
         assert "用户问题0" not in [m["content"] for m in captured["messages"]]
         assert "用户问题1" in [m["content"] for m in captured["messages"]]
         assert all("助手回答" not in m["content"] for m in captured["messages"])
-

@@ -25,6 +25,23 @@ def task_manager(fake_redis):
 
 
 class TestCreateTask:
+    async def test_create_task_stores_turn_binding_metadata(self, task_manager):
+        task_id = await task_manager.create_task(
+            user_id=1,
+            session_id=10,
+            turn_id="turn-1",
+            user_message_id=99,
+            user_client_id="client-1",
+            question="当前问题",
+        )
+
+        meta = await task_manager.get_task_meta(task_id)
+        assert meta is not None
+        assert meta["turn_id"] == "turn-1"
+        assert meta["user_message_id"] == "99"
+        assert meta["user_client_id"] == "client-1"
+        assert meta["question"] == "当前问题"
+
     async def test_create_task_returns_uuid_string(self, task_manager):
         """create_task 返回 UUID 格式的任务 ID"""
         task_id = await task_manager.create_task(user_id=1, session_id=10)
@@ -622,4 +639,3 @@ class TestRequestCancel:
             pass
         await asyncio.sleep(0)
         assert bg.cancelled() or bg.done()
-

@@ -4,6 +4,7 @@
 """
 import asyncio
 import logging
+import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
@@ -125,21 +126,45 @@ async def document_qa_submit(
     logger.info("[问答提交] user_id=%d session_id=%d 问题预览=%r",
                 user_id, session_id, (request.question or "")[:60])
 
-    if request.persist_user:
-        from rag_workbench.rag.services.chat.chat_service import ChatService
-        chat_svc = ChatService(session)
-        await chat_svc.append_message(
-            user_id,
-            session_id,
-            {
-                "role": "user",
-                "content": request.question,
-                "client_message_id": request.user_client_id,
-                "total_tokens": 0,
-            },
-        )
+    turn_id = str(uuid.uuid4())
+    task_id = await task_manager.create_task(
+        user_id,
+        session_id,
+        QATaskStatus.PENDING,
+        turn_id=turn_id,
+        user_client_id=request.user_client_id,
+        question=request.question,
+    )
+    user_message_id: int | None = None
 
-    task_id = await task_manager.create_task(user_id, session_id, QATaskStatus.PENDING)
+    try:
+        if request.persist_user:
+            from rag_workbench.rag.services.chat.chat_service import ChatService
+
+            chat_svc = ChatService(session)
+            user_message = await chat_svc.append_message(
+                user_id,
+                session_id,
+                {
+                    "role": "user",
+                    "content": request.question,
+                    "client_message_id": request.user_client_id,
+                    "turn_id": turn_id,
+                    "task_id": task_id,
+                    "total_tokens": 0,
+                },
+            )
+            if user_message is None or user_message.id is None:
+                raise ValueError("会话不存在，无法绑定问答任务")
+            user_message_id = int(user_message.id)
+            await task_manager.set_status(
+                task_id,
+                QATaskStatus.PENDING,
+                user_message_id=user_message_id,
+            )
+    except Exception:
+        await task_manager.delete_task(task_id)
+        raise
 
     # Reload / 进程重启后 Redis 可能残留无 runner 的 active 锁，先回收再占槽
     await task_manager.reclaim_stale_session_if_needed(session_id)
@@ -156,11 +181,21 @@ async def document_qa_submit(
                 "persist_user": request.persist_user,
                 "user_id": user_id,
                 "session_id": session_id,
+                "turn_id": turn_id,
+                "user_message_id": user_message_id,
+                "question": request.question,
             },
         )
         logger.info("[问答提交] task_id=%s 状态=排队 session_id=%d 原因=有活跃任务", task_id, session_id)
         await task_manager.refresh_user_generating(user_id, session_id)
-        return QASubmitResponse(task_id=task_id, status="queued")
+        return QASubmitResponse(
+            task_id=task_id,
+            status="queued",
+            turn_id=turn_id,
+            user_message_id=user_message_id,
+            user_client_id=request.user_client_id,
+            question=request.question,
+        )
 
     set_ok = await task_manager.try_set_active(session_id, task_id)
     if not set_ok:
@@ -174,10 +209,20 @@ async def document_qa_submit(
                 "persist_user": request.persist_user,
                 "user_id": user_id,
                 "session_id": session_id,
+                "turn_id": turn_id,
+                "user_message_id": user_message_id,
+                "question": request.question,
             },
         )
         await task_manager.refresh_user_generating(user_id, session_id)
-        return QASubmitResponse(task_id=task_id, status="queued")
+        return QASubmitResponse(
+            task_id=task_id,
+            status="queued",
+            turn_id=turn_id,
+            user_message_id=user_message_id,
+            user_client_id=request.user_client_id,
+            question=request.question,
+        )
 
     qa_request = DocumentQARequest.model_validate(
         request.model_dump(exclude={"user_client_id", "persist_user"})
@@ -192,13 +237,22 @@ async def document_qa_submit(
             user_client_id=request.user_client_id,
             persist_user=request.persist_user,
             task_manager=task_manager,
+            turn_id=turn_id,
+            user_message_id=user_message_id,
         ),
         qa_task_id=task_id,
     )
     await task_manager.refresh_user_generating(user_id, session_id)
     logger.info("[问答提交] task_id=%s 状态=生成中 session_id=%d user_id=%d",
                 task_id, session_id, user_id)
-    return QASubmitResponse(task_id=task_id, status="generating")
+    return QASubmitResponse(
+        task_id=task_id,
+        status="generating",
+        turn_id=turn_id,
+        user_message_id=user_message_id,
+        user_client_id=request.user_client_id,
+        question=request.question,
+    )
 
 
 @router.get("/tasks/{task_id}/stream", summary="订阅任务 SSE 流（支持断线重连）")
@@ -271,11 +325,23 @@ async def document_qa_session_status(
     if active_task_id:
         meta = await task_manager.get_task_meta(active_task_id)
         active_status = meta.get("status") if meta else None
+    else:
+        meta = None
     queued = await task_manager.get_session_queued(session_id)
     return QASessionStatusResponse(
         active_task_id=active_task_id,
         active_task_status=active_status,
+        active_turn_id=(meta or {}).get("turn_id") or None,
+        active_user_message_id=int(meta["user_message_id"])
+        if (meta or {}).get("user_message_id") else None,
+        active_user_client_id=(meta or {}).get("user_client_id") or None,
+        active_question=(meta or {}).get("question") or None,
         has_queued=bool(queued),
+        queued_task_id=queued.get("task_id") if queued else None,
+        queued_turn_id=queued.get("turn_id") if queued else None,
+        queued_user_message_id=queued.get("user_message_id") if queued else None,
+        queued_user_client_id=queued.get("user_client_id") if queued else None,
+        queued_question=queued.get("question") if queued else None,
     )
 
 

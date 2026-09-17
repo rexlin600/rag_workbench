@@ -48,25 +48,8 @@
       </div>
 
       <template v-else>
-        <!-- 筛选栏 -->
         <div class="flex items-center gap-3">
-          <select
-            v-model="filterCategory"
-            @change="applyFilter"
-            class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm bg-white hover:border-gray-400 focus:ring-2 focus:ring-blue-500 focus:border-blue-400"
-          >
-            <option value="">全部分类</option>
-            <option v-for="c in categories" :key="c" :value="c">{{ c }}</option>
-          </select>
-          <select
-            v-model="filterDifficulty"
-            @change="applyFilter"
-            class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm bg-white hover:border-gray-400 focus:ring-2 focus:ring-blue-500 focus:border-blue-400"
-          >
-            <option value="">全部难度</option>
-            <option v-for="d in difficulties" :key="d" :value="d">{{ d }}</option>
-          </select>
-          <span class="text-sm font-semibold text-gray-600">筛选结果：{{ itemsTotal }} 题</span>
+          <span class="text-sm font-semibold text-gray-600">共 {{ itemsTotal }} 题</span>
         </div>
 
         <!-- 批量导入（文件） -->
@@ -122,42 +105,22 @@
               <table class="w-full border-collapse">
                 <thead>
                   <tr class="border-b border-gray-200 bg-gray-50/50 hover:bg-gray-50/80">
-                    <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-28 whitespace-nowrap">分类</th>
-                    <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-24 whitespace-nowrap">难度</th>
-                    <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-24 whitespace-nowrap">题型</th>
-                    <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-[30%]">问题</th>
-                    <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-[30%]">参考答案</th>
-                    <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs">关键词</th>
+                    <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-28 whitespace-nowrap">外部题号</th>
+                    <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-[40%]">问题</th>
+                    <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-[40%]">参考答案</th>
                     <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-24">操作</th>
                   </tr>
                 </thead>
                 <tbody class="[&_tr:last-child]:border-0">
                   <tr v-for="item in items" :key="item.id" class="border-b border-gray-200 transition-colors hover:bg-gray-50/50">
-                    <td class="h-10 px-4 align-middle text-xs whitespace-nowrap">
-                      <span v-if="item.category" class="inline-flex items-center px-2 py-0.5 rounded bg-gray-100 text-gray-800 font-medium">
-                        {{ item.category }}
-                      </span>
-                      <span v-else class="text-gray-400">—</span>
-                    </td>
-                    <td class="h-10 px-4 align-middle text-xs whitespace-nowrap">
-                      <span v-if="item.difficulty" :class="getDiffBadgeClass(item.difficulty)" class="inline-flex items-center px-2 py-0.5 rounded font-semibold border">
-                        {{ item.difficulty }}
-                      </span>
-                      <span v-else class="text-gray-400">—</span>
-                    </td>
-                    <td class="h-10 px-4 align-middle text-xs whitespace-nowrap">
-                      <span class="inline-flex items-center px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-medium">
-                        {{ item.query_kind || 'single' }}
-                      </span>
+                    <td class="h-10 px-4 align-middle text-xs whitespace-nowrap text-gray-600">
+                      {{ item.external_id || '—' }}
                     </td>
                     <td class="h-10 px-4 align-middle text-xs text-gray-900 max-w-[240px] truncate" :title="item.question">
                       {{ item.question }}
                     </td>
                     <td class="h-10 px-4 align-middle text-xs text-gray-600 max-w-[240px] truncate" :title="item.ground_truth">
                       {{ item.ground_truth }}
-                    </td>
-                    <td class="h-10 px-4 align-middle text-xs text-gray-500 max-w-[120px] truncate" :title="item.expected_keywords || ''">
-                      {{ item.expected_keywords || '—' }}
                     </td>
                     <td class="h-10 px-4 align-middle text-xs text-left whitespace-nowrap">
                       <div class="flex items-center gap-2">
@@ -219,7 +182,6 @@ import { ArrowLeft, RefreshCw, Upload as UploadIcon } from 'lucide-vue-next'
 import {
   listEvalSets, listEvalSetItems, deleteEvalSetItem,
   downloadEvalSetTemplate, uploadEvalSetItems,
-  getEvalSetFilterOptions,
 } from '@/services/eval/evalApi'
 import type { EvalSetRead, EvalSetItemRead } from '@/services/eval/evalApi'
 import { createLogger } from '@/utils/logger'
@@ -235,10 +197,6 @@ const items = ref<EvalSetItemRead[]>([])
 const itemsTotal = ref(0)
 const itemsPage = ref(1)
 const loadingItems = ref(false)
-const filterCategory = ref('')
-const filterDifficulty = ref('')
-const categories = ref<string[]>([])
-const difficulties = ref<string[]>([])
 
 const importFile = ref<File | null>(null)
 const importingFile = ref(false)
@@ -259,10 +217,6 @@ const setId = computed(() => Number(route.params.setId))
 
 const resetItemState = () => {
   itemsPage.value = 1
-  filterCategory.value = ''
-  filterDifficulty.value = ''
-  categories.value = []
-  difficulties.value = []
   importFile.value = null
   importFileError.value = ''
   importFileSuccess.value = ''
@@ -287,34 +241,21 @@ const loadSet = async () => {
   }
 }
 
-const applyFilter = () => { itemsPage.value = 1; loadItems() }
-
-const loadFilterOptions = async () => {
-  if (!activeSet.value) return
-  try {
-    const opts = await getEvalSetFilterOptions(activeSet.value.id)
-    categories.value = opts.categories
-    difficulties.value = opts.difficulties
-  } catch (e) {
-    logger.error('加载过滤选项失败', e)
-  }
-}
-
 const loadItems = async () => {
   if (!activeSet.value) return
   loadingItems.value = true
   try {
-    const params: Record<string, unknown> = { page: itemsPage.value, page_size: PAGE_SIZE }
-    if (filterCategory.value) params.category = filterCategory.value
-    if (filterDifficulty.value) params.difficulty = filterDifficulty.value
-    const resp = await listEvalSetItems(activeSet.value.id, params)
+    const resp = await listEvalSetItems(activeSet.value.id, {
+      page: itemsPage.value,
+      page_size: PAGE_SIZE,
+    })
     items.value = resp.items
     itemsTotal.value = resp.total
   } finally { loadingItems.value = false }
 }
 
 const handleRefresh = async () => {
-  await Promise.all([refreshSetMeta(), loadFilterOptions(), loadItems()])
+  await Promise.all([refreshSetMeta(), loadItems()])
 }
 
 const refreshSetMeta = async () => {
@@ -354,7 +295,6 @@ const doImportFile = async () => {
     importFile.value = null
     if (itemFileInputRef.value) itemFileInputRef.value.value = ''
     await loadItems()
-    await loadFilterOptions()
     await refreshSetMeta()
   } catch (e: any) {
     importFileError.value = e?.response?.data?.detail || '导入失败'
@@ -367,17 +307,7 @@ const deleteItem = async (itemId: number) => {
   if (!activeSet.value) return
   await deleteEvalSetItem(activeSet.value.id, itemId)
   await loadItems()
-  await loadFilterOptions()
   await refreshSetMeta()
-}
-
-const getDiffBadgeClass = (diff: string) => {
-  switch (diff) {
-    case '简单': return 'bg-green-50 text-green-700 border-green-100'
-    case '中等': return 'bg-amber-50 text-amber-700 border-amber-100'
-    case '困难': return 'bg-red-50 text-red-700 border-red-100'
-    default: return 'bg-gray-50 text-gray-700 border-gray-100'
-  }
 }
 
 const doDownloadTemplate = async () => {
@@ -393,7 +323,7 @@ watch(() => route.params.setId, async () => {
   resetItemState()
   await loadSet()
   if (activeSet.value) {
-    await Promise.all([loadItems(), loadFilterOptions()])
+    await loadItems()
   } else {
     items.value = []
     itemsTotal.value = 0

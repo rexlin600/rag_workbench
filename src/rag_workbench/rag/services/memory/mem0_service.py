@@ -21,10 +21,14 @@ os.environ.setdefault("MEM0_TELEMETRY", "False")
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rag_workbench.rag.services.configuration.llm_config_service import LLMConfigService
+from rag_workbench.rag.services.configuration.required_prompt_template_service import (
+    render_required_template,
+    require_prompt_template,
+)
 from rag_workbench.services.configuration.embedding_config_crud_service import (
     EmbeddingConfigCRUDService,
 )
-from rag_workbench.rag.services.configuration.llm_config_service import LLMConfigService
 
 logger = logging.getLogger(__name__)
 
@@ -188,7 +192,7 @@ class Mem0Service:
         rag_ 对齐问答域前缀；旧名 graphrag_mem0_* 由 schema.sql 幂等重命名。
         """
         collection_name = f"rag_mem0_{dim}"
-        from rag_workbench.core.config import DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME
+        from rag_workbench.core.config import DB_HOST, DB_NAME, DB_PASSWORD, DB_PORT, DB_USER
         return {
             "provider": "pgvector",
             "config": {
@@ -222,17 +226,19 @@ class Mem0Service:
             vector_db_override,
             dim,
         )
-        custom_instructions = (
-            "1. 必须始终使用简体中文提取和记录所有记忆事实（facts）。\n"
-            "2. 提取出的事实陈述必须是清晰、简洁的中文单句，严禁包含任何英文或拼音翻译，除非是专有名词本身。\n"
-            "3. 即使输入对话中包含英文，提取的事实摘要也必须翻译并转化为中文记录。"
+        extraction_template = await require_prompt_template(
+            self.session,
+            template_id=getattr(lt_cfg, "extraction_prompt_template_id", None),
+            expected_type=18,
+            scene_name="长期记忆抽取",
         )
+        extraction_instructions = render_required_template(extraction_template)
         return {
             "version": "v1.1",
             "llm": llm,
             "embedder": embed,
             "vector_store": vector_store,
-            "custom_instructions": custom_instructions,
+            "custom_instructions": extraction_instructions,
         }
 
     @staticmethod

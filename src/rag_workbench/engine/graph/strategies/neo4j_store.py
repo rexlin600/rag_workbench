@@ -1,63 +1,40 @@
-"""Neo4j GraphStore 实现（G0）：参数化 Cypher + graph_id 隔离。"""
+"""Neo4j 通用图存储（G0）：参数化 Cypher + graph_id 隔离。"""
 from __future__ import annotations
 
 import json
 import logging
 import os
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from rag_workbench.engine.graph.base import (
-    BaseGraphStore,
-    GraphStoreCapability,
+    BaseGraphStorage,
+    EdgeRef,
+    GraphStorageCapability,
     require_graph_id,
-    require_sources,
 )
 from rag_workbench.engine.graph import cypher_templates as T
-from rag_workbench.engine.graph.models import (
-    Entity,
-    GraphContextBlock,
-    Relation,
-    Source,
-    Subgraph,
-)
 
 logger = logging.getLogger(__name__)
 
 
-def _sources_to_dicts(sources: List[Source]) -> List[Dict[str, Any]]:
-    return [
-        {
-            "doc_id": s.doc_id,
-            "chunk_id": s.chunk_id,
-            "quote": s.quote,
-        }
-        for s in sources
-    ]
+def _sources_json(sources: Any) -> str:
+    if isinstance(sources, str):
+        return sources
+    return json.dumps(sources or [], ensure_ascii=False)
 
 
-def _parse_sources_json(raw: Any) -> List[Source]:
+def _parse_sources_field(raw: Any) -> List[Dict[str, Any]]:
     if not raw:
         return []
     try:
         data = json.loads(raw) if isinstance(raw, str) else raw
     except json.JSONDecodeError:
         return []
-    out: List[Source] = []
-    for item in data or []:
-        if not item.get("doc_id") or not item.get("chunk_id"):
-            continue
-        out.append(
-            Source(
-                doc_id=item["doc_id"],
-                chunk_id=item["chunk_id"],
-                quote=item.get("quote"),
-            )
-        )
-    return out
+    return [s for s in (data or []) if isinstance(s, dict)]
 
 
-class Neo4jGraphStore(BaseGraphStore):
-    """本机 / 远程 Neo4j。配置键：uri, user, password, database；可读 NEO4J_* 环境变量。"""
+class Neo4jGraphStorage(BaseGraphStorage):
+    """本机 / 远程 Neo4j。配置键：uri, user, password, database；可读 NEO4J_*。"""
 
     def __init__(self, config: Optional[dict] = None):
         super().__init__(config)
@@ -68,10 +45,10 @@ class Neo4jGraphStore(BaseGraphStore):
             or "neo4j"
         )
 
-    def get_capabilities(self) -> GraphStoreCapability:
-        return GraphStoreCapability(
-            local_expand="native",
-            entity_link="name",
+    def get_capabilities(self) -> GraphStorageCapability:
+        return GraphStorageCapability(
+            find_by_name="native",
+            local_expand="edges",
             community="none",
             cypher_raw="forbidden",
             scoped="required",
@@ -103,48 +80,185 @@ class Neo4jGraphStore(BaseGraphStore):
             self._driver.close()
             self._driver = None
 
-    def upsert_entities(self, graph_id: str, entities: List[Entity]) -> None:
+    def upsert_node(self, graph_id: str, node_id: str, data: Dict[str, Any]) -> None:
         gid = require_graph_id(graph_id)
+        nid = (node_id or "").strip()
+        if not nid:
+            raise ValueError("node_id 不能为空")
+        sources = data.get("sources") or []
         with self._session() as session:
-            for ent in entities:
-                require_sources(f"Entity({ent.id})", ent.sources)
-                session.run(
-                    T.UPSERT_ENTITY,
-                    graph_id=gid,
-                    id=ent.id,
-                    name=ent.name,
-                    type=ent.type,
-                    aliases=list(ent.aliases or []),
-                    props_json=json.dumps(ent.props or {}, ensure_ascii=False),
-                    sources=_sources_to_dicts(ent.sources),
-                )
+            session.run(
+                T.UPSERT_ENTITY,
+                graph_id=gid,
+                id=nid,
+                name=data.get("name") or nid,
+                type=data.get("type") or "",
+                aliases=list(data.get("aliases") or []),
+                props_json=json.dumps(data.get("props") or {}, ensure_ascii=False),
+                sources=sources if isinstance(sources, list) else [],
+            )
 
-    def upsert_relations(self, graph_id: str, relations: List[Relation]) -> None:
-        gid = require_graph_id(graph_id)
-        with self._session() as session:
-            for rel in relations:
-                require_sources(f"Relation({rel.id})", rel.sources)
-                session.run(
-                    T.UPSERT_RELATION_V2,
-                    graph_id=gid,
-                    id=rel.id,
-                    from_id=rel.from_entity_id,
-                    to_id=rel.to_entity_id,
-                    type=rel.type,
-                    confidence=float(rel.confidence),
-                    props_json=json.dumps(rel.props or {}, ensure_ascii=False),
-                    sources_json=json.dumps(
-                        _sources_to_dicts(rel.sources), ensure_ascii=False
-                    ),
-                )
-
-    def merge_entities(
-        self, graph_id: str, survivor_id: str, merged_ids: List[str]
+    def upsert_edge(
+        self,
+        graph_id: str,
+        edge_id: str,
+        source_id: str,
+        target_id: str,
+        data: Dict[str, Any],
     ) -> None:
-        require_graph_id(graph_id)
-        raise NotImplementedError(
-            "Neo4j merge_entities 将在 G1 共指流程落地；G0 请用 Memory 或手工 upsert"
-        )
+        gid = require_graph_id(graph_id)
+        eid = (edge_id or "").strip()
+        if not eid:
+            raise ValueError("edge_id 不能为空")
+        with self._session() as session:
+            session.run(
+                T.UPSERT_RELATION_V2,
+                graph_id=gid,
+                id=eid,
+                from_id=source_id,
+                to_id=target_id,
+                type=data.get("type") or "",
+                confidence=float(data.get("confidence") or 1.0),
+                props_json=json.dumps(data.get("props") or {}, ensure_ascii=False),
+                sources_json=_sources_json(data.get("sources")),
+            )
+
+    def has_node(self, graph_id: str, node_id: str) -> bool:
+        return self.get_node(graph_id, node_id) is not None
+
+    def get_node(self, graph_id: str, node_id: str) -> Optional[Dict[str, Any]]:
+        gid = require_graph_id(graph_id)
+        with self._session() as session:
+            record = session.run(
+                """
+                MATCH (e:Entity {graph_id: $graph_id, id: $id})
+                RETURN e.id AS id, e.name AS name, e.type AS type,
+                       coalesce(e.aliases, []) AS aliases,
+                       coalesce(e.props_json, '{}') AS props_json
+                """,
+                graph_id=gid,
+                id=node_id,
+            ).single()
+            if not record:
+                return None
+            return self._node_record_to_data(session, gid, record)
+
+    def get_nodes_batch(
+        self, graph_id: str, node_ids: Sequence[str]
+    ) -> Dict[str, Dict[str, Any]]:
+        out: Dict[str, Dict[str, Any]] = {}
+        for nid in node_ids:
+            node = self.get_node(graph_id, nid)
+            if node is not None:
+                out[nid] = node
+        return out
+
+    def _node_record_to_data(self, session, graph_id: str, record) -> Dict[str, Any]:
+        props_raw = record.get("props_json") or "{}"
+        try:
+            props = json.loads(props_raw) if isinstance(props_raw, str) else {}
+        except json.JSONDecodeError:
+            props = {}
+        eid = record["id"]
+        sources = [
+            {
+                "doc_id": r["doc_id"],
+                "chunk_id": r["chunk_id"],
+                "quote": r.get("quote"),
+            }
+            for r in session.run(T.ENTITY_SOURCES, graph_id=graph_id, id=eid)
+            if r.get("doc_id") and r.get("chunk_id")
+        ]
+        return {
+            "id": eid,
+            "name": record["name"],
+            "type": record["type"],
+            "aliases": list(record.get("aliases") or []),
+            "props": props,
+            "sources": sources,
+        }
+
+    def get_node_edges(self, graph_id: str, node_id: str) -> List[EdgeRef]:
+        gid = require_graph_id(graph_id)
+        with self._session() as session:
+            result = session.run(
+                """
+                MATCH (n:Entity {graph_id: $graph_id, id: $id})-[r:REL]-(m:Entity {graph_id: $graph_id})
+                WHERE r.graph_id = $graph_id
+                RETURN r.id AS edge_id, r.type AS type, r.confidence AS confidence,
+                       coalesce(r.props_json, '{}') AS props_json,
+                       coalesce(r.sources_json, '[]') AS sources_json,
+                       startNode(r).id AS source_id, endNode(r).id AS target_id,
+                       m.id AS neighbor_id
+                """,
+                graph_id=gid,
+                id=node_id,
+            )
+            refs: List[EdgeRef] = []
+            for rec in result:
+                props_raw = rec.get("props_json") or "{}"
+                try:
+                    props = json.loads(props_raw) if isinstance(props_raw, str) else {}
+                except json.JSONDecodeError:
+                    props = {}
+                data = {
+                    "id": rec["edge_id"],
+                    "type": rec.get("type") or "",
+                    "confidence": float(rec.get("confidence") or 1.0),
+                    "props": props,
+                    "sources": _parse_sources_field(rec.get("sources_json")),
+                    "source_id": rec["source_id"],
+                    "target_id": rec["target_id"],
+                }
+                refs.append(
+                    EdgeRef(
+                        edge_id=rec["edge_id"],
+                        neighbor_id=rec["neighbor_id"],
+                        data=data,
+                        source_id=rec["source_id"],
+                        target_id=rec["target_id"],
+                    )
+                )
+            return refs
+
+    def find_nodes(
+        self, graph_id: str, names: Sequence[str]
+    ) -> List[Tuple[str, Dict[str, Any]]]:
+        gid = require_graph_id(graph_id)
+        wanted = sorted({(n or "").strip().lower() for n in names if (n or "").strip()})
+        if not wanted:
+            return []
+        with self._session() as session:
+            result = session.run(T.LINK_BY_NAME, graph_id=gid, names=wanted)
+            out: List[Tuple[str, Dict[str, Any]]] = []
+            for record in result:
+                data = self._node_record_to_data(session, gid, record)
+                out.append((data["id"], data))
+            return out
+
+    def remove_node(self, graph_id: str, node_id: str) -> None:
+        gid = require_graph_id(graph_id)
+        with self._session() as session:
+            session.run(
+                """
+                MATCH (e:Entity {graph_id: $graph_id, id: $id})
+                DETACH DELETE e
+                """,
+                graph_id=gid,
+                id=node_id,
+            )
+
+    def remove_edge(self, graph_id: str, edge_id: str) -> None:
+        gid = require_graph_id(graph_id)
+        with self._session() as session:
+            session.run(
+                """
+                MATCH ()-[r:REL {graph_id: $graph_id, id: $id}]->()
+                DELETE r
+                """,
+                graph_id=gid,
+                id=edge_id,
+            )
 
     def delete_by_doc_id(self, graph_id: str, doc_id: str) -> None:
         gid = require_graph_id(graph_id)
@@ -155,7 +269,6 @@ class Neo4jGraphStore(BaseGraphStore):
             session.run(
                 T.DELETE_ENTITY_SOURCES_FOR_DOC, graph_id=gid, doc_id=doc_id
             )
-            # 关系：sources_json 含该 doc 则删除（G0 粗粒度）
             session.run(
                 """
                 MATCH ()-[r:REL {graph_id: $graph_id}]->()
@@ -167,143 +280,6 @@ class Neo4jGraphStore(BaseGraphStore):
             )
             session.run(T.DELETE_CHUNK_NODES, graph_id=gid, doc_id=doc_id)
 
-    def link_entities(self, graph_id: str, names: List[str]) -> List[Entity]:
-        gid = require_graph_id(graph_id)
-        wanted = sorted({(n or "").strip().lower() for n in names if (n or "").strip()})
-        if not wanted:
-            return []
-        with self._session() as session:
-            result = session.run(T.LINK_BY_NAME, graph_id=gid, names=wanted)
-            entities: List[Entity] = []
-            for record in result:
-                props_raw = record.get("props_json") or "{}"
-                try:
-                    props = json.loads(props_raw) if isinstance(props_raw, str) else {}
-                except json.JSONDecodeError:
-                    props = {}
-                eid = record["id"]
-                sources = self._load_entity_sources(session, gid, eid)
-                entities.append(
-                    Entity(
-                        id=eid,
-                        name=record["name"],
-                        type=record["type"],
-                        aliases=list(record.get("aliases") or []),
-                        props=props,
-                        sources=sources,
-                    )
-                )
-            return entities
 
-    def _load_entity_sources(self, session, graph_id: str, entity_id: str) -> List[Source]:
-        rows = session.run(T.ENTITY_SOURCES, graph_id=graph_id, id=entity_id)
-        return [
-            Source(
-                doc_id=r["doc_id"],
-                chunk_id=r["chunk_id"],
-                quote=r.get("quote"),
-            )
-            for r in rows
-            if r.get("doc_id") and r.get("chunk_id")
-        ]
-
-    def expand(
-        self,
-        graph_id: str,
-        entity_ids: List[str],
-        hops: int = 2,
-        edge_types: Optional[List[str]] = None,
-        limit: int = 200,
-    ) -> Subgraph:
-        gid = require_graph_id(graph_id)
-        hops = max(1, min(2, int(hops or 1)))
-        query = T.EXPAND_1HOP if hops == 1 else T.EXPAND_2HOP
-        with self._session() as session:
-            result = session.run(
-                query,
-                graph_id=gid,
-                entity_ids=list(entity_ids),
-                edge_types=list(edge_types or []),
-                limit=int(limit),
-            )
-            ent_map: Dict[str, Entity] = {}
-            rel_map: Dict[str, Relation] = {}
-            for record in result:
-                path = record["p"]
-                for node in path.nodes:
-                    if "Entity" not in set(node.labels):
-                        continue
-                    if node.get("graph_id") != gid:
-                        continue
-                    eid = node.get("id")
-                    if not eid or eid in ent_map:
-                        continue
-                    props_raw = node.get("props_json") or "{}"
-                    try:
-                        props = json.loads(props_raw) if isinstance(props_raw, str) else {}
-                    except json.JSONDecodeError:
-                        props = {}
-                    ent_map[eid] = Entity(
-                        id=eid,
-                        name=node.get("name") or eid,
-                        type=node.get("type") or "",
-                        aliases=list(node.get("aliases") or []),
-                        props=props,
-                        sources=self._load_entity_sources(session, gid, eid),
-                    )
-                for rel in path.relationships:
-                    if rel.type != "REL":
-                        continue
-                    rid = rel.get("id")
-                    if not rid or rid in rel_map:
-                        continue
-                    if rel.get("graph_id") != gid:
-                        continue
-                    props_raw = rel.get("props_json") or "{}"
-                    try:
-                        props = json.loads(props_raw) if isinstance(props_raw, str) else {}
-                    except json.JSONDecodeError:
-                        props = {}
-                    rel_map[rid] = Relation(
-                        id=rid,
-                        type=rel.get("type") or "",
-                        from_entity_id=rel.start_node.get("id"),
-                        to_entity_id=rel.end_node.get("id"),
-                        props=props,
-                        sources=_parse_sources_json(rel.get("sources_json")),
-                        confidence=float(rel.get("confidence") or 1.0),
-                    )
-            return Subgraph(
-                entities=list(ent_map.values()),
-                relations=list(rel_map.values()),
-            )
-
-    def serialize_subgraph(
-        self, graph_id: str, subgraph: Subgraph
-    ) -> List[GraphContextBlock]:
-        require_graph_id(graph_id)
-        ent_map = {e.id: e for e in subgraph.entities}
-        blocks: List[GraphContextBlock] = []
-        for rel in subgraph.relations:
-            frm = ent_map.get(rel.from_entity_id)
-            to = ent_map.get(rel.to_entity_id)
-            if not frm or not to:
-                continue
-            src = rel.sources[0] if rel.sources else (frm.sources[0] if frm.sources else None)
-            if src is None:
-                continue
-            quote = src.quote or ""
-            content = f"{frm.name} -[{rel.type}]-> {to.name}"
-            if quote:
-                content = f"{content}\n依据：{quote}"
-            blocks.append(
-                GraphContextBlock(
-                    content=content,
-                    doc_id=src.doc_id,
-                    chunk_id=src.chunk_id,
-                    entity_ids=[frm.id, to.id],
-                    relation_ids=[rel.id],
-                    stable_key=rel.id,
-                )
-            )
-        return blocks
+# 兼容旧名
+Neo4jGraphStore = Neo4jGraphStorage
