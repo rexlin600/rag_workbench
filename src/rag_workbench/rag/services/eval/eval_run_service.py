@@ -145,12 +145,10 @@ def _safe_score(v: Any) -> Optional[float]:
 
 
 def _qa_error_message(row: Dict[str, Any]) -> Optional[str]:
-    """单题写入详情时的错误文案：优先 QA 异常，其次无上下文。"""
+    """单题写入详情时的错误文案：仅记录 QA 调用失败。"""
     err = row.get("error")
     if err:
         return str(err)[:300]
-    if not row.get("contexts"):
-        return "QA 未检索到任何上下文，指标评分已跳过"
     return None
 
 
@@ -676,7 +674,12 @@ async def _inner_do_execute_run(
         item = row["item"]
         try:
             # 并行 worker 各自新建指标，避免共享 RAGAS metric 内部状态
-            metrics_map = build_offline_metrics(ragas_llm, ragas_emb)
+            has_contexts = bool(row["contexts"])
+            metrics_map = build_offline_metrics(
+                ragas_llm,
+                ragas_emb,
+                include_context_metrics=has_contexts,
+            )
             if not metrics_map:
                 scores = {k: None for k in _METRIC_KEYS}
                 scores["ragas_score"] = 0.0
@@ -687,14 +690,14 @@ async def _inner_do_execute_run(
                     score_fail_count += 1
                 return
 
-            ragas_dataset = EvaluationDataset.from_list([
-                {
-                    "user_input": item.question,
-                    "response": row["answer"],
-                    "retrieved_contexts": row["contexts"],
-                    "reference": item.ground_truth,
-                }
-            ])
+            sample = {
+                "user_input": item.question,
+                "response": row["answer"],
+                "reference": item.ground_truth,
+            }
+            if has_contexts:
+                sample["retrieved_contexts"] = row["contexts"]
+            ragas_dataset = EvaluationDataset.from_list([sample])
             ragas_result = await aevaluate(
                 dataset=ragas_dataset,
                 metrics=list(metrics_map.values()),
@@ -748,13 +751,15 @@ async def _inner_do_execute_run(
                 score_queue.task_done()
 
     async def _ask_one(item: EvalSetItem) -> QARow:
-        """单题 QA：答完落库；有 contexts 则立刻入评分队列。"""
+        """单题 QA：答完落库；有有效最终答案即入评分队列。"""
         async with eval_sem_pool.acquire(llm_provider, "llm"):
             try:
                 answer, contexts, tokens_used = await asyncio.wait_for(
                     _ask_question(item.question, collection_config),
                     timeout=_QA_ITEM_TIMEOUT,
                 )
+                if not answer.strip():
+                    raise ValueError("QA 未返回有效生成答案")
                 row: QARow = {
                     "item": item,
                     "answer": answer,
@@ -785,13 +790,6 @@ async def _inner_do_execute_run(
         try:
             async with AsyncSessionLocal() as _sess:
                 run_item_id = await _upsert_run_item(_sess, run_id, row)
-                # 无法评分的题：综合分置 0（对齐 LightRAG error 分支），不入队
-                if not row["contexts"]:
-                    await _sess.execute(
-                        update(EvalRunItem)
-                        .where(EvalRunItem.id == run_item_id)
-                        .values(ragas_score=0.0)
-                    )
                 await _sess.execute(
                     update(EvalRun)
                     .where(EvalRun.id == run_id)
@@ -805,7 +803,7 @@ async def _inner_do_execute_run(
             logger.warning("[EvalRun] item_id=%d 即时落库失败: %s", item.id, persist_err)
 
         row["run_item_id"] = run_item_id
-        if row["contexts"] and run_item_id is not None:
+        if row["answer"] and run_item_id is not None:
             await score_queue.put({"row": row, "run_item_id": run_item_id})
         return row
 
@@ -828,10 +826,11 @@ async def _inner_do_execute_run(
 
     _pipeline_elapsed = time.time() - _pipeline_start
     logger.info(
-        "[EvalRun] run_id=%d 流水线完成：%d 题 QA，%d 题入评分，评分失败=%d，耗时=%.1fs",
+        "[EvalRun] run_id=%d 流水线完成：%d 题 QA，%d 题入评分（其中 %d 题有上下文），评分失败=%d，耗时=%.1fs",
         run_id,
         len(qa_rows),
-        sum(1 for r in qa_rows if r.get("contexts")),
+        sum(1 for r in qa_rows if r.get("answer")),
+        sum(1 for r in qa_rows if r.get("answer") and r.get("contexts")),
         score_fail_count,
         _pipeline_elapsed,
     )
@@ -872,12 +871,8 @@ async def _ask_question(
 ) -> Tuple[str, List[str], int]:
     """调用 QA 服务获取答案、检索上下文和 token 用量。返回 (answer, contexts, tokens_used)。"""
     from rag_workbench.rag.services.chat.qa_service import DocumentQAService
-    from rag_workbench.schemas.chat.req.document_qa_req import DocumentQARequest
 
-    # force_rag=True：强制走 RAG 检索路径，防止自适应路由将问题判定为 no_retrieval
-    # 导致 contexts 为空，RAGAS 无法计算 Faithfulness / ContextPrecision 等指标
-    # eval_mode=True：跳过查询重写/扩展/生成自检，减少每题 LLM 调用次数（从 3-5 次降至 1-2 次）
-    request = DocumentQARequest(question=question, force_rag=True, eval_mode=True, **collection_config)
+    request = build_eval_qa_request(question, collection_config)
 
     async with get_async_session_local()() as session:
         result = await DocumentQAService(session).qa(request)
@@ -892,6 +887,16 @@ async def _ask_question(
     stats = result.get("stats")
     tokens_used: int = getattr(stats, "total_tokens", 0) if stats else 0
     return answer, contexts, tokens_used
+
+
+def build_eval_qa_request(
+    question: str,
+    collection_config: Dict[str, Any],
+) -> Any:
+    """构造与正常问答一致的评测请求，仅禁用自适应直答路由。"""
+    from rag_workbench.schemas.chat.req.document_qa_req import DocumentQARequest
+
+    return DocumentQARequest(question=question, force_rag=True, **collection_config)
 
 
 def get_async_session_local():

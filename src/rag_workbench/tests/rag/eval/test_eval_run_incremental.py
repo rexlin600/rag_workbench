@@ -2,10 +2,13 @@ from types import SimpleNamespace
 
 import math
 
+import pytest
+
 from rag_workbench.rag.services.eval.eval_run_service import (
     _build_run_item,
     _qa_error_message,
     _score_update_values,
+    build_eval_qa_request,
     compute_ragas_score,
 )
 
@@ -29,8 +32,8 @@ class TestQaErrorMessage:
     def test_prefers_explicit_error(self):
         assert _qa_error_message(_row(error="维度非法", contexts=[])) == "维度非法"
 
-    def test_no_context_uses_skip_message(self):
-        assert "未检索到任何上下文" in _qa_error_message(_row(error=None, contexts=[]))
+    def test_no_context_is_not_a_qa_error(self):
+        assert _qa_error_message(_row(error=None, contexts=[])) is None
 
     def test_success_has_no_error(self):
         assert _qa_error_message(_row(error=None, contexts=["一段检索"])) is None
@@ -52,6 +55,12 @@ class TestBuildRunItem:
         assert item.retrieved_contexts is None
         assert item.error_message == "QA 超时"
 
+    def test_persists_successful_answer_without_contexts(self):
+        item = _build_run_item(1, _row(answer="知识库未提及该内容", contexts=[]))
+        assert item.generated_answer == "知识库未提及该内容"
+        assert item.retrieved_contexts is None
+        assert item.error_message is None
+
     def test_optional_scores_filled_when_provided(self):
         item = _build_run_item(
             1,
@@ -62,6 +71,39 @@ class TestBuildRunItem:
         assert item.answer_relevancy == 0.7
         assert item.ragas_score == 0.75
         assert item.context_precision is None
+
+
+class TestEvalQaRequest:
+    def test_keeps_standard_qa_pipeline_enabled(self):
+        request = build_eval_qa_request(
+            "韩立是谁？",
+            {
+                "provider": "milvus",
+                "vector_db_name": "kb",
+                "collection_name": "novel",
+                "embedding_provider": "openai",
+                "embedding_model": "text-embedding-3-small",
+            },
+        )
+        assert request.force_rag is True
+        assert request.eval_mode is False
+
+
+class TestOfflineMetricSelection:
+    def test_answer_only_evaluation_excludes_context_metrics(self, monkeypatch):
+        eval_metrics = pytest.importorskip("rag_workbench.engine.eval.metrics")
+        monkeypatch.setattr(eval_metrics, "AnswerRelevancy", lambda **_: "answer")
+        monkeypatch.setattr(eval_metrics, "Faithfulness", lambda **_: "faithfulness")
+        monkeypatch.setattr(eval_metrics, "ContextPrecision", lambda **_: "precision")
+        monkeypatch.setattr(eval_metrics, "ContextRecall", lambda **_: "recall")
+
+        metrics = eval_metrics.build_offline_metrics(
+            ragas_llm=object(),
+            ragas_embeddings=object(),
+            include_context_metrics=False,
+        )
+
+        assert metrics == {"answer_relevancy": "answer"}
 
 
 class TestScoreUpdateValues:
