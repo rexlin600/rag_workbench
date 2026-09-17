@@ -166,6 +166,13 @@
               :style="{ width: embeddingProgress.percent + '%' }"
             ></div>
           </div>
+          <div v-if="embeddingProgress" class="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-gray-500">
+            <span>吞吐：{{ formatThroughput(embeddingProgress.throughputPerSecond) }}</span>
+            <span>已耗时：{{ formatDuration(embeddingProgress.elapsedMs) }}</span>
+            <span>预计剩余：{{ formatEta(embeddingProgress.etaSeconds) }}</span>
+            <span v-if="embeddingProgress.retryCount">重试：{{ embeddingProgress.retryCount }} 次</span>
+            <span v-else-if="embeddingProgress.concurrency">并发：{{ embeddingProgress.concurrency }}</span>
+          </div>
           <p class="text-[11px] leading-5 text-gray-500 mt-2">离开或关闭页面不会中断任务，回来后会继续显示进度。</p>
         </div>
       </div>
@@ -251,13 +258,29 @@ const embedResult = ref<{
   }>
 } | null>(null);
 const loading = ref(false);
-const embeddingProgress = ref<{ current: number; total: number; percent: number } | null>(null);
+type EmbeddingProgress = {
+  current: number
+  total: number
+  percent: number
+  elapsedMs?: number
+  throughputPerSecond?: number
+  etaSeconds?: number
+  retryCount?: number
+  concurrency?: number
+}
+
+const embeddingProgress = ref<EmbeddingProgress | null>(null);
 let streamAbortController: AbortController | null = null;
 
 const applyEmbedStreamEvent = (event: {
   type?: string
   total?: number
   current?: number
+  elapsed_ms?: number
+  throughput_per_second?: number
+  eta_seconds?: number
+  retry_count?: number
+  concurrency?: number
   data?: unknown
   message?: string
 }) => {
@@ -272,6 +295,11 @@ const applyEmbedStreamEvent = (event: {
       current,
       total,
       percent: total > 0 ? Math.round((current / total) * 100) : 0,
+      elapsedMs: event.elapsed_ms,
+      throughputPerSecond: event.throughput_per_second,
+      etaSeconds: event.eta_seconds,
+      retryCount: event.retry_count,
+      concurrency: event.concurrency,
     }
     return
   }
@@ -299,6 +327,11 @@ const { resume: resumeEmbedJob } = useResumePipelineJob(
       current,
       total,
       percent: total > 0 ? Math.round((current / total) * 100) : Number(job.progress?.value || 0),
+      elapsedMs: Number(job.progress?.elapsed_ms || 0) || undefined,
+      throughputPerSecond: Number(job.progress?.throughput_per_second || 0) || undefined,
+      etaSeconds: Number(job.progress?.eta_seconds || 0) || undefined,
+      retryCount: Number(job.progress?.retry_count || 0) || undefined,
+      concurrency: Number(job.progress?.concurrency || 0) || undefined,
     }
   },
 )
@@ -345,6 +378,21 @@ const canStartEmbedding = computed(() => {
     selectedModel.value !== null
   );
 });
+
+const formatDuration = (milliseconds?: number) => {
+  if (!milliseconds || milliseconds < 1000) return '计算中'
+  const seconds = Math.round(milliseconds / 1000)
+  const minutes = Math.floor(seconds / 60)
+  return minutes ? `${minutes}分${seconds % 60}秒` : `${seconds}秒`
+}
+
+const formatThroughput = (value?: number) => (
+  value && value > 0 ? `${value.toFixed(1)} 块/秒` : '计算中'
+)
+
+const formatEta = (seconds?: number) => (
+  seconds && seconds > 0 ? formatDuration(seconds * 1000) : '计算中'
+)
 
 ;
 

@@ -396,6 +396,43 @@ class TestEmbedDocumentStream:
         batch_events = [e for e in events if e["type"] == "batch"]
         assert len(batch_events) == 2
 
+    def test_stream_batch_event_includes_strategy_metrics(self, tmp_path):
+        embedding_model = _make_embedding_model()
+        mock_db = MagicMock()
+        mock_strategy = MagicMock()
+        mock_strategy.embed_batch_stream.return_value = iter([(0, 2, [[0.1] * 1536, [0.2] * 1536])])
+        mock_strategy.api_batch_size = 10
+        mock_strategy.concurrent_threads = 8
+        mock_strategy.last_batch_metrics = {
+            "elapsed_ms": 500.0,
+            "throughput_per_second": 4.0,
+            "eta_seconds": 0.0,
+            "retry_count": 1,
+            "concurrency": 8,
+        }
+
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+
+        with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
+             patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
+             patch("rag_workbench.engine.embed.factory.EmbeddingStrategyFactory") as mock_factory, \
+             patch("rag_workbench.studio.services.pipeline.embed_pipeline_service.count_tokens", return_value=5), \
+             patch("rag_workbench.utils.datahub.file_util.write_jsonl_file_streaming"):
+            mock_factory.create.return_value = mock_strategy
+            events = self._run_stream(
+                EmbeddingDocumentService(embed_dir=tmp_path),
+                source_type="loaded",
+                source_id="doc123",
+                provider="p",
+                model_name="m",
+                dimension=1536,
+                db=mock_db,
+            )
+
+        batch_event = next(event for event in events if event["type"] == "batch")
+        assert batch_event["throughput_per_second"] == 4.0
+        assert batch_event["retry_count"] == 1
+
     def test_stream_last_event_is_done(self, tmp_path):
         embedding_model = _make_embedding_model()
         mock_db = MagicMock()

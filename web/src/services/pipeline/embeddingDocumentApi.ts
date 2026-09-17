@@ -63,6 +63,12 @@ export type EmbedStreamEvent =
       batch_size: number
       sub_range?: [number, number]
       latency_ms: number
+      batch_latency_ms?: number
+      elapsed_ms?: number
+      throughput_per_second?: number
+      eta_seconds?: number
+      retry_count?: number
+      concurrency?: number
     }
   | { type: 'progress'; current: number; total: number }
   | { type: 'done'; data: EmbedDocumentResponse['data'] }
@@ -128,4 +134,3 @@ export async function* embedDocumentStream(
     }
   }
 }
-

@@ -8,8 +8,8 @@ import random
 import ssl
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Iterator, List, Optional, Tuple
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from typing import Dict, Iterator, List, Optional, Tuple
 
 from requests.exceptions import (
     ConnectionError,
@@ -62,20 +62,90 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
         self._rl_event.set()
         self._rl_lock = threading.Lock()
 
-        # DashScope 各模型单批上限及对应 TPM 安全间隔：
-        #   v3/v4：10 条/批，安全到 ~600 tokens/chunk → 0.3s（200 req/min）
-        #   v1/v2：25 条/批，安全到 ~512 tokens/chunk → 0.65s（92 req/min）
+        # DashScope 各模型单批上限：v3/v4 为 10 条，v1/v2 为 25 条。
+        # 速率与并发是客户端保护值，不代表账户配额；可按实际配额覆盖。
         _name = (model_name or "").lower()
         if "v3" in _name or "v4" in _name:
             self.api_batch_size = 10
-            self._req_interval = 0.3
         else:
             self.api_batch_size = 25
-            self._req_interval = 0.65
+        self.concurrent_threads = self._read_positive_int_env(
+            "EMBED_CONCURRENCY_ALIBABA", default=8
+        )
+        requests_per_second = self._read_positive_float_env(
+            "EMBED_RPS_ALIBABA", default=8.0
+        )
+        self._req_interval = 1.0 / requests_per_second
         self._last_req_time = 0.0
         self._req_time_lock = threading.Lock()
+        self._metrics_lock = threading.Lock()
+        self._embed_started_at = 0.0
+        self._completed_items = 0
+        self._retry_count = 0
+        self.last_batch_metrics: Dict[str, float | int] = {}
 
-        self.concurrent_threads = 3
+    def _read_positive_int_env(self, name: str, default: int) -> int:
+        raw = os.getenv(name)
+        if raw is None or not raw.strip():
+            return default
+        try:
+            value = int(raw)
+            if value > 0:
+                return value
+        except ValueError:
+            pass
+        self.logger.warning("%s=%r 无效，使用默认值 %s", name, raw, default)
+        return default
+
+    def _read_positive_float_env(self, name: str, default: float) -> float:
+        raw = os.getenv(name)
+        if raw is None or not raw.strip():
+            return default
+        try:
+            value = float(raw)
+            if value > 0:
+                return value
+        except ValueError:
+            pass
+        self.logger.warning("%s=%r 无效，使用默认值 %s", name, raw, default)
+        return default
+
+    def _wait_for_request_slot(self) -> None:
+        """以最小启动间隔平滑请求；睡眠不占用锁。"""
+        while True:
+            with self._req_time_lock:
+                now = time.monotonic()
+                wait_seconds = self._req_interval - (now - self._last_req_time)
+                if wait_seconds <= 0:
+                    self._last_req_time = now
+                    return
+            time.sleep(wait_seconds)
+
+    def _reset_metrics(self) -> None:
+        with self._metrics_lock:
+            self._embed_started_at = time.monotonic()
+            self._completed_items = 0
+            self._retry_count = 0
+            self.last_batch_metrics = {}
+
+    def _record_retry(self) -> None:
+        with self._metrics_lock:
+            self._retry_count += 1
+
+    def _record_completed_batch(self, batch_size: int, batch_latency_ms: float, total: int) -> None:
+        with self._metrics_lock:
+            self._completed_items += batch_size
+            elapsed_ms = max((time.monotonic() - self._embed_started_at) * 1000, 1.0)
+            throughput = self._completed_items / (elapsed_ms / 1000)
+            remaining = max(total - self._completed_items, 0)
+            self.last_batch_metrics = {
+                "batch_latency_ms": round(batch_latency_ms, 1),
+                "elapsed_ms": round(elapsed_ms, 1),
+                "throughput_per_second": round(throughput, 2),
+                "eta_seconds": round(remaining / throughput, 1) if throughput else 0,
+                "retry_count": self._retry_count,
+                "concurrency": self.concurrent_threads,
+            }
 
     def _is_retryable_error(self, error: Exception) -> bool:
         error_str = str(error)
@@ -212,13 +282,8 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                 self.logger.debug("批次 %d 等待全局限流恢复", batch_num)
                 self._rl_event.wait()
 
-            # P1: 全局最小请求间隔，平滑 RPS 防秒级突发
-            with self._req_time_lock:
-                now = time.time()
-                gap = now - self._last_req_time
-                if gap < self._req_interval:
-                    time.sleep(self._req_interval - gap)
-                self._last_req_time = time.time()
+            # P1: 全局最小请求间隔，平滑 RPS 防秒级突发。
+            self._wait_for_request_slot()
 
             try:
                 response = TextEmbedding.call(
@@ -248,6 +313,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                         raise ValueError(error_msg)
 
                     if response.status_code == 429 and attempt < self.max_retries:
+                        self._record_retry()
                         # P2: 优先使用服务端 Retry-After
                         retry_after = self._get_retry_after(response)
                         if retry_after:
@@ -279,6 +345,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
 
                     is_retryable_status = response.status_code >= 500
                     if is_retryable_status and attempt < self.max_retries:
+                        self._record_retry()
                         # 5xx：指数退避 + jitter
                         wait_seconds = delay + random.uniform(0, delay * 0.25)
                         self.logger.warning(
@@ -295,6 +362,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
 
             except Exception as e:
                 if self._is_retryable_error(e) and attempt < self.max_retries:
+                    self._record_retry()
                     wait_seconds = delay + random.uniform(0, delay * 0.25)
                     self.logger.warning(
                         "批次 %d 网络错误(%s)，%.1f秒后重试（第 %d/%d 次）: %s",
@@ -344,23 +412,44 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
         if not texts:
             return
 
-        # 切子批，保留每个子批在 texts 中的起止位置
-        sub_batches: List[Tuple[int, int, List[str]]] = []
-        for start in range(0, len(texts), self.api_batch_size):
-            end = min(start + self.api_batch_size, len(texts))
-            sub_batches.append((start, end, texts[start:end]))
+        self._reset_metrics()
 
+        def sub_batches() -> Iterator[Tuple[int, int, int, List[str]]]:
+            for batch_index, start in enumerate(range(0, len(texts), self.api_batch_size)):
+                end = min(start + self.api_batch_size, len(texts))
+                yield start, end, batch_index, texts[start:end]
+
+        def process_with_latency(batch: List[str], batch_index: int) -> Tuple[List[List[float]], float]:
+            started_at = time.monotonic()
+            embeddings = self._process_single_batch(batch, batch_index, dimension)
+            return embeddings, (time.monotonic() - started_at) * 1000
+
+        batch_iter = iter(sub_batches())
         with ThreadPoolExecutor(max_workers=self.concurrent_threads) as executor:
-            future_to_pos = {
-                executor.submit(self._process_single_batch, batch, idx, dimension): (start, end)
-                for idx, (start, end, batch) in enumerate(sub_batches)
-            }
-            for future in as_completed(future_to_pos):
-                start, end = future_to_pos[future]
-                try:
-                    embeddings = future.result()
-                except Exception as e:
-                    self.logger.error("子批 [%s:%s] 处理失败 错误=%s", start, end, e)
-                    raise
-                yield start, end, embeddings
+            pending: Dict[Future, Tuple[int, int]] = {}
 
+            def submit_next() -> bool:
+                try:
+                    start, end, batch_index, batch = next(batch_iter)
+                except StopIteration:
+                    return False
+                future = executor.submit(process_with_latency, batch, batch_index)
+                pending[future] = (start, end)
+                return True
+
+            for _ in range(self.concurrent_threads):
+                if not submit_next():
+                    break
+
+            while pending:
+                done, _ = wait(pending, return_when=FIRST_COMPLETED)
+                for future in done:
+                    start, end = pending.pop(future)
+                    try:
+                        embeddings, batch_latency_ms = future.result()
+                    except Exception as e:
+                        self.logger.error("子批 [%s:%s] 处理失败 错误=%s", start, end, e)
+                        raise
+                    self._record_completed_batch(end - start, batch_latency_ms, len(texts))
+                    submit_next()
+                    yield start, end, embeddings

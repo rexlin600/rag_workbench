@@ -498,7 +498,7 @@ class EmbeddingDocumentService:
                 embeddings[api_indices[sub_start + offset]] = vec
             completed += (sub_end - sub_start)
             batch_index += 1
-            yield {
+            event = {
                 "type": "batch",
                 "batch_index": batch_index,
                 "current": completed,
@@ -507,6 +507,10 @@ class EmbeddingDocumentService:
                 "sub_range": [sub_start, sub_end],
                 "latency_ms": round((time.time() - embed_loop_start) * 1000, 1),
             }
+            metrics = getattr(embedding_strategy, "last_batch_metrics", None)
+            if isinstance(metrics, dict):
+                event.update(metrics)
+            yield event
 
         if completed != api_total:
             raise ValueError(

@@ -182,6 +182,17 @@ class PipelineJobManager:
                     "current": event.get("current") or event.get("stored_count"),
                     "total": event.get("total") or event.get("total_count"),
                     "message": event.get("message") or event_type,
+                    **{
+                        key: event[key]
+                        for key in (
+                            "elapsed_ms",
+                            "throughput_per_second",
+                            "eta_seconds",
+                            "retry_count",
+                            "concurrency",
+                        )
+                        if key in event
+                    },
                 }
             elif event_type == "done":
                 job.status = "done"

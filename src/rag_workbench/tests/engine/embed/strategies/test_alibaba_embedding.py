@@ -1,6 +1,7 @@
 import os
 import sys
 import threading
+import time
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -38,6 +39,11 @@ def _build_strategy():
         strategy._req_interval = 0
         strategy._last_req_time = 0.0
         strategy._req_time_lock = threading.Lock()
+        strategy._metrics_lock = threading.Lock()
+        strategy._embed_started_at = 0.0
+        strategy._completed_items = 0
+        strategy._retry_count = 0
+        strategy.last_batch_metrics = {}
         import logging
         strategy.logger = logging.getLogger("test")
 
@@ -223,3 +229,35 @@ class TestDocStudioAlibabaEmbedding:
 
         result = strategy.embed_batch(["a", "b", "c"], 1536)
         assert len(result) == 3
+        assert all(len(batch) <= 2 for batch in call_inputs)
+
+    def test_embed_batch_stream_keeps_only_configured_batches_in_flight(self):
+        strategy, _, mock_te = _build_strategy()
+        strategy.api_batch_size = 2
+        strategy.concurrent_threads = 2
+        active_calls = 0
+        max_active_calls = 0
+        active_lock = threading.Lock()
+
+        def delayed_call(**kwargs):
+            nonlocal active_calls, max_active_calls
+            with active_lock:
+                active_calls += 1
+                max_active_calls = max(max_active_calls, active_calls)
+            time.sleep(0.02)
+            with active_lock:
+                active_calls -= 1
+            result = MagicMock()
+            result.status_code = 200
+            result.output = {
+                "embeddings": [{"embedding": [0.1] * 1536} for _ in kwargs["input"]]
+            }
+            return result
+
+        mock_te.call.side_effect = delayed_call
+        chunks = list(strategy.embed_batch_stream([str(i) for i in range(10)], 1536))
+
+        assert len(chunks) == 5
+        assert max_active_calls <= 2
+        assert strategy.last_batch_metrics["concurrency"] == 2
+        assert strategy.last_batch_metrics["throughput_per_second"] > 0
