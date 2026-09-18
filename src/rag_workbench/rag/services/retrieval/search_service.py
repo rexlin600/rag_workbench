@@ -6,7 +6,7 @@ import asyncio
 import logging
 import time
 import weakref
-from typing import List, Optional, Union
+from typing import Awaitable, Callable, List, Optional, Union
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -123,8 +123,13 @@ def _embed_config_from_record(emb_record) -> dict:
 async def search(
     request: SimilaritySearchRequest,
     session: Optional[AsyncSession] = None,
+    progress_callback: Optional[Callable[[str, str, Optional[str]], Awaitable[None]]] = None,
 ) -> Union[VectorSearchResponseData, RerankSearchResponseData]:
     """向量相似度检索（含可选 BM25 RRF 融合和可选 Rerank）。"""
+
+    async def report(phase: str, status: str, detail: Optional[str] = None) -> None:
+        if progress_callback is not None:
+            await progress_callback(phase, status, detail)
 
     # 1. 先在同一把 session 锁下读完 Embedding / 向量库配置，再做耗时的 embed + 检索。
     #    并行 fan-out 节点共享 session 时，必须串行 execute，否则配置会读空。
@@ -328,7 +333,9 @@ async def search(
             request.provider, request.vector_db_name, request.collection_name, _vector_top_k,
         )
         try:
+            await report("sparse_retrieval", "start", "正在执行稀疏检索")
             raw_results = await _sparse_search()
+            await report("sparse_retrieval", "end", "稀疏检索完成")
         except (RuntimeError, NotImplementedError) as sparse_err:
             raise RuntimeError(
                 f"向量数据库 '{request.vector_db_name}' 稀疏检索失败: {sparse_err}"
@@ -370,11 +377,17 @@ async def search(
                 _vector_top_k, request.hybrid_fallback_strategy,
             )
             try:
+                await report("dense_retrieval", "start", "正在执行向量检索")
+                await report("sparse_retrieval", "start", "正在执行稀疏检索")
                 dense_raw, sparse_raw = await asyncio.gather(_dense_search(), _sparse_search())
+                await report("dense_retrieval", "end", "向量检索完成")
+                await report("sparse_retrieval", "end", "稀疏检索完成")
+                await report("rrf_fusion", "start", "正在融合多路检索结果")
                 results = rrf_fuse(
                     [_raw_to_items(dense_raw, request), _raw_to_items(sparse_raw, request)],
                     limit=_vector_top_k,
                 )
+                await report("rrf_fusion", "end", f"RRF 融合完成，保留 {len(results)} 条候选")
                 raw_results = dense_raw
                 skip_similarity_threshold = True
                 sparse_path_used = True
@@ -391,8 +404,10 @@ async def search(
                     "[检索] 混合检索降级为纯向量 provider=%s db=%s 原因=%s",
                     request.provider, request.vector_db_name, hybrid_err,
                 )
+                await report("dense_retrieval", "start", "混合检索降级为向量检索")
                 raw_results = await _dense_search()
                 results = _raw_to_items(raw_results, request)
+                await report("dense_retrieval", "end", "向量检索完成")
         elif want_hybrid and not can_hybrid:
             if request.hybrid_fallback_strategy == "reject":
                 raise RuntimeError(
@@ -403,16 +418,20 @@ async def search(
                 "[检索] 数据库不支持混合检索，静默降级为纯向量 provider=%s db=%s",
                 request.provider, request.vector_db_name,
             )
+            await report("dense_retrieval", "start", "正在执行向量检索")
             raw_results = await _dense_search()
             results = _raw_to_items(raw_results, request)
+            await report("dense_retrieval", "end", "向量检索完成")
         else:
             logger.info(
                 "[检索] 模式=纯向量检索 提供方=%s db=%s collection=%s top_k=%d hybrid_request=%s",
                 request.provider, request.vector_db_name, request.collection_name,
                 _vector_top_k, want_hybrid,
             )
+            await report("dense_retrieval", "start", "正在执行向量检索")
             raw_results = await _dense_search()
             results = _raw_to_items(raw_results, request)
+            await report("dense_retrieval", "end", "向量检索完成")
 
     if sparse_path_used:
         must_recall_candidates = await _collect_sparse_quota_candidates()
@@ -425,6 +444,7 @@ async def search(
 
     # 3. Optional Rerank
     if request.rerank_provider and request.rerank_model:
+        await report("rerank", "start", "正在对候选片段进行精排")
         rerank_strategy = RerankStrategyFactory.create(
             provider=request.rerank_provider,
             model_name=request.rerank_model,
@@ -457,6 +477,13 @@ async def search(
         if request.rerank_threshold is not None and not want_hybrid:
             rerank_items = [r for r in rerank_items if r.rerank_score >= request.rerank_threshold]
 
+        # rerank_top_n controls how many recalled candidates reach the reranker;
+        # top_k remains the final context budget passed to answer generation.
+        await report("rerank", "end", f"精排完成，得到 {len(rerank_items)} 条候选")
+        await report("top_k", "start", "正在筛选最终证据")
+        rerank_items = rerank_items[:request.top_k]
+        await report("top_k", "end", f"已筛选 {len(rerank_items)} 条证据")
+
         return RerankSearchResponseData(
             results=rerank_items,
             total=len(rerank_items),
@@ -476,7 +503,9 @@ async def search(
 
     # No rerank — 截取 top_k（keep_candidates 时保留截断前候选池供父块回补）
     candidates = results if request.keep_candidates else None
+    await report("top_k", "start", "正在筛选最终证据")
     results = results[:request.top_k]
+    await report("top_k", "end", f"已筛选 {len(results)} 条证据")
 
     return VectorSearchResponseData(
         results=results,

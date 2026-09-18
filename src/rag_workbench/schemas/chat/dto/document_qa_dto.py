@@ -72,6 +72,7 @@ class StreamChunkType:
     """流式输出 Chunk 类型常量"""
 
     SEARCH_RESULT = "search_result"
+    PROGRESS = "progress"
     REASONING_CHUNK = "reasoning_chunk"
     ANSWER_CHUNK = "answer_chunk"
     DONE = "done"

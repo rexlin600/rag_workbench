@@ -163,7 +163,7 @@ class RetrievalConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     retrieve_n: int = Field(100, ge=1, description="召回/融合候选窗口 N（ANN、稀疏、RRF）")
-    top_k: int = Field(10, ge=1, description="最终进模型条数 K；开启精排时精排亦截取为 K")
+    top_k: int = Field(10, ge=1, description="最终进模型条数 K")
     similarity_threshold: float = Field(
         0.0, ge=0.0, le=1.0,
         description="纯稠密路相似度阈值（混合检索时不对融合分生效）",
@@ -172,7 +172,7 @@ class RetrievalConfig(BaseModel):
     rerank_model_id: Optional[int] = Field(None, description="Rerank 模型 ID")
     rerank_top_n: int = Field(
         10, ge=1, le=200,
-        description="[兼容] 已废弃独立闸门；与 top_k 对齐，精排截取条数 = top_k",
+        description="Rerank 后保留的候选数；须满足 top_k ≤ rerank_top_n ≤ retrieve_n",
     )
     rerank_threshold: float = Field(
         0.0, ge=0.0, le=1.0,
@@ -278,9 +278,10 @@ class RetrievalConfig(BaseModel):
     def _validate_ranges(self):
         if self.top_k > self.retrieve_n:
             raise ValueError("retrieval_config.top_k 不得超过 retrieve_n")
-        # 主流写法：唯一最终条数是 top_k；兼容字段 rerank_top_n 强制对齐，避免旧 UI/快照双闸门
-        if self.rerank_top_n != self.top_k:
-            self.rerank_top_n = self.top_k
+        if self.rerank_top_n < self.top_k:
+            raise ValueError("retrieval_config.rerank_top_n 不得小于 top_k")
+        if self.rerank_top_n > self.retrieve_n:
+            raise ValueError("retrieval_config.rerank_top_n 不得超过 retrieve_n")
         if self.enable_rerank and not self.rerank_model_id:
             raise ValueError("retrieval_config.enable_rerank=true 时必须提供 rerank_model_id")
         return self

@@ -43,16 +43,17 @@ config({
           state.push('citation_mem_close', 'span', -1)
         } else {
           const index = match[1] || match[2] || match[3] || match[4]
-          const token = state.push('citation_anchor_open', 'span', 1)
+          const token = state.push('citation_anchor_open', 'button', 1)
           token.attrs = [
             ['class', 'citation-anchor'],
             ['data-index', index],
-            ['role', 'button'],
+            ['type', 'button'],
+            ['aria-label', `查看原文证据 ${index}`],
             ['title', `查看原文 #${index}`],
           ]
           const textToken = state.push('text', '', 0)
           textToken.content = `[${index}]`
-          state.push('citation_anchor_close', 'span', -1)
+          state.push('citation_anchor_close', 'button', -1)
         }
       }
       state.pos += match[0].length

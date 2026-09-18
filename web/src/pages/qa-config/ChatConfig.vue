@@ -373,7 +373,7 @@
 
               <!-- Rerank -->
               <ToggleCard color="#10b981" :enabled="enableRerank"
-                title="Rerank 精排" desc="Cross-Encoder 重排序，截取条数与最终 Top-K 相同。保存后立即对所有会话生效。"
+                title="Rerank 精排" desc="Cross-Encoder 重排序；可独立设置精排后保留的候选数，再由最终 Top-K 控制进模型条数。保存后立即对所有会话生效。"
                 @toggle="enableRerank = $event">
                 <template #content>
                   <div class="flex flex-wrap items-center gap-3 mt-2">
@@ -386,7 +386,11 @@
                       <option :value="undefined">{{ loadingRerankModels ? '加载中...' : '请选择模型' }}</option>
                       <option v-for="model in availableRerankModels" :key="model.id" :value="model.id">{{ rerankModelLabel(model) }}</option>
                     </select>
-                    <span class="text-xs text-gray-500 ml-2">截取 = 最终 Top-K（{{ config.retrieval_config.top_k }}）</span>
+                    <label class="text-xs font-medium text-gray-700 ml-2 shrink-0">精排截取</label>
+                    <input v-model.number="config.retrieval_config.rerank_top_n" type="number"
+                      :min="config.retrieval_config.top_k || 1" :max="config.retrieval_config.retrieve_n || 200"
+                      class="w-16 px-2 py-1 text-xs border border-gray-300 rounded-lg">
+                    <span class="text-xs text-gray-500">条（{{ config.retrieval_config.top_k }} ≤ 截取 ≤ {{ config.retrieval_config.retrieve_n }}）</span>
                     <label class="text-xs font-semibold text-green-600 ml-2 shrink-0">阈值</label>
                     <input v-model.number="config.retrieval_config.rerank_threshold" type="range" min="0" max="1" step="0.01"
                       class="w-24 h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-green-600"
@@ -988,7 +992,7 @@ const RETRIEVAL_DEFAULTS = {
   similarity_threshold: 0.35,
   enable_rerank: false,
   rerank_model_id: undefined as number | undefined,
-  rerank_top_n: 10, // 兼容字段，与 top_k 对齐
+  rerank_top_n: 10,
   rerank_threshold: 0.5,
   enable_hybrid_search: false,
   hybrid_fallback_strategy: 'dense_only',
@@ -1504,7 +1508,7 @@ const loadCurrentConfig = async () => {
           similarity_threshold: retrieval.similarity_threshold ?? RETRIEVAL_DEFAULTS.similarity_threshold,
           enable_rerank: retrieval.enable_rerank ?? RETRIEVAL_DEFAULTS.enable_rerank,
           rerank_model_id: retrieval.rerank_model_id ?? undefined,
-          rerank_top_n: retrieval.top_k ?? RETRIEVAL_DEFAULTS.top_k,
+          rerank_top_n: retrieval.rerank_top_n ?? retrieval.top_k ?? RETRIEVAL_DEFAULTS.rerank_top_n,
           rerank_threshold: retrieval.rerank_threshold ?? RETRIEVAL_DEFAULTS.rerank_threshold,
           enable_hybrid_search: retrieval.enable_hybrid_search ?? retrieval.enable_bm25 ?? RETRIEVAL_DEFAULTS.enable_hybrid_search,
           hybrid_fallback_strategy: retrieval.hybrid_fallback_strategy ?? RETRIEVAL_DEFAULTS.hybrid_fallback_strategy,
@@ -1631,8 +1635,8 @@ const handleSave = async () => {
   const rc = config.value.retrieval_config
   if (rc.top_k > rc.retrieve_n) errors.push('知识检索：最终 Top-K 不得超过召回窗口 N')
   if (rc.enable_rerank && !rc.rerank_model_id) errors.push('知识检索：开启 Rerank 时需选择精排模型')
-  // 精排截取 = top_k，不再校验独立 rerank_top_n
-  rc.rerank_top_n = rc.top_k
+  if (rc.rerank_top_n < rc.top_k) errors.push('知识检索：Rerank 截取不得小于最终 Top-K')
+  if (rc.rerank_top_n > rc.retrieve_n) errors.push('知识检索：Rerank 截取不得超过召回窗口 N')
 
   if (!config.value.rewrite_scene?.llm_config_id) {
     errors.push('规划检索：必须选择规划模型')

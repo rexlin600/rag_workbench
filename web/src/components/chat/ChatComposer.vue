@@ -223,11 +223,12 @@ function detectThinkingFromModel(model: AnswerLLMOption | null): boolean {
 }
 
 watch(selectedModel, (model) => {
-  if (model?.supports_reasoning) {
-    localThinkingEnabled.value = detectThinkingFromModel(model)
-  } else {
-    localThinkingEnabled.value = false
-  }
+  // The parent owns the request flag.  Keeping this only as local UI state made
+  // the pill say "思考" while the request still sent `thinking_enabled: false`.
+  // Publish the model default whenever the selected model changes, including the
+  // initial selection, so the visual state and the SSE request cannot diverge.
+  localThinkingEnabled.value = detectThinkingFromModel(model)
+  emit('update:thinkingEnabled', localThinkingEnabled.value)
 }, { immediate: true })
 
 watch(() => props.modelValue, (val) => {

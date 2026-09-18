@@ -11,7 +11,7 @@ import os
 import re
 import time
 from dataclasses import dataclass
-from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple, Union
+from typing import Any, AsyncGenerator, Awaitable, Callable, Dict, List, Optional, Tuple, Union
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -111,6 +111,37 @@ def _to_stream_search_data(search_results: Any) -> Any:
 
 def _estimate_tokens_from_chars(text: str) -> int:
     return max(len(text) // 3, 1) if text else 0
+
+
+def _pipeline_progress_plan(resolved: Any) -> list[dict[str, str]]:
+    """Return the effective, user-visible stages for this request's config.
+
+    This is intentionally derived after QAConfigResolver has loaded the active
+    configuration.  It prevents the chat UI from advertising optional RAG
+    branches (hybrid/RRF, rerank, parent context) that are disabled for a run.
+    """
+    retrieval = resolved.retrieval_config
+    stages = [
+        {"id": "resolve_config", "label": "解析配置"},
+        {"id": "intent", "label": "意图识别"},
+        {"id": "query_plan", "label": "规划检索"},
+        {"id": "dense_retrieval", "label": "稠密检索"},
+    ]
+    if getattr(retrieval, "enable_hybrid_search", False):
+        stages.extend([
+            {"id": "sparse_retrieval", "label": "稀疏检索"},
+            {"id": "rrf_fusion", "label": "融合去重"},
+        ])
+    if getattr(retrieval, "enable_rerank", False) and resolved.rerank_model is not None:
+        stages.append({"id": "rerank", "label": "精排重排"})
+    stages.append({"id": "top_k", "label": "Top-K 过滤"})
+    if getattr(retrieval, "enable_parent_context", False):
+        stages.append({"id": "parent_context", "label": "父块注入"})
+    stages.extend([
+        {"id": "context_injection", "label": "上下文注入"},
+        {"id": "answer_generation", "label": "LLM 生成回答"},
+    ])
+    return stages
 
 
 async def _count_tokens_safe(text: str, llm: Any) -> int:
@@ -414,7 +445,11 @@ class DocumentQAService:
         chat_messages = self._compose_generation_messages(
             system_prompt, user_prompt, ctx.assembled_memory,
         )
-        params = {**answer_llm_config.llm_parameters, "stream": False}
+        params = self._answer_runtime_params(
+            answer_llm_config.llm_parameters,
+            request.thinking_enabled,
+            stream=False,
+        )
         generation_start = time.time()
         llm_response = await self._call_llm(
             system_prompt, user_prompt, answer_llm, params, stream=False, purpose="直接生成",
@@ -469,7 +504,11 @@ class DocumentQAService:
 
         yield StreamChunk(type=StreamChunkType.SEARCH_RESULT, data=None)
 
-        stream_params = {**answer_llm_config.llm_parameters, "stream": True}
+        stream_params = self._answer_runtime_params(
+            answer_llm_config.llm_parameters,
+            request.thinking_enabled,
+            stream=True,
+        )
         generation_start = time.time()
         input_tokens = 0
         output_tokens = 0
@@ -773,18 +812,36 @@ class DocumentQAService:
             assembled_memory=result.get("assembled_memory"),
         )
 
-    async def _prepare_qa_context(self, request: "DocumentQARequest") -> _QAContext:
+    async def _prepare_qa_context(
+        self,
+        request: "DocumentQARequest",
+        progress_callback: Optional[Callable[[str, str, Optional[str]], Awaitable[None]]] = None,
+    ) -> _QAContext:
         """步骤 0-4：解析配置、意图分类、构建记忆、查询重写、执行检索（qa / qa_stream 共用）"""
+
+        async def report(phase: str, status: str, detail: Optional[str] = None) -> None:
+            if progress_callback is not None:
+                await progress_callback(phase, status, detail)
         # trace_id 与中间件注入的 request_id 对齐，避免两套 ID 并存
         trace_id = request_id_var.get()
         kb_snapshot = await self._apply_session_kb_snapshot(request)
 
         # Step 0: 解析默认配置（JSONB）。检索策略始终用编排实时值，快照只锁库身份。
+        await report("resolve_config", "start", "正在加载问答编排")
         resolved = await QAConfigResolver(self.session).resolve_active()
         retrieval_config = resolved.retrieval_config
+        await report("resolve_config", "end", "已加载当前问答编排")
+        # Send the server-resolved plan before any optional branch starts. The
+        # browser replaces its optimistic plan with this authoritative list.
+        await report(
+            "pipeline_plan",
+            "plan",
+            json.dumps(_pipeline_progress_plan(resolved), ensure_ascii=False),
+        )
 
         # Step 0.5: 意图分类 — 闲聊 / 超范围提前返回，避免无效检索
         adaptive_routing = getattr(retrieval_config, "adaptive_routing", None)
+        await report("intent", "start", "正在识别问题意图")
         intent = await self._classify_intent(
             request.question,
             resolved.intent_llm,
@@ -793,6 +850,12 @@ class DocumentQAService:
             adaptive_routing=adaptive_routing,
             kb_snapshot=kb_snapshot,
         )
+        intent_detail = {
+            "rag": "已识别为知识库问答",
+            "quick_reply": "已识别为快速回复",
+            "no_retrieval": "已识别为无需检索的问题",
+        }.get(intent, "意图识别完成")
+        await report("intent", "end", intent_detail)
         if intent in {"quick_reply", "no_retrieval"}:
             return _QAContext(
                 resolved=resolved,
@@ -820,6 +883,7 @@ class DocumentQAService:
         if resolved.rewrite_scene:
             plan_params = getattr(resolved.rewrite_scene, "llm_parameters", None) or {}
         history_enabled = bool(request.conversation_history)
+        await report("query_plan", "start", "正在规划检索问题")
         plan = await self._rewrite_query(
             request.question,
             memory_context_for_rewrite,
@@ -831,6 +895,11 @@ class DocumentQAService:
         )
         query_text = plan.retrieval_query
         rewrite_applied = query_text != request.question
+        await report(
+            "query_plan",
+            "end",
+            "已生成检索计划" if rewrite_applied else "已确认原始问题可直接检索",
+        )
 
         # Step 3: 执行检索
         search_start = time.time()
@@ -841,7 +910,11 @@ class DocumentQAService:
             rerank_model=resolved.rerank_model,
         )
 
-        search_results = await _search_service.search(search_request, session=self.session)
+        search_results = await _search_service.search(
+            search_request,
+            session=self.session,
+            progress_callback=progress_callback,
+        )
         rerank_time = None
         rerank_tokens = None
         if hasattr(search_results, "execution_time") and search_results.execution_time is not None:
@@ -897,6 +970,31 @@ class DocumentQAService:
         resolved: Any,
     ) -> Tuple[Any, Any, Any]:
         return resolved.answer_llm_config, resolved.prompt_template, resolved.answer_llm
+
+    @staticmethod
+    def _answer_runtime_params(
+        llm_parameters: Optional[Dict[str, Any]],
+        thinking_enabled: Optional[bool],
+        *,
+        stream: bool,
+    ) -> Dict[str, Any]:
+        """Copy answer-model parameters and apply the per-request thinking switch.
+
+        The conversation composer already sends ``thinking_enabled``.  It must
+        override the persisted provider extra for this one request so reasoning
+        models emit their reasoning SSE deltas rather than a final-only answer.
+        """
+        params = dict(llm_parameters or {})
+        if thinking_enabled is not None:
+            if "default_parameters" in params or "provider_extra" in params:
+                params["provider_extra"] = {
+                    **dict(params.get("provider_extra") or {}),
+                    "enable_thinking": thinking_enabled,
+                }
+            else:
+                params["enable_thinking"] = thinking_enabled
+        params["stream"] = stream
+        return params
 
     async def qa(self, request: DocumentQARequest) -> Dict[str, Any]:
         """
@@ -976,7 +1074,11 @@ class DocumentQAService:
 
         # Step 5: 调用 LLM 生成答案（非流式）
         generation_start = time.time()
-        non_stream_params = {**answer_llm_config.llm_parameters, "stream": False}
+        non_stream_params = self._answer_runtime_params(
+            answer_llm_config.llm_parameters,
+            request.thinking_enabled,
+            stream=False,
+        )
         llm_response = await self._call_llm(
             system_prompt,
             user_prompt,
@@ -1071,7 +1173,25 @@ class DocumentQAService:
         start_time = time.time()
 
         # 无状态路径不读取服务端会话、任务或记忆；请求本身就是完整上下文。
-        ctx = await self._prepare_qa_context(request)
+        # Run preparation in a task so its real progress callbacks can be emitted
+        # before retrieval has completed instead of being reconstructed afterward.
+        progress_queue: asyncio.Queue[dict[str, Optional[str]]] = asyncio.Queue()
+
+        async def enqueue_progress(phase: str, status: str, detail: Optional[str] = None) -> None:
+            progress_queue.put_nowait({"phase": phase, "status": status, "detail": detail})
+
+        prepare_task = asyncio.create_task(
+            self._prepare_qa_context(request, progress_callback=enqueue_progress)
+        )
+        while not prepare_task.done():
+            try:
+                progress = await asyncio.wait_for(progress_queue.get(), timeout=0.05)
+            except asyncio.TimeoutError:
+                continue
+            yield StreamChunk(type=StreamChunkType.PROGRESS, data=progress)
+        ctx = await prepare_task
+        while not progress_queue.empty():
+            yield StreamChunk(type=StreamChunkType.PROGRESS, data=progress_queue.get_nowait())
 
         # DB 操作已完成，提前释放连接，避免 LLM 生成期间长时间占用连接池
         await self.session.close()
@@ -1113,6 +1233,10 @@ class DocumentQAService:
         )
 
         # Step 4: 构建提示词
+        yield StreamChunk(
+            type=StreamChunkType.PROGRESS,
+            data={"phase": "context_injection", "status": "start", "detail": "正在组装检索证据上下文"},
+        )
         split_memory = bool(ctx.assembled_memory)
         (
             system_prompt,
@@ -1133,14 +1257,26 @@ class DocumentQAService:
             assembled_memory=ctx.assembled_memory,
             return_budget_stats=True,
         )
+        yield StreamChunk(
+            type=StreamChunkType.PROGRESS,
+            data={"phase": "context_injection", "status": "end", "detail": f"已注入 {len(effective_contexts)} 条证据"},
+        )
         ctx.memory_stats.update(context_budget_stats)
         chat_messages = self._compose_generation_messages(
             system_prompt, user_prompt, ctx.assembled_memory,
         )
 
         # Step 5: 调用 LLM（流式）
+        yield StreamChunk(
+            type=StreamChunkType.PROGRESS,
+            data={"phase": "answer_generation", "status": "start", "detail": "正在启动 LLM 生成"},
+        )
         generation_start = time.time()
-        stream_params = {**answer_llm_config.llm_parameters, "stream": True}
+        stream_params = self._answer_runtime_params(
+            answer_llm_config.llm_parameters,
+            request.thinking_enabled,
+            stream=True,
+        )
 
         logger.info(
             "[知识问答流] 启动生成 任务=%s 提供方=%s 模型=%s 思考配置=%s",
@@ -1310,8 +1446,8 @@ class DocumentQAService:
             rerank_provider=rerank_model.provider if enable_rerank else None,
             rerank_model=rerank_model.model_name if enable_rerank else None,
             recall_top_k=retrieval_config.retrieve_n if need_wider_recall else None,
-            # 精排截取与最终进模型条数统一为 top_k（主流单闸门）
-            rerank_top_n=retrieval_config.top_k if enable_rerank else None,
+            # 精排候选数可独立配置；最终进模型条数仍由 top_k 控制。
+            rerank_top_n=retrieval_config.rerank_top_n if enable_rerank else None,
             rerank_threshold=retrieval_config.rerank_threshold if enable_rerank else None,
             # 父子切块：剔除父块命中 + 保留截断前候选池供父块去重后回补
             exclude_parent_chunks=enable_parent_context,
