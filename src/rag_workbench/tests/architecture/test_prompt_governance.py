@@ -80,3 +80,10 @@ def test_runtime_llm_behavior_is_template_driven():
         for violation in _scan_file(path)
     ]
     assert violations == []
+
+
+def test_default_rag_template_keeps_atomic_answers_concise():
+    """默认问答模板只在直接反证时纠正前提，并收敛单点事实回答。"""
+    seed_sql = (PACKAGE_ROOT.parent.parent / "sql" / "init.sql").read_text(encoding="utf-8")
+    assert "直接、明确反证" in seed_sql
+    assert "结论一句" in seed_sql

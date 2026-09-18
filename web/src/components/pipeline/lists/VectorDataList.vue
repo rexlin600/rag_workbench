@@ -1,7 +1,7 @@
 <template>
   <div class="flex flex-col h-full min-h-0">
     <div class="flex items-center justify-between mb-3">
-      <h3 class="text-base font-semibold text-gray-900">向量分区</h3>
+      <h3 class="text-base font-semibold text-gray-900">向量数据列表</h3>
       <button
         @click="loadVectorData"
         :disabled="loading || !selectedCollection"
@@ -21,7 +21,7 @@
       <div class="bg-gradient-to-r from-gray-50 to-blue-50/30 rounded-lg border border-gray-200 p-4 mb-4">
         <div class="flex items-end gap-4">
           <!-- 部署类型选择 -->
-          <div class="w-48">
+          <div v-if="!props.deploymentType" class="w-48">
             <label class="block text-xs font-semibold text-indigo-700 mb-1.5 flex items-center gap-1.5">
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
@@ -352,20 +352,26 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, computed, watch } from 'vue'
 import { getVectorDatabases, type VectorDatabase } from '@/services/ai-config/vectorDatabaseApi'
 import { listCollections, type CollectionInfo } from '@/services/pipeline/collectionApi'
 import { queryVectorData, deleteVectorData, type VectorData } from '@/services/pipeline/vectorDataApi'
 import { useToast } from '@/composables/useToast'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 
+const props = defineProps<{
+  deploymentType?: 'local' | 'cloud'
+  initialVectorDb?: VectorDatabase | null
+  initialCollection?: string | null
+}>()
+
 const toast = useToast()
 
 // 向量数据库相关
 const vectorDbs = ref<VectorDatabase[]>([])
-const selectedVectorDb = ref<VectorDatabase | null>(null)
+const selectedVectorDb = ref<VectorDatabase | null>(props.initialVectorDb || null)
 const loadingVectorDbs = ref(false)
-const deploymentType = ref<'local' | 'cloud' | null>(null)
+const deploymentType = ref<'local' | 'cloud' | null>(props.deploymentType || (props.initialVectorDb ? (props.initialVectorDb.is_local ? 'local' : 'cloud') : null))
 
 const filteredVectorDbs = computed(() => {
   if (!deploymentType.value) return []
@@ -382,7 +388,7 @@ const isDashVector = computed(() => {
 
 // 集合相关
 const collections = ref<CollectionInfo[]>([])
-const selectedCollection = ref<string | null>(null)
+const selectedCollection = ref<string | null>(props.initialCollection || null)
 const loadingCollections = ref(false)
 
 // 向量数据相关
@@ -418,6 +424,26 @@ const loadVectorDbs = async () => {
     const res = await getVectorDatabases(1, 100)
     if (res.success) {
       vectorDbs.value = res.data.items.filter(db => db.enable)
+      if (props.deploymentType) {
+        deploymentType.value = props.deploymentType
+      }
+      if (props.initialVectorDb) {
+        const found = vectorDbs.value.find(db => db.id === props.initialVectorDb?.id || (db.provider === props.initialVectorDb?.provider && db.vector_db_name === props.initialVectorDb?.vector_db_name))
+        if (found) selectedVectorDb.value = found
+      }
+      if (deploymentType.value && !selectedVectorDb.value && filteredVectorDbs.value.length > 0) {
+        selectedVectorDb.value = filteredVectorDbs.value[0]
+      }
+      if (selectedVectorDb.value) {
+        await loadCollections()
+        if (props.initialCollection) {
+          selectedCollection.value = props.initialCollection
+          await loadVectorData()
+        } else if (collections.value.length > 0 && !selectedCollection.value) {
+          selectedCollection.value = collections.value[0].name
+          handleCollectionChange()
+        }
+      }
     }
   } catch (error: any) {
     toast.error('获取向量数据库失败: ' + (error.response?.data?.detail || error.message))
@@ -439,6 +465,10 @@ const handleVectorDbChange = async () => {
   vectorDataItems.value = []
   if (selectedVectorDb.value) {
     await loadCollections()
+    if (collections.value.length > 0 && !selectedCollection.value) {
+      selectedCollection.value = collections.value[0].name
+      handleCollectionChange()
+    }
   }
 }
 
@@ -608,6 +638,22 @@ const handleDeleteConfirm = async () => {
     deleteTarget.value = null
   }
 }
+
+// 监听 props.deploymentType
+watch(
+  () => props.deploymentType,
+  async (newType) => {
+    if (newType) {
+      deploymentType.value = newType
+      handleDeploymentTypeChange()
+      if (filteredVectorDbs.value.length > 0) {
+        selectedVectorDb.value = filteredVectorDbs.value[0]
+        await handleVectorDbChange()
+      }
+    }
+  },
+  { immediate: true }
+)
 
 onMounted(() => {
   loadVectorDbs()

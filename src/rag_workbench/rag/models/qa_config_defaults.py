@@ -40,11 +40,6 @@ class QAConfigDefaultsBase(SQLModel):
         sa_column=Column(JSONB, nullable=False),
         description="检索配置(JSONB)",
     )
-    memory_config: Dict[str, Any] = Field(
-        default_factory=dict,
-        sa_column=Column(JSONB, nullable=False),
-        description="记忆配置(JSONB)",
-    )
     rewrite_scene: Optional[Dict[str, Any]] = Field(
         default=None,
         sa_column=Column(JSONB, nullable=True),

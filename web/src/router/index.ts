@@ -1,20 +1,7 @@
 import MainLayout from '@/components/layouts/MainLayout.vue'
-import KnowledgeChat from '@/pages/workbench/KnowledgeChat.vue'
 import { RouteRecordRaw } from 'vue-router'
 
 const routes: RouteRecordRaw[] = [
-  {
-    path: '/login',
-    name: 'Login',
-    component: () => import('@/pages/auth/Login.vue'),
-    meta: { title: '登录' },
-  },
-  {
-    path: '/register',
-    name: 'Register',
-    component: () => import('@/pages/auth/Register.vue'),
-    meta: { title: '注册' },
-  },
   {
     path: '/',
     component: MainLayout,
@@ -44,9 +31,7 @@ const routes: RouteRecordRaw[] = [
       },
       {
         path: '/pipeline/vector-store',
-        name: 'VectorStore',
-        component: () => import('@/pages/data-hub/pipeline/VectorStore.vue'),
-        meta: { title: '向量写入', menu: 'pipeline' },
+        redirect: '/pipeline/collection-func',
       },
       {
         path: '/pipeline/collection-func',
@@ -54,36 +39,16 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/data-hub/pipeline/CollectionFunc.vue'),
         meta: { title: '集合管理', menu: 'pipeline' },
       },
-      {
-        path: '/pipeline/similarity-search',
-        name: 'SimilaritySearch',
-        component: () => import('@/pages/data-hub/pipeline/SimilaritySearch.vue'),
-        meta: { title: '检索调试', menu: 'pipeline' },
-      },
-      {
-        path: '/workbench/similarity-search',
-        redirect: '/pipeline/similarity-search',
-      },
       { path: '/resource/loaded-documents', redirect: '/pipeline/document-load' },
       { path: '/resource/chunked-documents', redirect: '/pipeline/document-chunk' },
       { path: '/resource/embedded-documents', redirect: '/pipeline/document-embed' },
       { path: '/resource/vector-stores', redirect: '/pipeline/vector-store' },
       { path: '/resource/collections', redirect: '/pipeline/collection-func' },
       {
-        path: '/workbench/rag-flow',
-        redirect: '/workbench/qna',
-      },
-      {
         path: '/workbench/qna',
         name: 'KnowledgeChat',
-        component: KnowledgeChat,
+        component: () => import('@/pages/workbench/KnowledgeChat.vue'),
         meta: { title: '知识问答', menu: 'workbench' },
-      },
-      {
-        path: '/workbench/memory-management',
-        name: 'MemoryManagement',
-        component: () => import('@/pages/workbench/MemoryManagement.vue'),
-        meta: { title: '长期记忆', menu: 'qa-config' },
       },
       {
         path: '/evaluation/eval-sets',
@@ -108,12 +73,6 @@ const routes: RouteRecordRaw[] = [
         name: 'EvalAnalysis',
         component: () => import('@/pages/evaluation/EvalAnalysis.vue'),
         meta: { title: '评测分析', menu: 'evaluation' },
-      },
-      {
-        path: '/workbench/retrieval-quality',
-        name: 'RetrievalQualityDashboard',
-        component: () => import('@/pages/workbench/RetrievalQualityDashboard.vue'),
-        meta: { title: '检索质量', menu: 'evaluation' },
       },
       {
         path: '/ai-config/llm-configs',

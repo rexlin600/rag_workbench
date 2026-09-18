@@ -26,7 +26,6 @@ OPENAPI_TAGS = [
     {"name": "Chat", "description": "会话与消息"},
     {"name": "知识问答", "description": "基于知识库的问答"},
     {"name": "相似度检索", "description": "向量相似度检索"},
-    {"name": "Memory", "description": "用户记忆画像"},
     {"name": "Chat配置", "description": "问答配置：Chat 工作台默认预设"},
     {"name": "RAG 流程编排", "description": "LangGraph 流程查看"},
     {"name": "评测集管理", "description": "评测集与题目"},

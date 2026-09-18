@@ -26,11 +26,9 @@ from rag_workbench.schemas.common.runtime_config import (
     PromptTemplateRuntime,
     RerankRuntimeConfig,
 )
-from rag_workbench.schemas.configuration.dto._migrate import migrate_fast_llm_to_scenes
 from rag_workbench.schemas.configuration.dto.qa_config_sections_dto import (
     AnswerLLMConfig,
     IntentLLMConfig,
-    MemoryConfig,
     RetrievalConfig,
 )
 from rag_workbench.services.base_service import BaseService
@@ -63,13 +61,6 @@ def invalidate_qa_config_cache() -> None:
 
 
 @dataclass
-class SummarySceneConfig:
-    enabled: bool
-    llm_config_id: Optional[int]
-    llm_parameters: Dict[str, Any]
-
-
-@dataclass
 class RewriteSceneConfig:
     enabled: bool
     llm_config_id: Optional[int]
@@ -97,21 +88,15 @@ class ResolvedQAConfig:
     answer_llm_config: AnswerLLMConfig
     intent_llm_config: IntentLLMConfig
     retrieval_config: RetrievalConfig
-    memory_config: MemoryConfig
     prompt_template: Optional[PromptTemplateRuntime]
     answer_llm: LLMRuntimeConfig
     intent_llm: Optional[LLMRuntimeConfig]
-    summary_llm: Optional[LLMRuntimeConfig]
     rewrite_llm: Optional[LLMRuntimeConfig]
-    summary_scene: Optional[SummarySceneConfig]
     rewrite_scene: Optional[RewriteSceneConfig]
     rerank_model: Optional[RerankRuntimeConfig]
     intent_prompt_template: Optional[PromptTemplateRuntime] = None
     rewrite_prompt_template: Optional[PromptTemplateRuntime] = None
-    summary_prompt_template: Optional[PromptTemplateRuntime] = None
     direct_generation_prompt_template: Optional[PromptTemplateRuntime] = None
-    profile_llm: Optional[LLMRuntimeConfig] = None
-    profile_prompt_template: Optional[PromptTemplateRuntime] = None
     web_search_fallback: Optional["WebSearchFallbackRuntimeConfig"] = None
 
     @property
@@ -120,7 +105,7 @@ class ResolvedQAConfig:
 
     @property
     def fast_llm_config(self):
-        scene = self.rewrite_scene or self.summary_scene
+        scene = self.rewrite_scene
         if scene:
             return _LegacyFastLLMConfig(scene.llm_parameters)
         return _LegacyFastLLMConfig({})
@@ -185,18 +170,13 @@ class QAConfigResolver(BaseService):
             fast_llm_dict = dict(config.fast_llm_config or {}) if config.fast_llm_config else {}
             intent_llm_config = IntentLLMConfig.model_validate(fast_llm_dict.get("intent") or {})
 
-            memory_dict = dict(config.memory_config or {})
             retrieval_dict = dict(config.retrieval_config or {})
-            memory_dict, retrieval_dict = migrate_fast_llm_to_scenes(
-                memory_dict, retrieval_dict, fast_llm_dict or None
-            )
 
             # 优先使用独立顶层字段（SQL 迁移后），fallback 到 retrieval_config 中的嵌入值
             rewrite_scene = getattr(config, "rewrite_scene", None)
             if rewrite_scene is not None and "Mock" not in type(rewrite_scene).__name__:
                 retrieval_dict["rewrite_scene"] = rewrite_scene
             retrieval_config = RetrievalConfig.model_validate(retrieval_dict)
-            memory_config = MemoryConfig.model_validate(memory_dict)
 
             llm_svc = LLMConfigService(self.session)
             rerank_svc = RerankConfigService(self.session)
@@ -230,13 +210,8 @@ class QAConfigResolver(BaseService):
             if retrieval_config.enable_rerank and retrieval_config.rerank_model_id:
                 rerank_model = await rerank_svc.get_by_id(retrieval_config.rerank_model_id)
 
-            # scene llms
-            summary_scene = getattr(memory_config, 'summary_scene', None)
+            # 查询重写是唯一的调用内辅助场景；会话摘要和长期记忆由调用方管理。
             rewrite_scene = getattr(retrieval_config, 'rewrite_scene', None)
-
-            summary_llm = None
-            if summary_scene and getattr(summary_scene, 'enabled', False):
-                summary_llm = await _load_llm(getattr(summary_scene, 'llm_config_id', None))
 
             rewrite_llm = None
             if rewrite_scene and getattr(rewrite_scene, 'enabled', False):
@@ -250,17 +225,6 @@ class QAConfigResolver(BaseService):
                 scene_name="规划检索",
             )
 
-            summary_prompt_template = None
-            if summary_scene and getattr(summary_scene, "enabled", False):
-                if summary_llm is None:
-                    raise ValueError("摘要场景 LLM 配置不存在或未启用")
-                summary_prompt_template = await require_prompt_template(
-                    self.session,
-                    template_id=getattr(summary_scene, "prompt_template_id", None),
-                    expected_type=5,
-                    scene_name="摘要场景",
-                )
-
             direct_generation_prompt_template = None
             adaptive_routing = getattr(retrieval_config, "adaptive_routing", None)
             if adaptive_routing and adaptive_routing.enabled:
@@ -269,30 +233,6 @@ class QAConfigResolver(BaseService):
                     template_id=adaptive_routing.direct_generation_prompt_template_id,
                     expected_type=16,
                     scene_name="直接生成",
-                )
-
-            profile_llm = None
-            profile_prompt_template = None
-            long_term = getattr(memory_config, "long_term", None)
-            if long_term and long_term.enabled:
-                await require_prompt_template(
-                    self.session,
-                    template_id=long_term.extraction_prompt_template_id,
-                    expected_type=18,
-                    scene_name="长期记忆抽取",
-                )
-            if long_term and long_term.enabled and long_term.profile_enabled:
-                profile_scene = getattr(long_term, "profile_scene", None)
-                if not profile_scene or not profile_scene.enabled:
-                    raise ValueError("用户画像提炼已启用，但场景配置缺失或未启用")
-                profile_llm = await _load_llm(profile_scene.llm_config_id)
-                if profile_llm is None:
-                    raise ValueError("用户画像提炼 LLM 配置不存在或未启用")
-                profile_prompt_template = await require_prompt_template(
-                    self.session,
-                    template_id=profile_scene.prompt_template_id,
-                    expected_type=17,
-                    scene_name="用户画像提炼",
                 )
 
             # Mode A: Web Search 降级配置
@@ -331,19 +271,13 @@ class QAConfigResolver(BaseService):
                 answer_llm_config=answer_llm_config,
                 intent_llm_config=intent_llm_config,
                 retrieval_config=retrieval_config,
-                memory_config=memory_config,
                 prompt_template=prompt_template,
                 intent_prompt_template=intent_prompt_template,
                 rewrite_prompt_template=rewrite_prompt_template,
-                summary_prompt_template=summary_prompt_template,
                 direct_generation_prompt_template=direct_generation_prompt_template,
-                profile_llm=profile_llm,
-                profile_prompt_template=profile_prompt_template,
                 answer_llm=answer_llm,
                 intent_llm=intent_llm,
-                summary_llm=summary_llm,
                 rewrite_llm=rewrite_llm,
-                summary_scene=summary_scene,
                 rewrite_scene=rewrite_scene,
                 rerank_model=rerank_model,
                 web_search_fallback=web_search_fallback_runtime,
@@ -352,7 +286,7 @@ class QAConfigResolver(BaseService):
             logger.info(
                 "[配置解析器] 配置加载完成 config_id=%s "
                 "answer_llm=%s/%s prompt_template=%s "
-                "rerank=%s rewrite_scene=%s summary_scene=%s "
+                "rerank=%s rewrite_scene=%s "
                 "web_search_fallback=%s 缓存TTL=%ds",
                 config.id,
                 answer_llm.provider if answer_llm else None,
@@ -360,7 +294,6 @@ class QAConfigResolver(BaseService):
                 prompt_template.id if prompt_template else None,
                 rerank_model.model_name if rerank_model else None,
                 bool(rewrite_scene and rewrite_scene.enabled if hasattr(rewrite_scene, "enabled") else rewrite_scene),
-                bool(summary_scene and summary_scene.enabled if hasattr(summary_scene, "enabled") else summary_scene),
                 bool(web_search_fallback_runtime and web_search_fallback_runtime.enabled),
                 _CACHE_TTL,
             )

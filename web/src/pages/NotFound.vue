@@ -5,7 +5,7 @@
       <h1 class="text-2xl font-semibold text-gray-900 mb-2">页面不存在</h1>
       <p class="text-gray-500 mb-8">你访问的页面可能已被移动或删除</p>
       <button
-        @click="router.push('/workbench/qna')"
+        @click="router.push('/pipeline/document-load')"
         class="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 transition-colors"
       >
         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

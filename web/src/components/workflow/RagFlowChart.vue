@@ -30,7 +30,7 @@
       :default-edge-options="defaultEdgeOptions"
       :fit-view-on-init="true"
       :fit-view-options="fitViewOptions"
-      :min-zoom="0.5"
+      :min-zoom="0.3"
       :max-zoom="2.5"
       :nodes-draggable="false"
       :nodes-connectable="false"
@@ -87,7 +87,7 @@ const zoomPercent = computed(() => `${Math.round((viewport.value.zoom || 1) * 10
 
 const fitViewOptions = {
   padding: 0.1,
-  minZoom: 0.55,
+  minZoom: 0.35,
   maxZoom: 1,
 }
 

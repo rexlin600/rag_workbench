@@ -2,8 +2,8 @@
 # RAG Workbench 数据库备份
 # 用法: ./scripts/backup.sh
 # 读取 src/rag_workbench/.env 的 DB_*，覆盖写入:
-#   sql/schema.sql  本应用业务表 DDL（不导出 mem0 表；会把旧名 graphrag_mem0_* 重命名为 rag_mem0_*）
-#   sql/init.sql    目录型种子（不含会话 / 评测运行史 / collection 实例）
+#   sql/schema.sql  无状态 RAG 核心表 DDL（不导出历史用户、会话或长期记忆表）
+#   sql/init.sql    目录型种子（不含会话、评测运行史或 collection 实例）
 #
 # 可选环境变量 DB_HOST / DB_PORT / DB_USER / DB_PASSWORD / DB_NAME 可覆盖 .env。
 
@@ -33,7 +33,6 @@ error() { echo -e "${RED}[✗]${NC} $*"; }
 
 # 与 sql/schema.sql 建表顺序一致
 SCHEMA_TABLES=(
-    sys_user
     cfg_llm_config
     cfg_embedding_config
     cfg_vector_database
@@ -44,10 +43,6 @@ SCHEMA_TABLES=(
     studio_chunking_strategies
     studio_collection_metadata
     rag_qa_config_defaults
-    rag_chat_sessions
-    rag_messages
-    rag_message_retrieval_details
-    rag_user_memory_profiles
     eval_sets
     eval_set_items
     eval_runs
@@ -56,7 +51,6 @@ SCHEMA_TABLES=(
 
 # 与 sql/init.sql 种子表一致；不含会话、评测运行史、collection 实例
 SEED_TABLES=(
-    sys_user
     cfg_llm_config
     cfg_vector_database
     cfg_embedding_config
@@ -314,7 +308,6 @@ INSERT_RE = re.compile(r"^INSERT INTO public\.(\w+)\s*\((.*?)\)\s*VALUES\b", re.
 SETVAL_RE = re.compile(r"^SELECT pg_catalog\.setval\(")
 
 SECTION_TITLES = (
-    ("sys_", "sys_ 系统主体"),
     ("cfg_", "cfg_ 共享配置"),
     ("studio_", "studio_ 文档加工"),
     ("rag_", "rag_ 问答"),
@@ -429,15 +422,15 @@ END $$;"""
         "-- 由 scripts/backup.sh 根据当前数据库生成",
         "-- 用法：psql -d rag_workbench -f sql/schema.sql && psql -d rag_workbench -f sql/init.sql",
         "-- 不 DROP SCHEMA public；只删除并重建本应用业务表。",
-        "-- 表前缀：sys_ 系统主体 / cfg_ 共享配置 / studio_ 文档加工 / rag_ 问答 / eval_ 评测。",
-        "-- DROP 同时列出新旧表名，便于从无前缀表重建。",
+        "-- 表前缀：cfg_ 共享配置 / studio_ 文档加工 / rag_ 问答 / eval_ 评测。",
+        "-- DROP 同时列出已移除的历史表名，确保 fresh schema 不遗留有状态数据。",
         "",
         "CREATE EXTENSION IF NOT EXISTS vector;",
         "",
-        mem0_rename_sql,
+        "-- 长期记忆运行时数据由外部业务系统管理，不在本 schema 中处理。",
         "",
         "-- ---------------------------------------------------------------------------",
-        "-- 仅删除本应用业务表（不删除 mem0 的 rag_mem0_* 表）",
+        "-- 仅删除本应用业务表；历史长期记忆表由独立迁移脚本删除。",
         "-- ---------------------------------------------------------------------------",
         "DROP TABLE IF EXISTS",
         f"    {drop_sql}",
@@ -525,7 +518,7 @@ def format_init(raw: str) -> str:
         "-- RAG Workbench 目录型种子",
         "-- 由 scripts/backup.sh 根据当前数据库生成",
         "-- 先跑 schema.sql，再跑本文件。",
-        "-- 写入默认用户、LLM / Embedding / 向量库、loader、切块、prompt、问答默认、rerank、web search。",
+        "-- 写入 LLM / Embedding / 向量库、loader、切块、prompt、问答默认、rerank、web search。",
         "-- 不含会话、评测运行史、collection 实例。",
         "-- DataGrip 可整文件执行。",
         "",

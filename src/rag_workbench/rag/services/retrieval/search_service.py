@@ -497,7 +497,7 @@ async def create_embed_fn(
     dimension: Optional[int] = None,
     session: Optional[AsyncSession] = None,
 ):
-    """返回一个异步 embed callable，供 MemoryBuilderService 使用。"""
+    """返回一个异步 embed callable，供调用方的检索扩展使用。"""
     embed_config = {}
     if session:
         try:

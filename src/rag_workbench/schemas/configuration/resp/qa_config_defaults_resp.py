@@ -5,7 +5,6 @@ from pydantic import BaseModel
 
 from rag_workbench.schemas.configuration.dto.qa_config_sections_dto import (
     AnswerLLMConfig,
-    MemoryConfig,
     RetrievalConfig,
 )
 
@@ -52,7 +51,6 @@ class QAConfigDefaultsRead(BaseModel):
     description: Optional[str] = None
     answer_llm_config: AnswerLLMConfig
     retrieval_config: RetrievalConfig
-    memory_config: MemoryConfig
     is_active: bool
     created_at: datetime
     updated_at: datetime

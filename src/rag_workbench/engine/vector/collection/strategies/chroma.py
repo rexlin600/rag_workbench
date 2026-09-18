@@ -183,6 +183,27 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
             if data.description:
                 metadata["description"] = data.description
 
+            # 提取 HNSW 索引参数（若有传入）
+            hnsw_keys = [
+                "hnsw:construction_ef",
+                "hnsw:M",
+                "hnsw:search_ef",
+                "hnsw:batch_size",
+                "hnsw:sync_threshold",
+            ]
+            for k in hnsw_keys:
+                val = data.parameters.get(k)
+                if val is None:
+                    val = data.parameters.get(k.replace("hnsw:", ""))
+                if val is not None and str(val).strip() != "":
+                    try:
+                        metadata[k] = int(val)
+                    except (ValueError, TypeError):
+                        pass
+
+            if data.dimension and data.dimension > 0:
+                metadata["dimension"] = data.dimension
+
             # 添加自定义字段到元数据
             if data.schema_fields:
                 metadata["schema_fields"] = data.schema_fields

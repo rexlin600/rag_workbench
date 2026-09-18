@@ -62,6 +62,9 @@ const ARROW_LEN = 9
 const ARROW_HALF = 5.5
 const TIP_GAP = 2
 const MIN_LINE = 10
+// Leave a visible corridor after each node before a line turns. This keeps
+// branch edges from appearing to touch or pass through neighbouring blocks.
+const TURN_CLEARANCE = 26
 
 const props = defineProps<RagEdgeProps>()
 
@@ -163,7 +166,7 @@ const geometry = computed(() => {
     const sourceY = props.sourceY + TIP_GAP
     const tipX = props.targetX
     const tipY = props.targetY - TIP_GAP
-    const midY = tipY - 28
+    const midY = tipY - TURN_CLEARANCE
     const lineTargetY = tipY - arrowLen
     const path = `M ${props.sourceX} ${sourceY} L ${props.sourceX} ${midY} L ${tipX} ${midY} L ${tipX} ${lineTargetY}`
     return {
@@ -212,7 +215,7 @@ const geometry = computed(() => {
     const tipY = props.targetY - TIP_GAP
     // 按水平跨度错开折点，避免多条 step（稀疏/图）叠在同一水平线上交叉
     const rank = Math.max(0, Math.round(Math.abs(dx) / 280))
-    const turnY = sourceY + 20 + rank * 14
+    const turnY = sourceY + TURN_CLEARANCE + rank * 18
     const lineTargetY = tipY - arrowLen
     const path = `M ${sourceX} ${sourceY} L ${sourceX} ${turnY} L ${tipX} ${turnY} L ${tipX} ${lineTargetY}`
     return {
@@ -276,7 +279,7 @@ const geometry = computed(() => {
       sourcePosition: props.sourcePosition ?? Position.Bottom,
       targetPosition: props.targetPosition ?? Position.Top,
       borderRadius: 8,
-      offset: 12,
+      offset: TURN_CLEARANCE,
     })),
     arrowPath: hollowTriangle(tipX, tipY, inX, inY, arrowLen),
   }

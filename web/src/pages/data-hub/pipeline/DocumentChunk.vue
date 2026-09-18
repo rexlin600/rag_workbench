@@ -3,22 +3,72 @@
     <PageHead
       title="文档切块"
       subtitle="选择切块策略，将加载后的文档分割为可嵌入的片段"
-    />
+    >
+      <template #meta>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            @click="handleRefresh"
+            :disabled="isRefreshing"
+            class="btn flex items-center gap-1.5"
+          >
+            <RefreshCw class="w-4 h-4" :class="{ 'animate-spin': isRefreshing }" />
+            <span>{{ isRefreshing ? '刷新中...' : '刷新' }}</span>
+          </button>
+          <button
+            @click="showChunkDialog = true"
+            class="btn btn-primary flex items-center gap-1.5"
+          >
+            <Scissors class="w-4 h-4" />
+            <span>新建切块任务</span>
+          </button>
+        </div>
+      </template>
+    </PageHead>
 
-    <!-- 主内容区域 -->
-    <div class="flex gap-4 flex-1 min-h-0 px-6 pb-6">
-    <!-- 左侧功能区 -->
-    <div class="w-80 bg-white border border-gray-200 rounded-lg p-4 flex flex-col gap-4 overflow-y-auto">
-      <h2 class="text-lg font-bold text-gray-900 pb-2 border-b border-gray-200">
-        文档切块
-      </h2>
+    <!-- 主内容区域：全宽分页列表 -->
+    <div class="flex flex-col flex-1 min-h-0 px-6 pb-6">
+      <!-- 运行中任务提示条 -->
+      <div
+        v-if="isStreaming || streamProgress > 0"
+        class="mb-3 p-3 bg-indigo-50 border border-indigo-200 rounded-lg flex items-center justify-between gap-4 cursor-pointer hover:bg-indigo-100/60 transition-colors shrink-0"
+        @click="showChunkDialog = true"
+      >
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="relative flex h-3 w-3 shrink-0">
+            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
+            <span class="relative inline-flex rounded-full h-3 w-3 bg-indigo-600"></span>
+          </span>
+          <span class="text-sm font-medium text-indigo-900 truncate">{{ streamMessage || '文档切块任务执行中...' }}</span>
+          <span class="text-xs font-semibold text-indigo-700 bg-indigo-100 px-2 py-0.5 rounded-full shrink-0">{{ streamProgress }}%</span>
+        </div>
+        <div class="flex items-center gap-3 shrink-0">
+          <div class="w-32 bg-indigo-200 rounded-full h-2 overflow-hidden">
+            <div
+              class="bg-indigo-600 h-2 rounded-full transition-all duration-300"
+              :style="{ width: streamProgress + '%' }"
+            ></div>
+          </div>
+          <span class="text-xs text-indigo-700 hover:text-indigo-900 font-medium">查看进度</span>
+        </div>
+      </div>
 
-      <!-- 文件选择区域 -->
-      <div class="space-y-3">
-        <h3 class="text-sm font-semibold text-gray-700">已加载文档</h3>
+      <!-- 切块记录列表 -->
+      <div class="flex-1 min-h-0 bg-white rounded-lg border border-gray-200 p-4 overflow-hidden">
+        <ChunkedDocumentList ref="listRef" />
+      </div>
+    </div>
 
+    <!-- 文档切块弹窗 -->
+    <Dialog
+      v-model:visible="showChunkDialog"
+      title="新建文档切块"
+      width="max-w-2xl"
+    >
+      <div class="space-y-4 py-1">
+        <!-- 文件选择区域 -->
         <div class="space-y-2">
-          <label class="text-xs text-gray-600">选择文档</label>
+          <label class="text-sm font-semibold text-gray-700">待切块文档</label>
           <select
             v-model="selectedDocument"
             class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
@@ -34,27 +84,23 @@
               {{ doc.doc_name }}
             </option>
           </select>
+
+          <!-- 已选文档信息 -->
+          <div v-if="selectedDocument" class="bg-gray-50 rounded-md border border-gray-200 p-2.5 space-y-1.5 text-xs">
+            <div class="flex justify-between">
+              <span class="text-gray-600">加载器</span>
+              <span class="text-gray-900 font-medium">{{ selectedDocument.loading_name }}</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-gray-600">文件大小</span>
+              <span class="text-gray-900 font-medium">{{ selectedDocument.doc_size ? formatFileSize(selectedDocument.doc_size) : '-' }}</span>
+            </div>
+          </div>
         </div>
 
-        <!-- 已选文档信息 -->
-        <div v-if="selectedDocument" class="bg-gray-50 rounded-md border border-gray-200 p-2 space-y-1.5 text-xs">
-          <div class="flex justify-between">
-            <span class="text-gray-600">加载器</span>
-            <span class="text-gray-900">{{ selectedDocument.loading_name }}</span>
-          </div>
-          <div class="flex justify-between">
-            <span class="text-gray-600">文件大小</span>
-            <span class="text-gray-900">{{ selectedDocument.doc_size ? formatFileSize(selectedDocument.doc_size) : '-' }}</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- 切块策略选择 -->
-      <div class="space-y-3">
-        <h3 class="text-sm font-semibold text-gray-700">切块策略</h3>
-
-        <div class="space-y-2">
-          <label class="text-xs text-gray-600">选择策略</label>
+        <!-- 切块策略选择 -->
+        <div class="space-y-2 pt-3 border-t border-gray-100">
+          <label class="text-sm font-semibold text-gray-700">切块策略</label>
           <select
             v-model="selectedChunkStrategy"
             class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
@@ -70,98 +116,98 @@
               {{ strategy.display_name }}
             </option>
           </select>
-        </div>
 
-        <!-- 切块策略描述 -->
-        <p
-          v-if="selectedChunkStrategy"
-          class="text-xs text-gray-500 leading-relaxed"
-        >
-          {{ strategyBanner }}
-        </p>
-        <p
-          v-if="selectedDocument && !supportsRecordChunk"
-          class="text-xs text-gray-400 leading-relaxed"
-        >
-          「按记录切分」仅适用于 JSON / JSONL / CSV / Excel 等按行数据，当前文档不可选。
-        </p>
-
-        <!-- 切块策略参数配置按钮 -->
-        <div
-          v-if="
-            selectedChunkStrategy &&
-            selectedChunkStrategy.parameters &&
-            Array.isArray(selectedChunkStrategy.parameters) &&
-            selectedChunkStrategy.parameters.length > 0
-          "
-          class="space-y-1"
-        >
-          <button
-            class="w-full flex items-center justify-center gap-2 px-3 py-2 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            @click="showParamsDialog = true"
+          <!-- 切块策略描述 -->
+          <p
+            v-if="selectedChunkStrategy"
+            class="text-xs text-gray-500 leading-relaxed"
           >
-            <svg
-              class="w-4 h-4 text-gray-500"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
-              />
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-              />
-            </svg>
-            配置策略参数
-          </button>
-
-          <!-- 参数概览 (可选，显示已修改的参数数量) -->
-          <p v-if="modifiedParamsCount > 0" class="text-xs text-center text-indigo-600">
-            已配置 {{ modifiedParamsCount }} 个自定义参数
+            {{ strategyBanner }}
           </p>
-        </div>
-      </div>
+          <p
+            v-if="selectedDocument && !supportsRecordChunk"
+            class="text-xs text-gray-400 leading-relaxed"
+          >
+            「按记录切分」仅适用于 JSON / JSONL / CSV / Excel 等按行数据，当前文档不可选。
+          </p>
 
-      <!-- 操作按钮 -->
-      <div class="pt-2 border-t border-gray-200 space-y-3">
-        <button
-          class="w-full py-2.5 bg-indigo-600 text-white rounded-md text-sm font-medium hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-          :disabled="!selectedDocument || !selectedChunkStrategy || isStreaming"
-          @click="handleChunkDocument"
-        >
-          开始切块
-        </button>
+          <!-- 切块策略参数配置按钮 -->
+          <div
+            v-if="
+              selectedChunkStrategy &&
+              selectedChunkStrategy.parameters &&
+              Array.isArray(selectedChunkStrategy.parameters) &&
+              selectedChunkStrategy.parameters.length > 0
+            "
+            class="pt-1 flex items-center justify-between"
+          >
+            <button
+              class="px-3 py-1.5 text-xs text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition-colors flex items-center gap-1.5"
+              @click="showParamsDialog = true"
+            >
+              <svg
+                class="w-3.5 h-3.5 text-gray-500"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
+                />
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+                />
+              </svg>
+              <span>配置策略高级参数</span>
+            </button>
+            <span v-if="modifiedParamsCount > 0" class="text-xs text-indigo-600">
+              已配置 {{ modifiedParamsCount }} 个自定义参数
+            </span>
+          </div>
+        </div>
 
         <!-- 进度条 -->
-        <div v-if="isStreaming || streamProgress > 0" class="space-y-2">
+        <div v-if="isStreaming || streamProgress > 0" class="space-y-2 p-3 bg-indigo-50/50 rounded-lg border border-indigo-100">
           <div class="flex items-center justify-between text-sm">
             <span class="font-medium text-gray-700">{{ streamMessage }}</span>
             <span class="text-indigo-600 font-semibold">{{ streamProgress }}%</span>
           </div>
-          <div class="w-full bg-gray-200 rounded-full h-2.5 overflow-hidden">
+          <div class="w-full bg-gray-200 rounded-full h-2 overflow-hidden">
             <div
-              class="bg-indigo-600 h-2.5 rounded-full transition-all duration-300 ease-out"
+              class="bg-indigo-600 h-2 rounded-full transition-all duration-300 ease-out"
               :style="{ width: streamProgress + '%' }"
             ></div>
           </div>
+          <p class="text-[11px] leading-4 text-gray-500">离开或关闭弹窗不会中断任务，后台会继续处理。</p>
         </div>
-        <p class="text-[11px] leading-5 text-gray-500">离开或关闭页面不会中断任务，回来后会继续显示进度。</p>
       </div>
-    </div>
 
-    <div class="flex-1 min-h-0 bg-white rounded-lg border border-gray-200 p-4 overflow-hidden">
-      <ChunkedDocumentList ref="listRef" />
-    </div>
+      <template #footer>
+        <button
+          class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+          @click="showChunkDialog = false"
+        >
+          取消
+        </button>
+        <button
+          class="btn btn-primary"
+          :disabled="!selectedDocument || !selectedChunkStrategy || isStreaming"
+          @click="handleChunkDocument"
+        >
+          {{ isStreaming ? '切块中...' : '开始切块' }}
+        </button>
+      </template>
+    </Dialog>
+
     <Dialog v-model:visible="showResultDialog" title="切块完成">
       <p class="text-sm text-gray-700">{{ resultSummary }}</p>
-      <p class="text-xs text-gray-500 mt-2">完整切块可在右侧列表中打开详情。</p>
+      <p class="text-xs text-gray-500 mt-2">完整切块可在下方列表中打开详情。</p>
       <template #footer>
         <button class="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-lg" @click="showResultDialog = false">知道了</button>
       </template>
@@ -358,11 +404,11 @@
         </div>
       </template>
     </Dialog>
-    </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { Scissors, RefreshCw } from "lucide-vue-next";
 import {
   getChunkStrategies,
   type ChunkingStrategy,
@@ -394,6 +440,16 @@ const logger = createLogger("DocumentChunk");
 
 const toast = useToast();
 const listRef = ref<{ refresh: () => void } | null>(null);
+const isRefreshing = ref(false);
+const handleRefresh = async () => {
+  isRefreshing.value = true;
+  try {
+    await listRef.value?.refresh();
+  } finally {
+    isRefreshing.value = false;
+  }
+};
+const showChunkDialog = ref(false);
 const showResultDialog = ref(false);
 const resultSummary = ref("");
 
@@ -848,6 +904,7 @@ const applyChunkStreamEvent = async (event: {
     streamMessage.value = `切块完成，共 ${event.total || event.metadata?.chunk?.total || 0} 个切块`
     toast.success(streamMessage.value)
     resultSummary.value = streamMessage.value
+    showChunkDialog.value = false
     showResultDialog.value = true
     listRef.value?.refresh()
     return

@@ -14,12 +14,8 @@ class GraphStorageFactory:
     def _ensure(cls) -> None:
         if cls._strategies is not None:
             return
-        from rag_workbench.engine.graph.strategies.memory import MemoryGraphStorage
-
-        cls._strategies = {
-            "memory": MemoryGraphStorage,
-            "Memory": MemoryGraphStorage,
-        }
+        # 图谱存储必须是外部持久化基础设施；服务不再提供进程内记忆图。
+        cls._strategies = {}
 
     @classmethod
     def register(cls, name: str, strategy_cls: Type[BaseGraphStorage]) -> None:

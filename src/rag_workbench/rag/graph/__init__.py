@@ -1,3 +1,1 @@
-"""
-graphrag_app LangGraph 模块
-"""
+"""Pure RAG graph layout helpers used by the orchestration preview."""

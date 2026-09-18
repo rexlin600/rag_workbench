@@ -2,10 +2,7 @@
  * API 统一导出
  */
 export { default as api } from './axios'
-export * from './auth/authApi'
-export * from './chat/chatApi'
 export * from './chat/documentQAApi'
-export * from './chat/similaritySearchApi'
 export * from './ai-config/embeddingModelApi'
 export * from './ai-config/llmConfigApi'
 export * from './ai-config/promptTemplateApi'

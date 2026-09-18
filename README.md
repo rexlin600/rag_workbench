@@ -8,7 +8,9 @@
 
 ```
 rag_workbench/
-├── scripts/                 # install / backup
+├── docker-compose.yml       # 基础环境 Compose (PostgreSQL, Redis, Neo4j, Milvus)
+├── start-infra.sh           # 一键启动基础环境快捷脚本
+├── scripts/                 # install / backup / infra
 ├── sql/
 │   ├── schema.sql           # 仅 DDL（统一 public 业务表）
 │   └── init.sql             # 仅目录型种子（不含会话 / eval 运行史）
@@ -52,6 +54,32 @@ rag_workbench/
 ```
 
 会同步后端 `.venv`、必要时安装 spaCy 模型，并安装 `web/` 前端依赖。可用 `SKIP_FRONTEND=1` 只装后端。
+
+## 基础环境一键启动 (Docker)
+
+工程支持使用 Docker Compose 一键拉起运行所需的全部外部基础设施（PostgreSQL + pgvector、Redis、Neo4j、Milvus 全套及 Milvus Web 管理端 Attu）：
+
+```bash
+# 一键启动所有基础组件（含 Attu）并等待健康检查就绪
+./start-infra.sh
+# 或
+./scripts/infra.sh up
+
+# 查看组件容器运行状态与端口健康度
+./scripts/infra.sh status
+
+# 查看指定组件日志（如 postgres / redis / neo4j / milvus / attu）
+./scripts/infra.sh logs [service]
+
+# 停止基础环境
+./scripts/infra.sh down
+```
+
+> **注意与说明**：
+> - 数据库账号、密码、端口与 `.env` 完全对齐（默认 PostgreSQL 密码 `123456`，Redis 默认免密，Neo4j 默认免密/可通过 `NEO4J_PASSWORD` 开启认证）。
+> - Milvus Web 控制台 **Attu** 默认启动，访问地址为：`http://localhost:8005`。
+> - PostgreSQL 容器首次启动时会自动执行 `sql/schema.sql` 和 `sql/init.sql`，无需手动建库。
+> - 如需在容器运行中重新导入或重置种子数据，可执行 `./scripts/infra.sh init-db`。
 
 ## 数据库
 
@@ -97,8 +125,8 @@ web/start-local.sh
 |---|---|
 | 知识问答 | `/workbench/qna` |
 | 问答配置 | 问答编排、长期记忆 |
-| 问答评估 | 评测数据、评测任务、评测分析、检索质量 |
-| 文档加工 | 文档加载 → 切块 → 嵌入 → 向量写入 → 集合管理 → 检索调试 |
+| 问答评估 | 评测数据、评测任务、评测分析 |
+| 文档加工 | 文档加载 → 切块 → 嵌入 → 向量写入 → 集合管理 |
 | AI 配置 | 大语言模型 / 嵌入模型 / 向量数据库 / 重排序 / 提示词 / 联网检索 |
 
 系统账号可访问加工、评测与配置；普通用户默认使用知识问答。

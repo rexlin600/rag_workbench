@@ -3,74 +3,141 @@
     <PageHead
       title="向量写入"
       subtitle="把已嵌入的向量写入向量数据库，并构建索引"
-    />
+    >
+      <template #meta>
+        <button
+          @click="handleOpenStoreDialog"
+          class="btn btn-primary flex items-center gap-1.5"
+        >
+          <Database class="w-4 h-4" />
+          <span>新建写入任务</span>
+        </button>
+      </template>
+    </PageHead>
 
-    <!-- 主内容区域 -->
-    <div class="flex gap-4 flex-1 min-h-0 px-6 pb-6">
-    <!-- 左侧功能区 -->
-    <div class="w-80 bg-white border border-gray-200 rounded-lg p-4 flex flex-col gap-4 overflow-y-auto">
-      <h2 class="text-lg font-bold text-gray-900 pb-2 border-b border-gray-200">
-        向量写入
-      </h2>
+    <!-- 部署模式 Tab 切换 -->
+    <div class="px-6 pt-2 pb-0 shrink-0">
+      <div class="flex items-center gap-1 border-b border-gray-200">
+        <button
+          type="button"
+          class="flex items-center gap-2 px-5 py-3 text-sm font-medium border-b-2 -mb-px transition-colors cursor-pointer"
+          :class="activeTab === 'local' ? 'border-indigo-600 text-indigo-600 font-semibold' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'"
+          @click="activeTab = 'local'"
+        >
+          <HardDrive class="w-4 h-4" />
+          <span>本地数据库</span>
+        </button>
+        <button
+          type="button"
+          class="flex items-center gap-2 px-5 py-3 text-sm font-medium border-b-2 -mb-px transition-colors cursor-pointer"
+          :class="activeTab === 'cloud' ? 'border-indigo-600 text-indigo-600 font-semibold' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'"
+          @click="activeTab = 'cloud'"
+        >
+          <Cloud class="w-4 h-4" />
+          <span>云端数据库</span>
+        </button>
+      </div>
+    </div>
 
-      <!-- 向量数据库选择 -->
-      <div class="space-y-3">
-        <h3 class="text-sm font-semibold text-gray-700">向量数据库</h3>
-
-        <div class="grid grid-cols-2 gap-2">
-          <button
-            v-for="type in deploymentTypes"
-            :key="type.value"
-            @click="setDeploymentType(type.value)"
-            :class="[
-              'px-3 py-2 text-sm font-medium rounded-md border transition-colors',
-              deploymentType === type.value
-                ? 'bg-indigo-600 text-white border-indigo-600'
-                : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
-            ]"
-          >
-            {{ type.label }}
-          </button>
+    <!-- 主内容区域：全宽分页列表 -->
+    <div class="flex flex-col flex-1 min-h-0 px-6 py-4">
+      <!-- 运行中任务提示条 -->
+      <div
+        v-if="loading && storeProgress && storeProgress.total > 0"
+        class="mb-3 p-3 bg-indigo-50 border border-indigo-200 rounded-lg flex items-center justify-between gap-4 cursor-pointer hover:bg-indigo-100/60 transition-colors shrink-0"
+        @click="showStoreDialog = true"
+      >
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="relative flex h-3 w-3 shrink-0">
+            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
+            <span class="relative inline-flex rounded-full h-3 w-3 bg-indigo-600"></span>
+          </span>
+          <span class="text-sm font-medium text-indigo-900 truncate">
+            向量写入任务执行中 ({{ storeProgress.current }}/{{ storeProgress.total }})
+          </span>
+          <span class="text-xs font-semibold text-indigo-700 bg-indigo-100 px-2 py-0.5 rounded-full shrink-0">
+            {{ storeProgress.percent }}%
+          </span>
         </div>
-
-        <div class="space-y-2">
-          <label class="text-xs text-gray-600">数据库实例</label>
-          <select
-            v-model="selectedVectorDb"
-            class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
-            @change="handleVectorDbChange"
-            :disabled="!deploymentType || loadingVectorDbs"
-          >
-            <option :value="null">{{ deploymentType ? '请选择数据库' : '请先选择部署类型' }}</option>
-            <option
-              v-for="db in filteredVectorDbs"
-              :key="db.id"
-              :value="db"
-            >
-              {{ db.provider_display_name }} - {{ db.vector_db_display_name }}
-            </option>
-          </select>
-        </div>
-
-        <!-- 已选数据库信息 -->
-        <div v-if="selectedVectorDb" class="bg-gray-50 rounded-md border border-gray-200 p-2 space-y-1.5 text-xs">
-          <div class="flex justify-between">
-            <span class="text-gray-600">提供商</span>
-            <span class="text-gray-900">{{ selectedVectorDb.provider_display_name }}</span>
+        <div class="flex items-center gap-3 shrink-0">
+          <div class="w-32 bg-indigo-200 rounded-full h-2 overflow-hidden">
+            <div
+              class="bg-indigo-600 h-2 rounded-full transition-all duration-300"
+              :style="{ width: storeProgress.percent + '%' }"
+            ></div>
           </div>
-          <div class="flex justify-between">
-            <span class="text-gray-600">类型</span>
-            <span class="text-gray-900">{{ selectedVectorDb.is_local ? '本地' : '云端' }}</span>
-          </div>
+          <span class="text-xs text-indigo-700 hover:text-indigo-900 font-medium">查看进度</span>
         </div>
       </div>
 
-      <!-- Collection 选择 -->
-      <div class="space-y-3">
-        <h3 class="text-sm font-semibold text-gray-700">Collection</h3>
+      <!-- 向量数据列表 -->
+      <div class="flex-1 min-h-0 bg-white rounded-lg border border-gray-200 p-4 overflow-hidden">
+        <VectorDataList ref="listRef" :deployment-type="activeTab" />
+      </div>
+    </div>
 
+    <!-- 向量写入弹窗 -->
+    <Dialog
+      v-model:visible="showStoreDialog"
+      title="新建向量写入任务"
+      width="max-w-3xl"
+    >
+      <div class="space-y-4 py-1">
+        <!-- 向量数据库选择 -->
         <div class="space-y-2">
-          <label class="text-xs text-gray-600">选择 Collection</label>
+          <label class="text-sm font-semibold text-gray-700">向量数据库实例</label>
+
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              v-for="type in deploymentTypes"
+              :key="type.value"
+              @click="setDeploymentType(type.value)"
+              :class="[
+                'px-3 py-1.5 text-xs font-medium rounded-md border transition-colors',
+                deploymentType === type.value
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
+              ]"
+            >
+              {{ type.label }}
+            </button>
+          </div>
+
+          <div class="space-y-1">
+            <select
+              v-model="selectedVectorDb"
+              class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
+              @change="handleVectorDbChange"
+              :disabled="!deploymentType || loadingVectorDbs"
+            >
+              <option :value="null">{{ deploymentType ? '请选择数据库' : '请先选择部署类型' }}</option>
+              <option
+                v-for="db in filteredVectorDbs"
+                :key="db.id"
+                :value="db"
+              >
+                {{ db.provider_display_name }} - {{ db.vector_db_display_name }}
+              </option>
+            </select>
+          </div>
+
+          <!-- 已选数据库信息 -->
+          <div v-if="selectedVectorDb" class="bg-gray-50 rounded-md border border-gray-200 p-2 space-y-1 text-xs">
+            <div class="flex justify-between">
+              <span class="text-gray-600">提供商</span>
+              <span class="text-gray-900 font-medium">{{ selectedVectorDb.provider_display_name }}</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-gray-600">类型</span>
+              <span class="text-gray-900 font-medium">{{ selectedVectorDb.is_local ? '本地' : '云端' }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Collection 选择 -->
+        <div class="space-y-2 pt-3 border-t border-gray-100">
+          <label class="text-sm font-semibold text-gray-700">目标 Collection</label>
+
           <select
             v-model="selectedCollection"
             class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
@@ -86,31 +153,28 @@
               {{ collection.name }} (维度: {{ collection.dimension }})
             </option>
           </select>
+
+          <!-- 已选 Collection 信息 -->
+          <div v-if="selectedCollection" class="bg-gray-50 rounded-md border border-gray-200 p-2.5 space-y-1.5 text-xs">
+            <div class="flex justify-between">
+              <span class="text-gray-600">向量维度</span>
+              <span class="text-gray-900 font-medium">{{ selectedCollection.dimension }}</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-gray-600">度量方式</span>
+              <span class="text-gray-900 uppercase font-medium">{{ selectedCollection.metric_type || '-' }}</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-gray-600">向量数量</span>
+              <span class="text-gray-900 font-medium">{{ selectedCollection.count !== null ? selectedCollection.count : '-' }}</span>
+            </div>
+          </div>
         </div>
 
-        <!-- 已选 Collection 信息 -->
-        <div v-if="selectedCollection" class="bg-gray-50 rounded-md border border-gray-200 p-2 space-y-1.5 text-xs">
-          <div class="flex justify-between">
-            <span class="text-gray-600">向量维度</span>
-            <span class="text-gray-900">{{ selectedCollection.dimension }}</span>
-          </div>
-          <div class="flex justify-between">
-            <span class="text-gray-600">度量方式</span>
-            <span class="text-gray-900 uppercase">{{ selectedCollection.metric_type || '-' }}</span>
-          </div>
-          <div class="flex justify-between">
-            <span class="text-gray-600">向量数量</span>
-            <span class="text-gray-900">{{ selectedCollection.count !== null ? selectedCollection.count : '-' }}</span>
-          </div>
-        </div>
-      </div>
+        <!-- 嵌入文档选择 -->
+        <div class="space-y-2 pt-3 border-t border-gray-100">
+          <label class="text-sm font-semibold text-gray-700">来源嵌入文档</label>
 
-      <!-- 嵌入文档选择 -->
-      <div class="space-y-3">
-        <h3 class="text-sm font-semibold text-gray-700">嵌入文档</h3>
-
-        <div class="space-y-2">
-          <label class="text-xs text-gray-600">选择文档</label>
           <select
             v-model="selectedEmbeddedDocument"
             class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
@@ -126,119 +190,126 @@
               {{ doc.file_name || doc.doc_name }} ({{ doc.total_items || doc.total }} 个向量)
             </option>
           </select>
-        </div>
 
-        <!-- 已选文档信息 -->
-        <div v-if="selectedEmbeddedDocument" class="bg-gray-50 rounded-md border border-gray-200 p-2 space-y-1.5 text-xs">
-          <div class="flex justify-between">
-            <span class="text-gray-600">嵌入模型</span>
-            <span class="text-gray-900">{{ selectedEmbeddedDocument.embedding_model_display_name || selectedEmbeddedDocument.embedding_model_name }}</span>
-          </div>
-          <div class="flex justify-between">
-            <span class="text-gray-600">向量维度</span>
-            <span class="text-gray-900">{{ selectedEmbeddedDocument.dimension || selectedEmbeddedDocument.embedding_params?.dimension }}</span>
-          </div>
-          <div class="flex justify-between">
-            <span class="text-gray-600">向量数量</span>
-            <span class="text-gray-900">{{ selectedEmbeddedDocument.total_items || selectedEmbeddedDocument.total }}</span>
-          </div>
-        </div>
-
-        <!-- 维度匹配提示 -->
-        <div v-if="selectedEmbeddedDocument && !isDimensionMatched" class="bg-yellow-50 border border-yellow-200 rounded-md p-2 text-xs">
-          <p class="font-semibold text-yellow-800">维度不匹配</p>
-          <p class="text-yellow-700 mt-1">
-            嵌入文档维度 ({{ selectedEmbeddedDocument.dimension || selectedEmbeddedDocument.embedding_params?.dimension }}) 与 Collection 维度 ({{ selectedCollection?.dimension }}) 不匹配
-          </p>
-        </div>
-      </div>
-
-      <!-- 列映射：结构化 record → 集合 Schema -->
-      <div v-if="selectedCollection && selectedEmbeddedDocument" class="space-y-2">
-        <h3 class="text-sm font-semibold text-gray-700">列映射</h3>
-        <p v-if="mappableSchemaFields.length === 0" class="text-[11px] leading-5 text-gray-500">
-          当前集合没有可映射的自定义列。列投射只适用于 JSON / JSONL / CSV / Excel（按行）加载后「按记录切分」的嵌入结果。
-        </p>
-        <p v-else-if="recordKeys.length === 0" class="text-[11px] leading-5 text-amber-800 bg-amber-50 border border-amber-200 rounded-md p-2">
-          这份嵌入文档没有结构化 record，无法映射列。请用 JSON / JSONL / CSV / Excel（按行）加载，切块选「按记录切分」，再重新嵌入。
-        </p>
-        <div v-else class="space-y-2">
-          <p class="text-[11px] leading-5 text-gray-500">
-            把记录字段写入集合列。未映射的列不写；空值不会写入，避免过滤时误伤。
-          </p>
-          <div class="border border-gray-200 rounded-md overflow-hidden">
-            <div class="grid grid-cols-[1fr_1fr_auto] gap-1 px-2 py-1 bg-gray-50 text-[11px] text-gray-500">
-              <span>集合列</span>
-              <span>记录字段</span>
-              <span>填充</span>
+          <!-- 已选文档信息 -->
+          <div v-if="selectedEmbeddedDocument" class="bg-gray-50 rounded-md border border-gray-200 p-2.5 space-y-1.5 text-xs">
+            <div class="flex justify-between">
+              <span class="text-gray-600">嵌入模型</span>
+              <span class="text-gray-900 font-medium">{{ selectedEmbeddedDocument.embedding_model_display_name || selectedEmbeddedDocument.embedding_model_name }}</span>
             </div>
-            <div
-              v-for="field in mappableSchemaFields"
-              :key="field.name"
-              class="grid grid-cols-[1fr_1fr_auto] gap-1 px-2 py-1.5 items-center border-t border-gray-100"
-            >
-              <span class="text-[11px] font-mono text-gray-800 truncate" :title="field.type">
-                {{ field.name }}
-              </span>
-              <select
-                v-model="fieldMap[field.name]"
-                class="w-full min-w-0 px-1 py-0.5 border border-gray-300 rounded text-[11px]"
+            <div class="flex justify-between">
+              <span class="text-gray-600">向量维度</span>
+              <span class="text-gray-900 font-medium">{{ selectedEmbeddedDocument.dimension || selectedEmbeddedDocument.embedding_params?.dimension }}</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-gray-600">向量数量</span>
+              <span class="text-gray-900 font-medium">{{ selectedEmbeddedDocument.total_items || selectedEmbeddedDocument.total }}</span>
+            </div>
+          </div>
+
+          <!-- 维度匹配提示 -->
+          <div v-if="selectedEmbeddedDocument && !isDimensionMatched" class="bg-yellow-50 border border-yellow-200 rounded-md p-2.5 text-xs">
+            <p class="font-semibold text-yellow-800">维度不匹配</p>
+            <p class="text-yellow-700 mt-1">
+              嵌入文档维度 ({{ selectedEmbeddedDocument.dimension || selectedEmbeddedDocument.embedding_params?.dimension }}) 与 Collection 维度 ({{ selectedCollection?.dimension }}) 不匹配
+            </p>
+          </div>
+        </div>
+
+        <!-- 列映射：结构化 record → 集合 Schema -->
+        <div v-if="selectedCollection && selectedEmbeddedDocument" class="space-y-2 pt-3 border-t border-gray-100">
+          <label class="text-sm font-semibold text-gray-700">列映射配置</label>
+          <p v-if="mappableSchemaFields.length === 0" class="text-[11px] leading-5 text-gray-500">
+            当前集合没有可映射的自定义列。列投射只适用于 JSON / JSONL / CSV / Excel（按行）加载后「按记录切分」的嵌入结果。
+          </p>
+          <p v-else-if="recordKeys.length === 0" class="text-[11px] leading-5 text-amber-800 bg-amber-50 border border-amber-200 rounded-md p-2">
+            这份嵌入文档没有结构化 record，无法映射列。请用 JSON / JSONL / CSV / Excel（按行）加载，切块选「按记录切分」，再重新嵌入。
+          </p>
+          <div v-else class="space-y-2">
+            <p class="text-[11px] leading-5 text-gray-500">
+              把记录字段写入集合列。未映射的列不写；空值不会写入，避免过滤时误伤。
+            </p>
+            <div class="border border-gray-200 rounded-md overflow-hidden max-h-48 overflow-y-auto">
+              <div class="grid grid-cols-[1fr_1fr_auto] gap-1 px-3 py-1.5 bg-gray-50 text-[11px] text-gray-500 font-medium">
+                <span>集合列</span>
+                <span>记录字段</span>
+                <span>填充</span>
+              </div>
+              <div
+                v-for="field in mappableSchemaFields"
+                :key="field.name"
+                class="grid grid-cols-[1fr_1fr_auto] gap-2 px-3 py-1.5 items-center border-t border-gray-100 text-xs"
               >
-                <option value="">不映射</option>
-                <option v-for="key in recordKeys" :key="key" :value="key">{{ key }}</option>
-              </select>
-              <span class="text-[11px] text-gray-500 w-10 text-right">{{ fillRateLabel(field.name) }}</span>
+                <span class="font-mono text-gray-800 truncate" :title="field.type">
+                  {{ field.name }}
+                </span>
+                <select
+                  v-model="fieldMap[field.name]"
+                  class="w-full min-w-0 px-1.5 py-1 border border-gray-300 rounded text-xs"
+                >
+                  <option value="">不映射</option>
+                  <option v-for="key in recordKeys" :key="key" :value="key">{{ key }}</option>
+                </select>
+                <span class="text-gray-500 w-12 text-right">{{ fillRateLabel(field.name) }}</span>
+              </div>
             </div>
           </div>
         </div>
+
+        <!-- 存储进度条 -->
+        <div v-if="loading && storeProgress" class="space-y-2 p-3 bg-indigo-50/50 rounded-lg border border-indigo-100">
+          <div class="flex items-center justify-between text-xs text-gray-600 font-medium">
+            <span>存储进度</span>
+            <span>
+              {{ storeProgress.current }}/{{ storeProgress.total }}
+              <span v-if="storeProgress.total">（{{ storeProgress.percent }}%）</span>
+            </span>
+          </div>
+          <div class="w-full h-2 bg-gray-200 rounded-full overflow-hidden">
+            <div
+              class="h-full bg-indigo-600 transition-all duration-300"
+              :style="{ width: storeProgress.percent + '%' }"
+            ></div>
+          </div>
+          <p class="text-[11px] leading-4 text-gray-500">离开或关闭弹窗不会中断任务，后台会继续处理。</p>
+        </div>
+
+        <p v-if="canStartVectorStore && !isDimensionMatched" class="text-xs text-red-600 text-center font-medium">
+          请选择维度匹配的嵌入文档
+        </p>
       </div>
 
-      <!-- 操作按钮 -->
-      <button
-        class="w-full py-2.5 bg-indigo-600 text-white rounded-md text-sm font-medium hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-        :disabled="!canStartVectorStore || loading || !isDimensionMatched"
-        @click="handleStartVectorStore"
-      >
-        {{ loading ? '写入中...' : '开始写入向量' }}
-      </button>
-      <div v-if="loading" class="mt-3">
-        <div class="flex items-center justify-between text-xs text-gray-500 mb-1">
-          <span>存储进度</span>
-          <span>
-            {{ storeProgress.current }}/{{ storeProgress.total }}
-            <span v-if="storeProgress.total">（{{ storeProgress.percent }}%）</span>
-          </span>
-        </div>
-        <div class="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
-          <div
-            class="h-full bg-indigo-600 transition-all duration-300"
-            :style="{ width: storeProgress.percent + '%' }"
-          ></div>
-        </div>
-        <p class="text-[11px] leading-5 text-gray-500 mt-2">离开或关闭页面不会中断任务，回来后会继续显示进度。</p>
-      </div>
-      <p v-if="canStartVectorStore && !isDimensionMatched" class="text-xs text-red-600 text-center">
-        请选择维度匹配的嵌入文档
-      </p>
-    </div>
+      <template #footer>
+        <button
+          class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+          @click="showStoreDialog = false"
+        >
+          取消
+        </button>
+        <button
+          class="btn btn-primary"
+          :disabled="!canStartVectorStore || loading || !isDimensionMatched"
+          @click="handleStartVectorStore"
+        >
+          {{ loading ? '写入中...' : '开始写入向量' }}
+        </button>
+      </template>
+    </Dialog>
 
-    <div class="flex-1 min-h-0 bg-white rounded-lg border border-gray-200 p-4 overflow-hidden">
-      <VectorDataList ref="listRef" />
-    </div>
     <Dialog v-model:visible="showResultDialog" title="写入完成">
       <p class="text-sm text-gray-700">{{ resultSummary }}</p>
-      <p class="text-xs text-gray-500 mt-2">可在右侧选择集合后查看向量分区。</p>
+      <p class="text-xs text-gray-500 mt-2">可在下方选择集合后查看向量数据与分区。</p>
       <template #footer>
         <button class="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-lg" @click="showResultDialog = false">知道了</button>
       </template>
     </Dialog>
-    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { useResumePipelineJob } from '@/composables/useResumePipelineJob'
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { Database, HardDrive, Cloud } from 'lucide-vue-next'
 import { getVectorDatabases, type VectorDatabase } from '@/services/ai-config/vectorDatabaseApi'
 import { listCollections, type CollectionInfo } from '@/services/pipeline/collectionApi'
 import { getEmbeddedDocuments, getEmbeddedDocumentDetail, type EmbeddedDocumentListItem } from '@/services/pipeline/embeddedDocumentApi'
@@ -250,8 +321,16 @@ import VectorDataList from '@/components/pipeline/lists/VectorDataList.vue'
 
 const toast = useToast()
 const listRef = ref<{ refresh: () => void } | null>(null)
+const activeTab = ref<'local' | 'cloud'>('local')
+const showStoreDialog = ref(false)
 const showResultDialog = ref(false)
 const resultSummary = ref('')
+
+const handleOpenStoreDialog = () => {
+  deploymentType.value = activeTab.value
+  handleDeploymentTypeChange()
+  showStoreDialog.value = true
+}
 
 // 部署类型选项
 const deploymentTypes = [
@@ -354,6 +433,7 @@ const applyStoreStreamEvent = (event: {
       toast.success(`写入向量成功！已存储 ${storeFinal.stored}/${storeFinal.total} 个向量`)
     }
     resultSummary.value = `已存储 ${storeFinal.stored}/${storeFinal.total} 个向量`
+    showStoreDialog.value = false
     showResultDialog.value = true
     listRef.value?.refresh()
     return

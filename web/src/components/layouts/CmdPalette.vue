@@ -36,26 +36,23 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { useUserStore } from '@/stores/user'
-import { USER_ALLOWED_PATHS } from '@/router/authPaths'
 import {
   Upload,
   Scissors,
   Box,
   Layers,
   Database,
-  Search,
   Cpu,
   SortAsc,
   Bot,
   FileCode,
   Settings2,
-  FileSearch,
   BarChart2,
-  Brain,
   ClipboardList,
   PlayCircle,
   Globe,
+  FileSearch,
+  FileText,
 } from 'lucide-vue-next'
 
 const props = defineProps<{
@@ -67,33 +64,29 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
-const userStore = useUserStore()
 const query = ref('')
 const activePath = ref('')
 const inputRef = ref<HTMLInputElement | null>(null)
 const listRef = ref<HTMLElement | null>(null)
 
 const groupMap: Record<string, string> = {
+  workbench: '问答工作台',
   pipeline: '文档加工',
-  workbench: '知识问答',
   evaluation: '问答评估',
   'ai-config': 'AI 配置',
   'qa-config': '问答配置',
   other: '其他',
 }
 
-const GROUP_ORDER = ['知识问答', '问答配置', '问答评估', '文档加工', 'AI 配置', '其他']
+const GROUP_ORDER = ['问答工作台', '问答配置', '问答评估', '文档加工', 'AI 配置', '其他']
 
 const iconMap: Record<string, any> = {
+  '/workbench/qna': FileSearch,
   '/pipeline/document-load': Upload,
   '/pipeline/document-chunk': Scissors,
   '/pipeline/document-embed': Box,
   '/pipeline/vector-store': Database,
   '/pipeline/collection-func': Layers,
-  '/pipeline/similarity-search': Search,
-  '/workbench/qna': FileSearch,
-  '/workbench/retrieval-quality': BarChart2,
-  '/workbench/memory-management': Brain,
   '/evaluation/eval-sets': ClipboardList,
   '/evaluation/runs': PlayCircle,
   '/evaluation/analysis': BarChart2,
@@ -108,15 +101,10 @@ const iconMap: Record<string, any> = {
 
 const allItems = computed(() => {
   const routes = router.getRoutes()
-  // Mirror main.ts guard: treat missing user info as regular user (fail-closed)
-  const role = userStore.currentUser?.role
-  const isUserRole = !role || role === 'user'
   return routes
     .filter(r => {
       if (!r.meta?.title) return false
-      if (r.path === '/login' || r.path === '/register') return false
       if (r.path.includes(':')) return false
-      if (isUserRole && !USER_ALLOWED_PATHS.includes(r.path)) return false
       return true
     })
     .map(r => ({

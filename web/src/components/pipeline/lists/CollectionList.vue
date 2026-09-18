@@ -2,17 +2,6 @@
   <div class="flex flex-col h-full min-h-0">
     <div class="flex items-center justify-between mb-3">
       <h3 class="text-base font-semibold text-gray-900">集合列表</h3>
-      <button
-        @click="loadCollections"
-        :disabled="loading || !selectedVectorDb"
-        class="btn btn-primary"
-      >
-        <svg v-if="loading" class="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24">
-          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-        </svg>
-        <span>{{ loading ? '刷新中...' : '刷新' }}</span>
-      </button>
     </div>
     <div class="flex-1 overflow-y-auto min-h-0">
     <div class="bg-white rounded-lg border border-gray-200 p-4">
@@ -20,7 +9,7 @@
       <div class="bg-gradient-to-r from-gray-50 to-blue-50/30 rounded-lg border border-gray-200 p-4 mb-4">
         <div class="flex items-end gap-4">
           <!-- 部署类型选择 -->
-          <div class="w-48">
+          <div v-if="!props.deploymentType" class="w-48">
             <label class="block text-xs font-semibold text-indigo-700 mb-1.5 flex items-center gap-1.5">
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
@@ -162,19 +151,31 @@
                     {{ col.status || '-' }}
                   </span>
                 </td>
-                <td class="h-12 px-4 align-middle text-left text-sm">
-                  <div class="flex items-center gap-2">
+                <td class="h-12 px-4 align-middle text-left text-sm whitespace-nowrap">
+                  <div class="flex items-center gap-1">
+                    <button
+                      @click="handleStoreVector(col)"
+                      class="inline-flex items-center justify-center rounded text-sm font-medium transition-colors text-indigo-600 hover:text-indigo-900 hover:underline h-8 px-2"
+                    >
+                      写入向量
+                    </button>
+                    <button
+                      @click="handleViewVectors(col)"
+                      class="inline-flex items-center justify-center rounded text-sm font-medium transition-colors text-emerald-600 hover:text-emerald-900 hover:underline h-8 px-2"
+                    >
+                      查看向量
+                    </button>
                     <button
                       @click="openDetail(col.name)"
                       :disabled="loadingDetail"
-                      class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 text-blue-600 hover:text-blue-900 hover:underline h-9 px-3"
+                      class="inline-flex items-center justify-center rounded text-sm font-medium transition-colors text-blue-600 hover:text-blue-900 hover:underline h-8 px-2"
                     >
                       详情
                     </button>
                     <button
                       @click="confirmDelete(col)"
                       :disabled="deletingIds.includes(col.name)"
-                      class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 text-red-600 hover:text-red-900 hover:underline h-9 px-3"
+                      class="inline-flex items-center justify-center rounded text-sm font-medium transition-colors text-red-600 hover:text-red-900 hover:underline h-8 px-2"
                     >
                       <svg
                         v-if="deletingIds.includes(col.name)"
@@ -436,12 +437,30 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, computed, watch } from 'vue'
+import { Plus } from 'lucide-vue-next'
 import { getVectorDatabases, type VectorDatabase } from '@/services/ai-config/vectorDatabaseApi'
 import { listCollections, getCollection, deleteCollection, type CollectionInfo } from '@/services/pipeline/collectionApi'
 import { useToast } from '@/composables/useToast'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 import CreateCollectionWizard from '@/components/pipeline/CreateCollectionWizard.vue'
+
+const props = defineProps<{
+  deploymentType?: 'local' | 'cloud'
+}>()
+
+const emit = defineEmits<{
+  (e: 'store-vector', payload: { collection: CollectionInfo; vectorDb: VectorDatabase | null }): void
+  (e: 'view-vectors', payload: { collection: CollectionInfo; vectorDb: VectorDatabase | null }): void
+}>()
+
+const handleStoreVector = (col: CollectionInfo) => {
+  emit('store-vector', { collection: col, vectorDb: selectedVectorDb.value })
+}
+
+const handleViewVectors = (col: CollectionInfo) => {
+  emit('view-vectors', { collection: col, vectorDb: selectedVectorDb.value })
+}
 
 const toast = useToast()
 
@@ -451,7 +470,7 @@ const selectedVectorDb = ref<VectorDatabase | null>(null)
 const loadingVectorDbs = ref(false)
 
 // 部署类型选择
-const deploymentType = ref<'local' | 'cloud' | null>(null)
+const deploymentType = ref<'local' | 'cloud' | null>(props.deploymentType || null)
 
 // 根据部署类型过滤数据库
 const filteredVectorDbs = computed(() => {
@@ -511,6 +530,13 @@ const loadVectorDbs = async () => {
     const res = await getVectorDatabases(1, 100)
     if (res.success) {
       vectorDbs.value = res.data.items.filter(db => db.enable)
+      if (props.deploymentType) {
+        deploymentType.value = props.deploymentType
+      }
+      if (deploymentType.value && !selectedVectorDb.value && filteredVectorDbs.value.length > 0) {
+        selectedVectorDb.value = filteredVectorDbs.value[0]
+        handleVectorDbChange()
+      }
     }
   } catch (error: any) {
     toast.error('获取向量数据库失败: ' + (error.response?.data?.detail || error.message))
@@ -781,10 +807,45 @@ const getFieldTypeColorClass = (type: string): string => {
   return colors[type] || 'text-gray-600 border-gray-300 bg-gray-50'
 }
 
+// 打开创建集合向导
+const openCreateModal = () => {
+  if (!selectedVectorDb.value) {
+    if (filteredVectorDbs.value.length > 0) {
+      selectedVectorDb.value = filteredVectorDbs.value[0]
+      handleVectorDbChange()
+    } else {
+      toast.error('当前部署类型下没有可用的向量数据库，请先配置数据库')
+      return
+    }
+  }
+  showCreateModal.value = true
+}
+
+// 监听 props.deploymentType
+watch(
+  () => props.deploymentType,
+  (newType) => {
+    if (newType) {
+      deploymentType.value = newType
+      handleDeploymentTypeChange()
+      if (filteredVectorDbs.value.length > 0) {
+        selectedVectorDb.value = filteredVectorDbs.value[0]
+        handleVectorDbChange()
+      }
+    }
+  },
+  { immediate: true }
+)
+
 // 初始化
 onMounted(() => {
   loadVectorDbs()
 })
 
-defineExpose({ refresh: loadCollections })
+defineExpose({
+  refresh: loadCollections,
+  openCreateModal,
+  selectedVectorDb,
+  filteredVectorDbs
+})
 </script>

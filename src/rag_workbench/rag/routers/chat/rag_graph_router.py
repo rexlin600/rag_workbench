@@ -1,175 +1,83 @@
-"""RAG 流程编排图 API"""
+"""Read-only RAG orchestration graph for the knowledge-QA workspace."""
 
-import logging
-from typing import Optional
+from __future__ import annotations
+
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.core.database import get_session
-from rag_workbench.core.logger import log_api_call
-
-logger = logging.getLogger(__name__)
+from rag_workbench.rag.graph.flow_layout import build_flow_data
+from rag_workbench.rag.models.qa_config_defaults import QAConfigDefaults
 
 router = APIRouter(prefix="/rag-graph", tags=["RAG 流程编排"])
 
 
-async def _resolve_llm_names(session: AsyncSession, llm_ids: set[int]) -> dict[int, str]:
-    """批量查询 LLM 配置，返回 {config_id: "provider/model_name"}。
-
-    失败的 id 回退为 "#<id>"，保证副标题不缺位。
-    """
-    if not llm_ids:
-        return {}
-
-    from rag_workbench.rag.services.configuration.llm_config_service import LLMConfigService
-
-    svc = LLMConfigService(session)
-    names: dict[int, str] = {}
-    for llm_id in llm_ids:
-        try:
-            runtime = await svc.get_by_id(llm_id)
-            names[llm_id] = f"{runtime.provider}/{runtime.model_name}"
-        except Exception as exc:
-            logger.debug("[RAG-Graph] LLM 查询失败 id=%s 原因=%s", llm_id, exc)
-            names[llm_id] = f"#{llm_id}"
-    return names
+def _enabled(value: Any) -> bool:
+    return bool(value)
 
 
-@router.get("/mermaid", summary="获取 RAG Mermaid 流程图")
-@log_api_call
-async def get_rag_graph_mermaid_text(
-    config_id: Optional[int] = None,
-    session: AsyncSession = Depends(get_session),
-):
-    """返回手写模板生成的 Mermaid 流程图文本（多列折线布局，带参数副标题）。
+def _graph_state(retrieval: dict[str, Any], fast_llm: dict[str, Any]) -> tuple[dict[str, bool], dict[str, str]]:
+    """Map the stateless QA configuration onto the visual-only topology."""
+    rerank = _enabled(retrieval.get("enable_rerank")) and bool(retrieval.get("rerank_model_id"))
+    hybrid = _enabled(retrieval.get("enable_hybrid_search"))
+    graph_retrieve = _enabled(retrieval.get("enable_graph_retrieve"))
+    parent = _enabled(retrieval.get("enable_parent_context"))
+    web = _enabled((retrieval.get("web_search_fallback") or {}).get("enabled"))
+    rewrite = _enabled((retrieval.get("rewrite_scene") or {}).get("enabled"))
+    adaptive = _enabled((retrieval.get("adaptive_routing") or {}).get("enabled"))
+    memory = _enabled((fast_llm.get("memory") or {}).get("enabled"))
 
-    传入 config_id 时，根据该配置的开关状态将未激活的可选节点灰显（虚线+灰色）；
-    不传时返回全量激活的静态图。
-    """
-    from rag_workbench.rag.graph.graph import (
-        build_active_nodes,
-        build_disabled_reasons,
-        build_node_params,
-        get_rag_graph_mermaid,
-    )
-
-    active_nodes = None
-    disabled_reasons = None
-    node_params = None
-    llm_names: dict[int, str] = {}
-
-    if config_id is not None:
-        try:
-            from sqlalchemy import select
-            from rag_workbench.rag.models.qa_config_defaults import QAConfigDefaults
-
-            stmt = select(QAConfigDefaults).where(
-                QAConfigDefaults.id == config_id,
-                QAConfigDefaults.deleted_flag.is_(False),
-            )
-            result = await session.execute(stmt)
-            record = result.scalar_one_or_none()
-            if record:
-                retrieval_cfg = dict(record.retrieval_config or {})
-                full_config = {
-                    "retrieval_config": retrieval_cfg,
-                    "memory_config": record.memory_config or {},
-                    "fast_llm_config": record.fast_llm_config or {},
-                    "answer_llm_config": record.answer_llm_config or {},
-                    "rewrite_scene": getattr(record, "rewrite_scene", None) or retrieval_cfg.get("rewrite_scene"),
-                }
-                active_nodes = build_active_nodes(full_config)
-                disabled_reasons = build_disabled_reasons(full_config, active_nodes)
-                node_params = build_node_params(full_config)
-
-                # 收集所有需要展示的 LLM id，批量解析为模型名
-                llm_ids: set[int] = set()
-                for meta in node_params.values():
-                    llm_id = meta.get("llm_id")
-                    if llm_id:
-                        llm_ids.add(llm_id)
-                llm_names = await _resolve_llm_names(session, llm_ids)
-        except Exception as exc:
-            logger.warning("[RAG-Graph] 加载配置失败，降级为静态图 原因=%s", exc)
-
-    mermaid = get_rag_graph_mermaid(
-        active_nodes=active_nodes,
-        disabled_reasons=disabled_reasons,
-        node_params=node_params,
-        llm_names=llm_names,
-    )
-    return {"success": True, "data": {"mermaid": mermaid}}
+    active = {
+        "resolve_config": True,
+        "classify_intent": True,
+        "early_return": adaptive,
+        "preload_memory": memory,
+        "rewrite_query": rewrite,
+        "vector_retrieve": True,
+        "bm25_retrieve": hybrid,
+        "graph_retrieve": graph_retrieve,
+        "merge_results": True,
+        "rerank": rerank,
+        "top_k_filter": True,
+        "inject_parent": parent,
+        "web_search_retrieve": web,
+        "complete": True,
+        "session_summary": False,
+        "memory_extract": False,
+        "adaptive_routing": adaptive,
+    }
+    reasons = {
+        node: "当前编排未启用"
+        for node, enabled in active.items()
+        if not enabled and node != "adaptive_routing"
+    }
+    return active, reasons
 
 
-@router.get("/flow", summary="获取 RAG VueFlow 流程图数据")
-@log_api_call
+@router.get("/flow", summary="获取当前问答编排的 Vue Flow 数据")
 async def get_rag_graph_flow_data(
     config_id: Optional[int] = None,
     session: AsyncSession = Depends(get_session),
-):
-    """返回 VueFlow 渲染所需的节点/边/分组数据（2×3 蛇形网格布局）。
+) -> dict[str, Any]:
+    """Return the full snake-shaped topology with center-to-center edge handles."""
+    retrieval: dict[str, Any] = {}
+    fast_llm: dict[str, Any] = {}
+    try:
+        statement = select(QAConfigDefaults).where(QAConfigDefaults.deleted_flag.is_(False))
+        if config_id is not None:
+            statement = statement.where(QAConfigDefaults.id == config_id)
+        else:
+            statement = statement.where(QAConfigDefaults.is_active).order_by(QAConfigDefaults.updated_at.desc())
+        record = (await session.execute(statement.limit(1))).scalar_one_or_none()
+        if record is not None:
+            retrieval = dict(record.retrieval_config or {})
+            fast_llm = dict(record.fast_llm_config or {})
+    except Exception:
+        # Visualisation remains available if a historical configuration no longer exists.
+        retrieval, fast_llm = {}, {}
 
-    传入 config_id 时根据开关状态计算节点激活/关闭状态；
-    不传时返回全量激活的静态图。
-    """
-    from rag_workbench.rag.graph.flow_layout import build_flow_data
-    from rag_workbench.rag.graph.graph import (
-        build_active_nodes,
-        build_disabled_reasons,
-        build_node_params,
-    )
-
-    active_nodes = None
-    disabled_reasons = None
-    node_params = None
-    llm_names: dict[int, str] = {}
-
-    if config_id is not None:
-        try:
-            from sqlalchemy import select
-            from rag_workbench.rag.models.qa_config_defaults import QAConfigDefaults
-
-            stmt = select(QAConfigDefaults).where(
-                QAConfigDefaults.id == config_id,
-                QAConfigDefaults.deleted_flag.is_(False),
-            )
-            result = await session.execute(stmt)
-            record = result.scalar_one_or_none()
-            if record:
-                retrieval_cfg = dict(record.retrieval_config or {})
-                
-                # Fetch Rerank Model
-                rerank_model = None
-                rerank_model_id = retrieval_cfg.get("rerank_model_id")
-                if rerank_model_id:
-                    try:
-                        from rag_workbench.rag.services.configuration.rerank_config_service import RerankConfigService
-                        rerank_svc = RerankConfigService(session)
-                        rerank_model = await rerank_svc.get_by_id(rerank_model_id)
-                    except Exception as e:
-                        logger.warning("[RAG-Graph] 加载 Rerank 模型失败: %s", e)
-
-                full_config = {
-                    "retrieval_config": retrieval_cfg,
-                    "memory_config": record.memory_config or {},
-                    "fast_llm_config": record.fast_llm_config or {},
-                    "answer_llm_config": record.answer_llm_config or {},
-                    "rewrite_scene": getattr(record, "rewrite_scene", None) or retrieval_cfg.get("rewrite_scene"),
-                    "rerank_model": rerank_model,
-                }
-                active_nodes = build_active_nodes(full_config)
-                disabled_reasons = build_disabled_reasons(full_config, active_nodes)
-                node_params = build_node_params(full_config)
-
-                llm_ids: set[int] = set()
-                for meta in node_params.values():
-                    llm_id = meta.get("llm_id")
-                    if llm_id:
-                        llm_ids.add(llm_id)
-                llm_names = await _resolve_llm_names(session, llm_ids)
-        except Exception as exc:
-            logger.warning("[RAG-Graph] 加载配置失败，降级为静态图 原因=%s", exc)
-
-    flow_data = build_flow_data(active_nodes, disabled_reasons, node_params, llm_names)
-    return {"success": True, "data": flow_data}
+    active, reasons = _graph_state(retrieval, fast_llm)
+    return {"success": True, "data": build_flow_data(active, reasons)}

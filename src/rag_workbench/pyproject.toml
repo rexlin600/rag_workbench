@@ -106,9 +106,8 @@ dependencies = [
     "vikingdb-python-sdk>=0.1.9",
     # Graph DB (GraphRAG G0+)
     "neo4j>=5.0",
-    # Eval / memory
+    # Eval
     "ragas>=0.3,<0.4",
-    "mem0ai[nlp]==2.0.6",
     "dashtext>=0.0.7",
 ]
 

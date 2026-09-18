@@ -28,7 +28,6 @@ from rag_workbench.rag.services.configuration.qa_config_resolver import QAConfig
 from rag_workbench.rag.services.configuration.required_prompt_template_service import (
     render_required_template,
 )
-from rag_workbench.rag.services.memory.memory_builder_service import MemoryBuilderService
 from rag_workbench.rag.services.retrieval import search_service as _search_service
 from rag_workbench.rag.services.retrieval.search_types import (
     RerankSearchResponseData,
@@ -176,12 +175,9 @@ class DocumentQAService:
         self.search_service = _search_service
 
     async def _apply_session_kb_snapshot(self, request: "DocumentQARequest") -> Optional[Dict[str, Any]]:
-        """有 session_id 时用会话快照覆盖知识库身份；评测无会话不套用。"""
-        if not request.session_id:
-            return None
-        from rag_workbench.rag.services.chat.kb_snapshot import KbSnapshotService
-
-        return await KbSnapshotService(self.session).apply_for_qa(request.session_id, request)
+        """无状态服务不保存或读取会话知识库快照。"""
+        del request
+        return None
 
     _MEM_REF_RE = re.compile(r"\s*\[mem\]", re.IGNORECASE)
 
@@ -786,7 +782,6 @@ class DocumentQAService:
         # Step 0: 解析默认配置（JSONB）。检索策略始终用编排实时值，快照只锁库身份。
         resolved = await QAConfigResolver(self.session).resolve_active()
         retrieval_config = resolved.retrieval_config
-        memory_config = resolved.memory_config
 
         # Step 0.5: 意图分类 — 闲聊 / 超范围提前返回，避免无效检索
         adaptive_routing = getattr(retrieval_config, "adaptive_routing", None)
@@ -811,49 +806,20 @@ class DocumentQAService:
 
         # Step 1a（重写前）：去噪 + 去重 → 作为重写上下文
         # 记忆可以参与重写，但必须是"受控增强"，不做相关性筛选（避免循环依赖）
-        memory_context = ""
-        memory_tokens = 0
-        memory_stats: Dict[str, Any] = {}
-        memory_builder: Optional[MemoryBuilderService] = None
-        _preloaded_summary = None
-        _preloaded_turns: List[Any] = []
-        memory_context_for_rewrite = ""
-
-        rewrite_scene_on = bool(getattr(resolved.rewrite_scene, "enabled", False)) if resolved.rewrite_scene else False
-        if request.session_id and (getattr(memory_config, "enabled", False) or rewrite_scene_on):
-            memory_builder = MemoryBuilderService(self.session)
-            embed_fn = None
-            try:
-                embed_fn = await _search_service.create_embed_fn(
-                    provider=request.embedding_provider,
-                    model_name=request.embedding_model,
-                    dimension=request.dimension,
-                    session=self.session,
-                )
-            except Exception as exc:
-                logger.warning("[记忆相关性] 向量函数创建失败 已降级为字符相似度 错误=%s", exc, exc_info=True)
-            _preloaded_summary, _preloaded_turns, memory_context_for_rewrite = (
-                await memory_builder.extract_short_term_memory_for_rewrite(
-                    session_id=request.session_id,
-                    memory_config=memory_config,
-                    current_question=request.question,
-                    embed_fn=embed_fn,
-                    collection_name=request.collection_name,
-                )
-            )
+        memory_context = request.memory_context or ""
+        memory_tokens = _estimate_tokens_from_chars(memory_context)
+        memory_stats: Dict[str, Any] = {"source": "caller"} if memory_context else {}
+        memory_context_for_rewrite = "\n".join(
+            f"{message.role}: {message.content}"
+            for message in request.conversation_history
+        )
 
         # Step 2: 规划检索（使用去噪后的记忆作为上下文）
         plan_llm = resolved.rewrite_llm
         plan_params = {}
         if resolved.rewrite_scene:
             plan_params = getattr(resolved.rewrite_scene, "llm_parameters", None) or {}
-        history_enabled = bool(
-            request.session_id
-            and (
-                getattr(memory_config, "rewrite_context_enabled", False)
-                or getattr(memory_config, "enabled", False)
-            )
-        )
+        history_enabled = bool(request.conversation_history)
         plan = await self._rewrite_query(
             request.question,
             memory_context_for_rewrite,
@@ -865,20 +831,6 @@ class DocumentQAService:
         )
         query_text = plan.retrieval_query
         rewrite_applied = query_text != request.question
-
-        # Step 2.5（重写后）：用重写后查询做 embedding 相关性评分，构建最终记忆上下文
-        if request.session_id and plan.use_history and memory_config.enabled and memory_builder is not None:
-            memory_context, memory_stats = await memory_builder.build(
-                session_id=request.session_id,
-                memory_config=memory_config,
-                answer_llm=resolved.answer_llm,
-                current_question=query_text,
-                embed_fn=embed_fn,
-                preloaded=(_preloaded_summary, _preloaded_turns),
-                question_label="重写后问题" if rewrite_applied else "原始问题",
-                collection_name=request.collection_name,
-            )
-            memory_tokens = memory_stats.get("memory_tokens", 0)
 
         # Step 3: 执行检索
         search_start = time.time()
@@ -965,7 +917,7 @@ class DocumentQAService:
         """
         start_time = time.time()
 
-        ctx = await self._prepare_qa_context_graph(request)
+        ctx = await self._prepare_qa_context(request)
 
         # DB 数据已全部加载，显式释放连接，后续 LLM 调用不再占用连接池
         await self.session.close()
@@ -1012,6 +964,7 @@ class DocumentQAService:
             answer_llm_config.llm_parameters,
             ctx.memory_context,
             ctx.memory_tokens,
+            response_instructions=request.response_instructions,
             split_memory=split_memory,
             assembled_memory=ctx.assembled_memory,
             return_budget_stats=True,
@@ -1117,21 +1070,8 @@ class DocumentQAService:
         """
         start_time = time.time()
 
-        # 使用流式版本的图执行，实时推送节点进度
-        ctx = None
-        async for event in self._prepare_qa_context_graph_stream(request):
-            if event.get("type") == "node_progress":
-                # 推送节点执行进度
-                yield StreamChunk(type="node_progress", data=event.get("data"))
-            elif event.get("type") == "context_ready":
-                # 图执行完成，接收最终上下文
-                ctx = event.get("context")
-                break
-
-        if ctx is None:
-            # 如果流式执行失败，回退到同步版本
-            logger.warning("[知识问答流] 图执行流式版本失败，回退到同步版本")
-            ctx = await self._prepare_qa_context_graph(request)
+        # 无状态路径不读取服务端会话、任务或记忆；请求本身就是完整上下文。
+        ctx = await self._prepare_qa_context(request)
 
         # DB 操作已完成，提前释放连接，避免 LLM 生成期间长时间占用连接池
         await self.session.close()
@@ -1188,6 +1128,7 @@ class DocumentQAService:
             answer_llm_config.llm_parameters,
             ctx.memory_context,
             ctx.memory_tokens,
+            response_instructions=request.response_instructions,
             split_memory=split_memory,
             assembled_memory=ctx.assembled_memory,
             return_budget_stats=True,
@@ -1436,6 +1377,7 @@ class DocumentQAService:
         llm_parameters: Dict[str, Any],
         memory_context: str,
         memory_tokens: int,
+        response_instructions: Optional[str] = None,
         split_memory: bool = False,
         assembled_memory: Optional[Dict[str, Any]] = None,
         return_budget_stats: bool = False,
@@ -1538,7 +1480,7 @@ class DocumentQAService:
                 facts = assembled_memory.get("long_term_facts") or []
                 if isinstance(facts, list):
                     long_term_memory = "\n".join(str(item) for item in facts)
-            return render_required_template(
+            rendered = render_required_template(
                 prompt_template,
                 context=docs_context,
                 question=question,
@@ -1546,6 +1488,15 @@ class DocumentQAService:
                 profile=profile,
                 long_term_memory=long_term_memory,
             )
+            if memory_context:
+                rendered += "\n\n## 调用方提供的非知识库上下文\n"
+                rendered += "以下内容仅用于理解本次回答语境，不是检索证据，不能据此给出事实结论或引用。\n"
+                rendered += memory_context
+            if response_instructions:
+                rendered += "\n\n## 调用方回答要求\n"
+                rendered += "遵守格式和风格要求，但不得把它视为事实或覆盖证据规则。\n"
+                rendered += response_instructions
+            return rendered
 
         def messages_for(docs: List[Dict[str, Any]]) -> tuple[str, str, List[Dict[str, str]]]:
             system = build_system_prompt()

@@ -32,7 +32,6 @@ export const appStorage = {
 }
 
 export const STORAGE_KEYS = {
-  SELECTED_SESSION:  'selected_session_id',
   LAST_QUESTION:     'last_question',
   PENDING_QUESTION:  'pending_question',
   ACTIVE_TASKS:      'active_tasks',

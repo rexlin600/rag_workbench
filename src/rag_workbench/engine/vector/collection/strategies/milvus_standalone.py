@@ -94,6 +94,53 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         self._client = None
         self._connection_error = None
         self._is_connected = False
+        self._connection_alias = "default"
+
+    def _ensure_connection(self) -> str:
+        """确保 pymilvus.connections 已建立连接并返回别名"""
+        try:
+            from pymilvus import connections
+        except ImportError:
+            return "default"
+
+        alias = getattr(self, "_connection_alias", "default")
+        # 兼容外部自定义 mock 的 _using（若非 cm- 开头）
+        if hasattr(self, "_client") and self._client and hasattr(self._client, "_using"):
+            client_using = getattr(self._client, "_using")
+            if client_using and isinstance(client_using, str) and not client_using.startswith("cm-"):
+                alias = client_using
+
+        try:
+            if hasattr(connections, "has_connection") and connections.has_connection(alias):
+                return alias
+        except Exception:
+            pass
+
+        host = self.config.get("host", "localhost")
+        port = self.config.get("port", 19530)
+        user = self.config.get("user", "")
+        password = self.config.get("password", "")
+        db_name = self.config.get("db_name", "default") or "default"
+        timeout = float(self.config.get("timeout", 30))
+
+        conn_params = {
+            "alias": alias,
+            "host": host,
+            "port": int(port),
+            "db_name": db_name,
+            "timeout": timeout,
+        }
+        if user:
+            conn_params["user"] = user
+        if password:
+            conn_params["password"] = password
+
+        try:
+            connections.connect(**conn_params)
+        except Exception as e:
+            logger.warning("pymilvus connections.connect 失败: %s", e)
+
+        return alias
 
     @property
     def client(self):
@@ -127,6 +174,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             if cached:
                 self._is_connected = True
                 self._connection_error = None
+                self._ensure_connection()
                 return cached
             client = MilvusClient(
                 uri=uri,
@@ -138,6 +186,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             self._client_cache[cache_key] = client
             self._is_connected = True
             self._connection_error = None
+            self._ensure_connection()
             return client
         except Exception as e:
             logger.error("创建 MilvusClient 失败 错误=%s", e)
@@ -263,53 +312,72 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             if field_name not in ["id", "vector", "content", "embedding_id", "word_count", "token_count", "dimension", "ref_chunk_id"]:
                 fields_schema[field_name] = type_str
 
-        # 4. 解析索引信息（需要额外查询索引）
+        # 4. 解析索引信息（优先使用 MilvusClient，回退至 Collection）
         index_type = "AUTOINDEX"
         metric_type = "COSINE"
 
-        # 尝试获取实际索引信息
-        try:
-            from pymilvus import Collection
-            collection = Collection(name, using=self.client._using if hasattr(self.client, '_using') else "default")
-
-            # 加载 Collection（可能需要 load 才能获取索引信息）
+        found_index = False
+        if hasattr(self.client, "list_indexes") and hasattr(self.client, "describe_index"):
             try:
-                collection.load()
+                indexes = self.client.list_indexes(collection_name=name)
+                if isinstance(indexes, list) and len(indexes) > 0:
+                    for idx_name in indexes:
+                        idx_info = self.client.describe_index(collection_name=name, index_name=idx_name)
+                        if isinstance(idx_info, dict):
+                            if idx_info.get("field_name") == "vector" or not found_index:
+                                index_type = str(idx_info.get("index_type", index_type)).upper()
+                                metric_type = str(idx_info.get("metric_type", metric_type)).upper()
+                                found_index = True
+                                if idx_info.get("field_name") == "vector":
+                                    break
             except Exception:
                 pass
-            # 列出向量字段的索引
-            indexes = collection.indexes
 
-            if indexes and len(indexes) > 0:
-                index_info = indexes[0]  # 获取第一个索引（通常是 vector 字段的索引）
+        if not found_index:
+            # 尝试获取实际索引信息（回退至 Collection ORM）
+            try:
+                from pymilvus import Collection
+                alias = self._ensure_connection()
+                collection = Collection(name, using=alias)
 
-                # 获取索引类型
-                if hasattr(index_info, 'index_type'):
-                    index_type_val = index_info.index_type
-                    if hasattr(index_type_val, 'name'):
-                        index_type = index_type_val.name.upper()
+                # 加载 Collection（可能需要 load 才能获取索引信息）
+                try:
+                    collection.load()
+                except Exception:
+                    pass
+                # 列出向量字段的索引
+                indexes = collection.indexes
+
+                if indexes and len(indexes) > 0:
+                    index_info = indexes[0]  # 获取第一个索引（通常是 vector 字段的索引）
+
+                    # 获取索引类型
+                    if hasattr(index_info, 'index_type'):
+                        index_type_val = index_info.index_type
+                        if hasattr(index_type_val, 'name'):
+                            index_type = index_type_val.name.upper()
+                        else:
+                            index_type = str(index_type_val).upper()
                     else:
-                        index_type = str(index_type_val).upper()
-                else:
-                    index_type = "AUTOINDEX"
+                        index_type = "AUTOINDEX"
 
-                # 获取 metric_type（从 index_params 中）
-                if hasattr(index_info, 'params') and index_info.params:
-                    if 'metric_type' in index_info.params:
-                        metric_type = str(index_info.params['metric_type']).upper()
-                    elif 'params' in index_info.params and 'metric_type' in index_info.params['params']:
-                        metric_type = str(index_info.params['params']['metric_type']).upper()
+                    # 获取 metric_type（从 index_params 中）
+                    if hasattr(index_info, 'params') and index_info.params:
+                        if 'metric_type' in index_info.params:
+                            metric_type = str(index_info.params['metric_type']).upper()
+                        elif 'params' in index_info.params and 'metric_type' in index_info.params['params']:
+                            metric_type = str(index_info.params['params']['metric_type']).upper()
 
-                # 如果还没找到，尝试直接从索引对象获取
-                if hasattr(index_info, 'metric_type'):
-                    metric_type_val = index_info.metric_type
-                    if hasattr(metric_type_val, 'name'):
-                        metric_type = metric_type_val.name.upper()
-                    else:
-                        metric_type = str(metric_type_val).upper()
+                    # 如果还没找到，尝试直接从索引对象获取
+                    if hasattr(index_info, 'metric_type'):
+                        metric_type_val = index_info.metric_type
+                        if hasattr(metric_type_val, 'name'):
+                            metric_type = metric_type_val.name.upper()
+                        else:
+                            metric_type = str(metric_type_val).upper()
 
-        except Exception as e:
-            logger.warning("获取 Collection '%s' 索引信息失败 错误=%s，使用默认值", name, e)
+            except Exception as e:
+                logger.warning("获取 Collection '%s' 索引信息失败 错误=%s，使用默认值", name, e)
 
         # 5. 解析一致性级别
         consistency_level_value = desc.get("consistency_level", 2)
@@ -376,12 +444,27 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
     @staticmethod
     def _build_base_fields(data: CollectionCreate, DataType, FieldSchema) -> list:
         """构建所有集合共用的基础字段列表（flat embed 格式中始终存在的字段）"""
+        auto_id = bool(data.parameters.get("auto_id", True))
+        id_type_str = str(data.parameters.get("id_type", "INT64")).upper()
+        if id_type_str == "VARCHAR":
+            id_field = FieldSchema("id", DataType.VARCHAR, is_primary=True, auto_id=auto_id, max_length=128)
+        else:
+            id_field = FieldSchema("id", DataType.INT64, is_primary=True, auto_id=auto_id)
+
+        vector_type_str = str(data.vector_type or data.parameters.get("vector_type", "FLOAT_VECTOR")).upper()
+        if vector_type_str in ("FLOAT16", "FLOAT16_VECTOR"):
+            vec_type = DataType.FLOAT16_VECTOR
+        elif vector_type_str in ("BFLOAT16", "BFLOAT16_VECTOR"):
+            vec_type = DataType.BFLOAT16_VECTOR
+        else:
+            vec_type = DataType.FLOAT_VECTOR
+
         content_kwargs: Dict[str, Any] = {"max_length": 65535}
         if data.enable_hybrid_search:
             content_kwargs["enable_analyzer"] = True
         fields = [
-            FieldSchema("id", DataType.INT64, is_primary=True, auto_id=True),
-            FieldSchema("vector", DataType.FLOAT_VECTOR, dim=data.dimension),
+            id_field,
+            FieldSchema("vector", vec_type, dim=data.dimension),
             FieldSchema("content", DataType.VARCHAR, **content_kwargs),
             FieldSchema("embedding_id", DataType.VARCHAR, max_length=65535),
             FieldSchema("word_count", DataType.INT64),
@@ -450,12 +533,22 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
 
         # 4. 使用低级 API 创建 Collection
         try:
-            alias = self.client._using if hasattr(self.client, '_using') else "default"
+            alias = self._ensure_connection()
+
+            extra_kwargs: Dict[str, Any] = {}
+            if data.parameters.get("num_shards"):
+                try:
+                    extra_kwargs["num_shards"] = int(data.parameters["num_shards"])
+                except (ValueError, TypeError):
+                    pass
+            if data.parameters.get("consistency_level"):
+                extra_kwargs["consistency_level"] = str(data.parameters["consistency_level"])
 
             collection = Collection(
                 name=data.name,
                 schema=schema,
-                using=alias
+                using=alias,
+                **extra_kwargs
             )
         except Exception as e:
             logger.error("创建集合失败 错误=%s", e)
@@ -646,12 +739,22 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         # 5. 使用低级 API 创建 Collection
         try:
             # 使用 connections 的别名
-            alias = self.client._using if hasattr(self.client, '_using') else "default"
+            alias = self._ensure_connection()
+
+            extra_kwargs: Dict[str, Any] = {}
+            if data.parameters.get("num_shards"):
+                try:
+                    extra_kwargs["num_shards"] = int(data.parameters["num_shards"])
+                except (ValueError, TypeError):
+                    pass
+            if data.parameters.get("consistency_level"):
+                extra_kwargs["consistency_level"] = str(data.parameters["consistency_level"])
 
             collection = Collection(
                 name=data.name,
                 schema=schema,
-                using=alias
+                using=alias,
+                **extra_kwargs
             )
         except Exception as e:
             logger.error("创建集合失败 错误=%s", e)

@@ -112,9 +112,6 @@ export async function* watchPipelineJob<T = Record<string, unknown>>(
       if (response.status === 401) {
         localStorage.removeItem('access_token')
         localStorage.removeItem('user_info')
-        if (window.location.pathname !== '/login') {
-          window.location.href = '/login'
-        }
       }
       throw new Error(`HTTP ${response.status}: ${await response.text()}`)
     }

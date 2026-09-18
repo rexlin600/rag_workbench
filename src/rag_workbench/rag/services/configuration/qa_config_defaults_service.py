@@ -16,11 +16,9 @@ from rag_workbench.rag.services.configuration.required_prompt_template_service i
     require_prompt_template,
 )
 from rag_workbench.rag.services.configuration.rerank_config_service import RerankConfigService
-from rag_workbench.schemas.configuration.dto._migrate import migrate_fast_llm_to_scenes
 from rag_workbench.schemas.configuration.dto.qa_config_sections_dto import (
     AnswerLLMConfig,
     IntentLLMConfig,
-    MemoryConfig,
     RetrievalConfig,
 )
 from rag_workbench.services.base_service import BaseService
@@ -42,16 +40,6 @@ class QAConfigDefaultsService(BaseService):
         ).limit(1)
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
-
-    @staticmethod
-    def _sanitize_memory_config(raw: Dict[str, Any]) -> Dict[str, Any]:
-        if not raw:
-            return {}
-        sanitized = dict(raw)
-        sanitized.pop("summary_enabled", None)
-        sanitized.pop("summary_max_tokens", None)
-        sanitized.pop("summary_update", None)
-        return sanitized
 
     @staticmethod
     def _sanitize_fast_llm_config(raw: Dict[str, Any]) -> Dict[str, Any]:
@@ -78,22 +66,13 @@ class QAConfigDefaultsService(BaseService):
         self,
         answer_llm_config: Dict[str, Any],
         retrieval_config: Dict[str, Any],
-        memory_config: Dict[str, Any],
         fast_llm_config: Optional[Dict[str, Any]] = None,
     ):
         answer_llm = AnswerLLMConfig.model_validate(answer_llm_config or {})
         fast = fast_llm_config or {}
         intent_llm = IntentLLMConfig.model_validate(fast.get("intent") or {})
 
-        # 旧格式迁移
-        memory_dict = dict(memory_config or {})
         retrieval_dict = dict(retrieval_config or {})
-        memory_dict, retrieval_dict = migrate_fast_llm_to_scenes(
-            memory_dict, retrieval_dict, fast_llm_config
-        )
-        memory_dict["summary_scene"] = self._sanitize_scene_config(
-            memory_dict.get("summary_scene")
-        )
         retrieval_dict["rewrite_scene"] = self._sanitize_scene_config(
             retrieval_dict.get("rewrite_scene")
         )
@@ -105,15 +84,13 @@ class QAConfigDefaultsService(BaseService):
             retrieval_dict["enable_rerank"] = False
 
         retrieval = RetrievalConfig.model_validate(retrieval_dict)
-        memory = MemoryConfig.model_validate(memory_dict)
-        return answer_llm, intent_llm, retrieval, memory
+        return answer_llm, intent_llm, retrieval
 
     async def _validate_refs(
         self,
         answer_llm: AnswerLLMConfig,
         intent_llm: IntentLLMConfig,
         retrieval: RetrievalConfig,
-        memory: MemoryConfig,
         fast_llm_config: Optional[Dict[str, Any]] = None,
     ) -> None:
         llm_svc = LLMConfigService(self.session)
@@ -158,7 +135,6 @@ class QAConfigDefaultsService(BaseService):
             raise ValueError("意图识别必须选择 LLM 配置")
         await _validate_llm(intent_llm.llm_config_id, "意图识别 LLM ")
         await _validate_prompt(intent_llm.prompt_template_id, "意图识别", 12)
-        await _validate_scene(memory.summary_scene, "摘要场景", 5)
         await _validate_scene(retrieval.rewrite_scene, "规划检索场景", 2)
 
         adaptive = retrieval.adaptive_routing
@@ -168,18 +144,6 @@ class QAConfigDefaultsService(BaseService):
                 "直接生成",
                 16,
             )
-
-        long_term = memory.long_term
-        if long_term and long_term.enabled:
-            await _validate_prompt(
-                long_term.extraction_prompt_template_id,
-                "长期记忆抽取",
-                18,
-            )
-        if long_term and long_term.enabled and long_term.profile_enabled:
-            if not long_term.profile_scene or not long_term.profile_scene.enabled:
-                raise ValueError("用户画像提炼已启用，必须配置画像提炼场景")
-            await _validate_scene(long_term.profile_scene, "用户画像提炼", 17)
 
         prompt_optimize = (fast_llm_config or {}).get("prompt_optimize") or {}
         if prompt_optimize.get("llm_config_id"):
@@ -231,15 +195,12 @@ class QAConfigDefaultsService(BaseService):
     async def _normalize_knowledge_base(
         self, raw: Optional[Dict[str, Any]]
     ) -> Optional[Dict[str, Any]]:
-        from rag_workbench.rag.services.chat.kb_snapshot import (
-            KbSnapshotService,
-            KnowledgeBaseUnavailable,
-        )
-
-        try:
-            return await KbSnapshotService(self.session).normalize_and_validate(raw)
-        except KnowledgeBaseUnavailable as exc:
-            raise ValueError(str(exc)) from exc
+        if raw is None:
+            return None
+        required = {"provider", "vector_db_name", "collection_name", "embedding_config_id"}
+        if not isinstance(raw, dict) or any(not raw.get(key) for key in required):
+            raise ValueError("默认知识库必须包含 provider、vector_db_name、collection_name、embedding_config_id")
+        return dict(raw)
 
     async def get_active_config(self) -> Optional[Dict[str, Any]]:
         """
@@ -254,10 +215,9 @@ class QAConfigDefaultsService(BaseService):
             if not config:
                 return None
 
-            answer_llm, intent_llm, retrieval, memory = self._parse_sections(
+            answer_llm, intent_llm, retrieval = self._parse_sections(
                 config.answer_llm_config,
                 config.retrieval_config,
-                config.memory_config,
                 fast_llm_config=config.fast_llm_config,
             )
 
@@ -301,7 +261,6 @@ class QAConfigDefaultsService(BaseService):
                 "answer_llm_config": answer_llm_dict,
                 "fast_llm_config": base_fast,
                 "retrieval_config": retrieval.model_dump(),
-                "memory_config": memory.model_dump(),
                 "rewrite_scene": getattr(config, "rewrite_scene", None),
                 "knowledge_base": getattr(config, "knowledge_base", None),
                 "is_active": config.is_active,
@@ -361,7 +320,6 @@ class QAConfigDefaultsService(BaseService):
                 required_sections = (
                     "answer_llm_config",
                     "retrieval_config",
-                    "memory_config",
                 )
                 missing_sections = [
                     section for section in required_sections if section not in config_data
@@ -374,12 +332,10 @@ class QAConfigDefaultsService(BaseService):
 
             base_answer = (config.answer_llm_config if config else {}) or {}
             base_retrieval = (config.retrieval_config if config else {}) or {}
-            base_memory = (config.memory_config if config else {}) or {}
             base_fast = dict((config.fast_llm_config if config else {}) or {})
 
             answer_dict = self._merge_section(base_answer, config_data.get("answer_llm_config"))
             retrieval_dict = self._merge_section(base_retrieval, config_data.get("retrieval_config"))
-            memory_dict = self._merge_section(base_memory, config_data.get("memory_config"))
 
             # fast_llm_config 合并：以 patch 子键为准，未传的子键保留原值
             fast_llm_patch = config_data.get("fast_llm_config") or {}
@@ -389,15 +345,14 @@ class QAConfigDefaultsService(BaseService):
             if rewrite_scene is not None:
                 retrieval_dict = {**retrieval_dict, "rewrite_scene": rewrite_scene}
 
-            answer_llm, intent_llm, retrieval, memory = self._parse_sections(
-                answer_dict, retrieval_dict, memory_dict,
+            answer_llm, intent_llm, retrieval = self._parse_sections(
+                answer_dict, retrieval_dict,
                 fast_llm_config=merged_fast,
             )
             await self._validate_refs(
                 answer_llm,
                 intent_llm,
                 retrieval,
-                memory,
                 merged_fast,
             )
             self._assert_required_rewrite_scene(rewrite_scene)
@@ -425,7 +380,6 @@ class QAConfigDefaultsService(BaseService):
                 config.answer_llm_config = answer_llm.model_dump()
                 config.fast_llm_config = merged_fast
                 config.retrieval_config = retrieval.model_dump()
-                config.memory_config = memory.model_dump()
                 if "rewrite_scene" in config_data:
                     config.rewrite_scene = rewrite_scene
                 config.knowledge_base = knowledge_base
@@ -436,7 +390,6 @@ class QAConfigDefaultsService(BaseService):
                     answer_llm_config=answer_llm.model_dump(),
                     fast_llm_config=merged_fast,
                     retrieval_config=retrieval.model_dump(),
-                    memory_config=memory.model_dump(),
                     rewrite_scene=rewrite_scene,
                     knowledge_base=knowledge_base,
                     is_active=config_data.get("is_active", True),

@@ -857,10 +857,7 @@ const sections = [
   { key: 'rewrite',    label: '② 规划检索',    color: '#14b8a6', desc: 'rewrite_query',                     required: true  },
   { key: 'retrieve',   label: '③ 知识检索',    color: '#06b6d4', desc: 'N/K/Rerank，保存后立即生效',                          required: true  },
   { key: 'parent',     label: '④ 父块注入',    color: '#0ea5e9', desc: 'inject_parent',                     required: false },
-  { key: 'inject',     label: '⑤ 短期记忆',    color: '#8b5cf6', desc: 'complete（最近 k 轮 STM）',  required: false },
-  { key: 'answer',     label: '⑥ 应答 LLM',   color: '#f97316', desc: 'complete → LLM 回答生成',           required: true  },
-  { key: 'postproc',   label: '⑦ 会话后处理',  color: '#0d9488', desc: '溢出旧轮次压进摘要槽',            required: false },
-  { key: 'longterm',   label: '⑧ 长期记忆',    color: '#db2777', desc: 'mem0 跨会话记忆 / 用户画像',       required: false },
+  { key: 'answer',     label: '⑤ 应答 LLM',   color: '#f97316', desc: 'complete → LLM 回答生成',           required: true  },
   { key: 'prompt-opt', label: '提示词优化',    color: '#64748b', desc: '「一键优化」调用的模型，非管线节点', required: true  },
 ]
 
@@ -883,20 +880,14 @@ const navigationGroups = [
   {
     key: 'context',
     label: '上下文处理',
-    desc: '短期记忆、父块注入',
-    items: [sectionByKey('inject'), sectionByKey('parent')],
+    desc: '父块上下文注入',
+    items: [sectionByKey('parent')],
   },
   {
     key: 'answer',
     label: '应答生成',
     desc: 'LLM 应答模型配置',
     items: [sectionByKey('answer')],
-  },
-  {
-    key: 'post-process',
-    label: '后置处理',
-    desc: '摘要溢出、长期记忆',
-    items: [sectionByKey('longterm'), sectionByKey('postproc')],
   },
   {
     key: 'tool',
@@ -1342,30 +1333,6 @@ const buildRewriteScenePayload = () => {
   return { ...scene, enabled: true, llm_parameters: { ...rewriteSceneLlmParameters.value } }
 }
 
-const buildSummaryScenePayload = () => {
-  const scene = config.value.memory_config.summary_scene
-  if (!scene) return undefined
-  return { ...scene, enabled: !!scene.enabled, llm_parameters: { ...summarySceneLlmParameters.value } }
-}
-
-const buildMemoryConfigPayload = () => {
-  const memory = config.value.memory_config
-  const longTerm = memory.long_term || {}
-  const profileScene = longTerm.profile_scene || LONG_TERM_DEFAULTS.profile_scene
-  return {
-    ...memory,
-    summary_scene: buildSummaryScenePayload(),
-    long_term: {
-      ...longTerm,
-      profile_scene: {
-        ...profileScene,
-        enabled: !!longTerm.profile_enabled,
-        llm_parameters: { ...profileSceneLlmParameters.value },
-      },
-    },
-  }
-}
-
 const buildWebSearchFallbackPayload = (): Record<string, any> | null => {
   const wsf = (config.value.retrieval_config as any).web_search_fallback
   if (!wsf) return null
@@ -1419,7 +1386,6 @@ const buildCurrentSnapshot = () => ({
   fast_llm_config: buildFastLLMConfigPayload(),
   rewrite_scene: buildRewriteScenePayload(),
   retrieval_config: buildRetrievalConfigPayload(),
-  memory_config: buildMemoryConfigPayload(),
 })
 
 const hasChanges = computed(() => JSON.stringify(buildCurrentSnapshot()) !== JSON.stringify(originalConfig.value || {}))
@@ -1707,7 +1673,6 @@ const handleSave = async () => {
       answer_llm_config: buildAnswerLLMConfigPayload(),
       fast_llm_config: buildFastLLMConfigPayload(),
       retrieval_config: buildRetrievalConfigPayload(),
-      memory_config: buildMemoryConfigPayload(),
       rewrite_scene: buildRewriteScenePayload(),
     }
     const knowledgeBase = buildKnowledgeBasePayload()

@@ -31,7 +31,7 @@ from fastapi.responses import JSONResponse  # noqa: E402
 import rag_workbench.models  # noqa: F401, E402
 import rag_workbench.rag.models  # noqa: F401, E402
 import rag_workbench.studio.models  # noqa: F401, E402
-from rag_workbench.core.auth.middleware import AuthMiddleware, RequestIdMiddleware  # noqa: E402
+from rag_workbench.core.middleware import RequestIdMiddleware  # noqa: E402
 from rag_workbench.core.config import APP_NAME, APP_VERSION, CORS_ORIGINS  # noqa: E402
 from rag_workbench.core.database import check_db_connection, close_database, init_db  # noqa: E402
 from rag_workbench.core.logger import configure_third_party_loggers, setup_logger  # noqa: E402
@@ -116,15 +116,6 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.warning("[启动] 回收中断评测任务失败 错误=%s", e)
 
-        try:
-            from rag_workbench.rag.services.chat.chat_task_manager import QATaskManager
-
-            n = await QATaskManager().reclaim_orphaned_tasks()
-            if n:
-                logger.info("[启动] 已取消 %d 个孤儿问答任务", n)
-        except Exception as e:
-            logger.warning("[启动] 回收孤儿问答任务失败 错误=%s", e)
-
     yield
 
     await close_database()
@@ -145,14 +136,13 @@ def create_app() -> FastAPI:
     )
 
     # Starlette 后注册先执行：RequestId 必须最后注册，保证 trace_id 贯穿整条链路
-    app.add_middleware(AuthMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=CORS_ORIGINS,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-Access-Token", "X-Request-ID"],
+        expose_headers=["X-Request-ID"],
     )
     app.add_middleware(RequestIdMiddleware)
 

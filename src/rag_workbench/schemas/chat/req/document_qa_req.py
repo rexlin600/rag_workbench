@@ -1,6 +1,13 @@
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class ConversationMessage(BaseModel):
+    """调用方随请求提供的历史消息；服务端不会保存。"""
+
+    role: Literal["user", "assistant", "system"] = Field(..., description="消息角色")
+    content: str = Field(..., min_length=1, max_length=32_000, description="消息内容")
 
 
 class DocumentQARequest(BaseModel):
@@ -10,7 +17,6 @@ class DocumentQARequest(BaseModel):
     vector_db_name: str = Field(..., description="向量数据库名称")
     collection_name: str = Field(..., description="集合名称")
     question: str = Field(..., description="用户问题", min_length=1)
-    session_id: Optional[int] = Field(None, description="会话 ID（可选）")
     embedding_provider: str = Field(..., description="嵌入模型提供商")
     embedding_model: str = Field(..., description="嵌入模型名称")
     dimension: Optional[int] = Field(None, description="向量维度")
@@ -39,7 +45,27 @@ class DocumentQARequest(BaseModel):
         description="本次问答使用的已启用 LLM 配置 ID；为空时使用默认应答 LLM",
     )
     thinking_enabled: Optional[bool] = Field(None, description="是否开启思考模式（None = 沿用模型默认值）")
-    user_id: Optional[int] = Field(None, description="用户 ID（服务内部注入，长期记忆召回用；不由客户端传入）")
+    conversation_history: List[ConversationMessage] = Field(
+        default_factory=list,
+        max_length=128,
+        description="调用方提供的会话历史，仅用于问题改写与回答生成，不参与检索",
+    )
+    memory_context: Optional[str] = Field(
+        None,
+        max_length=16_000,
+        description="调用方提供的非知识库上下文，仅用于最终回答，不能作为引用证据",
+    )
+    response_instructions: Optional[str] = Field(
+        None,
+        max_length=4_000,
+        description="调用方提供的回答风格或格式要求",
+    )
+    include_references: bool = Field(False, description="是否返回最终采用的引用")
+    include_chunk_content: bool = Field(False, description="是否在引用中返回完整 chunk 原文")
+    trace_level: Literal["none", "summary", "debug"] = Field(
+        "none", description="检索可观测性等级：none、summary、debug"
+    )
+    max_references: int = Field(5, ge=0, le=20, description="最多返回的最终引用数")
     force_rag: bool = Field(False, description="强制走 RAG 检索路径，忽略自适应路由（评测场景使用，防止 no_retrieval 意图导致 contexts 为空）")
     eval_mode: bool = Field(False, description="评测轻量模式：跳过查询重写、查询扩展、生成自检，减少每题 LLM 调用次数，提升评测吞吐，同时避免触发 API 限流")
 
@@ -61,10 +87,8 @@ class DocumentQARequest(BaseModel):
         }
     )
 
-
-class DocumentQASubmitRequest(DocumentQARequest):
-    """异步任务提交请求（session_id 必填，附带消息去重 ID）"""
-
-    session_id: int = Field(..., description="会话 ID（必填）")  # type: ignore[assignment]
-    user_client_id: str = Field(..., description="客户端消息唯一 ID，用于消息去重")
-    persist_user: bool = Field(True, description="是否立即持久化用户消息")
+    @model_validator(mode="after")
+    def validate_response_options(self) -> "DocumentQARequest":
+        if self.include_chunk_content and not self.include_references:
+            raise ValueError("include_chunk_content=true 时必须同时设置 include_references=true")
+        return self

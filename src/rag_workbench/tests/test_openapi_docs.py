@@ -54,4 +54,4 @@ def test_openapi_schema_uses_scalar_metadata():
         assert _CHINESE.search(tag["description"]), tag
 
     assert "/api/health" in schema["paths"]
-    assert "/api/v1/auth/login" in schema["paths"]
+    assert "/api/v1/document-qa/search" in schema["paths"]
