@@ -31,12 +31,21 @@ error() { echo -e "${RED}[✗]${NC} $*"; }
 
 FRONTEND_PID=""
 
+# 递归杀掉整棵进程树（FRONTEND_PID 是子 shell，npm/vite 是孙进程）
+kill_tree() {
+    local pid="$1" child
+    for child in $(pgrep -P "$pid" 2>/dev/null); do
+        kill_tree "$child"
+    done
+    kill "$pid" 2>/dev/null || true
+}
+
 cleanup() {
     trap - INT TERM EXIT
     echo ""
     echo "正在停止前端..."
     if [[ -n "${FRONTEND_PID}" ]] && kill -0 "${FRONTEND_PID}" 2>/dev/null; then
-        kill "${FRONTEND_PID}" 2>/dev/null || true
+        kill_tree "${FRONTEND_PID}"
     fi
     pkill -P $$ 2>/dev/null || true
     wait 2>/dev/null || true
@@ -64,7 +73,8 @@ read_dotenv() {
 
 port_is_open() {
     local port="$1"
-    python - "$port" <<'PY'
+    if command -v python3 >/dev/null 2>&1; then
+        python3 - "$port" <<'PY'
 import socket, sys
 port = int(sys.argv[1])
 try:
@@ -73,6 +83,10 @@ try:
 except OSError:
     raise SystemExit(1)
 PY
+    else
+        # 无 python3 时回退到 bash 内建 /dev/tcp 探测
+        (exec 3<> "/dev/tcp/127.0.0.1/${port}") 2>/dev/null
+    fi
 }
 
 wait_for_port() {
@@ -113,6 +127,13 @@ fi
 FRONTEND_PORT="${FRONTEND_PORT:-$(read_dotenv "$WEB_DIR/.env" VITE_DEV_PORT "$DEFAULT_FRONTEND_PORT")}"
 
 trap cleanup INT TERM EXIT
+
+# 预检: 端口已被占用时直接报错，避免 --strictPort 下 vite 静默失败
+if port_is_open "$FRONTEND_PORT"; then
+    error "端口 ${FRONTEND_PORT} 已被占用 (PID: $(lsof -ti tcp:"$FRONTEND_PORT" -sTCP:LISTEN 2>/dev/null | tr '\n' ' '))"
+    error "可执行 lsof -ti tcp:${FRONTEND_PORT} | xargs kill 清理后重试"
+    exit 1
+fi
 
 echo "── 启动前端 ──────────────────────────────"
 echo "工作目录: $WEB_DIR"

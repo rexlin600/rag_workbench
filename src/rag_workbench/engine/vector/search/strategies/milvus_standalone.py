@@ -16,9 +16,18 @@ from rag_workbench.engine.vector.search.base import (
     build_base_metadata_from_fields,
     RESERVED_FIELD_NAMES
 )
+from rag_workbench.engine.vector.entity_count import count_visible_entities
+from rag_workbench.engine.sparse_encoder import get_dashvector_sparse_encoder
+from rag_workbench.engine.vector.milvus_client_adapter import (
+    MilvusClientCollection,
+    register_milvus_client,
+)
 import logging
 
 logger = logging.getLogger(__name__)
+
+import pymilvus
+pymilvus.Collection = MilvusClientCollection
 
 
 def convert_numpy_to_python(obj: Any) -> Any:
@@ -54,6 +63,45 @@ def convert_numpy_to_python(obj: Any) -> Any:
 # 父子切块关联字段：可能以 dynamic field 形式存在（不在 schema.fields 中），
 # 字段提取时需显式补充，否则旧集合（dynamic field 入库）无法透传 parent_id
 PARENT_CHILD_FIELD_NAMES = ("chunk_level", "parent_id")
+
+
+def normalize_milvus_filter_expression(expr: Optional[str]) -> Optional[str]:
+    """将通用过滤表达式的等号改为 Milvus 要求的 ``==``。
+
+    检索服务使用 SQL 风格的 ``field = 'value'`` 注入父子切块过滤条件，
+    但 Milvus 表达式仅接受 ``field == 'value'``。只转换引号外、且不属于
+    ``>=``、``<=``、``!=`` 或已有 ``==`` 的单等号，以保留字符串字面量内容。
+    """
+    if not expr:
+        return expr
+
+    normalized: List[str] = []
+    quote: Optional[str] = None
+    escaped = False
+    for index, char in enumerate(expr):
+        if quote:
+            normalized.append(char)
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == quote:
+                quote = None
+            continue
+
+        if char in ("'", '"'):
+            quote = char
+            normalized.append(char)
+            continue
+
+        previous = expr[index - 1] if index else ""
+        following = expr[index + 1] if index + 1 < len(expr) else ""
+        if char == "=" and previous not in "<>=!" and following != "=":
+            normalized.append("==")
+        else:
+            normalized.append(char)
+
+    return "".join(normalized)
 
 
 def _with_parent_child_fields(custom_field_names: List[str]) -> List[str]:
@@ -133,17 +181,11 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             return
 
         try:
-            from pymilvus import connections
+            from pymilvus import MilvusClient
         except ImportError:
             logger.error("未安装 pymilvus 库，无法使用 Milvus 策略")
             self._connection_error = "未安装 pymilvus 库"
             raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
-
-        # 检查是否已存在同名连接
-        if self._connection_alias in connections.list_connections():
-            self._is_connected = True
-            self._connection_error = None
-            return
 
         # 获取连接参数
         host = self.config.get("host", "localhost")
@@ -153,23 +195,12 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         db_name = self.config.get("db_name", "default") or "default"
         timeout = self.config.get("timeout", 30)
 
-        # 构建连接参数
-        conn_params = {
-            "alias": self._connection_alias,
-            "host": host,
-            "port": int(port),
-            "db_name": db_name,
-            "timeout": float(timeout),
-        }
-
-        # 如果提供了用户名和密码
-        if user:
-            conn_params["user"] = user
-        if password:
-            conn_params["password"] = password
-
         try:
-            connections.connect(**conn_params)
+            self._client = MilvusClient(
+                uri=f"http://{host}:{port}", user=user or "", password=password or "",
+                db_name=db_name, timeout=float(timeout),
+            )
+            register_milvus_client(self._connection_alias, self._client)
             self._is_connected = True
             self._connection_error = None
         except Exception as e:
@@ -181,9 +212,9 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
     def list_collections(self, page: int = 1, page_size: int = 20) -> List[CollectionInfo]:
         """获取 Milvus 集合列表"""
         try:
-            from pymilvus import utility, Collection
-            # 使用 utility.list_collections 获取所有集合名称
-            all_names = utility.list_collections(using=self.connection_alias)
+            from pymilvus import Collection
+            self._ensure_connected()
+            all_names = self._client.list_collections()
             
             # 分页处理
             start = (page - 1) * page_size
@@ -211,11 +242,12 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                             metric_type = index.params.get("metric_type")
                             break
                     
+                    visible_count = count_visible_entities(coll)
                     results.append(CollectionInfo(
                         name=name,
                         dimension=dimension,
                         metric_type=metric_type,
-                        count=coll.num_entities
+                        count=visible_count if visible_count is not None else coll.num_entities
                     ))
                 except Exception as e:
                     logger.warning("获取 Milvus 集合 %s 详情失败 错误=%s", name, e)
@@ -445,22 +477,6 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             # 加载 Collection 到内存（Milvus 要求查询前必须加载）
             collection.load()
 
-            # 获取集合总行数
-            total = collection.num_entities
-
-            # 如果没有数据，返回空结果
-            if total == 0:
-                return VectorDataListResponse(
-                    items=[],
-                    total=0,
-                    page=page,
-                    page_size=page_size,
-                    total_pages=0
-                )
-
-            # 计算偏移量
-            offset = (page - 1) * page_size
-
             # 获取 schema 信息和主键字段（需要在查询前确定，以便确保主键字段被包含在输出中）
             schema_fields = collection.schema.fields
 
@@ -489,6 +505,28 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                 else:
                     # INT64 等数值类型可以使用数值比较
                     expr = f"{primary_field} >= 0"
+
+            # 统计实时可见行数：num_entities 基于 segment 统计，不扣除逻辑删除的
+            # 数据（要等 compaction），在 Attu 等外部工具删除后仍显示旧值；
+            # count(*) 实时准确，查询失败时回退 num_entities
+            visible_count = count_visible_entities(collection)
+            if visible_count is None:
+                total = collection.num_entities
+            else:
+                total = visible_count
+
+            # 如果没有数据，返回空结果
+            if total == 0:
+                return VectorDataListResponse(
+                    items=[],
+                    total=0,
+                    page=page,
+                    page_size=page_size,
+                    total_pages=0
+                )
+
+            # 计算偏移量
+            offset = (page - 1) * page_size
 
             # 设置输出字段（扁平化架构：不包含 metadata，包含所有扁平化字段）
             if output_fields is None:
@@ -912,6 +950,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
         try:
             collection = Collection(collection_name, using=self.connection_alias)
+            expr = normalize_milvus_filter_expression(expr)
 
             # 加载 Collection 到内存（Milvus 要求搜索前必须加载）
             collection.load()
@@ -1247,6 +1286,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
         try:
             collection = Collection(collection_name, using=self.connection_alias)
+            expr = normalize_milvus_filter_expression(expr)
             collection.load()
 
             sparse_field = self._detect_sparse_field(collection)
@@ -1255,6 +1295,14 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                     f"集合 '{collection_name}' 不含 SPARSE_FLOAT_VECTOR 字段，"
                     f"无法执行混合检索。请确认入库时已启用稀疏向量。"
                 )
+
+            sparse_schema = next(field for field in collection.schema.fields if field.name == sparse_field)
+            client_side_sparse = not getattr(sparse_schema, "is_function_output", False)
+            sparse_query: Any = query_text
+            sparse_metric = "BM25"
+            if client_side_sparse:
+                sparse_query = get_dashvector_sparse_encoder().encode_query(query_text)
+                sparse_metric = "IP"
 
             logger.info(
                 "[Milvus 混合检索] 开始 collection=%s sparse_field=%s top_k=%d sparse_top_k=%d",
@@ -1272,9 +1320,9 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                 expr=expr,
             )
             sparse_req = AnnSearchRequest(
-                data=[query_text],
+                data=[sparse_query],
                 anns_field=sparse_field,
-                param={"metric_type": "BM25"},
+                param={"metric_type": sparse_metric},
                 limit=sparse_top_k,
                 expr=expr,
             )
@@ -1332,6 +1380,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
         try:
             collection = Collection(collection_name, using=self.connection_alias)
+            expr = normalize_milvus_filter_expression(expr)
             collection.load()
             sparse_field = self._detect_sparse_field(collection)
             if not sparse_field:
@@ -1339,14 +1388,22 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                     f"集合 '{collection_name}' 不含 SPARSE_FLOAT_VECTOR 字段，无法执行稀疏检索。"
                 )
 
+            sparse_schema = next(field for field in collection.schema.fields if field.name == sparse_field)
+            client_side_sparse = not getattr(sparse_schema, "is_function_output", False)
+            sparse_query: Any = query_text
+            sparse_metric = "BM25"
+            if client_side_sparse:
+                sparse_query = get_dashvector_sparse_encoder().encode_query(query_text)
+                sparse_metric = "IP"
+
             logger.debug(
                 "[Milvus 稀疏检索] collection=%s field=%s top_k=%d 查询=%r",
                 collection_name, sparse_field, top_k, (query_text or "")[:60],
             )
             results = collection.search(
-                data=[query_text],
+                data=[sparse_query],
                 anns_field=sparse_field,
-                param={"metric_type": "BM25"},
+                param={"metric_type": sparse_metric},
                 limit=top_k,
                 expr=expr,
                 output_fields=["*"],

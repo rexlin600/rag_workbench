@@ -189,6 +189,20 @@
                   <option value="FLAT">FLAT (暴力搜索 - 精准100%召回)</option>
                 </select>
               </div>
+
+              <div class="rounded-lg border border-violet-200 bg-violet-50/60 p-3">
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <p class="text-xs font-semibold text-violet-950">启用混合检索</p>
+                    <p class="mt-1 text-[11px] leading-4 text-violet-800">创建 <code class="font-mono">SPARSE_FLOAT_VECTOR</code>、BM25 Function 与稀疏倒排索引，支持 BM25 + 稠密向量 RRF 召回。</p>
+                    <p class="mt-1 text-[11px] text-violet-700">仅对新集合生效；创建后需重新写入向量。</p>
+                  </div>
+                  <label class="relative inline-flex shrink-0 items-center cursor-pointer">
+                    <input v-model="enableHybridSearch" type="checkbox" class="sr-only peer">
+                    <div class="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-violet-600"></div>
+                  </label>
+                </div>
+              </div>
             </div>
 
             <!-- 高级设置 (可折叠) -->
@@ -279,7 +293,9 @@
                 <div class="flex items-center gap-2">
                   <select
                     @change="onSelectPreset($event)"
-                    class="px-2 py-1 border border-gray-300 rounded text-xs bg-gray-50 text-gray-700"
+                    :disabled="!enableDynamicField"
+                    class="px-2 py-1 border border-gray-300 rounded text-xs bg-gray-50 text-gray-700 disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed"
+                    :title="enableDynamicField ? '快速载入领域模板' : '关闭动态字段时不可快速载入字段模板'"
                   >
                     <option value="">快速载入领域模板...</option>
                     <optgroup
@@ -299,7 +315,9 @@
                   <button
                     type="button"
                     @click="addSchemaField"
-                    class="inline-flex items-center px-2 py-1 text-xs font-medium text-blue-600 bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 transition-colors"
+                    :disabled="!enableDynamicField"
+                    class="inline-flex items-center px-2 py-1 text-xs font-medium text-blue-600 bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 transition-colors disabled:bg-gray-100 disabled:text-gray-400 disabled:border-gray-200 disabled:cursor-not-allowed"
+                    :title="enableDynamicField ? '添加字段' : '关闭动态字段时不可添加字段'"
                   >
                     + 添加字段
                   </button>
@@ -311,46 +329,48 @@
                 暂无自定义标量字段。如需按列过滤，可点击右上角添加字段或选择领域模板。
               </div>
               <div v-else class="border border-gray-200 rounded-lg overflow-hidden max-h-60 overflow-y-auto">
-                <div class="grid grid-cols-[1.2fr_1fr_1.1fr_32px] gap-2 px-3 py-1.5 bg-gray-50 text-[11px] font-medium text-gray-500 border-b border-gray-200">
+                <div class="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.1fr)_44px] gap-2 px-3 py-1.5 bg-gray-50 text-[11px] font-medium text-gray-500 border-b border-gray-200">
                   <span>字段名称</span>
                   <span>描述/别名</span>
                   <span>数据类型</span>
-                  <span></span>
+                  <button
+                    type="button"
+                    @click="clearSchemaFields"
+                    class="justify-self-end text-red-500 hover:text-red-700 disabled:text-gray-300 disabled:cursor-not-allowed"
+                    :disabled="formData.schema_fields.length === 0"
+                    title="清空全部自定义字段"
+                  >清空</button>
                 </div>
                 <div class="divide-y divide-gray-100">
                   <div
                     v-for="(field, idx) in formData.schema_fields"
                     :key="idx"
-                    class="grid grid-cols-[1.2fr_1fr_1.1fr_32px] gap-2 px-3 py-1.5 items-center bg-white hover:bg-gray-50/50"
+                    class="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.1fr)_44px] gap-2 px-3 py-1.5 items-center bg-white hover:bg-gray-50/50"
                   >
                     <input
                       v-model="field.name"
                       type="text"
                       placeholder="字段标识"
-                      class="px-2 py-1 border border-gray-300 rounded text-xs font-mono focus:ring-1 focus:ring-blue-500"
+                      class="min-w-0 px-2 py-1 border border-gray-300 rounded text-xs font-mono focus:ring-1 focus:ring-blue-500"
                     />
                     <input
                       v-model="field.label"
                       type="text"
                       placeholder="中文说明"
-                      class="px-2 py-1 border border-gray-300 rounded text-xs focus:ring-1 focus:ring-blue-500"
+                      class="min-w-0 px-2 py-1 border border-gray-300 rounded text-xs focus:ring-1 focus:ring-blue-500"
                     />
                     <select
                       v-model="field.type"
-                      class="px-2 py-1 border border-gray-300 rounded text-xs focus:ring-1 focus:ring-blue-500"
+                      class="min-w-0 px-2 py-1 border border-gray-300 rounded text-xs focus:ring-1 focus:ring-blue-500"
                     >
                       <option v-for="t in milvusFieldTypes" :key="t.value" :value="t.value">{{ t.label }}</option>
                     </select>
                     <button
                       type="button"
                       @click="removeSchemaField(idx)"
-                      class="p-1 text-red-400 hover:text-red-600 rounded transition-colors"
-                      title="移除"
-                    >
-                      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-                      </svg>
-                    </button>
+                      class="justify-self-end px-1.5 py-1 text-xs font-medium text-red-600 hover:text-red-700 hover:bg-red-50 rounded transition-colors"
+                      title="删除此字段"
+                    >删除</button>
                   </div>
                 </div>
               </div>
@@ -542,45 +562,48 @@
                 暂无预定义字段。如需保存数组/列表字段（list），请点击上方添加字段。
               </div>
               <div v-else class="border border-gray-200 rounded-lg overflow-hidden max-h-72 overflow-y-auto">
-                <div class="grid grid-cols-[1.2fr_1fr_1.3fr_32px] gap-2 px-3 py-1.5 bg-gray-50 text-[11px] font-medium text-gray-500 border-b border-gray-200">
+                <div class="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.3fr)_44px] gap-2 px-3 py-1.5 bg-gray-50 text-[11px] font-medium text-gray-500 border-b border-gray-200">
                   <span>字段名称</span>
                   <span>说明</span>
                   <span>数据类型</span>
-                  <span></span>
+                  <button
+                    type="button"
+                    @click="clearSchemaFields"
+                    class="justify-self-end text-red-500 hover:text-red-700 disabled:text-gray-300 disabled:cursor-not-allowed"
+                    :disabled="formData.schema_fields.length === 0"
+                    title="清空全部预定义字段"
+                  >清空</button>
                 </div>
                 <div class="divide-y divide-gray-100">
                   <div
                     v-for="(field, idx) in formData.schema_fields"
                     :key="idx"
-                    class="grid grid-cols-[1.2fr_1fr_1.3fr_32px] gap-2 px-3 py-1.5 items-center bg-white hover:bg-gray-50/50"
+                    class="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.3fr)_44px] gap-2 px-3 py-1.5 items-center bg-white hover:bg-gray-50/50"
                   >
                     <input
                       v-model="field.name"
                       type="text"
                       placeholder="字段标识"
-                      class="px-2 py-1 border border-gray-300 rounded text-xs font-mono focus:ring-1 focus:ring-purple-500"
+                      class="min-w-0 px-2 py-1 border border-gray-300 rounded text-xs font-mono focus:ring-1 focus:ring-purple-500"
                     />
                     <input
                       v-model="field.label"
                       type="text"
                       placeholder="中文说明"
-                      class="px-2 py-1 border border-gray-300 rounded text-xs focus:ring-1 focus:ring-purple-500"
+                      class="min-w-0 px-2 py-1 border border-gray-300 rounded text-xs focus:ring-1 focus:ring-purple-500"
                     />
                     <select
                       v-model="field.type"
-                      class="px-2 py-1 border border-gray-300 rounded text-xs focus:ring-1 focus:ring-purple-500"
+                      class="min-w-0 px-2 py-1 border border-gray-300 rounded text-xs focus:ring-1 focus:ring-purple-500"
                     >
                       <option v-for="t in dashVectorFieldTypes" :key="t.value" :value="t.value">{{ t.label }}</option>
                     </select>
                     <button
                       type="button"
                       @click="removeSchemaField(idx)"
-                      class="p-1 text-red-400 hover:text-red-600 rounded transition-colors"
-                    >
-                      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-                      </svg>
-                    </button>
+                      class="justify-self-end px-1.5 py-1 text-xs font-medium text-red-600 hover:text-red-700 hover:bg-red-50 rounded transition-colors"
+                      title="删除此字段"
+                    >删除</button>
                   </div>
                 </div>
               </div>
@@ -871,6 +894,7 @@ const milvusIdType = ref<'INT64' | 'VARCHAR'>('INT64')
 const milvusAutoId = ref(true)
 const milvusIndexType = ref('AUTOINDEX')
 const enableDynamicField = ref(true)
+const enableHybridSearch = ref(false)
 const showMilvusAdvanced = ref(false)
 const milvusConsistencyLevel = ref('Bounded')
 const milvusNumShards = ref(1)
@@ -1089,6 +1113,7 @@ const groupedSchemaPresets = computed(() => {
 })
 
 const addSchemaField = () => {
+  if (!enableDynamicField.value) return
   const defaultType = isMilvus.value ? 'varchar' : isDashVector.value ? 'str' : 'string'
   formData.schema_fields.push({ name: '', type: defaultType, label: '' })
 }
@@ -1097,7 +1122,12 @@ const removeSchemaField = (index: number) => {
   formData.schema_fields.splice(index, 1)
 }
 
+const clearSchemaFields = () => {
+  formData.schema_fields = []
+}
+
 const onSelectPreset = (e: Event) => {
+  if (!enableDynamicField.value) return
   const select = e.target as HTMLSelectElement
   const presetId = select.value as SchemaPresetId
   if (!presetId) return
@@ -1200,7 +1230,7 @@ const submitCreate = async () => {
       vector_type: formData.vector_type || 'FLOAT_VECTOR',
       parameters: { ...formData.parameters },
       schema_fields: formData.schema_fields.filter(f => f.name && f.type),
-      enable_hybrid_search: false,
+      enable_hybrid_search: isMilvus.value && enableHybridSearch.value,
       enable_parent_child: false
     }
 

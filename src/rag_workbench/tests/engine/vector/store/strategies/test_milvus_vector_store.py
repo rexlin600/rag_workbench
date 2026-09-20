@@ -206,7 +206,8 @@ class TestMilvusQueryVectors:
         with patch("pymilvus.Collection", return_value=mock_col):
             strategy.query_vectors("test_col")
 
-        mock_col.load.assert_called_once()
+        # query_vectors 与 count(*) 实时统计辅助都会确保加载（幂等）
+        assert mock_col.load.call_count >= 1
 
     def test_query_vectors_exception_raises_runtime(self):
         strategy = _build_strategy()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -55,20 +56,39 @@ def stream_job_response(
     async def event_generator():
         if include_snapshot:
             yield f"data: {json.dumps({'type': 'snapshot', **job.to_public_dict()}, ensure_ascii=False)}\n\n"
-        index = 0
+        last_seq = 0
+        last_sent_at = time.time()
         while True:
             if http_request and await http_request.is_disconnected():
                 logger.info("[流水线任务] 客户端停止观看 job_id=%s 任务继续", job_id)
                 break
-            events = await asyncio.to_thread(manager.wait_events, job_id, index, 1.0)
+            events = await asyncio.to_thread(manager.wait_events, job_id, last_seq, 1.0)
             if not events:
                 current = manager.get(job_id)
                 if current is None or current.status in {"done", "error"}:
                     break
+                # 长时间无事件时发送 SSE 注释心跳，防止代理/浏览器缓冲或断流
+                if time.time() - last_sent_at > 15:
+                    yield ": ping\n\n"
+                    last_sent_at = time.time()
                 continue
+            # 事件缓冲区截断会让消费方跳号：先补一次当前进度，避免前端进度停滞
+            if events[0].get("seq", last_seq + 1) > last_seq + 1:
+                current = manager.get(job_id)
+                if current is not None:
+                    progress = current.progress or {}
+                    sync_event = {
+                        "type": "batch",
+                        "batch_index": -1,
+                        "stored_count": progress.get("current") or 0,
+                        "total_count": progress.get("total") or 0,
+                        "synced": True,
+                    }
+                    yield f"data: {json.dumps(sync_event, ensure_ascii=False)}\n\n"
             for event in events:
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
-                index += 1
+                last_seq = int(event.get("seq", last_seq))
+                last_sent_at = time.time()
 
     return StreamingResponse(
         event_generator(),

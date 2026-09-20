@@ -68,11 +68,18 @@ export async function startVectorStore(
 
 export type VectorStoreStreamEvent =
   | {
+      type: 'started'
+      current: number
+      total_count: number
+    }
+  | {
       type: 'batch'
       batch_index: number
       stored_count: number
       total_count: number
-      batch_size: number
+      batch_size?: number
+      failed_in_batch?: number
+      error?: string
     }
   | {
       type: 'done'

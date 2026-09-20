@@ -14,8 +14,19 @@ from rag_workbench.engine.vector.store.base import (
     VectorSearchResult,
     build_base_metadata_from_fields,
 )
+from rag_workbench.engine.vector.entity_count import count_visible_entities
+from rag_workbench.engine.sparse_encoder import get_dashvector_sparse_encoder
+from rag_workbench.engine.vector.milvus_client_adapter import (
+    MilvusClientCollection,
+    register_milvus_client,
+)
 
 logger = logging.getLogger(__name__)
+
+# Existing result transformation code imports ``Collection`` locally.  Route
+# those imports to the MilvusClient facade until each strategy is fully split.
+import pymilvus
+pymilvus.Collection = MilvusClientCollection
 
 
 def convert_numpy_to_python(obj: Any) -> Any:
@@ -114,17 +125,11 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             return
 
         try:
-            from pymilvus import connections
+            from pymilvus import MilvusClient
         except ImportError:
             logger.error("未安装 pymilvus 库，无法使用 Milvus 策略")
             self._connection_error = "未安装 pymilvus 库"
             raise RuntimeError("请安装 pymilvus 库: pip install pymilvus") from None
-
-        # 检查是否已存在同名连接
-        if self._connection_alias in connections.list_connections():
-            self._is_connected = True
-            self._connection_error = None
-            return
 
         # 获取连接参数
         host = self.config.get("host", "localhost")
@@ -134,23 +139,12 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         db_name = self.config.get("db_name", "default") or "default"
         timeout = self.config.get("timeout", 30)
 
-        # 构建连接参数
-        conn_params = {
-            "alias": self._connection_alias,
-            "host": host,
-            "port": int(port),
-            "db_name": db_name,
-            "timeout": float(timeout),
-        }
-
-        # 如果提供了用户名和密码
-        if user:
-            conn_params["user"] = user
-        if password:
-            conn_params["password"] = password
-
         try:
-            connections.connect(**conn_params)
+            self._client = MilvusClient(
+                uri=f"http://{host}:{port}", user=user or "", password=password or "",
+                db_name=db_name, timeout=float(timeout),
+            )
+            register_milvus_client(self._connection_alias, self._client)
             self._is_connected = True
             self._connection_error = None
         except Exception as e:
@@ -184,7 +178,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             RuntimeError: Collection schema 不兼容时抛出，提示用户删除并重新创建 Collection
         """
         try:
-            from pymilvus import Collection
+            from pymilvus import Collection, DataType
         except ImportError:
             raise RuntimeError("请安装 pymilvus 库: pip install pymilvus") from None
 
@@ -198,6 +192,23 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             # 检查 Collection schema 是否兼容扁平化架构
             schema_fields = collection.schema.fields
             field_types = {f.name: f.dtype for f in schema_fields}
+            sparse_field = next(
+                (field for field in schema_fields if field.dtype == DataType.SPARSE_FLOAT_VECTOR),
+                None,
+            )
+            # Milvus 2.5+ 可由 BM25 Function 自动填充 sparse 字段；2.4 会静默
+            # 忽略 Function/nullable schema 配置，必须在客户端编码并显式写入该列。
+            client_side_sparse = bool(
+                enable_hybrid_search
+                and sparse_field is not None
+                and not getattr(sparse_field, "is_function_output", False)
+            )
+            sparse_encoder = get_dashvector_sparse_encoder() if client_side_sparse else None
+            if client_side_sparse:
+                logger.info(
+                    "[Milvus 入库] collection=%s 使用客户端稀疏编码（服务端未注册 BM25 Function）",
+                    collection_name,
+                )
 
             # 检查是否有 INT8 类型的字段（可能导致溢出）
             int8_fields = []
@@ -236,6 +247,41 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                     "Collection '%s' 未声明可选字段 %s 且未开启 dynamic field，入库时将忽略这些字段",
                     collection_name, unsupported_optional_fields,
                 )
+
+            # 部分 schema 声明字段可能在行数据中缺失（如建集合向导定义的 outlet
+            # 等元数据字段，文档元数据里未必都有）。Milvus 2.4 不支持
+            # nullable/default_value，缺失会直接报 DataNotMatchException，
+            # 因此按字段类型计算默认值，行数据缺失时补齐。
+            vector_dtypes = {
+                DataType.FLOAT_VECTOR, DataType.BINARY_VECTOR,
+                DataType.FLOAT16_VECTOR, DataType.BFLOAT16_VECTOR,
+                DataType.SPARSE_FLOAT_VECTOR,
+            }
+            dtype_default_values = {
+                DataType.VARCHAR: "",
+                DataType.STRING: "",
+                DataType.INT8: 0,
+                DataType.INT16: 0,
+                DataType.INT32: 0,
+                DataType.INT64: 0,
+                DataType.FLOAT: 0.0,
+                DataType.DOUBLE: 0.0,
+                DataType.BOOL: False,
+                DataType.JSON: {},
+                DataType.ARRAY: [],
+            }
+            schema_field_defaults: Dict[str, Any] = {}
+            for field in schema_fields:
+                if getattr(field, "is_primary", False) or field.dtype in vector_dtypes:
+                    continue
+                # nullable 或已设 default_value 的字段由服务端兜底，无需补
+                if getattr(field, "nullable", False):
+                    continue
+                if getattr(field, "default_value", None) is not None:
+                    continue
+                default_value = dtype_default_values.get(field.dtype)
+                if default_value is not None:
+                    schema_field_defaults[field.name] = default_value
 
             for item in vectors:
                 # 确保 content 是字符串
@@ -277,7 +323,8 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                 # 收集所有扁平化字段
                 for field_name, field_value in flattened.items():
                     if field_name not in flattened_fields_data:
-                        flattened_fields_data[field_name] = []
+                        # 该字段在前面若干行缺失，补 None 保持各字段列表按行对齐
+                        flattened_fields_data[field_name] = [None] * (len(contents) - 1)
                     flattened_fields_data[field_name].append(field_value)
 
             # 获取 Collection 的 schema 字段信息
@@ -297,6 +344,9 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                     "content": contents[i],
                     "vector": embeddings[i],
                 }
+                if sparse_encoder is not None and sparse_field is not None:
+                    # SPARSE_FLOAT_VECTOR 是必填列时，即使空文本也必须提供一个稀疏向量。
+                    row[sparse_field.name] = sparse_encoder.encode_document(contents[i])
 
                 # 添加所有扁平化字段
                 for field_name, field_values in flattened_fields_data.items():
@@ -307,6 +357,11 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                         if value is not None:
                             row[field_name] = value
 
+                # 补齐 schema 声明但本行缺失的非空字段（避免 DataNotMatchException）
+                for field_name, default_value in schema_field_defaults.items():
+                    if field_name not in row:
+                        row[field_name] = default_value
+
                 insert_data.append(row)
 
             # 打印字段分类（调试用，每个 Collection 只打印一次）
@@ -314,6 +369,12 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                 schema_field_names = {f.name for f in schema_fields}
                 if insert_data:
                     set(insert_data[0].keys()) - schema_field_names
+
+                if schema_field_defaults:
+                    logger.info(
+                        "Collection '%s' 的声明字段 %s 在部分行数据中缺失，缺失行将填充默认值",
+                        collection_name, sorted(schema_field_defaults),
+                    )
 
                 self._logged_collections.add(collection_name)
 
@@ -423,22 +484,6 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             # 加载 Collection 到内存（Milvus 要求查询前必须加载）
             collection.load()
 
-            # 获取集合总行数
-            total = collection.num_entities
-
-            # 如果没有数据，返回空结果
-            if total == 0:
-                return VectorDataListResponse(
-                    items=[],
-                    total=0,
-                    page=page,
-                    page_size=page_size,
-                    total_pages=0
-                )
-
-            # 计算偏移量
-            offset = (page - 1) * page_size
-
             # 获取 schema 信息和主键字段（需要在查询前确定，以便确保主键字段被包含在输出中）
             schema_fields = collection.schema.fields
 
@@ -467,6 +512,28 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                 else:
                     # INT64 等数值类型可以使用数值比较
                     expr = f"{primary_field} >= 0"
+
+            # 统计实时可见行数：num_entities 基于 segment 统计，不扣除逻辑删除的
+            # 数据（要等 compaction），在 Attu 等外部工具删除后仍显示旧值；
+            # count(*) 实时准确，查询失败时回退 num_entities
+            visible_count = count_visible_entities(collection)
+            if visible_count is None:
+                total = collection.num_entities
+            else:
+                total = visible_count
+
+            # 如果没有数据，返回空结果
+            if total == 0:
+                return VectorDataListResponse(
+                    items=[],
+                    total=0,
+                    page=page,
+                    page_size=page_size,
+                    total_pages=0
+                )
+
+            # 计算偏移量
+            offset = (page - 1) * page_size
 
             # 设置输出字段（扁平化架构：不包含 metadata，包含所有扁平化字段）
             if output_fields is None:

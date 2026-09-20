@@ -262,6 +262,13 @@ async def search(
             max(request.recall_top_k or request.top_k, 100),
             1024,
         )
+        logger.info(
+            "[检索] 稀疏配额补召回开始 collection=%s terms=%s 每词召回=%d 每词配额=%d",
+            request.collection_name,
+            quota_terms,
+            quota_recall_k,
+            request.sparse_quota_top_k,
+        )
 
         async def _quota_term_search(term: str):
             try:
@@ -271,6 +278,12 @@ async def search(
                     query_text=term,
                     top_k=quota_recall_k,
                     expr=_effective_filter,
+                )
+                logger.info(
+                    "[检索] 稀疏配额子查询完成 collection=%s term=%r 结果数=%d",
+                    request.collection_name,
+                    term,
+                    len(raw.results) if hasattr(raw, "results") else len(raw or []),
                 )
                 return term, raw
             except (RuntimeError, NotImplementedError) as e:
@@ -308,8 +321,8 @@ async def search(
                 }
                 must_recall.append(item)
         logger.info(
-            "[检索] 稀疏锚点 collection=%s 挑词=%s recall_k=%d "
-            "原始=%d 正分=%d 正文校验=%d 保留=%d",
+            "[检索] 稀疏配额补召回完成 collection=%s terms=%s recall_k=%d "
+            "原始=%d 正分=%d 正文校验=%d 配额保留=%d",
             request.collection_name,
             quota_terms,
             quota_recall_k,
@@ -380,6 +393,16 @@ async def search(
                 await report("dense_retrieval", "start", "正在执行向量检索")
                 await report("sparse_retrieval", "start", "正在执行稀疏检索")
                 dense_raw, sparse_raw = await asyncio.gather(_dense_search(), _sparse_search())
+                logger.info(
+                    "[检索] 稠密召回完成 collection=%s 结果数=%d",
+                    request.collection_name,
+                    len(dense_raw.results) if hasattr(dense_raw, "results") else len(dense_raw or []),
+                )
+                logger.info(
+                    "[检索] 稀疏主查询完成 collection=%s 结果数=%d",
+                    request.collection_name,
+                    len(sparse_raw.results) if hasattr(sparse_raw, "results") else len(sparse_raw or []),
+                )
                 await report("dense_retrieval", "end", "向量检索完成")
                 await report("sparse_retrieval", "end", "稀疏检索完成")
                 await report("rrf_fusion", "start", "正在融合多路检索结果")

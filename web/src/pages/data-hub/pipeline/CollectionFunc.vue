@@ -96,9 +96,10 @@
     <Dialog
       v-model:visible="showStoreDialog"
       title="向集合写入向量"
-      width="max-w-3xl"
+      width="max-w-6xl"
     >
-      <div class="space-y-4 py-1">
+      <div class="grid grid-cols-1 gap-4 py-1 md:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] md:max-h-[68vh]">
+        <div class="space-y-4 min-w-0 md:overflow-y-auto md:pr-1">
         <!-- 部署类型环境提示（只读展示） -->
         <div class="flex items-center justify-between bg-gray-50 border border-gray-200 rounded-md px-3 py-2 text-xs">
           <span class="text-gray-600">目标部署环境</span>
@@ -221,6 +222,24 @@
           </div>
         </div>
 
+        </div>
+
+        <div class="space-y-4 min-w-0 md:overflow-y-auto md:pl-1">
+          <div class="rounded-lg border border-indigo-100 bg-indigo-50/50 p-3 space-y-2 text-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-semibold text-indigo-950">写入确认</span>
+              <span :class="isDimensionMatched && selectedEmbeddedDocument ? 'text-emerald-700' : 'text-gray-500'">
+                {{ selectedEmbeddedDocument ? (isDimensionMatched ? '维度匹配' : '维度不匹配') : '等待选择来源' }}
+              </span>
+            </div>
+            <div class="grid grid-cols-[72px_minmax(0,1fr)] gap-y-1 text-gray-600">
+              <span>目标集合</span><span class="truncate font-medium text-gray-900">{{ selectedCollection?.name || '未选择' }}</span>
+              <span>集合维度</span><span class="font-medium text-gray-900">{{ selectedCollection?.dimension ?? '-' }}</span>
+              <span>来源文档</span><span class="truncate font-medium text-gray-900">{{ selectedEmbeddedDocument ? (selectedEmbeddedDocument.file_name || selectedEmbeddedDocument.doc_name) : '未选择' }}</span>
+              <span>待写入向量</span><span class="font-medium text-gray-900">{{ selectedEmbeddedDocument ? (selectedEmbeddedDocument.total_items || selectedEmbeddedDocument.total) : '-' }}</span>
+            </div>
+          </div>
+
         <!-- 列映射：结构化 record → 集合 Schema -->
         <div v-if="selectedCollection && selectedEmbeddedDocument" class="space-y-2 pt-3 border-t border-gray-100">
           <label class="text-sm font-semibold text-gray-700">列映射配置</label>
@@ -282,6 +301,7 @@
         <p v-if="canStartVectorStore && !isDimensionMatched" class="text-xs text-red-600 text-center font-medium">
           请选择维度匹配的嵌入文档
         </p>
+        </div>
       </div>
 
       <template #footer>
@@ -407,6 +427,9 @@ const storeLoading = ref(false)
 const storeProgress = ref({ current: 0, total: 0, percent: 0 })
 let storeAbortController: AbortController | null = null
 let storeFinal = { stored: 0, total: 0, failed: 0, duration: 0 }
+// 失败批次信息（用于完成时的汇总提示）
+let storeLastBatchError = ''
+let storeBatchErrorSeen = false
 
 const RESERVED_SCHEMA_FIELDS = new Set([
   'id', 'content', 'vector', 'embedding_id', 'word_count', 'token_count',
@@ -610,9 +633,17 @@ const applyStoreStreamEvent = (event: {
   total_count?: number
   stored_count?: number
   failed_count?: number
+  failed_in_batch?: number
   duration?: number
   message?: string
+  error?: string
+  batch_index?: number
 }) => {
+  if (event.type === 'started') {
+    // 任务已启动：立刻显示 0/N 初始进度，点击后无需等首批写入完成
+    storeProgress.value = { current: 0, total: event.total_count || 0, percent: 0 }
+    return
+  }
   if (event.type === 'batch') {
     const total = event.total_count || 0
     const current = event.stored_count || 0
@@ -620,6 +651,14 @@ const applyStoreStreamEvent = (event: {
       current,
       total,
       percent: total > 0 ? Math.round((current / total) * 100) : 0,
+    }
+    if (event.error) {
+      storeLastBatchError = event.error
+      // 首次失败立即提示，后续批次静默累积，最终在 done 汇总
+      if (!storeBatchErrorSeen) {
+        storeBatchErrorSeen = true
+        toast.warning(`第 ${event.batch_index ?? '?'} 批写入失败：${event.error}`, 6000)
+      }
     }
     return
   }
@@ -638,9 +677,11 @@ const applyStoreStreamEvent = (event: {
     storeLoading.value = false
     showStoreDialog.value = false
     if (storeFinal.failed > 0) {
-      toast.error(`写入向量完成，但有 ${storeFinal.failed} 条失败`)
+      const reason = storeLastBatchError ? `，最近错误：${storeLastBatchError}` : ''
+      toast.error(`写入向量完成：成功 ${storeFinal.stored}/${storeFinal.total}，失败 ${storeFinal.failed} 条${reason}`, 8000)
     } else {
-      toast.success(`写入向量成功！已存储 ${storeFinal.stored}/${storeFinal.total} 个向量`)
+      const duration = storeFinal.duration > 0 ? `，耗时 ${storeFinal.duration}s` : ''
+      toast.success(`写入向量成功：已存储 ${storeFinal.stored}/${storeFinal.total} 个向量${duration}`)
     }
     resultSummary.value = `已存储 ${storeFinal.stored}/${storeFinal.total} 个向量`
     showResultDialog.value = true
@@ -686,6 +727,8 @@ const handleStartVectorStore = async () => {
   try {
     storeAbortController = new AbortController()
     storeFinal = { stored: 0, total: 0, failed: 0, duration: 0 }
+    storeLastBatchError = ''
+    storeBatchErrorSeen = false
 
     for await (const event of startVectorStoreStream(
       {
@@ -694,7 +737,7 @@ const handleStartVectorStore = async () => {
         vector_db_name: selectedVectorDb.value.vector_db_name,
         collection_name: selectedCollection.value.name,
         dimension,
-        batch_size: 10,
+        batch_size: 256,
         field_map: Object.keys(activeFieldMap.value).length > 0 ? activeFieldMap.value : undefined,
         schema_types: Object.keys(schemaTypes.value).length > 0 ? schemaTypes.value : undefined,
       },
@@ -706,7 +749,7 @@ const handleStartVectorStore = async () => {
 
     if (storeAbortController.signal.aborted) return
     if (storeFinal.total === 0) {
-      toast.error('写入向量未完成')
+      toast.error('写入向量中断：进度流提前结束，任务会在后台继续，可稍后查看目标集合的向量数量确认结果', 6000)
       return
     }
   } catch (error: any) {

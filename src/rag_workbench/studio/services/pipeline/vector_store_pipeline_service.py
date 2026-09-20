@@ -296,6 +296,13 @@ class VectorStoreService:
         batch_count = 0
         processed_count = 0
 
+        # 任务启动即下发 started 事件，前端点击后立刻能看到 0/N 的初始进度
+        yield {
+            "type": "started",
+            "current": 0,
+            "total_count": total_count,
+        }
+
         for batch_index, batch_items in enumerate(
             self._read_embedded_document_in_batches(embedded_file, batch_size), start=1
         ):
@@ -323,13 +330,26 @@ class VectorStoreService:
                 failed_count += len(batch_items)
                 processed_count += len(batch_items)
                 batch_count += 1
+                # 失败原因随事件下发，前端可见，不再静默吞掉
                 yield {
                     "type": "batch",
                     "batch_index": batch_index,
                     "stored_count": stored_count,
                     "total_count": max(total_count, processed_count),
                     "batch_size": len(batch_items),
+                    "failed_in_batch": len(batch_items),
+                    "error": str(e),
                 }
+
+            # 定期输出进度日志，便于服务端观测长任务
+            if batch_index % 50 == 0:
+                elapsed = time.time() - start_time
+                rate = processed_count / elapsed if elapsed > 0 else 0.0
+                self.logger.info(
+                    "向量写入进度 collection=%s 批次=%d 进度=%d/%d 失败=%d 速率=%.0f条/秒",
+                    collection_name, batch_index, processed_count,
+                    max(total_count, processed_count), failed_count, rate,
+                )
 
         if total_count == 0 or processed_count != total_count:
             total_count = processed_count

@@ -42,6 +42,9 @@ class PipelineJob:
     updated_at: str = field(default_factory=_utcnow)
     cond: threading.Condition = field(default_factory=threading.Condition, repr=False)
     last_persist_at: float = field(default=0.0, repr=False)
+    # 事件单调递增序号（从 1 开始）。events 超过 MAX_EVENTS 会从头截断，
+    # 消费方必须用 seq 过滤而非位置下标，否则截断后下标错位、SSE 永久停滞
+    next_seq: int = 1
 
     def to_public_dict(self) -> Dict[str, Any]:
         return {
@@ -121,10 +124,12 @@ class PipelineJobManager:
                 created_at=data.get("created_at") or _utcnow(),
                 updated_at=data.get("updated_at") or _utcnow(),
             )
+            job.next_seq = max((event.get("seq", 0) for event in job.events), default=0) + 1
             if job.status not in TERMINAL_STATUSES:
                 job.status = "error"
                 job.error = "服务重启，后台任务已中断，请重新提交"
-                job.events.append({"type": "error", "message": job.error})
+                job.events.append({"type": "error", "message": job.error, "seq": job.next_seq})
+                job.next_seq += 1
                 job.updated_at = _utcnow()
                 self._persist(job, force=True)
             self._jobs[job.id] = job
@@ -169,6 +174,8 @@ class PipelineJobManager:
         if job is None:
             return
         with job.cond:
+            event = {**event, "seq": job.next_seq}
+            job.next_seq += 1
             event_type = event.get("type")
             if event_type == "progress":
                 job.progress = {
@@ -208,17 +215,23 @@ class PipelineJobManager:
             self._persist(job, force=event_type in TERMINAL_STATUSES)
             job.cond.notify_all()
 
-    def wait_events(self, job_id: str, after_index: int, timeout: float = 1.0) -> List[Dict[str, Any]]:
+    def wait_events(self, job_id: str, after_seq: int, timeout: float = 1.0) -> List[Dict[str, Any]]:
+        """返回 seq 大于 after_seq 的事件。
+
+        用 seq 过滤而非位置下标：events 被截断（MAX_EVENTS）时，
+        落后的消费方会跳过已丢弃的事件继续跟进，而不是永久拿不到新事件。
+        """
         job = self.get(job_id)
         if job is None:
             return []
         with job.cond:
-            if after_index < len(job.events):
-                return list(job.events[after_index:])
+            pending = [event for event in job.events if event.get("seq", 0) > after_seq]
+            if pending:
+                return pending
             if job.status in TERMINAL_STATUSES:
                 return []
             job.cond.wait(timeout)
-            return list(job.events[after_index:])
+            return [event for event in job.events if event.get("seq", 0) > after_seq]
 
     def _run_job(self, job_id: str) -> None:
         job = self.get(job_id)

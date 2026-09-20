@@ -31,14 +31,13 @@ class TestMilvusStandaloneVectorStoreStrategy:
         strategy, mock_pymilvus = _build_strategy()
         strategy._is_connected = False
 
-        mock_conn = MagicMock()
-        mock_conn.list_connections.return_value = []
-        mock_pymilvus.connections = mock_conn
+        mock_client = MagicMock()
+        mock_pymilvus.MilvusClient.return_value = mock_client
 
-        with patch("pymilvus.connections", mock_conn):
+        with patch("pymilvus.MilvusClient", mock_pymilvus.MilvusClient):
             strategy._ensure_connected()
 
-        mock_conn.connect.assert_called_once()
+        mock_pymilvus.MilvusClient.assert_called_once()
 
     def test_ensure_connected_already_connected(self):
         strategy, mock_pymilvus = _build_strategy()

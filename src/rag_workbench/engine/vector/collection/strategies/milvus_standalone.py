@@ -9,8 +9,16 @@ from rag_workbench.schemas.configuration.req.collection_req import CollectionCre
 from rag_workbench.schemas.configuration.resp.collection_resp import CollectionInfo, CollectionListResponse
 from rag_workbench.schemas.pipeline.resp.pagination_resp import PaginationInfo
 from rag_workbench.engine.vector.collection.base import BaseCollectionStrategy
+from rag_workbench.engine.vector.entity_count import count_visible_entities
+from rag_workbench.engine.vector.milvus_client_adapter import (
+    MilvusClientCollection,
+    register_milvus_client,
+)
 
 logger = logging.getLogger(__name__)
+
+import pymilvus
+pymilvus.Collection = MilvusClientCollection
 
 
 # Milvus DataType 映射 (type -> type_name)
@@ -94,15 +102,17 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         self._client = None
         self._connection_error = None
         self._is_connected = False
-        self._connection_alias = "default"
+        # CollectionSchema/Collection 仍需 ORM 连接；不能复用全局 default，
+        # 否则切换数据库后可能对旧连接执行创建，出现“已删除但仍存在”的假象。
+        host = str(self.config.get("host", "localhost"))
+        port = str(self.config.get("port", 19530))
+        db_name = str(self.config.get("db_name", "default") or "default")
+        user = str(self.config.get("user", "") or "anonymous")
+        safe_key = f"{host}_{port}_{db_name}_{user}".replace(".", "_").replace("-", "_").replace(":", "_")
+        self._connection_alias = f"milvus_collection_{safe_key}"
 
     def _ensure_connection(self) -> str:
-        """确保 pymilvus.connections 已建立连接并返回别名"""
-        try:
-            from pymilvus import connections
-        except ImportError:
-            return "default"
-
+        """注册此策略的 MilvusClient 并返回兼容别名。"""
         alias = getattr(self, "_connection_alias", "default")
         # 兼容外部自定义 mock 的 _using（若非 cm- 开头）
         if hasattr(self, "_client") and self._client and hasattr(self._client, "_using"):
@@ -110,36 +120,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             if client_using and isinstance(client_using, str) and not client_using.startswith("cm-"):
                 alias = client_using
 
-        try:
-            if hasattr(connections, "has_connection") and connections.has_connection(alias):
-                return alias
-        except Exception:
-            pass
-
-        host = self.config.get("host", "localhost")
-        port = self.config.get("port", 19530)
-        user = self.config.get("user", "")
-        password = self.config.get("password", "")
-        db_name = self.config.get("db_name", "default") or "default"
-        timeout = float(self.config.get("timeout", 30))
-
-        conn_params = {
-            "alias": alias,
-            "host": host,
-            "port": int(port),
-            "db_name": db_name,
-            "timeout": timeout,
-        }
-        if user:
-            conn_params["user"] = user
-        if password:
-            conn_params["password"] = password
-
-        try:
-            connections.connect(**conn_params)
-        except Exception as e:
-            logger.warning("pymilvus connections.connect 失败: %s", e)
-
+        register_milvus_client(alias, self.client)
         return alias
 
     @property
@@ -174,7 +155,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             if cached:
                 self._is_connected = True
                 self._connection_error = None
-                self._ensure_connection()
+                register_milvus_client(getattr(self, "_connection_alias", "default"), cached)
                 return cached
             client = MilvusClient(
                 uri=uri,
@@ -186,7 +167,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             self._client_cache[cache_key] = client
             self._is_connected = True
             self._connection_error = None
-            self._ensure_connection()
+            register_milvus_client(getattr(self, "_connection_alias", "default"), client)
             return client
         except Exception as e:
             logger.error("创建 MilvusClient 失败 错误=%s", e)
@@ -283,6 +264,19 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             count = stats.get("row_count", 0)
         except Exception as e:
             logger.warning("Failed to get stats for collection '%s' 错误=%s", name, e)
+
+        # row_count 基于 segment 统计：Milvus 删除是逻辑删除，要等 compaction 才扣减，
+        # 在 Attu 等外部工具删除数据后这里仍显示旧值。改用 count(*) 取实时可见行数，
+        # 查询失败时保留 row_count。
+        try:
+            from pymilvus import Collection
+
+            alias = self._ensure_connection()
+            visible_count = count_visible_entities(Collection(name, using=alias))
+            if visible_count is not None:
+                count = visible_count
+        except Exception as e:
+            logger.warning("Failed to count visible entities for collection '%s' 错误=%s", name, e)
 
         # 3. 解析字段信息
         fields_schema = {}
@@ -462,6 +456,12 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         content_kwargs: Dict[str, Any] = {"max_length": 65535}
         if data.enable_hybrid_search:
             content_kwargs["enable_analyzer"] = True
+            # RAG Workbench 的默认语料与问答为中文；Milvus 的 standard
+            # analyzer 不会将连续中文切成可供 BM25 匹配的词元。允许调用方
+            # 通过 parameters 覆盖以支持英文或自定义分词器。
+            content_kwargs["analyzer_params"] = data.parameters.get(
+                "analyzer_params", {"type": "chinese"}
+            )
         fields = [
             id_field,
             FieldSchema("vector", vec_type, dim=data.dimension),
@@ -473,7 +473,12 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             FieldSchema("ref_chunk_id", DataType.VARCHAR, max_length=65535),
         ]
         if data.enable_hybrid_search:
-            fields.append(FieldSchema("sparse_vector", DataType.SPARSE_FLOAT_VECTOR))
+            # 由 BM25 Function 从 content 自动生成，不能作为普通必填入库列。
+            fields.append(FieldSchema(
+                "sparse_vector",
+                DataType.SPARSE_FLOAT_VECTOR,
+                is_function_output=True,
+            ))
         return fields
 
     def _create_collection_simple(self, data: CollectionCreate, index_type: str = None) -> CollectionInfo:
@@ -669,7 +674,10 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
 
     @staticmethod
     def _create_sparse_index(collection) -> None:
-        """为 sparse_vector 字段创建 BM25 倒排索引。"""
+        """为 sparse_vector 字段创建倒排索引。
+
+        Milvus 3.x 要求 BM25 Function 的输出字段使用 BM25 度量。
+        """
         collection.create_index(
             field_name="sparse_vector",
             index_params={

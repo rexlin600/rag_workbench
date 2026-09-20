@@ -74,3 +74,27 @@ def test_wait_events_returns_new_items(tmp_path):
     time.sleep(0.02)
     later = manager.wait_events(job.id, len(first), timeout=0.2)
     assert later and later[0]["type"] == "progress"
+
+
+def test_wait_events_survives_event_buffer_trim(tmp_path):
+    """事件超过 MAX_EVENTS 被截断后，落后的消费方仍能继续拿到新事件。
+
+    回归用例：写入 14342 个向量（batch_size=10）会产生 1400+ 个批次事件，
+    旧的位置下标语义在截断后 SSE 永久停滞在前端（如 4000/14342）。
+    """
+    manager = _idle_manager(tmp_path)
+    job = _put(manager, "store")
+    for i in range(410):  # 超过 MAX_EVENTS=400，触发截断
+        manager.publish(job.id, {"type": "batch", "batch_index": i + 1})
+    first = manager.wait_events(job.id, 0, timeout=0.1)
+    assert first and first[-1]["seq"] == 410
+    assert first[0]["seq"] == 11  # 最早的 10 条已被截断丢弃，消费方跳过
+
+    for i in range(10):
+        manager.publish(job.id, {"type": "batch", "batch_index": 411 + i})
+
+    # 旧的位置下标语义下 events[410:] 恒为空 → 流停滞；seq 语义下应拿到新事件
+    rest = manager.wait_events(job.id, 410, timeout=0.2)
+    assert rest, "截断后消费方必须还能拿到新事件"
+    assert rest[0]["seq"] == 411
+    assert rest[-1]["seq"] == 420

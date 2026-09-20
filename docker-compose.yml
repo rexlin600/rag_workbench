@@ -99,7 +99,7 @@ services:
   # Milvus 向量检索全套（etcd + minio + milvus-standalone）
   # ---------------------------------------------------------------------------
   etcd:
-    image: quay.io/coreos/etcd:v3.5.18
+    image: quay.io/coreos/etcd:v3.5.25
     container_name: rag-milvus-etcd
     restart: unless-stopped
     environment:
@@ -107,7 +107,7 @@ services:
       ETCD_AUTO_COMPACTION_RETENTION: "1000"
       ETCD_QUOTA_BACKEND_BYTES: "4294967296"
       ETCD_SNAPSHOT_COUNT: "50000"
-    command: etcd -advertise-client-urls=http://127.0.0.1:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir=/etcd
+    command: etcd -advertise-client-urls=http://etcd:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir=/etcd
     volumes:
       - etcd_data:/etcd
     healthcheck:
@@ -119,7 +119,7 @@ services:
       - rag-network
 
   minio:
-    image: quay.io/minio/minio:latest
+    image: quay.io/minio/minio:RELEASE.2024-12-18T13-15-44Z
     container_name: rag-milvus-minio
     restart: unless-stopped
     environment:
@@ -141,7 +141,7 @@ services:
       - rag-network
 
   milvus:
-    image: milvusdb/milvus:v2.4.19
+    image: milvusdb/milvus:v3.0.1
     container_name: rag-milvus-standalone
     restart: unless-stopped
     command: ["milvus", "run", "standalone"]
@@ -152,14 +152,15 @@ services:
       MINIO_ADDRESS: minio:9000
       MINIO_ACCESS_KEY_ID: ${MINIO_ACCESS_KEY:-minioadmin}
       MINIO_SECRET_ACCESS_KEY: ${MINIO_SECRET_KEY:-minioadmin}
+      MQ_TYPE: woodpecker
     volumes:
       - milvus_data:/var/lib/milvus
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
       interval: 10s
-      start_period: 30s
-      timeout: 5s
-      retries: 10
+      start_period: 90s
+      timeout: 20s
+      retries: 3
     ports:
       - "${MILVUS_PORT:-19530}:19530"
       - "${MILVUS_METRICS_PORT:-9091}:9091"
