@@ -4,7 +4,7 @@
 """
 
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -203,6 +203,42 @@ class QAConfigDefaultsService(BaseService):
             raise ValueError("默认知识库必须包含 provider、vector_db_name、collection_name、embedding_config_id")
         return dict(raw)
 
+    async def _check_parent_context_warning(
+        self, retrieval: Any, knowledge_base: Optional[Dict[str, Any]]
+    ) -> Optional[str]:
+        """父块上下文注入与集合父子切块声明的一致性软检查（只提示，不拦截保存）。
+
+        集合未声明父子切块时开启注入，检索会注入 chunk_level='child' 过滤，
+        集合内无该字段值时必然 0 召回（评测全部兜底回答的典型根因）。
+        """
+        if not getattr(retrieval, "enable_parent_context", False):
+            return None
+        if not isinstance(knowledge_base, dict):
+            return None
+        provider = knowledge_base.get("provider")
+        vector_db_name = knowledge_base.get("vector_db_name")
+        collection_name = knowledge_base.get("collection_name")
+        if not (provider and vector_db_name and collection_name):
+            return None
+        try:
+            from rag_workbench.studio.services.pipeline.collection_resource_service import (
+                CollectionMetadataService,
+            )
+            pc_enabled = await CollectionMetadataService(self.session).is_parent_child_enabled(
+                provider, vector_db_name, collection_name
+            )
+        except Exception as e:
+            logger.warning("[QA配置] 读取集合父子切块标志失败，跳过一致性检查 错误=%s", e)
+            return None
+        if pc_enabled:
+            return None
+        return (
+            f"父块上下文注入已开启，但绑定的集合 '{collection_name}' 未声明父子切块"
+            f"（建表/入库未开启 enable_parent_child）。该集合数据缺少 chunk_level 字段值，"
+            f"检索会按 chunk_level='child' 过滤导致 0 召回。"
+            f"建议关闭父块上下文注入，或用父子切块策略重新入库后再开启。"
+        )
+
     async def get_active_config(self) -> Optional[Dict[str, Any]]:
         """
         获取当前激活的配置
@@ -251,6 +287,13 @@ class QAConfigDefaultsService(BaseService):
                 except ValueError:
                     rerank_model = None
 
+            warnings: List[str] = []
+            parent_context_warning = await self._check_parent_context_warning(
+                retrieval, getattr(config, "knowledge_base", None)
+            )
+            if parent_context_warning:
+                warnings.append(parent_context_warning)
+
             # 构建返回的 fast_llm_config：intent 始终来自解析后的 intent_llm，其他子键原样透传
             base_fast = dict(config.fast_llm_config or {})
             base_fast["intent"] = intent_llm.model_dump()
@@ -264,6 +307,7 @@ class QAConfigDefaultsService(BaseService):
                 "retrieval_config": retrieval.model_dump(),
                 "rewrite_scene": getattr(config, "rewrite_scene", None),
                 "knowledge_base": getattr(config, "knowledge_base", None),
+                "warnings": warnings,
                 "is_active": config.is_active,
                 "created_at": config.created_at,
                 "updated_at": config.updated_at,
@@ -367,6 +411,13 @@ class QAConfigDefaultsService(BaseService):
             else:
                 knowledge_base = None
             self._assert_required_knowledge_base(knowledge_base)
+
+            # 父块注入与集合父子切块声明不一致：仅告警，不拦截保存
+            parent_context_warning = await self._check_parent_context_warning(
+                retrieval, knowledge_base
+            )
+            if parent_context_warning:
+                logger.warning("[QA配置][ALERT] %s", parent_context_warning)
 
             merged_fast["intent"] = intent_llm.model_dump()
 
