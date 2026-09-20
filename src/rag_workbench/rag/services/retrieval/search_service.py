@@ -468,6 +468,25 @@ async def search(
     # 3. Optional Rerank
     if request.rerank_provider and request.rerank_model:
         await report("rerank", "start", "正在对候选片段进行精排")
+        rerank_start = time.time()
+        # 配额保底并入精排池：锚点词正分且正文精确命中、但 RRF 排名不足的片段，
+        # 也应获得被精排评分的机会。此前 must_recall_candidates 只回填响应字段、
+        # 无任何消费方，保底从未真正生效。
+        rerank_pool = results
+        if must_recall_candidates:
+            main_ids = {item.id for item in results}
+            extra = [m for m in must_recall_candidates if m.id not in main_ids]
+            if extra:
+                rerank_pool = [*results, *extra]
+                logger.info(
+                    "[检索] 配额保底并入精排池 主池=%d 保底补入=%d",
+                    len(results), len(extra),
+                )
+        logger.info(
+            "[检索] 重排开始 提供方=%s 模型=%s 候选=%d top_n=%s",
+            request.rerank_provider, request.rerank_model,
+            len(rerank_pool), request.rerank_top_n,
+        )
         rerank_strategy = RerankStrategyFactory.create(
             provider=request.rerank_provider,
             model_name=request.rerank_model,
@@ -475,7 +494,7 @@ async def search(
         )
         rerank_response = await rerank_strategy.rerank(
             query=request.query_text,
-            search_results=results,
+            search_results=rerank_pool,
             top_n=request.rerank_top_n,
         )
 
@@ -503,6 +522,12 @@ async def search(
         # rerank_top_n controls how many recalled candidates reach the reranker;
         # top_k remains the final context budget passed to answer generation.
         await report("rerank", "end", f"精排完成，得到 {len(rerank_items)} 条候选")
+        logger.info(
+            "[检索] 重排完成 提供方=%s 模型=%s 输入=%d 保留=%d 阈值=%s 耗时=%.2fs",
+            request.rerank_provider, request.rerank_model,
+            len(results), len(rerank_items), request.rerank_threshold,
+            time.time() - rerank_start,
+        )
         await report("top_k", "start", "正在筛选最终证据")
         rerank_items = rerank_items[:request.top_k]
         await report("top_k", "end", f"已筛选 {len(rerank_items)} 条证据")

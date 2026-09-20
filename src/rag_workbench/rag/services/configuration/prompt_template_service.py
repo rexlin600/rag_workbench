@@ -20,6 +20,7 @@ from rag_workbench.schemas.configuration.resp.prompt_template_resp import (
     PromptTemplatePagination,
 )
 import logging
+from rag_workbench.rag.services.configuration.qa_config_resolver import invalidate_qa_config_cache
 from rag_workbench.services.base_service import BaseService
 
 logger = logging.getLogger(__name__)
@@ -30,6 +31,11 @@ class PromptTemplateManageService(BaseService):
 
     def __init__(self, session: AsyncSession):
         super().__init__(session)
+
+    @staticmethod
+    def _invalidate_runtime_caches() -> None:
+        """问答运行时缓存了模板内容，变更后需失效，避免 TTL 内读到旧提示词。"""
+        invalidate_qa_config_cache()
 
     async def list_templates(
         self,
@@ -174,6 +180,7 @@ class PromptTemplateManageService(BaseService):
             await self.session.flush()
             await self.session.refresh(template)
 
+            self._invalidate_runtime_caches()
             return self._to_info(template)
 
         except ValueError:
@@ -231,6 +238,7 @@ class PromptTemplateManageService(BaseService):
             await self.session.flush()
             await self.session.refresh(template)
 
+            self._invalidate_runtime_caches()
             return self._to_info(template)
 
         except ValueError:
@@ -263,6 +271,7 @@ class PromptTemplateManageService(BaseService):
             await self.session.delete(template)
             await self.session.flush()
 
+            self._invalidate_runtime_caches()
             return True
 
         except ValueError:
@@ -294,6 +303,7 @@ class PromptTemplateManageService(BaseService):
             await self.session.flush()
             await self.session.refresh(template)
 
+            self._invalidate_runtime_caches()
             return self._to_info(template)
 
         except Exception as e:
@@ -323,6 +333,7 @@ class PromptTemplateManageService(BaseService):
 
             await self.session.flush()
 
+            self._invalidate_runtime_caches()
             return {
                 "success_count": success_count,
                 "failed_count": 0,
@@ -354,6 +365,7 @@ class PromptTemplateManageService(BaseService):
             result = await self.session.execute(stmt)
             updated_count = result.rowcount
 
+            self._invalidate_runtime_caches()
             return {
                 "updated_count": updated_count,
                 "message": f"成功更新 {updated_count} 个模板"

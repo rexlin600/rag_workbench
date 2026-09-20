@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.rag.models.rerank_config import RerankConfig
+from rag_workbench.rag.services.configuration.qa_config_resolver import invalidate_qa_config_cache
 from rag_workbench.services.base_service import BaseService
 
 logger = logging.getLogger(__name__)
@@ -15,6 +16,11 @@ logger = logging.getLogger(__name__)
 class RerankConfigCRUDService(BaseService):
     def __init__(self, session: AsyncSession):
         super().__init__(session)
+
+    @staticmethod
+    def _invalidate_runtime_caches() -> None:
+        """使重排配置变更对下一次问答立即生效。"""
+        invalidate_qa_config_cache()
 
     async def list_all(self, provider: Optional[str] = None) -> List[RerankConfig]:
         stmt = select(RerankConfig).where(RerankConfig.deleted_flag.is_(False))
@@ -37,6 +43,7 @@ class RerankConfigCRUDService(BaseService):
         self.session.add(config)
         await self.session.commit()
         await self.session.refresh(config)
+        self._invalidate_runtime_caches()
         return config
 
     async def update(self, config_id: int, data: Dict[str, Any]) -> Optional[RerankConfig]:
@@ -48,6 +55,7 @@ class RerankConfigCRUDService(BaseService):
                 setattr(config, key, value)
         await self.session.commit()
         await self.session.refresh(config)
+        self._invalidate_runtime_caches()
         return config
 
     async def toggle_enable(self, config_id: int, enable: bool) -> Optional[RerankConfig]:
@@ -57,6 +65,7 @@ class RerankConfigCRUDService(BaseService):
         config.is_enabled = enable
         await self.session.commit()
         await self.session.refresh(config)
+        self._invalidate_runtime_caches()
         return config
 
     async def soft_delete(self, config_id: int) -> bool:
@@ -65,4 +74,5 @@ class RerankConfigCRUDService(BaseService):
             return False
         config.deleted_flag = True
         await self.session.commit()
+        self._invalidate_runtime_caches()
         return True

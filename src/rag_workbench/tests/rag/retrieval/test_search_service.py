@@ -1080,6 +1080,148 @@ class TestSparseQuota:
         assert [item.id for item in result.results] == ["d0"]
 
 
+class TestSparseQuotaWithRerank:
+    """配额保底必须并入精排池：此前 must_recall_candidates 无消费方，保底从未生效。"""
+
+    async def test_quota_candidates_merge_into_rerank_pool(self):
+        request = _make_request(
+            top_k=5,
+            rerank_provider="cohere",
+            rerank_model="rerank-v3",
+            recall_top_k=10,
+        )
+        request.query_text = "天哭 击杀"
+        request.enable_hybrid_search = True
+        request.sparse_quota_terms = 1
+        request.sparse_quota_top_k = 2
+
+        dense_result = _make_raw_store_results([_make_vector_result_item("d0", 0.9)])
+        sparse_main = _make_raw_store_results([_make_vector_result_item("s0", 0.4)])
+        quota_item = _make_vector_result_item("quota-hit", 0.3)
+        # 空格保证 jieba 将「天哭」切为独立 token，正文校验才能命中锚点词
+        quota_item.content = "韩立 天哭 交战"
+        quota_result = _make_raw_store_results([quota_item])
+
+        mock_store = MagicMock()
+        mock_store.similarity_search.return_value = dense_result
+        mock_store.sparse_search.return_value = sparse_main
+        mock_store.get_capabilities.return_value = MagicMock(hybrid_search="native")
+
+        mock_rerank_response = MagicMock()
+        mock_rerank_response.results = [
+            MagicMock(
+                id="s0", original_rank=1, original_score=0.4, original_raw_score=0.4,
+                rerank_score=0.9, rerank_rank=1, score_delta=0.5, rank_delta=0,
+                content="content_s0", metadata={}, custom_fields={}, provider_raw_data=None,
+            ),
+        ]
+        mock_rerank_response.execution_time = 0.05
+        mock_rerank_response.recall_count = 3
+        mock_rerank_response.rerank_count = 1
+        mock_rerank_response.rerank_tokens = 10
+        mock_rerank_strategy = MagicMock()
+        mock_rerank_strategy.rerank = AsyncMock(return_value=mock_rerank_response)
+
+        async def mock_to_thread(func, *args, **kwargs):
+            if func is mock_store.similarity_search:
+                return dense_result
+            if func is mock_store.sparse_search:
+                # 第一次调用是稀疏主查询，之后是配额锚点词子查询
+                if kwargs.get("query_text") == "天哭 击杀":
+                    return sparse_main
+                return quota_result
+            return [0.1] * 1024
+
+        with (
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+                  return_value=MagicMock()),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+                  return_value=mock_store),
+            patch("rag_workbench.rag.services.retrieval.search_service.RerankStrategyFactory.create",
+                  return_value=mock_rerank_strategy),
+            patch("asyncio.to_thread", side_effect=mock_to_thread),
+        ):
+            from rag_workbench.rag.services.retrieval import search_service
+            result = await search_service.search(request, session=None)
+
+        # 保底候选必须进入精排入参
+        pool_ids = [
+            item.id for item in mock_rerank_strategy.rerank.call_args.kwargs["search_results"]
+        ]
+        assert "quota-hit" in pool_ids
+        assert set(pool_ids) == {"d0", "s0", "quota-hit"}
+        # 精排结果照常返回
+        assert isinstance(result, RerankSearchResponseData)
+        assert [item.id for item in result.results] == ["s0"]
+
+    async def test_quota_dedupes_items_already_in_main_pool(self):
+        """保底候选已在主池时不重复送入精排。"""
+        request = _make_request(
+            top_k=5,
+            rerank_provider="cohere",
+            rerank_model="rerank-v3",
+            recall_top_k=10,
+        )
+        request.query_text = "天哭 击杀"
+        request.enable_hybrid_search = True
+        request.sparse_quota_terms = 1
+        request.sparse_quota_top_k = 2
+
+        dense_result = _make_raw_store_results([_make_vector_result_item("d0", 0.9)])
+        # 主稀疏路已命中同一片段，保底子查询再次命中
+        shared_item = _make_vector_result_item("shared", 0.4)
+        shared_item.content = "韩立 天哭 交战"
+        sparse_main = _make_raw_store_results([shared_item])
+        quota_result = _make_raw_store_results([shared_item])
+
+        mock_store = MagicMock()
+        mock_store.similarity_search.return_value = dense_result
+        mock_store.sparse_search.return_value = sparse_main
+        mock_store.get_capabilities.return_value = MagicMock(hybrid_search="native")
+
+        mock_rerank_response = MagicMock()
+        mock_rerank_response.results = [
+            MagicMock(
+                id="shared", original_rank=1, original_score=0.4, original_raw_score=0.4,
+                rerank_score=0.9, rerank_rank=1, score_delta=0.5, rank_delta=0,
+                content="content_shared", metadata={}, custom_fields={}, provider_raw_data=None,
+            ),
+        ]
+        mock_rerank_response.execution_time = 0.05
+        mock_rerank_response.recall_count = 2
+        mock_rerank_response.rerank_count = 1
+        mock_rerank_response.rerank_tokens = 10
+        mock_rerank_strategy = MagicMock()
+        mock_rerank_strategy.rerank = AsyncMock(return_value=mock_rerank_response)
+
+        async def mock_to_thread(func, *args, **kwargs):
+            if func is mock_store.similarity_search:
+                return dense_result
+            if func is mock_store.sparse_search:
+                if kwargs.get("query_text") == "天哭 击杀":
+                    return sparse_main
+                return quota_result
+            return [0.1] * 1024
+
+        with (
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+                  return_value=MagicMock()),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+                  return_value=mock_store),
+            patch("rag_workbench.rag.services.retrieval.search_service.RerankStrategyFactory.create",
+                  return_value=mock_rerank_strategy),
+            patch("asyncio.to_thread", side_effect=mock_to_thread),
+        ):
+            from rag_workbench.rag.services.retrieval import search_service
+            result = await search_service.search(request, session=None)
+
+        pool_ids = [
+            item.id for item in mock_rerank_strategy.rerank.call_args.kwargs["search_results"]
+        ]
+        assert pool_ids.count("shared") == 1
+        assert set(pool_ids) == {"d0", "shared"}
+
+
 class TestCreateEmbedFnWithSession:
     async def test_create_embed_fn_with_session_loads_config(self):
         """create_embed_fn 在 session 不为 None 时加载嵌入配置"""

@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rag_workbench.rag.models.prompt_template import PromptTemplate
 from rag_workbench.rag.models.qa_config_defaults import QAConfigDefaults
 from rag_workbench.rag.services.configuration.llm_config_service import LLMConfigService
+from rag_workbench.rag.services.configuration.qa_config_resolver import invalidate_qa_config_cache
 from rag_workbench.rag.services.configuration.required_prompt_template_service import (
     require_prompt_template,
 )
@@ -433,6 +434,7 @@ class QAConfigDefaultsService(BaseService):
                 }
 
             await self.soft_delete(config, self.session)
+            invalidate_qa_config_cache()
             return {
                 "success": True,
                 "message": "配置已删除"
@@ -469,6 +471,7 @@ class QAConfigDefaultsService(BaseService):
                 }
 
             await self.restore(config, self.session)
+            invalidate_qa_config_cache()
             return {
                 "success": True,
                 "message": "配置已恢复",

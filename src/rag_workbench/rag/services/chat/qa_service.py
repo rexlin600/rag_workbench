@@ -179,6 +179,9 @@ class _QAContext:
     original_query: str = ""
     rewrite_applied: bool = False
     use_history: bool = False
+    # 前置 LLM 阶段耗时（意图识别 / 规划检索），用于全链路耗时对账
+    intent_time: float = 0.0
+    rewrite_time: float = 0.0
     # 意图路由：非 RAG 意图时携带早返回答案（chitchat / out_of_scope）
     intent: str = "rag"
     early_answer: Optional[str] = None
@@ -259,6 +262,7 @@ class DocumentQAService:
             allowed_intents=json.dumps(sorted(allowed_intents), ensure_ascii=False),
         )
         params = {**(intent_llm_parameters or {}), "stream": False}
+        intent_start = time.time()
         response = await self._call_llm(
             system_prompt,
             user_prompt,
@@ -273,9 +277,10 @@ class DocumentQAService:
             allowed_intents=allowed_intents,
         )
         logger.info(
-            "[意图分类] 意图=%s 模型=%s 问题=%r",
+            "[意图分类] 意图=%s 模型=%s 耗时=%.2fs 问题=%r",
             decision.intent,
             intent_llm.model_name,
+            time.time() - intent_start,
             question[:100],
         )
         return decision.intent
@@ -299,6 +304,7 @@ class DocumentQAService:
             question=question,
         )
         params = {**(rewrite_llm_parameters or {}), "stream": False}
+        rewrite_start = time.time()
         response = await self._call_llm(
             system_prompt,
             user_prompt,
@@ -314,9 +320,10 @@ class DocumentQAService:
             max_query_chars=max_query_chars,
         )
         logger.info(
-            "[规划检索] 提供方=%s 模型=%s use_history=%s 原始=%r 规划=%r",
+            "[规划检索] 提供方=%s 模型=%s 耗时=%.2fs use_history=%s 原始=%r 规划=%r",
             rewrite_llm.provider,
             rewrite_llm.model_name,
+            time.time() - rewrite_start,
             plan.use_history,
             question[:60],
             plan.retrieval_query[:60],
@@ -335,6 +342,8 @@ class DocumentQAService:
         rerank_tokens: Optional[int],
         reasoning_tokens: Optional[int],
         output_tokens: int,
+        intent_time: Optional[float] = None,
+        rewrite_time: Optional[float] = None,
     ) -> None:
         """打印全链路耗时与 token 汇总。"""
         def _fmt_k(n: Optional[int]) -> str:
@@ -348,7 +357,8 @@ class DocumentQAService:
         total_tokens = (input_tokens or 0) + (output_tokens or 0) + (rerank_tokens or 0) + (reasoning_tokens or 0)
 
         logger.info(
-            "[知识问答] 耗时统计 检索=%s 重排=%s 思考=%s 生成=%s 总计=%s",
+            "[知识问答] 耗时统计 意图=%s 规划=%s 检索=%s 重排=%s 思考=%s 生成=%s 总计=%s",
+            _fmt_t(intent_time or None), _fmt_t(rewrite_time or None),
             _fmt_t(search_time), _fmt_t(rerank_time), _fmt_t(reasoning_time),
             _fmt_t(generation_time), _fmt_t(total_time),
         )
@@ -842,6 +852,7 @@ class DocumentQAService:
         # Step 0.5: 意图分类 — 闲聊 / 超范围提前返回，避免无效检索
         adaptive_routing = getattr(retrieval_config, "adaptive_routing", None)
         await report("intent", "start", "正在识别问题意图")
+        intent_start = time.time()
         intent = await self._classify_intent(
             request.question,
             resolved.intent_llm,
@@ -850,6 +861,7 @@ class DocumentQAService:
             adaptive_routing=adaptive_routing,
             kb_snapshot=kb_snapshot,
         )
+        intent_time = time.time() - intent_start
         intent_detail = {
             "rag": "已识别为知识库问答",
             "quick_reply": "已识别为快速回复",
@@ -864,6 +876,7 @@ class DocumentQAService:
                 search_results=None, search_time=0.0,
                 rerank_time=None, rerank_tokens=None,
                 intent=intent,
+                intent_time=intent_time,
                 trace_id=trace_id,
             )
 
@@ -884,6 +897,7 @@ class DocumentQAService:
             plan_params = getattr(resolved.rewrite_scene, "llm_parameters", None) or {}
         history_enabled = bool(request.conversation_history)
         await report("query_plan", "start", "正在规划检索问题")
+        rewrite_start = time.time()
         plan = await self._rewrite_query(
             request.question,
             memory_context_for_rewrite,
@@ -893,6 +907,7 @@ class DocumentQAService:
             history_enabled=history_enabled,
             max_query_chars=getattr(resolved.rewrite_scene, "max_query_chars", 1000),
         )
+        rewrite_time = time.time() - rewrite_start
         query_text = plan.retrieval_query
         rewrite_applied = query_text != request.question
         await report(
@@ -939,6 +954,8 @@ class DocumentQAService:
                 query_text=query_text,
                 original_query=request.question,
                 rewrite_applied=rewrite_applied,
+                intent_time=intent_time,
+                rewrite_time=rewrite_time,
                 search_results=search_results,
                 search_time=search_time,
                 rerank_time=rerank_time,
@@ -957,6 +974,8 @@ class DocumentQAService:
             original_query=request.question,
             rewrite_applied=rewrite_applied,
             use_history=plan.use_history,
+            intent_time=intent_time,
+            rewrite_time=rewrite_time,
             search_results=search_results,
             search_time=search_time,
             rerank_time=rerank_time,
@@ -1126,6 +1145,8 @@ class DocumentQAService:
             rerank_tokens=ctx.rerank_tokens,
             reasoning_tokens=_r_tokens,
             output_tokens=output_tokens,
+            intent_time=ctx.intent_time or None,
+            rewrite_time=ctx.rewrite_time or None,
         )
 
         logger.info(
@@ -1376,6 +1397,8 @@ class DocumentQAService:
             rerank_tokens=ctx.rerank_tokens,
             reasoning_tokens=reasoning_tokens if reasoning_tokens > 0 else None,
             output_tokens=output_tokens,
+            intent_time=ctx.intent_time or None,
+            rewrite_time=ctx.rewrite_time or None,
         )
 
         stats = self._build_stats(
