@@ -226,6 +226,8 @@ export interface UpdateQAConfigDefaultsRequest {
   rewrite_scene?: RewriteSceneConfig | null
   knowledge_base?: KnowledgeBaseBinding | null
   is_active?: boolean
+  /** 后端一致性软校验提示（如父块注入与集合父子切块声明不一致） */
+  warnings?: string[]
 }
 
 // 问答请求扩展字段（前端调用时附加）

@@ -415,6 +415,10 @@
                 </label>
               </template>
             </SectionHeader>
+            <div v-if="config.retrieval_config.enable_parent_context && (config.warnings?.length ?? 0) > 0"
+                 class="mt-3 p-3 rounded-lg border border-amber-200 bg-amber-50">
+              <p v-for="(w, i) in config.warnings" :key="i" class="text-xs leading-5 text-amber-700">⚠️ {{ w }}</p>
+            </div>
             <div class="mt-5 space-y-3" :class="{ 'opacity-40 pointer-events-none': !config.retrieval_config.enable_parent_context }">
               <div class="flex items-center justify-between p-3 bg-gray-50 rounded-lg border border-gray-200">
                 <div>
@@ -778,7 +782,7 @@ import { createLogger } from '@/utils/logger'
 
 const logger = createLogger('ChatConfig')
 
-const { success: toastSuccess, error: toastError } = useToast()
+const { success: toastSuccess, error: toastError, warning: toastWarning } = useToast()
 
 // ── 内联子组件 ────────────────────────────────────────────────────────────────
 
@@ -1028,6 +1032,7 @@ const createEmptyConfig = () => ({
     ...RETRIEVAL_DEFAULTS,
   },
   memory_config: { ...MEMORY_DEFAULTS, summary_scene: undefined as any, long_term: { ...LONG_TERM_DEFAULTS } },
+  warnings: [] as string[],
   knowledge_base: {
     provider: '',
     vector_db_name: '',
@@ -1566,6 +1571,7 @@ const loadCurrentConfig = async () => {
               dimension: data.knowledge_base.dimension,
             }
           : emptyKnowledgeBase(),
+        warnings: Array.isArray(data.warnings) ? data.warnings : [],
       }
 
       enableRerank.value = config.value.retrieval_config.enable_rerank ?? false
@@ -1687,6 +1693,8 @@ const handleSave = async () => {
     const res = await updateQAConfigDefaults(payload)
     if (res.success) {
       toastSuccess('配置保存成功')
+      const saveWarnings: string[] = Array.isArray(res.data?.warnings) ? res.data.warnings : []
+      if (saveWarnings.length > 0) toastWarning(saveWarnings.join('；'))
       await loadCurrentConfig()
     } else {
       toastError(res.message || '保存失败')
