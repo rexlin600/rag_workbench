@@ -5,7 +5,7 @@
       @click.stop
     >
       <!-- 头部 -->
-      <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-gray-50/70">
+      <div class="flex items-center justify-between px-5 py-3 border-b border-gray-200 bg-gray-50/70">
         <div>
           <div class="flex items-center gap-2">
             <h3 class="text-lg font-semibold text-gray-900">新建集合</h3>
@@ -45,17 +45,18 @@
       </div>
 
       <!-- 内容区：根据数据库定制 -->
-      <div class="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+      <div class="flex-1 overflow-y-auto px-5 py-3 space-y-3">
 
         <!-- ======================================================== -->
         <!-- 模式 1: Milvus 集合创建                                  -->
         <!-- ======================================================== -->
-        <div v-if="isMilvus" class="grid grid-cols-12 gap-5">
+        <div v-if="isMilvus" class="grid grid-cols-12 gap-4">
           <!-- 左栏：基本配置、向量字段、主键、高级设置 -->
-          <div class="col-span-6 space-y-4">
+          <div class="col-span-6 space-y-3">
             <!-- 基本信息 -->
-            <div class="border border-gray-200 rounded-lg p-4 bg-white space-y-3">
+            <div class="border border-gray-200 rounded-lg p-3 bg-white space-y-2">
               <h4 class="text-sm font-semibold text-gray-900 flex items-center gap-2">
+                <span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center shrink-0">1</span>
                 <span>基础信息</span>
                 <span class="text-xs font-normal text-gray-400">Milvus Collection</span>
               </h4>
@@ -68,7 +69,7 @@
                   v-model="formData.name"
                   type="text"
                   placeholder="如：knowledge_base_v1 (以字母/下划线开头，仅含字母数字下划线)"
-                  class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-mono"
+                  class="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-mono"
                   :class="{ 'border-red-300': errors.name }"
                 />
                 <p v-if="errors.name" class="mt-1 text-xs text-red-600">{{ errors.name }}</p>
@@ -81,7 +82,7 @@
                   v-model="formData.description"
                   type="text"
                   placeholder="用于说明集合业务用途（可选）"
-                  class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                  class="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                 />
               </div>
 
@@ -114,8 +115,9 @@
             </div>
 
             <!-- 向量字段与索引配置 -->
-            <div class="border border-gray-200 rounded-lg p-4 bg-white space-y-3">
+            <div class="border border-gray-200 rounded-lg p-3 bg-white space-y-2">
               <h4 class="text-sm font-semibold text-gray-900 flex items-center justify-between">
+                <span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center shrink-0">2</span>
                 <span>向量配置</span>
                 <span class="text-xs font-normal text-gray-400">字段名: vector</span>
               </h4>
@@ -249,10 +251,11 @@
           </div>
 
           <!-- 右栏：Schema 与标量字段配置 -->
-          <div class="col-span-6 space-y-4">
-            <div class="border border-gray-200 rounded-lg p-4 bg-white space-y-3">
+          <div class="col-span-6 space-y-3">
+            <div class="border border-gray-200 rounded-lg p-3 bg-white space-y-2">
               <div class="flex items-center justify-between">
-                <h4 class="text-sm font-semibold text-gray-900">Schema 标量定义</h4>
+                <h4 class="text-sm font-semibold text-gray-900 flex items-center gap-2"><span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center shrink-0">3</span>
+                <span>Schema 标量定义</span></h4>
                 <!-- 动态字段开关 -->
                 <div class="flex items-center gap-2">
                   <span class="text-xs text-gray-600">启用动态字段</span>
@@ -263,10 +266,8 @@
                 </div>
               </div>
 
-              <p class="text-xs text-gray-500 leading-relaxed">
-                启用动态字段（enable_dynamic_field）后，未在 Schema 中显式定义的元数据也将自动存入
-                <code class="text-xs font-mono bg-gray-100 text-gray-800 px-1 py-0.5 rounded">$meta</code>。
-                若需对特定列建立标量过滤或构建索引，可在下方添加预定义字段。
+              <p class="text-xs text-gray-500 truncate" title="启用动态字段（enable_dynamic_field）后，未在 Schema 中显式定义的元数据也将自动存入 $meta；若需对特定列建立标量过滤或构建索引，可在下方添加预定义字段。">
+                启用动态字段后，未在 Schema 中显式定义的元数据自动存入 <code class="text-xs font-mono bg-gray-100 text-gray-800 px-1 rounded">$meta</code>；需标量过滤或索引的列可在下方添加预定义字段。
               </p>
 
               <!-- 系统基础保留字段展示 -->
@@ -325,7 +326,7 @@
               </div>
 
               <!-- 自定义字段列表 -->
-              <div v-if="formData.schema_fields.length === 0" class="text-center py-6 bg-gray-50 rounded-lg text-xs text-gray-400 border border-dashed border-gray-200">
+              <div v-if="formData.schema_fields.length === 0" class="text-center py-3 bg-gray-50 rounded-lg text-xs text-gray-400 border border-dashed border-gray-200">
                 暂无自定义标量字段。如需按列过滤，可点击右上角添加字段或选择领域模板。
               </div>
               <div v-else class="border border-gray-200 rounded-lg overflow-hidden max-h-60 overflow-y-auto">
@@ -381,11 +382,12 @@
         <!-- ======================================================== -->
         <!-- 模式 2: DashVector 集合创建                              -->
         <!-- ======================================================== -->
-        <div v-else-if="isDashVector" class="grid grid-cols-12 gap-5">
+        <div v-else-if="isDashVector" class="grid grid-cols-12 gap-4">
           <!-- 左栏：基本信息、向量参数、DashVector 特色量化 -->
-          <div class="col-span-6 space-y-4">
-            <div class="border border-gray-200 rounded-lg p-4 bg-white space-y-3">
+          <div class="col-span-6 space-y-3">
+            <div class="border border-gray-200 rounded-lg p-3 bg-white space-y-2">
               <h4 class="text-sm font-semibold text-gray-900 flex items-center gap-2">
+                <span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center shrink-0">1</span>
                 <span>基础与向量配置</span>
                 <span class="text-xs font-normal text-purple-600">DashVector Console</span>
               </h4>
@@ -398,7 +400,7 @@
                   v-model="formData.name"
                   type="text"
                   placeholder="3-32位英文大小写字母、数字和下划线"
-                  class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 focus:border-purple-500 font-mono"
+                  class="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 focus:border-purple-500 font-mono"
                   :class="{ 'border-red-300': errors.name }"
                 />
                 <p v-if="errors.name" class="mt-1 text-xs text-red-600">{{ errors.name }}</p>
@@ -411,7 +413,7 @@
                   v-model="formData.description"
                   type="text"
                   placeholder="可选说明"
-                  class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
+                  class="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
                 />
               </div>
 
@@ -472,8 +474,9 @@
             </div>
 
             <!-- DashVector 独有高级特性 -->
-            <div class="border border-gray-200 rounded-lg p-4 bg-white space-y-3">
+            <div class="border border-gray-200 rounded-lg p-3 bg-white space-y-2">
               <h4 class="text-sm font-semibold text-gray-900 flex items-center justify-between">
+                <span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center shrink-0">2</span>
                 <span>DashVector 压缩与超时设置</span>
                 <span class="text-xs font-normal text-gray-400">extra_params</span>
               </h4>
@@ -508,10 +511,11 @@
           </div>
 
           <!-- 右栏：DashVector Schema 说明与字段预定义 -->
-          <div class="col-span-6 space-y-4">
-            <div class="border border-gray-200 rounded-lg p-4 bg-white space-y-3">
+          <div class="col-span-6 space-y-3">
+            <div class="border border-gray-200 rounded-lg p-3 bg-white space-y-2">
               <div class="flex items-center justify-between">
-                <h4 class="text-sm font-semibold text-gray-900">预定义字段 (fields_schema)</h4>
+                <h4 class="text-sm font-semibold text-gray-900 flex items-center gap-2"><span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center shrink-0">3</span>
+                <span>预定义字段 (fields_schema)</span></h4>
                 <div class="flex items-center gap-2">
                   <select
                     @change="onSelectPreset($event)"
@@ -614,11 +618,12 @@
         <!-- ======================================================== -->
         <!-- 模式 3: Chroma 集合创建                                  -->
         <!-- ======================================================== -->
-        <div v-else-if="isChroma" class="grid grid-cols-12 gap-5">
+        <div v-else-if="isChroma" class="grid grid-cols-12 gap-4">
           <!-- 左栏：Chroma 基础信息与距离算法 -->
-          <div class="col-span-6 space-y-4">
-            <div class="border border-gray-200 rounded-lg p-4 bg-white space-y-3">
+          <div class="col-span-6 space-y-3">
+            <div class="border border-gray-200 rounded-lg p-3 bg-white space-y-2">
               <h4 class="text-sm font-semibold text-gray-900 flex items-center gap-2">
+                <span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center shrink-0">1</span>
                 <span>基础信息与距离空间</span>
                 <span class="text-xs font-normal text-emerald-600">ChromaDB Official</span>
               </h4>
@@ -631,7 +636,7 @@
                   v-model="formData.name"
                   type="text"
                   placeholder="如：faq_collection (3~63位小写字母、数字、破折号或下划线)"
-                  class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 font-mono"
+                  class="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 font-mono"
                   :class="{ 'border-red-300': errors.name }"
                 />
                 <p v-if="errors.name" class="mt-1 text-xs text-red-600">{{ errors.name }}</p>
@@ -644,7 +649,7 @@
                   v-model="formData.description"
                   type="text"
                   placeholder="用于集合元数据标注（存入 metadata['description']）"
-                  class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                  class="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
                 />
               </div>
 
@@ -654,7 +659,7 @@
                 </label>
                 <select
                   v-model="chromaSpace"
-                  class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                  class="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
                 >
                   <option value="cosine">cosine (余弦距离 - 默认推荐)</option>
                   <option value="l2">l2 (Squared L2 欧几里得距离)</option>
@@ -689,10 +694,11 @@
           </div>
 
           <!-- 右栏：Chroma 官方 HNSW 索引调优参数 -->
-          <div class="col-span-6 space-y-4">
-            <div class="border border-gray-200 rounded-lg p-4 bg-white space-y-3">
+          <div class="col-span-6 space-y-3">
+            <div class="border border-gray-200 rounded-lg p-3 bg-white space-y-2">
               <div class="flex items-center justify-between">
-                <h4 class="text-sm font-semibold text-gray-900">HNSW 索引微调参数</h4>
+                <h4 class="text-sm font-semibold text-gray-900 flex items-center gap-2"><span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center shrink-0">2</span>
+                <span>HNSW 索引微调参数</span></h4>
                 <button
                   type="button"
                   @click="resetChromaHnswDefaults"
@@ -781,16 +787,17 @@
         <!-- ======================================================== -->
         <!-- 通用兜底模式                                             -->
         <!-- ======================================================== -->
-        <div v-else class="grid grid-cols-12 gap-5">
-          <div class="col-span-12 border border-gray-200 rounded-lg p-4 bg-white space-y-3">
-            <h4 class="text-sm font-semibold text-gray-900">创建通用向量集合</h4>
+        <div v-else class="grid grid-cols-12 gap-4">
+          <div class="col-span-12 border border-gray-200 rounded-lg p-3 bg-white space-y-2">
+            <h4 class="text-sm font-semibold text-gray-900 flex items-center gap-2"><span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center shrink-0">1</span>
+                <span>创建通用向量集合</span></h4>
             <div class="grid grid-cols-2 gap-3">
               <div>
                 <label class="block text-xs font-medium text-gray-700 mb-1">集合名称 <span class="text-red-500">*</span></label>
                 <input
                   v-model="formData.name"
                   type="text"
-                  class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                  class="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg text-sm"
                 />
               </div>
               <div>
@@ -798,7 +805,7 @@
                 <input
                   v-model.number="formData.dimension"
                   type="number"
-                  class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                  class="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg text-sm"
                 />
               </div>
             </div>
@@ -808,7 +815,7 @@
       </div>
 
       <!-- 底部操作栏 -->
-      <div class="flex items-center justify-between px-6 py-3 border-t border-gray-200 bg-gray-50/70">
+      <div class="flex items-center justify-between px-5 py-2.5 border-t border-gray-200 bg-gray-50/70">
         <div class="text-xs text-gray-500">
           <span v-if="isMilvus">提示：创建后将自动在 Milvus 建立 Schema 并创建向量索引</span>
           <span v-else-if="isDashVector">提示：创建后将在阿里云 DashVector 集群初始化 Partition 与全量索引</span>

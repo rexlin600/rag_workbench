@@ -67,140 +67,134 @@
     <Dialog
       v-model:visible="showEmbedDialog"
       title="新建向量嵌入"
-      width="max-w-2xl"
+      width="max-w-4xl"
     >
       <div class="space-y-4 py-1">
-        <!-- 已切块文档选择 -->
-        <div class="space-y-2">
-          <label class="text-sm font-semibold text-gray-700">待嵌入切块文档</label>
-          <select
-            v-model="selectedChunkedDocument"
-            class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
-            @change="handleChunkedDocumentChange"
-            :disabled="loadingChunkedDocuments"
-          >
-            <option :value="null">请选择文档</option>
-            <option
-              v-for="doc in chunkedDocuments"
-              :key="doc.id"
-              :value="doc"
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <!-- 左：① 选择待嵌入切块文档 -->
+          <div class="space-y-2">
+            <h5 class="text-sm font-semibold text-gray-700 flex items-center gap-2">
+              <span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center shrink-0">1</span>
+              选择待嵌入切块文档
+            </h5>
+            <select
+              v-model="selectedChunkedDocument"
+              class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
+              @change="handleChunkedDocumentChange"
+              :disabled="loadingChunkedDocuments"
             >
-              {{ doc.doc_name }} ({{ doc.total }} 个切块)
-            </option>
-          </select>
+              <option :value="null">请选择文档</option>
+              <option
+                v-for="doc in chunkedDocuments"
+                :key="doc.id"
+                :value="doc"
+              >
+                {{ doc.doc_name }} ({{ doc.total }} 个切块)
+              </option>
+            </select>
+            <div v-if="selectedChunkedDocument" class="text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded-md px-3 py-2 truncate">
+              <span class="font-medium text-gray-900">{{ selectedChunkedDocument.chunk_name }}</span>
+              <span class="text-gray-400 mx-1.5">·</span>
+              <span>{{ selectedChunkedDocument.total }} 个切块</span>
+              <span class="text-gray-400 mx-1.5">·</span>
+              <span>{{ selectedChunkedDocument.doc_size ? formatFileSize(selectedChunkedDocument.doc_size) : '-' }}</span>
+            </div>
+            <p v-else-if="!loadingChunkedDocuments" class="text-xs text-gray-400 leading-relaxed">
+              请选择已完成切块的文档；文档需先在「文档切块」中完成切块。
+            </p>
+          </div>
 
-          <!-- 已选文档信息 -->
-          <div v-if="selectedChunkedDocument" class="bg-gray-50 rounded-md border border-gray-200 p-2.5 space-y-1.5 text-xs">
-            <div class="flex justify-between">
-              <span class="text-gray-600">切块策略</span>
-              <span class="text-gray-900 font-medium">{{ selectedChunkedDocument.chunk_name }}</span>
+          <!-- 右：② 嵌入模型与参数 -->
+          <div class="space-y-3 lg:border-l lg:border-gray-100 lg:pl-5">
+            <h5 class="text-sm font-semibold text-gray-700 flex items-center gap-2">
+              <span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center shrink-0">2</span>
+              嵌入模型与参数
+            </h5>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <select
+                  v-model="selectedProvider"
+                  class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
+                  @change="handleProviderChange"
+                  :disabled="loadingEmbeddingModels"
+                >
+                  <option :value="null">请选择提供商</option>
+                  <option
+                    v-for="item in uniqueProviders"
+                    :key="item.provider"
+                    :value="item.provider"
+                  >
+                    {{ item.displayName }}
+                  </option>
+                </select>
+              </div>
+              <div>
+                <select
+                  v-model="selectedModel"
+                  class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
+                  @change="handleModelChange"
+                  :disabled="!selectedProvider || availableModels.length === 0"
+                >
+                  <option :value="null">{{ selectedProvider ? '请选择模型' : '请先选择提供商' }}</option>
+                  <option
+                    v-for="model in availableModels"
+                    :key="model.model_name"
+                    :value="model"
+                  >
+                    {{ model.model_display_name }}
+                  </option>
+                </select>
+              </div>
             </div>
-            <div class="flex justify-between">
-              <span class="text-gray-600">切块数量</span>
-              <span class="text-gray-900 font-medium">{{ selectedChunkedDocument.total }}</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-gray-600">文件大小</span>
-              <span class="text-gray-900 font-medium">{{ selectedChunkedDocument.doc_size ? formatFileSize(selectedChunkedDocument.doc_size) : '-' }}</span>
+
+            <p
+              v-if="selectedModel && selectedModel.description"
+              class="text-xs text-gray-500 leading-relaxed bg-gray-50 p-2 rounded border border-gray-200"
+            >
+              {{ selectedModel.description }}
+            </p>
+
+            <div v-if="selectedModel" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div class="space-y-1.5">
+                <label class="text-xs text-gray-600">向量维度</label>
+                <select
+                  v-model="selectedDimension"
+                  class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
+                >
+                  <option
+                    v-for="dim in selectedModel.dimensions"
+                    :key="dim"
+                    :value="dim"
+                  >
+                    {{ dim }}
+                  </option>
+                </select>
+                <p class="text-[11px] text-gray-500">
+                  默认值: {{ selectedModel.dimensions[0] }}
+                </p>
+              </div>
+              <div class="space-y-1.5">
+                <label class="text-xs text-gray-600">最大输入长度</label>
+                <input
+                  v-model.number="maxInputLength"
+                  type="number"
+                  :min="1"
+                  :max="selectedModel.max_input_length || undefined"
+                  class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
+                  placeholder="留空使用默认值"
+                />
+                <p class="text-[11px] text-gray-500">
+                  <span v-if="selectedModel.max_input_length">
+                    最大值: {{ selectedModel.max_input_length }}
+                  </span>
+                  <span v-else>无限制</span>
+                </p>
+              </div>
             </div>
           </div>
         </div>
 
-        <!-- 嵌入模型选择 -->
-        <div class="space-y-3 pt-3 border-t border-gray-100">
-          <label class="text-sm font-semibold text-gray-700">嵌入模型配置</label>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div class="space-y-1.5">
-              <label class="text-xs text-gray-600">提供商</label>
-              <select
-                v-model="selectedProvider"
-                class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
-                @change="handleProviderChange"
-                :disabled="loadingEmbeddingModels"
-              >
-                <option :value="null">请选择提供商</option>
-                <option
-                  v-for="item in uniqueProviders"
-                  :key="item.provider"
-                  :value="item.provider"
-                >
-                  {{ item.displayName }}
-                </option>
-              </select>
-            </div>
-
-            <div class="space-y-1.5">
-              <label class="text-xs text-gray-600">模型</label>
-              <select
-                v-model="selectedModel"
-                class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
-                @change="handleModelChange"
-                :disabled="!selectedProvider || availableModels.length === 0"
-              >
-                <option :value="null">{{ selectedProvider ? '请选择模型' : '请先选择提供商' }}</option>
-                <option
-                  v-for="model in availableModels"
-                  :key="model.model_name"
-                  :value="model"
-                >
-                  {{ model.model_display_name }}
-                </option>
-              </select>
-            </div>
-          </div>
-
-          <!-- 模型描述 -->
-          <p
-            v-if="selectedModel && selectedModel.description"
-            class="text-xs text-gray-500 leading-relaxed bg-gray-50 p-2 rounded border border-gray-200"
-          >
-            {{ selectedModel.description }}
-          </p>
-
-          <div v-if="selectedModel" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <!-- 向量维度 -->
-            <div class="space-y-1.5">
-              <label class="text-xs text-gray-600">向量维度</label>
-              <select
-                v-model="selectedDimension"
-                class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
-              >
-                <option
-                  v-for="dim in selectedModel.dimensions"
-                  :key="dim"
-                  :value="dim"
-                >
-                  {{ dim }}
-                </option>
-              </select>
-              <p class="text-[11px] text-gray-500">
-                默认值: {{ selectedModel.dimensions[0] }}
-              </p>
-            </div>
-
-            <!-- 最大输入长度 -->
-            <div class="space-y-1.5">
-              <label class="text-xs text-gray-600">最大输入长度</label>
-              <input
-                v-model.number="maxInputLength"
-                type="number"
-                :min="1"
-                :max="selectedModel.max_input_length || undefined"
-                class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
-                placeholder="留空使用默认值"
-              />
-              <p class="text-[11px] text-gray-500">
-                <span v-if="selectedModel.max_input_length">
-                  最大值: {{ selectedModel.max_input_length }}
-                </span>
-                <span v-else>无限制</span>
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <!-- 进度与监控 -->
+        <!-- 嵌入进度（任务执行中全宽展示） -->
         <div v-if="loading && embeddingProgress" class="space-y-2 p-3 bg-indigo-50/50 rounded-lg border border-indigo-100">
           <div class="flex items-center justify-between text-xs text-gray-600 font-medium">
             <span>嵌入进度</span>

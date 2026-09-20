@@ -59,242 +59,207 @@
       </div>
     </div>
 
-    <!-- 文档切块弹窗 -->
+    <!-- 新建文档切块：文档选择 + 策略参数 一屏配置 -->
     <Dialog
       v-model:visible="showChunkDialog"
       title="新建文档切块"
-      width="max-w-2xl"
+      width="max-w-6xl"
     >
-      <div class="space-y-4 py-1">
-        <!-- 文件选择区域 -->
-        <div class="space-y-2">
-          <label class="text-sm font-semibold text-gray-700">待切块文档</label>
-          <select
-            v-model="selectedDocument"
-            class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
-            @change="handleDocumentChange"
-            :disabled="loadingDocuments"
-          >
-            <option :value="null">请选择文档</option>
-            <option
-              v-for="doc in documents"
-              :key="doc.doc_id"
-              :value="doc"
+      <div class="grid grid-cols-1 lg:grid-cols-5 gap-5 py-1">
+        <!-- 左：文档 / 策略 / 基础参数 -->
+        <div class="lg:col-span-2 space-y-3">
+          <div class="space-y-2">
+            <h5 class="text-sm font-semibold text-gray-700 flex items-center gap-2">
+              <span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center">1</span>
+              选择待切块文档
+            </h5>
+            <select
+              v-model="selectedDocument"
+              class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
+              @change="handleDocumentChange"
+              :disabled="loadingDocuments"
             >
-              {{ doc.doc_name }}
-            </option>
-          </select>
-
-          <!-- 已选文档信息 -->
-          <div v-if="selectedDocument" class="bg-gray-50 rounded-md border border-gray-200 p-2.5 space-y-1.5 text-xs">
-            <div class="flex justify-between">
-              <span class="text-gray-600">加载器</span>
-              <span class="text-gray-900 font-medium">{{ selectedDocument.loading_name }}</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-gray-600">文件大小</span>
-              <span class="text-gray-900 font-medium">{{ selectedDocument.doc_size ? formatFileSize(selectedDocument.doc_size) : '-' }}</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- 切块策略选择 -->
-        <div class="space-y-2 pt-3 border-t border-gray-100">
-          <label class="text-sm font-semibold text-gray-700">切块策略</label>
-          <select
-            v-model="selectedChunkStrategy"
-            class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
-            @change="handleChunkStrategyChange"
-            :disabled="!selectedDocument || availableChunkStrategies.length === 0"
-          >
-            <option :value="null">{{ selectedDocument ? '请选择策略' : '请先选择文档' }}</option>
-            <option
-              v-for="strategy in availableChunkStrategies"
-              :key="strategy.strategy_code"
-              :value="strategy"
-            >
-              {{ strategy.display_name }}
-            </option>
-          </select>
-
-          <!-- 切块策略描述 -->
-          <p
-            v-if="selectedChunkStrategy"
-            class="text-xs text-gray-500 leading-relaxed"
-          >
-            {{ strategyBanner }}
-          </p>
-          <p
-            v-if="selectedDocument && !supportsRecordChunk"
-            class="text-xs text-gray-400 leading-relaxed"
-          >
-            「按记录切分」仅适用于 JSON / JSONL / CSV / Excel 等按行数据，当前文档不可选。
-          </p>
-
-          <!-- 切块策略参数配置按钮 -->
-          <div
-            v-if="
-              selectedChunkStrategy &&
-              selectedChunkStrategy.parameters &&
-              Array.isArray(selectedChunkStrategy.parameters) &&
-              selectedChunkStrategy.parameters.length > 0
-            "
-            class="pt-1 flex items-center justify-between"
-          >
-            <button
-              class="px-3 py-1.5 text-xs text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition-colors flex items-center gap-1.5"
-              @click="showParamsDialog = true"
-            >
-              <svg
-                class="w-3.5 h-3.5 text-gray-500"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
+              <option :value="null">请选择文档</option>
+              <option
+                v-for="doc in documents"
+                :key="doc.doc_id"
+                :value="doc"
               >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
-                />
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-                />
-              </svg>
-              <span>配置策略高级参数</span>
-            </button>
-            <span v-if="modifiedParamsCount > 0" class="text-xs text-indigo-600">
-              已配置 {{ modifiedParamsCount }} 个自定义参数
-            </span>
+                {{ doc.doc_name }}
+              </option>
+            </select>
+            <div v-if="selectedDocument" class="text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded-md px-3 py-2 truncate">
+              <span class="font-medium text-gray-900">{{ selectedDocument.loading_name }}</span>
+              <span class="text-gray-400 mx-1.5">·</span>
+              <span>{{ selectedDocument.doc_size ? formatFileSize(selectedDocument.doc_size) : '-' }}</span>
+              <span
+                v-if="loaderInfo?.description"
+                class="ml-1.5 text-gray-400 cursor-help"
+                :title="loaderInfo.description"
+              >ⓘ</span>
+            </div>
+            <p v-else-if="!loadingDocuments" class="text-xs text-gray-400 leading-relaxed">
+              请选择要切块的文档；文档需先在「文档加载」中完成加载。
+            </p>
+          </div>
+
+          <div class="space-y-2 pt-2 border-t border-gray-100">
+            <h5 class="text-sm font-semibold text-gray-700 flex items-center gap-2">
+              <span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center">2</span>
+              切块策略
+            </h5>
+            <select
+              v-model="selectedChunkStrategy"
+              class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
+              @change="handleChunkStrategyChange"
+              :disabled="!selectedDocument || availableChunkStrategies.length === 0"
+            >
+              <option :value="null">{{ selectedDocument ? '请选择策略' : '请先选择上方文档' }}</option>
+              <option
+                v-for="strategy in availableChunkStrategies"
+                :key="strategy.strategy_code"
+                :value="strategy"
+              >
+                {{ strategy.display_name }}
+              </option>
+            </select>
+            <p
+              v-if="selectedChunkStrategy"
+              class="text-xs text-gray-500 leading-relaxed"
+            >
+              {{ strategyBanner }}
+            </p>
+            <p
+              v-if="selectedDocument && !supportsRecordChunk"
+              class="text-xs text-gray-400 leading-relaxed"
+            >
+              「按记录切分」仅适用于 JSON / JSONL / CSV / Excel 等按行数据，当前文档不可选。
+            </p>
+          </div>
+
+          <div v-if="mainParameters.length > 0" class="space-y-2 pt-2 border-t border-gray-100">
+            <h5 class="text-sm font-semibold text-gray-700 flex items-center gap-2">
+              <span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center">3</span>
+              基础参数
+            </h5>
+            <!-- 递归切块：紧凑定制布局（数字参数并排一行，合并开关独占整行） -->
+            <div v-if="isSimpleStrategy" class="bg-gray-50 rounded-lg border border-gray-200 p-3 space-y-2.5">
+              <div class="grid grid-cols-2 gap-3">
+                <div v-for="p in simpleNumberParams" :key="p.name">
+                  <label class="block text-xs font-semibold text-gray-800">
+                    {{ p.label }}
+                    <span v-if="p.required" class="text-red-500 ml-0.5">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    class="w-full mt-1 px-3 py-1.5 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
+                    :min="p.min"
+                    :max="p.max"
+                    :step="p.step"
+                    :value="chunkStrategyParamsDict[p.name]"
+                    @input="updateSimpleNumberParam(p.name, ($event.target as HTMLInputElement).value)"
+                  />
+                  <p class="text-[11px] text-gray-500 truncate mt-0.5" :title="p.description">{{ p.description }}</p>
+                </div>
+              </div>
+              <div class="flex items-center gap-3 px-1">
+                <label class="relative inline-flex items-center shrink-0 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    class="sr-only peer"
+                    :checked="!!chunkStrategyParamsDict['merge_chunks']"
+                    @change="updateSimpleBoolParam('merge_chunks', ($event.target as HTMLInputElement).checked)"
+                  />
+                  <div class="relative w-10 h-5 rounded-full transition-colors duration-200 cursor-pointer peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-blue-300" :class="chunkStrategyParamsDict['merge_chunks'] ? 'bg-blue-600' : 'bg-gray-300'">
+                    <div class="absolute top-[2px] left-[2px] w-4 h-4 bg-white border border-gray-200 rounded-full transition-transform duration-200 shadow" :class="chunkStrategyParamsDict['merge_chunks'] ? 'translate-x-5' : 'translate-x-0'"></div>
+                  </div>
+                </label>
+                <div class="flex-1 min-w-0">
+                  <p class="text-xs font-semibold text-gray-800 leading-4">合并过小的相邻块</p>
+                  <p class="text-[11px] text-gray-500 truncate" :title="simpleMergeRule">{{ simpleMergeRule }}</p>
+                </div>
+              </div>
+            </div>
+            <!-- 其它策略：通用参数表单 -->
+            <div v-else class="bg-gray-50 rounded-lg border border-gray-200 p-3">
+              <ParameterForm
+                :parameters="mainParameters"
+                :model-value="chunkStrategyParamsDict"
+                :cols="2"
+                @update:model-value="handleChunkStrategyParamsUpdate"
+              />
+            </div>
           </div>
         </div>
 
-        <!-- 进度条 -->
-        <div v-if="isStreaming || streamProgress > 0" class="space-y-2 p-3 bg-indigo-50/50 rounded-lg border border-indigo-100">
-          <div class="flex items-center justify-between text-sm">
-            <span class="font-medium text-gray-700">{{ streamMessage }}</span>
-            <span class="text-indigo-600 font-semibold">{{ streamProgress }}%</span>
+        <!-- 右：高级配置（分隔符 / 层级等） -->
+        <div class="lg:col-span-3 lg:border-l lg:border-gray-100 lg:pl-5 space-y-3 flex flex-col">
+          <template v-if="sideParameters.length > 0">
+            <div class="space-y-1">
+              <h5 class="text-sm font-semibold text-gray-700 flex items-center gap-2">
+                <span class="w-5 h-5 rounded-full bg-purple-100 text-purple-700 text-xs font-bold flex items-center justify-center">4</span>
+                {{ sidePanelMeta.title }}
+              </h5>
+              <p v-if="sidePanelMeta.desc" class="text-[11px] text-purple-400">{{ sidePanelMeta.desc }}</p>
+            </div>
+
+            <div v-if="separatorPresets.length > 0" class="bg-purple-50/30 border border-purple-100 rounded-lg px-3 py-2.5 space-y-1.5">
+              <div class="flex items-center justify-between">
+                <p class="text-xs text-purple-600 font-medium">分隔符预设</p>
+                <p class="text-[11px] text-purple-400">均为正则，点击填入并开启正则；悬停查看表达式</p>
+              </div>
+              <div class="space-y-1">
+                <div v-for="groupObj in separatorPresetGroups" :key="groupObj.group" class="flex items-center gap-2">
+                  <span class="w-[88px] shrink-0 text-[11px] font-semibold text-purple-500/80 text-right">{{ groupObj.group }}</span>
+                  <div class="flex flex-wrap items-center gap-1 min-w-0">
+                    <button
+                      v-for="preset in groupObj.presets"
+                      :key="preset.value"
+                      type="button"
+                      class="px-2 py-0.5 text-xs rounded-md border transition-colors whitespace-nowrap"
+                      :class="chunkStrategyParamsDict[separatorParamName] === preset.value
+                        ? 'bg-purple-600 text-white border-purple-600'
+                        : 'bg-white text-purple-700 border-purple-200 hover:bg-purple-50'"
+                      :title="preset.value"
+                      @click="applyPreset(preset.value)"
+                    >{{ preset.label }}</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-purple-50/50 rounded-lg border border-purple-200 p-3">
+              <ParameterForm
+                :parameters="sideParameters"
+                :model-value="chunkStrategyParamsDict"
+                :cols="1"
+                @update:model-value="handleChunkStrategyParamsUpdate"
+              />
+            </div>
+          </template>
+          <div v-else class="flex-1 flex items-center justify-center text-xs text-gray-300 min-h-[160px]">
+            当前策略没有高级配置
           </div>
-          <div class="w-full bg-gray-200 rounded-full h-2 overflow-hidden">
-            <div
-              class="bg-indigo-600 h-2 rounded-full transition-all duration-300 ease-out"
-              :style="{ width: streamProgress + '%' }"
-            ></div>
-          </div>
-          <p class="text-[11px] leading-4 text-gray-500">离开或关闭弹窗不会中断任务，后台会继续处理。</p>
         </div>
       </div>
 
-      <template #footer>
-        <button
-          class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-          @click="showChunkDialog = false"
-        >
-          取消
-        </button>
-        <button
-          class="btn btn-primary"
-          :disabled="!selectedDocument || !selectedChunkStrategy || isStreaming"
-          @click="handleChunkDocument"
-        >
-          {{ isStreaming ? '切块中...' : '开始切块' }}
-        </button>
-      </template>
-    </Dialog>
-
-    <Dialog v-model:visible="showResultDialog" title="切块完成">
-      <p class="text-sm text-gray-700">{{ resultSummary }}</p>
-      <p class="text-xs text-gray-500 mt-2">完整切块可在下方列表中打开详情。</p>
-      <template #footer>
-        <button class="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-lg" @click="showResultDialog = false">知道了</button>
-      </template>
-    </Dialog>
-    <!-- 策略参数配置弹窗 -->
-    <Dialog
-      v-model:visible="showParamsDialog"
-      :title="selectedChunkStrategy?.display_name + ' 参数配置'"
-      width="max-w-6xl"
-    >
-      <div v-if="selectedChunkStrategy" class="space-y-4">
-         <!-- 策略说明（紧凑版） -->
-         <div class="bg-blue-50/60 border border-blue-200 rounded-lg px-4 py-3 flex gap-3">
-           <svg class="w-5 h-5 text-blue-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-           </svg>
-           <p class="text-sm text-blue-700 leading-relaxed">{{ strategyBanner }}</p>
-         </div>
-
-         <!-- 参数配置区域 - 智能布局：有基础参数时左右分栏，否则占满全宽 -->
-         <div class="grid grid-cols-1" :class="{ 'md:grid-cols-2 gap-4': mainParameters.length > 0 }">
-            <!-- 基础参数 -->
-            <div v-if="mainParameters.length > 0" class="space-y-2">
-              <h5 class="text-sm font-semibold text-gray-700 flex items-center gap-2">
-                <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
-                </svg>
-                基础参数
-              </h5>
-              <div class="bg-gray-50 rounded-lg border border-gray-200 p-4">
-                <ParameterForm
-                  :parameters="mainParameters"
-                  :model-value="chunkStrategyParamsDict"
-                  :cols="sideParameters.length > 0 ? 1 : 2"
-                  @update:model-value="handleChunkStrategyParamsUpdate"
-                />
-              </div>
-            </div>
-
-            <!-- 高级参数 -->
-            <div v-if="sideParameters.length > 0" class="space-y-2">
-              <h5 class="text-sm font-semibold text-gray-700 flex items-center gap-2">
-                <svg class="w-4 h-4 text-purple-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7" />
-                </svg>
-                {{ sidePanelMeta.title }}
-              </h5>
-              <p v-if="sidePanelMeta.desc" class="text-xs text-purple-500 -mt-1">{{ sidePanelMeta.desc }}</p>
-
-              <!-- 分隔符预设（仅 recursive/separator 模式显示） -->
-              <div v-if="separatorPresets.length > 0" class="bg-purple-50/30 border border-purple-100 rounded-lg px-3 py-2.5 space-y-1.5">
-                <p class="text-xs text-purple-600 font-medium">常用分隔符预设</p>
-                <div class="flex flex-wrap gap-1.5">
-                  <button
-                    v-for="preset in separatorPresets"
-                    :key="preset.value"
-                    type="button"
-                    class="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-md border transition-colors"
-                    :class="chunkStrategyParamsDict['parent_separators'] === preset.value
-                      ? 'bg-purple-600 text-white border-purple-600'
-                      : 'bg-white text-purple-700 border-purple-200 hover:bg-purple-50'"
-                    @click="applyPreset(preset.value)"
-                  >
-                    <span class="font-medium">{{ preset.label }}</span>
-                    <span
-                      class="font-mono opacity-70 max-w-[140px] truncate"
-                      :class="chunkStrategyParamsDict['parent_separators'] === preset.value ? 'text-purple-100' : 'text-purple-400'"
-                    >{{ preset.value }}</span>
-                  </button>
-                </div>
-              </div>
-
-              <div class="bg-purple-50/50 rounded-lg border border-purple-200 p-4">
-                <ParameterForm
-                  :parameters="sideParameters"
-                  :model-value="chunkStrategyParamsDict"
-                  :cols="mainParameters.length > 0 ? 1 : 2"
-                  @update:model-value="handleChunkStrategyParamsUpdate"
-                />
-              </div>
-            </div>
-         </div>
+      <!-- 切块进度（任务执行中全宽展示） -->
+      <div v-if="isStreaming || streamProgress > 0" class="mt-4 space-y-2 p-3 bg-indigo-50/50 rounded-lg border border-indigo-100">
+        <div class="flex items-center justify-between text-sm">
+          <span class="font-medium text-gray-700">{{ streamMessage }}</span>
+          <span class="text-indigo-600 font-semibold">{{ streamProgress }}%</span>
+        </div>
+        <div class="w-full bg-gray-200 rounded-full h-2 overflow-hidden">
+          <div
+            class="bg-indigo-600 h-2 rounded-full transition-all duration-300 ease-out"
+            :style="{ width: streamProgress + '%' }"
+          ></div>
+        </div>
+        <p class="text-[11px] leading-4 text-gray-500">关闭弹窗不会中断任务，后台会继续处理；进度也可在列表上方横幅查看。</p>
       </div>
 
       <template #footer>
         <div class="flex items-center justify-between w-full gap-3">
-          <!-- 左侧：验证正则按钮（仅 parent_separators 已填时显示） -->
           <button
             v-if="canValidateSeparator"
             class="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
@@ -311,22 +276,31 @@
             {{ validatingSeparator ? '验证中…' : '验证正则' }}
           </button>
           <span v-else />
-          <!-- 右侧：取消 / 确认 -->
           <div class="flex items-center gap-3">
             <button
-              class="px-5 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-              @click="showParamsDialog = false"
+              class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+              @click="showChunkDialog = false"
             >
               取消
             </button>
             <button
-              class="px-5 py-2 text-sm font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 transition-colors"
-              @click="showParamsDialog = false"
+              class="btn btn-primary flex items-center gap-1.5"
+              :disabled="!selectedDocument || !selectedChunkStrategy || isStreaming"
+              @click="handleChunkDocument"
             >
-              确认配置
+              <Scissors class="w-4 h-4" />
+              <span>{{ isStreaming ? '切块中...' : '开始切块' }}</span>
             </button>
           </div>
         </div>
+      </template>
+    </Dialog>
+
+    <Dialog v-model:visible="showResultDialog" title="切块完成">
+      <p class="text-sm text-gray-700">{{ resultSummary }}</p>
+      <p class="text-xs text-gray-500 mt-2">完整切块可在下方列表中打开详情。</p>
+      <template #footer>
+        <button class="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-lg" @click="showResultDialog = false">知道了</button>
       </template>
     </Dialog>
 
@@ -419,6 +393,8 @@ import {
 } from "@/services/pipeline/loadedDocumentApi";
 import { chunkDocumentStream, validateSeparator, type ChunkDocumentResponse, type ValidateSeparatorResponse } from "@/services/pipeline/chunkDocumentApi";
 import { getChunkedDocumentDetail } from "@/services/pipeline/chunkedDocumentApi";
+import { getDocumentLoaderByCode, type DocumentLoader } from "@/services/configuration/documentLoaderApi";
+import { getLocalEmbeddingModels, type EmbeddingModel } from "@/services/ai-config/embeddingModelApi";
 import ParameterForm from "@/components/ui/ParameterForm.vue";
 import Dialog from "@/components/ui/Dialog.vue";
 import PageHead from "@/components/ui/PageHead.vue";
@@ -433,8 +409,6 @@ import {
 } from "@/utils/parameterConverter";
 import { useResumePipelineJob } from "@/composables/useResumePipelineJob";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { getDocumentLoaderByCode, type DocumentLoader } from "@/services/configuration/documentLoaderApi";
-import { getLocalEmbeddingModels, type EmbeddingModel } from "@/services/ai-config/embeddingModelApi";
 
 const logger = createLogger("DocumentChunk");
 
@@ -498,15 +472,18 @@ const availableChunkStrategies = computed(() => {
 
 // 参数编辑相关
 const chunkStrategyParamsDict = ref<Record<string, any>>({});
-const showParamsDialog = ref<boolean>(false);
 
 // ==================== 分隔符预设 ====================
 
 interface SeparatorPreset { label: string; value: string }
 
-const NOVEL_CHAPTER_RE = '第[一二三四五六七八九十百千零0-9]+章'
-const NOVEL_HUI_RE = '第[一二三四五六七八九十百千零0-9]+回'
-const EN_CHAPTER_RE = 'Chapter\\s+\\d+'
+interface SeparatorPresetGroup { group: string; presets: SeparatorPreset[] }
+
+// 统一使用 \n(?=...) 前瞻写法：切分器按整段文本执行正则（无 MULTILINE），
+// ^ 锚点在多行文本下只会命中开头；前瞻写法同时天然保留行首内容。
+const NOVEL_CHAPTER_RE = '\\n(?=第[一二三四五六七八九十百千零0-9]+章)'
+const NOVEL_HUI_RE = '\\n(?=第[一二三四五六七八九十百千零0-9]+回)'
+const EN_CHAPTER_RE = '\\n(?=Chapter\\s+\\d+)'
 const NOVEL_SEPARATORS = new Set([NOVEL_CHAPTER_RE, NOVEL_HUI_RE, EN_CHAPTER_RE])
 
 const PARENT_CHILD_MODE_DEFAULTS: Record<string, { parent_chunk_size: number; parent_chunk_overlap: number }> = {
@@ -515,32 +492,91 @@ const PARENT_CHILD_MODE_DEFAULTS: Record<string, { parent_chunk_size: number; pa
   markdown_header: { parent_chunk_size: 8000, parent_chunk_overlap: 0 },
 }
 
-const SEPARATOR_PRESETS: Record<string, SeparatorPreset[]> = {
-  recursive: [
-    { label: '小说章节（优先在章标题切开）', value: NOVEL_CHAPTER_RE },
-    { label: '数字编号', value: '^\\d+\\.\\s' },
-  ],
-  separator: [
-    { label: '小说章节', value: NOVEL_CHAPTER_RE },
-    { label: '小说回目', value: NOVEL_HUI_RE },
-    { label: '法条', value: '第[一二三四五六七八九十百千零0-9]+条' },
-    { label: '法章', value: '第[一二三四五六七八九十百千零0-9]+章' },
-    { label: '法节', value: '第[一二三四五六七八九十百千零0-9]+节' },
-    { label: '英文 Chapter', value: EN_CHAPTER_RE },
-  ],
-  markdown_header: [],
-};
+// 分场景预设库：均为正则，点击后自动填入并开启「按正则解析分隔符」
+const PRESET_GROUPS: SeparatorPresetGroup[] = [
+  {
+    group: '新闻 · 时间线',
+    presets: [
+      { label: '新闻时间戳（按条切）', value: '\\n(?=20\\d{2}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}，正文：)' },
+      { label: '日期开头（宽松）', value: '\\n(?=20\\d{2}[-/年]\\d{1,2}[-/月]\\d{1,2}[日]?)' },
+      { label: '日志时间行', value: '\\n(?=\\[?20\\d{2}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}:\\d{2}\\]?)' },
+    ],
+  },
+  {
+    group: '书籍 · 长文',
+    presets: [
+      { label: '小说章节', value: NOVEL_CHAPTER_RE },
+      { label: '小说回目', value: NOVEL_HUI_RE },
+      { label: '卷 / 部', value: '\\n(?=第[一二三四五六七八九十百千零0-9]+[卷部])' },
+      { label: '英文 Chapter', value: EN_CHAPTER_RE },
+    ],
+  },
+  {
+    group: '法规 · 条款',
+    presets: [
+      { label: '法条', value: '\\n(?=第[一二三四五六七八九十百千零0-9]+条)' },
+      { label: '法章', value: '\\n(?=第[一二三四五六七八九十百千零0-9]+章)' },
+      { label: '法节', value: '\\n(?=第[一二三四五六七八九十百千零0-9]+节)' },
+    ],
+  },
+  {
+    group: '列表 · 条目',
+    presets: [
+      { label: '数字编号', value: '\\n(?=\\d{1,3}[.、．]\\s*)' },
+      { label: '中文序号', value: '\\n(?=[（(]?[一二三四五六七八九十]{1,3}[）)、])' },
+      { label: '问答对', value: '\\n(?=[问答QA][:：])' },
+      { label: 'Markdown 标题', value: '\\n(?=#{1,6}\\s)' },
+    ],
+  },
+  {
+    group: '段落',
+    presets: [
+      { label: '空行分段', value: '\\n\\s*\\n' },
+      { label: '单换行', value: '\\n' },
+    ],
+  },
+];
 
-const separatorPresets = computed<SeparatorPreset[]>(() => {
-  const mode = (chunkStrategyParamsDict.value['parent_mode'] as string) || 'recursive';
-  const hasSepParam = (selectedChunkStrategy.value?.parameters as unknown as any[] | undefined)
-    ?.some((p: any) => p.name === 'parent_separators');
-  if (!hasSepParam) return [];
-  return SEPARATOR_PRESETS[mode] ?? [];
+const separatorParamName = computed(() =>
+  selectedChunkStrategy.value?.strategy_code === 'simple' ? 'separators' : 'parent_separators'
+);
+
+// 按策略 / 父子切块模式筛选适用的预设分组
+const separatorPresetGroups = computed<SeparatorPresetGroup[]>(() => {
+  const params = selectedChunkStrategy.value?.parameters as unknown as any[] | undefined;
+  const code = selectedChunkStrategy.value?.strategy_code;
+
+  if (code === 'simple') {
+    const hasSepParam = params?.some((p: any) => p.name === 'separators');
+    return hasSepParam ? PRESET_GROUPS : [];
+  }
+  if (code === 'parent_child') {
+    const mode = (chunkStrategyParamsDict.value['parent_mode'] as string) || 'recursive';
+    const hasSepParam = params?.some((p: any) => p.name === 'parent_separators');
+    if (!hasSepParam) return [];
+    if (mode === 'separator') {
+      return PRESET_GROUPS.filter(g => ['新闻 · 时间线', '书籍 · 长文', '法规 · 条款'].includes(g.group));
+    }
+    return PRESET_GROUPS.filter(g => ['书籍 · 长文', '列表 · 条目'].includes(g.group));
+  }
+  return [];
 });
 
+const separatorPresets = computed<SeparatorPreset[]>(() =>
+  separatorPresetGroups.value.flatMap(g => g.presets)
+);
+
 const applyPreset = (value: string) => {
-  const next = { ...chunkStrategyParamsDict.value, parent_separators: value }
+  if (selectedChunkStrategy.value?.strategy_code === 'simple') {
+    // 递归切块：预设均为正则，自动打开正则开关
+    chunkStrategyParamsDict.value = {
+      ...chunkStrategyParamsDict.value,
+      separators: value,
+      is_separator_regex: true,
+    }
+    return
+  }
+  const next: Record<string, any> = { ...chunkStrategyParamsDict.value, parent_separators: value }
   if (NOVEL_SEPARATORS.has(value)) {
     next.parent_chunk_size = Math.max(Number(next.parent_chunk_size) || 0, 8000)
     next.parent_chunk_overlap = 0
@@ -572,14 +608,6 @@ function enrichChunkStrategyParams(
       }
       return p
     })
-  }
-
-  if (strategyCode === 'layered') {
-    return params.map((p) => (
-      p.name === 'headers_to_split_on'
-        ? { ...p, description: '按这些标题层级切开。一级通常对应章，二三级对应节。' }
-        : p
-    ))
   }
 
   if (strategyCode !== 'parent_child') return params
@@ -669,6 +697,26 @@ function enrichChunkStrategyParams(
   })
 }
 
+// ==================== 递归切块紧凑布局 ====================
+const isSimpleStrategy = computed(() => selectedChunkStrategy.value?.strategy_code === 'simple');
+
+// 基础参数中的数字项（块大小 / 重叠大小），并排一行渲染
+const simpleNumberParams = computed<ParameterDefinition[]>(() =>
+  mainParameters.value.filter((p) => p.type === 'number')
+);
+
+const simpleMergeRule =
+  '开启：相邻片段依次拼接回一个块，直到达到块大小上限（保留分隔符）；关闭：按条切，每个片段独立成块，块大小仅作为超长片段的二次切割上限。';
+
+const updateSimpleNumberParam = (name: string, raw: string) => {
+  const value = raw === '' ? undefined : Number(raw)
+  chunkStrategyParamsDict.value = { ...chunkStrategyParamsDict.value, [name]: value }
+};
+
+const updateSimpleBoolParam = (name: string, checked: boolean) => {
+  chunkStrategyParamsDict.value = { ...chunkStrategyParamsDict.value, [name]: checked }
+};
+
 const strategyParameters = computed(() => {
   const raw = selectedChunkStrategy.value?.parameters
   if (!raw || !Array.isArray(raw)) return []
@@ -687,9 +735,6 @@ const strategyBanner = computed(() => {
   if (code === 'simple') {
     return '按字符长度递归切开，优先在段落、换行处断开。适合没有稳定标题的通用文档。'
   }
-  if (code === 'layered') {
-    return '按 Markdown 标题切开，一节一块。适合手册、技术文档。'
-  }
   if (code === 'semantic') {
     return '按语义相似度找自然边界再切开。适合论文、长文，需要本地 Embedding 模型。'
   }
@@ -702,6 +747,7 @@ const strategyBanner = computed(() => {
 // 侧边栏参数关键词（需要独立展示的复杂参数，如分段标识、层级识别等）
 const SIDE_PARAM_KEYWORDS = [
   'separators',          // 分段标识符
+  'is_separator_regex',  // 分隔符正则开关（跟随分隔符放右侧）
   'delimiter',           // 分隔符
   'headers_to_split_on', // 层级识别配置 (Markdown标题)
   'selectors',           // CSS/HTML 选择器
@@ -792,22 +838,6 @@ const sidePanelMeta = computed(() => {
   }
   return { title: '分隔符配置', desc: '作为递归切分的首选分割点；未命中时再按父块大小切开。' };
 });
-
-// 计算已修改的参数数量 (简单比较，只计算第一层)
-const modifiedParamsCount = computed(() => {
-  if (!selectedChunkStrategy.value?.parameters) return 0;
-  
-  let count = 0;
-  const defaultValues = extractDefaultValues(strategyParameters.value);
-  
-  for (const key in chunkStrategyParamsDict.value) {
-    if (JSON.stringify(chunkStrategyParamsDict.value[key]) !== JSON.stringify(defaultValues[key])) {
-      count++;
-    }
-  }
-  return count;
-});
-
 
 // 正则验证状态
 const validatingSeparator = ref(false);
@@ -959,7 +989,6 @@ const handleDocumentChange = async () => {
     chunkStrategies.value = [];
     selectedChunkStrategy.value = null;
     chunkStrategyParamsDict.value = {};
-    showParamsDialog.value = false;
     loaderInfo.value = null;
     return;
   }
@@ -1051,16 +1080,6 @@ const loadEmbeddingModels = async () => {
   }
 };
 
-// 重置切块策略参数（未使用，保留以备将来使用）
-// const resetChunkStrategyParams = () => {
-//   if (selectedChunkStrategy.value?.parameters) {
-//     chunkStrategyParamsDict.value = extractDefaultValues(
-//       selectedChunkStrategy.value.parameters as ParameterDefinition[]
-//     );
-//     toast.success("已重置为默认参数");
-//   }
-// };
-
 // 处理切块策略参数更新
 const handleChunkStrategyParamsUpdate = (value: Record<string, any>) => {
   const prevMode = chunkStrategyParamsDict.value.parent_mode
@@ -1141,9 +1160,8 @@ onMounted(() => {
   void (async () => {
     try {
       await resumeChunkJob();
-    } finally {
-      loading.value = false;
-      isStreaming.value = false;
+    } catch (e) {
+      logger.warn('恢复切块任务失败:', e);
     }
   })();
 });

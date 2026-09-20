@@ -2,7 +2,8 @@
 简单切块策略实现
 """
 
-from typing import List
+import re
+from typing import Any, Dict, List
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
@@ -12,6 +13,18 @@ from rag_workbench.engine.chunk.base import BaseChunkStrategy
 
 class SimpleChunk(BaseChunkStrategy):
     """简单切块策略 - 按固定大小或分隔符进行切块"""
+
+    def _unescape_params(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """separators 跳过基类全局转义：字符串形式由 _chunk_impl 按行拆分后
+        再逐行解析 \n / \t。若在此处先做 unicode_escape，纯 ASCII 行内的
+        字面 \n 会提前变成真实换行，破坏 textarea 的按行结构。"""
+        raw_separators = params.get("separators")
+        if isinstance(raw_separators, str):
+            rest = {k: v for k, v in params.items() if k != "separators"}
+            result = super()._unescape_params(rest)
+            result["separators"] = raw_separators
+            return result
+        return super()._unescape_params(params)
 
     def _chunk_impl(self, documents: List[Document], **kwargs) -> List[Document]:
         """
@@ -24,9 +37,14 @@ class SimpleChunk(BaseChunkStrategy):
             **kwargs: 切块参数，支持以下参数：
                 - chunk_size: 块大小（默认 800）
                 - chunk_overlap: 块重叠（默认 80）
-                - separators: 分隔符数组（默认 ["\\n\\n", "\\n", " ", ""]），前端通过多选 select 传递
+                - separators: 分隔符数组（默认 ["\\n\\n", "\\n", " ", ""]）；也接受字符串，
+                  按行拆分为数组，行内字面 \\n / \\t 解析为真实换行 / 制表符，
+                  其余内容（如正则的 \\d \\s）原样保留
                 - keep_separator: 保留分隔符（默认 "end"），可选值："false"（不保留）、"end"（保留在结尾）、"start"（保留在开头）
                 - is_separator_regex: 分隔符是否是正则表达式（默认 False）
+                - merge_chunks: 是否把切出的小段按 chunk_size 回填合并（默认 True）。
+                  False = 按条切：每段独立成块，chunk_size 仅作为超长段的二次切割上限，
+                  适合新闻条目等天然分段的语料
                 - length_function: 长度计算函数（默认 len，可选）
 
         Returns:
@@ -65,6 +83,15 @@ class SimpleChunk(BaseChunkStrategy):
             )
 
         # 处理 separators 参数
+        # 字符串输入（前端 textarea 每行一个分隔符）按行拆分；仅解析行内的
+        # 字面 \n / \t 转义，正则元序列（\d \s 等）不受影响——正则中真实
+        # 换行符与 \n 语义一致。
+        if isinstance(separators, str):
+            separators = [
+                line.replace("\\n", "\n").replace("\\t", "\t")
+                for line in separators.splitlines()
+                if line != ""
+            ]
         if not isinstance(separators, list):
             raise ValueError(f"separators 必须是数组，当前值: {separators}")
         if len(separators) == 0:
@@ -117,6 +144,18 @@ class SimpleChunk(BaseChunkStrategy):
             # 默认值
             keep_separator = "end"
 
+        # merge_chunks=False：按条切模式。RecursiveCharacterTextSplitter 会把
+        # 小片段回填合并到 chunk_size，无法实现"一条新闻一块"；此模式只用
+        # 分隔符递归切分，chunk_size 仅作为超长段的二次切割上限。
+        merge_chunks = kwargs.get("merge_chunks", True)
+        if isinstance(merge_chunks, str):
+            merge_chunks = merge_chunks.strip().lower() != "false"
+
+        if not merge_chunks:
+            return self._chunk_without_merge(
+                documents, separators, is_separator_regex, keep_separator, chunk_size
+            )
+
         # 创建 RecursiveCharacterTextSplitter 实例
         splitter_kwargs = {
             "chunk_size": chunk_size,
@@ -152,4 +191,65 @@ class SimpleChunk(BaseChunkStrategy):
                     Document(content=chunk_text, metadata=chunk_metadata)
                 )
 
+        return chunked_documents
+
+    @staticmethod
+    def _split_no_merge(
+        text: str,
+        separators: List[str],
+        is_separator_regex: bool,
+        keep_separator,
+        chunk_size: int,
+    ) -> List[str]:
+        """递归按分隔符切分但不回填合并；超长段继续用剩余分隔符切，最后按 chunk_size 硬切。
+
+        正则模式下分隔符是否保留由表达式自身决定（如前瞻可保留时间戳），
+        keep_separator 仅对字面分隔符生效。
+        """
+
+        def recurse(text: str, seps: List[str]) -> List[str]:
+            if not text:
+                return []
+            for i, sep in enumerate(seps):
+                if sep == "":
+                    continue
+                parts = re.split(sep, text) if is_separator_regex else text.split(sep)
+                if len(parts) == 1:
+                    continue
+                if keep_separator == "end" and not is_separator_regex:
+                    parts = [parts[j] + sep for j in range(len(parts) - 1)] + [parts[-1]]
+                elif keep_separator == "start" and not is_separator_regex:
+                    parts = [parts[0]] + [sep + parts[j] for j in range(1, len(parts))]
+                rest = seps[i + 1:]
+                pieces: List[str] = []
+                for part in parts:
+                    if len(part) > chunk_size and rest:
+                        pieces.extend(recurse(part, rest))
+                    else:
+                        pieces.append(part)
+                return [p for p in pieces if p]
+            return [text[j:j + chunk_size] for j in range(0, len(text), chunk_size)]
+
+        return recurse(text, separators)
+
+    def _chunk_without_merge(
+        self,
+        documents: List[Document],
+        separators: List[str],
+        is_separator_regex: bool,
+        keep_separator,
+        chunk_size: int,
+    ) -> List[Document]:
+        """按条切：每段独立成块，保留原文档元数据并写入 chunk_index。"""
+        chunked_documents: List[Document] = []
+        for doc_index, doc in enumerate(documents):
+            for chunk_index, chunk_text in enumerate(
+                self._split_no_merge(
+                    doc.content, separators, is_separator_regex, keep_separator, chunk_size
+                )
+            ):
+                chunk_metadata = doc.metadata.copy()
+                chunk_metadata["chunk_index"] = chunk_index
+                chunk_metadata["source_document_index"] = doc_index
+                chunked_documents.append(Document(content=chunk_text, metadata=chunk_metadata))
         return chunked_documents
