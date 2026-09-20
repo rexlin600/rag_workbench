@@ -1231,7 +1231,6 @@ const submitCreate = async () => {
       parameters: { ...formData.parameters },
       schema_fields: formData.schema_fields.filter(f => f.name && f.type),
       enable_hybrid_search: isMilvus.value && enableHybridSearch.value,
-      enable_parent_child: false
     }
 
     // 针对 Milvus 注入官方特定参数

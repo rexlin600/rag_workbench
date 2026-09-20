@@ -16,8 +16,10 @@ from rag_workbench.studio.services.pipeline.collection_resource_service import C
 
 logger = logging.getLogger(__name__)
 
-# 父子切块在向量库中的关联字段定义；"string" 在 Milvus（别名→VARCHAR）与
-# DashVector（str/string）的类型映射中均有效，Chroma metadata 本身 schema-free
+# 父子切块在向量库中的关联字段定义；所有 RAG Collection 默认声明这些可空
+# 字段，使普通切块和父子切块产物可以写入同一个严格 Schema。"string" 在
+# Milvus（别名→VARCHAR）与 DashVector（str/string）的类型映射中均有效，
+# Chroma metadata 本身 schema-free。
 #
 # chunk_level / parent_id 为必需的父子关联字段；child_start / child_end
 # 为可选增强字段（子块正文在父块全文中的精确字符偏移），用于检索阶段父块
@@ -25,10 +27,10 @@ logger = logging.getLogger(__name__)
 # 匹配失败会静默退化为从父块头部截取）。"int64" 同时兼容 Milvus 原生类型
 # 与 DashVector 别名（见 dashvector.py type_map）。
 PARENT_CHILD_SCHEMA_FIELDS = [
-    {"name": "chunk_level", "type": "string"},
-    {"name": "parent_id", "type": "string"},
-    {"name": "child_start", "type": "int64"},
-    {"name": "child_end", "type": "int64"},
+    {"name": "chunk_level", "type": "string", "nullable": True},
+    {"name": "parent_id", "type": "string", "nullable": True},
+    {"name": "child_start", "type": "int64", "nullable": True},
+    {"name": "child_end", "type": "int64", "nullable": True},
 ]
 
 
@@ -80,11 +82,12 @@ class CollectionService:
         strategy = await self._get_strategy(provider, vector_db_name)
         index_type = data.parameters.get('index_type') if data.parameters else None
 
-        if data.enable_parent_child:
-            existing_names = {f.get("name") for f in (data.schema_fields or [])}
-            for field_def in PARENT_CHILD_SCHEMA_FIELDS:
-                if field_def["name"] not in existing_names:
-                    data.schema_fields.append(dict(field_def))
+        # 固定声明父子关联字段且允许为空：普通切块无需填写，父子切块也无需
+        # 依赖动态字段或建表时的额外开关。
+        existing_names = {f.get("name") for f in (data.schema_fields or [])}
+        for field_def in PARENT_CHILD_SCHEMA_FIELDS:
+            if field_def["name"] not in existing_names:
+                data.schema_fields.append(dict(field_def))
 
         result = strategy.create_collection(data, index_type=index_type)
 

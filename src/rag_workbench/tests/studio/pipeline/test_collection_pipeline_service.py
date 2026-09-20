@@ -84,6 +84,24 @@ class TestGetStrategy:
 
 class TestCreateCollection:
     @pytest.mark.asyncio
+    async def test_create_collection_always_adds_nullable_parent_child_fields(self):
+        collection_info = _make_collection_info()
+        req = _make_collection_create_request()
+        mock_strategy = MagicMock()
+        mock_strategy.create_collection.return_value = collection_info
+
+        from rag_workbench.studio.services.pipeline.collection_pipeline_service import CollectionService
+
+        with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)):
+            await CollectionService(session=AsyncMock()).create_collection("Milvus", "Milvus", req)
+
+        fields = {field["name"]: field for field in req.schema_fields}
+        assert fields["chunk_level"] == {"name": "chunk_level", "type": "string", "nullable": True}
+        assert fields["parent_id"] == {"name": "parent_id", "type": "string", "nullable": True}
+        assert fields["child_start"] == {"name": "child_start", "type": "int64", "nullable": True}
+        assert fields["child_end"] == {"name": "child_end", "type": "int64", "nullable": True}
+
+    @pytest.mark.asyncio
     async def test_create_collection_returns_collection_info(self):
         collection_info = _make_collection_info()
         req = _make_collection_create_request(enable_hybrid=False)

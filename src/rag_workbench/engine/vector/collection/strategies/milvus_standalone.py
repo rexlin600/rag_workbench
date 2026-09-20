@@ -471,6 +471,11 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             FieldSchema("token_count", DataType.INT64),
             FieldSchema("dimension", DataType.INT64),
             FieldSchema("ref_chunk_id", DataType.VARCHAR, max_length=65535),
+            # 所有 RAG Collection 都支持父子切块；普通切块可省略这些可空字段。
+            FieldSchema("chunk_level", DataType.VARCHAR, max_length=32, nullable=True),
+            FieldSchema("parent_id", DataType.VARCHAR, max_length=65535, nullable=True),
+            FieldSchema("child_start", DataType.INT64, nullable=True),
+            FieldSchema("child_end", DataType.INT64, nullable=True),
         ]
         if data.enable_hybrid_search:
             # 由 BM25 Function 从 content 自动生成，不能作为普通必填入库列。
@@ -507,7 +512,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                     continue
 
                 # 跳过已定义的基础字段
-                if field_name in ["id", "vector", "content", "embedding_id", "word_count", "token_count", "dimension", "ref_chunk_id"]:
+                if field_name in ["id", "vector", "content", "embedding_id", "word_count", "token_count", "dimension", "ref_chunk_id", "chunk_level", "parent_id", "child_start", "child_end"]:
                     logger.warning("字段 '%s' 已作为基础字段定义，跳过", field_name)
                     continue
 
@@ -518,9 +523,15 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
 
                 try:
                     if milvus_type == DataType.VARCHAR:
-                        fields.append(FieldSchema(field_name, milvus_type, max_length=65535))
+                        fields.append(FieldSchema(
+                            field_name, milvus_type, max_length=65535,
+                            nullable=bool(field_def.get("nullable", False)),
+                        ))
                     else:
-                        fields.append(FieldSchema(field_name, milvus_type))
+                        fields.append(FieldSchema(
+                            field_name, milvus_type,
+                            nullable=bool(field_def.get("nullable", False)),
+                        ))
                 except Exception as e:
                     logger.error("添加字段 '%s' 失败 错误=%s", field_name, e)
                     raise
@@ -712,7 +723,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                 continue
 
             # 跳过已定义的基础字段
-            if field_name in ["id", "vector", "content", "embedding_id", "word_count", "dimension"]:
+            if field_name in ["id", "vector", "content", "embedding_id", "word_count", "token_count", "dimension", "ref_chunk_id", "chunk_level", "parent_id", "child_start", "child_end"]:
                 logger.warning("字段 '%s' 已作为基础字段定义，跳过", field_name)
                 continue
 
@@ -727,9 +738,15 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             try:
                 # VarChar 类型需要指定最大长度
                 if milvus_type == DataType.VARCHAR:
-                    fields.append(FieldSchema(field_name, milvus_type, max_length=65535))
+                    fields.append(FieldSchema(
+                        field_name, milvus_type, max_length=65535,
+                        nullable=bool(field_def.get("nullable", False)),
+                    ))
                 else:
-                    fields.append(FieldSchema(field_name, milvus_type))
+                    fields.append(FieldSchema(
+                        field_name, milvus_type,
+                        nullable=bool(field_def.get("nullable", False)),
+                    ))
             except Exception as e:
                 logger.error("添加字段 '%s' 失败 错误=%s", field_name, e)
                 raise
