@@ -1337,3 +1337,43 @@ class TestSearchServiceParentChild:
 
         assert [item.id for item in result.results] == ["child"]
         assert request.exclude_parent_chunks is True
+
+    async def test_exclude_parent_chunks_with_plain_collection_logs_warning(self, caplog):
+        """exclude_parent_chunks=True 但集合未声明父子切块：记 WARNING，行为不变"""
+        import logging
+        from unittest.mock import AsyncMock as AM
+        request = _make_request(top_k=10, exclude_parent_chunks=True)
+        store_result = _make_raw_store_results([
+            _make_vector_result_item("parent", 0.99, custom_fields={"chunk_level": "parent"}),
+            _make_vector_result_item("child", 0.88, custom_fields={"chunk_level": "child"}),
+        ])
+        mock_session = AM()
+        mock_meta_svc = AM()
+        mock_meta_svc.is_parent_child_enabled = AM(return_value=False)
+
+        with (
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingConfigCRUDService",
+                  return_value=AM(get_by_provider_and_model=AM(return_value=None))),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorDatabaseCRUDService",
+                  return_value=AM(get_by_provider_and_name=AM(return_value=None))),
+            patch(
+                "rag_workbench.studio.services.pipeline.collection_resource_service.CollectionMetadataService",
+                return_value=mock_meta_svc,
+            ),
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+                  return_value=MagicMock()),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+                  return_value=MagicMock(
+                      similarity_search=MagicMock(return_value=store_result),
+                      get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
+                  )),
+            patch("asyncio.to_thread", new_callable=AM) as mock_to_thread,
+        ):
+            mock_to_thread.side_effect = [[0.1] * 1024, store_result]
+            from rag_workbench.rag.services.retrieval import search_service
+            with caplog.at_level(logging.WARNING):
+                result = await search_service.search(request, session=mock_session)
+
+        assert [item.id for item in result.results] == ["child"]
+        assert request.exclude_parent_chunks is True
+        assert any("父子切块配置不一致" in rec.getMessage() for rec in caplog.records)

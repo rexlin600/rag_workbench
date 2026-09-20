@@ -191,21 +191,28 @@ async def search(
     if session:
         async with _get_session_lock(session):
             await _load_db_configs()
-            if not request.exclude_parent_chunks:
-                try:
-                    from rag_workbench.studio.services.pipeline.collection_resource_service import (
-                        CollectionMetadataService,
+            try:
+                from rag_workbench.studio.services.pipeline.collection_resource_service import (
+                    CollectionMetadataService,
+                )
+                _pc_enabled = await CollectionMetadataService(session).is_parent_child_enabled(
+                    request.provider, request.vector_db_name, request.collection_name
+                )
+                if _pc_enabled and not request.exclude_parent_chunks:
+                    request.exclude_parent_chunks = True
+                    logger.info(
+                        "[检索] 集合为父子切块，自动剔除父块召回 collection=%s",
+                        request.collection_name,
                     )
-                    if await CollectionMetadataService(session).is_parent_child_enabled(
-                        request.provider, request.vector_db_name, request.collection_name
-                    ):
-                        request.exclude_parent_chunks = True
-                        logger.info(
-                            "[检索] 集合为父子切块，自动剔除父块召回 collection=%s",
-                            request.collection_name,
-                        )
-                except Exception as exc:
-                    logger.debug("[检索] 读取父子切块标志失败，按请求参数处理 错误=%s", exc)
+                elif request.exclude_parent_chunks and not _pc_enabled:
+                    logger.warning(
+                        "[检索][ALERT] 父子切块配置不一致：请求要求剔除父块（父块上下文注入），"
+                        "但集合未声明父子切块，chunk_level='child' 过滤可能命中 0 条导致检索为空 "
+                        "collection=%s",
+                        request.collection_name,
+                    )
+            except Exception as exc:
+                logger.debug("[检索] 读取父子切块标志失败，按请求参数处理 错误=%s", exc)
 
     store = VectorStoreStrategyFactory.get_strategy(
         vector_db_name=request.vector_db_name,
