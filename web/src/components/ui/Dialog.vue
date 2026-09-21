@@ -33,7 +33,7 @@
             </div>
 
             <!-- 弹窗内容 (可滚动) -->
-            <div class="px-6 py-4 overflow-y-auto flex-1">
+            <div class="overflow-y-auto flex-1" :class="bodyClass || 'px-6 py-4'">
               <slot></slot>
             </div>
 
@@ -56,6 +56,7 @@ interface Props {
   title?: string
   width?: string // e.g., 'max-w-md', 'max-w-lg', 'max-w-xl', 'max-w-2xl'
   closeOnClickOutside?: boolean // 是否允许点击空白区域关闭
+  bodyClass?: string // 覆盖内容区默认内边距（px-6 py-4）
 }
 
 interface Emits {
@@ -67,7 +68,8 @@ const props = withDefaults(defineProps<Props>(), {
   visible: false,
   title: '',
   width: 'max-w-2xl', // Default width
-  closeOnClickOutside: false // 默认禁止点击空白区域关闭，防止误操作丢失表单数据
+  closeOnClickOutside: false, // 默认禁止点击空白区域关闭，防止误操作丢失表单数据
+  bodyClass: ''
 })
 
 const emit = defineEmits<Emits>()

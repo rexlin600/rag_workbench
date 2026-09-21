@@ -96,194 +96,195 @@
     <Dialog
       v-model:visible="showStoreDialog"
       title="向集合写入向量"
-      width="max-w-6xl"
+      width="max-w-4xl"
+      body-class="px-5 py-3"
     >
-      <div class="grid grid-cols-1 gap-4 py-1 md:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] md:max-h-[68vh]">
-        <div class="space-y-4 min-w-0 md:overflow-y-auto md:pr-1">
-        <!-- 部署类型环境提示（只读展示） -->
-        <div class="flex items-center justify-between bg-gray-50 border border-gray-200 rounded-md px-3 py-2 text-xs">
-          <span class="text-gray-600">目标部署环境</span>
-          <span class="inline-flex items-center gap-1.5 font-medium px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
-            <HardDrive v-if="activeTab === 'local'" class="w-3.5 h-3.5" />
-            <Cloud v-else class="w-3.5 h-3.5" />
-            <span>{{ activeTab === 'local' ? '本地数据库' : '云端数据库' }}</span>
-          </span>
-        </div>
-
-        <!-- 向量数据库选择 -->
-        <div class="space-y-2">
-          <label class="text-sm font-semibold text-gray-700">向量数据库实例</label>
-          <select
-            v-model="selectedVectorDb"
-            class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
-            @change="handleVectorDbChange"
-            :disabled="loadingVectorDbs || isLockedTarget"
-          >
-            <option :value="null">请选择数据库</option>
-            <option
-              v-for="db in filteredVectorDbs"
-              :key="db.id"
-              :value="db"
-            >
-              {{ db.provider_display_name }} - {{ db.vector_db_display_name }}
-            </option>
-          </select>
-
-          <!-- 已选数据库信息 -->
-          <div v-if="selectedVectorDb" class="bg-gray-50 rounded-md border border-gray-200 p-2 space-y-1 text-xs">
-            <div class="flex justify-between">
-              <span class="text-gray-600">提供商</span>
-              <span class="text-gray-900 font-medium">{{ selectedVectorDb.provider_display_name }}</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-gray-600">实例名称</span>
-              <span class="text-gray-900 font-medium">{{ selectedVectorDb.vector_db_display_name }}</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Collection 选择 -->
-        <div class="space-y-2 pt-3 border-t border-gray-100">
-          <label class="text-sm font-semibold text-gray-700">目标 Collection</label>
-          <select
-            v-model="selectedCollection"
-            class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
-            @change="handleCollectionChange"
-            :disabled="!selectedVectorDb || loadingCollections || isLockedTarget"
-          >
-            <option :value="null">{{ selectedVectorDb ? '请选择 Collection' : '请先选择数据库' }}</option>
-            <option
-              v-for="collection in collections"
-              :key="collection.name"
-              :value="collection"
-            >
-              {{ collection.name }} (维度: {{ collection.dimension }})
-            </option>
-          </select>
-
-          <!-- 已选 Collection 信息 -->
-          <div v-if="selectedCollection" class="bg-gray-50 rounded-md border border-gray-200 p-2.5 space-y-1.5 text-xs">
-            <div class="flex justify-between">
-              <span class="text-gray-600">向量维度</span>
-              <span class="text-gray-900 font-medium">{{ selectedCollection.dimension }}</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-gray-600">度量方式</span>
-              <span class="text-gray-900 uppercase font-medium">{{ selectedCollection.metric_type || '-' }}</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-gray-600">向量数量</span>
-              <span class="text-gray-900 font-medium">{{ selectedCollection.count !== null ? selectedCollection.count : '-' }}</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- 嵌入文档选择 -->
-        <div class="space-y-2 pt-3 border-t border-gray-100">
-          <label class="text-sm font-semibold text-gray-700">来源嵌入文档</label>
-          <select
-            v-model="selectedEmbeddedDocument"
-            class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
-            @change="handleEmbeddedDocumentChange"
-            :disabled="!selectedCollection || loadingEmbeddedDocs"
-          >
-            <option :value="null">{{ selectedCollection ? '请选择文档' : '请先选择 Collection' }}</option>
-            <option
-              v-for="doc in embeddedDocuments"
-              :key="doc.id"
-              :value="doc"
-            >
-              {{ doc.file_name || doc.doc_name }} ({{ doc.total_items || doc.total }} 个向量)
-            </option>
-          </select>
-
-          <!-- 已选文档信息 -->
-          <div v-if="selectedEmbeddedDocument" class="bg-gray-50 rounded-md border border-gray-200 p-2.5 space-y-1.5 text-xs">
-            <div class="flex justify-between">
-              <span class="text-gray-600">嵌入模型</span>
-              <span class="text-gray-900 font-medium">{{ selectedEmbeddedDocument.embedding_model_display_name || selectedEmbeddedDocument.embedding_model_name }}</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-gray-600">向量维度</span>
-              <span class="text-gray-900 font-medium">{{ selectedEmbeddedDocument.dimension || selectedEmbeddedDocument.embedding_params?.dimension }}</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-gray-600">向量数量</span>
-              <span class="text-gray-900 font-medium">{{ selectedEmbeddedDocument.total_items || selectedEmbeddedDocument.total }}</span>
-            </div>
-          </div>
-
-          <!-- 维度匹配提示 -->
-          <div v-if="selectedEmbeddedDocument && !isDimensionMatched" class="bg-yellow-50 border border-yellow-200 rounded-md p-2.5 text-xs">
-            <p class="font-semibold text-yellow-800">维度不匹配</p>
-            <p class="text-yellow-700 mt-1">
-              嵌入文档维度 ({{ selectedEmbeddedDocument.dimension || selectedEmbeddedDocument.embedding_params?.dimension }}) 与 Collection 维度 ({{ selectedCollection?.dimension }}) 不匹配
-            </p>
-          </div>
-        </div>
-
-        </div>
-
-        <div class="space-y-4 min-w-0 md:overflow-y-auto md:pl-1">
-          <div class="rounded-lg border border-indigo-100 bg-indigo-50/50 p-3 space-y-2 text-xs">
-            <div class="flex items-center justify-between">
-              <span class="font-semibold text-indigo-950">写入确认</span>
-              <span :class="isDimensionMatched && selectedEmbeddedDocument ? 'text-emerald-700' : 'text-gray-500'">
-                {{ selectedEmbeddedDocument ? (isDimensionMatched ? '维度匹配' : '维度不匹配') : '等待选择来源' }}
-              </span>
-            </div>
-            <div class="grid grid-cols-[72px_minmax(0,1fr)] gap-y-1 text-gray-600">
-              <span>目标集合</span><span class="truncate font-medium text-gray-900">{{ selectedCollection?.name || '未选择' }}</span>
-              <span>集合维度</span><span class="font-medium text-gray-900">{{ selectedCollection?.dimension ?? '-' }}</span>
-              <span>来源文档</span><span class="truncate font-medium text-gray-900">{{ selectedEmbeddedDocument ? (selectedEmbeddedDocument.file_name || selectedEmbeddedDocument.doc_name) : '未选择' }}</span>
-              <span>待写入向量</span><span class="font-medium text-gray-900">{{ selectedEmbeddedDocument ? (selectedEmbeddedDocument.total_items || selectedEmbeddedDocument.total) : '-' }}</span>
-            </div>
-          </div>
-
-        <!-- 列映射：结构化 record → 集合 Schema -->
-        <div v-if="selectedCollection && selectedEmbeddedDocument" class="space-y-2 pt-3 border-t border-gray-100">
-          <label class="text-sm font-semibold text-gray-700">列映射配置</label>
-          <p v-if="mappableSchemaFields.length === 0" class="text-[11px] leading-5 text-gray-500">
-            当前集合没有可映射的自定义列。列投射只适用于 JSON / JSONL / CSV / Excel（按行）加载后「按记录切分」的嵌入结果。
-          </p>
-          <p v-else-if="recordKeys.length === 0" class="text-[11px] leading-5 text-amber-800 bg-amber-50 border border-amber-200 rounded-md p-2">
-            这份嵌入文档没有结构化 record，无法映射列。请用 JSON / JSONL / CSV / Excel（按行）加载，切块选「按记录切分」，再重新嵌入。
-          </p>
-          <div v-else class="space-y-2">
-            <p class="text-[11px] leading-5 text-gray-500">
-              把记录字段写入集合列。未映射的列不写；空值不会写入，避免过滤时误伤。
-            </p>
-            <div class="border border-gray-200 rounded-md overflow-hidden max-h-48 overflow-y-auto">
-              <div class="grid grid-cols-[1fr_1fr_auto] gap-1 px-3 py-1.5 bg-gray-50 text-[11px] text-gray-500 font-medium">
-                <span>集合列</span>
-                <span>记录字段</span>
-                <span>填充</span>
-              </div>
-              <div
-                v-for="field in mappableSchemaFields"
-                :key="field.name"
-                class="grid grid-cols-[1fr_1fr_auto] gap-2 px-3 py-1.5 items-center border-t border-gray-100 text-xs"
+      <div class="space-y-3">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <!-- 左：① 来源嵌入文档 / ② 目标集合 -->
+          <div class="space-y-2">
+            <div class="space-y-2">
+              <h5 class="text-sm font-semibold text-gray-700 flex items-center gap-2">
+                <span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center shrink-0">1</span>
+                选择待写入向量文档
+              </h5>
+              <select
+                v-model="selectedEmbeddedDocument"
+                class="w-full px-2.5 py-1.5 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
+                @change="handleEmbeddedDocumentChange"
+                :disabled="loadingEmbeddedDocs"
               >
-                <span class="font-mono text-gray-800 truncate" :title="field.type">
-                  {{ field.name }}
-                </span>
-                <select
-                  v-model="fieldMap[field.name]"
-                  class="w-full min-w-0 px-1.5 py-1 border border-gray-300 rounded text-xs"
+                <option :value="null">{{ loadingEmbeddedDocs ? '加载嵌入文档中...' : '请选择嵌入文档' }}</option>
+                <option
+                  v-for="doc in embeddedDocuments"
+                  :key="doc.id"
+                  :value="doc"
                 >
-                  <option value="">不映射</option>
-                  <option v-for="key in recordKeys" :key="key" :value="key">{{ key }}</option>
-                </select>
-                <span class="text-gray-500 w-12 text-right">{{ fillRateLabel(field.name) }}</span>
+                  {{ doc.file_name || doc.doc_name }} ({{ doc.total_items || doc.total }} 个向量)
+                </option>
+              </select>
+              <div
+                v-if="selectedEmbeddedDocument"
+                class="text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded-md px-2.5 py-1.5 truncate"
+                :title="storeDocSummary"
+              >
+                <span class="font-medium text-gray-900">{{ selectedEmbeddedDocument.file_name || selectedEmbeddedDocument.doc_name }}</span>
+                <span class="text-gray-400 mx-1.5">·</span>
+                <span>{{ selectedEmbeddedDocument.total_items || selectedEmbeddedDocument.total }} 条向量</span>
+                <span class="text-gray-400 mx-1.5">·</span>
+                <span>{{ selectedEmbeddedDocument.embedding_model_display_name || selectedEmbeddedDocument.embedding_model_name }}</span>
+                <span class="text-gray-400 mx-1.5">·</span>
+                <span>维度 {{ storeDocDimension ?? '-' }}</span>
+              </div>
+              <p v-else-if="!loadingEmbeddedDocs" class="text-xs text-gray-400 leading-relaxed">
+                请选择已完成向量嵌入的 JSONL 文档。
+              </p>
+            </div>
+
+            <div class="space-y-2 pt-2 border-t border-gray-100">
+              <h5 class="text-sm font-semibold text-gray-700 flex items-center gap-2">
+                <span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center shrink-0">2</span>
+                目标集合
+              </h5>
+              <!-- 非锁定入口（如恢复进行中任务后打开）才需要先选数据库实例 -->
+              <select
+                v-if="!isLockedTarget"
+                v-model="selectedVectorDb"
+                class="w-full px-2.5 py-1.5 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
+                @change="handleVectorDbChange"
+                :disabled="loadingVectorDbs"
+              >
+                <option :value="null">请选择数据库</option>
+                <option
+                  v-for="db in filteredVectorDbs"
+                  :key="db.id"
+                  :value="db"
+                >
+                  {{ db.provider_display_name }} - {{ db.vector_db_display_name }}
+                </option>
+              </select>
+              <select
+                v-model="selectedCollection"
+                class="w-full px-2.5 py-1.5 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
+                @change="handleCollectionChange"
+                :disabled="!selectedVectorDb || loadingCollections || isLockedTarget"
+              >
+                <option :value="null">{{ selectedVectorDb ? '请选择 Collection' : '请先选择数据库' }}</option>
+                <option
+                  v-for="collection in collections"
+                  :key="collection.name"
+                  :value="collection"
+                >
+                  {{ collection.name }} (维度: {{ collection.dimension }})
+                </option>
+              </select>
+              <div
+                v-if="selectedCollection"
+                class="text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded-md px-2.5 py-1.5 truncate"
+                :title="storeTargetSummary"
+              >
+                <span v-if="selectedVectorDb">
+                  <span class="font-medium text-gray-900">{{ selectedVectorDb.provider_display_name }}</span>
+                  <span class="text-gray-400 mx-1.5">·</span>
+                  <span>{{ selectedVectorDb.vector_db_display_name }}</span>
+                  <span class="text-gray-400 mx-1.5">·</span>
+                </span>
+                <span class="font-medium text-gray-900">{{ selectedCollection.name }}</span>
+                <span class="text-gray-400 mx-1.5">·</span>
+                <span>维度 {{ selectedCollection.dimension }}</span>
+              </div>
+              <p v-else-if="!loadingCollections" class="text-xs text-gray-400 leading-relaxed">
+                {{ selectedVectorDb ? '请选择目标 Collection。' : '请先选择向量数据库实例。' }}
+              </p>
+
+              <!-- 维度校验：写入前最有价值的检查 -->
+              <div v-if="selectedEmbeddedDocument && !isDimensionMatched" class="bg-red-50 border border-red-200 rounded-md p-2 text-xs">
+                <p class="font-semibold text-red-800">维度不匹配</p>
+                <p class="text-red-700 mt-0.5">
+                  嵌入文档维度 ({{ storeDocDimension ?? '-' }}) 与集合维度 ({{ selectedCollection?.dimension ?? '-' }}) 不一致，请更换集合或重新嵌入
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <!-- 右：③ 写入参数 -->
+          <div class="space-y-2 lg:border-l lg:border-gray-100 lg:pl-4">
+            <h5 class="text-sm font-semibold text-gray-700 flex items-center gap-2">
+              <span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center shrink-0">3</span>
+              写入参数
+            </h5>
+
+            <div class="bg-gray-50 rounded-lg border border-gray-200 p-3 space-y-2">
+              <div class="grid grid-cols-2 gap-3">
+                <div class="space-y-1">
+                  <label class="text-xs font-semibold text-gray-800">批次大小</label>
+                  <input
+                    v-model.number="storeBatchSize"
+                    type="number"
+                    min="1"
+                    class="w-full px-2.5 py-1.5 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
+                  />
+                  <p class="text-[11px] text-gray-500">每批写入的向量数，默认 256</p>
+                </div>
+                <div class="space-y-1">
+                  <label class="text-xs font-semibold text-gray-800">待写入向量</label>
+                  <div class="w-full px-2.5 py-1.5 border border-gray-200 rounded-md bg-white text-sm text-gray-900 truncate">
+                    {{ selectedEmbeddedDocument ? (selectedEmbeddedDocument.total_items || selectedEmbeddedDocument.total) : '-' }}
+                  </div>
+                  <p class="text-[11px] text-gray-500">来自所选嵌入文档</p>
+                </div>
+              </div>
+
+              <!-- 列映射：结构化 record → 集合 Schema -->
+              <div class="pt-1 space-y-1.5">
+                <label class="text-xs font-semibold text-gray-800">列映射配置</label>
+                <p v-if="!selectedEmbeddedDocument" class="text-[11px] leading-4 text-gray-500">
+                  选择嵌入文档后，可把记录字段写入集合的自定义列。
+                </p>
+                <p v-else-if="mappableSchemaFields.length === 0" class="text-[11px] leading-4 text-gray-500">
+                  当前集合没有可映射的自定义列。列投射只适用于 JSON / JSONL / CSV / Excel（按行）加载后「按记录切分」的嵌入结果。
+                </p>
+                <p v-else-if="recordKeys.length === 0" class="text-[11px] leading-4 text-amber-800 bg-amber-50 border border-amber-200 rounded-md p-2">
+                  这份嵌入文档没有结构化 record，无法映射列。请用 JSON / JSONL / CSV / Excel（按行）加载，切块选「按记录切分」，再重新嵌入。
+                </p>
+                <template v-else>
+                  <p class="text-[11px] leading-4 text-gray-500">
+                    把记录字段写入集合列。未映射的列不写；空值不会写入，避免过滤时误伤。
+                  </p>
+                  <div class="border border-gray-200 rounded-md overflow-hidden max-h-40 overflow-y-auto bg-white">
+                    <div class="grid grid-cols-[1fr_1fr_auto] gap-1 px-2.5 py-1 bg-gray-50 text-[11px] text-gray-500 font-medium">
+                      <span>集合列</span>
+                      <span>记录字段</span>
+                      <span>填充</span>
+                    </div>
+                    <div
+                      v-for="field in mappableSchemaFields"
+                      :key="field.name"
+                      class="grid grid-cols-[1fr_1fr_auto] gap-2 px-2.5 py-1 items-center border-t border-gray-100 text-xs"
+                    >
+                      <span class="font-mono text-gray-800 truncate" :title="field.type">
+                        {{ field.name }}
+                      </span>
+                      <select
+                        v-model="fieldMap[field.name]"
+                        class="w-full min-w-0 px-1.5 py-1 border border-gray-300 rounded text-xs"
+                      >
+                        <option value="">不映射</option>
+                        <option v-for="key in recordKeys" :key="key" :value="key">{{ key }}</option>
+                      </select>
+                      <span class="text-gray-500 w-12 text-right">{{ fillRateLabel(field.name) }}</span>
+                    </div>
+                  </div>
+                </template>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- 存储进度条 -->
+        <!-- 写入进度（footer 上方全宽，与新建切块同位置） -->
         <div v-if="storeLoading && storeProgress" class="space-y-2 p-3 bg-indigo-50/50 rounded-lg border border-indigo-100">
           <div class="flex items-center justify-between text-xs text-gray-600 font-medium">
-            <span>存储进度</span>
+            <span>写入进度</span>
             <span>
               {{ storeProgress.current }}/{{ storeProgress.total }}
               <span v-if="storeProgress.total">（{{ storeProgress.percent }}%）</span>
@@ -295,12 +296,14 @@
               :style="{ width: storeProgress.percent + '%' }"
             ></div>
           </div>
-          <p class="text-[11px] leading-4 text-gray-500">离开或关闭弹窗不会中断任务，后台会继续处理。</p>
-        </div>
-
-        <p v-if="canStartVectorStore && !isDimensionMatched" class="text-xs text-red-600 text-center font-medium">
-          请选择维度匹配的嵌入文档
-        </p>
+          <div class="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-gray-500 pt-1">
+            <span>速率：{{ formatThroughput(storeProgress.throughputPerSecond) }}</span>
+            <span>已耗时：{{ formatDuration(storeProgress.elapsedMs) }}</span>
+            <span>预计剩余：{{ formatEta(storeProgress.etaSeconds) }}</span>
+            <span v-if="storeProgress.retryCount">重试：{{ storeProgress.retryCount }} 次</span>
+            <span v-else-if="storeProgress.concurrency">并发：{{ storeProgress.concurrency }}</span>
+          </div>
+          <p class="text-[11px] leading-4 text-gray-500 mt-1">离开或关闭弹窗不会中断任务，后台会继续处理。</p>
         </div>
       </div>
 
@@ -316,7 +319,7 @@
           :disabled="!canStartVectorStore || storeLoading || !isDimensionMatched"
           @click="handleStartVectorStore"
         >
-          {{ storeLoading ? '写入中...' : '开始写入向量' }}
+          {{ storeLoading ? '写入中...' : '开始写入' }}
         </button>
       </template>
     </Dialog>
@@ -424,7 +427,18 @@ const selectedEmbeddedDocument = ref<EmbeddedDocumentListItem | null>(null)
 const loadingEmbeddedDocs = ref(false)
 
 const storeLoading = ref(false)
-const storeProgress = ref({ current: 0, total: 0, percent: 0 })
+type StoreProgress = {
+  current: number
+  total: number
+  percent: number
+  elapsedMs?: number
+  throughputPerSecond?: number
+  etaSeconds?: number
+  retryCount?: number
+  concurrency?: number
+}
+const storeProgress = ref<StoreProgress | null>(null)
+const storeBatchSize = ref(256)
 let storeAbortController: AbortController | null = null
 let storeFinal = { stored: 0, total: 0, failed: 0, duration: 0 }
 // 失败批次信息（用于完成时的汇总提示）
@@ -450,9 +464,36 @@ const filteredVectorDbs = computed(() => {
 
 const isDimensionMatched = computed(() => {
   if (!selectedCollection.value || !selectedEmbeddedDocument.value) return true
-  const embeddingDimension = selectedEmbeddedDocument.value.dimension ||
-                              selectedEmbeddedDocument.value.embedding_params?.dimension
-  return selectedCollection.value.dimension === embeddingDimension
+  return selectedCollection.value.dimension === storeDocDimension.value
+})
+
+const storeDocDimension = computed<number | null>(() => {
+  const doc = selectedEmbeddedDocument.value
+  if (!doc) return null
+  const fromParams = doc.embedding_params?.dimension
+  return (typeof fromParams === 'number' ? fromParams : undefined) || doc.dimension || null
+})
+
+const storeDocSummary = computed(() => {
+  const doc = selectedEmbeddedDocument.value
+  if (!doc) return ''
+  return [
+    doc.file_name || doc.doc_name,
+    `${doc.total_items || doc.total} 条向量`,
+    doc.embedding_model_display_name || doc.embedding_model_name,
+    `维度 ${storeDocDimension.value ?? '-'}`,
+  ].join(' · ')
+})
+
+const storeTargetSummary = computed(() => {
+  const col = selectedCollection.value
+  if (!col) return ''
+  return [
+    selectedVectorDb.value?.provider_display_name,
+    selectedVectorDb.value?.vector_db_display_name,
+    col.name,
+    `维度 ${col.dimension}`,
+  ].filter(Boolean).join(' · ')
 })
 
 const canStartVectorStore = computed(() => {
@@ -567,7 +608,6 @@ const loadCollections = async () => {
 }
 
 const loadEmbeddedDocuments = async () => {
-  if (!selectedCollection.value) return
   loadingEmbeddedDocs.value = true
   embeddedDocuments.value = []
   try {
@@ -589,22 +629,39 @@ const loadEmbeddedDocuments = async () => {
 }
 
 const handleVectorDbChange = () => {
+  // 嵌入文档与数据库/集合相互独立，切库只需重置集合并重建列映射
   selectedCollection.value = null
-  selectedEmbeddedDocument.value = null
-  embeddedDocuments.value = []
   resetFieldMapState()
   loadCollections()
 }
 
 const handleCollectionChange = () => {
-  selectedEmbeddedDocument.value = null
-  resetFieldMapState()
-  loadEmbeddedDocuments()
+  // 集合变更后按新 Schema 重建列映射（嵌入文档与集合相互独立，不重置选择）
+  if (selectedEmbeddedDocument.value) {
+    loadRecordPreview()
+  } else {
+    resetFieldMapState()
+  }
 }
 
 const handleEmbeddedDocumentChange = () => {
   loadRecordPreview()
 }
+
+const formatDuration = (milliseconds?: number) => {
+  if (!milliseconds || milliseconds < 1000) return '计算中'
+  const seconds = Math.round(milliseconds / 1000)
+  const minutes = Math.floor(seconds / 60)
+  return minutes ? `${minutes}分${seconds % 60}秒` : `${seconds}秒`
+}
+
+const formatThroughput = (value?: number) => (
+  value && value > 0 ? `${value.toFixed(1)} 条/秒` : '计算中'
+)
+
+const formatEta = (seconds?: number) => (
+  seconds && seconds > 0 ? formatDuration(seconds * 1000) : '计算中'
+)
 
 // 行内点击「写入向量」时，锁定当前 collection 作为写入目标
 const handleOpenStoreModal = async (targetCollection: CollectionInfo) => {
@@ -620,7 +677,9 @@ const handleOpenStoreModal = async (targetCollection: CollectionInfo) => {
   await loadCollections()
   const foundCol = collections.value.find(c => c.name === targetCollection.name)
   selectedCollection.value = foundCol || targetCollection
-  handleCollectionChange()
+  selectedEmbeddedDocument.value = null
+  resetFieldMapState()
+  loadEmbeddedDocuments()
   showStoreDialog.value = true
 }
 
@@ -638,6 +697,11 @@ const applyStoreStreamEvent = (event: {
   message?: string
   error?: string
   batch_index?: number
+  elapsed_ms?: number
+  throughput_per_second?: number
+  eta_seconds?: number
+  retry_count?: number
+  concurrency?: number
 }) => {
   if (event.type === 'started') {
     // 任务已启动：立刻显示 0/N 初始进度，点击后无需等首批写入完成
@@ -651,6 +715,11 @@ const applyStoreStreamEvent = (event: {
       current,
       total,
       percent: total > 0 ? Math.round((current / total) * 100) : 0,
+      elapsedMs: event.elapsed_ms,
+      throughputPerSecond: event.throughput_per_second,
+      etaSeconds: event.eta_seconds,
+      retryCount: event.retry_count,
+      concurrency: event.concurrency,
     }
     if (event.error) {
       storeLastBatchError = event.error
@@ -705,6 +774,11 @@ const { resume: resumeStoreJob } = useResumePipelineJob(
       current,
       total,
       percent: total > 0 ? Math.round((current / total) * 100) : Number(job.progress?.value || 0),
+      elapsedMs: Number(job.progress?.elapsed_ms || 0) || undefined,
+      throughputPerSecond: Number(job.progress?.throughput_per_second || 0) || undefined,
+      etaSeconds: Number(job.progress?.eta_seconds || 0) || undefined,
+      retryCount: Number(job.progress?.retry_count || 0) || undefined,
+      concurrency: Number(job.progress?.concurrency || 0) || undefined,
     }
   },
 )
@@ -719,10 +793,8 @@ const handleStartVectorStore = async () => {
   storeLoading.value = true
   storeProgress.value = { current: 0, total: 0, percent: 0 }
 
-  const dimension = selectedEmbeddedDocument.value.dimension ||
-    (typeof selectedEmbeddedDocument.value.embedding_params?.dimension === 'number'
-      ? selectedEmbeddedDocument.value.embedding_params.dimension
-      : undefined) || 0
+  const dimension = storeDocDimension.value || 0
+  const batchSize = storeBatchSize.value > 0 ? storeBatchSize.value : 256
 
   try {
     storeAbortController = new AbortController()
@@ -737,7 +809,7 @@ const handleStartVectorStore = async () => {
         vector_db_name: selectedVectorDb.value.vector_db_name,
         collection_name: selectedCollection.value.name,
         dimension,
-        batch_size: 256,
+        batch_size: batchSize,
         field_map: Object.keys(activeFieldMap.value).length > 0 ? activeFieldMap.value : undefined,
         schema_types: Object.keys(schemaTypes.value).length > 0 ? schemaTypes.value : undefined,
       },
@@ -763,14 +835,13 @@ const handleStartVectorStore = async () => {
 watch(activeTab, () => {
   selectedVectorDb.value = null
   selectedCollection.value = null
-  selectedEmbeddedDocument.value = null
   collections.value = []
-  embeddedDocuments.value = []
   resetFieldMapState()
 })
 
 onMounted(() => {
   loadVectorDatabases()
+  loadEmbeddedDocuments()
   void (async () => {
     try {
       await resumeStoreJob()

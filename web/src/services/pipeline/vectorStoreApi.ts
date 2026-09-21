@@ -80,6 +80,11 @@ export type VectorStoreStreamEvent =
       batch_size?: number
       failed_in_batch?: number
       error?: string
+      elapsed_ms?: number
+      throughput_per_second?: number
+      eta_seconds?: number
+      retry_count?: number
+      concurrency?: number
     }
   | {
       type: 'done'

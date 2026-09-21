@@ -1240,17 +1240,20 @@ const submitCreate = async () => {
       enable_hybrid_search: isMilvus.value && enableHybridSearch.value,
     }
 
+    // payload.parameters 在请求类型中可选；用局部常量承载后续按库注入
+    const parameters = payload.parameters ?? (payload.parameters = {})
+
     // 针对 Milvus 注入官方特定参数
     if (isMilvus.value) {
       payload.metric_type = formData.metric_type || 'COSINE'
       payload.vector_type = formData.vector_type || 'FLOAT_VECTOR'
-      payload.parameters.enable_dynamic_field = enableDynamicField.value
-      payload.parameters.auto_id = milvusAutoId.value
-      payload.parameters.id_type = milvusIdType.value
-      payload.parameters.index_type = milvusIndexType.value
-      payload.parameters.consistency_level = milvusConsistencyLevel.value
-      payload.parameters.num_shards = milvusNumShards.value || 1
-      payload.parameters.num_partitions = milvusNumPartitions.value || 1
+      parameters.enable_dynamic_field = enableDynamicField.value
+      parameters.auto_id = milvusAutoId.value
+      parameters.id_type = milvusIdType.value
+      parameters.index_type = milvusIndexType.value
+      parameters.consistency_level = milvusConsistencyLevel.value
+      parameters.num_shards = milvusNumShards.value || 1
+      parameters.num_partitions = milvusNumPartitions.value || 1
     }
 
     // 针对 DashVector 注入官方特定参数
@@ -1268,12 +1271,12 @@ const submitCreate = async () => {
     // 针对 Chroma 注入官方元数据与 HNSW 参数
     if (isChroma.value) {
       payload.metric_type = chromaSpace.value
-      payload.parameters['hnsw:space'] = chromaSpace.value
-      if (chromaConstructionEf.value) payload.parameters['hnsw:construction_ef'] = Number(chromaConstructionEf.value)
-      if (chromaM.value) payload.parameters['hnsw:M'] = Number(chromaM.value)
-      if (chromaSearchEf.value) payload.parameters['hnsw:search_ef'] = Number(chromaSearchEf.value)
-      if (chromaBatchSize.value) payload.parameters['hnsw:batch_size'] = Number(chromaBatchSize.value)
-      if (chromaSyncThreshold.value) payload.parameters['hnsw:sync_threshold'] = Number(chromaSyncThreshold.value)
+      parameters['hnsw:space'] = chromaSpace.value
+      if (chromaConstructionEf.value) parameters['hnsw:construction_ef'] = Number(chromaConstructionEf.value)
+      if (chromaM.value) parameters['hnsw:M'] = Number(chromaM.value)
+      if (chromaSearchEf.value) parameters['hnsw:search_ef'] = Number(chromaSearchEf.value)
+      if (chromaBatchSize.value) parameters['hnsw:batch_size'] = Number(chromaBatchSize.value)
+      if (chromaSyncThreshold.value) parameters['hnsw:sync_threshold'] = Number(chromaSyncThreshold.value)
     }
 
     const res = await createCollection(

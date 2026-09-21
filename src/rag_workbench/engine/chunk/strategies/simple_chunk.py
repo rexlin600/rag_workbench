@@ -7,8 +7,8 @@ from typing import Any, Dict, List
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from rag_workbench.schemas.pipeline.dto.load_structure_dto import Document
 from rag_workbench.engine.chunk.base import BaseChunkStrategy
+from rag_workbench.schemas.pipeline.dto.load_structure_dto import Document
 
 
 class SimpleChunk(BaseChunkStrategy):

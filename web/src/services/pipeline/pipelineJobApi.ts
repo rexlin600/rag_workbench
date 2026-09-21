@@ -20,6 +20,11 @@ export interface PipelineJobInfo {
     message?: string
     current?: number
     total?: number
+    elapsed_ms?: number
+    throughput_per_second?: number
+    eta_seconds?: number
+    retry_count?: number
+    concurrency?: number
   }
   result?: Record<string, unknown> | null
   error?: string | null
