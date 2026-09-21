@@ -172,6 +172,9 @@ class EmbeddingDocumentService:
         else:
             raise ValueError(f"不支持的源类型: {source_type}，必须是 'loaded' 或 'chunked'")
 
+        # 上游产物ID：嵌入产物的来源（切块产物或加载产物）
+        upstream_artifact_id = metadata.get("id")
+
         model_config = {
             "dimensions": embedding_model.dimensions,
             "is_local": embedding_model.is_local,
@@ -294,6 +297,14 @@ class EmbeddingDocumentService:
             item_type="document"
         )
 
+        from rag_workbench.studio.services.pipeline.artifact_registry_service import (
+            register_artifact_safely,
+        )
+        register_artifact_safely(
+            db, "embed", result_metadata.model_dump(), output_path,
+            upstream_artifact_id=upstream_artifact_id,
+        )
+
         return {
             "success": True,
             "file_path": str(output_path),
@@ -412,6 +423,9 @@ class EmbeddingDocumentService:
                     documents.append({"content": str(chunk), "chunk_id": "", "record": None})
         else:
             raise ValueError(f"不支持的源类型: {source_type}")
+
+        # 上游产物ID：嵌入产物的来源（切块产物或加载产物）
+        upstream_artifact_id = metadata.get("id")
 
         model_config = {
             "dimensions": embedding_model.dimensions,
@@ -578,6 +592,14 @@ class EmbeddingDocumentService:
             metadata=result_metadata.model_dump(),
             items_generator=(item for item in embedded_items),
             item_type="document",
+        )
+
+        from rag_workbench.studio.services.pipeline.artifact_registry_service import (
+            register_artifact_safely,
+        )
+        register_artifact_safely(
+            db, "embed", result_metadata.model_dump(), output_path,
+            upstream_artifact_id=upstream_artifact_id,
         )
 
         yield {

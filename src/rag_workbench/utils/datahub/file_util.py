@@ -3,8 +3,17 @@
 增加了 .idx 索引支持，解决大文件分页卡顿问题
 """
 import json
+import os
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
+
+
+def _cleanup_tmp_file(tmp_path: Path) -> None:
+    """写入失败或成功替换后清理临时文件（替换成功时文件已不存在）"""
+    try:
+        tmp_path.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def _path_to_json_string(path: Path) -> str:
@@ -92,6 +101,7 @@ def write_jsonl_file(
     """
     写入 JSONL 格式文件，并同步生成索引
     """
+    tmp_path = file_path.with_suffix(file_path.suffix + ".tmp")
     try:
         file_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -100,7 +110,8 @@ def write_jsonl_file(
 
         offsets = []
         # 使用二进制模式写入或确保 tell() 返回的是字节偏移
-        with open(file_path, "w", encoding="utf-8", newline='\n') as f:
+        # 先写临时文件再原子替换，进程中断不会留下半截产物
+        with open(tmp_path, "w", encoding="utf-8", newline='\n') as f:
             # 写入 Metadata
             offsets.append(f.tell())
             metadata_line = json.dumps({"type": "metadata", **metadata_serializable}, ensure_ascii=False)
@@ -112,11 +123,15 @@ def write_jsonl_file(
                 item_line = json.dumps({"type": item_type, **item}, ensure_ascii=False)
                 f.write(item_line + "\n")
 
+        os.replace(tmp_path, file_path)
+
         # 保存索引
         _save_index(_get_index_path(file_path), offsets)
 
     except Exception as e:
         raise ValueError(f"写入 JSONL 文件失败 {file_path}: {str(e)}") from None
+    finally:
+        _cleanup_tmp_file(tmp_path)
 
 
 def write_jsonl_file_streaming(
@@ -128,12 +143,14 @@ def write_jsonl_file_streaming(
     """
     流式写入 JSONL 格式文件，并同步生成索引
     """
+    tmp_path = file_path.with_suffix(file_path.suffix + ".tmp")
     try:
         file_path.parent.mkdir(parents=True, exist_ok=True)
         metadata_serializable = _convert_paths_to_strings(metadata)
 
         offsets = []
-        with open(file_path, "w", encoding="utf-8", newline='\n') as f:
+        # 先写临时文件再原子替换，进程中断不会留下半截产物
+        with open(tmp_path, "w", encoding="utf-8", newline='\n') as f:
             # 写入 Metadata
             offsets.append(f.tell())
             metadata_line = json.dumps({"type": "metadata", **metadata_serializable}, ensure_ascii=False)
@@ -146,9 +163,13 @@ def write_jsonl_file_streaming(
                 f.write(item_line + "\n")
                 f.flush()
 
+        os.replace(tmp_path, file_path)
+
         _save_index(_get_index_path(file_path), offsets)
     except Exception as e:
         raise ValueError(f"流式写入 JSONL 文件失败 {file_path}: {str(e)}") from None
+    finally:
+        _cleanup_tmp_file(tmp_path)
 
 
 def read_jsonl_metadata(file_path: Path) -> Optional[Dict[str, Any]]:

@@ -89,6 +89,7 @@ async def get_loaded_document_detail(
 @log_api_call
 async def delete_loaded_document(
     file_id: str,
+    cascade: bool = Query(False, description="存在下游切块/嵌入产物时是否级联删除"),
     session: AsyncSession = Depends(get_session),
 ):
     """
@@ -96,6 +97,7 @@ async def delete_loaded_document(
 
     Args:
         file_id: 文件ID（UUID，无横线）
+        cascade: 存在下游产物时是否级联删除
         session: 数据库会话（依赖注入）
 
     Returns:
@@ -103,10 +105,11 @@ async def delete_loaded_document(
     """
     try:
         service = LoadedDocumentService(session)
-        result = await service.delete_loaded_document(file_id)
+        result = await service.delete_loaded_document(file_id, cascade=cascade)
 
         if not result["success"]:
-            raise HTTPException(status_code=404, detail=result["message"])
+            status_code = 409 if "下游产物" in result.get("message", "") else 404
+            raise HTTPException(status_code=status_code, detail=result["message"])
 
         return result
     except HTTPException:

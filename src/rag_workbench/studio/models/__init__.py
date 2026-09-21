@@ -1,6 +1,10 @@
 from rag_workbench.studio.models.chunking_strategy import ChunkingStrategy, ChunkingStrategyBase
-from rag_workbench.studio.models.collection_metadata import CollectionMetadata, CollectionMetadataBase
+from rag_workbench.studio.models.collection_metadata import (
+    CollectionMetadata,
+    CollectionMetadataBase,
+)
 from rag_workbench.studio.models.document_loader import DocumentLoader, DocumentLoaderBase
+from rag_workbench.studio.models.pipeline_artifact import PipelineArtifact, PipelineArtifactBase
 
 __all__ = [
     "ChunkingStrategy",
@@ -9,4 +13,6 @@ __all__ = [
     "CollectionMetadataBase",
     "DocumentLoader",
     "DocumentLoaderBase",
+    "PipelineArtifact",
+    "PipelineArtifactBase",
 ]

@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
+from rag_workbench.engine.chunk.factory import ChunkStrategyFactory
 from rag_workbench.engine.structured.record_util import (
     RECORD_STRATEGY_CODE,
     RECORD_UNSUPPORTED_MESSAGE,
@@ -23,8 +24,9 @@ from rag_workbench.schemas.pipeline.dto.load_structure_dto import (
     ChunkingMetadata,
     Document,
 )
-from rag_workbench.studio.services.configuration.chunk_configuration_service import ChunkConfigurationService
-from rag_workbench.engine.chunk.factory import ChunkStrategyFactory
+from rag_workbench.studio.services.configuration.chunk_configuration_service import (
+    ChunkConfigurationService,
+)
 from rag_workbench.utils.parameter_util import extract_default_values
 from rag_workbench.utils.tokenizer_util import count_tokens
 
@@ -91,6 +93,7 @@ class ChunkDocumentService:
             raise ValueError(f"未找到文件ID为 '{file_id}' 的已加载文档")
 
         metadata = loaded_documents.get("metadata", {})
+        loaded_artifact_id = metadata.get("id")
         documents_data = loaded_documents.get("documents", [])
         loading_info = metadata.get("loading", {})
         if chunk_strategy_code == RECORD_STRATEGY_CODE and not is_record_chunk_source(
@@ -270,6 +273,14 @@ class ChunkDocumentService:
         end_time = time.time()
         chunk_duration = round(end_time - start_time, 2)
         result_metadata.chunk.chunk_duration = chunk_duration
+
+        from rag_workbench.studio.services.pipeline.artifact_registry_service import (
+            register_artifact_safely,
+        )
+        register_artifact_safely(
+            db, "chunk", result_metadata.model_dump(), output_path,
+            upstream_artifact_id=loaded_artifact_id,
+        )
 
         self.logger.info(
             "[文档切块] 状态=完成 策略=%s chunk数=%d 耗时秒=%.3f",

@@ -1,3 +1,10 @@
+"""
+已加载文档服务层
+
+列表/详情/删除以产物登记表（studio_pipeline_artifacts）为数据源；
+登记表未命中的存量文件回退目录扫描，保证升级前产物仍可访问。
+"""
+
 import asyncio
 import json
 import logging
@@ -55,23 +62,6 @@ class LoadedDocumentService:
         json_files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
         return json_files
 
-    def _load_json_file(self, file_path: Path) -> Optional[Dict[str, Any]]:
-        """
-        加载 JSONL 文件
-
-        Args:
-            file_path: 文件路径
-
-        Returns:
-            Dict[str, Any]: 文件内容，如果加载失败则返回 None
-        """
-        try:
-            from rag_workbench.utils.datahub.file_util import read_jsonl_file
-            return read_jsonl_file(file_path)
-        except Exception as e:
-            self.logger.error("加载文件失败 路径=%s 错误=%s", file_path, e)
-            return None
-
     def _load_metadata_only(self, file_path: Path) -> Optional[Dict[str, Any]]:
         """
         只读取文件的 metadata（优化：只读第一行）
@@ -93,7 +83,7 @@ class LoadedDocumentService:
         self, page: int = 1, page_size: int = 20, search: Optional[str] = None
     ) -> Dict[str, Any]:
         """
-        分页查询加载文档列表
+        分页查询加载文档列表（数据源：产物登记表）
 
         Args:
             page: 页码，从1开始
@@ -104,55 +94,58 @@ class LoadedDocumentService:
             包含文档列表和分页信息的字典
         """
         try:
-            json_files = self._get_all_json_files()
+            from rag_workbench.studio.services.pipeline.artifact_registry_service import (
+                with_registry,
+            )
 
-            if search:
-                search_lower = search.lower()
-                json_files = [f for f in json_files if search_lower in f.stem.lower()]
+            def _query(registry):
+                return self._list_from_registry_sync(registry, page, page_size, search)
 
-            total = len(json_files)
-            offset = (page - 1) * page_size
-            paginated_files = json_files[offset : offset + page_size]
-
-            items = []
-            for file_path in paginated_files:
-                metadata = self._load_metadata_only(file_path)
-                if metadata:
-                    loading = metadata.get("loading", {})
-                    items.append(
-                        LoadedDocumentListItem(
-                            id=metadata.get("id", ""),
-                            doc_id=metadata.get("doc_id", ""),
-                            doc_name=metadata.get("doc_name", ""),
-                            doc_category=metadata.get("doc_category"),
-                            doc_size=metadata.get("doc_size"),
-                            timestamp=metadata.get("timestamp", ""),
-                            loading_code=loading.get("loading_code", ""),
-                            loading_name=loading.get("loading_name", ""),
-                            loading_params=loading.get("loading_params", {}),
-                            loading_duration=loading.get("loading_duration", 0.0),
-                            file_path=str(file_path),
-                            result_file_size=file_path.stat().st_size if file_path.exists() else 0,
-                        )
-                    )
-
-            total_pages = (total + page_size - 1) // page_size if total > 0 else 0
-
-            return {
-                "success": True,
-                "data": LoadedDocumentListResponse(
-                    items=items,
-                    pagination=PaginationInfo(
-                        page=page,
-                        page_size=page_size,
-                        total=total,
-                        total_pages=total_pages,
-                    ),
-                ),
-            }
+            # 文件 I/O 与 DB 查询放线程池，避免阻塞 event loop
+            return await asyncio.to_thread(with_registry, _query)
         except Exception as e:
             self.logger.error("分页查询加载文档列表失败 错误=%s", e)
             raise
+
+    def _list_from_registry_sync(
+        self, registry, page: int, page_size: int, search: Optional[str]
+    ) -> Dict[str, Any]:
+        """按登记表构建加载文档列表（同步）"""
+        rows, total = registry.list_paginated("load", page, page_size, search)
+
+        items = []
+        for row in rows:
+            items.append(
+                LoadedDocumentListItem(
+                    id=row.artifact_id,
+                    doc_id=row.doc_id,
+                    doc_name=row.doc_name or "",
+                    doc_category=row.doc_category,
+                    doc_size=row.doc_size,
+                    timestamp=(row.metadata_json or {}).get("timestamp", ""),
+                    loading_code=row.stage_code or "",
+                    loading_name=row.stage_name or "",
+                    loading_params=row.stage_params or {},
+                    loading_duration=row.duration_seconds or 0.0,
+                    file_path=row.file_path,
+                    result_file_size=row.file_size or 0,
+                )
+            )
+
+        total_pages = (total + page_size - 1) // page_size if total > 0 else 0
+
+        return {
+            "success": True,
+            "data": LoadedDocumentListResponse(
+                items=items,
+                pagination=PaginationInfo(
+                    page=page,
+                    page_size=page_size,
+                    total=total,
+                    total_pages=total_pages,
+                ),
+            ),
+        }
 
     async def get_loaded_document_by_id(
         self, file_id: str, page: int = 1, page_size: int = 20
@@ -169,94 +162,140 @@ class LoadedDocumentService:
             包含文档详情的字典，如果不存在则返回 None
         """
         try:
+            from rag_workbench.studio.services.pipeline.artifact_registry_service import (
+                with_registry,
+            )
             from rag_workbench.utils.datahub.file_util import count_jsonl_items, read_jsonl_items
 
-            json_files = self._get_all_json_files()
+            def _resolve(registry):
+                row = registry.find_latest_load_by_doc_id(file_id)
+                return row.file_path if row else None
 
-            for file_path in json_files:
-                metadata = self._load_metadata_only(file_path)
-                if metadata and metadata.get("doc_id") == file_id:
-                    raw_documents = read_jsonl_items(
-                        file_path, page=page, page_size=page_size, item_type="document"
-                    )
+            file_path_str = await asyncio.to_thread(with_registry, _resolve)
 
-                    documents = []
-                    for raw_doc in raw_documents:
-                        if isinstance(raw_doc, dict):
-                            content = raw_doc.get("content", "")
-                            documents.append({
-                                "document_id": raw_doc.get("id", ""),
-                                "content": content,
-                                "word_count": raw_doc.get("word_count", len(content) if content else 0),
-                            })
+            target_file: Optional[Path] = None
+            if file_path_str and Path(file_path_str).exists():
+                target_file = Path(file_path_str)
+            else:
+                # 回退：登记表未命中时按目录扫描兜底
+                for file_path in self._get_all_json_files():
+                    metadata = self._load_metadata_only(file_path)
+                    if metadata and metadata.get("doc_id") == file_id:
+                        target_file = file_path
+                        break
 
-                    loading_info = metadata.get("loading", {})
-                    total = loading_info.get("total")
-                    if total is None:
-                        total = count_jsonl_items(file_path, item_type="document")
+            if target_file is None:
+                return None
 
-                    if metadata:
-                        detail = LoadedDocumentDetail(
-                            metadata=metadata,
-                            documents=documents,
-                        )
-                        return {
-                            "success": True,
-                            "data": detail,
-                            "pagination": {
-                                "page": page,
-                                "page_size": page_size,
-                                "total": total,
-                                "total_pages": (total + page_size - 1) // page_size if total > 0 else 0,
-                            }
-                        }
-            return None
+            file_path = target_file
+            metadata = self._load_metadata_only(file_path) or {}
+            raw_documents = read_jsonl_items(
+                file_path, page=page, page_size=page_size, item_type="document"
+            )
+
+            documents = []
+            for raw_doc in raw_documents:
+                if isinstance(raw_doc, dict):
+                    content = raw_doc.get("content", "")
+                    documents.append({
+                        "document_id": raw_doc.get("id", ""),
+                        "content": content,
+                        "word_count": raw_doc.get("word_count", len(content) if content else 0),
+                    })
+
+            loading_info = metadata.get("loading", {})
+            total = loading_info.get("total")
+            if total is None:
+                total = count_jsonl_items(file_path, item_type="document")
+
+            detail = LoadedDocumentDetail(
+                metadata=metadata,
+                documents=documents,
+            )
+            return {
+                "success": True,
+                "data": detail,
+                "pagination": {
+                    "page": page,
+                    "page_size": page_size,
+                    "total": total,
+                    "total_pages": (total + page_size - 1) // page_size if total > 0 else 0,
+                }
+            }
         except Exception as e:
             self.logger.error("查询加载文档详情失败 错误=%s", e)
             raise
 
-    async def delete_loaded_document(self, file_id: str) -> Dict[str, Any]:
+    async def delete_loaded_document(
+        self, file_id: str, cascade: bool = False
+    ) -> Dict[str, Any]:
         """
-        删除加载文档
+        删除加载文档（登记表校验下游产物，cascade=True 时级联删除）
 
         Args:
             file_id: 文件ID（UUID，无横线）
+            cascade: 是否级联删除下游切块/嵌入产物
 
         Returns:
             包含删除结果的字典
         """
         try:
-            json_files = self._get_all_json_files()
+            from rag_workbench.studio.services.pipeline.artifact_registry_service import (
+                with_registry,
+            )
 
-            for file_path in json_files:
+            def _delete(registry):
+                return self._delete_with_registry_sync(registry, file_id, cascade)
+
+            return await asyncio.to_thread(with_registry, _delete)
+        except Exception as e:
+            self.logger.error("删除加载文档失败 错误=%s", e)
+            raise
+
+    def _delete_with_registry_sync(self, registry, file_id: str, cascade: bool) -> Dict[str, Any]:
+        """登记表删除（同步）：命中则校验下游，未命中回退目录扫描"""
+        row = registry.find_latest_load_by_doc_id(file_id)
+        if row is None:
+            return self._delete_by_scan(file_id)
+
+        ok, message, cascade_deleted = registry.delete(row, cascade=cascade)
+        result: Dict[str, Any] = {"success": ok, "message": message}
+        if cascade_deleted:
+            result["cascade_deleted"] = cascade_deleted
+        return result
+
+    def _delete_by_scan(self, file_id: str) -> Dict[str, Any]:
+        """目录扫描兜底删除（登记表无该产物时的旧行为）"""
+        try:
+            from rag_workbench.utils.datahub.file_util import delete_jsonl_file
+
+            for file_path in self._get_all_json_files():
                 metadata = self._load_metadata_only(file_path)
-                if metadata:
-                    if metadata.get("doc_id") == file_id:
-                        try:
-                            from rag_workbench.utils.datahub.file_util import delete_jsonl_file
-                            if delete_jsonl_file(file_path):
-                                return {
-                                    "success": True,
-                                    "message": "删除成功",
-                                }
-                            else:
-                                return {
-                                    "success": False,
-                                    "message": "文件删除失败或文件不存在",
-                                }
-                        except Exception as e:
-                            self.logger.error("删除文件失败 路径=%s 错误=%s", file_path, e)
+                if metadata and metadata.get("doc_id") == file_id:
+                    try:
+                        if delete_jsonl_file(file_path):
+                            return {
+                                "success": True,
+                                "message": "删除成功",
+                            }
+                        else:
                             return {
                                 "success": False,
-                                "message": f"删除文件失败: {str(e)}",
+                                "message": "文件删除失败或文件不存在",
                             }
+                    except Exception as e:
+                        self.logger.error("删除文件失败 路径=%s 错误=%s", file_path, e)
+                        return {
+                            "success": False,
+                            "message": f"删除文件失败: {str(e)}",
+                        }
 
             return {
                 "success": False,
                 "message": f"未找到文件ID为 '{file_id}' 的加载文档",
             }
         except Exception as e:
-            self.logger.error("删除加载文档失败 错误=%s", e)
+            self.logger.error("目录扫描删除加载文档失败 错误=%s", e)
             raise
 
     async def get_loaded_document_by_id_stream(
@@ -280,7 +319,10 @@ class LoadedDocumentService:
                 - {"type": "error", "message": str}
         """
         try:
-            from rag_workbench.utils.datahub.file_util import count_jsonl_items, read_jsonl_items_batch
+            from rag_workbench.utils.datahub.file_util import (
+                count_jsonl_items,
+                read_jsonl_items_batch,
+            )
 
             yield json.dumps({"type": "progress", "value": 10, "message": "正在查找文件..."})
             await asyncio.sleep(0)

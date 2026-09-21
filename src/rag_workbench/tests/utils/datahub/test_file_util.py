@@ -207,3 +207,55 @@ class TestReadJsonlItems:
 
     def test_missing_file_returns_empty(self, tmp_path):
         assert read_jsonl_items(tmp_path / "no.jsonl") == []
+
+
+class TestAtomicWrite:
+    """原子写：先写 .tmp 再替换，失败不留半截产物"""
+
+    def test_write_leaves_no_tmp_file(self, tmp_path):
+        file_path = tmp_path / "f.jsonl"
+        write_jsonl_file(file_path, {}, [{"x": 1}])
+        assert file_path.exists()
+        assert list(tmp_path.glob("*.tmp")) == []
+
+    def test_streaming_write_leaves_no_tmp_file(self, tmp_path):
+        file_path = tmp_path / "f.jsonl"
+        write_jsonl_file_streaming(file_path, {}, iter([{"x": 1}]))
+        assert file_path.exists()
+        assert list(tmp_path.glob("*.tmp")) == []
+
+    def test_failed_streaming_write_creates_no_target(self, tmp_path):
+        file_path = tmp_path / "f.jsonl"
+
+        def broken_gen():
+            yield {"ok": 1}
+            raise RuntimeError("生成器中断")
+
+        try:
+            write_jsonl_file_streaming(file_path, {}, broken_gen())
+        except ValueError:
+            pass
+        assert not file_path.exists()
+        assert list(tmp_path.glob("*.tmp")) == []
+
+    def test_failed_streaming_write_preserves_existing_file(self, tmp_path):
+        file_path = tmp_path / "f.jsonl"
+        write_jsonl_file(file_path, {"version": 1}, [])
+
+        def broken_gen():
+            raise RuntimeError("写盘中断")
+            yield  # pragma: no cover
+
+        try:
+            write_jsonl_file_streaming(file_path, {"version": 2}, broken_gen())
+        except ValueError:
+            pass
+        result = read_jsonl_file(file_path)
+        assert result["metadata"]["version"] == 1
+        assert list(tmp_path.glob("*.tmp")) == []
+
+    def test_write_index_generated_after_replace(self, tmp_path):
+        file_path = tmp_path / "f.jsonl"
+        write_jsonl_file(file_path, {}, [{"x": 1}, {"x": 2}])
+        assert file_path.with_suffix(file_path.suffix + ".idx").exists()
+        assert count_jsonl_items(file_path) == 2

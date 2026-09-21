@@ -14,7 +14,9 @@ for _path in (str(_SRC_DIR),):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from rag_workbench.utils.runtime_paths_util import RUNTIME_CACHE_ROOT as _RUNTIME_CACHE_ROOT  # noqa: E402
+from rag_workbench.utils.runtime_paths_util import (
+    RUNTIME_CACHE_ROOT as _RUNTIME_CACHE_ROOT,  # noqa: E402
+)
 
 _HF_CACHE_ROOT = _RUNTIME_CACHE_ROOT / "huggingface"
 _HF_CACHE_ROOT.mkdir(parents=True, exist_ok=True)
@@ -31,10 +33,10 @@ from fastapi.responses import JSONResponse  # noqa: E402
 import rag_workbench.models  # noqa: F401, E402
 import rag_workbench.rag.models  # noqa: F401, E402
 import rag_workbench.studio.models  # noqa: F401, E402
-from rag_workbench.core.middleware import RequestIdMiddleware  # noqa: E402
 from rag_workbench.core.config import APP_NAME, APP_VERSION, CORS_ORIGINS  # noqa: E402
 from rag_workbench.core.database import check_db_connection, close_database, init_db  # noqa: E402
 from rag_workbench.core.logger import configure_third_party_loggers, setup_logger  # noqa: E402
+from rag_workbench.core.middleware import RequestIdMiddleware  # noqa: E402
 from rag_workbench.core.openapi import (  # noqa: E402
     OPENAPI_DESCRIPTION,
     OPENAPI_TAGS,
@@ -86,6 +88,19 @@ async def lifespan(app: FastAPI):
             if db_ok:
                 await init_db()
                 logger.info("[启动] 数据库初始化完成")
+
+                # 产物登记表存量回填：为升级前已产生的产物文件补登记（幂等）
+                try:
+                    import asyncio as _backfill_asyncio
+
+                    from rag_workbench.studio.services.pipeline.artifact_registry_service import (
+                        backfill_artifacts_from_dirs,
+                    )
+                    registered = await _backfill_asyncio.to_thread(backfill_artifacts_from_dirs)
+                    if registered:
+                        logger.info("[启动] 产物登记存量回填完成 数量=%d", registered)
+                except Exception as e:
+                    logger.warning("[启动] 产物登记存量回填失败 错误=%s", e)
             else:
                 logger.warning("[启动] 数据库连接失败，部分功能不可用")
         except Exception as e:

@@ -13,13 +13,15 @@ from typing import Any, AsyncGenerator, Callable, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
+from rag_workbench.engine.loader.factory import LoaderFactory
 from rag_workbench.engine.structured.record_util import extract_record_from_metadata
 from rag_workbench.schemas.pipeline.dto.load_structure_dto import (
     LoadingInfo,
     LoadingMetadata,
 )
-from rag_workbench.studio.services.configuration.load_configuration_service import LoadConfigurationService
-from rag_workbench.engine.loader.factory import LoaderFactory
+from rag_workbench.studio.services.configuration.load_configuration_service import (
+    LoadConfigurationService,
+)
 from rag_workbench.utils.parameter_util import extract_default_values
 
 logger = logging.getLogger(__name__)
@@ -187,6 +189,11 @@ class LoadDocumentService:
             items=documents_list,
             item_type="document"
         )
+
+        from rag_workbench.studio.services.pipeline.artifact_registry_service import (
+            register_artifact_safely,
+        )
+        register_artifact_safely(db, "load", result_metadata.model_dump(), output_path)
 
         return {
             "success": True,
@@ -363,6 +370,11 @@ class LoadDocumentService:
             load_duration = round(end_time - start_time, 2)
 
             result_metadata.loading.loading_duration = load_duration
+
+            from rag_workbench.studio.services.pipeline.artifact_registry_service import (
+                register_artifact_safely,
+            )
+            register_artifact_safely(db, "load", result_metadata.model_dump(), output_path)
 
             done_event = json.dumps({
                 "type": "done",
