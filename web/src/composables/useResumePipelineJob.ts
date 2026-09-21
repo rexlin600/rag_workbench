@@ -44,7 +44,8 @@ export function useResumePipelineJob<T extends { type?: string }>(
       return true
     }
     if (job.status === 'error') {
-      applyEvent({ type: 'error', message: job.error || '后台任务失败' } as T)
+      // 合成的错误事件只携带公共字段，与具体页面的事件联合类型无静态重叠
+      applyEvent({ type: 'error', message: job.error || '后台任务失败' } as unknown as T)
       markJobFinished(jobType, 'error')
       return true
     }

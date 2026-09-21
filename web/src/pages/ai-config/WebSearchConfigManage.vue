@@ -198,7 +198,6 @@
                 :class="parametersError ? 'border-red-400 focus:ring-red-400' : 'border-gray-300 focus:ring-blue-500'"
                 class="w-full px-2.5 py-2 border rounded-lg focus:ring-2 focus:border-blue-400 text-xs font-mono resize-none bg-white transition-all"
                 :placeholder="providerPreset?.parametersHint || '{ }'"
-                placeholder='{ "search_depth": "advanced", "include_domains": [] }'
               ></textarea>
               <p v-if="parametersError" class="text-xs text-red-500 mt-1">{{ parametersError }}</p>
             </div>

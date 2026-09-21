@@ -288,36 +288,37 @@ async function send() {
   // unrelated render (for example when streaming flips to false).
   answer = messages.value[messages.value.length - 1]!
   streaming.value = true; controller = new AbortController(); scrollToBottom('auto')
+
+  let pendingReasoning = ''
+  let pendingAnswer = ''
+  let flushFrame: number | undefined
+  let flushRunning = false
+  const flushDeltas = async () => {
+    if (flushRunning || (!pendingReasoning && !pendingAnswer)) return
+    flushRunning = true
+    const reasoning = pendingReasoning; const answerDelta = pendingAnswer
+    pendingReasoning = ''; pendingAnswer = ''
+    if (reasoning) appendReasoning(answer, reasoning)
+    if (answerDelta) answer.content += answerDelta
+    await nextTick()
+    messagesEl.value?.scrollTo({ top: messagesEl.value.scrollHeight, behavior: 'auto' })
+    flushRunning = false
+    if (pendingReasoning || pendingAnswer) scheduleDeltaFlush()
+  }
+  const scheduleDeltaFlush = () => {
+    if (flushFrame !== undefined) return
+    flushFrame = requestAnimationFrame(() => {
+      flushFrame = undefined
+      void flushDeltas()
+    })
+  }
+  const flushPendingDeltas = async () => {
+    if (flushFrame !== undefined) cancelAnimationFrame(flushFrame)
+    flushFrame = undefined
+    await flushDeltas()
+  }
   try {
     const kb = config.value.knowledge_base; const retrieval = config.value.retrieval_config || {}; const answerConfig = config.value.answer_llm_config || {}
-    let pendingReasoning = ''
-    let pendingAnswer = ''
-    let flushFrame: number | undefined
-    let flushRunning = false
-    const flushDeltas = async () => {
-      if (flushRunning || (!pendingReasoning && !pendingAnswer)) return
-      flushRunning = true
-      const reasoning = pendingReasoning; const answerDelta = pendingAnswer
-      pendingReasoning = ''; pendingAnswer = ''
-      if (reasoning) appendReasoning(answer, reasoning)
-      if (answerDelta) answer.content += answerDelta
-      await nextTick()
-      messagesEl.value?.scrollTo({ top: messagesEl.value.scrollHeight, behavior: 'auto' })
-      flushRunning = false
-      if (pendingReasoning || pendingAnswer) scheduleDeltaFlush()
-    }
-    const scheduleDeltaFlush = () => {
-      if (flushFrame !== undefined) return
-      flushFrame = requestAnimationFrame(() => {
-        flushFrame = undefined
-        void flushDeltas()
-      })
-    }
-    const flushPendingDeltas = async () => {
-      if (flushFrame !== undefined) cancelAnimationFrame(flushFrame)
-      flushFrame = undefined
-      await flushDeltas()
-    }
     // A ReadableStream may already contain many network-delivered SSE frames.
     // Without yielding to a *later task*, the async iterator can drain those
     // frames in one turn and the browser paints only after the final event.

@@ -31,7 +31,9 @@ class TestGetStrategy:
         mock_result.scalar_one_or_none.return_value = None
         session.execute.return_value = mock_result
 
-        from rag_workbench.studio.services.pipeline.vector_store_resource_service import VectorDataManageService
+        from rag_workbench.studio.services.pipeline.vector_store_resource_service import (
+            VectorDataManageService,
+        )
 
         svc = VectorDataManageService(session=session)
         with pytest.raises(ValueError, match="未找到向量数据库"):
@@ -44,7 +46,9 @@ class TestGetStrategy:
         mock_result.scalar_one_or_none.return_value = _make_vector_db_record(enabled=False)
         session.execute.return_value = mock_result
 
-        from rag_workbench.studio.services.pipeline.vector_store_resource_service import VectorDataManageService
+        from rag_workbench.studio.services.pipeline.vector_store_resource_service import (
+            VectorDataManageService,
+        )
 
         svc = VectorDataManageService(session=session)
         with pytest.raises(ValueError, match="未启用"):
@@ -58,7 +62,9 @@ class TestQueryVectors:
         mock_strategy = MagicMock()
         mock_strategy.query_vectors.return_value = mock_list_response
 
-        from rag_workbench.studio.services.pipeline.vector_store_resource_service import VectorDataManageService
+        from rag_workbench.studio.services.pipeline.vector_store_resource_service import (
+            VectorDataManageService,
+        )
 
         svc = VectorDataManageService(session=AsyncMock())
         with patch.object(svc, "_get_strategy", new=AsyncMock(return_value=mock_strategy)):
@@ -83,7 +89,9 @@ class TestQueryVectors:
         mock_strategy = MagicMock()
         mock_strategy.query_vectors.return_value = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.vector_store_resource_service import VectorDataManageService
+        from rag_workbench.studio.services.pipeline.vector_store_resource_service import (
+            VectorDataManageService,
+        )
 
         svc = VectorDataManageService(session=AsyncMock())
         with patch.object(svc, "_get_strategy", new=AsyncMock(return_value=mock_strategy)):
@@ -109,7 +117,9 @@ class TestGetVectorById:
         mock_strategy = MagicMock()
         mock_strategy.get_vector_by_id.return_value = mock_query_result
 
-        from rag_workbench.studio.services.pipeline.vector_store_resource_service import VectorDataManageService
+        from rag_workbench.studio.services.pipeline.vector_store_resource_service import (
+            VectorDataManageService,
+        )
 
         svc = VectorDataManageService(session=AsyncMock())
         with patch.object(svc, "_get_strategy", new=AsyncMock(return_value=mock_strategy)):
@@ -131,7 +141,9 @@ class TestGetVectorById:
         mock_strategy = MagicMock()
         mock_strategy.get_vector_by_id.return_value = None
 
-        from rag_workbench.studio.services.pipeline.vector_store_resource_service import VectorDataManageService
+        from rag_workbench.studio.services.pipeline.vector_store_resource_service import (
+            VectorDataManageService,
+        )
 
         svc = VectorDataManageService(session=AsyncMock())
         with patch.object(svc, "_get_strategy", new=AsyncMock(return_value=mock_strategy)):
@@ -151,7 +163,9 @@ class TestDeleteVectors:
         mock_strategy = MagicMock()
         mock_strategy.delete_vectors.return_value = 3
 
-        from rag_workbench.studio.services.pipeline.vector_store_resource_service import VectorDataManageService
+        from rag_workbench.studio.services.pipeline.vector_store_resource_service import (
+            VectorDataManageService,
+        )
 
         svc = VectorDataManageService(session=AsyncMock())
         with patch.object(svc, "_get_strategy", new=AsyncMock(return_value=mock_strategy)):
@@ -173,7 +187,9 @@ class TestDeleteVectors:
         mock_strategy = MagicMock()
         mock_strategy.delete_vectors.return_value = 0
 
-        from rag_workbench.studio.services.pipeline.vector_store_resource_service import VectorDataManageService
+        from rag_workbench.studio.services.pipeline.vector_store_resource_service import (
+            VectorDataManageService,
+        )
 
         svc = VectorDataManageService(session=AsyncMock())
         with patch.object(svc, "_get_strategy", new=AsyncMock(return_value=mock_strategy)):

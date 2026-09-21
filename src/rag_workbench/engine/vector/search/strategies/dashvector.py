@@ -1,6 +1,7 @@
 """
 DashVector 向量存储策略
 """
+import logging
 import os
 import time
 from typing import Any, Dict, List, Optional
@@ -8,15 +9,14 @@ from typing import Any, Dict, List, Optional
 from rag_workbench.engine.sparse_encoder import get_dashvector_sparse_encoder
 from rag_workbench.engine.vector.search.base import (
     BaseVectorStoreStrategy,
-    VectorDataQueryResult,
-    VectorDataListResponse,
-    VectorSearchResult,
-    VectorSearchResponse,
     CollectionInfo,
+    VectorDataListResponse,
+    VectorDataQueryResult,
+    VectorSearchResponse,
+    VectorSearchResult,
+    build_base_metadata_from_fields,
     flatten_metadata,
-    build_base_metadata_from_fields
 )
-import logging
 
 logger = logging.getLogger(__name__)
 
@@ -77,13 +77,13 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             if resp.code != 0:
                 logger.error("DashVector list 失败 错误=%s", resp.message)
                 return []
-            
+
             # 分页
             all_names = resp.output if resp.output else []
             start = (page - 1) * page_size
             end = start + page_size
             page_names = all_names[start:end]
-            
+
             results = []
             for name in page_names:
                 try:

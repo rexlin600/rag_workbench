@@ -1,6 +1,7 @@
-import pytest
 import asyncio
-from unittest.mock import MagicMock, AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
 
 
 def _make_llm_config(**kwargs):
@@ -44,19 +45,20 @@ class TestLLMRunnable:
         assert resp.reasoning_content is None
 
     def test_stream_chunk_type_enum(self):
-        from rag_workbench.engine.llm.types import StreamChunkType, StreamChunk
+        from rag_workbench.engine.llm.types import StreamChunk, StreamChunkType
         chunk = StreamChunk(type=StreamChunkType.TOKEN, content="hello")
         assert chunk.type == StreamChunkType.TOKEN
         assert chunk.content == "hello"
 
     def test_stream_chunk_error_type(self):
-        from rag_workbench.engine.llm.types import StreamChunkType, StreamChunk
+        from rag_workbench.engine.llm.types import StreamChunk, StreamChunkType
         chunk = StreamChunk(type=StreamChunkType.ERROR, error="something failed")
         assert chunk.error == "something failed"
 
     def test_ainvoke_success(self):
-        from rag_workbench.engine.llm.runnable import LLMRunnable
         from langchain_core.messages import AIMessage
+
+        from rag_workbench.engine.llm.runnable import LLMRunnable
 
         mock_chat = MagicMock()
         mock_ai_msg = AIMessage(content="answer text")

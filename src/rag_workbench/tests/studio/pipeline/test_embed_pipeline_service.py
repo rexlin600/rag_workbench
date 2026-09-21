@@ -72,7 +72,9 @@ class TestEmbedDocument:
         mock_strategy = MagicMock()
         mock_strategy.embed_batch.return_value = fake_embeddings
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
@@ -98,7 +100,9 @@ class TestEmbedDocument:
     def test_embed_document_raises_when_model_not_found(self, tmp_path):
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=None):
             svc = EmbeddingDocumentService(embed_dir=tmp_path)
@@ -115,7 +119,9 @@ class TestEmbedDocument:
         embedding_model = _make_embedding_model(enabled=False)
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model):
             svc = EmbeddingDocumentService(embed_dir=tmp_path)
@@ -132,7 +138,9 @@ class TestEmbedDocument:
         embedding_model = _make_embedding_model()
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model):
             svc = EmbeddingDocumentService(embed_dir=tmp_path)
@@ -149,7 +157,9 @@ class TestEmbedDocument:
         embedding_model = _make_embedding_model()
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=None):
@@ -171,7 +181,9 @@ class TestEmbedDocument:
         mock_strategy = MagicMock()
         mock_strategy.embed_batch.return_value = fake_embeddings
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_chunked_document", return_value=_make_chunked_source()), \
@@ -197,7 +209,9 @@ class TestEmbedDocument:
         embedding_model = _make_embedding_model(dimensions=[1536])
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model):
             svc = EmbeddingDocumentService(embed_dir=tmp_path)
@@ -221,7 +235,9 @@ class TestEmbedDocument:
         embedding_model.model_display_name = "Test"
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model):
             svc = EmbeddingDocumentService(embed_dir=tmp_path)
@@ -238,7 +254,9 @@ class TestEmbedDocument:
         embedding_model = _make_embedding_model(dimensions=[1536], max_input_length=512)
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model):
             svc = EmbeddingDocumentService(embed_dir=tmp_path)
@@ -257,7 +275,9 @@ class TestEmbedDocument:
         embedding_model = _make_embedding_model()
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_chunked_document", return_value=None):
@@ -280,7 +300,9 @@ class TestEmbedDocument:
             "documents": [{"content": "x"}],
         }
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=source_no_doc_id):
@@ -302,7 +324,9 @@ class TestEmbedDocument:
         mock_strategy = MagicMock()
         mock_strategy.embed_batch.return_value = fake_embeddings
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
@@ -338,7 +362,9 @@ class TestEmbedDocumentStream:
         mock_strategy.api_batch_size = 10
         mock_strategy.concurrent_threads = 1
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
@@ -373,7 +399,9 @@ class TestEmbedDocumentStream:
         mock_strategy.api_batch_size = 1
         mock_strategy.concurrent_threads = 1
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
@@ -411,7 +439,9 @@ class TestEmbedDocumentStream:
             "concurrency": 8,
         }
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
@@ -442,7 +472,9 @@ class TestEmbedDocumentStream:
         mock_strategy.api_batch_size = 10
         mock_strategy.concurrent_threads = 1
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
@@ -480,7 +512,9 @@ class TestEmbedDocumentStream:
             "documents": [],
         }
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=empty_source):
@@ -506,7 +540,9 @@ class TestEmbedDocumentStream:
         mock_strategy.api_batch_size = 10
         mock_strategy.concurrent_threads = 1
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source(items=items)), \
@@ -534,7 +570,9 @@ class TestEmbedDocumentStream:
     def test_stream_raises_when_model_not_found(self, tmp_path):
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=None):
             svc = EmbeddingDocumentService(embed_dir=tmp_path)
@@ -552,7 +590,9 @@ class TestEmbedDocumentStream:
         embedding_model = _make_embedding_model(enabled=False)
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model):
             svc = EmbeddingDocumentService(embed_dir=tmp_path)
@@ -570,7 +610,9 @@ class TestEmbedDocumentStream:
         embedding_model = _make_embedding_model(dimensions=[1536])
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model):
             svc = EmbeddingDocumentService(embed_dir=tmp_path)
@@ -589,7 +631,9 @@ class TestEmbedDocumentStream:
         embedding_model = _make_embedding_model(dimensions=[1536], max_input_length=512)
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model):
             svc = EmbeddingDocumentService(embed_dir=tmp_path)
@@ -609,7 +653,9 @@ class TestEmbedDocumentStream:
         embedding_model = _make_embedding_model()
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model):
             svc = EmbeddingDocumentService(embed_dir=tmp_path)
@@ -633,7 +679,9 @@ class TestEmbedDocumentStream:
         mock_strategy.api_batch_size = 10
         mock_strategy.concurrent_threads = 1
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_chunked_document", return_value=_make_chunked_source()), \
@@ -660,7 +708,9 @@ class TestEmbedDocumentStream:
 
 class TestEmbedDocumentInternalMethods:
     def test_load_loaded_document_returns_none_when_load_dir_missing(self, tmp_path):
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         svc = EmbeddingDocumentService(embed_dir=tmp_path)
         tmp_path / "nonexistent_load_dir"
@@ -671,7 +721,9 @@ class TestEmbedDocumentInternalMethods:
             assert result is None
 
     def test_get_embedding_model_returns_none_when_not_found(self, tmp_path):
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         svc = EmbeddingDocumentService(embed_dir=tmp_path)
         mock_db = MagicMock()
@@ -683,7 +735,9 @@ class TestEmbedDocumentInternalMethods:
         assert result is None
 
     def test_load_loaded_document_returns_none_when_dir_not_exist(self, tmp_path):
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         svc = EmbeddingDocumentService(embed_dir=tmp_path)
         no_load_dir = tmp_path / "no_load_dir"
@@ -693,7 +747,9 @@ class TestEmbedDocumentInternalMethods:
             assert result is None
 
     def test_load_chunked_document_returns_none_when_dir_not_exist(self, tmp_path):
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         svc = EmbeddingDocumentService(embed_dir=tmp_path)
         chunk_dir = tmp_path / "no_chunk_dir"
@@ -716,7 +772,9 @@ class TestEmbedDocumentTokenTruncation:
         mock_strategy = MagicMock()
         mock_strategy.embed_batch.return_value = fake_embeddings
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
@@ -746,7 +804,9 @@ class TestEmbedDocumentTokenTruncation:
         mock_strategy = MagicMock()
         mock_strategy.embed_batch.side_effect = RuntimeError("embedding API error")
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
@@ -772,7 +832,9 @@ class TestEmbedDocumentTokenTruncation:
         mock_strategy = MagicMock()
         mock_strategy.embed_batch.return_value = [[0.1] * 1536]
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
@@ -799,7 +861,9 @@ class TestEmbedDocumentTokenTruncation:
             "chunks": [{"content": "x", "metadata": {"chunk_id": "c1", "token_count": 5}}],
         }
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_chunked_document", return_value=source_no_doc_id):
@@ -825,7 +889,9 @@ class TestEmbedDocumentTokenTruncation:
         mock_strategy = MagicMock()
         mock_strategy.embed_batch.return_value = fake_embeddings
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=source), \
@@ -850,7 +916,9 @@ class TestEmbedDocumentTokenTruncation:
 
 class TestEmbedDocumentServiceInit:
     def test_init_without_embed_dir_uses_default(self, tmp_path):
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch("rag_workbench.utils.runtime_paths_util.EMBED_DIR", tmp_path):
             svc = EmbeddingDocumentService()
@@ -858,7 +926,9 @@ class TestEmbedDocumentServiceInit:
         assert svc.embed_dir == tmp_path
 
     def test_get_embedding_model_raises_on_db_error(self, tmp_path):
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         svc = EmbeddingDocumentService(embed_dir=tmp_path)
         mock_db = MagicMock()
@@ -880,7 +950,9 @@ class TestEmbedDocumentStreamAdditional:
             "chunks": [{"content": "x", "metadata": {"chunk_id": "c1", "token_count": 5}}],
         }
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_chunked_document", return_value=source_no_doc_id):
@@ -900,7 +972,9 @@ class TestEmbedDocumentStreamAdditional:
         embedding_model = _make_embedding_model()
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=None):
@@ -920,7 +994,9 @@ class TestEmbedDocumentStreamAdditional:
         embedding_model = _make_embedding_model()
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_chunked_document", return_value=None):
@@ -946,7 +1022,9 @@ class TestEmbedDocumentStreamAdditional:
         embedding_model.model_display_name = "Test"
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model):
             svc = EmbeddingDocumentService(embed_dir=tmp_path)
@@ -969,7 +1047,9 @@ class TestEmbedDocumentStreamAdditional:
         mock_strategy.api_batch_size = 10
         mock_strategy.concurrent_threads = 1
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
@@ -1002,7 +1082,9 @@ class TestEmbedDocumentStreamAdditional:
         mock_strategy.api_batch_size = 10
         mock_strategy.concurrent_threads = 1
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
@@ -1036,7 +1118,9 @@ class TestEmbedDocumentStreamAdditional:
         mock_strategy.api_batch_size = 10
         mock_strategy.concurrent_threads = 1
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
@@ -1066,7 +1150,9 @@ class TestEmbedDocumentStreamAdditional:
             "documents": [{"content": "x"}],
         }
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=source_no_doc_id):
@@ -1101,7 +1187,9 @@ class TestEmbedDocumentStreamAdditional:
         mock_strategy.api_batch_size = 10
         mock_strategy.concurrent_threads = 1
 
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_chunked_document", return_value=chunked_source), \

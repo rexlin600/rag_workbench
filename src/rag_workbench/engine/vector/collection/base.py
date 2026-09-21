@@ -5,7 +5,10 @@ from abc import ABC, abstractmethod
 from typing import Any, Dict, Optional, Tuple
 
 from rag_workbench.schemas.configuration.req.collection_req import CollectionCreate
-from rag_workbench.schemas.configuration.resp.collection_resp import CollectionInfo, CollectionListResponse
+from rag_workbench.schemas.configuration.resp.collection_resp import (
+    CollectionInfo,
+    CollectionListResponse,
+)
 
 
 class BaseCollectionStrategy(ABC):

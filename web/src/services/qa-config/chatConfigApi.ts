@@ -190,6 +190,9 @@ export interface QAConfigDefaults {
   rewrite_scene?: RewriteSceneConfig | null
   knowledge_base?: KnowledgeBaseBinding | null
 
+  // 后端配置一致性检查产生的告警（如父子切块标志不一致）
+  warnings?: string[]
+
   // 兼容旧字段
   intent_llm_config?: IntentLLMConfig
 
@@ -225,6 +228,7 @@ export interface UpdateQAConfigDefaultsRequest {
   memory_config?: MemoryConfig
   rewrite_scene?: RewriteSceneConfig | null
   knowledge_base?: KnowledgeBaseBinding | null
+
   is_active?: boolean
   /** 后端一致性软校验提示（如父块注入与集合父子切块声明不一致） */
   warnings?: string[]

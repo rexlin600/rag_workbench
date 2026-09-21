@@ -46,7 +46,7 @@ def merge_required_candidates(
                 update={"custom_fields": selected_fields}
             )
         else:
-            setattr(selected, "custom_fields", selected_fields)
+            selected.custom_fields = selected_fields
         required_items.append(selected)
 
     ordinary = [

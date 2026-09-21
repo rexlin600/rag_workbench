@@ -2,8 +2,8 @@
 向量存储策略基类
 """
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional
 from dataclasses import dataclass
+from typing import Any, Dict, List, Optional
 
 # 扁平化架构的保留字段名（Milvus Collection 预定义字段）
 RESERVED_FIELD_NAMES = {

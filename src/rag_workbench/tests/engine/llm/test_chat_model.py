@@ -7,9 +7,10 @@ class TestChatOpenAIExtended:
         assert ChatOpenAIExtended is not None
 
     def test_convert_chunk_with_reasoning_content(self):
-        from rag_workbench.engine.llm.chat_model import ChatOpenAIExtended
         from langchain_core.messages import AIMessageChunk
         from langchain_core.outputs import ChatGenerationChunk
+
+        from rag_workbench.engine.llm.chat_model import ChatOpenAIExtended
 
         instance = ChatOpenAIExtended.__new__(ChatOpenAIExtended)
 
@@ -47,9 +48,10 @@ class TestChatOpenAIExtended:
         assert result is None
 
     def test_convert_chunk_no_reasoning_content_untouched(self):
-        from rag_workbench.engine.llm.chat_model import ChatOpenAIExtended
         from langchain_core.messages import AIMessageChunk
         from langchain_core.outputs import ChatGenerationChunk
+
+        from rag_workbench.engine.llm.chat_model import ChatOpenAIExtended
 
         instance = ChatOpenAIExtended.__new__(ChatOpenAIExtended)
 

@@ -58,7 +58,9 @@ def _make_collection_metadata_record(
 
 class TestRecordToPayload:
     def test_converts_record_to_dict(self):
-        from rag_workbench.studio.services.pipeline.collection_resource_service import _record_to_payload
+        from rag_workbench.studio.services.pipeline.collection_resource_service import (
+            _record_to_payload,
+        )
 
         record = _make_collection_metadata_record()
         payload = _record_to_payload(record)
@@ -70,7 +72,9 @@ class TestRecordToPayload:
         assert payload["embedding_models"]["primary"]["provider"] == "test"
 
     def test_merges_primary_model_fields(self):
-        from rag_workbench.studio.services.pipeline.collection_resource_service import _record_to_payload
+        from rag_workbench.studio.services.pipeline.collection_resource_service import (
+            _record_to_payload,
+        )
 
         record = _make_collection_metadata_record(dimension=768)
         payload = _record_to_payload(record)
@@ -79,7 +83,9 @@ class TestRecordToPayload:
 
 class TestBuildUpsertPayload:
     def test_without_metadata_calls_builder(self):
-        from rag_workbench.studio.services.pipeline.collection_resource_service import _build_upsert_payload
+        from rag_workbench.studio.services.pipeline.collection_resource_service import (
+            _build_upsert_payload,
+        )
 
         with patch("rag_workbench.studio.services.pipeline.collection_resource_service.build_collection_metadata_payload") as mock_build:
             mock_build.return_value = {"built": True}
@@ -97,7 +103,9 @@ class TestBuildUpsertPayload:
         assert result == {"built": True}
 
     def test_with_existing_metadata_returns_merged(self):
-        from rag_workbench.studio.services.pipeline.collection_resource_service import _build_upsert_payload
+        from rag_workbench.studio.services.pipeline.collection_resource_service import (
+            _build_upsert_payload,
+        )
 
         existing = {"collection_name": "col", "custom_field": "value"}
         result = _build_upsert_payload(
@@ -128,7 +136,9 @@ class TestCollectionMetadataService:
         record = _make_collection_metadata_record()
         session = self._make_session_with_record(record)
 
-        from rag_workbench.studio.services.pipeline.collection_resource_service import CollectionMetadataService
+        from rag_workbench.studio.services.pipeline.collection_resource_service import (
+            CollectionMetadataService,
+        )
 
         svc = CollectionMetadataService(session=session)
         result = await svc.get_collection_metadata("Milvus", "Milvus", "test_col")
@@ -140,7 +150,9 @@ class TestCollectionMetadataService:
     async def test_get_collection_metadata_not_found(self):
         session = self._make_session_with_record(None)
 
-        from rag_workbench.studio.services.pipeline.collection_resource_service import CollectionMetadataService
+        from rag_workbench.studio.services.pipeline.collection_resource_service import (
+            CollectionMetadataService,
+        )
 
         svc = CollectionMetadataService(session=session)
         result = await svc.get_collection_metadata("Milvus", "Milvus", "no_col")
@@ -153,7 +165,9 @@ class TestCollectionMetadataService:
         session.flush = AsyncMock()
         session.add = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.collection_resource_service import CollectionMetadataService
+        from rag_workbench.studio.services.pipeline.collection_resource_service import (
+            CollectionMetadataService,
+        )
 
         with patch("rag_workbench.studio.services.pipeline.collection_resource_service._build_upsert_payload") as mock_payload:
             mock_payload.return_value = {"embedding_models": {}}
@@ -178,7 +192,9 @@ class TestCollectionMetadataService:
         session = self._make_session_with_record(existing)
         session.flush = AsyncMock()
 
-        from rag_workbench.studio.services.pipeline.collection_resource_service import CollectionMetadataService
+        from rag_workbench.studio.services.pipeline.collection_resource_service import (
+            CollectionMetadataService,
+        )
 
         with patch("rag_workbench.studio.services.pipeline.collection_resource_service._build_upsert_payload") as mock_payload:
             mock_payload.return_value = {"embedding_models": {}}
@@ -204,7 +220,9 @@ class TestCollectionMetadataService:
         session = self._make_session_with_record(record)
         session.flush = AsyncMock()
 
-        from rag_workbench.studio.services.pipeline.collection_resource_service import CollectionMetadataService
+        from rag_workbench.studio.services.pipeline.collection_resource_service import (
+            CollectionMetadataService,
+        )
 
         svc = CollectionMetadataService(session=session)
         await svc.set_hybrid_flag("Milvus", "Milvus", "test_col", enable_hybrid_search=True)
@@ -217,7 +235,9 @@ class TestCollectionMetadataService:
         session.flush = AsyncMock()
         session.add = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.collection_resource_service import CollectionMetadataService
+        from rag_workbench.studio.services.pipeline.collection_resource_service import (
+            CollectionMetadataService,
+        )
 
         svc = CollectionMetadataService(session=session)
         await svc.set_hybrid_flag("Milvus", "Milvus", "new_col", enable_hybrid_search=True)
@@ -231,7 +251,9 @@ class TestCollectionMetadataService:
         session.flush = AsyncMock()
         session.delete = AsyncMock()
 
-        from rag_workbench.studio.services.pipeline.collection_resource_service import CollectionMetadataService
+        from rag_workbench.studio.services.pipeline.collection_resource_service import (
+            CollectionMetadataService,
+        )
 
         svc = CollectionMetadataService(session=session)
         result = await svc.delete_collection_metadata("Milvus", "Milvus", "test_col")
@@ -243,7 +265,9 @@ class TestCollectionMetadataService:
     async def test_delete_nonexistent_returns_false(self):
         session = self._make_session_with_record(None)
 
-        from rag_workbench.studio.services.pipeline.collection_resource_service import CollectionMetadataService
+        from rag_workbench.studio.services.pipeline.collection_resource_service import (
+            CollectionMetadataService,
+        )
 
         svc = CollectionMetadataService(session=session)
         result = await svc.delete_collection_metadata("Milvus", "Milvus", "no_col")
@@ -259,7 +283,9 @@ class TestCollectionMetadataService:
         }
         session = AsyncMock()
 
-        from rag_workbench.studio.services.pipeline.collection_resource_service import CollectionMetadataService
+        from rag_workbench.studio.services.pipeline.collection_resource_service import (
+            CollectionMetadataService,
+        )
 
         svc = CollectionMetadataService(session=session)
 
@@ -283,7 +309,9 @@ class TestCollectionMetadataService:
         mock_result.scalars.return_value.all.return_value = []
         session.execute.return_value = mock_result
 
-        from rag_workbench.studio.services.pipeline.collection_resource_service import CollectionMetadataService
+        from rag_workbench.studio.services.pipeline.collection_resource_service import (
+            CollectionMetadataService,
+        )
 
         svc = CollectionMetadataService(session=session)
 

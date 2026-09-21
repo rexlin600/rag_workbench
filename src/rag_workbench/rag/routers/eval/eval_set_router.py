@@ -7,13 +7,13 @@ from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.core.database import get_session
+from rag_workbench.rag.services.eval.eval_set_service import EvalSetService
 from rag_workbench.schemas.eval.eval_set_schema import (
     BulkAddItemsReq,
     EvalSetCreateReq,
     EvalSetResp,
     PaginatedItemsResp,
 )
-from rag_workbench.rag.services.eval.eval_set_service import EvalSetService
 
 router = APIRouter(prefix="/eval/sets", tags=["评测集管理"])
 

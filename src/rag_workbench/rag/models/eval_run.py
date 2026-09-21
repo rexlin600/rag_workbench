@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import JSON, BigInteger, Boolean, Integer, Numeric, String, Text, TIMESTAMP, func
+from sqlalchemy import JSON, TIMESTAMP, BigInteger, Boolean, Integer, Numeric, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, Field, SQLModel
 

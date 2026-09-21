@@ -5,11 +5,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from rag_workbench.rag.services.retrieval.search_types import (
+    RerankResultItem,
+    RerankSearchResponseData,
     SimilaritySearchRequest,
     VectorSearchResponseData,
     VectorSearchResultItem,
-    RerankSearchResponseData,
-    RerankResultItem,
 )
 
 

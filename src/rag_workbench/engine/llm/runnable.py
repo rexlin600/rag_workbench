@@ -24,7 +24,10 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langchain_core.runnables import RunnableConfig
 
 from rag_workbench.engine.llm.factory import (
-    _ALIBABA_PROVIDERS, _get_or_build_chat_model, _is_o_series, split_runtime_overrides
+    _ALIBABA_PROVIDERS,
+    _get_or_build_chat_model,
+    _is_o_series,
+    split_runtime_overrides,
 )
 from rag_workbench.engine.llm.types import LLMResponse, StreamChunk, StreamChunkType, build_messages
 
@@ -283,10 +286,10 @@ class LLMRunnable:
             return self._chat
 
         default_overrides, extra_overrides, header_overrides = split_runtime_overrides(self.runtime_params)
-        
+
         # 深度合并逻辑，确保不丢失基础配置
         bind_kwargs: Dict[str, Any] = {}
-        
+
         # 1. 处理标准参数
         is_o_series = _is_o_series(self.llm_config.model_name)
         for key, value in default_overrides.items():
@@ -306,7 +309,7 @@ class LLMRunnable:
         # 合并运行时覆盖 (来自 UI 或服务层)
         if extra_overrides:
             base_extra.update(extra_overrides)
-        
+
         # 3. 厂商特有补丁
         provider_lower = (getattr(self.llm_config, "provider", "") or "").lower()
 
@@ -317,7 +320,7 @@ class LLMRunnable:
                 # 启用思考：补充默认 budget，避免 API 返回 400
                 if "thinking_budget" not in base_extra:
                     base_extra["thinking_budget"] = 8192
-                
+
                 # thinking 模型要求 max_completion_tokens/max_tokens > thinking_budget，否则 API 返回 400。
                 # 此处进行兜底自动提升。
                 budget = int(base_extra["thinking_budget"])
@@ -344,7 +347,7 @@ class LLMRunnable:
 
         if not bind_kwargs:
             return self._chat
-        
+
         logger.debug("[LLM运行时] 绑定参数: %s", {k: v for k, v in bind_kwargs.items() if k != "extra_headers"})
         return self._chat.bind(**bind_kwargs)
 
@@ -436,7 +439,7 @@ class LLMRunnable:
         try:
             async for chunk in self._bound().astream(lc_messages, config=config):
                 ak = getattr(chunk, "additional_kwargs", None) or {}
-                
+
                 # 1. 优先提取显式的推理字段
                 rc = ak.get("reasoning_content")
                 if not rc:
@@ -445,10 +448,10 @@ class LLMRunnable:
                             rc = ak[k]
                             break
                 if not rc and hasattr(chunk, "reasoning_content"):
-                    rc = getattr(chunk, "reasoning_content")
+                    rc = chunk.reasoning_content
                 if not rc and "delta" in ak and isinstance(ak["delta"], dict):
                     rc = ak["delta"].get("reasoning_content") or ak["delta"].get("reasoning")
-                
+
                 # 特殊：探测阿里云 DashScope 特有的消息结构
                 if not rc and "choices" in ak:
                     # 有时 SDK 会把原始 choices 塞进 ak
@@ -483,7 +486,7 @@ class LLMRunnable:
                         in_think_tag = True
                         text = parts[1]
                         logger.debug("[LLM流] 检测到 <think> 标签开始")
-                    
+
                     if in_think_tag:
                         if "</think>" in text:
                             parts = text.split("</think>", 1)

@@ -4,12 +4,12 @@ from typing import Optional
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rag_workbench.models.vector_database import VectorDatabase
 from rag_workbench.engine.vector.store.base import (
     VectorDataListResponse,
     VectorDataQueryResult,
 )
 from rag_workbench.engine.vector.store.factory import VectorStoreStrategyFactory
+from rag_workbench.models.vector_database import VectorDatabase
 
 logger = logging.getLogger(__name__)
 

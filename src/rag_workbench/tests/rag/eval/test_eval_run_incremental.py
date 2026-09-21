@@ -1,9 +1,7 @@
+import math
 from types import SimpleNamespace
 
-import math
-
 import pytest
-
 from rag_workbench.rag.services.eval.eval_run_service import (
     _build_run_item,
     _qa_error_message,

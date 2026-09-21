@@ -11,13 +11,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from rag_workbench.studio.models.chunking_strategy import ChunkingStrategy
 from rag_workbench.schemas.configuration.req.chunk_strategy_req import (
     ChunkingStrategyCreate,
     ChunkingStrategyUpdate,
 )
 from rag_workbench.schemas.configuration.resp.chunk_strategy_resp import ChunkingStrategyRead
 from rag_workbench.services.base_service import BaseService
+from rag_workbench.studio.models.chunking_strategy import ChunkingStrategy
 
 logger = logging.getLogger(__name__)
 

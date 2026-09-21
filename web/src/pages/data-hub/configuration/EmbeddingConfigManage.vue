@@ -195,8 +195,7 @@ import {
   getEmbeddingModels,
   createEmbeddingModel,
   updateEmbeddingModel,
-  enableEmbeddingModel,
-  disableEmbeddingModel,
+  toggleEmbeddingModel,
   type EmbeddingModel,
 } from '@/services/ai-config/embeddingModelApi'
 import { createLogger } from '@/utils/logger'
@@ -261,8 +260,7 @@ const closeDrawer = () => { showDrawer.value = false; editing.value = null }
 
 const handleToggle = async (item: EmbeddingModel) => {
   try {
-    if (item.is_enabled) { await disableEmbeddingModel(item.provider, item.model_name) }
-    else { await enableEmbeddingModel(item.provider, item.model_name) }
+    await toggleEmbeddingModel(item.id, !item.is_enabled)
     await load()
   } catch {
     toast.error('操作失败')
@@ -304,7 +302,7 @@ const handleSave = async () => {
       // provider/model_name 为业务主键，更新时不作为可变字段提交
       delete payload.provider
       delete payload.model_name
-      await updateEmbeddingModel(editing.value.provider, editing.value.model_name, payload)
+      await updateEmbeddingModel(editing.value.id, payload)
     } else {
       await createEmbeddingModel(payload)
     }

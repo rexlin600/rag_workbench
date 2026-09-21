@@ -334,7 +334,7 @@ const load = async () => {
   loading.value = true
   try {
     const res = await getLLMConfigs()
-    items.value = res.data ?? []
+    items.value = res.data?.items ?? []
   } catch (e: any) { toast.error('加载失败') }
   finally { loading.value = false }
 }

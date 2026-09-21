@@ -6,8 +6,7 @@
 from datetime import datetime
 from typing import Any, Dict, Optional
 
-from sqlalchemy import Boolean, Integer, UniqueConstraint
-from sqlalchemy import TIMESTAMP, func
+from sqlalchemy import TIMESTAMP, Boolean, Integer, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, Field, SQLModel, Text
 

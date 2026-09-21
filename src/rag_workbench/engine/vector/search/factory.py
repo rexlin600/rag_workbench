@@ -22,8 +22,12 @@ class VectorStoreStrategyFactory:
             return
 
         from rag_workbench.engine.vector.search.strategies.chroma import ChromaVectorStoreStrategy
-        from rag_workbench.engine.vector.search.strategies.dashvector import DashVectorVectorStoreStrategy
-        from rag_workbench.engine.vector.search.strategies.milvus_standalone import MilvusStandaloneVectorStoreStrategy
+        from rag_workbench.engine.vector.search.strategies.dashvector import (
+            DashVectorVectorStoreStrategy,
+        )
+        from rag_workbench.engine.vector.search.strategies.milvus_standalone import (
+            MilvusStandaloneVectorStoreStrategy,
+        )
 
         cls._strategies = {
             "Milvus": MilvusStandaloneVectorStoreStrategy,

@@ -4,6 +4,12 @@ Milvus Standalone 向量存储策略 (Docker 部署)
 import logging
 from typing import Any, Dict, List, Optional
 
+from rag_workbench.engine.sparse_encoder import get_dashvector_sparse_encoder
+from rag_workbench.engine.vector.entity_count import count_visible_entities
+from rag_workbench.engine.vector.milvus_client_adapter import (
+    MilvusClientCollection,
+    register_milvus_client,
+)
 from rag_workbench.engine.vector.store.base import (
     PARENT_CHILD_OFFSET_FIELD_NAMES,
     RESERVED_FIELD_NAMES,
@@ -14,18 +20,13 @@ from rag_workbench.engine.vector.store.base import (
     VectorSearchResult,
     build_base_metadata_from_fields,
 )
-from rag_workbench.engine.vector.entity_count import count_visible_entities
-from rag_workbench.engine.sparse_encoder import get_dashvector_sparse_encoder
-from rag_workbench.engine.vector.milvus_client_adapter import (
-    MilvusClientCollection,
-    register_milvus_client,
-)
 
 logger = logging.getLogger(__name__)
 
 # Existing result transformation code imports ``Collection`` locally.  Route
 # those imports to the MilvusClient facade until each strategy is fully split.
 import pymilvus
+
 pymilvus.Collection = MilvusClientCollection
 
 

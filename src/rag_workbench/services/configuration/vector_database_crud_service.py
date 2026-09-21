@@ -3,7 +3,7 @@
 import logging
 from typing import Any, Dict, Optional
 
-from sqlalchemy import select, func
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.models.vector_database import VectorDatabase
@@ -22,14 +22,14 @@ class VectorDatabaseCRUDService(BaseService):
         """分页查询向量数据库配置列表"""
         try:
             offset = (page - 1) * page_size
-            
+
             # 统计总数
             count_stmt = select(func.count()).select_from(VectorDatabase).where(VectorDatabase.deleted_flag.is_(False))
             if provider:
                 count_stmt = count_stmt.where(VectorDatabase.provider == provider)
             count_result = await self.session.execute(count_stmt)
             total = count_result.scalar() or 0
-            
+
             # 查询列表
             stmt = select(VectorDatabase).where(VectorDatabase.deleted_flag.is_(False))
             if provider:
@@ -37,9 +37,9 @@ class VectorDatabaseCRUDService(BaseService):
             stmt = stmt.order_by(VectorDatabase.id).offset(offset).limit(page_size)
             result = await self.session.execute(stmt)
             items = result.scalars().all()
-            
+
             total_pages = (total + page_size - 1) // page_size if total > 0 else 0
-            
+
             return {
                 "items": items,
                 "pagination": {

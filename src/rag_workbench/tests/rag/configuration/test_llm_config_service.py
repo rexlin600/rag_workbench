@@ -1,11 +1,12 @@
-import pytest
 import time
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 from rag_workbench.models.llm_config import LLMConfig
-from rag_workbench.schemas.common.runtime_config import LLMRuntimeConfig
 from rag_workbench.rag.services.configuration import llm_config_service as _module
 from rag_workbench.rag.services.configuration.llm_config_service import LLMConfigService
+from rag_workbench.schemas.common.runtime_config import LLMRuntimeConfig
 
 
 @pytest.fixture(autouse=True)

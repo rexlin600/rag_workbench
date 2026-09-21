@@ -1,6 +1,7 @@
 import os
-import pytest
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 
 def _build_strategy():
@@ -12,7 +13,9 @@ def _build_strategy():
     sys.modules.setdefault("dashvector", mock_dashvector)
 
     with patch.dict(os.environ, {"DASHVECTOR_API_KEY": "test-dv-key", "DASHVECTOR_ENDPOINT": "test-endpoint"}):
-        from rag_workbench.engine.vector.search.strategies.dashvector import DashVectorVectorStoreStrategy
+        from rag_workbench.engine.vector.search.strategies.dashvector import (
+            DashVectorVectorStoreStrategy,
+        )
         strategy = DashVectorVectorStoreStrategy.__new__(DashVectorVectorStoreStrategy)
         strategy.config = {"api_key": "test-key", "endpoint": "test-endpoint"}
         strategy.dashvector = mock_dashvector
@@ -29,7 +32,9 @@ class TestDashVectorVectorStoreStrategy:
         sys.modules["dashvector"] = mock_dv
 
         with patch.dict(os.environ, {}, clear=True):
-            from rag_workbench.engine.vector.search.strategies.dashvector import DashVectorVectorStoreStrategy
+            from rag_workbench.engine.vector.search.strategies.dashvector import (
+                DashVectorVectorStoreStrategy,
+            )
             with pytest.raises(ValueError, match="Api-Key"):
                 DashVectorVectorStoreStrategy({"endpoint": "ep"})
 

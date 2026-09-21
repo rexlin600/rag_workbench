@@ -7,8 +7,8 @@ from typing import List
 
 from langchain_community.document_loaders import Docx2txtLoader as LangChainDocx2txtLoader
 
-from rag_workbench.schemas.pipeline.dto.load_structure_dto import Document
 from rag_workbench.engine.loader.base import BaseLoader
+from rag_workbench.schemas.pipeline.dto.load_structure_dto import Document
 
 
 class Docx2txtLoader(BaseLoader):

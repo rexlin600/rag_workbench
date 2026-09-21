@@ -1,8 +1,11 @@
-import pytest
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 from rag_workbench.models.embedding_config import EmbeddingConfig
-from rag_workbench.services.configuration.embedding_config_crud_service import EmbeddingConfigCRUDService
+from rag_workbench.services.configuration.embedding_config_crud_service import (
+    EmbeddingConfigCRUDService,
+)
 
 
 @pytest.fixture

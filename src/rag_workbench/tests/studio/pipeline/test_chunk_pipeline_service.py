@@ -60,7 +60,9 @@ class TestChunkDocument:
         chunk_instance = _make_chunk_instance(chunks)
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import ChunkDocumentService
+        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import (
+            ChunkDocumentService,
+        )
 
         with patch.object(ChunkDocumentService, "_load_document_by_id", return_value=_loaded_doc_fixture()), \
              patch("rag_workbench.studio.services.pipeline.chunk_pipeline_service.ChunkConfigurationService") as mock_chunk_cfg, \
@@ -86,7 +88,9 @@ class TestChunkDocument:
     def test_chunk_document_raises_when_file_not_found(self, tmp_path):
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import ChunkDocumentService
+        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import (
+            ChunkDocumentService,
+        )
 
         with patch.object(ChunkDocumentService, "_load_document_by_id", return_value=None):
             svc = ChunkDocumentService(chunk_dir=tmp_path)
@@ -111,7 +115,9 @@ class TestChunkDocument:
         }
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import ChunkDocumentService
+        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import (
+            ChunkDocumentService,
+        )
 
         with patch.object(ChunkDocumentService, "_load_document_by_id", return_value=broken_doc):
             svc = ChunkDocumentService(chunk_dir=tmp_path)
@@ -136,7 +142,9 @@ class TestChunkDocument:
         }
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import ChunkDocumentService
+        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import (
+            ChunkDocumentService,
+        )
 
         chunk_record = _make_chunk_record()
         chunk_instance = _make_chunk_instance([])
@@ -162,7 +170,9 @@ class TestChunkDocument:
         chunk_instance = _make_chunk_instance(chunks)
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import ChunkDocumentService
+        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import (
+            ChunkDocumentService,
+        )
         from rag_workbench.utils.datahub.file_util import read_jsonl_items
 
         with patch.object(ChunkDocumentService, "_load_document_by_id", return_value=_loaded_doc_fixture()), \
@@ -196,7 +206,9 @@ class TestChunkDocument:
         chunk_instance = _make_chunk_instance(chunks)
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import ChunkDocumentService
+        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import (
+            ChunkDocumentService,
+        )
 
         with patch.object(ChunkDocumentService, "_load_document_by_id", return_value=_loaded_doc_fixture()), \
              patch("rag_workbench.studio.services.pipeline.chunk_pipeline_service.ChunkConfigurationService") as mock_chunk_cfg, \
@@ -222,7 +234,9 @@ class TestChunkDocument:
         chunk_instance = _make_chunk_instance(chunks)
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import ChunkDocumentService
+        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import (
+            ChunkDocumentService,
+        )
 
         with patch.object(ChunkDocumentService, "_load_document_by_id", return_value=_loaded_doc_fixture()), \
              patch("rag_workbench.studio.services.pipeline.chunk_pipeline_service.ChunkConfigurationService") as mock_chunk_cfg, \
@@ -248,7 +262,9 @@ class TestChunkDocument:
         chunk_instance = _make_chunk_instance([])
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import ChunkDocumentService
+        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import (
+            ChunkDocumentService,
+        )
 
         with patch.object(ChunkDocumentService, "_load_document_by_id", return_value=_loaded_doc_fixture()), \
              patch("rag_workbench.studio.services.pipeline.chunk_pipeline_service.ChunkConfigurationService") as mock_chunk_cfg, \
@@ -272,7 +288,9 @@ class TestChunkDocument:
     def test_record_strategy_rejected_for_plain_text(self, tmp_path):
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import ChunkDocumentService
+        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import (
+            ChunkDocumentService,
+        )
 
         with patch.object(ChunkDocumentService, "_load_document_by_id", return_value=_loaded_doc_fixture()):
             svc = ChunkDocumentService(chunk_dir=tmp_path)
@@ -286,7 +304,9 @@ class TestChunkDocument:
 
 class TestChunkDocumentLoadById:
     def test_load_document_by_id_returns_none_when_dir_missing(self, tmp_path):
-        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import ChunkDocumentService
+        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import (
+            ChunkDocumentService,
+        )
 
         svc = ChunkDocumentService(chunk_dir=tmp_path)
         no_load_dir = tmp_path / "no_load_dir"
@@ -296,7 +316,9 @@ class TestChunkDocumentLoadById:
             assert result is None
 
     def test_load_document_by_id_returns_none_when_no_match(self, tmp_path):
-        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import ChunkDocumentService
+        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import (
+            ChunkDocumentService,
+        )
 
         load_dir = tmp_path / "loaded"
         load_dir.mkdir()
@@ -310,7 +332,9 @@ class TestChunkDocumentLoadById:
     def test_load_document_by_id_returns_data_when_match(self, tmp_path):
         import json
 
-        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import ChunkDocumentService
+        from rag_workbench.studio.services.pipeline.chunk_pipeline_service import (
+            ChunkDocumentService,
+        )
 
         load_dir = tmp_path / "loaded"
         load_dir.mkdir()

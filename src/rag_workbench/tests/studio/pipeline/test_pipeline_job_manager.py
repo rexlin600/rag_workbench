@@ -1,6 +1,9 @@
 import time
 
-from rag_workbench.studio.services.pipeline.pipeline_job_manager import PipelineJob, PipelineJobManager
+from rag_workbench.studio.services.pipeline.pipeline_job_manager import (
+    PipelineJob,
+    PipelineJobManager,
+)
 
 
 def _idle_manager(tmp_path) -> PipelineJobManager:

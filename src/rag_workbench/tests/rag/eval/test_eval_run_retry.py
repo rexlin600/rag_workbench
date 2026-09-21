@@ -1,9 +1,4 @@
 import pytest
-from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy.orm import sessionmaker
-from sqlmodel import SQLModel
-from sqlmodel.ext.asyncio.session import AsyncSession
-
 from rag_workbench.rag.models.eval_run import EvalRun, EvalRunItem
 from rag_workbench.rag.services.eval.eval_run_service import (
     ORPHAN_INTERRUPT_MESSAGE,
@@ -13,6 +8,10 @@ from rag_workbench.rag.services.eval.eval_run_service import (
     build_sample_config,
     resolve_sample_args,
 )
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.orm import sessionmaker
+from sqlmodel import SQLModel
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 
 @pytest.fixture

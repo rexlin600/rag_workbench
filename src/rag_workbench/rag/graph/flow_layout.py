@@ -269,7 +269,7 @@ def _compute_layout(
     # 2. 动态计算每一列的宽度
     max_col = max(info["col"] for info in group_info.values())
     col_widths = [0] * (max_col + 1)
-    for gid, info in group_info.items():
+    for info in group_info.values():
         c = info["col"]
         if info["width"] > col_widths[c]:
             col_widths[c] = info["width"]
@@ -277,15 +277,15 @@ def _compute_layout(
     # 3. 动态计算每一行的高度
     max_row = max(info["row"] for info in group_info.values())
     row_heights = [0] * (max_row + 1)
-    for gid, info in group_info.items():
+    for info in group_info.values():
         r = info["row"]
         if info["height"] > row_heights[r]:
             row_heights[r] = info["height"]
 
     # 4. 计算行和列的起始坐标
-    group_y_offset = 0  
+    group_y_offset = 0
     base_x_offset = NODE_W + COL_GAP  # 整体向右平移，为左侧独立的 start 节点留出空间
-    
+
     group_x_coords = []
     current_x = base_x_offset
     for w in col_widths:
@@ -328,13 +328,13 @@ def _compute_layout(
             # 只有一个元素时，进行居中排列
             if k == 1:
                 offset = (total_inner_width - NODE_W) / 2
-                for c_idx, nid in enumerate(r_nodes):
+                for nid in r_nodes:
                     if nid:
                         node_x = group_x + GROUP_PAD_X + offset
                         node_positions[nid] = {"x": node_x, "y": node_y, "group_id": gid}
             else:
                 # 多个元素时，按声明列定位 (支持 None 空格占位)
-                for c_idx, nid in enumerate(r_nodes):
+                for nid in r_nodes:
                     if nid:
                         node_x = group_x + GROUP_PAD_X + c_idx * (NODE_W + NODE_GAP_X)
                         node_positions[nid] = {"x": node_x, "y": node_y, "group_id": gid}
@@ -475,7 +475,7 @@ def _build_edge_defs(
     prep_visible = [nid for nid in PREP_CHAIN if vis(nid)]
     first_after_intent = prep_visible[0] if prep_visible else "vector_retrieve"
     edges.append(("classify_intent", first_after_intent, "知识库问答", True))
-    for src, tgt in zip(prep_visible, prep_visible[1:]):
+    for src, tgt in zip(prep_visible, prep_visible[1:], strict=False):
         edges.append((src, tgt, None, False))
 
     last_prep = prep_visible[-1] if prep_visible else "classify_intent"
@@ -490,7 +490,7 @@ def _build_edge_defs(
         edges.append(("graph_retrieve", "merge_results", "图", True))
 
     chain = [nid for nid in RECALL_CHAIN if vis(nid)]
-    for src, tgt in zip(chain, chain[1:]):
+    for src, tgt in zip(chain, chain[1:], strict=False):
         edges.append((src, tgt, None, False))
     return edges
 

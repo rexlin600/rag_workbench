@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import os
-from typing import Dict, Optional
+from typing import Dict
 
 # provider_lower → {llm, embed, rerank}
 # 0 = 该 provider 不提供此类接口，跳过限流

@@ -1,10 +1,10 @@
-import pytest
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 from rag_workbench.models.llm_config import LLMConfig
+from rag_workbench.rag.services.configuration import llm_config_service, qa_config_resolver
 from rag_workbench.services.configuration.llm_config_crud_service import LLMConfigCRUDService
-from rag_workbench.rag.services.configuration import qa_config_resolver
-from rag_workbench.rag.services.configuration import llm_config_service
 
 
 @pytest.fixture

@@ -13,7 +13,6 @@
 """
 
 import json
-
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from rag_workbench.rag.services.retrieval.parent_context_service import (

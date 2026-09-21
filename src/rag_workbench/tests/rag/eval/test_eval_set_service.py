@@ -1,11 +1,10 @@
 import pytest
+from rag_workbench.rag.models.eval_set import EvalSet, EvalSetItem
+from rag_workbench.rag.services.eval.eval_set_service import EvalSetService, _row_to_item_fields
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.orm import sessionmaker
 from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
-
-from rag_workbench.rag.models.eval_set import EvalSet, EvalSetItem
-from rag_workbench.rag.services.eval.eval_set_service import EvalSetService, _row_to_item_fields
 
 
 @pytest.fixture

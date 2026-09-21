@@ -1,5 +1,6 @@
-import pytest
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 
 def _build_strategy(config=None):
@@ -13,7 +14,9 @@ def _build_strategy(config=None):
     import sys
     sys.modules.setdefault("pymilvus", mock_pymilvus)
 
-    from rag_workbench.engine.vector.search.strategies.milvus_standalone import MilvusStandaloneVectorStoreStrategy
+    from rag_workbench.engine.vector.search.strategies.milvus_standalone import (
+        MilvusStandaloneVectorStoreStrategy,
+    )
     strategy = MilvusStandaloneVectorStoreStrategy.__new__(MilvusStandaloneVectorStoreStrategy)
     strategy.config = cfg
     strategy._sparse_field_cache = {}

@@ -4,7 +4,6 @@ from pydantic import BaseModel, Field
 
 from rag_workbench.schemas.configuration.dto.qa_config_sections_dto import (
     AnswerLLMConfig,
-    FastLLMConfig,
     RetrievalConfig,
 )
 

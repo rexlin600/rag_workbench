@@ -1,6 +1,7 @@
-import pytest
 import asyncio
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 
 def _build_strategy(model_path="/tmp/test-model"):

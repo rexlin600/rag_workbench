@@ -297,7 +297,11 @@ class TestGetTokenizer:
         _tokenizer_cache.pop(model_path, None)
 
     def test_uses_default_path_when_none(self):
-        from rag_workbench.utils.tokenizer_util import DEFAULT_TOKENIZER_PATH, _tokenizer_cache, get_tokenizer
+        from rag_workbench.utils.tokenizer_util import (
+            DEFAULT_TOKENIZER_PATH,
+            _tokenizer_cache,
+            get_tokenizer,
+        )
 
         _tokenizer_cache.pop(DEFAULT_TOKENIZER_PATH, None)
 

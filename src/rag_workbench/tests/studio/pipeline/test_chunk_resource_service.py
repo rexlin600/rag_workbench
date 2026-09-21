@@ -15,8 +15,36 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlmodel import SQLModel
 
-from rag_workbench.utils.datahub.file_util import write_jsonl_file
+from rag_workbench.studio.models.pipeline_artifact import PipelineArtifact
+from rag_workbench.utils.datahub.file_util import (
+    read_jsonl_metadata,
+    write_jsonl_file,
+)
+
+
+@pytest.fixture(autouse=True)
+def registry_session(monkeypatch, tmp_path):
+    """sqlite 登记表会话；get_sync_db 被替换，测试不触碰真实 Postgres"""
+    engine = create_engine(f"sqlite:///{tmp_path / 'registry.db'}")
+    SQLModel.metadata.create_all(engine, tables=[PipelineArtifact.__table__])
+    factory = sessionmaker(bind=engine)
+    session = factory()
+    monkeypatch.setattr("rag_workbench.core.database.get_sync_db", lambda: session)
+    yield session
+    session.close()
+    engine.dispose()
+
+
+def _register_file(session, stage: str, file: Path) -> None:
+    from rag_workbench.studio.services.pipeline.artifact_registry_service import (
+        ArtifactRegistryService,
+    )
+    ArtifactRegistryService(session).register(stage, read_jsonl_metadata(file), file)
+
 
 
 def _write_chunk_jsonl(directory: Path, filename: str, chunk_id: str, item_count: int) -> Path:
@@ -46,52 +74,55 @@ def _write_chunk_jsonl(directory: Path, filename: str, chunk_id: str, item_count
 
 class TestGetChunkedDocumentsPaginated:
     @pytest.mark.asyncio
-    async def test_returns_correct_total(self, tmp_path):
+    async def test_returns_correct_total(self, tmp_path, registry_session):
         for i in range(4):
-            _write_chunk_jsonl(tmp_path, f"chunk_{i}.jsonl", f"cid{i}", 3)
+            _register_file(registry_session, "chunk", _write_chunk_jsonl(tmp_path, f"chunk_{i}.jsonl", f"cid{i}", 3))
 
-        from rag_workbench.studio.services.pipeline.chunk_resource_service import ChunkedDocumentService
+        from rag_workbench.studio.services.pipeline.chunk_resource_service import (
+            ChunkedDocumentService,
+        )
 
         svc = ChunkedDocumentService(session=AsyncMock())
-        svc._chunk_dir = tmp_path
 
         result = await svc.get_chunked_documents_paginated(page=1, page_size=10)
         assert result["success"] is True
         assert result["data"].pagination.total == 4
 
     @pytest.mark.asyncio
-    async def test_pagination_limits_items(self, tmp_path):
+    async def test_pagination_limits_items(self, tmp_path, registry_session):
         for i in range(5):
-            _write_chunk_jsonl(tmp_path, f"c_{i}.jsonl", f"id{i}", 1)
+            _register_file(registry_session, "chunk", _write_chunk_jsonl(tmp_path, f"c_{i}.jsonl", f"id{i}", 1))
 
-        from rag_workbench.studio.services.pipeline.chunk_resource_service import ChunkedDocumentService
+        from rag_workbench.studio.services.pipeline.chunk_resource_service import (
+            ChunkedDocumentService,
+        )
 
         svc = ChunkedDocumentService(session=AsyncMock())
-        svc._chunk_dir = tmp_path
 
         result = await svc.get_chunked_documents_paginated(page=1, page_size=2)
         assert len(result["data"].items) == 2
 
     @pytest.mark.asyncio
-    async def test_search_filters_by_filename(self, tmp_path):
-        _write_chunk_jsonl(tmp_path, "article_fixed.jsonl", "a1", 1)
-        _write_chunk_jsonl(tmp_path, "news_sent.jsonl", "n1", 1)
-        _write_chunk_jsonl(tmp_path, "article_sent.jsonl", "a2", 1)
+    async def test_search_filters_by_doc_name(self, tmp_path, registry_session):
+        for args in [("article_fixed.jsonl", "a1", 1), ("news_sent.jsonl", "n1", 1), ("article_sent.jsonl", "a2", 1)]:
+            _register_file(registry_session, "chunk", _write_chunk_jsonl(tmp_path, *args))
 
-        from rag_workbench.studio.services.pipeline.chunk_resource_service import ChunkedDocumentService
+        from rag_workbench.studio.services.pipeline.chunk_resource_service import (
+            ChunkedDocumentService,
+        )
 
         svc = ChunkedDocumentService(session=AsyncMock())
-        svc._chunk_dir = tmp_path
 
         result = await svc.get_chunked_documents_paginated(search="article")
         assert len(result["data"].items) == 2
 
     @pytest.mark.asyncio
-    async def test_returns_empty_when_dir_not_exists(self, tmp_path):
-        from rag_workbench.studio.services.pipeline.chunk_resource_service import ChunkedDocumentService
+    async def test_returns_empty_when_registry_empty(self, tmp_path, registry_session):
+        from rag_workbench.studio.services.pipeline.chunk_resource_service import (
+            ChunkedDocumentService,
+        )
 
         svc = ChunkedDocumentService(session=AsyncMock())
-        svc._chunk_dir = tmp_path / "no_such"
 
         result = await svc.get_chunked_documents_paginated()
         assert result["data"].pagination.total == 0
@@ -102,7 +133,9 @@ class TestGetChunkedDocumentById:
     async def test_find_by_id_returns_detail(self, tmp_path):
         _write_chunk_jsonl(tmp_path, "target.jsonl", "chunk_meta_id_001", 2)
 
-        from rag_workbench.studio.services.pipeline.chunk_resource_service import ChunkedDocumentService
+        from rag_workbench.studio.services.pipeline.chunk_resource_service import (
+            ChunkedDocumentService,
+        )
 
         svc = ChunkedDocumentService(session=AsyncMock())
         svc._chunk_dir = tmp_path
@@ -115,7 +148,9 @@ class TestGetChunkedDocumentById:
     async def test_returns_none_for_missing_id(self, tmp_path):
         _write_chunk_jsonl(tmp_path, "existing.jsonl", "real_id", 1)
 
-        from rag_workbench.studio.services.pipeline.chunk_resource_service import ChunkedDocumentService
+        from rag_workbench.studio.services.pipeline.chunk_resource_service import (
+            ChunkedDocumentService,
+        )
 
         svc = ChunkedDocumentService(session=AsyncMock())
         svc._chunk_dir = tmp_path
@@ -127,7 +162,9 @@ class TestGetChunkedDocumentById:
     async def test_detail_contains_chunks(self, tmp_path):
         _write_chunk_jsonl(tmp_path, "with_chunks.jsonl", "cid_detail", 3)
 
-        from rag_workbench.studio.services.pipeline.chunk_resource_service import ChunkedDocumentService
+        from rag_workbench.studio.services.pipeline.chunk_resource_service import (
+            ChunkedDocumentService,
+        )
 
         svc = ChunkedDocumentService(session=AsyncMock())
         svc._chunk_dir = tmp_path
@@ -138,24 +175,74 @@ class TestGetChunkedDocumentById:
 
 class TestDeleteChunkedDocument:
     @pytest.mark.asyncio
-    async def test_delete_success(self, tmp_path):
-        _write_chunk_jsonl(tmp_path, "delete_me.jsonl", "del_id", 1)
+    async def test_delete_success_via_registry(self, tmp_path, registry_session):
+        _register_file(registry_session, "chunk", _write_chunk_jsonl(tmp_path, "delete_me.jsonl", "del_id", 1))
 
-        from rag_workbench.studio.services.pipeline.chunk_resource_service import ChunkedDocumentService
+        from rag_workbench.studio.services.pipeline.chunk_resource_service import (
+            ChunkedDocumentService,
+        )
 
         svc = ChunkedDocumentService(session=AsyncMock())
-        svc._chunk_dir = tmp_path
 
         result = await svc.delete_chunked_document("del_id")
         assert result["success"] is True
         assert not (tmp_path / "delete_me.jsonl").exists()
 
     @pytest.mark.asyncio
-    async def test_delete_returns_failure_when_not_found(self, tmp_path):
-        from rag_workbench.studio.services.pipeline.chunk_resource_service import ChunkedDocumentService
+    async def test_delete_blocked_by_downstream(self, tmp_path, registry_session):
+        from rag_workbench.studio.services.pipeline.chunk_resource_service import (
+            ChunkedDocumentService,
+        )
+
+        chunk_file = _write_chunk_jsonl(tmp_path, "parent.jsonl", "parent_chunk", 1)
+        _register_file(registry_session, "chunk", chunk_file)
+        embed_meta = {
+            "id": "embed_of_parent",
+            "doc_id": "doc_parent_chunk",
+            "doc_name": "parent.jsonl",
+            "timestamp": "2024-01-01T00:00:01",
+            "embedding": {
+                "provider_code": "p", "provider_name": "P",
+                "embedding_model": "m", "embedding_model_name": "M",
+                "embedding_params": {}, "embedding_duration": 0.1, "total": 1,
+            },
+        }
+        embed_file = tmp_path / "child.jsonl"
+        write_jsonl_file(file_path=embed_file, metadata=embed_meta, items=[], item_type="document")
+        _register_file(registry_session, "embed", embed_file)
+
+        svc = ChunkedDocumentService(session=AsyncMock())
+        result = await svc.delete_chunked_document("parent_chunk", cascade=False)
+        assert result["success"] is False
+        assert "下游产物" in result["message"]
+
+        result = await svc.delete_chunked_document("parent_chunk", cascade=True)
+        assert result["success"] is True
+        assert result["cascade_deleted"] == 1
+        assert not embed_file.exists()
+
+    @pytest.mark.asyncio
+    async def test_delete_scan_fallback_when_not_registered(self, tmp_path, registry_session):
+        _write_chunk_jsonl(tmp_path, "legacy.jsonl", "legacy_chunk", 1)
+
+        from rag_workbench.studio.services.pipeline.chunk_resource_service import (
+            ChunkedDocumentService,
+        )
 
         svc = ChunkedDocumentService(session=AsyncMock())
         svc._chunk_dir = tmp_path
+
+        result = await svc.delete_chunked_document("legacy_chunk")
+        assert result["success"] is True
+        assert not (tmp_path / "legacy.jsonl").exists()
+
+    @pytest.mark.asyncio
+    async def test_delete_returns_failure_when_not_found(self, tmp_path, registry_session):
+        from rag_workbench.studio.services.pipeline.chunk_resource_service import (
+            ChunkedDocumentService,
+        )
+
+        svc = ChunkedDocumentService(session=AsyncMock())
 
         result = await svc.delete_chunked_document("phantom_id")
         assert result["success"] is False

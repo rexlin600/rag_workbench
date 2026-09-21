@@ -1,6 +1,5 @@
 import asyncio
 import weakref
-from functools import lru_cache
 
 import redis.asyncio as redis
 

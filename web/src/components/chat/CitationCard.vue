@@ -68,9 +68,6 @@ const contentSnippet = computed(() => {
   return ''
 })
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-const hasRerankScore = computed(() => props.citation.rerank_score != null)
-
 const displayScore = computed(() => {
   if (props.citation.rerank_score != null) {
     return formatFloat(props.citation.rerank_score)

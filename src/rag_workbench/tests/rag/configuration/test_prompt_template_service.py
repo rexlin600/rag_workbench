@@ -1,14 +1,17 @@
-import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
 from datetime import datetime
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
 
 from rag_workbench.rag.models.prompt_template import PromptTemplate
+from rag_workbench.rag.services.configuration.prompt_template_service import (
+    PromptTemplateManageService,
+)
 from rag_workbench.schemas.configuration.req.prompt_template_req import (
     PromptTemplateCreate,
-    PromptTemplateUpdate,
     PromptTemplateQuery,
+    PromptTemplateUpdate,
 )
-from rag_workbench.rag.services.configuration.prompt_template_service import PromptTemplateManageService
 
 
 @pytest.fixture

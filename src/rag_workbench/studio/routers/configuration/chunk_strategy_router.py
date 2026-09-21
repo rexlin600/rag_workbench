@@ -15,7 +15,9 @@ from rag_workbench.schemas.configuration.req.chunk_strategy_req import (
     ChunkingStrategyCreate,
     ChunkingStrategyUpdate,
 )
-from rag_workbench.studio.services.configuration.chunk_configuration_service import ChunkConfigurationService
+from rag_workbench.studio.services.configuration.chunk_configuration_service import (
+    ChunkConfigurationService,
+)
 
 logger = setup_logger(__name__)
 

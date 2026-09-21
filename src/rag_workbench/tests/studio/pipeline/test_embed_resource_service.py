@@ -15,8 +15,36 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlmodel import SQLModel
 
-from rag_workbench.utils.datahub.file_util import write_jsonl_file
+from rag_workbench.studio.models.pipeline_artifact import PipelineArtifact
+from rag_workbench.utils.datahub.file_util import (
+    read_jsonl_metadata,
+    write_jsonl_file,
+)
+
+
+@pytest.fixture(autouse=True)
+def registry_session(monkeypatch, tmp_path):
+    """sqlite 登记表会话；get_sync_db 被替换，测试不触碰真实 Postgres"""
+    engine = create_engine(f"sqlite:///{tmp_path / 'registry.db'}")
+    SQLModel.metadata.create_all(engine, tables=[PipelineArtifact.__table__])
+    factory = sessionmaker(bind=engine)
+    session = factory()
+    monkeypatch.setattr("rag_workbench.core.database.get_sync_db", lambda: session)
+    yield session
+    session.close()
+    engine.dispose()
+
+
+def _register_file(session, stage: str, file: Path) -> None:
+    from rag_workbench.studio.services.pipeline.artifact_registry_service import (
+        ArtifactRegistryService,
+    )
+    ArtifactRegistryService(session).register(stage, read_jsonl_metadata(file), file)
+
 
 
 def _write_embed_jsonl(directory: Path, filename: str, embed_id: str, item_count: int) -> Path:
@@ -68,66 +96,72 @@ def _write_invalid_embed_jsonl(directory: Path, filename: str) -> Path:
 
 class TestGetEmbeddedDocumentsPaginated:
     @pytest.mark.asyncio
-    async def test_returns_correct_total(self, tmp_path):
+    async def test_returns_correct_total(self, tmp_path, registry_session):
         for i in range(3):
-            _write_embed_jsonl(tmp_path, f"embed_{i}.jsonl", f"eid{i}", 2)
+            _register_file(registry_session, "embed", _write_embed_jsonl(tmp_path, f"embed_{i}.jsonl", f"eid{i}", 2))
 
-        from rag_workbench.studio.services.pipeline.embed_resource_service import EmbeddedDocumentService
+        from rag_workbench.studio.services.pipeline.embed_resource_service import (
+            EmbeddedDocumentService,
+        )
 
         svc = EmbeddedDocumentService(session=AsyncMock())
-        svc._embed_dir = tmp_path
 
         result = await svc.get_embedded_documents_paginated(page=1, page_size=10)
         assert result["success"] is True
         assert result["data"]["pagination"]["total"] == 3
 
     @pytest.mark.asyncio
-    async def test_pagination_second_page(self, tmp_path):
+    async def test_pagination_second_page(self, tmp_path, registry_session):
         for i in range(5):
-            _write_embed_jsonl(tmp_path, f"e_{i}.jsonl", f"id{i}", 1)
+            _register_file(registry_session, "embed", _write_embed_jsonl(tmp_path, f"e_{i}.jsonl", f"id{i}", 1))
 
-        from rag_workbench.studio.services.pipeline.embed_resource_service import EmbeddedDocumentService
+        from rag_workbench.studio.services.pipeline.embed_resource_service import (
+            EmbeddedDocumentService,
+        )
 
         svc = EmbeddedDocumentService(session=AsyncMock())
-        svc._embed_dir = tmp_path
 
         result = await svc.get_embedded_documents_paginated(page=2, page_size=3)
         assert len(result["data"]["items"]) == 2
 
     @pytest.mark.asyncio
-    async def test_search_filters_by_filename(self, tmp_path):
-        _write_embed_jsonl(tmp_path, "news_embed.jsonl", "n1", 1)
-        _write_embed_jsonl(tmp_path, "report_embed.jsonl", "r1", 1)
-        _write_embed_jsonl(tmp_path, "news_v2_embed.jsonl", "n2", 1)
+    async def test_search_filters_by_doc_name(self, tmp_path, registry_session):
+        for args in [("news_embed.jsonl", "n1", 1), ("report_embed.jsonl", "r1", 1), ("news_v2_embed.jsonl", "n2", 1)]:
+            _register_file(registry_session, "embed", _write_embed_jsonl(tmp_path, *args))
 
-        from rag_workbench.studio.services.pipeline.embed_resource_service import EmbeddedDocumentService
+        from rag_workbench.studio.services.pipeline.embed_resource_service import (
+            EmbeddedDocumentService,
+        )
 
         svc = EmbeddedDocumentService(session=AsyncMock())
-        svc._embed_dir = tmp_path
 
         result = await svc.get_embedded_documents_paginated(search="news")
         assert len(result["data"]["items"]) == 2
 
     @pytest.mark.asyncio
-    async def test_skips_files_with_missing_required_fields(self, tmp_path):
-        _write_embed_jsonl(tmp_path, "valid.jsonl", "valid_id", 1)
+    async def test_invalid_file_never_registered_not_listed(self, tmp_path, registry_session):
+        # 缺少必填字段（id 为空）的产物在登记时即被拒绝，列表自然不展示
+        valid_file = _write_embed_jsonl(tmp_path, "valid.jsonl", "valid_id", 1)
+        _register_file(registry_session, "embed", valid_file)
         _write_invalid_embed_jsonl(tmp_path, "invalid.jsonl")
 
-        from rag_workbench.studio.services.pipeline.embed_resource_service import EmbeddedDocumentService
+        from rag_workbench.studio.services.pipeline.embed_resource_service import (
+            EmbeddedDocumentService,
+        )
 
         svc = EmbeddedDocumentService(session=AsyncMock())
-        svc._embed_dir = tmp_path
 
         result = await svc.get_embedded_documents_paginated()
-        assert result["data"]["pagination"]["total"] == 2
+        assert result["data"]["pagination"]["total"] == 1
         assert len(result["data"]["items"]) == 1
 
     @pytest.mark.asyncio
-    async def test_returns_empty_when_dir_not_exists(self, tmp_path):
-        from rag_workbench.studio.services.pipeline.embed_resource_service import EmbeddedDocumentService
+    async def test_returns_empty_when_registry_empty(self, tmp_path, registry_session):
+        from rag_workbench.studio.services.pipeline.embed_resource_service import (
+            EmbeddedDocumentService,
+        )
 
         svc = EmbeddedDocumentService(session=AsyncMock())
-        svc._embed_dir = tmp_path / "no_such_dir"
 
         result = await svc.get_embedded_documents_paginated()
         assert result["data"]["pagination"]["total"] == 0
@@ -138,7 +172,9 @@ class TestGetEmbeddedDocumentById:
     async def test_find_by_id_returns_detail(self, tmp_path):
         _write_embed_jsonl(tmp_path, "target.jsonl", "embed_target_id", 2)
 
-        from rag_workbench.studio.services.pipeline.embed_resource_service import EmbeddedDocumentService
+        from rag_workbench.studio.services.pipeline.embed_resource_service import (
+            EmbeddedDocumentService,
+        )
 
         svc = EmbeddedDocumentService(session=AsyncMock())
         svc._embed_dir = tmp_path
@@ -151,7 +187,9 @@ class TestGetEmbeddedDocumentById:
     async def test_returns_none_for_missing_id(self, tmp_path):
         _write_embed_jsonl(tmp_path, "exists.jsonl", "real_embed_id", 1)
 
-        from rag_workbench.studio.services.pipeline.embed_resource_service import EmbeddedDocumentService
+        from rag_workbench.studio.services.pipeline.embed_resource_service import (
+            EmbeddedDocumentService,
+        )
 
         svc = EmbeddedDocumentService(session=AsyncMock())
         svc._embed_dir = tmp_path
@@ -163,7 +201,9 @@ class TestGetEmbeddedDocumentById:
     async def test_detail_contains_embeddings(self, tmp_path):
         _write_embed_jsonl(tmp_path, "with_embeds.jsonl", "eid_detail", 3)
 
-        from rag_workbench.studio.services.pipeline.embed_resource_service import EmbeddedDocumentService
+        from rag_workbench.studio.services.pipeline.embed_resource_service import (
+            EmbeddedDocumentService,
+        )
 
         svc = EmbeddedDocumentService(session=AsyncMock())
         svc._embed_dir = tmp_path
@@ -175,7 +215,9 @@ class TestGetEmbeddedDocumentById:
     async def test_pagination_in_detail(self, tmp_path):
         _write_embed_jsonl(tmp_path, "paginated.jsonl", "eid_paged", 6)
 
-        from rag_workbench.studio.services.pipeline.embed_resource_service import EmbeddedDocumentService
+        from rag_workbench.studio.services.pipeline.embed_resource_service import (
+            EmbeddedDocumentService,
+        )
 
         svc = EmbeddedDocumentService(session=AsyncMock())
         svc._embed_dir = tmp_path
@@ -187,21 +229,39 @@ class TestGetEmbeddedDocumentById:
 
 class TestDeleteEmbeddedDocument:
     @pytest.mark.asyncio
-    async def test_delete_success(self, tmp_path):
-        _write_embed_jsonl(tmp_path, "del_embed.jsonl", "del_embed_id", 1)
+    async def test_delete_success_via_registry(self, tmp_path, registry_session):
+        _register_file(registry_session, "embed", _write_embed_jsonl(tmp_path, "del_embed.jsonl", "del_embed_id", 1))
 
-        from rag_workbench.studio.services.pipeline.embed_resource_service import EmbeddedDocumentService
+        from rag_workbench.studio.services.pipeline.embed_resource_service import (
+            EmbeddedDocumentService,
+        )
 
         svc = EmbeddedDocumentService(session=AsyncMock())
-        svc._embed_dir = tmp_path
 
         result = await svc.delete_embedded_document("del_embed_id")
         assert result["success"] is True
         assert not (tmp_path / "del_embed.jsonl").exists()
 
     @pytest.mark.asyncio
+    async def test_delete_scan_fallback_when_not_registered(self, tmp_path, registry_session):
+        _write_embed_jsonl(tmp_path, "legacy_embed.jsonl", "legacy_embed_id", 1)
+
+        from rag_workbench.studio.services.pipeline.embed_resource_service import (
+            EmbeddedDocumentService,
+        )
+
+        svc = EmbeddedDocumentService(session=AsyncMock())
+        svc._embed_dir = tmp_path
+
+        result = await svc.delete_embedded_document("legacy_embed_id")
+        assert result["success"] is True
+        assert not (tmp_path / "legacy_embed.jsonl").exists()
+
+    @pytest.mark.asyncio
     async def test_delete_returns_failure_when_not_found(self, tmp_path):
-        from rag_workbench.studio.services.pipeline.embed_resource_service import EmbeddedDocumentService
+        from rag_workbench.studio.services.pipeline.embed_resource_service import (
+            EmbeddedDocumentService,
+        )
 
         svc = EmbeddedDocumentService(session=AsyncMock())
         svc._embed_dir = tmp_path

@@ -5,8 +5,8 @@ from typing import Any, Dict, List
 
 import pymupdf4llm
 
-from rag_workbench.schemas.pipeline.dto.load_structure_dto import Document
 from rag_workbench.engine.loader.base import BaseLoader
+from rag_workbench.schemas.pipeline.dto.load_structure_dto import Document
 
 
 class PyMuPDF4LLMLoader(BaseLoader):

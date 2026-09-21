@@ -34,11 +34,11 @@ class WebSearchStrategyFactory:
     def _init_strategies(cls) -> None:
         if cls._strategies is not None:
             return
-        from rag_workbench.engine.websearch.providers.tavily import TavilySearchStrategy
-        from rag_workbench.engine.websearch.providers.serpapi import SerpAPISearchStrategy
-        from rag_workbench.engine.websearch.providers.bing import BingSearchStrategy
-        from rag_workbench.engine.websearch.providers.zhipu import ZhipuSearchStrategy
         from rag_workbench.engine.websearch.providers.bailian import BailianSearchStrategy
+        from rag_workbench.engine.websearch.providers.bing import BingSearchStrategy
+        from rag_workbench.engine.websearch.providers.serpapi import SerpAPISearchStrategy
+        from rag_workbench.engine.websearch.providers.tavily import TavilySearchStrategy
+        from rag_workbench.engine.websearch.providers.zhipu import ZhipuSearchStrategy
         cls._strategies = {
             "Tavily": TavilySearchStrategy,
             "SerpAPI": SerpAPISearchStrategy,

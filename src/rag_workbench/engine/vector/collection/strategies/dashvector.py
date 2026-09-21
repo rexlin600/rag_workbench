@@ -1,10 +1,13 @@
 import logging
 from typing import Any, Dict, Optional, Tuple
 
-from rag_workbench.schemas.configuration.req.collection_req import CollectionCreate
-from rag_workbench.schemas.configuration.resp.collection_resp import CollectionInfo, CollectionListResponse
-from rag_workbench.schemas.pipeline.resp.pagination_resp import PaginationInfo
 from rag_workbench.engine.vector.collection.base import BaseCollectionStrategy
+from rag_workbench.schemas.configuration.req.collection_req import CollectionCreate
+from rag_workbench.schemas.configuration.resp.collection_resp import (
+    CollectionInfo,
+    CollectionListResponse,
+)
+from rag_workbench.schemas.pipeline.resp.pagination_resp import PaginationInfo
 
 logger = logging.getLogger(__name__)
 

@@ -1,8 +1,9 @@
-import pytest
 from unittest.mock import AsyncMock, MagicMock
+
+import pytest
 from sqlalchemy import select
 
-from rag_workbench.services.base_service import SoftDeleteMixin, BaseService
+from rag_workbench.services.base_service import BaseService, SoftDeleteMixin
 
 
 class _PlainObj:

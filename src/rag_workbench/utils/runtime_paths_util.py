@@ -67,9 +67,6 @@ RUNTIME_DATA_ROOT = ensure_dir(_resolve_root("RAGWB_DATA_DIR", _platform_data_di
 RUNTIME_CACHE_ROOT = ensure_dir(_resolve_root("RAGWB_CACHE_DIR", _platform_cache_dir))
 RUNTIME_LOG_ROOT = ensure_dir(_resolve_root("RAGWB_LOG_DIR", _platform_log_dir))
 
-COLLECTION_META_DIR = ensure_dir(RUNTIME_DATA_ROOT / "collection_meta")
-DB_DIR = ensure_dir(RUNTIME_DATA_ROOT / "db")
-DOCS_DIR = ensure_dir(RUNTIME_DATA_ROOT / "docs")
 SPARSE_ENCODER_DIR = ensure_dir(RUNTIME_DATA_ROOT / "sparse_encoders")
 
 TEMP_DIR = ensure_dir(RUNTIME_CACHE_ROOT / "temp")
@@ -83,4 +80,3 @@ STORE_LOG_DIR = ensure_dir(TEMP_DIR / "vector_store_logs")
 PIPELINE_JOB_DIR = ensure_dir(TEMP_DIR / "pipeline_jobs")
 
 LOG_DIR = ensure_dir(RUNTIME_LOG_ROOT / "api")
-SCRIPT_LOG_DIR = ensure_dir(RUNTIME_LOG_ROOT / "scripts")

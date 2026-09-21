@@ -10,9 +10,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rag_workbench.core.logger import log_api_call
 from rag_workbench.core.database import get_session
-from rag_workbench.rag.services.configuration.qa_config_defaults_service import QAConfigDefaultsService
+from rag_workbench.core.logger import log_api_call
+from rag_workbench.rag.services.configuration.qa_config_defaults_service import (
+    QAConfigDefaultsService,
+)
 from rag_workbench.rag.services.configuration.qa_config_resolver import invalidate_qa_config_cache
 
 logger = logging.getLogger(__name__)

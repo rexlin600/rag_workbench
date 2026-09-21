@@ -57,7 +57,9 @@ def _write_embed_jsonl(path: Path, item_count: int) -> Path:
 
 class TestParseVectorDbParameters:
     def test_parse_list_parameters(self):
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         svc = VectorStoreService.__new__(VectorStoreService)
         params = [
@@ -68,7 +70,9 @@ class TestParseVectorDbParameters:
         assert result == {"host": "localhost", "port": "19530"}
 
     def test_parse_dict_parameters_returns_as_is(self):
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         svc = VectorStoreService.__new__(VectorStoreService)
         params = {"host": "remote", "port": 19530}
@@ -76,7 +80,9 @@ class TestParseVectorDbParameters:
         assert result == {"host": "remote", "port": 19530}
 
     def test_parse_empty_list_returns_empty_dict(self):
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         svc = VectorStoreService.__new__(VectorStoreService)
         result = svc._parse_vector_db_parameters([])
@@ -87,7 +93,9 @@ class TestReadMetadataFromFile:
     def test_reads_metadata_from_first_line(self, tmp_path):
         file = _write_embed_jsonl(tmp_path, item_count=2)
 
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         svc = VectorStoreService.__new__(VectorStoreService)
         svc.logger = MagicMock()
@@ -101,7 +109,9 @@ class TestReadMetadataFromFile:
         file = tmp_path / "empty.jsonl"
         file.write_text("")
 
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         svc = VectorStoreService.__new__(VectorStoreService)
         svc.logger = MagicMock()
@@ -113,7 +123,9 @@ class TestReadEmbeddedDocumentInBatches:
     def test_yields_correct_batch_count(self, tmp_path):
         file = _write_embed_jsonl(tmp_path, item_count=10)
 
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         svc = VectorStoreService.__new__(VectorStoreService)
         svc.logger = MagicMock()
@@ -126,7 +138,9 @@ class TestReadEmbeddedDocumentInBatches:
     def test_yields_all_items(self, tmp_path):
         file = _write_embed_jsonl(tmp_path, item_count=5)
 
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         svc = VectorStoreService.__new__(VectorStoreService)
         svc.logger = MagicMock()
@@ -138,7 +152,9 @@ class TestReadEmbeddedDocumentInBatches:
     def test_each_item_contains_content_and_vector(self, tmp_path):
         file = _write_embed_jsonl(tmp_path, item_count=2)
 
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         svc = VectorStoreService.__new__(VectorStoreService)
         svc.logger = MagicMock()
@@ -159,7 +175,9 @@ class TestStoreVectors:
         mock_strategy.batch_insert_vectors.return_value = 2
         mock_strategy.flush.return_value = None
 
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db), \
              patch("rag_workbench.studio.services.pipeline.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
@@ -216,7 +234,9 @@ class TestStoreVectors:
         mock_strategy.flush.return_value = None
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=_make_vector_db()), \
              patch("rag_workbench.studio.services.pipeline.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
@@ -249,7 +269,9 @@ class TestStoreVectors:
     def test_store_vectors_raises_when_db_not_found(self, tmp_path):
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=None):
             svc = VectorStoreService(embed_dir=tmp_path, log_dir=tmp_path)
@@ -267,7 +289,9 @@ class TestStoreVectors:
         mock_db = MagicMock()
         vector_db = _make_vector_db(enabled=False)
 
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db):
             svc = VectorStoreService(embed_dir=tmp_path, log_dir=tmp_path)
@@ -285,7 +309,9 @@ class TestStoreVectors:
         mock_db = MagicMock()
         vector_db = _make_vector_db()
 
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db):
             svc = VectorStoreService(embed_dir=tmp_path, log_dir=tmp_path)
@@ -310,7 +336,9 @@ class TestStoreVectorsStream:
         mock_strategy.batch_insert_vectors.return_value = 2
         mock_strategy.flush.return_value = None
 
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db), \
              patch("rag_workbench.studio.services.pipeline.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
@@ -348,7 +376,9 @@ class TestStoreVectorsStream:
         mock_strategy.batch_insert_vectors.return_value = 3
         mock_strategy.flush.return_value = None
 
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db), \
              patch("rag_workbench.studio.services.pipeline.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
@@ -382,7 +412,9 @@ class TestStoreVectorsEdgeCases:
         wrong_file = tmp_path / "embed.txt"
         wrong_file.write_text("some content")
 
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db):
             svc = VectorStoreService(embed_dir=tmp_path, log_dir=tmp_path)
@@ -403,7 +435,9 @@ class TestStoreVectorsEdgeCases:
         bad_file = tmp_path / "bad_meta.jsonl"
         bad_file.write_text(json.dumps({"type": "other", "data": {}}) + "\n")
 
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db):
             svc = VectorStoreService(embed_dir=tmp_path, log_dir=tmp_path)
@@ -426,7 +460,9 @@ class TestStoreVectorsEdgeCases:
         mock_strategy.batch_insert_vectors.side_effect = RuntimeError("insert failed")
         mock_strategy.flush.return_value = None
 
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db), \
              patch("rag_workbench.studio.services.pipeline.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
@@ -460,7 +496,9 @@ class TestStoreVectorsEdgeCases:
         mock_strategy.batch_insert_vectors.return_value = 2
         mock_strategy.flush.return_value = None
 
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db), \
              patch("rag_workbench.studio.services.pipeline.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
@@ -493,7 +531,9 @@ class TestStoreVectorsEdgeCases:
         mock_strategy.batch_insert_vectors.return_value = 2
         mock_strategy.flush.return_value = None
 
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db), \
              patch("rag_workbench.studio.services.pipeline.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
@@ -516,7 +556,9 @@ class TestStoreVectorsEdgeCases:
 
 class TestVectorStoreInit:
     def test_init_without_args_uses_defaults(self, tmp_path):
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         with patch("rag_workbench.utils.runtime_paths_util.EMBED_DIR", tmp_path), \
              patch("rag_workbench.utils.runtime_paths_util.STORE_LOG_DIR", tmp_path):
@@ -530,7 +572,9 @@ class TestStoreVectorsStreamEdgeCases:
     def test_stream_raises_when_db_not_found(self, tmp_path):
         mock_db = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=None):
             svc = VectorStoreService(embed_dir=tmp_path, log_dir=tmp_path)
@@ -548,7 +592,9 @@ class TestStoreVectorsStreamEdgeCases:
         mock_db = MagicMock()
         vector_db = _make_vector_db(enabled=False)
 
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db):
             svc = VectorStoreService(embed_dir=tmp_path, log_dir=tmp_path)
@@ -566,7 +612,9 @@ class TestStoreVectorsStreamEdgeCases:
         mock_db = MagicMock()
         vector_db = _make_vector_db()
 
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db):
             svc = VectorStoreService(embed_dir=tmp_path, log_dir=tmp_path)
@@ -588,7 +636,9 @@ class TestStoreVectorsStreamEdgeCases:
         mock_strategy = MagicMock()
         mock_strategy.batch_insert_vectors.side_effect = RuntimeError("insert failed")
 
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db), \
              patch("rag_workbench.studio.services.pipeline.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
@@ -620,7 +670,9 @@ class TestStoreVectorsStreamEdgeCases:
         bad_file = tmp_path / "bad_meta.jsonl"
         bad_file.write_text(json.dumps({"type": "other", "data": {}}) + "\n")
 
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db):
             svc = VectorStoreService(embed_dir=tmp_path, log_dir=tmp_path)
@@ -637,7 +689,9 @@ class TestStoreVectorsStreamEdgeCases:
 
 class TestParseVectorDbParametersEdgeCases:
     def test_parse_list_with_none_value_skips_entry(self):
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         svc = VectorStoreService.__new__(VectorStoreService)
         params = [
@@ -648,7 +702,9 @@ class TestParseVectorDbParametersEdgeCases:
         assert "host" in result
 
     def test_parse_none_input_returns_empty_dict(self):
-        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
+        from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
 
         svc = VectorStoreService.__new__(VectorStoreService)
         result = svc._parse_vector_db_parameters(None)

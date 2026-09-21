@@ -10,23 +10,26 @@ from typing import Awaitable, Callable, List, Optional, Union
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rag_workbench.core.rate_limit import SemaphorePool
 from rag_workbench.engine.embed.factory import EmbeddingStrategyFactory
+from rag_workbench.engine.rerank.factory import RerankStrategyFactory
 from rag_workbench.engine.sparse_encoder import _tokenize, pick_quota_terms
 from rag_workbench.engine.vector.search.factory import VectorStoreStrategyFactory
-from rag_workbench.engine.rerank.factory import RerankStrategyFactory
+from rag_workbench.rag.services.retrieval.rrf import rrf_fuse
 from rag_workbench.rag.services.retrieval.search_types import (
+    RerankResultItem,
     RerankSearchResponseData,
     SimilaritySearchRequest,
     VectorSearchResponseData,
     VectorSearchResultItem,
-    RerankResultItem,
 )
-
+from rag_workbench.services.configuration.embedding_config_crud_service import (
+    EmbeddingConfigCRUDService,
+)
+from rag_workbench.services.configuration.vector_database_crud_service import (
+    VectorDatabaseCRUDService,
+)
 from rag_workbench.utils.parameter_util import parameters_to_dict
-from rag_workbench.services.configuration.vector_database_crud_service import VectorDatabaseCRUDService
-from rag_workbench.services.configuration.embedding_config_crud_service import EmbeddingConfigCRUDService
-from rag_workbench.core.rate_limit import SemaphorePool
-from rag_workbench.rag.services.retrieval.rrf import rrf_fuse
 
 logger = logging.getLogger(__name__)
 

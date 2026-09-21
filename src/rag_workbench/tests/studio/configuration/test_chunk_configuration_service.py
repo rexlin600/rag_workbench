@@ -2,13 +2,15 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from rag_workbench.studio.models.chunking_strategy import ChunkingStrategy
 from rag_workbench.schemas.configuration.req.chunk_strategy_req import (
     ChunkingStrategyCreate,
     ChunkingStrategyUpdate,
 )
 from rag_workbench.schemas.configuration.resp.chunk_strategy_resp import ChunkingStrategyRead
-from rag_workbench.studio.services.configuration.chunk_configuration_service import ChunkConfigurationService
+from rag_workbench.studio.models.chunking_strategy import ChunkingStrategy
+from rag_workbench.studio.services.configuration.chunk_configuration_service import (
+    ChunkConfigurationService,
+)
 
 
 @pytest.fixture

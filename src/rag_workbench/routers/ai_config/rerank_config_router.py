@@ -8,7 +8,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.core.database import get_session
-from rag_workbench.rag.services.configuration.rerank_config_crud_service import RerankConfigCRUDService
+from rag_workbench.rag.services.configuration.rerank_config_crud_service import (
+    RerankConfigCRUDService,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/rerank-configs", tags=["Rerank配置管理"])

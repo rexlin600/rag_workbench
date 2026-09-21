@@ -641,7 +641,7 @@ import {
   type PromptTemplateCreate,
   type PromptTemplateUpdate,
 } from '@/services/ai-config/promptTemplateApi'
-import { ChevronDown, Plus, RefreshCw, Sparkles, X } from 'lucide-vue-next'
+import { Plus, RefreshCw, Sparkles, X } from 'lucide-vue-next'
 import { computed, onMounted, reactive, ref } from 'vue'
 
 // Toast 通知

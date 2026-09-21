@@ -8,11 +8,16 @@ from typing import Optional
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rag_workbench.engine.vector.collection.factory import CollectionStrategyFactory
 from rag_workbench.models.vector_database import VectorDatabase
 from rag_workbench.schemas.configuration.req.collection_req import CollectionCreate
-from rag_workbench.schemas.configuration.resp.collection_resp import CollectionInfo, CollectionListResponse
-from rag_workbench.engine.vector.collection.factory import CollectionStrategyFactory
-from rag_workbench.studio.services.pipeline.collection_resource_service import CollectionMetadataService
+from rag_workbench.schemas.configuration.resp.collection_resp import (
+    CollectionInfo,
+    CollectionListResponse,
+)
+from rag_workbench.studio.services.pipeline.collection_resource_service import (
+    CollectionMetadataService,
+)
 
 logger = logging.getLogger(__name__)
 

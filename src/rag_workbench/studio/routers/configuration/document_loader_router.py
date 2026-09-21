@@ -13,7 +13,9 @@ from rag_workbench.schemas.configuration.req.load_strategy_req import (
     DocumentLoaderCreate,
     DocumentLoaderUpdate,
 )
-from rag_workbench.studio.services.configuration.load_configuration_service import LoadConfigurationService
+from rag_workbench.studio.services.configuration.load_configuration_service import (
+    LoadConfigurationService,
+)
 
 logger = setup_logger(__name__)
 

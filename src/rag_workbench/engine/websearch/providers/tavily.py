@@ -1,6 +1,6 @@
 """Tavily WebSearch 策略（使用 httpx，不依赖 tavily-python SDK）"""
 import logging
-from typing import Any, List
+from typing import List
 
 import httpx
 

@@ -7,8 +7,8 @@ from typing import Dict, List, Tuple
 
 from langchain_text_splitters import MarkdownHeaderTextSplitter
 
-from rag_workbench.schemas.pipeline.dto.load_structure_dto import Document
 from rag_workbench.engine.chunk.base import BaseChunkStrategy
+from rag_workbench.schemas.pipeline.dto.load_structure_dto import Document
 
 
 class LayeredChunk(BaseChunkStrategy):

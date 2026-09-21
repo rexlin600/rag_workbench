@@ -6,7 +6,7 @@ import json
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import select, update, func
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.rag.models.eval_set import EvalSet, EvalSetItem
@@ -254,7 +254,7 @@ class EvalSetService(BaseService):
     def build_template_xlsx() -> bytes:
         """生成带中文表头和示例行的 xlsx 模版字节流。"""
         import openpyxl
-        from openpyxl.styles import Font, PatternFill, Alignment
+        from openpyxl.styles import Alignment, Font, PatternFill
 
         wb = openpyxl.Workbook()
         ws = wb.active

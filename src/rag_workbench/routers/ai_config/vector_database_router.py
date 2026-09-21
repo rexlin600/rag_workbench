@@ -8,7 +8,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.core.database import get_session
-from rag_workbench.services.configuration.vector_database_crud_service import VectorDatabaseCRUDService
+from rag_workbench.services.configuration.vector_database_crud_service import (
+    VectorDatabaseCRUDService,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/vector-databases", tags=["向量数据库配置管理"])
@@ -82,7 +84,7 @@ async def update_vector_database(
     db = await svc.get_by_provider_and_name(provider, vector_db_name)
     if not db:
         raise HTTPException(status_code=404, detail="向量数据库配置不存在")
-    
+
     updated_db = await svc.update(db.id, data.model_dump(exclude_unset=True))
     return {"success": True, "data": updated_db}
 
@@ -97,7 +99,7 @@ async def enable_vector_database(
     db = await svc.get_by_provider_and_name(provider, vector_db_name)
     if not db:
         raise HTTPException(status_code=404, detail="向量数据库配置不存在")
-    
+
     updated_db = await svc.toggle_enable(db.id, True)
     return {"success": True, "data": updated_db}
 
@@ -112,7 +114,7 @@ async def disable_vector_database(
     db = await svc.get_by_provider_and_name(provider, vector_db_name)
     if not db:
         raise HTTPException(status_code=404, detail="向量数据库配置不存在")
-    
+
     updated_db = await svc.toggle_enable(db.id, False)
     return {"success": True, "data": updated_db}
 
@@ -127,6 +129,6 @@ async def delete_vector_database(
     db = await svc.get_by_provider_and_name(provider, vector_db_name)
     if not db:
         raise HTTPException(status_code=404, detail="向量数据库配置不存在")
-    
+
     await svc.soft_delete(db.id)
     return {"success": True, "message": "已删除"}

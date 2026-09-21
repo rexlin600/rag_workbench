@@ -5,13 +5,15 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from typing import Any, Dict
 
 from rag_workbench.core.database import get_sync_db
 from rag_workbench.studio.services.pipeline.chunk_pipeline_service import ChunkDocumentService
 from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
 from rag_workbench.studio.services.pipeline.load_pipeline_service import LoadDocumentService
-from rag_workbench.studio.services.pipeline.pipeline_job_manager import PipelineJob, PipelineJobManager
+from rag_workbench.studio.services.pipeline.pipeline_job_manager import (
+    PipelineJob,
+    PipelineJobManager,
+)
 from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
 
 logger = logging.getLogger(__name__)

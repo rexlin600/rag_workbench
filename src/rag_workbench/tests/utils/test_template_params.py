@@ -1,9 +1,10 @@
 import pytest
+
 from rag_workbench.utils.template_params import (
+    TEMPLATE_TYPE_SPECS,
     TemplateParam,
     TemplateTypeSpec,
     render_template,
-    TEMPLATE_TYPE_SPECS,
 )
 
 

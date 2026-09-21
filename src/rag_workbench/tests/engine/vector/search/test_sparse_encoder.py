@@ -25,7 +25,7 @@ class TestSparseEncoder:
             assert v > 0.0
 
     def test_encode_keys_within_vocab_size(self):
-        from rag_workbench.engine.sparse_encoder import encode_sparse_tf, VOCAB_SIZE
+        from rag_workbench.engine.sparse_encoder import VOCAB_SIZE, encode_sparse_tf
         result = encode_sparse_tf("test sentence")
         for k in result.keys():
             assert 0 <= k < VOCAB_SIZE

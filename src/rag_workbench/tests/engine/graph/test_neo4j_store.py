@@ -1,6 +1,5 @@
 """Neo4jGraphStorage 冒烟（无实例则 skip）；经 DomainAdapter。"""
 import pytest
-
 from rag_workbench.engine.graph.factory import GraphStorageFactory
 from rag_workbench.engine.graph.models import Entity, Relation, Source
 

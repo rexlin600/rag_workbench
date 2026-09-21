@@ -10,18 +10,20 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rag_workbench.core.logger import log_api_call
 from rag_workbench.core.database import get_session
+from rag_workbench.core.logger import log_api_call
+from rag_workbench.rag.services.configuration.prompt_optimize_service import PromptOptimizeService
+from rag_workbench.rag.services.configuration.prompt_template_service import (
+    PromptTemplateManageService,
+)
 from rag_workbench.schemas.configuration.req.prompt_template_req import (
-    PromptTemplateCreate,
-    PromptTemplateUpdate,
-    PromptTemplateQuery,
-    PromptTemplateToggleRequest,
     PromptTemplateBatchDeleteRequest,
     PromptTemplateBatchToggleRequest,
+    PromptTemplateCreate,
+    PromptTemplateQuery,
+    PromptTemplateToggleRequest,
+    PromptTemplateUpdate,
 )
-from rag_workbench.rag.services.configuration.prompt_template_service import PromptTemplateManageService
-from rag_workbench.rag.services.configuration.prompt_optimize_service import PromptOptimizeService
 
 logger = logging.getLogger(__name__)
 

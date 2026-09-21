@@ -11,13 +11,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from rag_workbench.studio.models.document_loader import DocumentLoader
 from rag_workbench.schemas.configuration.req.load_strategy_req import (
     DocumentLoaderCreate,
     DocumentLoaderUpdate,
 )
 from rag_workbench.schemas.configuration.resp.load_strategy_resp import DocumentLoaderRead
 from rag_workbench.services.base_service import BaseService
+from rag_workbench.studio.models.document_loader import DocumentLoader
 
 logger = logging.getLogger(__name__)
 

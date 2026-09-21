@@ -26,7 +26,7 @@
     <VueFlow
       v-else
       :nodes="allNodes"
-      :edges="flowData.edges"
+      :edges="typedEdges"
       :default-edge-options="defaultEdgeOptions"
       :fit-view-on-init="true"
       :fit-view-options="fitViewOptions"
@@ -42,7 +42,7 @@
         <RagFlowNode :data="nodeProps.data" />
       </template>
       <template #edge-ragEdge="edgeProps">
-        <RagFlowEdge v-bind="edgeProps" />
+        <RagFlowEdge v-bind="(edgeProps as any)" />
       </template>
       <template #node-groupBg="nodeProps">
         <div
@@ -63,7 +63,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { VueFlow, useVueFlow } from '@vue-flow/core'
+import { VueFlow, useVueFlow, type Edge } from '@vue-flow/core'
 import { Background } from '@vue-flow/background'
 import '@vue-flow/core/dist/style.css'
 import '@vue-flow/core/dist/theme-default.css'
@@ -80,6 +80,9 @@ const resolvedConfigId = ref<number | null>(props.configId ?? null)
 const loading = ref(true)
 const error = ref('')
 const flowData = ref<FlowData>({ nodes: [], edges: [], groups: [] })
+
+// 本地图结构类型与 vue-flow 的 Edge 泛型不完全一致（历史遗留的宽松定义），此处显式收窄
+const typedEdges = computed(() => flowData.value.edges as unknown as Edge[])
 
 const { fitView, zoomIn, zoomOut, setViewport, viewport } = useVueFlow()
 

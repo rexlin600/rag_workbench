@@ -1,8 +1,11 @@
-import pytest
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 from rag_workbench.models.vector_database import VectorDatabase
-from rag_workbench.services.configuration.vector_database_crud_service import VectorDatabaseCRUDService
+from rag_workbench.services.configuration.vector_database_crud_service import (
+    VectorDatabaseCRUDService,
+)
 
 
 @pytest.fixture

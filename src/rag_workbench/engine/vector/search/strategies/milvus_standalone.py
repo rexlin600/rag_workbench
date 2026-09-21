@@ -1,32 +1,33 @@
 """
 Milvus Standalone 向量存储策略 (Docker 部署)
 """
+import logging
 import time
 from typing import Any, Dict, List, Optional
 
-from rag_workbench.engine.vector.search.base import (
-    BaseVectorStoreStrategy,
-    VectorDataQueryResult,
-    VectorDataListResponse,
-    VectorDBCapability,
-    VectorSearchResult,
-    VectorSearchResponse,
-    CollectionInfo,
-    flatten_metadata,
-    build_base_metadata_from_fields,
-    RESERVED_FIELD_NAMES
-)
-from rag_workbench.engine.vector.entity_count import count_visible_entities
 from rag_workbench.engine.sparse_encoder import get_dashvector_sparse_encoder
+from rag_workbench.engine.vector.entity_count import count_visible_entities
 from rag_workbench.engine.vector.milvus_client_adapter import (
     MilvusClientCollection,
     register_milvus_client,
 )
-import logging
+from rag_workbench.engine.vector.search.base import (
+    RESERVED_FIELD_NAMES,
+    BaseVectorStoreStrategy,
+    CollectionInfo,
+    VectorDataListResponse,
+    VectorDataQueryResult,
+    VectorDBCapability,
+    VectorSearchResponse,
+    VectorSearchResult,
+    build_base_metadata_from_fields,
+    flatten_metadata,
+)
 
 logger = logging.getLogger(__name__)
 
 import pymilvus
+
 pymilvus.Collection = MilvusClientCollection
 
 
@@ -215,12 +216,12 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             from pymilvus import Collection
             self._ensure_connected()
             all_names = self._client.list_collections()
-            
+
             # 分页处理
             start = (page - 1) * page_size
             end = start + page_size
             page_names = all_names[start:end]
-            
+
             results = []
             for name in page_names:
                 try:
@@ -228,20 +229,20 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                     # 获取维度
                     dimension = None
                     metric_type = None
-                    
+
                     # 遍历字段查找向量字段
                     for field in coll.schema.fields:
                         # 检查是否是向量字段 (100: FLOAT_VECTOR, 101: BINARY_VECTOR, 102: FLOAT16_VECTOR, 103: BFLOAT16_VECTOR)
                         if field.dtype in [100, 101, 102, 103] or field.name == "vector":
                             dimension = getattr(field, 'dim', getattr(field, 'params', {}).get('dim'))
                             break
-                    
+
                     # 查找索引获取度量类型
                     for index in coll.indexes:
                         if index.field_name == "vector" or index.params.get("metric_type"):
                             metric_type = index.params.get("metric_type")
                             break
-                    
+
                     visible_count = count_visible_entities(coll)
                     results.append(CollectionInfo(
                         name=name,
@@ -252,7 +253,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                 except Exception as e:
                     logger.warning("获取 Milvus 集合 %s 详情失败 错误=%s", name, e)
                     results.append(CollectionInfo(name=name))
-            
+
             return results
         except Exception as e:
             logger.error("获取 Milvus 集合列表失败 错误=%s", e)
@@ -1280,7 +1281,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         若集合无稀疏字段，抛出 RuntimeError；调用层根据 hybrid_fallback_strategy 决定是否降级。
         """
         try:
-            from pymilvus import Collection, AnnSearchRequest, RRFRanker, MilvusException
+            from pymilvus import AnnSearchRequest, Collection, MilvusException, RRFRanker
         except ImportError:
             raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
 

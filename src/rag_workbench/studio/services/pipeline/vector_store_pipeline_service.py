@@ -12,9 +12,11 @@ from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from rag_workbench.engine.structured.record_util import apply_field_map
-from rag_workbench.models.vector_database import VectorDatabase
 from rag_workbench.engine.vector.store.factory import VectorStoreStrategyFactory
-from rag_workbench.studio.services.pipeline.collection_resource_service import SyncCollectionMetadataService
+from rag_workbench.models.vector_database import VectorDatabase
+from rag_workbench.studio.services.pipeline.collection_resource_service import (
+    SyncCollectionMetadataService,
+)
 from rag_workbench.utils.datahub.file_util import write_jsonl_file
 
 logger = logging.getLogger(__name__)
@@ -225,6 +227,18 @@ class VectorStoreService:
             "log_file": str(log_file_path),
         }
 
+    @staticmethod
+    def _progress_metrics(start_time: float, stored_count: int, total_count: int) -> Dict[str, float]:
+        """批次事件的速率指标，字段名与嵌入批次事件保持一致，publish 会透传给前端。"""
+        elapsed_ms = max((time.time() - start_time) * 1000, 1.0)
+        throughput = stored_count / (elapsed_ms / 1000)
+        remaining = max(total_count - stored_count, 0)
+        return {
+            "elapsed_ms": round(elapsed_ms, 1),
+            "throughput_per_second": round(throughput, 2),
+            "eta_seconds": round(remaining / throughput, 1) if throughput else 0,
+        }
+
     def store_vectors_stream(
         self,
         file_path: str,
@@ -324,6 +338,7 @@ class VectorStoreService:
                     "stored_count": stored_count,
                     "total_count": max(total_count, processed_count),
                     "batch_size": len(batch_items),
+                    **self._progress_metrics(start_time, stored_count, max(total_count, processed_count)),
                 }
             except Exception as e:
                 self.logger.error("批次 %d 存储失败, 错误=%s", batch_index, str(e), exc_info=True)
@@ -339,6 +354,7 @@ class VectorStoreService:
                     "batch_size": len(batch_items),
                     "failed_in_batch": len(batch_items),
                     "error": str(e),
+                    **self._progress_metrics(start_time, stored_count, max(total_count, processed_count)),
                 }
 
             # 定期输出进度日志，便于服务端观测长任务

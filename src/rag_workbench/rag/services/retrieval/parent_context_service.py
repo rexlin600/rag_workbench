@@ -26,8 +26,8 @@ from rag_workbench.core.config import (
     PARENT_CACHE_NEGATIVE_TTL_SECONDS,
     PARENT_CACHE_TTL_SECONDS,
 )
-from rag_workbench.engine.vector.search.factory import VectorStoreStrategyFactory
 from rag_workbench.engine.tokenizer.tokenizer_util import count_tokens, truncate_by_tokens
+from rag_workbench.engine.vector.search.factory import VectorStoreStrategyFactory
 from rag_workbench.services.configuration.vector_database_crud_service import (
     VectorDatabaseCRUDService,
 )
@@ -355,7 +355,8 @@ class ParentContextService:
             redis = None
 
         miss_ids: List[str] = []
-        for pid, raw in zip(unique_ids, cached_values):
+        # mget 契约保证与 keys 等长；strict=True 防御长度不齐时静默截断导致丢 id
+        for pid, raw in zip(unique_ids, cached_values, strict=True):
             if raw is None:
                 miss_ids.append(pid)
             elif raw == _CACHE_MISS_SENTINEL:

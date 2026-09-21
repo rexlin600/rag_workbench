@@ -1,8 +1,11 @@
-import pytest
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 from rag_workbench.rag.models.rerank_config import RerankConfig
-from rag_workbench.rag.services.configuration.rerank_config_crud_service import RerankConfigCRUDService
+from rag_workbench.rag.services.configuration.rerank_config_crud_service import (
+    RerankConfigCRUDService,
+)
 
 
 @pytest.fixture

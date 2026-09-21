@@ -12,7 +12,9 @@ from rag_workbench.core.database import get_session
 from rag_workbench.core.logger import setup_logger
 from rag_workbench.core.logger.api_logger import log_api_call
 from rag_workbench.schemas.pipeline.req.vector_data_req import VectorDataDeleteRequest
-from rag_workbench.studio.services.pipeline.vector_store_resource_service import VectorDataManageService
+from rag_workbench.studio.services.pipeline.vector_store_resource_service import (
+    VectorDataManageService,
+)
 
 logger = setup_logger(__name__)
 

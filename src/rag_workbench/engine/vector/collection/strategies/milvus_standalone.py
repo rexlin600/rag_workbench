@@ -5,19 +5,23 @@ Milvus Standalone 集合管理策略 (Docker 部署)
 import logging
 from typing import Any, Dict, Optional, Tuple
 
-from rag_workbench.schemas.configuration.req.collection_req import CollectionCreate
-from rag_workbench.schemas.configuration.resp.collection_resp import CollectionInfo, CollectionListResponse
-from rag_workbench.schemas.pipeline.resp.pagination_resp import PaginationInfo
 from rag_workbench.engine.vector.collection.base import BaseCollectionStrategy
 from rag_workbench.engine.vector.entity_count import count_visible_entities
 from rag_workbench.engine.vector.milvus_client_adapter import (
     MilvusClientCollection,
     register_milvus_client,
 )
+from rag_workbench.schemas.configuration.req.collection_req import CollectionCreate
+from rag_workbench.schemas.configuration.resp.collection_resp import (
+    CollectionInfo,
+    CollectionListResponse,
+)
+from rag_workbench.schemas.pipeline.resp.pagination_resp import PaginationInfo
 
 logger = logging.getLogger(__name__)
 
 import pymilvus
+
 pymilvus.Collection = MilvusClientCollection
 
 
@@ -116,7 +120,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         alias = getattr(self, "_connection_alias", "default")
         # 兼容外部自定义 mock 的 _using（若非 cm- 开头）
         if hasattr(self, "_client") and self._client and hasattr(self._client, "_using"):
-            client_using = getattr(self._client, "_using")
+            client_using = self._client._using
             if client_using and isinstance(client_using, str) and not client_using.startswith("cm-"):
                 alias = client_using
 

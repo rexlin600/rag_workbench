@@ -1,11 +1,12 @@
-import pytest
 import time
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 from rag_workbench.rag.models.rerank_config import RerankConfig
-from rag_workbench.schemas.common.runtime_config import RerankRuntimeConfig
 from rag_workbench.rag.services.configuration import rerank_config_service as _module
 from rag_workbench.rag.services.configuration.rerank_config_service import RerankConfigService
+from rag_workbench.schemas.common.runtime_config import RerankRuntimeConfig
 
 
 @pytest.fixture(autouse=True)

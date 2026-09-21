@@ -3,11 +3,10 @@ rag_workbench 配置模块
 从环境变量读取配置
 """
 
+import logging as _logging
 import os
 from pathlib import Path
 from typing import List
-
-import logging as _logging
 
 from dotenv import load_dotenv
 

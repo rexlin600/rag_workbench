@@ -8,8 +8,8 @@ from langchain_community.document_loaders import (
     UnstructuredExcelLoader as LangChainUnstructuredExcelLoader,
 )
 
-from rag_workbench.schemas.pipeline.dto.load_structure_dto import Document
 from rag_workbench.engine.loader.base import BaseLoader
+from rag_workbench.schemas.pipeline.dto.load_structure_dto import Document
 
 
 class UnstructuredExcelLoader(BaseLoader):
@@ -206,7 +206,8 @@ class UnstructuredExcelLoader(BaseLoader):
                 ]
                 for values in rows:
                     record = {}
-                    for header, value in zip(headers, values):
+                    # Excel 行与表头长度可能不一致，允许不对齐
+                    for header, value in zip(headers, values, strict=False):
                         if not header or value is None:
                             continue
                         record[header] = value

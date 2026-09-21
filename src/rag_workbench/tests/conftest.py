@@ -1,14 +1,16 @@
+from unittest.mock import AsyncMock, MagicMock
+
+import fakeredis.aioredis
+import pytest
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.orm import sessionmaker
+from sqlmodel import SQLModel
+from sqlmodel.ext.asyncio.session import AsyncSession
+
 from rag_workbench.models.embedding_config import EmbeddingConfig  # noqa: F401
 from rag_workbench.models.llm_config import LLMConfig  # noqa: F401
 from rag_workbench.models.vector_database import VectorDatabase  # noqa: F401
 from rag_workbench.models.web_search_config import WebSearchConfig  # noqa: F401
-import pytest
-import fakeredis.aioredis
-from unittest.mock import AsyncMock, MagicMock
-from sqlmodel import SQLModel
-from sqlmodel.ext.asyncio.session import AsyncSession
-from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy.orm import sessionmaker
 
 
 @pytest.fixture

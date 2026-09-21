@@ -1,6 +1,7 @@
-import pytest
-from unittest.mock import patch
 from typing import List
+from unittest.mock import patch
+
+import pytest
 
 
 def _make_strategy(dimensions=None, max_input_length=None, embed_result=None):

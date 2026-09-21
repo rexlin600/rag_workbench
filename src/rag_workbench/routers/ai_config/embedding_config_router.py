@@ -8,7 +8,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.core.database import get_session
-from rag_workbench.services.configuration.embedding_config_crud_service import EmbeddingConfigCRUDService
+from rag_workbench.services.configuration.embedding_config_crud_service import (
+    EmbeddingConfigCRUDService,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Embedding配置管理"])

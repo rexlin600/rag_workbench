@@ -4,14 +4,11 @@ import asyncio
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.core.database import get_session
-from rag_workbench.schemas.eval.eval_run_schema import (
-    EvalRunCreateReq,
-    EvalRunResp,
-    PaginatedRunItemsResp,
-)
+from rag_workbench.models.llm_config import LLMConfig
 from rag_workbench.rag.services.eval.eval_run_service import (
     EvalRunNotRetryableError,
     EvalRunService,
@@ -19,8 +16,11 @@ from rag_workbench.rag.services.eval.eval_run_service import (
     execute_run,
     resolve_sample_args,
 )
-from rag_workbench.models.llm_config import LLMConfig
-from sqlalchemy import select
+from rag_workbench.schemas.eval.eval_run_schema import (
+    EvalRunCreateReq,
+    EvalRunResp,
+    PaginatedRunItemsResp,
+)
 
 router = APIRouter(prefix="/eval/runs", tags=["评估运行"])
 

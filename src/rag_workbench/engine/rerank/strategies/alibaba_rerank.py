@@ -97,7 +97,7 @@ class AlibabaRerankStrategy(BaseRerankStrategy):
                     json=payload,
                     headers=headers
                 )
-                
+
                 if response.status_code != 200:
                     self.logger.error("阿里云 Rerank API 错误 status=%s text=%s", response.status_code, response.text)
                     response.raise_for_status()

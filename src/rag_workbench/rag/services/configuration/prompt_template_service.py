@@ -3,24 +3,28 @@
 提供提示词模板的查询、详情、新增、编辑、删除、启用/禁用等功能
 """
 
-from typing import List, Optional, Dict, Any
-from sqlalchemy import select, and_, func, update
+import logging
+from typing import Any, Dict, List, Optional
+
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.rag.models.prompt_template import PromptTemplate
-from rag_workbench.schemas.configuration.dto.prompt_template_dto import TEMPLATE_TYPE_CHOICES, LANGUAGE_CHOICES
+from rag_workbench.rag.services.configuration.qa_config_resolver import invalidate_qa_config_cache
+from rag_workbench.schemas.configuration.dto.prompt_template_dto import (
+    LANGUAGE_CHOICES,
+    TEMPLATE_TYPE_CHOICES,
+)
 from rag_workbench.schemas.configuration.req.prompt_template_req import (
     PromptTemplateCreate,
-    PromptTemplateUpdate,
     PromptTemplateQuery,
+    PromptTemplateUpdate,
 )
 from rag_workbench.schemas.configuration.resp.prompt_template_resp import (
     PromptTemplateInfo,
     PromptTemplateListResponse,
     PromptTemplatePagination,
 )
-import logging
-from rag_workbench.rag.services.configuration.qa_config_resolver import invalidate_qa_config_cache
 from rag_workbench.services.base_service import BaseService
 
 logger = logging.getLogger(__name__)

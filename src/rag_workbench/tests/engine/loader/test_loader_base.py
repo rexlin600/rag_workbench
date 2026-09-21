@@ -2,9 +2,9 @@ from typing import List
 
 import pytest
 
+from rag_workbench.engine.loader.base import BaseLoader
 from rag_workbench.schemas.pipeline.dto.load_config_dto import LoaderConfig
 from rag_workbench.schemas.pipeline.dto.load_structure_dto import Document
-from rag_workbench.engine.loader.base import BaseLoader
 
 
 class _ConcreteLoader(BaseLoader):

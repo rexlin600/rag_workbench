@@ -1,8 +1,9 @@
-import os
-import pytest
 import asyncio
-from unittest.mock import MagicMock, AsyncMock, patch
+import os
+from unittest.mock import AsyncMock, MagicMock, patch
+
 import httpx
+import pytest
 
 
 def _build_strategy():

@@ -52,7 +52,9 @@ def _make_parent_child_source(parent_vector_mode="mean"):
 
 
 def _run_embed(source, embed_side_effect):
-    from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+    from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+        EmbeddingDocumentService,
+    )
 
     mock_strategy = MagicMock()
     mock_strategy.embed_batch.side_effect = embed_side_effect
@@ -78,14 +80,18 @@ def _run_embed(source, embed_side_effect):
 
 class TestL2NormalizedMean:
     def test_mean_and_normalization(self):
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import _l2_normalized_mean
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            _l2_normalized_mean,
+        )
         result = _l2_normalized_mean([[1.0, 0.0], [0.0, 1.0]])
         norm = math.sqrt(sum(v * v for v in result))
         assert norm == pytest.approx(1.0)
         assert result[0] == pytest.approx(result[1])
 
     def test_single_vector(self):
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import _l2_normalized_mean
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            _l2_normalized_mean,
+        )
         result = _l2_normalized_mean([[3.0, 4.0]])
         assert result == pytest.approx([0.6, 0.8])
 
@@ -172,7 +178,9 @@ class TestEdgeCases:
 
 class TestStreamTotals:
     def test_started_total_excludes_mean_parents(self):
-        from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+        from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
+            EmbeddingDocumentService,
+        )
 
         source = _make_parent_child_source("mean")
         mock_strategy = MagicMock()

@@ -4,8 +4,9 @@
 """
 
 import logging
-from typing import Type, TypeVar, Optional
-from sqlalchemy import select, and_
+from typing import Optional, Type, TypeVar
+
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 

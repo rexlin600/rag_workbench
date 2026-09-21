@@ -438,7 +438,6 @@
 
 <script setup lang="ts">
 import { ref, onMounted, computed, watch } from 'vue'
-import { Plus } from 'lucide-vue-next'
 import { getVectorDatabases, type VectorDatabase } from '@/services/ai-config/vectorDatabaseApi'
 import { listCollections, getCollection, deleteCollection, type CollectionInfo } from '@/services/pipeline/collectionApi'
 import { useToast } from '@/composables/useToast'

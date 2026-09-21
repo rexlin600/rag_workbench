@@ -1,17 +1,17 @@
 """
 Chroma 向量存储策略（支持本地持久化模式和 HTTP 远程模式）
 """
+import logging
 import uuid
 from typing import Any, Dict, List, Optional
 
-import logging
 from rag_workbench.engine.vector.search.base import (
     BaseVectorStoreStrategy,
+    CollectionInfo,
     VectorDataListResponse,
     VectorDataQueryResult,
     VectorSearchResponse,
     VectorSearchResult,
-    CollectionInfo,
     build_base_metadata_from_fields,
     flatten_metadata,
 )
@@ -120,12 +120,12 @@ class ChromaVectorStoreStrategy(BaseVectorStoreStrategy):
         """获取 Chroma 集合列表"""
         try:
             collections = self.client.list_collections()
-            
+
             # 分页
             start = (page - 1) * page_size
             end = start + page_size
             page_colls = collections[start:end]
-            
+
             results = []
             for coll in page_colls:
                 # coll 可能是名称字符串或 Collection 对象，取决于 chromadb 版本
@@ -136,7 +136,7 @@ class ChromaVectorStoreStrategy(BaseVectorStoreStrategy):
                     dimension = None
                     if c_obj.metadata and "dimension" in c_obj.metadata:
                         dimension = int(c_obj.metadata["dimension"])
-                    
+
                     results.append(CollectionInfo(
                         name=name,
                         count=c_obj.count(),

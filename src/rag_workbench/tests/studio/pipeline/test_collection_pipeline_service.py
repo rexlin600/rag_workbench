@@ -62,7 +62,9 @@ class TestGetStrategy:
         mock_result.scalar_one_or_none.return_value = None
         mock_session.execute.return_value = mock_result
 
-        from rag_workbench.studio.services.pipeline.collection_pipeline_service import CollectionService
+        from rag_workbench.studio.services.pipeline.collection_pipeline_service import (
+            CollectionService,
+        )
 
         svc = CollectionService(session=mock_session)
         with pytest.raises(ValueError, match="未找到向量数据库"):
@@ -75,7 +77,9 @@ class TestGetStrategy:
         mock_result.scalar_one_or_none.return_value = _make_vector_db_record(enabled=False)
         mock_session.execute.return_value = mock_result
 
-        from rag_workbench.studio.services.pipeline.collection_pipeline_service import CollectionService
+        from rag_workbench.studio.services.pipeline.collection_pipeline_service import (
+            CollectionService,
+        )
 
         svc = CollectionService(session=mock_session)
         with pytest.raises(ValueError, match="未启用"):
@@ -90,7 +94,9 @@ class TestCreateCollection:
         mock_strategy = MagicMock()
         mock_strategy.create_collection.return_value = collection_info
 
-        from rag_workbench.studio.services.pipeline.collection_pipeline_service import CollectionService
+        from rag_workbench.studio.services.pipeline.collection_pipeline_service import (
+            CollectionService,
+        )
 
         with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)):
             await CollectionService(session=AsyncMock()).create_collection("Milvus", "Milvus", req)
@@ -106,7 +112,9 @@ class TestCreateCollection:
         collection_info = _make_collection_info()
         req = _make_collection_create_request(enable_hybrid=False)
 
-        from rag_workbench.studio.services.pipeline.collection_pipeline_service import CollectionService
+        from rag_workbench.studio.services.pipeline.collection_pipeline_service import (
+            CollectionService,
+        )
 
         mock_strategy = MagicMock()
         mock_strategy.create_collection.return_value = collection_info
@@ -128,7 +136,9 @@ class TestCreateCollection:
         mock_metadata_svc = AsyncMock()
         mock_metadata_svc.set_hybrid_flag.return_value = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.collection_pipeline_service import CollectionService
+        from rag_workbench.studio.services.pipeline.collection_pipeline_service import (
+            CollectionService,
+        )
 
         with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)), \
              patch("rag_workbench.studio.services.pipeline.collection_pipeline_service.CollectionMetadataService", return_value=mock_metadata_svc):
@@ -149,7 +159,9 @@ class TestCreateCollection:
         mock_metadata_svc = AsyncMock()
         mock_metadata_svc.set_hybrid_flag.side_effect = RuntimeError("db write failed")
 
-        from rag_workbench.studio.services.pipeline.collection_pipeline_service import CollectionService
+        from rag_workbench.studio.services.pipeline.collection_pipeline_service import (
+            CollectionService,
+        )
 
         with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)), \
              patch("rag_workbench.studio.services.pipeline.collection_pipeline_service.CollectionMetadataService", return_value=mock_metadata_svc):
@@ -172,7 +184,9 @@ class TestListCollections:
         mock_metadata_svc = AsyncMock()
         mock_metadata_svc.attach_metadata_to_collections.return_value = None
 
-        from rag_workbench.studio.services.pipeline.collection_pipeline_service import CollectionService
+        from rag_workbench.studio.services.pipeline.collection_pipeline_service import (
+            CollectionService,
+        )
 
         with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)), \
              patch("rag_workbench.studio.services.pipeline.collection_pipeline_service.CollectionMetadataService", return_value=mock_metadata_svc):
@@ -191,7 +205,9 @@ class TestListCollections:
         mock_metadata_svc = AsyncMock()
         mock_metadata_svc.attach_metadata_to_collections.return_value = None
 
-        from rag_workbench.studio.services.pipeline.collection_pipeline_service import CollectionService
+        from rag_workbench.studio.services.pipeline.collection_pipeline_service import (
+            CollectionService,
+        )
 
         with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)), \
              patch("rag_workbench.studio.services.pipeline.collection_pipeline_service.CollectionMetadataService", return_value=mock_metadata_svc):
@@ -212,7 +228,9 @@ class TestGetCollection:
         mock_metadata_svc = AsyncMock()
         mock_metadata_svc.attach_metadata_to_collection.return_value = collection_info
 
-        from rag_workbench.studio.services.pipeline.collection_pipeline_service import CollectionService
+        from rag_workbench.studio.services.pipeline.collection_pipeline_service import (
+            CollectionService,
+        )
 
         with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)), \
              patch("rag_workbench.studio.services.pipeline.collection_pipeline_service.CollectionMetadataService", return_value=mock_metadata_svc):
@@ -226,7 +244,9 @@ class TestGetCollection:
         mock_strategy = MagicMock()
         mock_strategy.get_collection.return_value = None
 
-        from rag_workbench.studio.services.pipeline.collection_pipeline_service import CollectionService
+        from rag_workbench.studio.services.pipeline.collection_pipeline_service import (
+            CollectionService,
+        )
 
         with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)):
             svc = CollectionService(session=AsyncMock())
@@ -244,7 +264,9 @@ class TestDeleteCollection:
         mock_metadata_svc = AsyncMock()
         mock_metadata_svc.delete_collection_metadata.return_value = True
 
-        from rag_workbench.studio.services.pipeline.collection_pipeline_service import CollectionService
+        from rag_workbench.studio.services.pipeline.collection_pipeline_service import (
+            CollectionService,
+        )
 
         with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)), \
              patch("rag_workbench.studio.services.pipeline.collection_pipeline_service.CollectionMetadataService", return_value=mock_metadata_svc):
@@ -259,7 +281,9 @@ class TestDeleteCollection:
         mock_strategy = MagicMock()
         mock_strategy.delete_collection.return_value = False
 
-        from rag_workbench.studio.services.pipeline.collection_pipeline_service import CollectionService
+        from rag_workbench.studio.services.pipeline.collection_pipeline_service import (
+            CollectionService,
+        )
 
         with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)):
             svc = CollectionService(session=AsyncMock())
@@ -275,7 +299,9 @@ class TestDeleteCollection:
         mock_metadata_svc = AsyncMock()
         mock_metadata_svc.delete_collection_metadata.side_effect = RuntimeError("metadata db error")
 
-        from rag_workbench.studio.services.pipeline.collection_pipeline_service import CollectionService
+        from rag_workbench.studio.services.pipeline.collection_pipeline_service import (
+            CollectionService,
+        )
 
         with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)), \
              patch("rag_workbench.studio.services.pipeline.collection_pipeline_service.CollectionMetadataService", return_value=mock_metadata_svc):
@@ -304,7 +330,9 @@ class TestGetStrategyParametersParsing:
 
         mock_strategy = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.collection_pipeline_service import CollectionService
+        from rag_workbench.studio.services.pipeline.collection_pipeline_service import (
+            CollectionService,
+        )
 
         with patch("rag_workbench.studio.services.pipeline.collection_pipeline_service.CollectionStrategyFactory.get_strategy",
                    return_value=mock_strategy):
@@ -327,7 +355,9 @@ class TestGetStrategyParametersParsing:
 
         mock_strategy = MagicMock()
 
-        from rag_workbench.studio.services.pipeline.collection_pipeline_service import CollectionService
+        from rag_workbench.studio.services.pipeline.collection_pipeline_service import (
+            CollectionService,
+        )
 
         with patch("rag_workbench.studio.services.pipeline.collection_pipeline_service.CollectionStrategyFactory.get_strategy",
                    return_value=mock_strategy):
@@ -350,7 +380,9 @@ class TestCreateCollectionRollbackFailure:
         mock_metadata_svc = AsyncMock()
         mock_metadata_svc.set_hybrid_flag.side_effect = RuntimeError("metadata write failed")
 
-        from rag_workbench.studio.services.pipeline.collection_pipeline_service import CollectionService
+        from rag_workbench.studio.services.pipeline.collection_pipeline_service import (
+            CollectionService,
+        )
 
         with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)), \
              patch("rag_workbench.studio.services.pipeline.collection_pipeline_service.CollectionMetadataService",

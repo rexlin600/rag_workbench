@@ -14,8 +14,8 @@ from langchain_community.document_loaders import (
     UnstructuredWordDocumentLoader as LangChainUnstructuredWordDocumentLoader,
 )
 
-from rag_workbench.schemas.pipeline.dto.load_structure_dto import Document
 from rag_workbench.engine.loader.base import BaseLoader
+from rag_workbench.schemas.pipeline.dto.load_structure_dto import Document
 
 
 class UnstructuredWordDocumentLoader(BaseLoader):

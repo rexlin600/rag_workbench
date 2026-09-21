@@ -15,8 +15,8 @@ from langchain_text_splitters import (
     RecursiveCharacterTextSplitter,
 )
 
-from rag_workbench.schemas.pipeline.dto.load_structure_dto import Document
 from rag_workbench.engine.chunk.base import BaseChunkStrategy
+from rag_workbench.schemas.pipeline.dto.load_structure_dto import Document
 
 # 结构化父块（separator / markdown_header 模式）超过该倍数时回退递归二分
 _OVERSIZE_FACTOR = 1.5
@@ -413,7 +413,7 @@ class ParentChildChunk(BaseChunkStrategy):
         # 3. 注入语境前缀
         return [
             {"text": effective_prefix + c, "body_start": start, "body_end": end}
-            for c, (start, end) in zip(raw_children, spans)
+            for c, (start, end) in zip(raw_children, spans, strict=True)
         ]
 
     @staticmethod

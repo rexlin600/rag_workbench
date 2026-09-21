@@ -19,7 +19,9 @@ class CollectionStrategyFactory:
         if cls._strategies is not None:
             return
 
-        from rag_workbench.engine.vector.collection.strategies.chroma import ChromaCollectionStrategy
+        from rag_workbench.engine.vector.collection.strategies.chroma import (
+            ChromaCollectionStrategy,
+        )
         from rag_workbench.engine.vector.collection.strategies.dashvector import (
             DashVectorCollectionStrategy,
         )

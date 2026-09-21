@@ -7,8 +7,8 @@ import re
 import sys
 from logging.handlers import RotatingFileHandler
 
-from rag_workbench.utils.runtime_paths_util import LOG_DIR
 from rag_workbench.utils.logging_ctx_util import request_id_var  # noqa: F401
+from rag_workbench.utils.runtime_paths_util import LOG_DIR
 
 LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(request_id)s | %(name)s | %(message)s"
 DATE_FORMAT = '%Y-%m-%d %H:%M:%S'

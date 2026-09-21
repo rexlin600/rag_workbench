@@ -354,7 +354,9 @@ class TestChromaCollectionStrategyCheckConnection:
 
 class TestChromaInitClient:
     def test_init_client_raises_on_invalid_mode(self):
-        from rag_workbench.engine.vector.collection.strategies.chroma import ChromaCollectionStrategy
+        from rag_workbench.engine.vector.collection.strategies.chroma import (
+            ChromaCollectionStrategy,
+        )
 
         mock_chromadb = MagicMock()
         strategy = ChromaCollectionStrategy.__new__(ChromaCollectionStrategy)
@@ -369,7 +371,9 @@ class TestChromaInitClient:
             strategy._init_client()
 
     def test_init_client_legacy_host_uses_http(self):
-        from rag_workbench.engine.vector.collection.strategies.chroma import ChromaCollectionStrategy
+        from rag_workbench.engine.vector.collection.strategies.chroma import (
+            ChromaCollectionStrategy,
+        )
 
         mock_chromadb = MagicMock()
         mock_client = MagicMock()
@@ -389,7 +393,9 @@ class TestChromaInitClient:
         assert result is mock_client
 
     def test_init_client_no_chromadb_raises_runtime(self):
-        from rag_workbench.engine.vector.collection.strategies.chroma import ChromaCollectionStrategy
+        from rag_workbench.engine.vector.collection.strategies.chroma import (
+            ChromaCollectionStrategy,
+        )
 
         strategy = ChromaCollectionStrategy.__new__(ChromaCollectionStrategy)
         strategy.config = {"mode": "local", "data_path": "/tmp/x"}

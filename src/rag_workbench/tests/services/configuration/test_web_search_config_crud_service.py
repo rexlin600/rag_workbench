@@ -1,8 +1,11 @@
-import pytest
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 from rag_workbench.models.web_search_config import WebSearchConfig
-from rag_workbench.services.configuration.web_search_config_crud_service import WebSearchConfigCRUDService
+from rag_workbench.services.configuration.web_search_config_crud_service import (
+    WebSearchConfigCRUDService,
+)
 
 
 @pytest.fixture

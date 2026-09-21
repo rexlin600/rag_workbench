@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import select, func, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.rag.models.eval_run import EvalRun, EvalRunItem
@@ -423,7 +423,8 @@ async def _do_execute_run(
             m2.VertexAIEmbeddings = object
             sys.modules['langchain_community.embeddings.vertexai'] = m2
 
-    from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
     from rag_workbench.core.config import (
         DATABASE_URL,
         DB_ECHO,
@@ -479,13 +480,13 @@ async def _inner_do_execute_run(
     sample_method: Optional[str],
     sample_size: Optional[int],
 ) -> None:
-    from rag_workbench.utils.app_context_util import get_async_session_local
-    from rag_workbench.models.llm_config import LLMConfig
-    from rag_workbench.models.embedding_config import EmbeddingConfig
-    from rag_workbench.engine.eval.ragas_adapters import build_ragas_llm, build_ragas_embeddings
-    from rag_workbench.engine.eval.metrics import build_offline_metrics
-    from rag_workbench.engine.embed.factory import EmbeddingStrategyFactory
     from rag_workbench.core.rate_limit import SemaphorePool, get_concurrency_limit
+    from rag_workbench.engine.embed.factory import EmbeddingStrategyFactory
+    from rag_workbench.engine.eval.metrics import build_offline_metrics
+    from rag_workbench.engine.eval.ragas_adapters import build_ragas_embeddings, build_ragas_llm
+    from rag_workbench.models.embedding_config import EmbeddingConfig
+    from rag_workbench.models.llm_config import LLMConfig
+    from rag_workbench.utils.app_context_util import get_async_session_local
 
     AsyncSessionLocal = get_async_session_local()
 
@@ -681,7 +682,7 @@ async def _inner_do_execute_run(
                 include_context_metrics=has_contexts,
             )
             if not metrics_map:
-                scores = {k: None for k in _METRIC_KEYS}
+                scores = dict.fromkeys(_METRIC_KEYS)
                 scores["ragas_score"] = 0.0
                 await _persist_scores(
                     run_item_id, row, scores, error_message="无可用 RAGAS 指标（请检查 Judge LLM / Embedding）"
@@ -727,7 +728,7 @@ async def _inner_do_execute_run(
         except Exception as e:
             err = f"RAGAS 评分失败：{str(e)[:300]}"
             logger.error("[EvalRun] run_id=%d item_id=%d %s", run_id, item.id, err)
-            scores = {k: None for k in _METRIC_KEYS}
+            scores = dict.fromkeys(_METRIC_KEYS)
             scores["ragas_score"] = 0.0
             # 保留已有 QA error；仅在无 QA error 时写入评分错误
             prior = row.get("error")

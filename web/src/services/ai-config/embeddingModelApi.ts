@@ -39,6 +39,10 @@ export async function updateEmbeddingModel(id: number, data: Partial<EmbeddingMo
   return api.put(`/api/v1/embedding-configs/${id}`, data)
 }
 
+export async function toggleEmbeddingModel(id: number, enabled: boolean): Promise<{ success: boolean; data: EmbeddingModel }> {
+  return api.put(`/api/v1/embedding-configs/${id}`, { is_enabled: enabled })
+}
+
 export async function deleteEmbeddingModel(id: number): Promise<void> {
   await api.delete(`/api/v1/embedding-configs/${id}`)
 }
