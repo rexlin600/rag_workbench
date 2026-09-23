@@ -384,6 +384,7 @@ CREATE TABLE public.eval_run_items (
     ground_truth text NOT NULL,
     generated_answer text,
     retrieved_contexts jsonb,
+    pipeline_trace jsonb,
     faithfulness numeric(6,4),
     answer_relevancy numeric(6,4),
     context_precision numeric(6,4),

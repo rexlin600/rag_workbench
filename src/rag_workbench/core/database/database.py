@@ -101,13 +101,17 @@ async def init_db() -> None:
             for schema in sorted(schemas):
                 await conn.execute(CreateSchema(schema, if_not_exists=True))
             await conn.run_sync(SQLModel.metadata.create_all)
-            # create_all 不会给已有表加列；评测重试依赖 sample_config
+            # create_all 不会给已有表加列；评测重试依赖 sample_config，
+            # 执行链路追踪依赖 eval_run_items.pipeline_trace
             try:
                 await conn.execute(text(
                     "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS sample_config jsonb"
                 ))
+                await conn.execute(text(
+                    "ALTER TABLE public.eval_run_items ADD COLUMN IF NOT EXISTS pipeline_trace jsonb"
+                ))
             except Exception as e:
-                logger.warning("[数据库] 补齐 eval_runs.sample_config 失败 错误=%s", e)
+                logger.warning("[数据库] 补齐评测表增量列失败 错误=%s", e)
     except Exception as e:
         logger.error("[数据库] 初始化失败 错误=%s", e)
         raise

@@ -19,6 +19,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from rag_workbench.rag.graph.pipeline_steps import STEP_BY_ID
+
 # ── 布局常量 ──────────────────────────────────────────────
 NODE_W = 256       # 节点宽度（须与 RagFlowNode.vue 一致）
 NODE_H = 92        # 节点高度：容纳标题 + 最多两行参数徽标（须与 RagFlowNode.vue 一致）
@@ -57,25 +59,10 @@ S4_CHAIN_NODES = (
 
 
 # ── 节点元数据（id → 标题, VueFlow type）─────────────────
+# 标签与配色类型从步骤注册表派生；布局结构（分组/网格/连线）在本文件维护。
+# 契约测试保证两者的节点 id 集一致，新增检索路时只改注册表。
 NODE_META: Dict[str, Dict[str, str]] = {
-    "__start__":        {"label": "用户提问",      "type": "start"},
-    "resolve_config":   {"label": "解析配置",      "type": "config"},
-    "classify_intent":  {"label": "意图分类",      "type": "intent"},
-    "preload_memory":   {"label": "记忆预加载",    "type": "preload"},
-    "rewrite_query":    {"label": "规划检索",      "type": "rewrite"},
-    "vector_retrieve":  {"label": "稠密检索",      "type": "vector"},
-    "bm25_retrieve":    {"label": "稀疏检索",      "type": "bm25"},
-    "graph_retrieve":   {"label": "图检索",        "type": "graph"},
-    "merge_results":    {"label": "融合去重",      "type": "merge"},
-    "rerank":           {"label": "精排重排",      "type": "rerank"},
-    "top_k_filter":     {"label": "Top-K过滤",     "type": "topk"},
-    "inject_parent":    {"label": "父块注入",      "type": "inject"},
-    "web_search_retrieve": {"label": "Web搜索降级",  "type": "websearch"},
-    "complete":         {"label": "LLM生成回答",  "type": "generate"},
-    "early_return":     {"label": "提前返回",      "type": "early"},
-    "__end__":          {"label": "流程结束",      "type": "end"},
-    "session_summary":  {"label": "会话摘要",      "type": "summary"},
-    "memory_extract":   {"label": "长期记忆更新",  "type": "memextract"},
+    sid: {"label": spec.label, "type": spec.kind} for sid, spec in STEP_BY_ID.items()
 }
 
 # ── 阶段分组 ──────────────────────────────────────────────
@@ -103,7 +90,7 @@ GROUP_DEFS: List[Tuple[str, str, str, str, str, int, int, List[List[Optional[str
         [None, "web_search_retrieve", None],
     ]),
     ("S5", "⑤ 生成输出",   "#f0fdf4", "#bbf7d0", "#166534", 1, 0, [
-        ["complete"],
+        ["answer_generation"],
     ]),
     ("S6", "⑥ 会话后处理（异步）", "#fdf4ff", "#e9d5ff", "#6b21a8", 2, 2, [
         ["session_summary", "memory_extract"],
@@ -129,8 +116,8 @@ EDGE_DEFS: List[Tuple[str, str, Optional[str], bool]] = [
     ("rerank",           "top_k_filter",     None,         False),
     ("top_k_filter",     "inject_parent",    None,         False),
     ("inject_parent",    "web_search_retrieve", None,     False),
-    ("web_search_retrieve", "complete",      None,         False),
-    ("complete",         "__end__",          None,         False),
+    ("web_search_retrieve", "answer_generation",      None,         False),
+    ("answer_generation",         "__end__",          None,         False),
 ]
 
 
@@ -141,7 +128,7 @@ RECALL_CHAIN = [
     "top_k_filter",
     "inject_parent",
     "web_search_retrieve",
-    "complete",
+    "answer_generation",
     "__end__",
 ]
 RECALL_ALIGN_NODES = (
@@ -334,7 +321,7 @@ def _compute_layout(
                         node_positions[nid] = {"x": node_x, "y": node_y, "group_id": gid}
             else:
                 # 多个元素时，按声明列定位 (支持 None 空格占位)
-                for nid in r_nodes:
+                for c_idx, nid in enumerate(r_nodes):
                     if nid:
                         node_x = group_x + GROUP_PAD_X + c_idx * (NODE_W + NODE_GAP_X)
                         node_positions[nid] = {"x": node_x, "y": node_y, "group_id": gid}
@@ -350,16 +337,16 @@ def _compute_layout(
     }
 
     align_pos = next((node_positions[nid] for nid in RECALL_ALIGN_NODES if nid in node_positions), None)
-    complete_pos = node_positions.get("complete")
-    if align_pos and complete_pos:
-        complete_pos["y"] = align_pos["y"]
+    generate_pos = node_positions.get("answer_generation")
+    if align_pos and generate_pos:
+        generate_pos["y"] = align_pos["y"]
         for group in groups:
             if group["id"] == "S5":
-                group["position"]["y"] = complete_pos["y"] - GROUP_PAD_TOP
+                group["position"]["y"] = generate_pos["y"] - GROUP_PAD_TOP
                 group["size"]["height"] = GROUP_PAD_TOP + NODE_H + GROUP_PAD_BOTTOM
                 break
 
-    end_y = (complete_pos or align_pos or {"y": group_y_coords[-1] + GROUP_PAD_TOP})["y"]
+    end_y = (generate_pos or align_pos or {"y": group_y_coords[-1] + GROUP_PAD_TOP})["y"]
     node_positions["__end__"] = {
         "x": start_x,
         "y": end_y,
@@ -389,8 +376,8 @@ HANDLE_DEFS: Dict[Tuple[str, str], Tuple[str, str]] = {
     ("top_k_filter", "inject_parent"): ("s-bottom", "t-top"),
     ("inject_parent", "web_search_retrieve"): ("s-bottom", "t-top"),
 
-    ("web_search_retrieve", "complete"): ("s-left", "t-right"),
-    ("complete", "__end__"): ("s-left", "t-right"),
+    ("web_search_retrieve", "answer_generation"): ("s-left", "t-right"),
+    ("answer_generation", "__end__"): ("s-left", "t-right"),
 }
 
 

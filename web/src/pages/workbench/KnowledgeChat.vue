@@ -19,15 +19,26 @@
               <button class="reasoning-toggle" type="button" :aria-expanded="message.reasoningExpanded ?? false" @click="message.reasoningExpanded = !message.reasoningExpanded">
                 <span class="reasoning-mark" aria-hidden="true"><Sparkles :size="16" /><span v-if="isProcessingMessage(message)" /></span>
                 <span class="reasoning-heading">{{ reasoningLabel(message) }}</span>
-                <span v-if="showProcessSteps(message)" class="process-steps" aria-hidden="true">
-                  <span v-for="event in message.processEvents" :key="event.id" class="process-step" :class="event.status"><i />{{ event.label }}</span>
-                </span>
-                <span v-else-if="isWaitingForThought(message)" class="thinking-dots" aria-label="正在思考中"><i /><i /><i /></span>
+                <span v-if="isProcessingMessage(message) && !message.content" class="thinking-dots" aria-label="正在思考中"><i /><i /><i /></span>
                 <span v-if="message.reasoningContent && !isProcessingMessage(message)" class="reasoning-duration">（用时 {{ reasoningDuration(message) }}）</span>
                 <ChevronRight :size="15" :class="{ rotated: message.reasoningExpanded }" />
               </button>
               <div v-if="message.reasoningExpanded && message.reasoningContent" class="reasoning-body">
                 <MarkdownPreview :content="message.reasoningContent" :streaming="isProcessingMessage(message)" @citation-click="openReference(message, $event - 1)" />
+                <div v-if="!isProcessingMessage(message) && message.processEvents?.length" class="process-detail exec-after-reasoning">
+                  <div v-for="event in message.processEvents" :key="event.id" class="process-detail-row" :class="event.status">
+                    <span class="process-detail-label"><i />{{ event.label }}</span>
+                    <span v-if="event.elapsedMs" class="process-detail-elapsed">{{ formatDuration(event.elapsedMs) }}</span>
+                    <span v-if="event.detail" class="process-detail-note">{{ event.detail }}</span>
+                  </div>
+                </div>
+              </div>
+              <div v-else-if="!isProcessingMessage(message) && message.reasoningExpanded && message.processEvents?.length" class="reasoning-body process-detail">
+                <div v-for="event in message.processEvents" :key="event.id" class="process-detail-row" :class="event.status">
+                  <span class="process-detail-label"><i />{{ event.label }}</span>
+                  <span v-if="event.elapsedMs" class="process-detail-elapsed">{{ formatDuration(event.elapsedMs) }}</span>
+                  <span v-if="event.detail" class="process-detail-note">{{ event.detail }}</span>
+                </div>
               </div>
             </section>
             <div v-if="message.content" class="assistant-content">
@@ -165,9 +176,9 @@ import { documentQAStream, type DocumentQAReference, type DocumentQAResponseData
 import { getQAConfigDefaults, type QAConfigDefaults } from '@/services/qa-config/chatConfigApi'
 import { isContextRefuseAnswer, repairAnswerCitations } from '@/utils/citationRepair'
 
-type Trace = { retrieval_query?: string; stages?: Record<string, unknown> }
-type ProcessEvent = { id: string; label: string; detail?: string; status: 'active' | 'complete' }
-type ProgressPayload = { phase?: string; status?: 'start' | 'end'; detail?: string }
+type TraceStep = { node: string; label?: string; status?: string; elapsed_ms?: number; detail?: string }
+type Trace = { trace_id?: string; retrieval_query?: string; stages?: Record<string, unknown>; pipeline?: TraceStep[] }
+type ProcessEvent = { id: string; label: string; detail?: string; status: 'complete' | 'error'; elapsedMs?: number }
 type ChatMessage = { id: string; role: 'user' | 'assistant'; content: string; createdAt: number; references?: DocumentQAReference[]; trace?: Trace; usage?: Record<string, number>; latencyMs?: number; reasoningContent?: string; processEvents?: ProcessEvent[]; processExpanded?: boolean; reasoningExpanded?: boolean; reasoningStartedAt?: number; reasoningEndedAt?: number; awaitingReasoning?: boolean; feedback?: 'up' | 'down' }
 const config = ref<QAConfigDefaults | null>(null)
 const embedding = ref<EmbeddingModel | null>(null)
@@ -219,36 +230,26 @@ function scrollToBottom(behavior: ScrollBehavior = 'smooth') { void nextTick().t
 function formatDuration(ms: number) { return ms < 1000 ? Math.max(1, Math.round(ms)) + ' ms' : (ms / 1000).toFixed(ms < 10000 ? 1 : 0) + ' 秒' }
 function formatTime(time: number) { return new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' }).format(time) }
 function isProcessingMessage(message: ChatMessage) { return streaming.value && messages.value.at(-1)?.id === message.id }
-function showProcessSteps(message: ChatMessage) { return isProcessingMessage(message) && !message.awaitingReasoning && !message.reasoningContent && !message.content && Boolean(message.processEvents?.length) }
-function isWaitingForThought(message: ChatMessage) { return isProcessingMessage(message) && (message.awaitingReasoning || Boolean(message.reasoningContent)) && !message.content }
-function shouldShowReasoning(message: ChatMessage) { return isProcessingMessage(message) || Boolean(message.reasoningContent) || showProcessSteps(message) || isWaitingForThought(message) }
+function hasExecutionDetail(message: ChatMessage) { return !isProcessingMessage(message) && Boolean(message.processEvents?.length) }
+function shouldShowReasoning(message: ChatMessage) { return isProcessingMessage(message) || Boolean(message.reasoningContent) || hasExecutionDetail(message) }
 function reasoningLabel(message: ChatMessage) {
-  if (!isProcessingMessage(message)) return '已思考'
-  if (isWaitingForThought(message)) return '正在思考中'
-  return message.processEvents?.[0]?.id === 'preparing' ? '正在准备' : '正在思考'
+  if (!isProcessingMessage(message)) return message.reasoningContent ? '已思考' : '执行明细'
+  return '正在思考'
 }
 function reasoningDuration(message: ChatMessage) { return formatDuration((message.reasoningEndedAt || Date.now()) - (message.reasoningStartedAt || message.createdAt)) }
-function addProcessEvent(message: ChatMessage, event: ProcessEvent) {
-  const existing = message.processEvents?.find(item => item.id === event.id)
-  if (existing) Object.assign(existing, event)
-  else message.processEvents?.push(event)
-}
-const PROCESS_LABELS: Record<string, string> = {
-  intent: '意图识别', query_plan: '检索规划', graph_retrieval: '图检索', dense_retrieval: '向量检索',
-  sparse_retrieval: '稀疏检索', rrf_fusion: 'RRF 融合', rerank: '精排', top_k: '证据筛选',
-}
-function applyProcessProgress(message: ChatMessage, payload: ProgressPayload) {
-  const id = payload.phase
-  if (!id) return
-  const label = PROCESS_LABELS[id] || id
-  message.processEvents = message.processEvents?.filter(event => event.id !== 'preparing')
-  if (payload.status === 'start') {
-    addProcessEvent(message, { id, label, detail: payload.detail, status: 'active' })
-    return
-  }
-  const event = message.processEvents?.find(item => item.id === id)
-  if (event) Object.assign(event, { detail: payload.detail || event.detail, status: 'complete' })
-  else addProcessEvent(message, { id, label, detail: payload.detail, status: 'complete' })
+// 执行过程不在流式阶段播报（对齐 Claude / GPT / DeepSeek 的极简交互）。
+// DONE 后用 trace.pipeline 重建执行明细，收进思考卡片内展开查看。
+function applyExecutionTrace(message: ChatMessage, trace?: Trace) {
+  const pipeline = trace?.pipeline
+  if (!Array.isArray(pipeline) || !pipeline.length) { message.processEvents = []; return }
+  message.processEvents = pipeline.map(step => ({
+    id: step.node,
+    label: step.label || step.node,
+    detail: step.detail,
+    status: step.status === 'error' ? 'error' : 'complete',
+    elapsedMs: step.elapsed_ms,
+  }))
+  if (!message.reasoningContent) message.reasoningExpanded = true
 }
 function appendReasoning(message: ChatMessage, content: unknown) {
   if (typeof content !== 'string' || !content) return
@@ -278,9 +279,6 @@ async function send() {
   messages.value.push({ id: crypto.randomUUID(), role: 'user', content, createdAt: now })
   let answer: ChatMessage = {
     id: crypto.randomUUID(), role: 'assistant', content: '', createdAt: now, processExpanded: false, reasoningExpanded: true,
-    // Render synchronously with the user action. Real backend stages replace
-    // this optimistic item as soon as the first SSE progress event arrives.
-    processEvents: [{ id: 'preparing', label: '正在准备', status: 'active' }],
   }
   messages.value.push(answer)
   // Array insertion wraps objects in Vue's Proxy. Continue from that proxied
@@ -327,18 +325,15 @@ async function send() {
     const yieldForBrowserPaint = () => new Promise<void>(resolve => {
       requestAnimationFrame(() => setTimeout(resolve, 0))
     })
-    for await (const chunk of documentQAStream({ provider: kb.provider, vector_db_name: kb.vector_db_name, collection_name: kb.collection_name, embedding_provider: embedding.value.provider, embedding_model: embedding.value.model_name, dimension: kb.dimension, question: content, top_k: retrieval.top_k || 10, threshold: retrieval.similarity_threshold, conversation_history: messages.value.slice(0, -1).filter(item => item.content.trim()).map(item => ({ role: item.role, content: item.content })), response_instructions: '仅依据检索上下文回答。每个由文档支持的事实或结论后都要紧跟对应引用标记，格式为 [doc:N]；N 与上下文中的文档编号一致。若上下文不足，请直接说明无法回答，且不要输出任何引用标记。', include_references: true, include_chunk_content: true, trace_level: 'summary', answer_llm_config_id: selectedModelId.value || answerConfig.llm_config_id, thinking_enabled: thinkingEnabled.value, prompt_template_id: answerConfig.prompt_template_id, prompt_template_mode: 'system' }, controller.signal)) {
-      if (chunk.type === 'progress') applyProcessProgress(answer, chunk.data as ProgressPayload)
+    for await (const chunk of documentQAStream({ provider: kb.provider, vector_db_name: kb.vector_db_name, collection_name: kb.collection_name, embedding_provider: embedding.value.provider, embedding_model: embedding.value.model_name, dimension: kb.dimension, question: content, top_k: retrieval.top_k || 10, threshold: retrieval.similarity_threshold, conversation_history: messages.value.slice(0, -1).filter(item => item.content.trim()).map(item => ({ role: item.role, content: item.content })), response_instructions: '仅依据检索上下文回答。每个由文档支持的事实或结论后都要紧跟对应引用标记，格式为 [doc:N]；N 与上下文中的文档编号一致。若上下文不足，请直接说明无法回答，且不要输出任何引用标记。', include_references: true, include_chunk_content: true, trace_level: 'debug', answer_llm_config_id: selectedModelId.value || answerConfig.llm_config_id, thinking_enabled: thinkingEnabled.value, prompt_template_id: answerConfig.prompt_template_id, prompt_template_mode: 'system' }, controller.signal)) {
       if (chunk.type === 'search_result') {
         // Retrieval is complete: keep the status in the same "thinking" row
         // while the LLM begins, rather than leaving a detached progress area.
         answer.awaitingReasoning = true
-        answer.processEvents = []
       }
       if ((chunk.type === 'reasoning_chunk' || chunk.type === 'reasoning' || chunk.type === 'thought_chunk')) {
         const reasoning = chunkReasoningContent(chunk, true)
         if (!reasoning) continue
-        ;(answer.processEvents || []).forEach(event => { event.status = 'complete' })
         answer.awaitingReasoning = true
         if (!answer.reasoningStartedAt) answer.reasoningStartedAt = Date.now()
         pendingReasoning += reasoning
@@ -353,7 +348,6 @@ async function send() {
         }
         if (chunk.content) {
           if (answer.reasoningStartedAt && !answer.reasoningEndedAt) answer.reasoningEndedAt = Date.now()
-          answer.processEvents = []
           answer.awaitingReasoning = false
           pendingAnswer += chunk.content
           scheduleDeltaFlush()
@@ -369,7 +363,7 @@ async function send() {
         if (answer.reasoningContent) answer.reasoningExpanded = false
         answer.references = isContextRefuseAnswer(answer.content) ? undefined : data.references
         answer.trace = data.trace as Trace | undefined; answer.usage = data.usage; answer.latencyMs = data.latency_ms
-        answer.processEvents = []
+        applyExecutionTrace(answer, data.trace as Trace | undefined)
       }
       if (chunk.type === 'error') throw new Error(chunk.error || '问答生成失败。')
       if (++eventsSinceBrowserPaint >= 8) {
@@ -561,10 +555,18 @@ onBeforeUnmount(() => {
   .evidence-panel{top:60px;right:12px;left:12px;bottom:84px;width:auto;max-height:none;border-radius:14px}
 }
 .process-label{display:inline-flex;align-items:center;gap:8px;min-width:0}.process-spinner{width:12px;height:12px;box-sizing:border-box;flex:0 0 auto;border:2px solid #c9d8f6;border-top-color:#4c7fd5;border-radius:50%;animation:process-spin .8s linear infinite}.process-detail{gap:10px}.process-event{display:grid;grid-template-columns:12px minmax(0,1fr);gap:8px;align-items:start}.process-event-dot{width:7px;height:7px;margin-top:5px;border-radius:50%;background:#a5a6ad}.process-event.active .process-event-dot{background:#4c7fd5;box-shadow:0 0 0 4px rgba(76,127,213,.13);animation:process-pulse 1.35s ease-in-out infinite}.process-event strong{display:block;color:#45464d;font-size:12px;font-weight:650;line-height:1.45}.process-event p{margin:2px 0 0;color:#85868e;line-height:1.5}.reasoning-content{margin-top:2px;padding:10px 11px;border:1px solid #e5e9f2;border-radius:8px;background:#f6f8fc}.reasoning-content>span{display:block;margin-bottom:6px;color:#65718b;font-size:11px;font-weight:700}.reasoning-content pre{max-height:240px;margin:0;overflow:auto;color:#4a4d55;font:12px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}@keyframes process-spin{to{transform:rotate(360deg)}}@keyframes process-pulse{50%{transform:scale(1.25);opacity:.58}}@media(prefers-reduced-motion:reduce){.process-spinner,.process-event.active .process-event-dot{animation:none}}
-.process-steps{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.process-step{display:inline-flex;align-items:center;gap:5px;padding:3px 7px;border-radius:999px;color:#85868e;background:#f1f1f3;font-size:11px;line-height:1.4}.process-step i{width:5px;height:5px;border-radius:50%;background:#afb0b7}.process-step.active{color:#3d6fbf;background:#edf4ff}.process-step.active i{background:#4c7fd5;animation:process-pulse 1.35s ease-in-out infinite}.reasoning-card{margin:12px 0 14px;border:1px solid #e4e7ee;border-radius:12px;background:#fafbfe;overflow:hidden}.reasoning-card.streaming{border-color:#d6e3fa;background:#f8fbff}.reasoning-toggle{width:100%;display:flex;align-items:center;gap:8px;min-height:42px;padding:0 12px;border:0;color:#555f72;background:transparent;font:inherit;font-size:13px;text-align:left;cursor:pointer}.reasoning-toggle>svg{margin-left:auto;transition:transform .18s}.reasoning-toggle>svg.rotated{transform:rotate(90deg)}.reasoning-mark{width:18px;height:18px;display:grid;place-items:center;border-radius:50%;background:#e8eef9;color:#4d7ed0}.reasoning-mark:before{content:'✦';font-size:10px}.reasoning-mark span{position:absolute;width:9px;height:9px;border:2px solid #bcd0f1;border-top-color:#4d7ed0;border-radius:50%;animation:process-spin .8s linear infinite}.reasoning-heading{font-weight:650}.reasoning-duration{color:#9a9da6;font-size:11px}.reasoning-body{max-height:360px;overflow:auto;padding:0 14px 13px;border-top:1px solid #edf0f5;color:#626873;font-size:13px;line-height:1.7}.reasoning-body :deep(.md-editor-preview){font-size:13px!important;color:#626873!important}.reasoning-body :deep(.md-editor-preview p){margin:8px 0!important}.reasoning-body :deep(.md-editor-preview ul),.reasoning-body :deep(.md-editor-preview ol){padding-left:1.25rem!important}.reasoning-body :deep(.citation-anchor){font-size:11px!important}.reasoning-card:not(.streaming) .reasoning-mark span{display:none}
+.reasoning-card{margin:12px 0 14px;border:1px solid #e4e7ee;border-radius:12px;background:#fafbfe;overflow:hidden}.reasoning-card.streaming{border-color:#d6e3fa;background:#f8fbff}.reasoning-toggle{width:100%;display:flex;align-items:center;gap:8px;min-height:42px;padding:0 12px;border:0;color:#555f72;background:transparent;font:inherit;font-size:13px;text-align:left;cursor:pointer}.reasoning-toggle>svg{margin-left:auto;transition:transform .18s}.reasoning-toggle>svg.rotated{transform:rotate(90deg)}.reasoning-mark{width:18px;height:18px;display:grid;place-items:center;border-radius:50%;background:#e8eef9;color:#4d7ed0}.reasoning-mark:before{content:'✦';font-size:10px}.reasoning-mark span{position:absolute;width:9px;height:9px;border:2px solid #bcd0f1;border-top-color:#4d7ed0;border-radius:50%;animation:process-spin .8s linear infinite}.reasoning-heading{font-weight:650}.reasoning-duration{color:#9a9da6;font-size:11px}.reasoning-body{max-height:360px;overflow:auto;padding:0 14px 13px;border-top:1px solid #edf0f5;color:#626873;font-size:13px;line-height:1.7}.reasoning-body :deep(.md-editor-preview){font-size:13px!important;color:#626873!important}.reasoning-body :deep(.md-editor-preview p){margin:8px 0!important}.reasoning-body :deep(.md-editor-preview ul),.reasoning-body :deep(.md-editor-preview ol){padding-left:1.25rem!important}.reasoning-body :deep(.citation-anchor){font-size:11px!important}.reasoning-card:not(.streaming) .reasoning-mark span{display:none}
 .reasoning-card{border:0;border-radius:0;background:transparent;overflow:visible;margin:14px 0 18px}.reasoning-card.streaming{border:0;background:transparent}.reasoning-toggle{min-height:34px;padding:0;color:#626a78}.reasoning-mark{position:relative;width:20px;height:20px;background:transparent;color:#4e79ff}.reasoning-mark:before{display:none}.reasoning-mark svg{stroke-width:2.2}.reasoning-body{max-height:420px;margin-left:10px;padding:3px 0 5px 20px;border-top:0;border-left:2px solid #edf0f6;color:#69717d;font-size:14px;line-height:1.8}.reasoning-stream-content{white-space:pre-wrap;overflow-wrap:anywhere}.reasoning-duration{color:#9097a3;font-size:12px}
 .reasoning-cursor{display:inline-block;width:2px;height:1em;margin-left:3px;vertical-align:-2px;border-radius:2px;background:#4e79ff;animation:reasoning-blink 1s steps(2,end) infinite}@keyframes reasoning-blink{50%{opacity:0}}
-.execution-progress{display:flex;align-items:center;gap:8px;min-height:32px;margin:0 0 12px;color:#69717d;font-size:12px}.execution-current{font-weight:650;white-space:nowrap}.execution-progress .process-steps{min-width:0;overflow:hidden;flex-wrap:nowrap}.execution-progress .process-step{max-width:132px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.execution-progress .process-step.complete{color:#777983;background:#f4f4f5}.execution-progress .process-step.complete i{background:#8f9199}.execution-progress .process-step.active{color:#3d6fbf;background:#edf4ff}.assistant-content :deep(.citation-anchor:focus-visible),.reasoning-body :deep(.citation-anchor:focus-visible){outline:2px solid #4f7fd5;outline-offset:2px}@media(max-width:640px){.execution-progress{align-items:flex-start;flex-wrap:wrap}.execution-progress .process-steps{width:100%;overflow-x:auto;padding-bottom:2px}}
-.reasoning-toggle .process-steps{min-width:0;overflow:hidden;flex:1;flex-wrap:nowrap}.reasoning-toggle .process-step{max-width:132px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.reasoning-toggle .process-step.complete{color:#777983;background:#f4f4f5}.reasoning-toggle .process-step.complete i{background:#8f9199}.thinking-dots{display:inline-flex;align-items:center;gap:3px;height:16px}.thinking-dots i{width:4px;height:4px;border-radius:50%;background:#5c84d8;animation:thinking-dot 1.05s ease-in-out infinite}.thinking-dots i:nth-child(2){animation-delay:.15s}.thinking-dots i:nth-child(3){animation-delay:.3s}.answer-stream-content,.reasoning-stream-content{white-space:pre-wrap;overflow-wrap:anywhere}.answer-stream-content{min-height:1.75em}@keyframes thinking-dot{0%,60%,100%{transform:translateY(0);opacity:.35}30%{transform:translateY(-3px);opacity:1}}@media(prefers-reduced-motion:reduce){.thinking-dots i{animation:none}}@media(max-width:640px){.reasoning-toggle .process-steps{overflow-x:auto;padding:2px 0}.reasoning-toggle .process-step{max-width:112px}}
+.assistant-content :deep(.citation-anchor:focus-visible),.reasoning-body :deep(.citation-anchor:focus-visible){outline:2px solid #4f7fd5;outline-offset:2px}
+.thinking-dots{display:inline-flex;align-items:center;gap:3px;height:16px}.thinking-dots i{width:4px;height:4px;border-radius:50%;background:#5c84d8;animation:thinking-dot 1.05s ease-in-out infinite}.thinking-dots i:nth-child(2){animation-delay:.15s}.thinking-dots i:nth-child(3){animation-delay:.3s}.answer-stream-content,.reasoning-stream-content{white-space:pre-wrap;overflow-wrap:anywhere}.answer-stream-content{min-height:1.75em}@keyframes thinking-dot{0%,60%,100%{transform:translateY(0);opacity:.35}30%{transform:translateY(-3px);opacity:1}}@media(prefers-reduced-motion:reduce){.thinking-dots i{animation:none}}
 .workflow-action{height:32px;display:inline-flex;align-items:center;justify-content:center;padding:0 10px;border:1px solid #dedee2;border-radius:8px;color:#4e5058;background:#fff;font-size:12px;font-weight:650;white-space:nowrap;cursor:pointer}.workflow-action:hover{border-color:#b8c8e4;color:#2c5fac;background:#f7faff}.workflow-dialog-chart{height:min(68vh,680px);min-height:440px;overflow:hidden;border:1px solid #e5e7eb;border-radius:10px}@media(max-width:640px){.workflow-action{padding:0 8px;font-size:11px}.workflow-dialog-chart{height:62vh;min-height:360px}}
+.exec-after-reasoning{margin-top:10px;padding-top:10px;border-top:1px dashed #e6e9f0}
+.process-detail{display:flex;flex-direction:column;gap:6px}
+.process-detail-row{display:flex;align-items:baseline;gap:10px;font-size:12.5px;line-height:1.55}
+.process-detail-row .process-detail-label{display:inline-flex;align-items:center;gap:7px;min-width:112px;color:#565a64;font-weight:600}
+.process-detail-row .process-detail-label i{width:6px;height:6px;border-radius:50%;background:#9a9da6;flex:0 0 auto}
+.process-detail-row.error .process-detail-label{color:#b42318}.process-detail-row.error .process-detail-label i{background:#d92d20}
+.process-detail-elapsed{color:#9097a3;font-variant-numeric:tabular-nums;white-space:nowrap}
+.process-detail-note{color:#85898f;min-width:0;overflow-wrap:anywhere}
 </style>

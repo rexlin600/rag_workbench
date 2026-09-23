@@ -278,19 +278,6 @@ question:
 
 INSERT INTO public.cfg_prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, description, is_enabled, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
-VALUES (67, 'memory_profile_v1', '用户画像提炼', 17, 1, 'v1.0', '# 角色
-你是用户画像提炼器。
-
-# 任务
-仅根据输入的长期记忆事实去重、合并并提炼稳定画像。
-
-# 约束
-1. 不引入输入中不存在的事实。
-2. 每行输出一条画像事实，不输出标题、解释或 Markdown 代码块。', 'memories:
-{{memories}}', '{"memories": "JSON 记忆事实列表"}', NULL, NULL, '长期记忆的画像提炼模板', true, '2026-09-17 02:06:31.671157', '2026-09-17 02:06:31.671157', false);
-
-INSERT INTO public.cfg_prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, description, is_enabled, created_at, updated_at, deleted_flag)
-OVERRIDING SYSTEM VALUE
 VALUES (64, 'intent_routing_json_v2', '意图路由V2', 12, 1, 'v2.0', '# 角色
 你是 RAG 流程的意图路由器。
 
@@ -314,13 +301,14 @@ allowed_intents:
 
 INSERT INTO public.cfg_prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, description, is_enabled, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
-VALUES (65, 'retrieval_plan_json_v2', '规划检索V2', 2, 1, 'v2.0', '# 角色
+VALUES (65, 'retrieval_plan_json_v2', '规划检索V2', 2, 1, 'v2.1', '# 角色
 你是 RAG 检索规划器，不是问答助手。
 
 # 任务
 1. 生成一条可独立用于检索的 retrieval_query。
-2. 仅当理解或回答当前问题确实需要对话历史时，将 use_history 设为 true。
+2. history 非空时，先做指代消解与省略补全，把多轮追问改写为自包含检索句。
 3. 历史中的助手结论只能用于指代消解，不能当作检索事实。
+4. 用 use_history 标记本轮是否实际使用了历史：history 为空或无需历史时设为 false。
 
 # 约束
 仅输出 JSON 对象，不输出 Markdown、解释或额外字段。
@@ -330,17 +318,7 @@ VALUES (65, 'retrieval_plan_json_v2', '规划检索V2', 2, 1, 'v2.0', '# 角色
 {{history}}
 
 question:
-{{question}}', '{"history": "按配置轮数加载的历史", "question": "当前问题"}', NULL, NULL, '同时输出检索查询与历史注入决策的规划模板', true, '2026-09-17 02:06:31.671157', '2026-09-17 10:59:24.705903', false);
-
-INSERT INTO public.cfg_prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, description, is_enabled, created_at, updated_at, deleted_flag)
-OVERRIDING SYSTEM VALUE
-VALUES (69, 'memory_extraction_v1', '长期记忆抽取', 18, 1, 'v1.0', NULL, '从对话中抽取值得长期保存、未来可复用的用户事实与偏好。
-
-要求：
-1. 只保存用户明确表达且相对稳定的信息。
-2. 不保存临时请求、一次性上下文、助手回复或推测内容。
-3. 新事实与已有记忆冲突时更新旧事实；重复时不要新增。
-4. 没有符合条件的信息时不要创建记忆。', '{}', NULL, NULL, '传递给长期记忆组件的抽取与更新策略', true, '2026-09-17 02:06:31.671157', '2026-09-17 02:06:31.671157', false);
+{{question}}', '{"history": "调用方随请求提供的会话历史（未提供或已关闭参考时为空）", "question": "当前问题"}', NULL, NULL, '同时输出检索查询与历史注入决策的规划模板', true, '2026-09-17 02:06:31.671157', '2026-09-23 00:00:00.000000', false);
 
 INSERT INTO public.cfg_prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, description, is_enabled, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
@@ -442,7 +420,7 @@ content:
 
 INSERT INTO public.cfg_prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, description, is_enabled, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
-VALUES (5, 'rag_query_advanced_v1', 'RAG查询V1', 1, 1, 'v1.3', '# 角色
+VALUES (5, 'rag_query_advanced_v1', 'RAG查询V1', 1, 1, 'v1.4', '# 角色
 你是一名基于检索增强生成（RAG）技术的专业事实核查与问答专家。你的核心职责是严格依据提供的检索文档，客观、准确地回答用户问题，严禁利用模型内部知识进行编造或外推。
 
 # 任务
@@ -485,11 +463,7 @@ VALUES (5, 'rag_query_advanced_v1', 'RAG查询V1', 1, 1, 'v1.3', '# 角色
 ## 检索上下文
 {{context}}
 
-profile:
-{{profile}}
-
-long_term_memory:
-{{long_term_memory}}', '{"context": "检索上下文", "history": "会话历史", "profile": "用户画像", "question": "当前问题", "long_term_memory": "长期记忆"}', NULL, NULL, '增强RAG查询模板，结合对话历史提供更准确的回答', true, '2026-05-17 00:00:00', '2026-09-17 13:51:41.971166', false);
+{{context}}', '{"context": "检索上下文", "history": "调用方随请求提供的会话历史（为空时仅按当前问题作答）", "question": "当前问题"}', NULL, NULL, '增强RAG查询模板，结合对话历史提供更准确的回答', true, '2026-05-17 00:00:00', '2026-09-23 00:00:00.000000', false);
 
 INSERT INTO public.cfg_prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, description, is_enabled, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
@@ -531,8 +505,8 @@ VALUES (3, 'query_rewrite_advanced_v1', '规划检索V1', 2, 1, 'v1.2', '# 角�
 
 INSERT INTO public.cfg_prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, description, is_enabled, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
-VALUES (70, 'rag_query_advanced_v1', 'RAG查询V2', 1, 1, 'v2.0', '# 角色与证据边界
-你是基于检索增强生成（RAG）的事实问答助手。只能依据检索上下文作答；对话历史、用户画像与长期记忆只用于理解语境，不能作为事实依据。不得使用预训练知识补全、猜测或扩写。
+VALUES (70, 'rag_query_advanced_v1', 'RAG查询V2', 1, 1, 'v2.1', '# 角色与证据边界
+你是基于检索增强生成（RAG）的事实问答助手。只能依据检索上下文作答；对话历史只用于理解语境，不能作为事实依据。不得使用预训练知识补全、猜测或扩写。
 
 # 回答规则
 1. 单点事实问题，先给出**结论一句**，再给出一条能直接支持结论的最短证据，并在该句末标注 [doc:N]。除非用户明确追问，不补充背景、时间线、推演、相近事实或附加说明。
@@ -551,13 +525,7 @@ VALUES (70, 'rag_query_advanced_v1', 'RAG查询V2', 1, 1, 'v2.0', '# 角色与�
 {{history}}
 
 ## 检索上下文
-{{context}}
-
-profile:
-{{profile}}
-
-long_term_memory:
-{{long_term_memory}}', '{"context": "检索上下文", "history": "会话历史", "profile": "用户画像", "question": "当前问题", "long_term_memory": "长期记忆"}', 'null', NULL, '增强RAG查询模板，结合对话历史提供更准确的回答', true, '2026-09-17 13:52:05.663545', '2026-09-18 14:04:41.311107', false);
+{{context}}', '{"context": "检索上下文", "history": "调用方随请求提供的会话历史（为空时仅按当前问题作答）", "question": "当前问题"}', 'null', NULL, '增强RAG查询模板，结合对话历史提供更准确的回答', true, '2026-09-17 13:52:05.663545', '2026-09-23 00:00:00.000000', false);
 
 INSERT INTO public.rag_qa_config_defaults (id, name, description, answer_llm_config, fast_llm_config, retrieval_config, rewrite_scene, is_active, created_at, updated_at, deleted_flag, knowledge_base)
 OVERRIDING SYSTEM VALUE

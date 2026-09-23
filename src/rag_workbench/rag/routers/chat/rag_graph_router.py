@@ -44,7 +44,7 @@ def _graph_state(retrieval: dict[str, Any], fast_llm: dict[str, Any]) -> tuple[d
         "top_k_filter": True,
         "inject_parent": parent,
         "web_search_retrieve": web,
-        "complete": True,
+        "answer_generation": True,
         "session_summary": False,
         "memory_extract": False,
         "adaptive_routing": adaptive,
