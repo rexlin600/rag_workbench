@@ -271,7 +271,7 @@
                       required
                       class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white transition-all"
                     >
-                      <option v-for="(label, value) in TEMPLATE_TYPE_OPTIONS" :key="value" :value="Number(value)">
+                      <option v-for="(label, value) in creatableTypeOptions" :key="value" :value="Number(value)">
                         {{ label }}
                       </option>
                     </select>
@@ -668,6 +668,12 @@ const TEMPLATE_TYPE_OPTIONS: Record<number, string> = {
   17: '用户画像提炼',
   18: '长期记忆抽取',
 }
+
+// 无状态化后已废弃的记忆场景类型：仅用于存量模板的展示，不再允许新建
+const DEPRECATED_TYPE_IDS = new Set([17, 18])
+const creatableTypeOptions = Object.fromEntries(
+  Object.entries(TEMPLATE_TYPE_OPTIONS).filter(([id]) => !DEPRECATED_TYPE_IDS.has(Number(id)))
+)
 
 // 语言选项
 const LANGUAGE_OPTIONS: Record<number, string> = {

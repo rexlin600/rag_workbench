@@ -48,12 +48,21 @@ class DocumentQARequest(BaseModel):
     conversation_history: List[ConversationMessage] = Field(
         default_factory=list,
         max_length=128,
-        description="调用方提供的会话历史，仅用于问题改写与回答生成，不参与检索",
+        description="调用方提供的短期会话记忆（最近若干轮原文）：供规划检索改写出自包含检索句，并渲染进应答模板 {{history}}；"
+            "轮数裁剪由调用方负责，可用 rewrite_use_history / answer_use_history 分别关闭两侧参考",
+    )
+    rewrite_use_history: bool = Field(
+        True,
+        description="规划检索是否参考 conversation_history；false 时只按当前单句规划，多轮追问需调用方自行消解指代",
+    )
+    answer_use_history: bool = Field(
+        True,
+        description="应答生成是否参考 conversation_history；false 时应答只看当前问题与检索上下文",
     )
     memory_context: Optional[str] = Field(
         None,
         max_length=16_000,
-        description="调用方提供的非知识库上下文，仅用于最终回答，不能作为引用证据",
+        description="调用方提供的非知识库上下文，仅追加为回答语境，不是会话历史，不能作为引用证据",
     )
     response_instructions: Optional[str] = Field(
         None,

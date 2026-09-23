@@ -38,3 +38,17 @@ def test_caller_context_is_bounded_and_not_identity_bound():
     )
     assert request.conversation_history[0].role == "user"
     assert request.memory_context == "用户偏好中文且简洁"
+
+
+def test_history_switches_default_on_and_can_be_disabled_per_role():
+    request = DocumentQARequest.model_validate(
+        _payload(conversation_history=[{"role": "user", "content": "上一轮"}])
+    )
+    assert request.rewrite_use_history is True
+    assert request.answer_use_history is True
+
+    disabled = DocumentQARequest.model_validate(
+        _payload(rewrite_use_history=False, answer_use_history=False)
+    )
+    assert disabled.rewrite_use_history is False
+    assert disabled.answer_use_history is False

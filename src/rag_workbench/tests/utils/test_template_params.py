@@ -76,7 +76,7 @@ class TestRenderTemplate:
         assert "S" in result
 
     @pytest.mark.parametrize("type_id,expected_params", [
-        (1, ["context", "question", "history", "profile", "long_term_memory"]),
+        (1, ["context", "question", "history"]),
         (2, ["history", "question"]),
         (3, ["question"]),
         (5, ["dialog", "summary"]),
@@ -88,5 +88,23 @@ class TestRenderTemplate:
             assert param in spec.param_names()
 
     def test_all_registered_type_ids_exist(self):
-        expected_ids = {1, 2, 3, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18}
+        expected_ids = {1, 2, 3, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16}
         assert expected_ids == set(TEMPLATE_TYPE_SPECS.keys())
+
+
+class TestStatelessLegacyParams:
+    """无状态化：画像/长期记忆占位符转为 legacy，不再必需且渲染为空。"""
+
+    def test_type1_legacy_names_are_memory_placeholders(self):
+        spec = TEMPLATE_TYPE_SPECS[1]
+        assert set(spec.legacy_names()) == {"profile", "long_term_memory"}
+
+    def test_legacy_params_not_required_but_render_empty(self):
+        template = "Q={{question}} C={{context}} H={{history}} P={{profile}} L={{long_term_memory}}"
+        result = render_template(1, template, context="C", question="Q", history="H")
+        assert result == "Q=Q C=C H=H P= L="
+
+    def test_legacy_values_cannot_leak_into_prompt(self):
+        template = "P={{profile}}"
+        result = render_template(1, template, context="", question="", history="", profile="should not appear")
+        assert result == "P="

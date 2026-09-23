@@ -140,11 +140,29 @@ async def test_strict_render_does_not_parse_placeholders_from_runtime_values():
     assert rendered == "literal {{external_value}}\ncurrent"
 
 
-async def test_static_template_type_renders_without_runtime_values():
+async def test_memory_scene_type_is_no_longer_registered():
+    """无状态边界：mem0 场景模板类型（18 长期记忆抽取）已从注册表移除。"""
+    with pytest.raises(PromptTemplateConfigurationError, match="未注册的模板类型"):
+        await require_prompt_template(
+            _session_with(_template(template_type=18, user_template="Static instruction")),
+            template_id=7,
+            expected_type=18,
+            scene_name="长期记忆抽取",
+        )
+
+
+async def test_legacy_memory_placeholders_render_empty():
+    """旧应答模板仍声明 profile / long_term_memory 时不报错，渲染为空串。"""
     loaded = await require_prompt_template(
-        _session_with(_template(template_type=18, user_template="Static instruction")),
+        _session_with(
+            _template(
+                template_type=1,
+                user_template="Q={{question}} C={{context}} H={{history}} P={{profile}} L={{long_term_memory}}",
+            )
+        ),
         template_id=7,
-        expected_type=18,
-        scene_name="长期记忆抽取",
+        expected_type=1,
+        scene_name="应答 LLM",
     )
-    assert render_required_template(loaded) == "Static instruction"
+    rendered = render_required_template(loaded, context="C", question="Q", history="H")
+    assert rendered == "Q=Q C=C H=H P= L="

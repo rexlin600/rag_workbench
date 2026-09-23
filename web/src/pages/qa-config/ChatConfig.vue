@@ -248,37 +248,14 @@
                 </template>
               </LLMSceneSelector>
 
-              <!-- 参考短期历史 -->
-              <div class="flex items-center justify-between p-4 rounded-xl border transition-colors"
-                :class="[
-                  !config.memory_config.stm_enabled
-                    ? 'opacity-40 pointer-events-none border-dashed border-gray-200 bg-gray-50/30'
-                    : (config.memory_config.rewrite_context_enabled
-                      ? 'border-teal-300 bg-teal-50/40'
-                      : 'border-dashed border-gray-200 bg-gray-50/30')
-                ]">
-                <div class="flex-1 pr-4">
-                  <div class="flex items-center gap-2 mb-1">
-                    <span class="text-sm font-semibold text-gray-700">参考短期历史（Session 记忆）</span>
-                    <span v-if="config.memory_config.rewrite_context_enabled"
-                      class="text-xs font-medium px-1.5 py-0.5 rounded bg-teal-100 text-teal-700">已启用</span>
-                  </div>
-                  <p class="text-xs text-gray-500 leading-5">
-                    需先开启⑤短期记忆。开启后规划模型读取最近几轮对话，生成自包含检索句。<br>
-                    助手旧结论不会作为检索关键词。关闭则只根据当前单句规划，多轮追问容易丢事件。
-                  </p>
-                  <button
-                    type="button"
-                    class="mt-2 text-xs font-medium text-violet-600 hover:text-violet-800"
-                    @click="activeSection = 'inject'"
-                  >去⑤配置短期记忆（最近 k 轮 / token 预算）</button>
-                </div>
-                <label class="relative inline-flex items-center cursor-pointer shrink-0">
-                  <input v-model="config.memory_config.rewrite_context_enabled" type="checkbox" class="sr-only peer"
-                    :disabled="!config.memory_config.stm_enabled">
-                  <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-teal-300 rounded-full peer peer-checked:bg-teal-500"></div>
-                  <div class="absolute top-0.5 left-0.5 bg-white border border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-transparent shadow-sm"></div>
-                </label>
+              <!-- 短期记忆由调用方管理（无状态契约） -->
+              <div class="p-4 rounded-xl border border-teal-200 bg-teal-50/40 text-xs text-teal-900 leading-5">
+                <span class="font-semibold">短期记忆由调用方随请求提供</span>：业务系统在每次问答请求中携带
+                <code class="px-1 rounded bg-teal-100">conversation_history</code>
+                即可让规划检索参考最近几轮对话、生成自包含检索句；助手旧结论不会作为检索关键词。
+                可用请求参数 <code class="px-1 rounded bg-teal-100">rewrite_use_history=false</code>
+                关闭规划侧参考、<code class="px-1 rounded bg-teal-100">answer_use_history=false</code>
+                关闭应答侧参考。本页不再保存会话记忆配置。
               </div>
             </div>
           </div>
@@ -471,47 +448,9 @@
             </div>
           </div>
 
-          <!-- ⑤ 短期记忆 -->
-          <div v-if="activeSection === 'inject'" class="p-6 max-w-5xl mx-auto">
-            <SectionHeader color="#8b5cf6" title="⑤ 短期记忆" effect="live" desc="把最近 k 轮原文放进生成 messages[]，溢出部分压进会话摘要。固定 token 预算，不做相关性 Top-N。">
-              <template #action>
-                <label class="relative inline-flex items-center cursor-pointer">
-                  <input v-model="config.memory_config.stm_enabled" type="checkbox" class="sr-only peer">
-                  <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-violet-300 rounded-full peer peer-checked:bg-violet-500"></div>
-                  <div class="absolute top-0.5 left-0.5 bg-white border border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-transparent shadow-sm"></div>
-                </label>
-              </template>
-            </SectionHeader>
-            <div class="mt-5 space-y-4" :class="{ 'opacity-40 pointer-events-none': !config.memory_config.stm_enabled }">
-              <template v-if="config.memory_config.stm_enabled">
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-5 p-4 bg-violet-50/30 rounded-xl border border-violet-100">
-                  <div class="flex flex-col gap-1.5">
-                    <label class="text-xs font-semibold text-violet-700 uppercase">最近保留轮数</label>
-                    <div class="flex items-center gap-2">
-                      <input v-model.number="config.memory_config.stm_tail_turns" type="number" min="0" max="8"
-                        class="w-20 px-2 py-1.5 border border-violet-200 rounded-lg focus:ring-2 focus:ring-violet-400 text-sm">
-                      <span class="text-xs text-gray-400">轮</span>
-                    </div>
-                    <p class="text-xs text-gray-400">按时间序保留最近 k 轮原文；超出部分由⑦摘要压缩。0 表示不留尾巴。</p>
-                  </div>
-                  <div class="flex flex-col gap-1.5">
-                    <label class="text-xs font-semibold text-violet-700 uppercase">记忆 token 预算</label>
-                    <div class="flex items-center gap-2">
-                      <input v-model.number="config.memory_config.memory_token_budget" type="number" min="500" max="8000" step="100"
-                        class="w-28 px-2 py-1.5 border border-violet-200 rounded-lg focus:ring-2 focus:ring-violet-400 text-sm">
-                      <span class="text-xs text-gray-400">tokens</span>
-                    </div>
-                    <p class="text-xs text-gray-400">摘要 + 尾巴 + 画像 + 长期事实的合计上限，超预算先丢长期事实再裁旧助手回复。</p>
-                  </div>
-                </div>
-              </template>
-              <p v-else class="text-sm text-gray-400">开启后，生成模型能看到最近几轮对话原文，多轮追问才能接上上下文。长期记忆⑧可单独开启。</p>
-            </div>
-          </div>
-
-          <!-- ⑥ 应答 LLM -->
+          <!-- ⑤ 应答 LLM -->
           <div v-if="activeSection === 'answer'" class="p-6 max-w-5xl mx-auto">
-            <SectionHeader color="#f97316" title="⑥ 应答 LLM" effect="live" desc="模型统一来自 AI 配置；此处只设置默认应答模型和公共应答提示词，问答时仍可切换其他可用模型。" :required="true" />
+            <SectionHeader color="#f97316" title="⑤ 应答 LLM" effect="live" desc="模型统一来自 AI 配置；此处只设置默认应答模型和公共应答提示词，问答时仍可切换其他可用模型。" :required="true" />
             <div class="mt-5 space-y-4">
               <div class="rounded-xl border border-orange-200 bg-orange-50/60 px-3 py-2 text-sm text-orange-800">
                 新增、参数和启停请在「AI 配置 → 大语言模型」中管理。这里不会复制或新增模型配置。
@@ -556,187 +495,6 @@
             </div>
           </div>
 
-          <!-- ⑫ 会话后处理 -->
-          <div v-if="activeSection === 'postproc'" class="p-6 max-w-5xl mx-auto">
-            <SectionHeader color="#0d9488" title="⑦ 会话后处理" effect="live" desc="把超过尾巴的旧轮次压进短期记忆槽。用于侧边栏标题，或生成供后续轮次参考的摘要。" />
-            <div class="mt-5 space-y-4">
-              <!-- 会话标题生成 -->
-              <ToggleCard color="#0d9488" :enabled="config.memory_config.summary_scene?.enabled ?? false"
-                title="会话标题 / 摘要生成" desc="每轮对话结束后由 LLM 生成标题，可用于侧边栏展示或构建长期记忆摘要"
-                @toggle="toggleSummaryScene($event)">
-                <template #content>
-                  <div class="mt-3">
-                    <LLMSceneSelector
-                      v-model:llm-config-id="config.memory_config.summary_scene!.llm_config_id"
-                      v-model:params="summarySceneLlmParametersEditor"
-                      v-model:prompt-template-id="config.memory_config.summary_scene!.prompt_template_id"
-                      :show-prompt-template="true"
-                      :expected-template-type="5"
-                      :llm-list="availableLLMs" :template-list="availableTemplates"
-                      :loading-llm="loadingLLMs" :loading-templates="loadingTemplates"
-                      model-placeholder="请选择标题/摘要生成模型"
-                      @parse-error="summarySceneLlmParseError = $event"
-                    >
-                      <template #extra>
-                        <div class="flex items-center gap-2">
-                          <label class="text-xs text-gray-600 w-20 shrink-0">最大 Tokens</label>
-                          <input v-model.number="config.memory_config.summary_scene!.summary_max_tokens" type="number" min="0"
-                            class="w-24 px-2 py-1 border border-gray-300 rounded-lg text-sm">
-                          <span class="text-xs text-gray-400">与模型 max_tokens 取更小值</span>
-                        </div>
-                        <div class="flex items-center gap-2">
-                          <label class="text-xs text-gray-600 w-20 shrink-0">更新策略</label>
-                          <select v-model="config.memory_config.summary_scene!.summary_update"
-                            class="flex-1 px-2 py-1 border border-gray-300 rounded-lg text-sm">
-                            <option value="on_overflow">超过窗口再更新</option>
-                            <option value="every_turn">每轮更新</option>
-                          </select>
-                        </div>
-                      </template>
-                    </LLMSceneSelector>
-                  </div>
-                </template>
-              </ToggleCard>
-            </div>
-          </div>
-
-          <!-- ⑧ 长期记忆（跨会话） -->
-          <div v-if="activeSection === 'longterm'" class="p-6 max-w-5xl mx-auto">
-            <SectionHeader color="#db2777" title="⑧ 长期记忆（跨会话）" effect="live" desc="基于 mem0 跨会话抽取并检索用户记忆。默认累计 N 轮后异步写入，且只抽用户原话；后续会话注入相关记忆与画像。模型与向量库留空时沿用问答配置。">
-              <template #action>
-                <label class="relative inline-flex items-center cursor-pointer">
-                  <input v-model="config.memory_config.long_term.enabled" type="checkbox" class="sr-only peer">
-                  <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-pink-300 rounded-full peer peer-checked:bg-pink-600"></div>
-                  <div class="absolute top-0.5 left-0.5 bg-white border border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-transparent shadow-sm"></div>
-                </label>
-              </template>
-            </SectionHeader>
-            <div class="mt-5 space-y-5" :class="{ 'opacity-40 pointer-events-none': !config.memory_config.long_term.enabled }">
-              <!-- 模型选择 -->
-              <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-                <div class="flex flex-col gap-1.5">
-                  <label class="text-xs font-medium text-gray-600">抽取/更新 LLM</label>
-                  <select v-model.number="config.memory_config.long_term.llm_config_id"
-                    class="w-full px-2 py-1.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-pink-400 text-sm"
-                    :disabled="loadingLLMs">
-                    <option v-if="loadingLLMs" :value="undefined">加载中...</option>
-                    <option v-for="llm in enabledLLMs" :key="llm.id" :value="llm.id">{{ llmLabel(llm) }}</option>
-                  </select>
-                  <p class="text-xs text-gray-400">mem0 抽取与更新记忆使用的模型</p>
-                </div>
-                <div class="flex flex-col gap-1.5">
-                  <label class="text-xs font-medium text-gray-600">抽取提示词模板</label>
-                  <select v-model.number="config.memory_config.long_term.extraction_prompt_template_id"
-                    class="w-full px-2 py-1.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-pink-400 text-sm"
-                    :disabled="loadingTemplates">
-                    <option :value="undefined">请选择 18-长期记忆抽取模板</option>
-                    <option v-for="tpl in availableTemplates.filter(t => t.template_type === 18)" :key="tpl.id" :value="tpl.id">
-                      {{ tpl.template_name }}
-                    </option>
-                  </select>
-                  <p class="text-xs text-gray-400">mem0 的抽取规则仅来自此托管模板</p>
-                </div>
-                <div class="flex flex-col gap-1.5">
-                  <label class="text-xs font-medium text-gray-600">嵌入模型</label>
-                  <select v-model.number="config.memory_config.long_term.embedding_config_id"
-                    class="w-full px-2 py-1.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-pink-400 text-sm"
-                    :disabled="loadingEmbeddings">
-                    <option v-if="loadingEmbeddings" :value="undefined">加载中...</option>
-                    <option v-for="m in enabledEmbeddings" :key="m.id" :value="m.id">{{ embeddingLabel(m) }}</option>
-                  </select>
-                  <p class="text-xs text-gray-400">记忆向量化使用的嵌入模型</p>
-                </div>
-                <div class="flex flex-col gap-1.5">
-                  <label class="text-xs font-medium text-gray-600">向量数据库</label>
-                  <div class="w-full px-3 py-1.5 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-600 flex items-center gap-1.5">
-                    <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                    <span class="font-medium text-gray-700">内置 PostgreSQL (pgvector)</span>
-                  </div>
-                  <p class="text-xs text-gray-400">系统自动托管长期记忆，无需手动配置外部向量数据库</p>
-                </div>
-              </div>
-
-              <!-- 检索参数 -->
-              <div class="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 bg-pink-50/40 rounded-xl border border-pink-100">
-                <div class="flex flex-col gap-1.5">
-                  <label class="text-xs font-medium text-gray-600">写入频率（每 N 轮）</label>
-                  <input v-model.number="config.memory_config.long_term.flush_every_n_turns" type="number" min="1" max="50"
-                    class="w-24 px-2 py-1.5 border border-pink-200 rounded-lg focus:ring-2 focus:ring-pink-400 text-sm">
-                  <p class="text-xs text-gray-400">累计多少轮对话后才调用 mem0 抽取（默认 5）</p>
-                </div>
-                <div class="flex flex-col gap-1.5">
-                  <label class="text-xs font-medium text-gray-600">记忆召回 Top-K</label>
-                  <input v-model.number="config.memory_config.long_term.retrieval_top_k" type="number" min="0" max="50"
-                    class="w-24 px-2 py-1.5 border border-pink-200 rounded-lg focus:ring-2 focus:ring-pink-400 text-sm">
-                  <p class="text-xs text-gray-400">每轮检索注入的长期记忆条数（0 = 不检索）</p>
-                </div>
-                <div class="flex flex-col gap-1.5">
-                  <div class="flex items-center justify-between">
-                    <label class="text-xs font-medium text-gray-600">记忆相关性阈值</label>
-                    <span class="text-xs font-bold text-pink-600">{{ (config.memory_config.long_term.retrieval_threshold ?? 0).toFixed(2) }}</span>
-                  </div>
-                  <input v-model.number="config.memory_config.long_term.retrieval_threshold" type="range" min="0" max="1" step="0.05"
-                    class="h-2 rounded-lg appearance-none cursor-pointer accent-pink-600"
-                    :style="getRangeStyle(config.memory_config.long_term.retrieval_threshold, 0, 1, '#db2777')">
-                  <p class="text-xs text-gray-400">低于此相似度的记忆不注入</p>
-                </div>
-              </div>
-
-              <!-- 集合隔离 -->
-              <label class="flex items-center gap-2.5 p-3 rounded-lg border border-gray-200 bg-white cursor-pointer">
-                <input v-model="config.memory_config.long_term.collection_isolation" type="checkbox"
-                  class="w-4 h-4 rounded border-gray-300 text-pink-600 focus:ring-pink-500">
-                <span>
-                  <span class="text-sm font-medium text-gray-700">按知识库隔离记忆</span>
-                  <span class="block text-xs text-gray-400 mt-0.5">开启后不同知识库的长期记忆互不可见</span>
-                </span>
-              </label>
-
-              <!-- 用户画像 -->
-              <div class="rounded-xl border p-3 transition-colors"
-                :class="config.memory_config.long_term.profile_enabled ? 'border-gray-300 bg-white shadow-sm' : 'border-dashed border-gray-200 bg-gray-50/30'">
-                <label class="flex items-center justify-between cursor-pointer">
-                  <span class="flex items-center gap-3">
-                    <span class="w-6 h-6 rounded-full shrink-0" :style="{ background: config.memory_config.long_term.profile_enabled ? '#db2777' : '#d1d5db' }"></span>
-                    <span>
-                      <span class="block text-sm font-semibold text-gray-700">维护用户画像常驻上下文</span>
-                      <span class="block text-xs text-gray-400 mt-0.5">将用户偏好与稳定事实汇总为画像，每轮常驻注入</span>
-                    </span>
-                  </span>
-                  <span class="relative inline-flex items-center shrink-0">
-                    <input v-model="config.memory_config.long_term.profile_enabled" type="checkbox" class="sr-only peer">
-                    <span class="w-9 h-5 bg-gray-200 rounded-full peer peer-checked:bg-pink-600 block"></span>
-                    <span class="absolute top-[2px] left-[2px] bg-white border border-gray-300 rounded-full h-4 w-4 transition-all peer-checked:translate-x-4 peer-checked:border-transparent shadow-sm"></span>
-                  </span>
-                </label>
-                <div v-if="config.memory_config.long_term.profile_enabled" class="mt-3 pt-3 border-t border-gray-100/80 grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div class="flex items-center gap-3">
-                    <label class="text-xs font-medium text-gray-700 shrink-0">画像最大条目数</label>
-                    <input v-model.number="config.memory_config.long_term.profile_max_items" type="number" min="1" max="200"
-                      class="w-20 px-2 py-1 text-xs border border-gray-300 rounded-lg">
-                  </div>
-                  <div class="flex items-center gap-3">
-                    <label class="text-xs font-medium text-gray-700 shrink-0">画像最大字符数</label>
-                    <input v-model.number="config.memory_config.long_term.profile_max_chars" type="number" min="100" max="4000" step="100"
-                      class="w-24 px-2 py-1 text-xs border border-gray-300 rounded-lg">
-                  </div>
-                  <div class="md:col-span-2">
-                    <LLMSceneSelector
-                      v-model:llm-config-id="config.memory_config.long_term.profile_scene.llm_config_id"
-                      v-model:params="profileSceneLlmParametersEditor"
-                      v-model:prompt-template-id="config.memory_config.long_term.profile_scene.prompt_template_id"
-                      :show-prompt-template="true"
-                      :expected-template-type="17"
-                      :llm-list="availableLLMs" :template-list="availableTemplates"
-                      :loading-llm="loadingLLMs" :loading-templates="loadingTemplates"
-                      model-placeholder="请选择画像提炼模型"
-                      @parse-error="profileSceneLlmParseError = $event"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
 
           <!-- 提示词优化 -->
           <div v-if="activeSection === 'prompt-opt'" class="p-6 max-w-5xl mx-auto">
@@ -946,49 +704,13 @@ watch(activeSection, (newSection) => {
 
 const getSectionEnabled = (key: string): boolean => {
   switch (key) {
-    case 'rewrite':    return !!(config.value.rewrite_scene?.enabled || config.value.memory_config?.rewrite_context_enabled)
+    case 'rewrite':    return !!config.value.rewrite_scene?.enabled
     case 'parent':     return config.value.retrieval_config?.enable_parent_context ?? false
-    case 'inject':     return config.value.memory_config?.stm_enabled ?? config.value.memory_config?.inject_enabled ?? false
-    case 'postproc':   return config.value.memory_config?.summary_scene?.enabled ?? false
-    case 'longterm':   return config.value.memory_config?.long_term?.enabled ?? false
     default: return false
   }
 }
 
 // ── 配置数据 ────────────────────────────────────────────────────────────────
-const MEMORY_DEFAULTS = {
-  stm_enabled: false,
-  stm_tail_turns: 3,
-  memory_token_budget: 2000,
-  rewrite_context_enabled: false,
-  inject_enabled: false,
-  related_top_n: 3,
-  relevance_min_score: 0.5,
-  dedup_threshold: 0.9,
-  // 以下保留用于后端向后兼容
-  scan_limit_turns: 3,
-  denoise_enabled: true,
-  coreference_detection_enabled: true,
-  rewrite_context_min_score: 0.3,
-}
-
-const LONG_TERM_DEFAULTS = {
-  enabled: false,
-  llm_config_id: undefined as number | undefined,
-  extraction_prompt_template_id: undefined as number | undefined,
-  embedding_config_id: undefined as number | undefined,
-  vector_db_provider: undefined as string | undefined,
-  vector_db_name: undefined as string | undefined,
-  retrieval_top_k: 5,
-  retrieval_threshold: 0.3,
-  collection_isolation: false,
-  profile_enabled: true,
-  profile_scene: { enabled: true, llm_config_id: undefined as number | undefined, llm_parameters: {}, prompt_template_id: undefined as number | undefined, prompt_template_mode: 'system' },
-  profile_max_items: 20,
-  profile_max_chars: 800,
-  flush_every_n_turns: 5,
-}
-
 const RETRIEVAL_DEFAULTS = {
   retrieve_n: 100,
   top_k: 10,
@@ -1030,7 +752,6 @@ const createEmptyConfig = () => ({
   retrieval_config: {
     ...RETRIEVAL_DEFAULTS,
   },
-  memory_config: { ...MEMORY_DEFAULTS, summary_scene: undefined as any, long_term: { ...LONG_TERM_DEFAULTS } },
   warnings: [] as string[],
   knowledge_base: {
     provider: '',
@@ -1055,25 +776,6 @@ const availableWebSearchConfigs = ref<any[]>([])
 const enabledLLMs = computed(() => availableLLMs.value.filter(l => l.is_enabled))
 const enabledEmbeddings = computed(() => availableEmbeddings.value.filter(m => m.is_enabled))
 const enabledVectorDbs = computed(() => availableVectorDbs.value.filter(db => db.enable))
-
-// 自动选中第一个启用项（当值为空或指向已禁用配置时）
-watch([enabledLLMs, () => config.value.memory_config?.long_term], ([llms, lt]) => {
-  if (lt && llms && llms.length > 0) {
-    const isSelectedValid = llms.some(l => l.id === lt.llm_config_id)
-    if (!isSelectedValid) {
-      lt.llm_config_id = llms[0].id
-    }
-  }
-}, { immediate: true, deep: true })
-
-watch([enabledEmbeddings, () => config.value.memory_config?.long_term], ([embs, lt]) => {
-  if (lt && embs && embs.length > 0) {
-    const isSelectedValid = embs.some(m => m.id === lt.embedding_config_id)
-    if (!isSelectedValid) {
-      lt.embedding_config_id = embs[0].id
-    }
-  }
-}, { immediate: true, deep: true })
 
 
 // 加载状态
@@ -1246,9 +948,7 @@ const answerModelAccentColor = (idx: number) => ANSWER_MODEL_ACCENT_COLORS[idx %
 // ── LLM 参数编辑器 ────────────────────────────────────────────────────────────
 const intentLlmParameters = ref<Record<string, any>>({})
 const promptOptimizeLlmParameters = ref<Record<string, any>>({})
-const summarySceneLlmParameters = ref<Record<string, any>>({})
 const rewriteSceneLlmParameters = ref<Record<string, any>>({})
-const profileSceneLlmParameters = ref<Record<string, any>>({})
 
 const STD_PARAM_KEYS = new Set(['temperature', 'top_p', 'max_tokens', 'max_completion_tokens', 'stop', 'presence_penalty', 'frequency_penalty', 'seed', 'reasoning_effort', 'response_format'])
 
@@ -1286,28 +986,15 @@ function llmParametersEditorBinding(refState: Ref<Record<string, any>>) {
 
 const intentLlmParametersEditor = llmParametersEditorBinding(intentLlmParameters)
 const promptOptimizeLlmParametersEditor = llmParametersEditorBinding(promptOptimizeLlmParameters)
-const summarySceneLlmParametersEditor = llmParametersEditorBinding(summarySceneLlmParameters)
 const rewriteSceneLlmParametersEditor = llmParametersEditorBinding(rewriteSceneLlmParameters)
-const profileSceneLlmParametersEditor = llmParametersEditorBinding(profileSceneLlmParameters)
 
 // 解析错误
 const intentLlmParseError = ref(false)
-const summarySceneLlmParseError = ref(false)
 const rewriteSceneLlmParseError = ref(false)
 const promptOptimizeLlmParseError = ref(false)
-const profileSceneLlmParseError = ref(false)
 const anyLlmParseError = computed(() =>
-  intentLlmParseError.value || summarySceneLlmParseError.value ||
-  rewriteSceneLlmParseError.value || promptOptimizeLlmParseError.value || profileSceneLlmParseError.value
+  intentLlmParseError.value || rewriteSceneLlmParseError.value || promptOptimizeLlmParseError.value
 )
-
-// ── Toggle 处理 ────────────────────────────────────────────────────────────
-const toggleSummaryScene = (enabled: boolean) => {
-  if (!config.value.memory_config.summary_scene) {
-    config.value.memory_config.summary_scene = { enabled: false, llm_config_id: undefined, llm_parameters: {}, prompt_template_id: undefined, summary_max_tokens: 512, summary_update: 'on_overflow' }
-  }
-  config.value.memory_config.summary_scene.enabled = enabled
-}
 
 const ensureRewriteScene = () => {
   if (!config.value.rewrite_scene) {
@@ -1477,7 +1164,6 @@ const loadCurrentConfig = async () => {
       const fastLlmRaw = data.fast_llm_config || {}
       const intent = fastLlmRaw.intent || (data as any).intent_llm_config || {}
       const retrieval = data.retrieval_config || {}
-      const memory = data.memory_config || {}
       // 优先用顶层独立字段，fallback 到 retrieval_config 中的嵌入值
       const rwScene = data.rewrite_scene ?? retrieval.rewrite_scene ?? null
 
@@ -1530,37 +1216,6 @@ const loadCurrentConfig = async () => {
           parent_window_tokens: retrieval.parent_window_tokens ?? RETRIEVAL_DEFAULTS.parent_window_tokens,
           parent_max_tokens: retrieval.parent_max_tokens ?? RETRIEVAL_DEFAULTS.parent_max_tokens,
         },
-        memory_config: (() => {
-          // 迁移：旧 enabled=true 对应 rewrite_context_enabled=true AND inject_enabled=true
-          const legacyEnabled = memory.enabled ?? false
-          const rewriteCtxEnabled = memory.rewrite_context_enabled ?? legacyEnabled
-          const injectEnabled = memory.inject_enabled ?? legacyEnabled
-          const stmEnabled = memory.stm_enabled ?? injectEnabled
-          const stmTail = memory.stm_tail_turns ?? memory.related_top_n ?? MEMORY_DEFAULTS.stm_tail_turns
-          return {
-            stm_enabled: stmEnabled,
-            stm_tail_turns: stmTail,
-            memory_token_budget: memory.memory_token_budget ?? MEMORY_DEFAULTS.memory_token_budget,
-            rewrite_context_enabled: rewriteCtxEnabled,
-            inject_enabled: stmEnabled,
-            related_top_n: stmTail,
-            relevance_min_score: memory.relevance_min_score ?? MEMORY_DEFAULTS.relevance_min_score,
-            dedup_threshold: memory.dedup_threshold ?? MEMORY_DEFAULTS.dedup_threshold,
-            scan_limit_turns: memory.scan_limit_turns ?? MEMORY_DEFAULTS.scan_limit_turns,
-            denoise_enabled: memory.denoise_enabled ?? MEMORY_DEFAULTS.denoise_enabled,
-            coreference_detection_enabled: memory.coreference_detection_enabled ?? MEMORY_DEFAULTS.coreference_detection_enabled,
-            rewrite_context_min_score: memory.rewrite_context_min_score ?? MEMORY_DEFAULTS.rewrite_context_min_score,
-            summary_scene: memory.summary_scene ?? undefined,
-            long_term: {
-              ...LONG_TERM_DEFAULTS,
-              ...(memory.long_term ?? {}),
-              profile_scene: {
-                ...LONG_TERM_DEFAULTS.profile_scene,
-                ...((memory.long_term ?? {}).profile_scene ?? {}),
-              },
-            },
-          }
-        })(),
         knowledge_base: data.knowledge_base
           ? {
               provider: data.knowledge_base.provider || '',
@@ -1581,11 +1236,7 @@ const loadCurrentConfig = async () => {
         promptOptimizeLlmParameters.value = normalizeLlmParametersShape(fastLlmRaw.prompt_optimize.llm_parameters || {})
       }
 
-      const summaryScene = memory.summary_scene
-      summarySceneLlmParameters.value = (summaryScene?.enabled && summaryScene.llm_parameters) ? normalizeLlmParametersShape(summaryScene.llm_parameters) : {}
       rewriteSceneLlmParameters.value = (rwScene?.enabled && rwScene.llm_parameters) ? normalizeLlmParametersShape(rwScene.llm_parameters) : {}
-      const profileScene = config.value.memory_config.long_term?.profile_scene
-      profileSceneLlmParameters.value = (profileScene?.enabled && profileScene.llm_parameters) ? normalizeLlmParametersShape(profileScene.llm_parameters) : {}
 
       const adaptiveData = retrieval.adaptive_routing
       ;(config.value.retrieval_config as any).adaptive_routing = adaptiveData
@@ -1602,10 +1253,7 @@ const loadCurrentConfig = async () => {
       config.value = createEmptyConfig()
       enableRerank.value = false
       intentLlmParameters.value = {}
-      summarySceneLlmParameters.value = {}
       rewriteSceneLlmParameters.value = {}
-      profileSceneLlmParameters.value = {}
-      originalConfig.value = JSON.parse(JSON.stringify(buildCurrentSnapshot()))
     }
   } catch (err) {
     logger.error('加载配置失败:', err)
@@ -1655,21 +1303,6 @@ const handleSave = async () => {
   if (!knowledgeBaseReady.value) {
     errors.push('默认知识库：必须绑定向量库、集合和嵌入模型')
   }
-  const summaryScene = config.value.memory_config.summary_scene
-  if (summaryScene?.enabled && !summaryScene?.llm_config_id) {
-    errors.push('会话标题生成：已启用但未选择模型')
-  }
-  if (summaryScene?.enabled && !summaryScene?.prompt_template_id) {
-    errors.push('会话标题生成：已启用但未选择提示词模板')
-  }
-  const longTerm = config.value.memory_config.long_term
-  if (longTerm?.enabled && !longTerm.extraction_prompt_template_id) {
-    errors.push('长期记忆抽取：必须选择提示词模板')
-  }
-  if (longTerm?.enabled && longTerm?.profile_enabled) {
-    if (!longTerm.profile_scene?.llm_config_id) errors.push('用户画像提炼：必须选择模型')
-    if (!longTerm.profile_scene?.prompt_template_id) errors.push('用户画像提炼：必须选择提示词模板')
-  }
 
   if (errors.length > 0) {
     error.value = errors.join('；')
@@ -1712,24 +1345,10 @@ const confirmRefresh = async () => {
 }
 
 // ── Watchers ────────────────────────────────────────────────────────────────
-watch(() => config.value.memory_config.summary_scene?.llm_config_id, (n, o) => { if (n !== o && !isLoadingConfig.value) summarySceneLlmParameters.value = {} })
 watch(() => config.value.rewrite_scene?.llm_config_id, (n, o) => { if (n !== o && !isLoadingConfig.value) rewriteSceneLlmParameters.value = {} })
-watch(() => config.value.memory_config.long_term?.profile_scene?.llm_config_id, (n, o) => { if (n !== o && !isLoadingConfig.value) profileSceneLlmParameters.value = {} })
 watch(() => enableRerank.value, (v) => {
   config.value.retrieval_config.enable_rerank = v
   if (!v) config.value.retrieval_config.rerank_model_id = undefined
-})
-watch(() => config.value.memory_config.stm_enabled, (enabled) => {
-  if (isLoadingConfig.value) return
-  const mc = config.value.memory_config
-  mc.inject_enabled = !!enabled
-  if (enabled) {
-    if (mc.stm_tail_turns == null) mc.stm_tail_turns = MEMORY_DEFAULTS.stm_tail_turns
-    if (mc.memory_token_budget == null) mc.memory_token_budget = MEMORY_DEFAULTS.memory_token_budget
-    mc.related_top_n = mc.stm_tail_turns
-  } else {
-    mc.rewrite_context_enabled = false
-  }
 })
 
 onMounted(async () => {

@@ -11,7 +11,7 @@ import os
 import re
 import time
 from dataclasses import dataclass
-from typing import Any, AsyncGenerator, Awaitable, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple, Union
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +19,10 @@ from rag_workbench.engine.llm.runnable import LLMRunnable
 from rag_workbench.engine.llm.types import StreamChunkType as _LLMStreamChunkType
 from rag_workbench.engine.llm.types import build_messages as _build_messages
 from rag_workbench.engine.tokenizer import count_llm_tokens
+from rag_workbench.rag.graph.pipeline_steps import (
+    PipelineTraceRecorder,
+    build_pipeline_plan,
+)
 from rag_workbench.rag.services.chat.query_plan import (
     QueryPlan,
     parse_intent_decision,
@@ -55,6 +59,47 @@ def _get_llm_stream_chunk_type():
 
 # 知识问答配置：最大上下文文档数
 MAX_CONTEXT_DOCS = int(os.getenv("MAX_CONTEXT_DOCS", "50"))
+
+# 应答侧短期记忆（{{history}}）安全上限：调用方负责裁剪，服务端只做兜底，
+# 防止超大 conversation_history 挤占检索证据的 token 预算。
+ANSWER_HISTORY_MAX_TURNS = 8
+ANSWER_HISTORY_MAX_CHARS = 6000
+
+
+def render_answer_history(messages: List[Any], *, enabled: bool) -> str:
+    """把调用方会话历史渲染成应答模板 {{history}} 的 Q/A 文本。
+
+    只保留 user/assistant 轮次（system 视为调用方指令，不进历史），
+    尾部优先，超出 ANSWER_HISTORY_MAX_TURNS / ANSWER_HISTORY_MAX_CHARS 时丢最旧的轮次。
+    """
+    if not enabled or not messages:
+        return ""
+    turns: List[str] = []
+    pending_question: Optional[str] = None
+    for message in messages:
+        role = getattr(message, "role", None)
+        content = (getattr(message, "content", "") or "").strip()
+        if not content:
+            continue
+        if role == "user":
+            if pending_question is not None:
+                turns.append(f"Q: {pending_question}")
+            pending_question = content
+        elif role == "assistant":
+            if pending_question is not None:
+                turns.append(f"Q: {pending_question}\nA: {content}")
+                pending_question = None
+            else:
+                turns.append(f"A: {content}")
+    if pending_question is not None:
+        turns.append(f"Q: {pending_question}")
+    if not turns:
+        return ""
+    turns = turns[-ANSWER_HISTORY_MAX_TURNS:]
+    while len(turns) > 1 and sum(len(turn) for turn in turns) > ANSWER_HISTORY_MAX_CHARS:
+        turns.pop(0)
+    return "\n\n".join(turns)
+
 
 def _safe_duration(value: Optional[float]) -> float:
     """返回非负耗时，避免浮点误差导致出现负数。"""
@@ -104,39 +149,6 @@ def _estimate_tokens_from_chars(text: str) -> int:
     return max(len(text) // 3, 1) if text else 0
 
 
-def _pipeline_progress_plan(resolved: Any) -> list[dict[str, str]]:
-    """Return the effective, user-visible stages for this request's config.
-
-    This is intentionally derived after QAConfigResolver has loaded the active
-    configuration.  It prevents the chat UI from advertising optional RAG
-    branches (hybrid/RRF, rerank, parent context) that are disabled for a run.
-    """
-    retrieval = resolved.retrieval_config
-    stages = [
-        {"id": "resolve_config", "label": "解析配置"},
-        {"id": "intent", "label": "意图识别"},
-        {"id": "query_plan", "label": "规划检索"},
-    ]
-    if getattr(retrieval, "enable_graph_retrieve", False):
-        stages.append({"id": "graph_retrieval", "label": "图检索"})
-    stages.append({"id": "dense_retrieval", "label": "稠密检索"})
-    if getattr(retrieval, "enable_hybrid_search", False):
-        stages.extend([
-            {"id": "sparse_retrieval", "label": "稀疏检索"},
-            {"id": "rrf_fusion", "label": "融合去重"},
-        ])
-    if getattr(retrieval, "enable_rerank", False) and resolved.rerank_model is not None:
-        stages.append({"id": "rerank", "label": "精排重排"})
-    stages.append({"id": "top_k", "label": "Top-K 过滤"})
-    if getattr(retrieval, "enable_parent_context", False):
-        stages.append({"id": "parent_context", "label": "父块注入"})
-    stages.extend([
-        {"id": "context_injection", "label": "上下文注入"},
-        {"id": "answer_generation", "label": "LLM 生成回答"},
-    ])
-    return stages
-
-
 async def _count_tokens_safe(text: str, llm: Any) -> int:
     """超长文本跳过精确 tokenizer，避免 done 事件被卡住数分钟。"""
     if not text:
@@ -172,6 +184,8 @@ class _QAContext:
     original_query: str = ""
     rewrite_applied: bool = False
     use_history: bool = False
+    # 应答侧短期记忆：调用方会话历史的尾部渲染，填充应答模板 {{history}}
+    answer_history: str = ""
     # 前置 LLM 阶段耗时（意图识别 / 规划检索），用于全链路耗时对账
     intent_time: float = 0.0
     rewrite_time: float = 0.0
@@ -185,9 +199,10 @@ class _QAContext:
     trace_id: str = ""
     # Mode A: Web Search 降级
     web_search_triggered: bool = False
-    # 执行链路追踪（graph 路径写入，来自 RAGState.trace）
+    # 执行链路追踪：PipelineTraceRecorder 在 prepare / generation 各阶段累积，
+    # _build_stats 时实时取 steps()（快照会漏掉生成阶段步骤）
     pipeline_trace: Optional[List[Dict[str, Any]]] = None
-    assembled_memory: Optional[Dict[str, Any]] = None
+    trace_recorder: Optional["PipelineTraceRecorder"] = None
 
     def __post_init__(self):
         if self.parent_stats is None:
@@ -378,20 +393,24 @@ class DocumentQAService:
         is_retrieval_hit = ctx.early_reason == "no_retrieval_hit"
         has_search = not is_early or is_retrieval_hit
 
-        # 执行链路：为每条记录补全顺序号
-        pipeline_trace = None
-        if ctx.pipeline_trace:
-            pipeline_trace = [
-                PipelineTraceStep(
-                    order=i,
-                    node=step.get("node", ""),
-                    label=step.get("label", step.get("node", "")),
-                    status=step.get("status", "ok"),
-                    elapsed_ms=step.get("elapsed_ms", 0.0),
-                    detail=step.get("detail"),
-                )
-                for i, step in enumerate(ctx.pipeline_trace, 1)
-            ]
+        # 执行链路：优先取记录器实时明细（含生成阶段步骤），为每条记录补全顺序号
+        raw_steps = (
+            ctx.trace_recorder.steps()
+            if ctx.trace_recorder is not None
+            else (ctx.pipeline_trace or [])
+        )
+        pipeline_trace = [
+            PipelineTraceStep(
+                order=i,
+                node=step.get("node", ""),
+                label=step.get("label", step.get("node", "")),
+                status=step.get("status", "ok"),
+                elapsed_ms=step.get("elapsed_ms", 0.0),
+                detail=step.get("detail"),
+                data=step.get("data"),
+            )
+            for i, step in enumerate(raw_steps, 1)
+        ] or None
 
         return DocumentQAStats(
             search_time=_get_pure_search_time(ctx.search_time, ctx.rerank_time) if has_search else 0.0,
@@ -426,6 +445,7 @@ class DocumentQAService:
             early_reason=ctx.early_reason,
             parent_context_applied=ctx.parent_stats.get("parent_context_applied") if ctx.parent_stats else None,
             parent_stats=ctx.parent_stats or None,
+            trace_id=ctx.trace_id or None,
             pipeline_trace=pipeline_trace,
         )
 
@@ -443,10 +463,7 @@ class DocumentQAService:
         user_prompt = render_required_template(
             prompt_template,
             question=request.question,
-            history=ctx.memory_context if ctx.use_history else "",
-        )
-        chat_messages = self._compose_generation_messages(
-            system_prompt, user_prompt, ctx.assembled_memory,
+            history=ctx.answer_history,
         )
         params = self._answer_runtime_params(
             answer_llm_config.llm_parameters,
@@ -454,11 +471,14 @@ class DocumentQAService:
             stream=False,
         )
         generation_start = time.time()
+        if ctx.trace_recorder is not None:
+            await ctx.trace_recorder.start("answer_generation", "正在生成回答")
         llm_response = await self._call_llm(
             system_prompt, user_prompt, answer_llm, params, stream=False, purpose="直接生成",
-            messages=chat_messages,
         )
         generation_time = time.time() - generation_start
+        if ctx.trace_recorder is not None:
+            await ctx.trace_recorder.end("answer_generation", "生成完成")
         total_time = time.time() - start_time
         answer_content = llm_response.content or ""
         reasoning_content = getattr(llm_response, "reasoning_content", None)
@@ -499,10 +519,7 @@ class DocumentQAService:
         user_prompt = render_required_template(
             prompt_template,
             question=request.question,
-            history=ctx.memory_context if ctx.use_history else "",
-        )
-        chat_messages = self._compose_generation_messages(
-            system_prompt, user_prompt, ctx.assembled_memory,
+            history=ctx.answer_history,
         )
 
         yield StreamChunk(type=StreamChunkType.SEARCH_RESULT, data=None)
@@ -512,6 +529,12 @@ class DocumentQAService:
             request.thinking_enabled,
             stream=True,
         )
+        recorder = ctx.trace_recorder
+        if recorder is not None:
+            yield StreamChunk(
+                type=StreamChunkType.PROGRESS,
+                data=await recorder.start("answer_generation", "正在生成回答"),
+            )
         generation_start = time.time()
         input_tokens = 0
         output_tokens = 0
@@ -522,7 +545,6 @@ class DocumentQAService:
 
         async for chunk in self._call_llm_stream(
             system_prompt, user_prompt, answer_llm, stream_params, purpose="直接生成",
-            messages=chat_messages,
         ):
             if chunk.type == _get_llm_stream_chunk_type().REASONING:
                 if reasoning_start is None:
@@ -538,6 +560,11 @@ class DocumentQAService:
                 input_tokens = chunk.input_tokens or input_tokens
                 output_tokens = chunk.output_tokens or output_tokens
             elif chunk.type == _get_llm_stream_chunk_type().ERROR:
+                if recorder is not None:
+                    await recorder.end(
+                        "answer_generation", status="error",
+                        detail=f"生成失败：{chunk.error or '未知错误'}",
+                    )
                 yield StreamChunk(type=StreamChunkType.ERROR, error=chunk.error)
                 return
 
@@ -560,6 +587,8 @@ class DocumentQAService:
             reasoning_tokens = await _count_tokens_safe("".join(reasoning_parts), answer_llm)
 
         total_tokens = input_tokens + output_tokens + (reasoning_tokens or 0)
+        if recorder is not None:
+            await recorder.end("answer_generation", "生成完成")
 
         stats = self._build_stats(
             ctx,
@@ -584,33 +613,27 @@ class DocumentQAService:
     async def _prepare_qa_context(
         self,
         request: "DocumentQARequest",
-        progress_callback: Optional[Callable[[str, str, Optional[str]], Awaitable[None]]] = None,
+        recorder: Optional[PipelineTraceRecorder] = None,
     ) -> _QAContext:
         """步骤 0-4：解析配置、意图分类、构建记忆、查询重写、执行检索（qa / qa_stream 共用）"""
-
-        async def report(phase: str, status: str, detail: Optional[str] = None) -> None:
-            if progress_callback is not None:
-                await progress_callback(phase, status, detail)
+        if recorder is None:
+            recorder = PipelineTraceRecorder()
         # trace_id 与中间件注入的 request_id 对齐，避免两套 ID 并存
         trace_id = request_id_var.get()
         kb_snapshot = await self._apply_session_kb_snapshot(request)
 
         # Step 0: 解析默认配置（JSONB）。检索策略始终用编排实时值，快照只锁库身份。
-        await report("resolve_config", "start", "正在加载问答编排")
+        await recorder.start("resolve_config", "正在加载问答编排")
         resolved = await QAConfigResolver(self.session).resolve_active()
         retrieval_config = resolved.retrieval_config
-        await report("resolve_config", "end", "已加载当前问答编排")
+        await recorder.end("resolve_config", "已加载当前问答编排")
         # Send the server-resolved plan before any optional branch starts. The
         # browser replaces its optimistic plan with this authoritative list.
-        await report(
-            "pipeline_plan",
-            "plan",
-            json.dumps(_pipeline_progress_plan(resolved), ensure_ascii=False),
-        )
+        await recorder.emit_plan(build_pipeline_plan(resolved))
 
         # Step 0.5: 意图分类 — 闲聊 / 超范围提前返回，避免无效检索
         adaptive_routing = getattr(retrieval_config, "adaptive_routing", None)
-        await report("intent", "start", "正在识别问题意图")
+        await recorder.start("classify_intent", "正在识别问题意图")
         intent_start = time.time()
         intent = await self._classify_intent(
             request.question,
@@ -626,17 +649,21 @@ class DocumentQAService:
             "quick_reply": "已识别为快速回复",
             "no_retrieval": "已识别为无需检索的问题",
         }.get(intent, "意图识别完成")
-        await report("intent", "end", intent_detail)
+        await recorder.end("classify_intent", intent_detail)
         if intent in {"quick_reply", "no_retrieval"}:
             return _QAContext(
                 resolved=resolved,
                 memory_context="", memory_tokens=0, memory_stats={},
+                answer_history=render_answer_history(
+                    request.conversation_history, enabled=request.answer_use_history,
+                ),
                 query_text=request.question,
                 search_results=None, search_time=0.0,
                 rerank_time=None, rerank_tokens=None,
                 intent=intent,
                 intent_time=intent_time,
                 trace_id=trace_id,
+                trace_recorder=recorder,
             )
 
         # Step 1a（重写前）：去噪 + 去重 → 作为重写上下文
@@ -648,14 +675,18 @@ class DocumentQAService:
             f"{message.role}: {message.content}"
             for message in request.conversation_history
         )
+        answer_history = render_answer_history(
+            request.conversation_history, enabled=request.answer_use_history,
+        )
 
         # Step 2: 规划检索（使用去噪后的记忆作为上下文）
         plan_llm = resolved.rewrite_llm
         plan_params = {}
         if resolved.rewrite_scene:
             plan_params = getattr(resolved.rewrite_scene, "llm_parameters", None) or {}
-        history_enabled = bool(request.conversation_history)
-        await report("query_plan", "start", "正在规划检索问题")
+        # 规划检索侧短期记忆开关：调用方传了历史且未显式关闭才注入 {{history}}
+        history_enabled = bool(request.conversation_history) and request.rewrite_use_history
+        await recorder.start("rewrite_query", "正在规划检索问题")
         rewrite_start = time.time()
         plan = await self._rewrite_query(
             request.question,
@@ -669,9 +700,8 @@ class DocumentQAService:
         rewrite_time = time.time() - rewrite_start
         query_text = plan.retrieval_query
         rewrite_applied = query_text != request.question
-        await report(
-            "query_plan",
-            "end",
+        await recorder.end(
+            "rewrite_query",
             "已生成检索计划" if rewrite_applied else "已确认原始问题可直接检索",
         )
 
@@ -680,8 +710,7 @@ class DocumentQAService:
         # 图块经 must-recall 保送进精排候选池；失败 fail-open 不阻塞主链
         graph_must_recall: List[Any] = []
         if getattr(retrieval_config, "enable_graph_retrieve", False):
-            await report("graph_retrieval", "start", "正在执行图检索")
-            graph_start = time.time()
+            await recorder.start("graph_retrieve", "正在执行图检索")
             graph_items, graph_trace = await retrieve_graph_evidence(
                 query_text, retrieval_config, kb_snapshot
             )
@@ -693,13 +722,17 @@ class DocumentQAService:
                 "ok": f"图检索命中 {len(graph_items)} 块证据",
                 "error": "图检索失败，已跳过（fail-open）",
             }.get(graph_status, "图检索完成")
-            await report("graph_retrieval", "end", graph_detail)
+            await recorder.end(
+                "graph_retrieve",
+                status="error" if graph_status == "error" else "ok",
+                detail=graph_detail,
+                data=graph_trace,
+            )
             logger.info(
-                "[图检索] 状态=%s 作用域=%s 块数=%d 耗时秒=%.3f",
+                "[图检索] 状态=%s 作用域=%s 块数=%d",
                 graph_status,
                 graph_trace.get("graph_id", "-"),
                 len(graph_items),
-                time.time() - graph_start,
             )
 
         search_start = time.time()
@@ -713,7 +746,7 @@ class DocumentQAService:
         search_results = await _search_service.search(
             search_request,
             session=self.session,
-            progress_callback=progress_callback,
+            recorder=recorder,
             must_recall_items=graph_must_recall,
         )
         rerank_time = None
@@ -749,6 +782,7 @@ class DocumentQAService:
                 early_answer="当前知识库未检索到与该问题相关的内容，请尝试换个问法或补充更具体的信息。",
                 early_reason="no_retrieval_hit",
                 trace_id=trace_id,
+                trace_recorder=recorder,
             )
 
         return _QAContext(
@@ -756,6 +790,7 @@ class DocumentQAService:
             memory_context=memory_context,
             memory_tokens=memory_tokens,
             memory_stats=memory_stats,
+            answer_history=answer_history,
             query_text=query_text,
             original_query=request.question,
             rewrite_applied=rewrite_applied,
@@ -767,6 +802,7 @@ class DocumentQAService:
             rerank_time=rerank_time,
             rerank_tokens=rerank_tokens,
             trace_id=trace_id,
+            trace_recorder=recorder,
         )
 
     @staticmethod
@@ -820,7 +856,8 @@ class DocumentQAService:
         """
         start_time = time.time()
 
-        ctx = await self._prepare_qa_context(request)
+        recorder = PipelineTraceRecorder()
+        ctx = await self._prepare_qa_context(request, recorder=recorder)
 
         # DB 数据已全部加载，显式释放连接，后续 LLM 调用不再占用连接池
         await self.session.close()
@@ -851,8 +888,8 @@ class DocumentQAService:
         resolved = ctx.resolved
         answer_llm_config, prompt_template, answer_llm = self._select_answer_runtime(request, resolved)
 
-        # Step 4: 构建提示词（包含记忆上下文）
-        split_memory = bool(ctx.assembled_memory)
+        # Step 4: 构建提示词（{{history}} 槽位=调用方会话历史尾部，memory_context 仅作非知识库语境追加）；非流式路径只记录不转发
+        await recorder.start("context_injection", "正在组装检索证据上下文")
         (
             system_prompt,
             user_prompt,
@@ -865,19 +902,19 @@ class DocumentQAService:
             prompt_template,
             answer_llm,
             answer_llm_config.llm_parameters,
+            ctx.answer_history,
             ctx.memory_context,
             ctx.memory_tokens,
             response_instructions=request.response_instructions,
-            split_memory=split_memory,
-            assembled_memory=ctx.assembled_memory,
             return_budget_stats=True,
         )
         ctx.memory_stats.update(context_budget_stats)
-        chat_messages = self._compose_generation_messages(
-            system_prompt, user_prompt, ctx.assembled_memory,
+        await recorder.end(
+            "context_injection", detail=f"已注入 {len(effective_contexts)} 条证据"
         )
 
         # Step 5: 调用 LLM 生成答案（非流式）
+        await recorder.start("answer_generation", "正在生成回答")
         generation_start = time.time()
         non_stream_params = self._answer_runtime_params(
             answer_llm_config.llm_parameters,
@@ -891,7 +928,6 @@ class DocumentQAService:
             non_stream_params,
             stream=False,
             purpose="知识问答",
-            messages=chat_messages,
         )
 
         answer_content = llm_response.content or ""
@@ -908,6 +944,11 @@ class DocumentQAService:
 
         generation_time = time.time() - generation_start
         total_time = time.time() - start_time
+        await recorder.end(
+            "answer_generation",
+            detail="生成完成",
+            data={"input_tokens": input_tokens, "output_tokens": output_tokens},
+        )
 
         # 构建统计信息
         stats = self._build_stats(
@@ -987,8 +1028,9 @@ class DocumentQAService:
         async def enqueue_progress(phase: str, status: str, detail: Optional[str] = None) -> None:
             progress_queue.put_nowait({"phase": phase, "status": status, "detail": detail})
 
+        recorder = PipelineTraceRecorder(progress_callback=enqueue_progress)
         prepare_task = asyncio.create_task(
-            self._prepare_qa_context(request, progress_callback=enqueue_progress)
+            self._prepare_qa_context(request, recorder=recorder)
         )
         while not prepare_task.done():
             try:
@@ -999,6 +1041,8 @@ class DocumentQAService:
         ctx = await prepare_task
         while not progress_queue.empty():
             yield StreamChunk(type=StreamChunkType.PROGRESS, data=progress_queue.get_nowait())
+        # prepare 阶段结束：进度事件改由本生成器直接 yield（队列无人再消费）
+        recorder.detach()
 
         # DB 操作已完成，提前释放连接，避免 LLM 生成期间长时间占用连接池
         await self.session.close()
@@ -1042,9 +1086,8 @@ class DocumentQAService:
         # Step 4: 构建提示词
         yield StreamChunk(
             type=StreamChunkType.PROGRESS,
-            data={"phase": "context_injection", "status": "start", "detail": "正在组装检索证据上下文"},
+            data=await recorder.start("context_injection", "正在组装检索证据上下文"),
         )
-        split_memory = bool(ctx.assembled_memory)
         (
             system_prompt,
             user_prompt,
@@ -1057,26 +1100,24 @@ class DocumentQAService:
             prompt_template,
             answer_llm,
             answer_llm_config.llm_parameters,
+            ctx.answer_history,
             ctx.memory_context,
             ctx.memory_tokens,
             response_instructions=request.response_instructions,
-            split_memory=split_memory,
-            assembled_memory=ctx.assembled_memory,
             return_budget_stats=True,
         )
         yield StreamChunk(
             type=StreamChunkType.PROGRESS,
-            data={"phase": "context_injection", "status": "end", "detail": f"已注入 {len(effective_contexts)} 条证据"},
+            data=await recorder.end(
+                "context_injection", detail=f"已注入 {len(effective_contexts)} 条证据"
+            ),
         )
         ctx.memory_stats.update(context_budget_stats)
-        chat_messages = self._compose_generation_messages(
-            system_prompt, user_prompt, ctx.assembled_memory,
-        )
 
         # Step 5: 调用 LLM（流式）
         yield StreamChunk(
             type=StreamChunkType.PROGRESS,
-            data={"phase": "answer_generation", "status": "start", "detail": "正在启动 LLM 生成"},
+            data=await recorder.start("answer_generation", "正在启动 LLM 生成"),
         )
         generation_start = time.time()
         stream_params = self._answer_runtime_params(
@@ -1105,7 +1146,6 @@ class DocumentQAService:
             answer_llm,
             stream_params,
             purpose="知识问答",
-            messages=chat_messages,
         ):
             if chunk.type == _get_llm_stream_chunk_type().REASONING:
                 if reasoning_start is None:
@@ -1121,6 +1161,10 @@ class DocumentQAService:
                 input_tokens = chunk.input_tokens or input_tokens
                 output_tokens = chunk.output_tokens or output_tokens
             elif chunk.type == _get_llm_stream_chunk_type().ERROR:
+                await recorder.end(
+                    "answer_generation", status="error",
+                    detail=f"生成失败：{chunk.error or '未知错误'}",
+                )
                 yield StreamChunk(type=StreamChunkType.ERROR, error=chunk.error)
                 return
 
@@ -1171,6 +1215,12 @@ class DocumentQAService:
         total_tokens = input_tokens + output_tokens
         if reasoning_tokens:
             total_tokens += reasoning_tokens
+
+        await recorder.end(
+            "answer_generation",
+            detail="生成完成",
+            data={"input_tokens": input_tokens, "output_tokens": output_tokens},
+        )
 
         logger.info("[知识问答] 状态=流式调用完成 提供方=%s 模型=%s", answer_llm.provider, answer_llm.model_name)
         self._log_chain_stats(
@@ -1320,14 +1370,17 @@ class DocumentQAService:
         prompt_template: PromptTemplateRuntime,
         llm_config: LLMRuntimeConfig,
         llm_parameters: Dict[str, Any],
+        answer_history: str,
         memory_context: str,
         memory_tokens: int,
         response_instructions: Optional[str] = None,
-        split_memory: bool = False,
-        assembled_memory: Optional[Dict[str, Any]] = None,
         return_budget_stats: bool = False,
     ):
-        """按应答模型真实输入上限构建最终 prompts；不使用固定兜底值。"""
+        """按应答模型真实输入上限构建最终 prompts；不使用固定兜底值。
+
+        {{history}} 槽位固定承载调用方短期记忆（会话历史尾部渲染）；
+        memory_context 是"非知识库上下文"语境块，只追加渲染，不写入 {{history}}。
+        """
         max_input_tokens, limit_source = self._resolve_generation_input_limit(llm_config)
         if "default_parameters" in llm_parameters or "provider_extra" in llm_parameters:
             budget_source = llm_parameters.get("default_parameters") or {}
@@ -1417,21 +1470,11 @@ class DocumentQAService:
             return prompt_template.system_prompt or ""
 
         def build_user_prompt(docs_context: str) -> str:
-            history_for_template = "" if split_memory else (memory_context or "")
-            profile = ""
-            long_term_memory = ""
-            if isinstance(assembled_memory, dict):
-                profile = str(assembled_memory.get("profile_block") or "")
-                facts = assembled_memory.get("long_term_facts") or []
-                if isinstance(facts, list):
-                    long_term_memory = "\n".join(str(item) for item in facts)
             rendered = render_required_template(
                 prompt_template,
                 context=docs_context,
                 question=question,
-                history=history_for_template,
-                profile=profile,
-                long_term_memory=long_term_memory,
+                history=answer_history,
             )
             if memory_context:
                 rendered += "\n\n## 调用方提供的非知识库上下文\n"
@@ -1446,8 +1489,7 @@ class DocumentQAService:
         def messages_for(docs: List[Dict[str, Any]]) -> tuple[str, str, List[Dict[str, str]]]:
             system = build_system_prompt()
             user = build_user_prompt(docs_context_for(docs))
-            structured = self._compose_generation_messages(system, user, assembled_memory)
-            messages = structured or [
+            messages = [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ]
@@ -1563,27 +1605,6 @@ class DocumentQAService:
         if return_budget_stats:
             return (*result, budget_stats)
         return result
-
-    @staticmethod
-    def _compose_generation_messages(
-        system_prompt: str,
-        user_prompt: str,
-        assembled_memory: Optional[Dict[str, Any]],
-    ) -> Optional[List[Dict[str, str]]]:
-        if not assembled_memory:
-            return None
-        from rag_workbench.rag.services.memory.stm_assembler import (
-            assembled_from_dict,
-            assembled_to_chat_messages,
-        )
-        assembled = assembled_from_dict(assembled_memory)
-        if assembled is None:
-            return None
-        return assembled_to_chat_messages(
-            assembled,
-            system_prompt=system_prompt,
-            current_user_content=user_prompt,
-        )
 
     # ── 平铺 → 双层 路由白名单 ──────────────────────────────────────────────
     # _classify_intent 等会通过 ``{**nested, "max_tokens": N}``

@@ -44,6 +44,7 @@ def _public_result(payload: DocumentQARequest, result: dict) -> dict:
         response["references"] = references
     if payload.trace_level != "none":
         trace = {
+            "trace_id": getattr(stats, "trace_id", None),
             "original_query": getattr(stats, "original_query", None),
             "retrieval_query": getattr(stats, "retrieval_query", None),
             "rewrite_applied": getattr(stats, "rewrite_applied", None),

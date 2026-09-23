@@ -21,6 +21,7 @@ class PipelineTraceStep(BaseModel):
     status: str = Field("ok", description="执行状态：ok / error / skipped")
     elapsed_ms: float = Field(0.0, description="节点耗时（毫秒）")
     detail: Optional[str] = Field(None, description="节点执行详情（如召回条数、分级结果等）")
+    data: Optional[Dict[str, Any]] = Field(None, description="步骤级结构化数据（如图检索的 hops/block_count、各阶段分来源计数）")
 
 
 class DocumentQAStats(BaseModel):
@@ -56,6 +57,7 @@ class DocumentQAStats(BaseModel):
     context_stop_reason: Optional[str] = Field(None, description="上下文装配停止原因")
     context_final_input_tokens: Optional[int] = Field(None, description="最终完整 messages 输入 tokens")
     early_reason: Optional[str] = Field(None, description="早返回原因")
+    trace_id: Optional[str] = Field(None, description="请求追踪 ID，与后端日志 request_id 一致")
     parent_context_applied: Optional[bool] = Field(None, description="是否执行了父块上下文注入（Small-to-Big）")
     parent_stats: Optional[Dict[str, Any]] = Field(None, description="父块注入统计（去重/回补/缓存命中/截断等）")
     pipeline_trace: Optional[List[PipelineTraceStep]] = Field(None, description="RAG 执行链路逐节点追踪（耗时/状态/详情）")

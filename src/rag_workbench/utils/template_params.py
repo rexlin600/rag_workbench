@@ -7,14 +7,14 @@
 占位符格式（双花括号）：
   {{question}}  — 用户当前问题
   {{context}}   — 向量检索到的文档内容（仅 RAG 查询类型）
-  {{history}}   — 对话历史 Q&A 轮次（最近 N 轮）
+  {{history}}   — 调用方随请求提供的会话历史 Q&A（无状态短期记忆，为空时仅按当前问题作答）
   {{dialog}}    — 本轮新增对话内容（仅内容摘要类型）
   {{summary}}   — 已有会话摘要，用于增量合并（仅内容摘要类型）
 """
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Dict, List, Set
 
 # 匹配 {{variable_name}} 格式的占位符
@@ -33,13 +33,23 @@ class TemplateTypeSpec:
     type_id: int
     type_name: str
     params: List[TemplateParam]
+    # 无状态化前的历史占位符：不再要求模板声明、不再要求调用方传值；
+    # 旧模板若仍声明则一律渲染为空串，新模板不应使用。
+    legacy: List[TemplateParam] = field(default_factory=list)
 
     def param_names(self) -> List[str]:
         return [p.name for p in self.params]
 
+    def legacy_names(self) -> List[str]:
+        return [p.name for p in self.legacy]
+
     def build_data(self, **kwargs: str) -> Dict[str, str]:
         """按本类型参数集构建渲染字典，未传入的参数默认空串。"""
-        return {p.name: str(kwargs.get(p.name, "")) for p in self.params}
+        data: Dict[str, str] = {p.name: str(kwargs.get(p.name, "")) for p in self.params}
+        # 历史占位符固定空串：无状态服务端不再组装画像/长期记忆
+        for p in self.legacy:
+            data[p.name] = ""
+        return data
 
 
 def render_template(type_id: int, template: str, **kwargs: str) -> str:
@@ -78,7 +88,7 @@ _P_CONTEXT = TemplateParam(
 )
 _P_HISTORY = TemplateParam(
     "history",
-    "对话历史 Q&A（最近 N 轮，用于代词消解和上下文补全）",
+    "调用方随请求提供的会话历史 Q&A（无状态短期记忆，轮数由调用方裁剪；为空时仅按当前问题作答）",
     "Q1: 上一轮问题\nA1: 上一轮回答",
 )
 _P_DIALOG = TemplateParam(
@@ -96,8 +106,8 @@ _P_DOCUMENT = TemplateParam(
     "待处理的文档片段内容",
     "待处理文档内容",
 )
-_P_PROFILE = TemplateParam("profile", "用户画像内容", "画像内容")
-_P_LONG_TERM_MEMORY = TemplateParam("long_term_memory", "长期记忆内容", "长期记忆内容")
+_P_PROFILE = TemplateParam("profile", "[已废弃·无状态] 用户画像占位符；旧模板声明时渲染为空", "")
+_P_LONG_TERM_MEMORY = TemplateParam("long_term_memory", "[已废弃·无状态] 长期记忆占位符；旧模板声明时渲染为空", "")
 _P_CONTENT = TemplateParam("content", "待优化的提示词正文", "待优化内容")
 _P_SCOPE = TemplateParam("scope", "优化范围", "system")
 _P_COUNTERPART = TemplateParam("counterpart", "同模板另一侧提示词", "")
@@ -105,7 +115,6 @@ _P_TEMPLATE_TYPE = TemplateParam("template_type", "模板类型", "1")
 _P_TEMPLATE_VARIABLES = TemplateParam("template_variables", "模板变量契约", "[]")
 _P_LANGUAGE = TemplateParam("language", "目标语言代码", "1")
 _P_DESCRIPTION = TemplateParam("description", "模板业务描述", "")
-_P_MEMORIES = TemplateParam("memories", "长期记忆事实列表", "记忆事实")
 _P_KNOWLEDGE_BASE = TemplateParam("knowledge_base", "当前知识库机器数据", "{}")
 _P_ALLOWED_INTENTS = TemplateParam("allowed_intents", "允许输出的意图枚举", "[]")
 
@@ -114,7 +123,8 @@ TEMPLATE_TYPE_SPECS: Dict[int, TemplateTypeSpec] = {
     1:  TemplateTypeSpec(
         1,
         "RAG查询",
-        [_P_CONTEXT, _P_QUESTION, _P_HISTORY, _P_PROFILE, _P_LONG_TERM_MEMORY],
+        [_P_CONTEXT, _P_QUESTION, _P_HISTORY],
+        legacy=[_P_PROFILE, _P_LONG_TERM_MEMORY],
     ),
     2:  TemplateTypeSpec(2,  "规划检索", [_P_HISTORY, _P_QUESTION]),
     3:  TemplateTypeSpec(3,  "HyDE",     [_P_QUESTION]),
@@ -145,6 +155,4 @@ TEMPLATE_TYPE_SPECS: Dict[int, TemplateTypeSpec] = {
     ),
     15: TemplateTypeSpec(15, "上下文压缩", [_P_QUESTION, _P_DOCUMENT]),
     16: TemplateTypeSpec(16, "直接生成", [_P_QUESTION, _P_HISTORY]),
-    17: TemplateTypeSpec(17, "用户画像提炼", [_P_MEMORIES]),
-    18: TemplateTypeSpec(18, "长期记忆抽取", []),
 }

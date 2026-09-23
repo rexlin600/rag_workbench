@@ -9,6 +9,7 @@ from rag_workbench.rag.services.chat.qa_service import (
     _get_answer_generation_time,
     _get_pure_search_time,
     _safe_duration,
+    render_answer_history,
 )
 from rag_workbench.rag.services.chat.query_plan import DecisionOutputError
 from rag_workbench.rag.services.retrieval.search_types import (
@@ -198,17 +199,45 @@ class TestAnswerPromptAndBudget:
                 template,
                 _llm(max_input_tokens=4096),
                 {"max_tokens": 256},
+                "Q: previous question\nA: previous answer",
                 "configured history",
                 10,
                 return_budget_stats=True,
             )
         assert system == "contract"
         assert "retrieved context" in user
+        # {{history}} 槽位承载调用方会话历史
+        assert "Q: previous question" in user
+        # memory_context 以非知识库语境块追加，不进 {{history}}
+        assert "调用方提供的非知识库上下文" in user
         assert "configured history" in user
         assert len(contexts) == 1
         assert memory == "configured history"
         assert budget["context_limit_tokens"] == 4096
         assert budget["context_limit_source"] == "max_input_tokens"
+
+    def test_answer_history_pairs_turns_and_caps_tail(self):
+        messages = [
+            MagicMock(role="system", content="caller instruction"),
+            MagicMock(role="user", content="q1"),
+            MagicMock(role="assistant", content="a1"),
+            MagicMock(role="user", content="q2"),
+            MagicMock(role="assistant", content="a2"),
+            MagicMock(role="user", content="q3"),
+        ]
+        history = render_answer_history(messages, enabled=True)
+        assert "caller instruction" not in history
+        assert "Q: q1\nA: a1" in history
+        assert "Q: q2\nA: a2" in history
+        # 末尾未被应答的追问也保留，供指代消解
+        assert history.endswith("Q: q3")
+
+        capped = render_answer_history(
+            messages, enabled=False,
+        )
+        assert capped == ""
+        empty = render_answer_history([], enabled=True)
+        assert empty == ""
 
     def test_missing_model_input_limit_fails_fast(self, qa_service):
         llm = _llm(max_input_tokens=None, context_window=128000)

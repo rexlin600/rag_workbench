@@ -56,11 +56,6 @@ export interface SceneLLMConfig {
   prompt_template_mode?: string
 }
 
-export interface SummarySceneConfig extends SceneLLMConfig {
-  summary_max_tokens?: number
-  summary_update?: 'on_overflow' | 'every_turn'
-}
-
 export interface RewriteSceneConfig extends SceneLLMConfig {
   max_query_chars?: number
 }
@@ -130,42 +125,6 @@ export interface RetrievalConfig {
   web_search_fallback?: WebSearchFallbackConfig
 }
 
-export interface LongTermMemoryConfig {
-  enabled?: boolean
-  llm_config_id?: number
-  extraction_prompt_template_id?: number
-  embedding_config_id?: number
-  vector_db_provider?: string
-  vector_db_name?: string
-  retrieval_top_k?: number
-  retrieval_threshold?: number
-  collection_isolation?: boolean
-  profile_enabled?: boolean
-  profile_scene?: SceneLLMConfig
-  profile_max_items?: number
-  profile_max_chars?: number
-  flush_every_n_turns?: number
-}
-
-export interface MemoryConfig {
-  stm_enabled?: boolean
-  stm_tail_turns?: number
-  memory_token_budget?: number
-  rewrite_context_enabled?: boolean
-  inject_enabled?: boolean
-  related_top_n?: number
-  relevance_min_score?: number
-  dedup_threshold?: number
-  /** @deprecated 请使用 rewrite_context_enabled / stm_enabled */
-  enabled?: boolean
-  scan_limit_turns?: number
-  denoise_enabled?: boolean
-  coreference_detection_enabled?: boolean
-  rewrite_context_min_score?: number
-  summary_scene?: SummarySceneConfig
-  long_term?: LongTermMemoryConfig
-}
-
 export interface KnowledgeBaseBinding {
   provider: string
   vector_db_name: string
@@ -186,7 +145,6 @@ export interface QAConfigDefaults {
   answer_llm_config: AnswerLLMConfig
   fast_llm_config: FastLLMConfig
   retrieval_config: RetrievalConfig
-  memory_config: MemoryConfig
   rewrite_scene?: RewriteSceneConfig | null
   knowledge_base?: KnowledgeBaseBinding | null
 
@@ -225,7 +183,6 @@ export interface UpdateQAConfigDefaultsRequest {
   answer_llm_config?: AnswerLLMConfig
   fast_llm_config?: FastLLMConfig
   retrieval_config?: RetrievalConfig
-  memory_config?: MemoryConfig
   rewrite_scene?: RewriteSceneConfig | null
   knowledge_base?: KnowledgeBaseBinding | null
 

@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 
 class SceneLLMConfig(BaseModel):
-    """单个管线场景的 LLM 配置（嵌入 MemoryConfig / RetrievalConfig）"""
+    """单个管线场景的 LLM 配置（嵌入 RetrievalConfig）"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -30,19 +30,6 @@ class SceneLLMConfig(BaseModel):
     def _validate_enabled_scene(self):
         if self.enabled and not self.llm_config_id:
             raise ValueError("启用场景时必须提供 llm_config_id")
-        return self
-
-
-class SummarySceneConfig(SceneLLMConfig):
-    """摘要生成场景配置（嵌入 MemoryConfig）"""
-
-    summary_max_tokens: Optional[int] = Field(None, ge=0, description="摘要最大长度")
-    summary_update: Optional[str] = Field(None, description="摘要更新策略: every_turn/on_overflow")
-
-    @model_validator(mode="after")
-    def _validate_summary_fields(self):
-        if self.summary_update is not None and self.summary_update not in {"every_turn", "on_overflow"}:
-            raise ValueError("summary_update 仅支持 every_turn/on_overflow")
         return self
 
 
@@ -293,112 +280,3 @@ class RetrievalConfig(BaseModel):
         if self.enable_rerank and not self.rerank_model_id:
             raise ValueError("retrieval_config.enable_rerank=true 时必须提供 rerank_model_id")
         return self
-
-
-class LongTermMemoryConfig(BaseModel):
-    """长期记忆（mem0，跨会话）配置。"""
-    model_config = ConfigDict(extra="ignore")
-
-    enabled: bool = Field(False, description="启用长期记忆（跨会话 mem0）")
-    llm_config_id: Optional[int] = Field(None, description="mem0 抽取/更新 LLM；留空回退快速/摘要 LLM")
-    extraction_prompt_template_id: Optional[int] = Field(
-        None,
-        description="mem0 抽取/更新使用的 18-长期记忆抽取模板",
-    )
-    embedding_config_id: Optional[int] = Field(None, description="记忆向量化嵌入模型；留空回退问答嵌入模型")
-    vector_db_provider: Optional[str] = Field(None, description="记忆向量库供应商；留空回退问答向量库")
-    vector_db_name: Optional[str] = Field(None, description="记忆向量库名称；留空回退问答向量库")
-    retrieval_top_k: int = Field(5, ge=0, le=50, description="每次问答注入的相关长期记忆数量")
-    retrieval_threshold: float = Field(0.3, ge=0.0, le=1.0, description="mem0 召回相似度阈值")
-    collection_isolation: bool = Field(False, description="按知识库隔离记忆；关闭为用户级全局记忆")
-    profile_enabled: bool = Field(True, description="维护用户画像 JSON 作为常驻上下文")
-    profile_scene: Optional[SceneLLMConfig] = Field(
-        None,
-        description="用户画像提炼场景；与 profile_enabled 相邻配置",
-    )
-    profile_max_items: int = Field(20, ge=1, le=200, description="用户画像条目上限")
-    profile_max_chars: int = Field(800, ge=100, le=4000, description="用户画像渲染块字数上限")
-    flush_every_n_turns: int = Field(5, ge=1, le=50, description="累计多少轮对话后才调用 mem0 抽取")
-
-
-class MemoryConfig(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    # ── 短期记忆（工作记忆窗口） ────────────────────────────────────────────
-    stm_enabled: bool = Field(
-        False,
-        description="启用短期记忆：最近 k 轮原文进入生成 messages[]",
-    )
-    stm_tail_turns: int = Field(3, ge=0, le=8, description="按时间序保留的最近对话轮数")
-    memory_token_budget: int = Field(2000, ge=500, le=8000, description="摘要+尾巴+画像+长期事实的 token 上限")
-
-    rewrite_context_enabled: bool = Field(
-        False,
-        description="规划检索时参考短期会话历史：开启后规划 LLM 读取当前会话，生成自包含检索句",
-    )
-    inject_enabled: bool = Field(
-        False,
-        description="[兼容] 请使用 stm_enabled；读取时会迁移",
-    )
-
-    related_top_n: int = Field(3, ge=0, le=10, description="[兼容] 请使用 stm_tail_turns")
-    dedup_threshold: float = Field(0.9, ge=0.5, le=1.0, description="语义去重阈值")
-    relevance_min_score: float = Field(0.5, ge=0.0, le=1.0, description="[已不用于 STM 组装]")
-
-    enabled: Optional[bool] = Field(None, description="[已废弃] 请使用 rewrite_context_enabled / stm_enabled")
-    denoise_enabled: bool = Field(True, description="过滤低价值轮次")
-    scan_limit_turns: Optional[int] = Field(None, description="[已废弃] 由系统自动扫描全量会话历史")
-    coreference_detection_enabled: Optional[bool] = Field(None, description="[已废弃]")
-    rewrite_context_min_score: Optional[float] = Field(None, description="[已废弃]")
-    session_history_scan_enabled: bool = Field(False)
-    session_history_max_messages: int = Field(2000, ge=100, le=10000)
-
-    summary_scene: Optional[SummarySceneConfig] = Field(None, description="会话标题/摘要生成场景配置")
-
-    long_term: Optional[LongTermMemoryConfig] = Field(None, description="长期记忆（mem0）配置")
-
-    @model_validator(mode="before")
-    @classmethod
-    def _migrate_stm_fields(cls, data):
-        if not isinstance(data, dict):
-            return data
-        data = dict(data)
-        if "stm_enabled" not in data:
-            data["stm_enabled"] = bool(data.get("inject_enabled") or data.get("enabled") or False)
-        if "stm_tail_turns" not in data:
-            raw_n = data.get("related_top_n")
-            try:
-                n = int(raw_n) if raw_n is not None else 3
-            except (TypeError, ValueError):
-                n = 3
-            data["stm_tail_turns"] = max(0, min(8, n))
-        data.setdefault("memory_token_budget", 2000)
-        lt = data.get("long_term")
-        if isinstance(lt, dict) and "flush_every_n_turns" not in lt:
-            data["long_term"] = {**lt, "flush_every_n_turns": 5}
-        return data
-
-    @model_validator(mode="after")
-    def _migrate_legacy_enabled(self):
-        """将旧 enabled 字段迁移到新的拆分字段。"""
-        if self.enabled is not None and not self.rewrite_context_enabled and not self.inject_enabled:
-            self.rewrite_context_enabled = self.enabled
-            self.inject_enabled = self.enabled
-            if not self.stm_enabled:
-                self.stm_enabled = self.enabled
-        if self.stm_enabled and not self.inject_enabled:
-            self.inject_enabled = True
-        if self.stm_enabled and self.related_top_n != self.stm_tail_turns:
-            self.related_top_n = self.stm_tail_turns
-        return self
-
-    def is_stm_enabled(self) -> bool:
-        return bool(self.stm_enabled or self.inject_enabled or self.enabled)
-
-
-class QAConfigSections(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    answer_llm_config: AnswerLLMConfig
-    retrieval_config: RetrievalConfig
-    memory_config: MemoryConfig

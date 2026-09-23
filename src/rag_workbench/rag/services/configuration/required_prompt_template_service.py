@@ -64,8 +64,9 @@ def validate_prompt_template_contract(
         )
     declared = extract_template_variables(template.user_prompt_template)
     required = set(spec.param_names())
+    # 无状态化前的历史占位符（profile / long_term_memory）允许旧模板继续声明，渲染时固定为空
+    unknown = declared - required - set(spec.legacy_names())
     missing = required - declared
-    unknown = declared - required
     if missing:
         raise PromptTemplateConfigurationError(
             f"{scene_name}提示词模板缺少变量：{', '.join(sorted(missing))}"
@@ -117,8 +118,9 @@ def render_required_template(
             f"模板 {template.id} 缺少渲染参数：{', '.join(sorted(missing_values))}"
         )
     declared = extract_template_variables(template.user_prompt_template)
+    # 无状态化前的历史占位符（profile / long_term_memory）允许旧模板声明，渲染时固定为空
+    unknown_template_variables = declared - required - set(spec.legacy_names())
     missing_template_variables = required - declared
-    unknown_template_variables = declared - required
     if missing_template_variables:
         raise PromptTemplateRenderError(
             f"模板 {template.id} 缺少变量：{', '.join(sorted(missing_template_variables))}"
