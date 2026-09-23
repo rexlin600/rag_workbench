@@ -50,6 +50,18 @@
               <span class="t-eyebrow">RAGAS Score</span>
               <MetricScoreCell :value="run.avg_ragas_score" />
             </div>
+            <div class="summary-row">
+              <span class="t-eyebrow">P95 延迟</span>
+              <span class="t-body" :class="latencyClass">
+                {{ run.p95_latency_ms != null ? (run.p95_latency_ms / 1000).toFixed(2) + ' s' : '—' }}
+              </span>
+            </div>
+            <div class="summary-row">
+              <span class="t-eyebrow">引用覆盖率</span>
+              <span class="t-body" :class="coverageClass">
+                {{ run.citation_coverage != null ? (run.citation_coverage * 100).toFixed(1) + ' %' : '—' }}
+              </span>
+            </div>
           </div>
 
           <!-- 任务配置摘要 -->
@@ -111,6 +123,22 @@
                   <div class="item-metric-row"><span>上下文精确率</span><MetricScoreCell :value="item.context_precision" /></div>
                   <div class="item-metric-row"><span>上下文召回率</span><MetricScoreCell :value="item.context_recall" /></div>
                   <div class="item-metric-row"><span>RAGAS 综合分</span><MetricScoreCell :value="item.ragas_score" /></div>
+                  <div class="item-metric-row">
+                    <span>QA 耗时</span>
+                    <span class="t-body">{{ item.qa_latency_ms != null ? (item.qa_latency_ms / 1000).toFixed(2) + ' s' : '—' }}</span>
+                  </div>
+                  <div class="item-metric-row">
+                    <span>引用</span>
+                    <span class="t-body">
+                      <template v-if="item.citation_markers != null">
+                        {{ item.citation_markers }} 个标记
+                        <span :style="{ color: item.citation_valid ? '#16a34a' : '#dc2626', marginLeft: '4px' }">
+                          {{ item.citation_valid ? '有效' : '无有效引用' }}
+                        </span>
+                      </template>
+                      <template v-else>—</template>
+                    </span>
+                  </div>
                 </div>
                 <!-- 问题 -->
                 <div class="item-field">
@@ -203,6 +231,18 @@ let itemPollTimer: ReturnType<typeof setInterval> | null = null
 const isRunActive = computed(() => {
   const s = props.run?.status
   return s === 'running' || s === 'pending'
+})
+
+// 基线门槛：P95 ≤ 6s、引用覆盖率 ≥ 80%（功能迭代计划）
+const latencyClass = computed(() => {
+  const v = props.run?.p95_latency_ms
+  if (v == null) return ''
+  return v <= 6000 ? 'text-green-600' : 'text-red-600'
+})
+const coverageClass = computed(() => {
+  const v = props.run?.citation_coverage
+  if (v == null) return ''
+  return v >= 0.8 ? 'text-green-600' : 'text-red-600'
 })
 
 const ITEM_METRIC_KEYS: Array<keyof EvalRunItemRead> = [

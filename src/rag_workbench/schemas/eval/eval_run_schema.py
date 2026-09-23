@@ -19,6 +19,8 @@ class EvalRunResp(BaseModel):
     avg_context_precision: Optional[float] = None
     avg_context_recall: Optional[float] = None
     avg_ragas_score: Optional[float] = None
+    p95_latency_ms: Optional[int] = None
+    citation_coverage: Optional[float] = None
     eval_tokens_used: int
     error_message: Optional[str] = None
     started_at: Optional[datetime] = None
@@ -82,12 +84,16 @@ class EvalRunItemResp(BaseModel):
     ground_truth: str
     generated_answer: Optional[str] = None
     retrieved_contexts: Optional[List[str]] = None
+    pipeline_trace: Optional[List[Dict[str, Any]]] = None
     faithfulness: Optional[float] = None
     answer_relevancy: Optional[float] = None
     context_precision: Optional[float] = None
     context_recall: Optional[float] = None
     ragas_score: Optional[float] = None
     item_tokens_used: int
+    qa_latency_ms: Optional[int] = None
+    citation_markers: Optional[int] = None
+    citation_valid: Optional[bool] = None
     error_message: Optional[str] = None
     created_at: Optional[datetime] = None
 

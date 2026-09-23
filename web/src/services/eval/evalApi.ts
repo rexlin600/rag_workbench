@@ -118,6 +118,10 @@ export interface EvalRunRead {
   avg_context_precision: number | null
   avg_context_recall: number | null
   avg_ragas_score: number | null
+  /** 单题 QA 耗时 P95（毫秒）；基线门槛 ≤ 6000 */
+  p95_latency_ms: number | null
+  /** 引用覆盖率：有有效 [doc:N] 引用的答案占比；基线门槛 ≥ 0.80 */
+  citation_coverage: number | null
   eval_tokens_used: number
   error_message: string | null
   started_at: string | null
@@ -162,6 +166,12 @@ export interface EvalRunItemRead {
   context_recall: number | null
   ragas_score: number | null
   item_tokens_used: number
+  /** 单题 QA 耗时（毫秒） */
+  qa_latency_ms: number | null
+  /** 答案中 [doc:N] 标记总数 */
+  citation_markers: number | null
+  /** 是否存在映射到入模上下文的有效引用 */
+  citation_valid: boolean | null
   error_message: string | null
   created_at: string
 }

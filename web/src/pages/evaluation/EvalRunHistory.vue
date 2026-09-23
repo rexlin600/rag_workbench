@@ -544,7 +544,7 @@ const autoMatchEmbedding = (collectionName: string) => {
   runEmbeddingId.value = embList.value[0]?.id || 0
 }
 
-const SAMPLE_SIZES = [1, 5, 10, 25, 50]
+const SAMPLE_SIZES = [1, 5, 10, 25, 50, 100, 200]
 
 const openCreate = () => {
   const lastLlmId = runs.value.find(r => r.llm_config_id)?.llm_config_id

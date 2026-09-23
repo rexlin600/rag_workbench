@@ -31,6 +31,7 @@ import logging
 import math
 import os
 import random
+import re
 import time
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -67,6 +68,30 @@ class EvalRunNotRetryableError(Exception):
 
 def _avg(lst: List[float]) -> Optional[float]:
     return round(sum(lst) / len(lst), 4) if lst else None
+
+
+def _p95_latency_ms(qa_rows: List[Dict[str, Any]]) -> Optional[int]:
+    """单题 QA 耗时 P95（最近邻秩）。无任何耗时样本时返回 None。"""
+    latencies = sorted(
+        int(r["latency_ms"]) for r in qa_rows if r.get("latency_ms") is not None
+    )
+    if not latencies:
+        return None
+    rank = min(len(latencies) - 1, max(0, math.ceil(0.95 * len(latencies)) - 1))
+    return latencies[rank]
+
+
+def _citation_coverage(qa_rows: List[Dict[str, Any]]) -> Optional[float]:
+    """引用覆盖率：有有效 [doc:N] 引用的答案 / 有答案的题。无有效答案时 None。"""
+    answered = [r for r in qa_rows if (r.get("answer") or "").strip()]
+    if not answered:
+        return None
+    covered = sum(
+        1
+        for r in answered
+        if _citation_stats(r.get("answer") or "", r.get("contexts") or [])[1]
+    )
+    return round(covered / len(answered), 4)
 
 
 def compute_ragas_score(scores: Dict[str, Optional[float]]) -> float:
@@ -152,6 +177,25 @@ def _qa_error_message(row: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+_CITATION_MARKER_RE = re.compile(r"\[doc:(\d+)\]", re.IGNORECASE)
+
+
+def _citation_stats(answer: str, contexts: List[str]) -> Tuple[int, Optional[bool]]:
+    """解析答案中的 [doc:N] 引用。
+
+    返回 (标记总数, 是否存在有效引用)。有效 = N 落在入模上下文的序号范围内。
+    无答案时 valid 为 None（不参与覆盖率统计）。
+    """
+    if not answer:
+        return 0, None
+    markers = _CITATION_MARKER_RE.findall(answer)
+    if not markers:
+        return 0, False
+    upper = len(contexts or [])
+    valid = any(1 <= int(n) <= upper for n in markers)
+    return len(markers), valid
+
+
 def _build_run_item(
     run_id: int,
     row: Dict[str, Any],
@@ -160,6 +204,8 @@ def _build_run_item(
     """由 Phase 1 QA 结果构造 EvalRunItem（指标可为空，等 Phase 2 回填）。"""
     item = row["item"]
     scores = scores or {}
+    markers, citation_valid = _citation_stats(row.get("answer") or "", row.get("contexts") or [])
+    latency_ms = row.get("latency_ms")
     return EvalRunItem(
         eval_run_id=run_id,
         eval_set_item_id=item.id,
@@ -167,12 +213,16 @@ def _build_run_item(
         ground_truth=item.ground_truth,
         generated_answer=row.get("answer") or None,
         retrieved_contexts=row.get("contexts") or None,
+        pipeline_trace=row.get("pipeline_trace") or None,
         faithfulness=scores.get("faithfulness"),
         answer_relevancy=scores.get("answer_relevancy"),
         context_precision=scores.get("context_precision"),
         context_recall=scores.get("context_recall"),
         ragas_score=scores.get("ragas_score"),
         item_tokens_used=int(row.get("tokens_used") or 0),
+        qa_latency_ms=int(latency_ms) if latency_ms is not None else None,
+        citation_markers=markers,
+        citation_valid=citation_valid,
         error_message=_qa_error_message(row),
     )
 
@@ -226,7 +276,11 @@ async def _upsert_run_item(session: AsyncSession, run_id: int, row: Dict[str, An
     if existing:
         existing.generated_answer = built.generated_answer
         existing.retrieved_contexts = built.retrieved_contexts
+        existing.pipeline_trace = built.pipeline_trace
         existing.item_tokens_used = built.item_tokens_used
+        existing.qa_latency_ms = built.qa_latency_ms
+        existing.citation_markers = built.citation_markers
+        existing.citation_valid = built.citation_valid
         existing.error_message = built.error_message
         existing.faithfulness = None
         existing.answer_relevancy = None
@@ -352,6 +406,7 @@ class EvalRunService(BaseService):
             .values(
                 generated_answer=None,
                 retrieved_contexts=None,
+                pipeline_trace=None,
                 faithfulness=None,
                 answer_relevancy=None,
                 context_precision=None,
@@ -755,9 +810,11 @@ async def _inner_do_execute_run(
         """单题 QA：答完落库；有有效最终答案即入评分队列。"""
         async with eval_sem_pool.acquire(llm_provider, "llm"):
             try:
-                answer, contexts, tokens_used = await asyncio.wait_for(
-                    _ask_question(item.question, collection_config),
-                    timeout=_QA_ITEM_TIMEOUT,
+                answer, contexts, tokens_used, pipeline_trace, latency_ms = (
+                    await asyncio.wait_for(
+                        _ask_question(item.question, collection_config),
+                        timeout=_QA_ITEM_TIMEOUT,
+                    )
                 )
                 if not answer.strip():
                     raise ValueError("QA 未返回有效生成答案")
@@ -766,6 +823,8 @@ async def _inner_do_execute_run(
                     "answer": answer,
                     "contexts": contexts,
                     "tokens_used": tokens_used,
+                    "pipeline_trace": pipeline_trace,
+                    "latency_ms": latency_ms,
                     "error": None,
                 }
             except asyncio.TimeoutError:
@@ -775,6 +834,8 @@ async def _inner_do_execute_run(
                     "answer": "",
                     "contexts": [],
                     "tokens_used": 0,
+                    "pipeline_trace": [],
+                    "latency_ms": _QA_ITEM_TIMEOUT * 1000,
                     "error": f"QA 超时（>{_QA_ITEM_TIMEOUT}s）",
                 }
             except Exception as e:
@@ -784,6 +845,8 @@ async def _inner_do_execute_run(
                     "answer": "",
                     "contexts": [],
                     "tokens_used": 0,
+                    "pipeline_trace": [],
+                    "latency_ms": None,
                     "error": str(e)[:300],
                 }
 
@@ -850,33 +913,44 @@ async def _inner_do_execute_run(
         run_obj.avg_context_precision = _avg(scores_acc["context_precision"])
         run_obj.avg_context_recall = _avg(scores_acc["context_recall"])
         run_obj.avg_ragas_score = avg_ragas
+        run_obj.p95_latency_ms = _p95_latency_ms(qa_rows)
+        run_obj.citation_coverage = _citation_coverage(qa_rows)
         run_obj.finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
         if score_fail_count:
             run_obj.error_message = f"{score_fail_count} 题 RAGAS 评分失败"
         await session.commit()
 
     logger.info(
-        "[EvalRun] run_id=%d 完成 | faith=%.3f ar=%.3f ctx_p=%.3f ctx_r=%.3f ragas=%.3f | tokens=%d",
+        "[EvalRun] run_id=%d 完成 | faith=%.3f ar=%.3f ctx_p=%.3f ctx_r=%.3f ragas=%.3f "
+        "| p95=%sms citation=%.3f | tokens=%d",
         run_id,
         _avg(scores_acc["faithfulness"]) or 0,
         _avg(scores_acc["answer_relevancy"]) or 0,
         _avg(scores_acc["context_precision"]) or 0,
         _avg(scores_acc["context_recall"]) or 0,
         avg_ragas,
+        run_obj.p95_latency_ms or 0,
+        run_obj.citation_coverage if run_obj.citation_coverage is not None else -1,
         sum(r["tokens_used"] for r in qa_rows),
     )
 
 
 async def _ask_question(
     question: str, collection_config: Dict[str, Any]
-) -> Tuple[str, List[str], int]:
-    """调用 QA 服务获取答案、检索上下文和 token 用量。返回 (answer, contexts, tokens_used)。"""
+) -> Tuple[str, List[str], int, List[Dict[str, Any]], int]:
+    """调用 QA 服务获取答案、检索上下文、token 用量与执行链路追踪。
+
+    返回 (answer, contexts, tokens_used, pipeline_trace, latency_ms)。
+    latency_ms 为单题 QA 墙钟耗时（含检索与生成），供 P95 统计。
+    """
     from rag_workbench.rag.services.chat.qa_service import DocumentQAService
 
     request = build_eval_qa_request(question, collection_config)
 
+    qa_start = time.perf_counter()
     async with get_async_session_local()() as session:
         result = await DocumentQAService(session).qa(request)
+    latency_ms = int((time.perf_counter() - qa_start) * 1000)
 
     answer: str = result.get("answer") or ""
     effective_contexts = result.get("effective_contexts") or []
@@ -887,7 +961,11 @@ async def _ask_question(
     ]
     stats = result.get("stats")
     tokens_used: int = getattr(stats, "total_tokens", 0) if stats else 0
-    return answer, contexts, tokens_used
+    pipeline_trace = [
+        step.model_dump() if hasattr(step, "model_dump") else dict(step)
+        for step in (getattr(stats, "pipeline_trace", None) or [])
+    ]
+    return answer, contexts, tokens_used, pipeline_trace, latency_ms
 
 
 def build_eval_qa_request(

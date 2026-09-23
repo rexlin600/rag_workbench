@@ -371,7 +371,9 @@ CREATE TABLE public.eval_runs (
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     sample_config jsonb,
-    avg_ragas_score numeric(6,4)
+    avg_ragas_score numeric(6,4),
+    p95_latency_ms bigint,
+    citation_coverage numeric(6,4)
 );
 
 CREATE INDEX idx_eval_runs_set_id ON public.eval_runs USING btree (eval_set_id);
@@ -390,6 +392,9 @@ CREATE TABLE public.eval_run_items (
     context_precision numeric(6,4),
     context_recall numeric(6,4),
     item_tokens_used integer DEFAULT 0 NOT NULL,
+    qa_latency_ms bigint,
+    citation_markers integer,
+    citation_valid boolean,
     error_message text,
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     ragas_score numeric(6,4)

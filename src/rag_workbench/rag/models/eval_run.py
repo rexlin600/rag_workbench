@@ -61,6 +61,16 @@ class EvalRun(SQLModel, table=True):
     avg_ragas_score: Optional[float] = Field(
         default=None, sa_column=Column(Numeric(6, 4), nullable=True)
     )
+    p95_latency_ms: Optional[int] = Field(
+        default=None,
+        sa_column=Column(BigInteger, nullable=True),
+        description="本次运行单题 QA 耗时 P95（毫秒）；基线门槛 ≤ 6000",
+    )
+    citation_coverage: Optional[float] = Field(
+        default=None,
+        sa_column=Column(Numeric(6, 4), nullable=True),
+        description="引用覆盖率：有有效 [doc:N] 引用的答案占比；基线门槛 ≥ 0.80",
+    )
     eval_tokens_used: int = Field(
         default=0, sa_column=Column(Integer, nullable=False, server_default="0")
     )
@@ -114,6 +124,11 @@ class EvalRunItem(SQLModel, table=True):
         sa_column=Column(_JSONB, nullable=True),
         description="传给 RAGAS 的 contexts 列表（存为 JSON array）",
     )
+    pipeline_trace: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        sa_column=Column(_JSONB, nullable=True),
+        description="RAG 执行链路逐步骤追踪（节点/状态/耗时/分来源计数）",
+    )
     faithfulness: Optional[float] = Field(
         default=None, sa_column=Column(Numeric(6, 4), nullable=True)
     )
@@ -131,6 +146,21 @@ class EvalRunItem(SQLModel, table=True):
     )
     item_tokens_used: int = Field(
         default=0, sa_column=Column(Integer, nullable=False, server_default="0")
+    )
+    qa_latency_ms: Optional[int] = Field(
+        default=None,
+        sa_column=Column(BigInteger, nullable=True),
+        description="单题 QA 调用墙钟耗时（毫秒），含检索与生成",
+    )
+    citation_markers: Optional[int] = Field(
+        default=None,
+        sa_column=Column(Integer, nullable=True),
+        description="答案中 [doc:N] 引用标记总数",
+    )
+    citation_valid: Optional[bool] = Field(
+        default=None,
+        sa_column=Column(Boolean, nullable=True),
+        description="是否存在至少一个映射到入模上下文的有效引用",
     )
     error_message: Optional[str] = Field(
         default=None, sa_column=Column(Text, nullable=True)
