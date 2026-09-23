@@ -112,6 +112,50 @@ async def init_db() -> None:
                 ))
             except Exception as e:
                 logger.warning("[数据库] 补齐评测表增量列失败 错误=%s", e)
+            # eval worker 领取/心跳列：评测执行已拆至独立 worker 进程
+            try:
+                await conn.execute(text(
+                    "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS claimed_by varchar(64)"
+                ))
+                await conn.execute(text(
+                    "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS claimed_at timestamp"
+                ))
+                await conn.execute(text(
+                    "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS heartbeat_at timestamp"
+                ))
+            except Exception as e:
+                logger.warning("[数据库] 补齐评测 worker 领取列失败 错误=%s", e)
+            # 登记表"进行中"行：status/job_id/error_message；doc_id/file_path 放宽可空
+            # （processing 占位行尚无产物文件与 doc_id，完成时回填）
+            try:
+                await conn.execute(text(
+                    "ALTER TABLE public.studio_pipeline_artifacts "
+                    "ADD COLUMN IF NOT EXISTS status varchar(16) NOT NULL DEFAULT 'completed'"
+                ))
+                await conn.execute(text(
+                    "ALTER TABLE public.studio_pipeline_artifacts "
+                    "ADD COLUMN IF NOT EXISTS job_id varchar(36)"
+                ))
+                await conn.execute(text(
+                    "ALTER TABLE public.studio_pipeline_artifacts "
+                    "ADD COLUMN IF NOT EXISTS error_message text"
+                ))
+                await conn.execute(text(
+                    "ALTER TABLE public.studio_pipeline_artifacts ALTER COLUMN doc_id DROP NOT NULL"
+                ))
+                await conn.execute(text(
+                    "ALTER TABLE public.studio_pipeline_artifacts ALTER COLUMN file_path DROP NOT NULL"
+                ))
+                await conn.execute(text(
+                    "CREATE INDEX IF NOT EXISTS idx_studio_pipeline_artifacts_status "
+                    "ON public.studio_pipeline_artifacts (status)"
+                ))
+                await conn.execute(text(
+                    "CREATE INDEX IF NOT EXISTS idx_studio_pipeline_artifacts_job_id "
+                    "ON public.studio_pipeline_artifacts (job_id)"
+                ))
+            except Exception as e:
+                logger.warning("[数据库] 补齐产物登记表增量列失败 错误=%s", e)
     except Exception as e:
         logger.error("[数据库] 初始化失败 错误=%s", e)
         raise

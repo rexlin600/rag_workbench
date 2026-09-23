@@ -40,6 +40,21 @@ class EvalRun(SQLModel, table=True):
         max_length=32,
         description="pending / running / done / failed",
     )
+    claimed_by: Optional[str] = Field(
+        default=None,
+        max_length=64,
+        description="领取该 run 的 eval worker 进程标识（uuid:pid）",
+    )
+    claimed_at: Optional[datetime] = Field(
+        default=None,
+        sa_column=Column(TIMESTAMP, nullable=True),
+        description="worker 领取时间",
+    )
+    heartbeat_at: Optional[datetime] = Field(
+        default=None,
+        sa_column=Column(TIMESTAMP, nullable=True),
+        description="worker 执行心跳时间，用于孤儿 run 判定",
+    )
     total_items: int = Field(
         default=0, sa_column=Column(Integer, nullable=False, server_default="0")
     )

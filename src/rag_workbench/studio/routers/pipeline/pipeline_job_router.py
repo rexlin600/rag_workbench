@@ -1,15 +1,12 @@
-"""流水线后台任务：提交后立即返回，进度可重连观看。"""
+"""流水线后台任务：提交后立即返回，进度由前端轮询本接口获取。"""
 
 from __future__ import annotations
 
 import asyncio
-import json
-import time
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 
 from rag_workbench.core.logger import setup_logger
 from rag_workbench.engine.structured.record_util import parse_json_object
@@ -19,12 +16,18 @@ logger = setup_logger(__name__)
 
 router = APIRouter(prefix="/pipeline-jobs", tags=["流水线后台任务"])
 
+# 登记表需要占位行的阶段（store 产物去向是向量库，不在登记表）
+_PLACEHOLDER_STAGES = frozenset({"load", "chunk", "embed"})
 
-def _job_or_404(job_id: str):
-    job = get_pipeline_job_manager().get(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail=f"未找到任务 {job_id}")
-    return job
+
+def _insert_placeholder(stage: str, job, stage_params: Optional[dict]) -> None:
+    if stage not in _PLACEHOLDER_STAGES:
+        return
+    from rag_workbench.studio.services.pipeline.artifact_registry_service import (
+        insert_processing_placeholder_safely,
+    )
+
+    insert_processing_placeholder_safely(stage, job.id, job.label, stage_params)
 
 
 @router.get("", summary="列出流水线任务")
@@ -33,77 +36,35 @@ async def list_pipeline_jobs(
     status: Optional[str] = Query(None),
     limit: int = Query(50, ge=1, le=200),
 ):
-    jobs = get_pipeline_job_manager().list_jobs(job_type=job_type, status=status, limit=limit)
+    manager = get_pipeline_job_manager()
+    jobs = await asyncio.to_thread(manager.list_jobs, job_type=job_type, status=status, limit=limit)
     return {"success": True, "data": [job.to_public_dict() for job in jobs]}
 
 
 @router.get("/{job_id}", summary="查询任务状态")
 async def get_pipeline_job(job_id: str):
-    job = _job_or_404(job_id)
+    manager = get_pipeline_job_manager()
+    job = await asyncio.to_thread(manager.get, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"未找到任务 {job_id}")
     return {"success": True, "data": job.to_public_dict()}
 
 
-def stream_job_response(
-    job_id: str,
-    http_request: Request | None = None,
-    *,
-    include_snapshot: bool = True,
-) -> StreamingResponse:
-    """观看任务进度。客户端断开只停推送，不取消任务。"""
-    manager = get_pipeline_job_manager()
-    job = _job_or_404(job_id)
+async def _stream_write_upload(file: UploadFile, target: Path) -> int:
+    """分块接收并落盘上传文件：不整文件进内存，写盘下线程不阻塞事件循环。
 
-    async def event_generator():
-        if include_snapshot:
-            yield f"data: {json.dumps({'type': 'snapshot', **job.to_public_dict()}, ensure_ascii=False)}\n\n"
-        last_seq = 0
-        last_sent_at = time.time()
+    Returns:
+        落盘字节数
+    """
+    total = 0
+    with open(target, "wb") as out:
         while True:
-            if http_request and await http_request.is_disconnected():
-                logger.info("[流水线任务] 客户端停止观看 job_id=%s 任务继续", job_id)
+            chunk = await file.read(1024 * 1024)
+            if not chunk:
                 break
-            events = await asyncio.to_thread(manager.wait_events, job_id, last_seq, 1.0)
-            if not events:
-                current = manager.get(job_id)
-                if current is None or current.status in {"done", "error"}:
-                    break
-                # 长时间无事件时发送 SSE 注释心跳，防止代理/浏览器缓冲或断流
-                if time.time() - last_sent_at > 15:
-                    yield ": ping\n\n"
-                    last_sent_at = time.time()
-                continue
-            # 事件缓冲区截断会让消费方跳号：先补一次当前进度，避免前端进度停滞
-            if events[0].get("seq", last_seq + 1) > last_seq + 1:
-                current = manager.get(job_id)
-                if current is not None:
-                    progress = current.progress or {}
-                    sync_event = {
-                        "type": "batch",
-                        "batch_index": -1,
-                        "stored_count": progress.get("current") or 0,
-                        "total_count": progress.get("total") or 0,
-                        "synced": True,
-                    }
-                    yield f"data: {json.dumps(sync_event, ensure_ascii=False)}\n\n"
-            for event in events:
-                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
-                last_seq = int(event.get("seq", last_seq))
-                last_sent_at = time.time()
-
-    return StreamingResponse(
-        event_generator(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
-    )
-
-
-@router.get("/{job_id}/stream", summary="观看任务进度（断开不影响任务）")
-async def stream_pipeline_job(job_id: str, http_request: Request = None):
-    return stream_job_response(job_id, http_request)
+            await asyncio.to_thread(out.write, chunk)
+            total += len(chunk)
+    return total
 
 
 @router.post("/load", summary="提交文档加载任务")
@@ -119,8 +80,7 @@ async def submit_load_job(
     original_filename = file.filename or "unknown"
     safe_filename = Path(original_filename).name
     temp_file_path = ORIGINAL_DOCUMENT_DIR / safe_filename
-    content = await file.read()
-    temp_file_path.write_bytes(content)
+    file_size = await _stream_write_upload(file, temp_file_path)
 
     loader_params_dict = None
     if loader_params:
@@ -129,18 +89,24 @@ async def submit_load_job(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    job = get_pipeline_job_manager().submit(
+    manager = get_pipeline_job_manager()
+    job = manager.submit(
         "load",
         {
             "file_path": str(temp_file_path),
             "loader_id": loader_id,
             "loader_params": loader_params_dict,
-            "file_size": len(content),
+            "file_size": file_size,
             "file_extension": Path(original_filename).suffix.lower().lstrip("."),
             "batch_size": batch_size,
         },
         label=safe_filename,
     )
+    _insert_placeholder("load", job, {
+        "loader_id": loader_id,
+        "loader_params": loader_params_dict,
+        "batch_size": batch_size,
+    })
     return {"success": True, "data": job.to_public_dict()}
 
 
@@ -157,7 +123,8 @@ async def submit_chunk_job(
             params_dict = parse_json_object(chunk_strategy_params, "chunk_strategy_params") or None
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-    job = get_pipeline_job_manager().submit(
+    manager = get_pipeline_job_manager()
+    job = manager.submit(
         "chunk",
         {
             "file_id": file_id,
@@ -167,6 +134,10 @@ async def submit_chunk_job(
         },
         label=f"{file_id}:{chunk_strategy}",
     )
+    _insert_placeholder("chunk", job, {
+        "chunk_strategy": chunk_strategy,
+        "chunk_strategy_params": params_dict,
+    })
     return {"success": True, "data": job.to_public_dict()}
 
 
@@ -181,7 +152,8 @@ async def submit_embed_job(
 ):
     if source_type not in {"loaded", "chunked"}:
         raise HTTPException(status_code=400, detail="source_type 必须是 loaded 或 chunked")
-    job = get_pipeline_job_manager().submit(
+    manager = get_pipeline_job_manager()
+    job = manager.submit(
         "embed",
         {
             "source_type": source_type,
@@ -193,6 +165,12 @@ async def submit_embed_job(
         },
         label=f"{source_type}:{source_id}",
     )
+    _insert_placeholder("embed", job, {
+        "source_type": source_type,
+        "source_id": source_id,
+        "provider": provider,
+        "model_name": model_name,
+    })
     return {"success": True, "data": job.to_public_dict()}
 
 

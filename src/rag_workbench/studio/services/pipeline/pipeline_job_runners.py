@@ -29,7 +29,26 @@ def run_pipeline_job(manager: PipelineJobManager, job: PipelineJob) -> None:
     runner = runners.get(job.job_type)
     if runner is None:
         raise ValueError(f"不支持的任务类型: {job.job_type}")
-    runner(manager, job)
+
+    # 任务上下文透传给产物登记：完成登记据此回填占位行。
+    # 在 asyncio.run 之前设置，load 的内部事件循环同样可见。
+    from rag_workbench.studio.services.pipeline.artifact_registry_service import current_job_id
+
+    token = current_job_id.set(job.id)
+    try:
+        # 目录扫描等前置工作前的首条反馈，消除"提交后页面无变化"的静默段
+        manager.publish(job.id, {"type": "progress", "message": _START_MESSAGES.get(job.job_type)})
+        runner(manager, job)
+    finally:
+        current_job_id.reset(token)
+
+
+_START_MESSAGES = {
+    "load": "正在读取文件…",
+    "chunk": "正在定位源文件…",
+    "embed": "正在定位源文件…",
+    "store": "正在读取向量文件…",
+}
 
 
 def _run_load(manager: PipelineJobManager, job: PipelineJob) -> None:

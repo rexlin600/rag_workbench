@@ -1,34 +1,49 @@
 """
-流水线后台任务：提交后在进程内线程跑完，不随 SSE / 关 Tab 取消。
+流水线后台任务：提交后在进程内专属线程池执行，不随关 Tab 取消。
+
+状态与进度的可信源是 studio_pipeline_jobs 数据库表（而非进程内存），
+任意 API worker 都能读取任务状态驱动前端轮询，从而支持多 worker 部署。
+执行仍发生在提交任务的进程内：owner_id + heartbeat_at 供其他 worker
+启动时判定孤儿任务（心跳超过阈值未刷新 → 判定执行进程已死亡）。
 """
 
 from __future__ import annotations
 
-import json
 import logging
+import os
 import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from pathlib import Path
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
 JOB_TYPES = ("load", "chunk", "embed", "store")
 TERMINAL_STATUSES = frozenset({"done", "error"})
-MAX_EVENTS = 400
-PERSIST_INTERVAL_SECONDS = 2.0
+# 进度写库节流：活跃期间至多每秒一次，终态强制落库
+FLUSH_INTERVAL_SECONDS = 1.0
+# 心跳刷新间隔与孤儿判定阈值：执行进程死亡后，其他 worker 至多 ORPHAN_TTL 内回收
+HEARTBEAT_INTERVAL_SECONDS = 5.0
+ORPHAN_TTL = timedelta(minutes=3)
 
 
-def _utcnow() -> str:
-    return datetime.now(timezone.utc).isoformat()
+def _utcnow() -> datetime:
+    # naive UTC：表列为 TIMESTAMP without time zone，aware datetime 会在
+    # asyncpg/psycopg2 与 sqlite 之间产生类型/比较问题
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _iso(value: Optional[datetime]) -> Optional[str]:
+    return value.isoformat() if value else None
 
 
 @dataclass
 class PipelineJob:
+    """任务视图对象：本进程内存缓存与 DB 行的双向映射"""
+
     id: str
     job_type: str
     label: str
@@ -37,14 +52,10 @@ class PipelineJob:
     progress: Dict[str, Any] = field(default_factory=dict)
     result: Optional[Dict[str, Any]] = None
     error: Optional[str] = None
-    events: List[Dict[str, Any]] = field(default_factory=list)
-    created_at: str = field(default_factory=_utcnow)
-    updated_at: str = field(default_factory=_utcnow)
-    cond: threading.Condition = field(default_factory=threading.Condition, repr=False)
-    last_persist_at: float = field(default=0.0, repr=False)
-    # 事件单调递增序号（从 1 开始）。events 超过 MAX_EVENTS 会从头截断，
-    # 消费方必须用 seq 过滤而非位置下标，否则截断后下标错位、SSE 永久停滞
-    next_seq: int = 1
+    created_at: str = field(default_factory=lambda: _utcnow().isoformat())
+    updated_at: str = field(default_factory=lambda: _utcnow().isoformat())
+    # 写库节流时间戳（进程内，无需跨进程一致）
+    last_flush_at: float = field(default=0.0, repr=False)
 
     def to_public_dict(self) -> Dict[str, Any]:
         return {
@@ -57,86 +68,193 @@ class PipelineJob:
             "error": self.error,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
-            "event_count": len(self.events),
         }
 
-    def to_persist_dict(self) -> Dict[str, Any]:
-        slim_events = []
-        for event in self.events[-80:]:
-            if event.get("type") == "document_batch":
-                slim_events.append({
-                    "type": "document_batch",
-                    "batch_index": event.get("batch_index"),
-                    "batch_size": event.get("batch_size"),
-                })
-            else:
-                slim_events.append(event)
-        return {
-            **self.to_public_dict(),
-            "params": self.params,
-            "events": slim_events,
-        }
+
+def _row_to_job(row) -> PipelineJob:
+    return PipelineJob(
+        id=row.id,
+        job_type=row.job_type,
+        label=row.label or "",
+        params=row.params or {},
+        status=row.status,
+        progress=row.progress or {},
+        result=row.result,
+        error=row.error,
+        created_at=_iso(row.created_at) or "",
+        updated_at=_iso(row.updated_at) or "",
+    )
 
 
 class PipelineJobManager:
-    def __init__(self, job_dir: Optional[Path] = None, max_workers: int = 4):
-        if job_dir is None:
-            from rag_workbench.utils.runtime_paths_util import PIPELINE_JOB_DIR
-            job_dir = PIPELINE_JOB_DIR
-        self.job_dir = Path(job_dir)
-        self.job_dir.mkdir(parents=True, exist_ok=True)
+    def __init__(self, max_workers: int = 4):
+        self.owner_id = f"{uuid.uuid4().hex[:12]}:{os.getpid()}"
         self._lock = threading.RLock()
+        # 本进程提交的任务的写穿缓存；跨 worker 读取直接查库
         self._jobs: Dict[str, PipelineJob] = {}
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="pipeline-job")
+        self._stop_heartbeat = threading.Event()
+        self._heartbeat_thread = threading.Thread(
+            target=self._heartbeat_loop,
+            name="pipeline-job-heartbeat",
+            daemon=True,
+        )
         self._recover_orphans()
+        self._heartbeat_thread.start()
 
-    def _job_path(self, job_id: str) -> Path:
-        return self.job_dir / f"{job_id}.json"
+    # ─── 数据库访问 ─────────────────────────────────────────────────────
 
-    def _persist(self, job: PipelineJob, force: bool = False) -> None:
-        now = time.time()
-        if not force and now - job.last_persist_at < PERSIST_INTERVAL_SECONDS:
+    @staticmethod
+    def _session():
+        from rag_workbench.core.database import get_sync_db
+        return get_sync_db()
+
+    def _insert_row(self, job: PipelineJob) -> None:
+        from rag_workbench.studio.models.pipeline_job import PipelineJob as JobRow
+
+        session = self._session()
+        try:
+            session.add(JobRow(
+                id=job.id,
+                job_type=job.job_type,
+                label=job.label,
+                params=job.params,
+                status=job.status,
+                progress=job.progress,
+                heartbeat_at=_utcnow(),
+                owner_id=self.owner_id,
+            ))
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+    def _update_row(self, job: PipelineJob, force: bool) -> None:
+        from rag_workbench.studio.models.pipeline_job import PipelineJob as JobRow
+
+        now = time.monotonic()
+        if not force and now - job.last_flush_at < FLUSH_INTERVAL_SECONDS:
             return
-        job.last_persist_at = now
-        path = self._job_path(job.id)
-        tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(job.to_persist_dict(), ensure_ascii=False), encoding="utf-8")
-        tmp.replace(path)
+        job.last_flush_at = now
+        session = self._session()
+        try:
+            row = session.get(JobRow, job.id)
+            if row is None:
+                return
+            row.status = job.status
+            row.progress = dict(job.progress) if job.progress else None
+            row.result = job.result
+            row.error = job.error
+            row.updated_at = _utcnow()
+            if job.status not in TERMINAL_STATUSES:
+                row.heartbeat_at = _utcnow()
+                row.owner_id = self.owner_id
+            session.commit()
+        except Exception:
+            session.rollback()
+            # 进度落库失败不中断任务执行，下一轮节流窗口重试
+            logger.warning("[流水线任务] 进度写库失败 id=%s", job.id, exc_info=True)
+            job.last_flush_at = 0.0
+        finally:
+            session.close()
 
     def _recover_orphans(self) -> None:
-        for path in self.job_dir.glob("*.json"):
-            try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-            except Exception as exc:
-                logger.warning("读取流水线任务失败 path=%s 错误=%s", path, exc)
-                continue
-            job_id = data.get("id") or path.stem
-            job = PipelineJob(
-                id=job_id,
-                job_type=data.get("job_type") or "load",
-                label=data.get("label") or "",
-                params=data.get("params") or {},
-                status=data.get("status") or "error",
-                progress=data.get("progress") or {},
-                result=data.get("result"),
-                error=data.get("error"),
-                events=list(data.get("events") or []),
-                created_at=data.get("created_at") or _utcnow(),
-                updated_at=data.get("updated_at") or _utcnow(),
+        """回收执行进程已死亡的孤儿任务（多 worker 安全）。
+
+        只回收心跳超过 ORPHAN_TTL 未刷新的非终态任务：本进程与其他存活
+        worker 的任务心跳由各自的心跳线程持续刷新，不会被误杀。
+        """
+        from sqlalchemy import select
+
+        from rag_workbench.studio.models.pipeline_job import PipelineJob as JobRow
+
+        stale_before = _utcnow() - ORPHAN_TTL
+        session = self._session()
+        try:
+            rows = session.execute(
+                select(JobRow).where(
+                    JobRow.status.in_(("queued", "running")),
+                    (JobRow.heartbeat_at.is_(None)) | (JobRow.heartbeat_at < stale_before),
+                )
+            ).scalars().all()
+            for row in rows:
+                row.status = "error"
+                row.error = "服务重启，后台任务已中断，请重新提交"
+                row.progress = {**(row.progress or {}), "message": row.error}
+                row.updated_at = _utcnow()
+            if rows:
+                session.commit()
+                logger.warning("[流水线任务] 孤儿回收 数量=%d ids=%s", len(rows), [r.id for r in rows])
+                for row in rows:
+                    self._fail_job_placeholder(row.id, row.error)
+        except Exception:
+            session.rollback()
+            logger.warning("[流水线任务] 孤儿回收失败", exc_info=True)
+        finally:
+            session.close()
+
+    @staticmethod
+    def _fail_job_placeholder(job_id: str, message: str) -> None:
+        """任务转 error 时联动把登记表占位行置 failed（幂等，失败仅告警）"""
+        try:
+            from rag_workbench.studio.services.pipeline.artifact_registry_service import (
+                fail_placeholder_safely,
             )
-            job.next_seq = max((event.get("seq", 0) for event in job.events), default=0) + 1
-            if job.status not in TERMINAL_STATUSES:
-                job.status = "error"
-                job.error = "服务重启，后台任务已中断，请重新提交"
-                job.events.append({"type": "error", "message": job.error, "seq": job.next_seq})
-                job.next_seq += 1
-                job.updated_at = _utcnow()
-                self._persist(job, force=True)
-            self._jobs[job.id] = job
+
+            fail_placeholder_safely(job_id, message)
+        except Exception:
+            logger.debug("[流水线任务] 占位行置失败联动异常 id=%s", job_id, exc_info=True)
+
+    def _heartbeat_loop(self) -> None:
+        from sqlalchemy import update
+
+        from rag_workbench.studio.models.pipeline_job import PipelineJob as JobRow
+
+        while not self._stop_heartbeat.wait(HEARTBEAT_INTERVAL_SECONDS):
+            with self._lock:
+                active_ids = [
+                    job.id for job in self._jobs.values()
+                    if job.status not in TERMINAL_STATUSES
+                ]
+            if not active_ids:
+                continue
+            session = self._session()
+            try:
+                session.execute(
+                    update(JobRow)
+                    .where(JobRow.id.in_(active_ids), JobRow.status.in_(("queued", "running")))
+                    .values(heartbeat_at=_utcnow(), owner_id=self.owner_id)
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                logger.warning("[流水线任务] 心跳刷新失败 ids=%s", active_ids, exc_info=True)
+            finally:
+                session.close()
+
+    def shutdown(self) -> None:
+        self._stop_heartbeat.set()
+
+    # ─── 对外接口 ───────────────────────────────────────────────────────
 
     def get(self, job_id: str) -> Optional[PipelineJob]:
         with self._lock:
-            return self._jobs.get(job_id)
+            job = self._jobs.get(job_id)
+        if job is not None:
+            return job
+        return self._load_from_db(job_id)
+
+    def _load_from_db(self, job_id: str) -> Optional[PipelineJob]:
+        from rag_workbench.studio.models.pipeline_job import PipelineJob as JobRow
+
+        session = self._session()
+        try:
+            row = session.get(JobRow, job_id)
+            return _row_to_job(row) if row else None
+        finally:
+            session.close()
 
     def list_jobs(
         self,
@@ -144,14 +262,22 @@ class PipelineJobManager:
         status: Optional[str] = None,
         limit: int = 50,
     ) -> List[PipelineJob]:
-        with self._lock:
-            items = list(self._jobs.values())
-        items.sort(key=lambda job: job.created_at, reverse=True)
+        from sqlalchemy import select
+
+        from rag_workbench.studio.models.pipeline_job import PipelineJob as JobRow
+
+        stmt = select(JobRow)
         if job_type:
-            items = [job for job in items if job.job_type == job_type]
+            stmt = stmt.where(JobRow.job_type == job_type)
         if status:
-            items = [job for job in items if job.status == status]
-        return items[:limit]
+            stmt = stmt.where(JobRow.status == status)
+        stmt = stmt.order_by(JobRow.created_at.desc(), JobRow.id.desc()).limit(limit)
+        session = self._session()
+        try:
+            rows = session.execute(stmt).scalars().all()
+            return [_row_to_job(row) for row in rows]
+        finally:
+            session.close()
 
     def submit(self, job_type: str, params: Dict[str, Any], label: str = "") -> PipelineJob:
         if job_type not in JOB_TYPES:
@@ -162,86 +288,63 @@ class PipelineJobManager:
             label=label or job_type,
             params=params,
         )
+        self._insert_row(job)
         with self._lock:
             self._jobs[job.id] = job
-        self._persist(job, force=True)
         self._executor.submit(self._run_job, job.id)
-        logger.info("[流水线任务] 已提交 type=%s id=%s label=%s", job_type, job.id, job.label)
+        logger.info("[流水线任务] 已提交 type=%s id=%s label=%s owner=%s", job_type, job.id, job.label, self.owner_id)
         return job
 
     def publish(self, job_id: str, event: Dict[str, Any]) -> None:
-        job = self.get(job_id)
+        with self._lock:
+            job = self._jobs.get(job_id)
         if job is None:
             return
-        with job.cond:
-            event = {**event, "seq": job.next_seq}
-            job.next_seq += 1
-            event_type = event.get("type")
-            if event_type == "progress":
-                job.progress = {
-                    **job.progress,
-                    "value": event.get("value"),
-                    "message": event.get("message"),
-                }
-            elif event_type in {"started", "preprocessing", "batch"}:
-                job.progress = {
-                    **job.progress,
-                    "current": event.get("current") or event.get("stored_count"),
-                    "total": event.get("total") or event.get("total_count"),
-                    "message": event.get("message") or event_type,
-                    **{
-                        key: event[key]
-                        for key in (
-                            "elapsed_ms",
-                            "throughput_per_second",
-                            "eta_seconds",
-                            "retry_count",
-                            "concurrency",
-                        )
-                        if key in event
-                    },
-                }
-            elif event_type == "done":
-                job.status = "done"
-                job.result = {k: v for k, v in event.items() if k != "type"}
-                job.progress = {**job.progress, "value": 100, "message": "已完成"}
-            elif event_type == "error":
-                job.status = "error"
-                job.error = event.get("message") or "任务失败"
-            job.events.append(event)
-            if len(job.events) > MAX_EVENTS:
-                job.events = job.events[-MAX_EVENTS:]
-            job.updated_at = _utcnow()
-            self._persist(job, force=event_type in TERMINAL_STATUSES)
-            job.cond.notify_all()
-
-    def wait_events(self, job_id: str, after_seq: int, timeout: float = 1.0) -> List[Dict[str, Any]]:
-        """返回 seq 大于 after_seq 的事件。
-
-        用 seq 过滤而非位置下标：events 被截断（MAX_EVENTS）时，
-        落后的消费方会跳过已丢弃的事件继续跟进，而不是永久拿不到新事件。
-        """
-        job = self.get(job_id)
-        if job is None:
-            return []
-        with job.cond:
-            pending = [event for event in job.events if event.get("seq", 0) > after_seq]
-            if pending:
-                return pending
-            if job.status in TERMINAL_STATUSES:
-                return []
-            job.cond.wait(timeout)
-            return [event for event in job.events if event.get("seq", 0) > after_seq]
+        event_type = event.get("type")
+        if event_type == "progress":
+            job.progress = {
+                **job.progress,
+                "value": event.get("value"),
+                "message": event.get("message"),
+            }
+        elif event_type in {"started", "preprocessing", "batch"}:
+            job.progress = {
+                **job.progress,
+                "current": event.get("current") or event.get("stored_count"),
+                "total": event.get("total") or event.get("total_count"),
+                "message": event.get("message") or event_type,
+                **{
+                    key: event[key]
+                    for key in (
+                        "elapsed_ms",
+                        "throughput_per_second",
+                        "eta_seconds",
+                        "retry_count",
+                        "concurrency",
+                    )
+                    if key in event
+                },
+            }
+        elif event_type == "done":
+            job.status = "done"
+            job.result = {k: v for k, v in event.items() if k != "type"}
+            job.progress = {**job.progress, "value": 100, "message": "已完成"}
+        elif event_type == "error":
+            job.status = "error"
+            job.error = event.get("message") or "任务失败"
+        job.updated_at = _utcnow().isoformat()
+        self._update_row(job, force=event_type in TERMINAL_STATUSES)
+        if job.status == "error":
+            self._fail_job_placeholder(job_id, job.error or "任务失败")
 
     def _run_job(self, job_id: str) -> None:
-        job = self.get(job_id)
+        with self._lock:
+            job = self._jobs.get(job_id)
         if job is None:
             return
-        with job.cond:
-            job.status = "running"
-            job.updated_at = _utcnow()
-            job.cond.notify_all()
-        self._persist(job, force=True)
+        job.status = "running"
+        job.updated_at = _utcnow().isoformat()
+        self._update_row(job, force=True)
         try:
             from rag_workbench.studio.services.pipeline.pipeline_job_runners import run_pipeline_job
             run_pipeline_job(self, job)
@@ -250,6 +353,11 @@ class PipelineJobManager:
         except Exception as exc:
             logger.exception("[流水线任务] 执行失败 id=%s", job_id)
             self.publish(job.id, {"type": "error", "message": str(exc)})
+        finally:
+            # 终态后从写穿缓存摘除，读取路径回落数据库
+            with self._lock:
+                if self._jobs.get(job_id) is job:
+                    self._jobs.pop(job_id, None)
 
 
 _manager: Optional[PipelineJobManager] = None

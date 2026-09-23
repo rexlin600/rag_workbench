@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import logging
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -22,6 +23,10 @@ from sqlalchemy.orm import Session
 from rag_workbench.studio.models.pipeline_artifact import PipelineArtifact
 
 logger = logging.getLogger(__name__)
+
+# 当前线程正在执行的流水线任务ID：runner 线程入口设置，
+# register_artifact_safely 读取它把产物登记回填到对应占位行
+current_job_id: ContextVar[Optional[str]] = ContextVar("pipeline_job_id", default=None)
 
 # 阶段 → metadata 行内阶段信息键 / 下游阶段
 STAGE_INFO_KEY = {"load": "loading", "chunk": "chunk", "embed": "embedding"}
@@ -74,13 +79,20 @@ def register_artifact_safely(
     产物写盘后的登记入口：登记失败只告警不回滚主流程。
 
     session 为 None 时跳过（产物照常落盘，等待启动回填补登记）。
+    当前线程带有任务上下文（current_job_id）且存在 processing 占位行时，
+    优先把产物字段回填到占位行（列表页"处理中"记录转为完成态）；
+    无占位行时退回普通登记。
     """
     if session is None:
         return
     try:
-        ArtifactRegistryService(session).register(
-            stage, metadata, file_path, upstream_artifact_id
-        )
+        service = ArtifactRegistryService(session)
+        job_id = current_job_id.get()
+        if job_id and service.complete_placeholder(
+            job_id, stage, metadata, file_path, upstream_artifact_id
+        ):
+            return
+        service.register(stage, metadata, file_path, upstream_artifact_id)
     except Exception as exc:
         try:
             session.rollback()
@@ -89,6 +101,52 @@ def register_artifact_safely(
         logger.warning(
             "[产物登记] 登记失败 stage=%s path=%s 错误=%s", stage, file_path, exc
         )
+
+
+def insert_processing_placeholder_safely(
+    stage: str,
+    job_id: str,
+    label: str = "",
+    stage_params: Optional[Dict] = None,
+) -> None:
+    """
+    任务提交时插入 processing 占位行（自建会话）。
+
+    占位行 doc_id/file_path 为空、artifact_id 用 pending:{job_id} 哨兵；
+    失败只告警——任务照常执行，完成登记走 register 回退路径。
+    """
+    from rag_workbench.core.database import get_sync_db
+
+    sync_db = get_sync_db()
+    try:
+        ArtifactRegistryService(sync_db).insert_processing_placeholder(
+            stage, job_id, label, stage_params
+        )
+    except Exception as exc:
+        try:
+            sync_db.rollback()
+        except Exception:
+            pass
+        logger.warning("[产物登记] 占位行插入失败 stage=%s job=%s 错误=%s", stage, job_id, exc)
+    finally:
+        sync_db.close()
+
+
+def fail_placeholder_safely(job_id: str, error_message: str) -> None:
+    """任务失败时把 processing 占位行置为 failed（自建会话，幂等）"""
+    from rag_workbench.core.database import get_sync_db
+
+    sync_db = get_sync_db()
+    try:
+        ArtifactRegistryService(sync_db).fail_placeholder(job_id, error_message)
+    except Exception as exc:
+        try:
+            sync_db.rollback()
+        except Exception:
+            pass
+        logger.warning("[产物登记] 占位行置失败出错 job=%s 错误=%s", job_id, exc)
+    finally:
+        sync_db.close()
 
 
 def with_registry(fn, session: Optional[Session] = None):
@@ -191,6 +249,28 @@ class ArtifactRegistryService:
 
     # ---------- 登记 ----------
 
+    @staticmethod
+    def _apply_metadata(
+        row: PipelineArtifact,
+        stage: str,
+        metadata: Dict,
+        file_path: Path,
+        upstream_artifact_id: Optional[str],
+    ) -> None:
+        """把产物 metadata 行填充到登记行（register 与占位行回填共用）"""
+        row.stage = stage
+        row.artifact_id = str(metadata.get("id") or "")
+        row.doc_id = str(metadata.get("doc_id") or "") or None
+        row.doc_name = metadata.get("doc_name")
+        row.doc_category = metadata.get("doc_category")
+        row.doc_size = metadata.get("doc_size")
+        row.file_path = str(file_path)
+        row.file_size = _stat_file_size(file_path)
+        row.upstream_artifact_id = upstream_artifact_id
+        row.metadata_json = metadata
+        for key, value in _extract_stage_fields(stage, metadata).items():
+            setattr(row, key, value)
+
     def register(
         self,
         stage: str,
@@ -220,21 +300,93 @@ class ArtifactRegistryService:
             row = PipelineArtifact(stage=stage, artifact_id=artifact_id, doc_id=doc_id)
             self.session.add(row)
 
-        row.stage = stage
-        row.artifact_id = artifact_id
-        row.doc_id = doc_id
-        row.doc_name = metadata.get("doc_name")
-        row.doc_category = metadata.get("doc_category")
-        row.doc_size = metadata.get("doc_size")
-        row.file_path = str(file_path)
-        row.file_size = _stat_file_size(file_path)
-        row.upstream_artifact_id = upstream_artifact_id
-        row.metadata_json = metadata
-        for key, value in _extract_stage_fields(stage, metadata).items():
-            setattr(row, key, value)
+        self._apply_metadata(row, stage, metadata, file_path, upstream_artifact_id)
+        row.status = "completed"
+        row.error_message = None
 
         self.session.commit()
         return row
+
+    # ---------- 任务占位行（processing 可视化） ----------
+
+    def insert_processing_placeholder(
+        self,
+        stage: str,
+        job_id: str,
+        label: str = "",
+        stage_params: Optional[Dict] = None,
+    ) -> PipelineArtifact:
+        """插入 processing 占位行（任务提交时立即可见于列表页）"""
+        row = PipelineArtifact(
+            stage=stage,
+            artifact_id=f"pending:{job_id}",
+            doc_name=label or None,
+            stage_params=stage_params,
+            status="processing",
+            job_id=job_id,
+        )
+        self.session.add(row)
+        self.session.commit()
+        return row
+
+    def complete_placeholder(
+        self,
+        job_id: str,
+        stage: str,
+        metadata: Dict,
+        file_path: Path,
+        upstream_artifact_id: Optional[str] = None,
+    ) -> bool:
+        """
+        任务完成后回填占位行。返回是否原地回填；False 时调用方走 register 兜底。
+
+        - 占位行命中 → 原地回填真实产物字段并置 completed。
+        - 真实产物已有登记行（重跑同一产物的幂等场景）→ 删除占位行让位，
+          返回 False 由 register 更新既有行。
+        - 占位行不存在（提交时插入失败/已被删除）→ 返回 False，由 register
+          兜底登记，产物不因占位行缺失而失去列表可见性。
+        """
+        placeholder = self.session.execute(
+            select(PipelineArtifact).where(
+                PipelineArtifact.job_id == job_id,
+                PipelineArtifact.status == "processing",
+            )
+        ).scalars().first()
+        if placeholder is None:
+            return False
+
+        artifact_id = str(metadata.get("id") or "")
+        existing = self.find_by_artifact_id(artifact_id) if artifact_id else None
+        if existing is None:
+            existing = self.session.execute(
+                select(PipelineArtifact).where(PipelineArtifact.file_path == str(file_path))
+            ).scalars().first()
+        if existing is not None and existing.id != placeholder.id:
+            # 真实产物已有登记行：占位行让位，走 register 幂等更新
+            self.session.delete(placeholder)
+            self.session.commit()
+            return False
+
+        self._apply_metadata(placeholder, stage, metadata, file_path, upstream_artifact_id)
+        placeholder.status = "completed"
+        placeholder.error_message = None
+        self.session.commit()
+        return True
+
+    def fail_placeholder(self, job_id: str, error_message: str) -> int:
+        """把该任务的 processing 占位行置为 failed（幂等，返回更新行数）"""
+        from sqlalchemy import update
+
+        result = self.session.execute(
+            update(PipelineArtifact)
+            .where(
+                PipelineArtifact.job_id == job_id,
+                PipelineArtifact.status == "processing",
+            )
+            .values(status="failed", error_message=error_message[:2000])
+        )
+        self.session.commit()
+        return int(result.rowcount or 0)
 
     # ---------- 删除 ----------
 
