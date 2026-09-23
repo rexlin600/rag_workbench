@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import sys
+import warnings
 from logging.handlers import RotatingFileHandler
 
 from rag_workbench.utils.logging_ctx_util import request_id_var  # noqa: F401
@@ -239,7 +240,22 @@ def _build_file_handler() -> logging.Handler:
     return handler
 
 
+def _filter_third_party_warnings() -> None:
+    """静默第三方库的良性 UserWarning，避免污染业务日志。
+
+    langchain-openai 合并多次响应的 token_usage 时（RAGAS 评分的 n>1 拆分请求
+    会触发），遇到 provider 返回的嵌套明细为 null（如 cached_tokens/reasoning_tokens）
+    会发出 "Unexpected type for token usage: <class 'NoneType'>" 告警。该告警仅
+    影响合并后 llm_output 里 usage 明细的展示值，不影响评分与 token 统计；真正
+    的类型冲突（int/dict 混用）在源头单独抛 ValueError，不会被本过滤掩盖。
+    filterwarnings 每次调用都在过滤列表头部插入一条，重复安装无害且可自愈。
+    """
+    warnings.filterwarnings("ignore", message="Unexpected type for token usage")
+
+
 def configure_third_party_loggers() -> None:
+    _filter_third_party_warnings()
+
     # 配置根 logger：使所有通过 logging.getLogger(__name__) 创建、
     # 未显式调用 setup_logger 的业务模块日志能正常输出（propagate 到 root）。
     # setup_logger 创建的 logger 设置了 propagate=False，不受影响，不会重复输出。
