@@ -198,8 +198,8 @@ class RetrievalConfig(BaseModel):
         description="图作用域；空则运行时从当前知识库/collection 解析",
     )
     graph_store: str = Field(
-        "memory",
-        description="GraphStore 实现：memory | neo4j",
+        "neo4j",
+        description="GraphStorage 实现：neo4j（图谱必须是外部持久化基础设施，不再提供进程内 memory 后端；旧值 memory 会被归一化为 neo4j）",
     )
     sparse_quota_terms: int = Field(
         2, ge=0, le=10,
@@ -266,6 +266,14 @@ class RetrievalConfig(BaseModel):
         if v not in {"dense_only", "reject"}:
             raise ValueError("hybrid_fallback_strategy 仅支持 dense_only | reject")
         return v
+
+    @field_validator("graph_store")
+    @classmethod
+    def _normalize_graph_store(cls, v: str) -> str:
+        # 旧配置可能存有 memory；进程内记忆图后端已删除，统一归一化为 neo4j
+        if not v or v.strip().lower() == "memory":
+            return "neo4j"
+        return v.strip()
 
     @field_validator("parent_inject_mode")
     @classmethod

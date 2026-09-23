@@ -363,10 +363,9 @@
                     <label class="text-xs font-medium text-gray-700 shrink-0">存储</label>
                     <select v-model="config.retrieval_config.graph_store"
                       class="px-2 py-1 text-xs border border-gray-300 rounded-lg">
-                      <option value="memory">memory</option>
                       <option value="neo4j">neo4j</option>
                     </select>
-                    <span class="text-xs text-gray-400">默认关；跳数 2 / 块 20 / memory</span>
+                    <span class="text-xs text-gray-400">默认关；跳数 2 / 块 20 / neo4j</span>
                   </div>
                 </template>
               </ToggleCard>
@@ -1003,7 +1002,7 @@ const RETRIEVAL_DEFAULTS = {
   enable_graph_retrieve: false,
   graph_max_hops: 2,
   graph_result_limit: 20,
-  graph_store: 'memory' as 'memory' | 'neo4j',
+  graph_store: 'neo4j' as 'neo4j',
   sparse_quota_terms: 2,
   sparse_quota_top_k: 3,
   enable_parent_context: false,

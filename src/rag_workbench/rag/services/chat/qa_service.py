@@ -29,6 +29,7 @@ from rag_workbench.rag.services.configuration.required_prompt_template_service i
     render_required_template,
 )
 from rag_workbench.rag.services.retrieval import search_service as _search_service
+from rag_workbench.rag.services.retrieval.graph_retrieve import retrieve_graph_evidence
 from rag_workbench.rag.services.retrieval.search_types import (
     RerankSearchResponseData,
     SimilaritySearchRequest,
@@ -76,16 +77,6 @@ GENERATION_FAILED_ANSWER = "本次回答生成失败，请重试。"
 _TOKEN_COUNT_CHAR_LIMIT = 80_000
 
 
-def _result_count(payload: Any) -> int:
-    if payload is None:
-        return 0
-    results = payload.get("results") if isinstance(payload, dict) else getattr(payload, "results", None)
-    try:
-        return len(results or [])
-    except TypeError:
-        return 0
-
-
 def _to_stream_search_data(search_results: Any) -> Any:
     """SSE 检索结果去掉向量，避免数 MB JSON 卡死前端解析。"""
     if search_results is None:
@@ -125,8 +116,10 @@ def _pipeline_progress_plan(resolved: Any) -> list[dict[str, str]]:
         {"id": "resolve_config", "label": "解析配置"},
         {"id": "intent", "label": "意图识别"},
         {"id": "query_plan", "label": "规划检索"},
-        {"id": "dense_retrieval", "label": "稠密检索"},
     ]
+    if getattr(retrieval, "enable_graph_retrieve", False):
+        stages.append({"id": "graph_retrieval", "label": "图检索"})
+    stages.append({"id": "dense_retrieval", "label": "稠密检索"})
     if getattr(retrieval, "enable_hybrid_search", False):
         stages.extend([
             {"id": "sparse_retrieval", "label": "稀疏检索"},
@@ -588,240 +581,6 @@ class DocumentQAService:
             stats=stats,
         )
 
-    async def _prepare_qa_context_graph_stream(self, request: "DocumentQARequest") -> AsyncGenerator[dict, None]:
-        """通过 LangGraph astream_events 流式编排 RAG 前置流程，实时推送节点进度"""
-        from rag_workbench.rag.graph.graph import build_rag_graph
-
-        kb_snapshot = await self._apply_session_kb_snapshot(request)
-
-        graph = build_rag_graph(
-            session=self.session,
-            service=self,
-            request=request,
-        )
-
-        initial_state: dict = {
-            "question": request.question,
-            "kb_snapshot": kb_snapshot,
-            "original_query": "",
-            "config": None,
-            "intent": None,
-            "early_answer": None,
-            "early_reason": None,
-            "memory_context": "",
-            "memory_tokens": 0,
-            "memory_stats": {},
-            "query_text": request.question,
-            "search_results": None,
-            "search_time": 0.0,
-            "rerank_time": None,
-            "rerank_tokens": None,
-            "system_prompt": "",
-            "user_prompt": "",
-            "stats": None,
-            "trace_id": None,
-            "user_id": getattr(request, "user_id", None),
-            "trace": [],
-        }
-
-        _SKIP_NODES = {
-            "resolve_config", "preload_memory",
-            "inject_parent", "early_return", "complete",
-        }
-
-        def _build_step_label(node: str, output: dict) -> Optional[str]:
-            """将节点输出转化为用户可读的步骤描述。"""
-            if node == "classify_intent":
-                intent_map = {
-                    "rag": "识别为知识库问答",
-                    "chitchat": "识别为日常闲聊",
-                    "out_of_scope": "问题超出知识库范围",
-                    "no_retrieval": "识别为直接生成（无需检索）",
-                    "web_search": "识别为网络搜索（stub）",
-                    "quick_reply": "识别为快速回复/闲聊拦截",
-                }
-                return intent_map.get(output.get("intent", ""), "识别问题意图")
-
-            if node == "rewrite_query":
-                return "根据对话生成检索句" if output.get("rewrite_applied") else None
-
-            if node in ("retrieve", "vector_retrieve"):
-                return f"稠密检索，召回 {_result_count(output.get('search_results'))} 条"
-
-            if node == "bm25_retrieve":
-                count = _result_count(output.get("bm25_results"))
-                return f"稀疏检索，召回 {count} 条" if count else None
-
-            if node == "merge_results":
-                return f"RRF融合，保留 {_result_count(output.get('merged_results'))} 条"
-
-            if node == "rerank":
-                return f"重排精排，保留 {_result_count(output.get('search_results'))} 条"
-
-            if node == "top_k_filter":
-                return f"截取 Top-K，保留 {_result_count(output.get('search_results'))} 条"
-
-            if node == "web_search_retrieve":
-                triggered = output.get("web_search_triggered", False)
-                if triggered:
-                    sr = output.get("search_results")
-                    count = len(getattr(sr, "results", []) or [])
-                    return f"Web搜索降级，召回 {count} 条网络结果"
-                return None
-
-            return None
-
-        result = None
-        async for event in graph.astream_events(initial_state, config={"recursion_limit": 50}, version="v2"):
-            event_type = event["event"]
-            event_name = event["name"]
-
-            # 收集最终状态（LangGraph 1.x: on_chain_end + name=="LangGraph" 携带 data["output"]）
-            if event_type == "on_chain_end" and event_name == "LangGraph":
-                result = event.get("data", {}).get("output")
-
-            # 过滤链式事件，只关注节点级别事件
-            if event_type in ["on_chain_start", "on_chain_end"]:
-                if event_name in ["__start__", "__end__", "LangGraph"]:
-                    continue
-                if event_name in _SKIP_NODES:
-                    continue
-
-                label: Optional[str] = None
-                if event_type == "on_chain_end":
-                    try:
-                        output = event.get("data", {}).get("output") or {}
-                        label = _build_step_label(event_name, output)
-                    except Exception:
-                        pass
-
-                yield {
-                    "type": "node_progress",
-                    "data": {
-                        "node": event_name,
-                        "status": "start" if event_type == "on_chain_start" else "end",
-                        "label": label,
-                    }
-                }
-
-        if result is None:
-            # astream_events 未捕获最终状态时回退（不应再触发）
-            logger.warning("[Graph执行] astream_events 未返回最终结果，回退到 ainvoke")
-            result = await graph.ainvoke(initial_state, config={"recursion_limit": 50})
-
-        # 构建上下文并返回
-        ctx = _QAContext(
-            resolved=result.get("config"),
-            memory_context=result.get("memory_context", ""),
-            memory_tokens=result.get("memory_tokens", 0),
-            memory_stats=result.get("memory_stats", {}),
-            query_text=result.get("query_text", request.question),
-            original_query=result.get("original_query", request.question),
-            rewrite_applied=result.get("rewrite_applied", False),
-            use_history=bool(result.get("use_history", False)),
-            search_results=result.get("search_results"),
-            search_time=result.get("search_time", 0.0),
-            rerank_time=result.get("rerank_time"),
-            rerank_tokens=result.get("rerank_tokens"),
-            intent=result.get("intent", "rag"),
-            early_answer=result.get("early_answer"),
-            early_reason=result.get("early_reason"),
-            parent_stats=result.get("parent_stats") or {},
-            trace_id=result.get("trace_id", ""),
-            web_search_triggered=result.get("web_search_triggered", False),
-            pipeline_trace=result.get("trace") or None,
-            assembled_memory=result.get("assembled_memory"),
-        )
-
-        yield {
-            "type": "context_ready",
-            "context": ctx
-        }
-
-    async def _prepare_qa_context_graph(self, request: "DocumentQARequest") -> _QAContext:
-        """通过 LangGraph StateGraph 编排 RAG 前置流程（配置→意图→记忆→重写→检索）"""
-        from rag_workbench.rag.graph.graph import build_rag_graph
-
-        kb_snapshot = await self._apply_session_kb_snapshot(request)
-
-        graph = build_rag_graph(
-            session=self.session,
-            service=self,
-            request=request,
-        )
-
-        initial_state: dict = {
-            "question": request.question,
-            "kb_snapshot": kb_snapshot,
-            "original_query": "",
-            "config": None,
-            "intent": None,
-            "early_answer": None,
-            "early_reason": None,
-            "memory_context": "",
-            "memory_tokens": 0,
-            "memory_stats": {},
-            "query_text": request.question,
-            "search_results": None,
-            "search_time": 0.0,
-            "rerank_time": None,
-            "rerank_tokens": None,
-            "system_prompt": "",
-            "user_prompt": "",
-            "stats": None,
-            "trace_id": None,
-            "user_id": getattr(request, "user_id", None),
-            "trace": [],
-        }
-
-        # 使用 astream_events 替代 ainvoke，实现节点进度实时推送
-        result = None
-        async for event in graph.astream_events(initial_state, config={"recursion_limit": 50}, version="v2"):
-            event_type = event["event"]
-            event_name = event["name"]
-
-            # 收集最终状态（LangGraph 1.x: on_chain_end + name=="LangGraph" 携带 data["output"]）
-            if event_type == "on_chain_end" and event_name == "LangGraph":
-                result = event.get("data", {}).get("output")
-
-            # 过滤节点级别事件，记录执行进度日志
-            if event_type in ["on_chain_start", "on_chain_end"]:
-                if event_name in ["__start__", "__end__", "LangGraph"]:
-                    continue
-                if event_type == "on_chain_start":
-                    logger.debug("[Graph节点] 开始执行 节点=%s", event_name)
-                elif event_type == "on_chain_end":
-                    logger.debug("[Graph节点] 执行完成 节点=%s 耗时=%.3fs秒",
-                                 event_name, event.get("end_time", 0) - event.get("start_time", 0))
-
-        if result is None:
-            # astream_events 未捕获最终状态时回退（不应再触发）
-            logger.warning("[Graph执行] astream_events 未返回最终结果，回退到 ainvoke")
-            result = await graph.ainvoke(initial_state, config={"recursion_limit": 50})
-
-        return _QAContext(
-            resolved=result.get("config"),
-            memory_context=result.get("memory_context", ""),
-            memory_tokens=result.get("memory_tokens", 0),
-            memory_stats=result.get("memory_stats", {}),
-            query_text=result.get("query_text", request.question),
-            original_query=result.get("original_query", request.question),
-            rewrite_applied=result.get("rewrite_applied", False),
-            use_history=bool(result.get("use_history", False)),
-            search_results=result.get("search_results"),
-            search_time=result.get("search_time", 0.0),
-            rerank_time=result.get("rerank_time"),
-            rerank_tokens=result.get("rerank_tokens"),
-            intent=result.get("intent", "rag"),
-            early_answer=result.get("early_answer"),
-            early_reason=result.get("early_reason"),
-            parent_stats=result.get("parent_stats") or {},
-            trace_id=result.get("trace_id", ""),
-            web_search_triggered=result.get("web_search_triggered", False),
-            pipeline_trace=result.get("trace") or None,
-            assembled_memory=result.get("assembled_memory"),
-        )
-
     async def _prepare_qa_context(
         self,
         request: "DocumentQARequest",
@@ -917,6 +676,32 @@ class DocumentQAService:
         )
 
         # Step 3: 执行检索
+        # Step 3a（可选，默认关闭）：图检索 — link → expand → serialize，
+        # 图块经 must-recall 保送进精排候选池；失败 fail-open 不阻塞主链
+        graph_must_recall: List[Any] = []
+        if getattr(retrieval_config, "enable_graph_retrieve", False):
+            await report("graph_retrieval", "start", "正在执行图检索")
+            graph_start = time.time()
+            graph_items, graph_trace = await retrieve_graph_evidence(
+                query_text, retrieval_config, kb_snapshot
+            )
+            graph_must_recall = graph_items
+            graph_status = graph_trace.get("status")
+            graph_detail = {
+                "skipped": "图检索未启用",
+                "no_link": "未链接到图中实体",
+                "ok": f"图检索命中 {len(graph_items)} 块证据",
+                "error": "图检索失败，已跳过（fail-open）",
+            }.get(graph_status, "图检索完成")
+            await report("graph_retrieval", "end", graph_detail)
+            logger.info(
+                "[图检索] 状态=%s 作用域=%s 块数=%d 耗时秒=%.3f",
+                graph_status,
+                graph_trace.get("graph_id", "-"),
+                len(graph_items),
+                time.time() - graph_start,
+            )
+
         search_start = time.time()
         search_request = self._build_search_request(
             request=request,
@@ -929,6 +714,7 @@ class DocumentQAService:
             search_request,
             session=self.session,
             progress_callback=progress_callback,
+            must_recall_items=graph_must_recall,
         )
         rerank_time = None
         rerank_tokens = None

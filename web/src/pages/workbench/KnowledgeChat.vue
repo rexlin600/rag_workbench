@@ -234,7 +234,7 @@ function addProcessEvent(message: ChatMessage, event: ProcessEvent) {
   else message.processEvents?.push(event)
 }
 const PROCESS_LABELS: Record<string, string> = {
-  intent: '意图识别', query_plan: '检索规划', dense_retrieval: '向量检索',
+  intent: '意图识别', query_plan: '检索规划', graph_retrieval: '图检索', dense_retrieval: '向量检索',
   sparse_retrieval: '稀疏检索', rrf_fusion: 'RRF 融合', rerank: '精排', top_k: '证据筛选',
 }
 function applyProcessProgress(message: ChatMessage, payload: ProgressPayload) {

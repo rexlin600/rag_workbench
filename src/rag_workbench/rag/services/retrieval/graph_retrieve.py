@@ -1,0 +1,147 @@
+"""图检索前置步骤（G0）：实体链接 → 受限展开 → 序列化为证据块。
+
+默认关闭（``enable_graph_retrieve=false``）；开启时图块经 must-recall
+保送进精排候选池，不做与稠密/稀疏的等权 RRF 第三路。任何失败 fail-open，
+图路缺席不影响主链。
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+from typing import Any, Dict, List, Optional, Tuple
+
+from rag_workbench.engine.graph.domain_adapter import GraphDomainAdapter
+from rag_workbench.engine.graph.factory import GraphStorageFactory
+from rag_workbench.rag.services.retrieval.search_types import (
+    VectorSearchResultItem,
+)
+
+logger = logging.getLogger(__name__)
+
+# G0 无实体链接 LLM：抽取中文连续段（2~8 字）；整段匹配对无分隔的中文
+# 问句几乎链接不到实体，故对每段生成 2~8 字子串，由图存储按 name/aliases
+# 精确匹配过滤。子串按（出现位置，长度降序）排序——越早出现、越具体的
+# 候选越靠前。G2 将替换为问句实体链接。
+_NAME_PATTERN = re.compile(r"[\u4e00-\u9fff]{2,}")
+_MAX_NAME_SPAN = 8
+_MAX_CANDIDATE_NAMES = 96
+
+
+def extract_entity_candidates(query_text: str) -> List[str]:
+    """从检索句抽取候选实体名（子串去重，位置早者优先，最多 96 个）。"""
+    candidates: List[str] = []
+    seen: set[str] = set()
+    for run in _NAME_PATTERN.findall(query_text or ""):
+        max_len = min(len(run), _MAX_NAME_SPAN)
+        for start in range(0, len(run) - 1):
+            for span_len in range(min(max_len, len(run) - start), 1, -1):
+                span = run[start : start + span_len]
+                if span not in seen:
+                    seen.add(span)
+                    candidates.append(span)
+    return candidates[:_MAX_CANDIDATE_NAMES]
+
+
+def resolve_graph_id(retrieval_config: Any, kb_snapshot: Optional[Dict[str, Any]]) -> str:
+    """图作用域：显式 graph_id > 知识库快照的 collection 标识 > default。"""
+    explicit = (getattr(retrieval_config, "graph_id", None) or "").strip()
+    if explicit:
+        return explicit
+    snapshot = kb_snapshot or {}
+    return str(
+        snapshot.get("collection_name")
+        or snapshot.get("collection_id")
+        or "default"
+    )
+
+
+def _collect_sync(
+    adapter: GraphDomainAdapter,
+    graph_id: str,
+    query_text: str,
+    hops: int,
+    limit: int,
+    edge_types: Optional[List[str]],
+) -> List[VectorSearchResultItem]:
+    """同步链路：link → expand → serialize → 证据块（Neo4j 驱动为同步 IO）。"""
+    names = extract_entity_candidates(query_text)
+    linked = adapter.link_entities(graph_id, names) if names else []
+    if not linked:
+        return []
+
+    subgraph = adapter.expand(
+        graph_id,
+        [e.id for e in linked],
+        hops=hops,
+        edge_types=edge_types,
+        limit=max(limit * 5, 50),
+    )
+    blocks = adapter.serialize_subgraph(graph_id, subgraph)[:limit]
+
+    items: List[VectorSearchResultItem] = []
+    for rank, block in enumerate(blocks, start=1):
+        key = block.stable_key or block.chunk_id or str(rank)
+        items.append(
+            VectorSearchResultItem(
+                id=f"graph:{key}",
+                content=block.content,
+                score=0.0,
+                rank=rank,
+                custom_fields={
+                    "source": "graph",
+                    "doc_id": block.doc_id,
+                    "chunk_id": block.chunk_id,
+                    "must_recall": True,
+                    "entity_ids": block.entity_ids,
+                    "relation_ids": block.relation_ids,
+                },
+            )
+        )
+    return items
+
+
+async def retrieve_graph_evidence(
+    query_text: str,
+    retrieval_config: Any,
+    kb_snapshot: Optional[Dict[str, Any]] = None,
+    adapter: Optional[GraphDomainAdapter] = None,
+) -> Tuple[List[VectorSearchResultItem], Dict[str, Any]]:
+    """执行图检索并返回 (证据块列表, trace)。
+
+    Args:
+        query_text: 改写后的检索句。
+        retrieval_config: 已解析的 RetrievalConfig（读 enable_graph_retrieve 等开关）。
+        kb_snapshot: 会话知识库快照（graph_id 兜底解析用）。
+        adapter: 可注入的图适配器（测试用）；缺省按 graph_store 配置创建。
+
+    Returns:
+        (items, trace)。开关关闭返回 ``([], {"status": "skipped"})``；
+        任何异常 fail-open 返回 ``([], {"status": "error", "error": ...})``。
+    """
+    if not getattr(retrieval_config, "enable_graph_retrieve", False):
+        return [], {"status": "skipped"}
+
+    try:
+        if adapter is None:
+            store_name = getattr(retrieval_config, "graph_store", None) or "neo4j"
+            adapter = GraphStorageFactory.get_adapter(store_name, {})
+        graph_id = resolve_graph_id(retrieval_config, kb_snapshot)
+        hops = int(getattr(retrieval_config, "graph_max_hops", 2) or 2)
+        limit = int(getattr(retrieval_config, "graph_result_limit", 20) or 20)
+        edge_types = list(
+            getattr(retrieval_config, "graph_edge_type_allowlist", None) or []
+        )
+
+        items = await asyncio.to_thread(
+            _collect_sync, adapter, graph_id, query_text, hops, limit, edge_types or None
+        )
+        return items, {
+            "status": "ok" if items else "no_link",
+            "graph_id": graph_id,
+            "hops": hops,
+            "block_count": len(items),
+        }
+    except Exception as e:  # fail-open：图路缺席不阻塞主链
+        logger.exception("[图检索] fail-open 错误=%s", e)
+        return [], {"status": "error", "error": str(e)}

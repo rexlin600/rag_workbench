@@ -1222,6 +1222,141 @@ class TestSparseQuotaWithRerank:
         assert set(pool_ids) == {"d0", "shared"}
 
 
+class TestExternalMustRecallItems:
+    """G0 图检索保底块：开精排时并入精排池参与打分；未开精排时置于头部截入 top_k。"""
+
+    @staticmethod
+    def _graph_item(item_id: str = "graph:r1") -> VectorSearchResultItem:
+        return VectorSearchResultItem(
+            id=item_id,
+            content="张三丰 -[师承]-> 张翠山",
+            score=0.0,
+            raw_score=0.0,
+            rank=1,
+            custom_fields={
+                "source": "graph",
+                "doc_id": "d1",
+                "chunk_id": "c1",
+                "must_recall": True,
+            },
+        )
+
+    async def test_graph_items_join_rerank_pool_when_rerank_enabled(self):
+        request = _make_request(
+            top_k=5, rerank_provider="cohere", rerank_model="rerank-v3", recall_top_k=10,
+        )
+        dense_result = _make_raw_store_results([_make_vector_result_item("d0", 0.9)])
+
+        mock_store = MagicMock()
+        mock_store.similarity_search.return_value = dense_result
+        mock_store.get_capabilities.return_value = MagicMock(hybrid_search="none")
+
+        mock_rerank_response = MagicMock()
+        mock_rerank_response.results = [
+            MagicMock(
+                id="d0", original_rank=1, original_score=0.9, original_raw_score=0.9,
+                rerank_score=0.95, rerank_rank=1, score_delta=0.05, rank_delta=0,
+                content="content_d0", metadata={}, custom_fields={}, provider_raw_data=None,
+            ),
+        ]
+        mock_rerank_response.execution_time = 0.05
+        mock_rerank_response.recall_count = 2
+        mock_rerank_response.rerank_count = 1
+        mock_rerank_response.rerank_tokens = 10
+        mock_rerank_strategy = MagicMock()
+        mock_rerank_strategy.rerank = AsyncMock(return_value=mock_rerank_response)
+
+        async def mock_to_thread(func, *args, **kwargs):
+            if func is mock_store.similarity_search:
+                return dense_result
+            return [0.1] * 1024
+
+        with (
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+                  return_value=MagicMock()),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+                  return_value=mock_store),
+            patch("rag_workbench.rag.services.retrieval.search_service.RerankStrategyFactory.create",
+                  return_value=mock_rerank_strategy),
+            patch("asyncio.to_thread", side_effect=mock_to_thread),
+        ):
+            from rag_workbench.rag.services.retrieval import search_service
+            result = await search_service.search(
+                request, session=None, must_recall_items=[self._graph_item()]
+            )
+
+        # 图块进入精排入参，保送不绕过排序
+        pool_ids = [
+            item.id for item in mock_rerank_strategy.rerank.call_args.kwargs["search_results"]
+        ]
+        assert set(pool_ids) == {"d0", "graph:r1"}
+        assert isinstance(result, RerankSearchResponseData)
+
+    async def test_graph_items_placed_at_head_without_rerank(self):
+        request = _make_request(top_k=2)
+        # 主路 3 条结果；图块 1 条。头部保送后 top_k 窗口 = 图块 + 1 条主路结果
+        dense_result = _make_raw_store_results(
+            [_make_vector_result_item(f"v{i}", 0.9 - i * 0.1) for i in range(3)]
+        )
+
+        mock_store = MagicMock()
+        mock_store.similarity_search.return_value = dense_result
+        mock_store.get_capabilities.return_value = MagicMock(hybrid_search="none")
+
+        async def mock_to_thread(func, *args, **kwargs):
+            if func is mock_store.similarity_search:
+                return dense_result
+            return [0.1] * 1024
+
+        with (
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+                  return_value=MagicMock()),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+                  return_value=mock_store),
+            patch("asyncio.to_thread", side_effect=mock_to_thread),
+        ):
+            from rag_workbench.rag.services.retrieval import search_service
+            result = await search_service.search(
+                request,
+                session=None,
+                must_recall_items=[self._graph_item("graph:r1")],
+            )
+
+        assert isinstance(result, VectorSearchResponseData)
+        ids = [item.id for item in result.results]
+        assert ids == ["graph:r1", "v0"]
+        head = result.results[0]
+        assert head.custom_fields["source"] == "graph"
+        assert head.custom_fields["must_recall"] is True
+
+    async def test_no_external_items_keeps_behavior_unchanged(self):
+        """不传 must_recall_items 时行为与原路径完全一致。"""
+        request = _make_request(top_k=2)
+        dense_result = _make_raw_store_results(
+            [_make_vector_result_item(f"v{i}", 0.9 - i * 0.1) for i in range(3)]
+        )
+        mock_store = MagicMock()
+        mock_store.similarity_search.return_value = dense_result
+        mock_store.get_capabilities.return_value = MagicMock(hybrid_search="none")
+
+        async def mock_to_thread(func, *args, **kwargs):
+            if func is mock_store.similarity_search:
+                return dense_result
+            return [0.1] * 1024
+
+        with (
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+                  return_value=MagicMock()),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+                  return_value=mock_store),
+            patch("asyncio.to_thread", side_effect=mock_to_thread),
+        ):
+            from rag_workbench.rag.services.retrieval import search_service
+            result = await search_service.search(request, session=None)
+
+        assert [item.id for item in result.results] == ["v0", "v1"]
+
+
 class TestCreateEmbedFnWithSession:
     async def test_create_embed_fn_with_session_loads_config(self):
         """create_embed_fn 在 session 不为 None 时加载嵌入配置"""

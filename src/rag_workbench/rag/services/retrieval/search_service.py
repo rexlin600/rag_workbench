@@ -15,7 +15,7 @@ from rag_workbench.engine.embed.factory import EmbeddingStrategyFactory
 from rag_workbench.engine.rerank.factory import RerankStrategyFactory
 from rag_workbench.engine.sparse_encoder import _tokenize, pick_quota_terms
 from rag_workbench.engine.vector.search.factory import VectorStoreStrategyFactory
-from rag_workbench.rag.services.retrieval.rrf import rrf_fuse
+from rag_workbench.rag.services.retrieval.rrf import merge_required_candidates, rrf_fuse
 from rag_workbench.rag.services.retrieval.search_types import (
     RerankResultItem,
     RerankSearchResponseData,
@@ -127,8 +127,15 @@ async def search(
     request: SimilaritySearchRequest,
     session: Optional[AsyncSession] = None,
     progress_callback: Optional[Callable[[str, str, Optional[str]], Awaitable[None]]] = None,
+    must_recall_items: Optional[List[VectorSearchResultItem]] = None,
 ) -> Union[VectorSearchResponseData, RerankSearchResponseData]:
-    """向量相似度检索（含可选 BM25 RRF 融合和可选 Rerank）。"""
+    """向量相似度检索（含可选 BM25 RRF 融合和可选 Rerank）。
+
+    Args:
+        must_recall_items: 调用方预计算的保底证据块（G0 图检索产物）。开启精排时
+            并入精排候选池参与打分（保送不绕过排序）；未开精排时置于候选头部
+            截入 top_k。与稀疏配额保底同一通道。
+    """
 
     async def report(phase: str, status: str, detail: Optional[str] = None) -> None:
         if progress_callback is not None:
@@ -468,6 +475,10 @@ async def search(
 
     if sparse_path_used:
         must_recall_candidates = await _collect_sparse_quota_candidates()
+    # 调用方预计算保底块（图检索）与稀疏配额共用 must-recall 通道
+    external_must_recall = [m for m in (must_recall_items or []) if m.id]
+    if external_must_recall:
+        must_recall_candidates = [*external_must_recall, *must_recall_candidates]
 
     search_time_ms = (time.time() - search_start) * 1000
 
@@ -561,6 +572,10 @@ async def search(
 
     # No rerank — 截取 top_k（keep_candidates 时保留截断前候选池供父块回补）
     candidates = results if request.keep_candidates else None
+    if external_must_recall:
+        # 未开精排时无重打分机会：外部保底块（图检索）置于候选头部截入 top_k，
+        # 对齐旧 merge_results 对图块的保送语义
+        results = merge_required_candidates(results, external_must_recall, request.top_k)
     await report("top_k", "start", "正在筛选最终证据")
     results = results[:request.top_k]
     await report("top_k", "end", f"已筛选 {len(results)} 条证据")
