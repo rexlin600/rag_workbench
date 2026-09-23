@@ -34,7 +34,7 @@ import rag_workbench.models  # noqa: F401, E402
 import rag_workbench.rag.models  # noqa: F401, E402
 import rag_workbench.studio.models  # noqa: F401, E402
 from rag_workbench.core.config import APP_NAME, APP_VERSION, CORS_ORIGINS  # noqa: E402
-from rag_workbench.core.database import check_db_connection, close_database, init_db  # noqa: E402
+from rag_workbench.core.database import check_db_connection, close_database, engine, init_db  # noqa: E402
 from rag_workbench.core.logger import configure_third_party_loggers, setup_logger  # noqa: E402
 from rag_workbench.core.middleware import RequestIdMiddleware  # noqa: E402
 from rag_workbench.core.openapi import (  # noqa: E402
@@ -89,14 +89,28 @@ async def lifespan(app: FastAPI):
                 await init_db()
                 logger.info("[启动] 数据库初始化完成")
 
-                # 产物登记表存量回填：为升级前已产生的产物文件补登记（幂等）
+                # 产物登记表存量回填：为升级前已产生的产物文件补登记（幂等）。
+                # 多 worker 下用 PG 咨询锁保证只回填一次（sqlite 测试库跳过锁）
                 try:
                     import asyncio as _backfill_asyncio
+
+                    from sqlalchemy import text as _text
 
                     from rag_workbench.studio.services.pipeline.artifact_registry_service import (
                         backfill_artifacts_from_dirs,
                     )
-                    registered = await _backfill_asyncio.to_thread(backfill_artifacts_from_dirs)
+
+                    async def _backfill_locked():
+                        if engine.dialect.name == "postgresql":
+                            async with engine.connect() as _conn:
+                                await _conn.execute(_text("SELECT pg_advisory_lock(94001)"))
+                                try:
+                                    return await _backfill_asyncio.to_thread(backfill_artifacts_from_dirs)
+                                finally:
+                                    await _conn.execute(_text("SELECT pg_advisory_unlock(94001)"))
+                        return await _backfill_asyncio.to_thread(backfill_artifacts_from_dirs)
+
+                    registered = await _backfill_locked()
                     if registered:
                         logger.info("[启动] 产物登记存量回填完成 数量=%d", registered)
                 except Exception as e:
@@ -120,16 +134,9 @@ async def lifespan(app: FastAPI):
     )
     logger.info("[启动] app_context 注入完成")
 
-    if os.getenv("TESTING") != "true":
-        try:
-            from rag_workbench.rag.services.eval.eval_run_service import EvalRunService
-
-            async with _AsyncSessionLocal() as session:
-                n = await EvalRunService(session).fail_orphaned_runs()
-            if n:
-                logger.info("[启动] 已将 %d 条中断的评测任务标记为失败", n)
-        except Exception as e:
-            logger.warning("[启动] 回收中断评测任务失败 错误=%s", e)
+    # 评测执行已拆至独立 eval worker 进程：中断评测的回收改由 worker
+    # 启动时按心跳判定（eval_worker_claim.fail_stale_runs），API 侧不再
+    # "启动即回收"——多 worker 下那会误杀其他进程正在执行的 run。
 
     yield
 

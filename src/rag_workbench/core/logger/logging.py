@@ -227,7 +227,9 @@ def _build_stream_handler() -> logging.Handler:
 
 
 def _build_file_handler() -> logging.Handler:
-    log_file = LOG_DIR / "rag_workbench.log"
+    # 独立进程（如 eval worker）通过 RAGWB_LOG_FILENAME 使用各自的日志文件，
+    # 避免多个进程的 RotatingFileHandler 争抢同一文件的轮转
+    log_file = LOG_DIR / os.getenv("RAGWB_LOG_FILENAME", "rag_workbench.log")
     handler = RotatingFileHandler(
         log_file,
         maxBytes=10 * 1024 * 1024,

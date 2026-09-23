@@ -394,6 +394,10 @@ class EvalRunService(BaseService):
         run.finished_at = None
         run.scored_items = 0
         run.eval_tokens_used = 0
+        # 清掉上一轮的领取痕迹，交回 pending 池由 eval worker 重新领取
+        run.claimed_by = None
+        run.claimed_at = None
+        run.heartbeat_at = None
         run.avg_faithfulness = None
         run.avg_answer_relevancy = None
         run.avg_context_precision = None

@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# RAG Workbench 后端本地启动（只起 API）
+# RAG Workbench 后端本地启动（API + 评测 worker）
 # 用法: ./start-local.sh
 # 前端请另开终端: web/start-local.sh
 #
 # 可选:
-#   SKIP_SYNC=1     跳过 install.sh
-#   HOST / PORT     覆盖监听地址与端口
+#   SKIP_SYNC=1          跳过 install.sh
+#   HOST / PORT          覆盖监听地址与端口
+#   WORKERS=N            N>1 时以多 worker 无热重载启动（稳定模式，
+#                        验证并发隔离与真实体验）；默认 1 = 单 worker + --reload
+#   SKIP_EVAL_WORKER=1   不启动评测 worker（调试用）
 
 set -euo pipefail
 
@@ -30,11 +33,15 @@ warn()  { echo -e "${YELLOW}[!]${NC} $*"; }
 error() { echo -e "${RED}[✗]${NC} $*"; }
 
 BACKEND_PID=""
+WORKER_PID=""
 
 cleanup() {
     trap - INT TERM EXIT
     echo ""
     echo "正在停止后端..."
+    if [[ -n "${WORKER_PID}" ]] && kill -0 "${WORKER_PID}" 2>/dev/null; then
+        kill "${WORKER_PID}" 2>/dev/null || true
+    fi
     if [[ -n "${BACKEND_PID}" ]] && kill -0 "${BACKEND_PID}" 2>/dev/null; then
         kill "${BACKEND_PID}" 2>/dev/null || true
     fi
@@ -141,6 +148,7 @@ echo ""
 
 HOST="${HOST:-$(read_dotenv "$SRC_DIR/.env" HOST 0.0.0.0)}"
 PORT="${PORT:-$(read_dotenv "$SRC_DIR/.env" PORT "$DEFAULT_BACKEND_PORT")}"
+WORKERS="${WORKERS:-1}"
 
 if [[ ! -f "$SRC_DIR/main.py" ]]; then
     error "缺少 $SRC_DIR/main.py"
@@ -151,6 +159,16 @@ export PYTHONPATH="$(cd "$SRC_DIR/.." && pwd)${PYTHONPATH:+:$PYTHONPATH}"
 
 trap cleanup INT TERM EXIT
 
+# uvicorn 的 --reload 与 --workers 互斥：dev 默认单 worker 热重载；
+# WORKERS>1 走稳定模式（无热重载），验证多 worker 隔离
+UVICORN_ARGS=(--host "$HOST" --port "$PORT" --timeout-graceful-shutdown 3 --app-dir "$(cd "$SRC_DIR/.." && pwd)")
+if [[ "$WORKERS" -gt 1 ]]; then
+    UVICORN_ARGS+=(--workers "$WORKERS")
+    warn "WORKERS=$WORKERS 稳定模式：无热重载"
+else
+    UVICORN_ARGS+=(--reload)
+fi
+
 echo "── 启动后端 ──────────────────────────────"
 echo "工作目录: $SRC_DIR"
 echo "按 Ctrl+C 停止"
@@ -159,12 +177,7 @@ echo ""
 
 (
     cd "$SRC_DIR"
-    PYTHONUNBUFFERED=1 "$VENV_PYTHON" -m uvicorn rag_workbench.main:app \
-        --host "$HOST" \
-        --port "$PORT" \
-        --reload \
-        --timeout-graceful-shutdown 3 \
-        --app-dir "$(cd "$SRC_DIR/.." && pwd)"
+    PYTHONUNBUFFERED=1 "$VENV_PYTHON" -m uvicorn rag_workbench.main:app "${UVICORN_ARGS[@]}"
 ) &
 BACKEND_PID=$!
 
@@ -174,6 +187,16 @@ if ! wait_for_port "$PORT" "后端 API"; then
 fi
 info "后端已启动  http://127.0.0.1:${PORT}/docs （Scalar）"
 echo ""
+
+if [[ "${SKIP_EVAL_WORKER:-0}" != "1" ]]; then
+    (
+        cd "$SRC_DIR"
+        PYTHONUNBUFFERED=1 "$VENV_PYTHON" -m rag_workbench.eval_worker
+    ) &
+    WORKER_PID=$!
+    info "评测 worker 已启动 (PID ${WORKER_PID}，日志见 runtime/logs/eval_worker.log)"
+    echo ""
+fi
 echo "=========================================="
 echo "  API 文档 (Scalar): http://127.0.0.1:${PORT}/docs"
 echo "  前端请另开终端: $ROOT_DIR/web/start-local.sh"
