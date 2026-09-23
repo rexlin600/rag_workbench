@@ -412,8 +412,9 @@
       :title="deleteTarget?.doc_name || ''"
       message="确定要删除该嵌入文档吗？此操作不可恢复。"
       :loading="deletingIds.includes(deleteTarget?.id || '')"
+      :error="deleteError"
       @confirm="handleDeleteConfirm"
-      @cancel="deleteTarget = null"
+      @cancel="resetDeleteState"
     />
     </div>
   </div>
@@ -478,6 +479,8 @@ const loadingDetail = ref(false)
 const deletingIds = ref<string[]>([])
 const showDeleteDialog = ref(false)
 const deleteTarget = ref<EmbeddedDocumentListItem | null>(null)
+// 删除失败信息直接展示在确认弹窗内（而非右上角 toast），便于用户就地重试
+const deleteError = ref('')
 const currentPage = ref(1)
 const pageSize = ref(10)
 const pagination = ref({
@@ -622,8 +625,15 @@ const changeDetailPage = (page: number) => {
 
 // 确认删除
 const confirmDelete = (doc: EmbeddedDocumentListItem) => {
+  deleteError.value = ''
   deleteTarget.value = doc
   showDeleteDialog.value = true
+}
+
+// 关闭弹窗/取消时清空弹窗内错误
+const resetDeleteState = () => {
+  deleteError.value = ''
+  deleteTarget.value = null
 }
 
 // 删除确认回调
@@ -632,7 +642,7 @@ const handleDeleteConfirm = async () => {
   await handleDelete(deleteTarget.value.id)
 }
 
-// 删除文档
+// 删除文档；失败信息展示在确认弹窗内（嵌入为末端阶段，无下游产物）
 const handleDelete = async (embed_file_id: string) => {
   deletingIds.value.push(embed_file_id)
   try {
@@ -642,13 +652,13 @@ const handleDelete = async (embed_file_id: string) => {
       loadEmbeddedDocuments()
       // 关闭弹窗
       showDeleteDialog.value = false
-      deleteTarget.value = null
+      resetDeleteState()
     } else {
-      toast.error(res.message || '删除失败')
+      deleteError.value = res.message || '删除失败'
     }
   } catch (error: unknown) {
     const err = error as { response?: { data?: { detail?: string } } };
-    toast.error(err.response?.data?.detail || '删除嵌入文档失败')
+    deleteError.value = err.response?.data?.detail || '删除嵌入文档失败'
   } finally {
     deletingIds.value = deletingIds.value.filter((id) => id !== embed_file_id)
   }

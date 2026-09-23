@@ -129,12 +129,6 @@
             >
               {{ strategyBanner }}
             </p>
-            <p
-              v-if="selectedDocument && !supportsRecordChunk"
-              class="text-xs text-gray-400 leading-relaxed"
-            >
-              「按记录切分」仅适用于 JSON / JSONL / CSV / Excel 等按行数据，当前文档不可选。
-            </p>
           </div>
 
           <div v-if="mainParameters.length > 0" class="space-y-2 pt-2 border-t border-gray-100">
@@ -235,6 +229,44 @@
                 :cols="1"
                 @update:model-value="handleChunkStrategyParamsUpdate"
               />
+            </div>
+
+            <!-- 切分示例：用当前分隔符参数对文档开头实切，验证分割形式 -->
+            <div
+              v-if="isSimpleStrategy && canPreviewSeparator"
+              class="bg-purple-50/30 border border-purple-100 rounded-lg px-3 py-2.5 space-y-1.5"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-xs text-purple-600 font-medium">
+                  切分示例
+                  <span class="text-[11px] text-purple-400 font-normal">· 当前参数实切，验证分割形式</span>
+                </p>
+                <p v-if="previewResult" class="text-[11px] text-purple-400 shrink-0">
+                  样本切出 {{ previewResult.sample_chunk_count }} 块
+                </p>
+              </div>
+              <p v-if="previewLoading" class="text-[11px] text-purple-400">正在试切…</p>
+              <p v-else-if="previewError" class="text-[11px] text-red-600 leading-4">{{ previewError }}</p>
+              <div v-else-if="previewResult && previewResult.examples.length > 0" class="space-y-1.5">
+                <div
+                  v-for="ex in previewResult.examples"
+                  :key="ex.index"
+                  class="bg-white border border-purple-100 rounded-md px-2.5 py-1.5"
+                >
+                  <div class="flex items-center gap-1.5">
+                    <span class="w-4 h-4 rounded-full bg-purple-100 text-purple-700 text-[10px] font-bold flex items-center justify-center shrink-0">{{ ex.index }}</span>
+                    <span class="text-[11px] text-gray-500">第 {{ ex.index }} 块 · {{ ex.char_count }} 字</span>
+                    <span v-if="ex.content_truncated" class="text-[10px] text-gray-400">（示例截取前 {{ ex.content.length }} 字）</span>
+                  </div>
+                  <p class="text-[11px] text-gray-700 leading-4 mt-1 break-words">{{ ex.content }}<span v-if="ex.content_truncated" class="text-purple-400">……</span></p>
+                </div>
+                <p class="text-[10px] text-gray-400 leading-4">
+                  样本取自文档开头{{ previewResult.sample_truncated ? '（超长部分已截断）' : '' }}；正式切块按同一规则处理全部 {{ previewResult.source_item_count }} 条。
+                </p>
+              </div>
+              <p v-else-if="previewResult" class="text-[11px] text-amber-600 leading-4">
+                当前参数没有切出任何块，请检查分隔符是否与文档内容匹配。
+              </p>
             </div>
           </template>
           <div v-else class="flex-1 flex items-center justify-center text-xs text-gray-300 min-h-[160px]">
@@ -391,7 +423,7 @@ import {
   getLoadedDocuments,
   type LoadedDocumentListItem,
 } from "@/services/pipeline/loadedDocumentApi";
-import { chunkDocumentStream, validateSeparator, type ChunkDocumentResponse, type ValidateSeparatorResponse } from "@/services/pipeline/chunkDocumentApi";
+import { chunkDocumentStream, validateSeparator, previewSeparatorChunks, type ChunkDocumentResponse, type ValidateSeparatorResponse } from "@/services/pipeline/chunkDocumentApi";
 import { getChunkedDocumentDetail } from "@/services/pipeline/chunkedDocumentApi";
 import { getDocumentLoaderByCode, type DocumentLoader } from "@/services/configuration/documentLoaderApi";
 import { getLocalEmbeddingModels, type EmbeddingModel } from "@/services/ai-config/embeddingModelApi";
@@ -408,7 +440,7 @@ import {
   extractDefaultValues,
 } from "@/utils/parameterConverter";
 import { useResumePipelineJob } from "@/composables/useResumePipelineJob";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 const logger = createLogger("DocumentChunk");
 
@@ -706,7 +738,7 @@ const simpleNumberParams = computed<ParameterDefinition[]>(() =>
 );
 
 const simpleMergeRule =
-  '开启：相邻片段依次拼接回一个块，直到达到块大小上限（保留分隔符）；关闭：按条切，每个片段独立成块，块大小仅作为超长片段的二次切割上限。';
+  '开启：相邻片段依次拼接回一个块，直到达到块大小上限。';
 
 const updateSimpleNumberParam = (name: string, raw: string) => {
   const value = raw === '' ? undefined : Number(raw)
@@ -888,6 +920,83 @@ const handleValidateSeparator = async () => {
     showValidateDialog.value = true;
   }
 };
+
+// ==================== 切分示例（递归切块：分隔符实切预览） ====================
+interface SeparatorPreviewExample {
+  index: number
+  char_count: number
+  content: string
+  content_truncated: boolean
+}
+
+interface SeparatorPreviewData {
+  source_item_count: number
+  sample_item_count: number
+  sample_chunk_count: number
+  sample_truncated: boolean
+  examples: SeparatorPreviewExample[]
+}
+
+const previewLoading = ref(false);
+const previewResult = ref<SeparatorPreviewData | null>(null);
+const previewError = ref<string | null>(null);
+let previewTimer: ReturnType<typeof setTimeout> | null = null;
+let previewRequestId = 0;
+
+// 递归切块且已选文档、已填分隔符时才展示/请求示例
+const canPreviewSeparator = computed(() => {
+  if (!showChunkDialog.value || !isSimpleStrategy.value || !selectedDocument.value) return false;
+  const sep = chunkStrategyParamsDict.value['separators'];
+  return typeof sep === 'string' ? sep.trim().length > 0 : Array.isArray(sep) && sep.length > 0;
+});
+
+const fetchSeparatorPreview = async () => {
+  if (!canPreviewSeparator.value || !selectedDocument.value) return;
+  const requestId = ++previewRequestId;
+  const fileId = selectedDocument.value.doc_id;
+  const paramsSnapshot = { ...chunkStrategyParamsDict.value };
+  previewLoading.value = true;
+  previewError.value = null;
+  try {
+    const resp = await previewSeparatorChunks(fileId, paramsSnapshot, 2);
+    if (requestId !== previewRequestId) return; // 参数已变化，丢弃过期结果
+    if (resp.success && resp.data) {
+      previewResult.value = resp.data;
+    } else {
+      previewResult.value = null;
+      previewError.value = resp.error || '试切失败，请检查分隔符设置';
+    }
+  } catch (e: any) {
+    if (requestId !== previewRequestId) return;
+    previewResult.value = null;
+    previewError.value = e?.response?.data?.detail || e?.message || '试切请求失败';
+  } finally {
+    if (requestId === previewRequestId) previewLoading.value = false;
+  }
+};
+
+// 分隔符 / 相关参数 / 文档变化后 400ms 防抖自动试切
+watch(
+  [
+    canPreviewSeparator,
+    () => JSON.stringify(chunkStrategyParamsDict.value),
+    () => selectedDocument.value?.doc_id,
+  ],
+  ([enabled]) => {
+    if (previewTimer) clearTimeout(previewTimer);
+    if (!enabled) {
+      previewResult.value = null;
+      previewError.value = null;
+      return;
+    }
+    previewTimer = setTimeout(fetchSeparatorPreview, 400);
+  },
+  { immediate: true }
+);
+
+onBeforeUnmount(() => {
+  if (previewTimer) clearTimeout(previewTimer);
+});
 
 // 切块结果
 const chunkResult = ref<ChunkDocumentResponse['data'] | null>(null);

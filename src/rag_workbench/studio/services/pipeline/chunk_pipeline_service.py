@@ -115,6 +115,16 @@ class ChunkDocumentService:
             else:
                 documents.append(doc_data)
 
+        # 按记录切分前置校验：数据里必须真有 record，否则开始前就给出明确提示
+        if chunk_strategy_code == RECORD_STRATEGY_CODE and not any(
+            doc.metadata.get("record") for doc in documents
+        ):
+            raise ValueError(
+                "该文档的加载结果不含结构化 record，无法按记录切分。"
+                "JSON 数组文件请用 JSON 加载器重新加载（会自动把每个对象识别为一条记录），"
+                "或在加载参数中设置 jq_schema=.[] 后重新加载。"
+            )
+
         loader_id = loading_info.get("loading_code")
         if not loader_id:
             raise ValueError("已加载文档中缺少加载器ID")
@@ -341,3 +351,75 @@ class ChunkDocumentService:
         except Exception as e:
             self.logger.error("查找已加载文档失败, 错误=%s", str(e))
             raise
+
+    def preview_separator_chunks(
+        self,
+        file_id: str,
+        chunk_strategy_params: Optional[Dict[str, Any]] = None,
+        max_examples: int = 2,
+        sample_chars: int = 3000,
+        content_limit: int = 160,
+    ) -> Dict[str, Any]:
+        """
+        用真实切块策略对文档开头片段试切，返回前 N 块示例。
+
+        与正式切块走同一策略类（SimpleChunk）和同一套参数解析（含转义规则），
+        保证示例即实际切块效果。样本取文档开头若干整条（总量受 sample_chars
+        限制），只返回前 max_examples 块——样本截断只影响未返回的尾部块，
+        不影响示例本身的可信度。
+
+        Args:
+            file_id: 已加载文档的文件ID（UUID，无横线）
+            chunk_strategy_params: 切块策略参数（与正式切块一致的原始 dict）
+            max_examples: 返回示例块数上限
+            sample_chars: 样本总字符上限
+            content_limit: 单块示例内容的截断长度
+
+        Returns:
+            Dict: 样本统计 + 示例块列表
+        """
+        loaded = self._load_document_by_id(file_id)
+        if not loaded:
+            raise ValueError(f"未找到文件ID为 '{file_id}' 的已加载文档")
+
+        documents_data = loaded.get("documents", [])
+        if not documents_data:
+            raise ValueError("已加载文档内容为空，无法生成切分示例")
+
+        # 取开头若干整条作为样本：整条纳入，累计超出 sample_chars 预算即停（至少 1 条）
+        sample_texts: List[str] = []
+        total_chars = 0
+        sample_truncated = False
+        for doc_data in documents_data:
+            text = (doc_data.get("content", "") if isinstance(doc_data, dict) else str(doc_data)) or ""
+            if not sample_texts and len(text) > sample_chars:
+                text = text[:sample_chars]
+                sample_truncated = True
+            if sample_texts and total_chars + len(text) > sample_chars:
+                break
+            sample_texts.append(text)
+            total_chars += len(text)
+
+        sample_docs = [Document(content=text, metadata={}) for text in sample_texts]
+        strategy = ChunkStrategyFactory.create("simple", {"name": "递归切块", "params": {}})
+        chunks = strategy.chunk(sample_docs, chunk_strategy_params or {})
+
+        examples = []
+        for chunk in chunks[: max(max_examples, 1)]:
+            content = chunk.content
+            examples.append(
+                {
+                    "index": len(examples) + 1,
+                    "char_count": len(content),
+                    "content": content[:content_limit],
+                    "content_truncated": len(content) > content_limit,
+                }
+            )
+
+        return {
+            "source_item_count": len(documents_data),
+            "sample_item_count": len(sample_texts),
+            "sample_chunk_count": len(chunks),
+            "sample_truncated": sample_truncated,
+            "examples": examples,
+        }

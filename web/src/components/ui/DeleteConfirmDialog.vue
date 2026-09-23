@@ -66,6 +66,36 @@
               >
                 取消
               </button>
+              <!-- 级联删除（可选）：存在下游产物阻断时由父组件启用 -->
+              <button
+                v-if="cascadeLabel"
+                @click="handleCascade"
+                :disabled="loading"
+                class="btn border-red-300 text-red-700 hover:bg-red-50"
+                :title="`连同下游产物一起删除`"
+              >
+                <svg
+                  v-if="loading"
+                  class="animate-spin h-4 w-4"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                >
+                  <circle
+                    class="opacity-25"
+                    cx="12"
+                    cy="12"
+                    r="10"
+                    stroke="currentColor"
+                    stroke-width="4"
+                  ></circle>
+                  <path
+                    class="opacity-75"
+                    fill="currentColor"
+                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                  ></path>
+                </svg>
+                {{ cascadeLabel }}
+              </button>
               <button
                 @click="handleConfirm"
                 :disabled="loading"
@@ -110,12 +140,15 @@ interface Props {
   message?: string
   loading?: boolean
   error?: string
+  /** 非空时显示「级联删除」按钮，点击触发 cascade 事件（用于存在下游产物被阻断的场景） */
+  cascadeLabel?: string
 }
 
 interface Emits {
   (e: 'update:visible', value: boolean): void
   (e: 'confirm'): void
   (e: 'cancel'): void
+  (e: 'cascade'): void
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -124,12 +157,17 @@ const props = withDefaults(defineProps<Props>(), {
   message: '',
   loading: false,
   error: '',
+  cascadeLabel: '',
 })
 
 const emit = defineEmits<Emits>()
 
 const handleConfirm = () => {
   emit('confirm')
+}
+
+const handleCascade = () => {
+  emit('cascade')
 }
 
 const handleCancel = () => {

@@ -2,7 +2,8 @@
 JSONLoader 加载器实现
 """
 
-from typing import List
+import json
+from typing import Any, Dict, List, Optional, Tuple
 
 from langchain_community.document_loaders import JSONLoader as LangChainJSONLoader
 
@@ -11,7 +12,84 @@ from rag_workbench.schemas.pipeline.dto.load_structure_dto import Document
 
 
 class JSONLoader(BaseLoader):
-    """JSONLoader 加载器 - 使用 langchain_community.document_loaders.JSONLoader"""
+    """JSONLoader 加载器 - 使用 langchain_community.document_loaders.JSONLoader
+
+    固定契约（jq_schema 为默认 "." 时生效）：顶层必须是数组，每个元素必须是
+    对象，且对象必须含一个非空正文字段（text / content / page_content / body /
+    正文 / 内容，或显式 content_key 指定的键）。满足契约时每个对象产出一条
+    文档：正文字段作 content，其余字段全部进 record（动态字段）。
+
+    对象之间的 key 不要求完全对齐——缺失的字段只是该条 record 里没有对应
+    键，不影响加载与切块；但建议造数据时保持对齐，入库列映射更稳定。
+
+    违反契约（元素不是对象 / 缺正文字段 / 数组为空）在加载阶段直接报错，
+    不静默回退，避免问题拖延到切块阶段才暴露。
+    """
+
+    # 自动识别正文内容键的候选顺序
+    COMMON_CONTENT_KEYS = ("text", "content", "page_content", "body", "正文", "内容")
+
+    @classmethod
+    def _detect_content(cls, obj: Dict[str, Any], content_key: Optional[str]) -> Tuple[str, bool]:
+        """从对象中取正文：显式 content_key > 常见正文字段键。未命中返回 found=False。"""
+        if content_key:
+            return str(obj.get(content_key, "")), content_key in obj
+        for key in cls.COMMON_CONTENT_KEYS:
+            value = obj.get(key)
+            if isinstance(value, str) and value.strip():
+                return value, True
+        return "", False
+
+    @classmethod
+    def _load_array_of_objects(cls, file_path: str, content_key: Optional[str]) -> Optional[List[Document]]:
+        """根节点为数组时按固定契约逐对象产出文档；非数组返回 None 走原路径。"""
+        try:
+            with open(file_path, encoding="utf-8") as f:
+                data = json.load(f)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"JSON 文件解析失败，文件不是合法 JSON（{e}）") from None
+        except OSError:
+            return None
+
+        if not isinstance(data, list):
+            return None  # 对象 / 标量根：走原 LangChain 路径
+        if not data:
+            raise ValueError("JSON 数组为空，没有可加载的记录。")
+
+        documents = []
+        for index, item in enumerate(data, start=1):
+            if not isinstance(item, dict):
+                raise ValueError(
+                    f"JSON 格式不符合记录数组契约：第 {index} 个元素是 "
+                    f"{type(item).__name__}，不是对象。固定格式要求顶层为数组、"
+                    "每个元素是对象；如需按原方式解析请手工设置 jq_schema（如 .[]）。"
+                )
+            content, found = cls._detect_content(item, content_key)
+            if not found or not content.strip():
+                hint = (
+                    f"缺少指定的 content_key='{content_key}'"
+                    if content_key
+                    else "缺少正文字段（需为 text / content / page_content / body / "
+                    "正文 / 内容 之一，且非空）"
+                )
+                keys = ", ".join(list(item.keys())[:10]) or "(无字段)"
+                raise ValueError(
+                    f"JSON 格式不符合记录数组契约：第 {index} 个对象{hint}。"
+                    f"该对象现有字段：{keys}"
+                )
+            documents.append(
+                Document(
+                    content=content,
+                    metadata={
+                        "record": dict(item),
+                        "source": str(file_path),
+                        "type": "json",
+                        "file_type": "json",
+                        "row": index - 1,
+                    },
+                )
+            )
+        return documents
 
     @classmethod
     def file_types(cls) -> List[str]:
@@ -53,6 +131,13 @@ class JSONLoader(BaseLoader):
         text_content = kwargs.get("text_content", False)
         if not isinstance(text_content, bool):
             raise ValueError(f"text_content 参数必须是布尔值，当前值: {text_content}")
+
+        # 智能默认：jq_schema 为默认 "." 且根节点是对象数组时，逐对象产出
+        # 文档并挂 record（每对象一条记录），无需手工配置 jq_schema=.[]。
+        if jq_schema in (".", "") and not json_lines:
+            array_docs = self._load_array_of_objects(file_path, content_key)
+            if array_docs is not None:
+                return array_docs
 
         # 构建加载器参数
         loader_kwargs = {

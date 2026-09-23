@@ -251,10 +251,12 @@ export async function* getLoadedDocumentDetailStream(
  * 删除加载文档
  */
 export async function deleteLoadedDocument(
-  fileId: string
+  fileId: string,
+  cascade: boolean = false
 ): Promise<LoadedDocumentDeleteResponse> {
   const response = await api.delete<LoadedDocumentDeleteResponse>(
-    `/api/v1/load-document/records/${fileId}`
+    `/api/v1/load-document/records/${fileId}`,
+    { params: { cascade } }
   )
   return response
 }

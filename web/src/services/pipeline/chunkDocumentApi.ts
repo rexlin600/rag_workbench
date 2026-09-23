@@ -119,6 +119,43 @@ export async function validateSeparator(
 }
 
 /**
+ * 递归切块：用当前分隔符参数对文档开头实切，获取前 N 块示例
+ */
+export interface SeparatorPreviewResponse {
+  success: boolean
+  error?: string
+  data?: {
+    source_item_count: number
+    sample_item_count: number
+    sample_chunk_count: number
+    sample_truncated: boolean
+    examples: Array<{
+      index: number
+      char_count: number
+      content: string
+      content_truncated: boolean
+    }>
+  }
+}
+
+export async function previewSeparatorChunks(
+  fileId: string,
+  chunkStrategyParams: Record<string, any>,
+  maxExamples: number = 2
+): Promise<SeparatorPreviewResponse> {
+  const formData = new FormData()
+  formData.append('file_id', fileId)
+  formData.append('chunk_strategy_params', JSON.stringify(chunkStrategyParams ?? {}))
+  formData.append('max_examples', String(maxExamples))
+
+  const response = await api.post<SeparatorPreviewResponse>(
+    '/api/v1/chunk-document/preview-separators',
+    formData
+  )
+  return response
+}
+
+/**
  * 开始切块文档
  */
 export async function chunkDocument(

@@ -372,8 +372,11 @@
       :title="deleteTarget?.doc_name || ''"
       message="确定要删除该文档吗？此操作不可恢复。"
       :loading="deletingIds.includes(deleteTarget?.doc_id || '')"
+      :error="deleteError"
+      :cascade-label="cascadeAvailable ? '级联删除' : ''"
       @confirm="handleDeleteConfirm"
-      @cancel="deleteTarget = null"
+      @cascade="handleCascadeDelete"
+      @cancel="resetDeleteState"
     />
     </div>
   </div>
@@ -536,6 +539,10 @@ const changeDetailDocumentPage = (page: number) => {
 const deletingIds = ref<string[]>([])
 const showDeleteDialog = ref(false)
 const deleteTarget = ref<LoadedDocumentListItem | null>(null)
+// 删除失败信息直接展示在确认弹窗内（而非右上角 toast），便于用户就地重试
+const deleteError = ref('')
+// 存在下游产物被 409 阻断时，弹窗内提供「级联删除」入口
+const cascadeAvailable = ref(false)
 
 // 加载文档列表
 const loadDocuments = async () => {
@@ -655,37 +662,58 @@ const closeDetailModal = () => {
 
 // 确认删除
 const confirmDelete = (doc: LoadedDocumentListItem) => {
+  deleteError.value = ''
+  cascadeAvailable.value = false
   deleteTarget.value = doc
   showDeleteDialog.value = true
+}
+
+// 关闭弹窗/取消时清空弹窗内错误与级联状态
+const resetDeleteState = () => {
+  deleteError.value = ''
+  cascadeAvailable.value = false
+  deleteTarget.value = null
 }
 
 // 删除确认回调
 const handleDeleteConfirm = async () => {
   if (!deleteTarget.value) return
-  await handleDelete(deleteTarget.value.doc_id)
+  await handleDelete(deleteTarget.value.doc_id, false)
 }
 
-// 删除文档
-const handleDelete = async (fileId: string) => {
+// 级联删除回调：连同下游切块/嵌入产物一起删除
+const handleCascadeDelete = async () => {
+  if (!deleteTarget.value) return
+  await handleDelete(deleteTarget.value.doc_id, true)
+}
+
+// 删除文档；失败信息展示在确认弹窗内，存在下游产物时提供级联删除入口
+const handleDelete = async (fileId: string, cascade: boolean) => {
   deletingIds.value.push(fileId)
   try {
-    const response = await deleteLoadedDocument(fileId)
+    const response = await deleteLoadedDocument(fileId, cascade)
     if (response.success) {
-      toast.success('删除成功')
+      toast.success(cascade ? '已级联删除下游产物' : '删除成功')
       // 重新加载列表
       await loadDocuments()
       // 关闭弹窗
       showDeleteDialog.value = false
-      deleteTarget.value = null
+      resetDeleteState()
     } else {
-      toast.error(response.message || '删除失败')
+      showDeleteError(response.message || '删除失败')
     }
   } catch (error: unknown) {
     const apiError = error as ApiError
-    toast.error(apiError.response?.data?.detail || apiError.message || '删除文档失败')
+    showDeleteError(apiError.response?.data?.detail || apiError.message || '删除文档失败')
   } finally {
     deletingIds.value = deletingIds.value.filter((id) => id !== fileId)
   }
+}
+
+// 将删除失败信息写入弹窗（不再弹 toast）；后端 409 提示含「下游产物」时启用级联删除
+const showDeleteError = (message: string) => {
+  deleteError.value = message
+  cascadeAvailable.value = message.includes('下游产物')
 }
 
 // 切换页码

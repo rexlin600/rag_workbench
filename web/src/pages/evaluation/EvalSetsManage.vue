@@ -224,9 +224,6 @@
             <div v-if="uploadError" class="p-3 text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg">
               {{ uploadError }}
             </div>
-            <div v-else-if="uploadSuccess" class="p-3 text-sm text-green-600 bg-green-50 border border-green-100 rounded-lg">
-              {{ uploadSuccess }}
-            </div>
           </div>
 
           <!-- 底部栏 -->
@@ -262,12 +259,14 @@ import {
 } from '@/services/eval/evalApi'
 import type { EvalSetRead } from '@/services/eval/evalApi'
 import { fmtTime } from '@/utils/evalUtils'
+import { useToast } from '@/composables/useToast'
+
+const toast = useToast()
 
 // ─── Upload ────────────────────────────────────────────────────────────────
 const uploadOpen = ref(false)
 const uploading = ref(false)
 const uploadError = ref('')
-const uploadSuccess = ref('')
 const uploadFile = ref<File | null>(null)
 const uploadForm = ref({ name: '', description: '' })
 const fileInputRef = ref<HTMLInputElement | null>(null)
@@ -288,15 +287,15 @@ const onDrop = (e: DragEvent) => {
 
 const doUpload = async () => {
   uploadError.value = ''
-  uploadSuccess.value = ''
   if (!uploadFile.value) return
   const name = uploadForm.value.name.trim() || uploadFile.value.name.replace(/\.[^.]+$/, '')
   uploading.value = true
   try {
     const res = await uploadEvalSet(uploadFile.value, name, uploadForm.value.description || undefined)
-    uploadSuccess.value = res.overwritten
+    toast.success(res.overwritten
       ? `已覆盖数据集「${res.name}」，共 ${res.added} 题`
-      : `已创建数据集「${res.name}」，共 ${res.added} 题`
+      : `已创建数据集「${res.name}」，共 ${res.added} 题`)
+    uploadOpen.value = false
     uploadFile.value = null
     uploadForm.value = { name: '', description: '' }
     if (fileInputRef.value) fileInputRef.value.value = ''

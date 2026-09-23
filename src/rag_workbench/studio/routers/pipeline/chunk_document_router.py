@@ -99,6 +99,48 @@ async def validate_separator(
         raise HTTPException(status_code=500, detail=f"验证失败: {str(e)}") from None
 
 
+@router.post("/preview-separators", summary="递归切块分隔符试切示例")
+async def preview_separators(
+    file_id: str = Form(..., description="已加载文档的文件ID"),
+    chunk_strategy_params: str = Form("{}", description="切块策略参数（JSON字符串，与正式切块一致）"),
+    max_examples: int = Form(2, description="返回示例块数上限"),
+    sample_chars: int = Form(3000, description="样本总字符上限"),
+    content_limit: int = Form(160, description="单块示例内容截断长度"),
+):
+    """
+    用当前分隔符参数对文档开头实切（与正式切块同一策略类），返回前 N 块示例。
+
+    用于配置分隔符时快速验证分割形式是否符合预期。
+    """
+    import re
+
+    try:
+        try:
+            params = json.loads(chunk_strategy_params) if chunk_strategy_params else {}
+        except (TypeError, ValueError, json.JSONDecodeError):
+            raise HTTPException(status_code=400, detail="chunk_strategy_params 必须是合法 JSON") from None
+
+        service = ChunkDocumentService()
+        result = await asyncio.to_thread(
+            service.preview_separator_chunks,
+            file_id,
+            params,
+            max_examples,
+            sample_chars,
+            content_limit,
+        )
+        return {"success": True, "data": result}
+    except re.error as e:
+        return {"success": False, "error": f"正则表达式无效: {e}"}
+    except ValueError as e:
+        return {"success": False, "error": str(e)}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("[切分示例] 失败 错误=%s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail=f"试切失败: {str(e)}") from None
+
+
 @router.post("/start", summary="开始切块文档")
 async def start_chunk_document(
     file_id: str = Form(..., description="已加载文档的文件ID"),

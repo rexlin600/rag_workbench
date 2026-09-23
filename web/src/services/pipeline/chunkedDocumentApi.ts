@@ -104,8 +104,13 @@ export async function getChunkedDocumentDetail(
   return response
 }
 
-export async function deleteChunkedDocument(doc_id: string): Promise<{ success: boolean; message?: string }> {
-  const response = await api.delete<{ success: boolean; message?: string }>(`/api/v1/chunk-document/records/${doc_id}`)
+export async function deleteChunkedDocument(
+  doc_id: string,
+  cascade: boolean = false
+): Promise<{ success: boolean; message?: string }> {
+  const response = await api.delete<{ success: boolean; message?: string }>(`/api/v1/chunk-document/records/${doc_id}`, {
+    params: { cascade },
+  })
   return response
 }
 
