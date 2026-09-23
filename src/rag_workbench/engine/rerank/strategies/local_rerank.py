@@ -73,10 +73,14 @@ class LocalRerankStrategy(BaseRerankStrategy):
         self._load_model()
 
         try:
-            scores = self._model.compute_score(
+            # 本地模型打分是同步 CPU 推理，下线程避免阻塞事件循环
+            import asyncio
+
+            scores = await asyncio.to_thread(
+                self._model.compute_score,
                 [query] * len(documents),
                 documents,
-                normalize=True
+                normalize=True,
             )
 
             indexed_scores = [(idx, score) for idx, score in enumerate(scores)]

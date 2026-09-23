@@ -30,11 +30,17 @@ from rag_workbench.studio.services.pipeline.pipeline_job_manager import (
 
 @pytest.fixture(autouse=True)
 def sync_db(monkeypatch, tmp_path):
-    """sqlite 任务表+登记表；get_sync_db 被替换，测试不触碰真实 Postgres"""
-    engine = create_engine(f"sqlite:///{tmp_path / 'jobs.db'}")
+    """sqlite 任务表+登记表；get_sync_db 替换为会话工厂（对齐生产
+    '每次调用新开 session' 语义——manager 的工作线程与测试线程各自
+    持有独立会话，避免 sqlite 线程亲和导致的竞态）"""
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'jobs.db'}",
+        connect_args={"check_same_thread": False},
+    )
     SQLModel.metadata.create_all(engine, tables=[JobRow.__table__, PipelineArtifact.__table__])
-    session = sessionmaker(bind=engine)()
-    monkeypatch.setattr("rag_workbench.core.database.get_sync_db", lambda: session)
+    factory = sessionmaker(bind=engine)
+    monkeypatch.setattr("rag_workbench.core.database.get_sync_db", factory)
+    session = factory()
     yield session
     session.close()
     engine.dispose()
@@ -57,7 +63,17 @@ def manager(sync_db, monkeypatch):
 
 
 def _row(sync_db, job_id: str) -> JobRow:
-    return sync_db.get(JobRow, job_id)
+    # 独立短会话读，读完即关：测试断言会话若持有长事务，
+    # sqlite 读锁会阻塞 worker 线程的 UPDATE 到 busy-timeout
+    from rag_workbench.core.database import get_sync_db
+
+    session = get_sync_db()
+    try:
+        return session.get(JobRow, job_id)
+    finally:
+        # 只 close（expunge 但保留已加载属性）；显式 rollback 会过期实例，
+        # 导致返回后属性访问触发 DetachedInstanceError
+        session.close()
 
 
 def _put(manager: PipelineJobManager, job_id: str = "job-x", job_type: str = "chunk"):

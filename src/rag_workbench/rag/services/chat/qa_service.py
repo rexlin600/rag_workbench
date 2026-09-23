@@ -59,6 +59,11 @@ def _get_llm_stream_chunk_type():
 
 # 知识问答配置：最大上下文文档数
 MAX_CONTEXT_DOCS = int(os.getenv("MAX_CONTEXT_DOCS", "50"))
+# 首 Token 优化：无对话历史也无记忆注入时首轮免改写（改写是首 Token 前的
+# 一次完整 LLM 往返）；设为 0/false 可恢复逐轮改写
+REWRITE_SKIP_NO_HISTORY = os.getenv("REWRITE_SKIP_NO_HISTORY", "1").strip().lower() not in {
+    "0", "false", "no", "off",
+}
 
 # 应答侧短期记忆（{{history}}）安全上限：调用方负责裁剪，服务端只做兜底，
 # 防止超大 conversation_history 挤占检索证据的 token 预算。
@@ -631,25 +636,95 @@ class DocumentQAService:
         # browser replaces its optimistic plan with this authoritative list.
         await recorder.emit_plan(build_pipeline_plan(resolved))
 
-        # Step 0.5: 意图分类 — 闲聊 / 超范围提前返回，避免无效检索
+        # Step 0.5/Step 1a/Step 2 意图分类 + 规划检索（首 Token 优化后的一体编排）
         adaptive_routing = getattr(retrieval_config, "adaptive_routing", None)
-        await recorder.start("classify_intent", "正在识别问题意图")
-        intent_start = time.time()
-        intent = await self._classify_intent(
-            request.question,
-            resolved.intent_llm,
-            resolved.intent_llm_config.llm_parameters,
-            resolved.intent_prompt_template,
-            adaptive_routing=adaptive_routing,
-            kb_snapshot=kb_snapshot,
+        adaptive_enabled = adaptive_routing is not None and getattr(adaptive_routing, "enabled", False)
+
+        # 重写上下文（纯本地计算，先备好，供并行分支共用）
+        memory_context = request.memory_context or ""
+        memory_tokens = _estimate_tokens_from_chars(memory_context)
+        memory_stats: Dict[str, Any] = {"source": "caller"} if memory_context else {}
+        memory_context_for_rewrite = "\n".join(
+            f"{message.role}: {message.content}"
+            for message in request.conversation_history
         )
-        intent_time = time.time() - intent_start
+        answer_history = render_answer_history(
+            request.conversation_history, enabled=request.answer_use_history,
+        )
+
+        plan_llm = resolved.rewrite_llm
+        plan_params = {}
+        if resolved.rewrite_scene:
+            plan_params = getattr(resolved.rewrite_scene, "llm_parameters", None) or {}
+        # 规划检索侧短期记忆开关：调用方传了历史且未显式关闭才注入 {{history}}
+        history_enabled = bool(request.conversation_history) and request.rewrite_use_history
+        # 首轮免改写：无历史也无记忆时，改写只剩查询清洗收益，
+        # 不值得在首 Token 前多付一次完整 LLM 往返
+        skip_rewrite = (
+            REWRITE_SKIP_NO_HISTORY
+            and not history_enabled
+            and not memory_context.strip()
+        )
+
+        async def _run_rewrite() -> QueryPlan:
+            if skip_rewrite:
+                return QueryPlan(retrieval_query=request.question, use_history=False)
+            return await self._rewrite_query(
+                request.question,
+                memory_context_for_rewrite,
+                plan_llm,
+                plan_params,
+                resolved.rewrite_prompt_template,
+                history_enabled=history_enabled,
+                max_query_chars=getattr(resolved.rewrite_scene, "max_query_chars", 1000),
+            )
+
+        intent_start = time.time()
+        if adaptive_enabled:
+            # 意图与改写无数据依赖（意图只做早返回门控），并行执行
+            await recorder.start("classify_intent", "正在识别问题意图")
+            await recorder.start("rewrite_query", "正在规划检索问题")
+            rewrite_start = time.time()
+            intent, plan = await asyncio.gather(
+                self._classify_intent(
+                    request.question,
+                    resolved.intent_llm,
+                    resolved.intent_llm_config.llm_parameters,
+                    resolved.intent_prompt_template,
+                    adaptive_routing=adaptive_routing,
+                    kb_snapshot=kb_snapshot,
+                ),
+                _run_rewrite(),
+            )
+            intent_time = time.time() - intent_start
+            rewrite_time = time.time() - rewrite_start
+        else:
+            # 自适应路由未启用时唯一合法意图就是 rag，
+            # 意图 LLM 调用不改变任何结果，直接跳过
+            intent = "rag"
+            intent_time = 0.0
+            await recorder.start("classify_intent", "正在识别问题意图")
+            await recorder.end("classify_intent", "自适应路由未启用，默认知识库问答（已跳过意图调用）")
+            await recorder.start("rewrite_query", "正在规划检索问题")
+            rewrite_start = time.time()
+            plan = await _run_rewrite()
+            rewrite_time = time.time() - rewrite_start
+
         intent_detail = {
             "rag": "已识别为知识库问答",
             "quick_reply": "已识别为快速回复",
             "no_retrieval": "已识别为无需检索的问题",
         }.get(intent, "意图识别完成")
-        await recorder.end("classify_intent", intent_detail)
+        if adaptive_enabled:
+            await recorder.end("classify_intent", intent_detail)
+        query_text = plan.retrieval_query
+        rewrite_applied = query_text != request.question
+        await recorder.end(
+            "rewrite_query",
+            "首轮无历史，已跳过改写" if skip_rewrite
+            else ("已生成检索计划" if rewrite_applied else "已确认原始问题可直接检索"),
+        )
+
         if intent in {"quick_reply", "no_retrieval"}:
             return _QAContext(
                 resolved=resolved,
@@ -665,45 +740,6 @@ class DocumentQAService:
                 trace_id=trace_id,
                 trace_recorder=recorder,
             )
-
-        # Step 1a（重写前）：去噪 + 去重 → 作为重写上下文
-        # 记忆可以参与重写，但必须是"受控增强"，不做相关性筛选（避免循环依赖）
-        memory_context = request.memory_context or ""
-        memory_tokens = _estimate_tokens_from_chars(memory_context)
-        memory_stats: Dict[str, Any] = {"source": "caller"} if memory_context else {}
-        memory_context_for_rewrite = "\n".join(
-            f"{message.role}: {message.content}"
-            for message in request.conversation_history
-        )
-        answer_history = render_answer_history(
-            request.conversation_history, enabled=request.answer_use_history,
-        )
-
-        # Step 2: 规划检索（使用去噪后的记忆作为上下文）
-        plan_llm = resolved.rewrite_llm
-        plan_params = {}
-        if resolved.rewrite_scene:
-            plan_params = getattr(resolved.rewrite_scene, "llm_parameters", None) or {}
-        # 规划检索侧短期记忆开关：调用方传了历史且未显式关闭才注入 {{history}}
-        history_enabled = bool(request.conversation_history) and request.rewrite_use_history
-        await recorder.start("rewrite_query", "正在规划检索问题")
-        rewrite_start = time.time()
-        plan = await self._rewrite_query(
-            request.question,
-            memory_context_for_rewrite,
-            plan_llm,
-            plan_params,
-            resolved.rewrite_prompt_template,
-            history_enabled=history_enabled,
-            max_query_chars=getattr(resolved.rewrite_scene, "max_query_chars", 1000),
-        )
-        rewrite_time = time.time() - rewrite_start
-        query_text = plan.retrieval_query
-        rewrite_applied = query_text != request.question
-        await recorder.end(
-            "rewrite_query",
-            "已生成检索计划" if rewrite_applied else "已确认原始问题可直接检索",
-        )
 
         # Step 3: 执行检索
         # Step 3a（可选，默认关闭）：图检索 — link → expand → serialize，
@@ -896,7 +932,9 @@ class DocumentQAService:
             effective_contexts,
             memory_context_used,
             context_budget_stats,
-        ) = self._build_prompts(
+        # CPU 密集（候选去重 + 逐块 token 计数 + 超限二分截断）下线程，避免阻塞事件循环
+        ) = await asyncio.to_thread(
+            self._build_prompts,
             request.question,
             ctx.search_results,
             prompt_template,
@@ -1094,7 +1132,9 @@ class DocumentQAService:
             effective_contexts,
             memory_context_used,
             context_budget_stats,
-        ) = self._build_prompts(
+        # CPU 密集（候选去重 + 逐块 token 计数 + 超限二分截断）下线程，避免阻塞事件循环
+        ) = await asyncio.to_thread(
+            self._build_prompts,
             request.question,
             ctx.search_results,
             prompt_template,
@@ -1447,16 +1487,27 @@ class DocumentQAService:
             )
 
         deduped: List[Dict[str, Any]] = []
+        # 去重预筛：hash 精确去重 + 长度比悬殊的候选对直接跳过，
+        # 把 O(n²) 的两两 SequenceMatcher 常数压下来（上限 50 候选 ≈ 1225 对）
+        seen_hashes: set[int] = set()
         for candidate in candidates:
+            content = candidate["content"]
+            content_hash = hash(content)
+            if content_hash in seen_hashes:
+                continue
             duplicate = False
             for kept in deduped:
+                len_new, len_kept = len(content), len(kept["content"])
+                if len_new > len_kept * 1.2 or len_kept > len_new * 1.2:
+                    continue
                 matcher = difflib.SequenceMatcher(
-                    None, candidate["content"], kept["content"], autojunk=False
+                    None, content, kept["content"], autojunk=False
                 )
                 if matcher.quick_ratio() >= 0.9 and matcher.ratio() >= 0.9:
                     duplicate = True
                     break
             if not duplicate:
+                seen_hashes.add(content_hash)
                 deduped.append(candidate)
         candidates = deduped
 

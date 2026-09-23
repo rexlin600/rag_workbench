@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 import weakref
 from typing import Dict, List, Optional, Union
@@ -33,6 +34,11 @@ from rag_workbench.services.configuration.vector_database_crud_service import (
 from rag_workbench.utils.parameter_util import parameters_to_dict
 
 logger = logging.getLogger(__name__)
+
+# 精排预算：超时/失败降级为精排前排序，保证回答可用性优先于精排收益。
+# 该值同时传给策略的 httpx timeout（此前 model_config 恒为空 dict，
+# 策略 timeout 永远是代码里的 30s 默认值，环境配置根本进不去）
+RERANK_TIMEOUT_SECONDS = float(os.getenv("RERANK_TIMEOUT_SECONDS", "3"))
 
 
 class ConfigLoadStrictError(RuntimeError):
@@ -329,47 +335,52 @@ async def search(
                 return term, None
 
         term_responses = await asyncio.gather(*[_quota_term_search(t) for t in quota_terms])
-        must_recall: List[VectorSearchResultItem] = []
-        seen_ids: set[str] = set()
-        raw_count = 0
-        positive_count = 0
-        validated_count = 0
-        for term, raw in term_responses:
-            if raw is None:
-                continue
-            kept_for_term = 0
-            for item in _raw_to_items(raw, request):
-                raw_count += 1
-                if item.score <= 0:
+
+        def _validate_and_merge() -> List[VectorSearchResultItem]:
+            # jieba 正文校验是持 GIL 的 CPU 段，整段下线程跑
+            must_recall: List[VectorSearchResultItem] = []
+            seen_ids: set[str] = set()
+            raw_count = 0
+            positive_count = 0
+            validated_count = 0
+            for term, raw in term_responses:
+                if raw is None:
                     continue
-                positive_count += 1
-                if term not in set(_tokenize(item.content or "")):
-                    continue
-                validated_count += 1
-                if item.id in seen_ids:
-                    continue
-                if kept_for_term >= request.sparse_quota_top_k:
-                    continue
-                seen_ids.add(item.id)
-                kept_for_term += 1
-                item.custom_fields = {
-                    **(item.custom_fields or {}),
-                    "must_recall": True,
-                    "sparse_quota_term": term,
-                }
-                must_recall.append(item)
-        logger.info(
-            "[检索] 稀疏配额补召回完成 collection=%s terms=%s recall_k=%d "
-            "原始=%d 正分=%d 正文校验=%d 配额保留=%d",
-            request.collection_name,
-            quota_terms,
-            quota_recall_k,
-            raw_count,
-            positive_count,
-            validated_count,
-            len(must_recall),
-        )
-        return must_recall
+                kept_for_term = 0
+                for item in _raw_to_items(raw, request):
+                    raw_count += 1
+                    if item.score <= 0:
+                        continue
+                    positive_count += 1
+                    if term not in set(_tokenize(item.content or "")):
+                        continue
+                    validated_count += 1
+                    if item.id in seen_ids:
+                        continue
+                    if kept_for_term >= request.sparse_quota_top_k:
+                        continue
+                    seen_ids.add(item.id)
+                    kept_for_term += 1
+                    item.custom_fields = {
+                        **(item.custom_fields or {}),
+                        "must_recall": True,
+                        "sparse_quota_term": term,
+                    }
+                    must_recall.append(item)
+            logger.info(
+                "[检索] 稀疏配额补召回完成 collection=%s terms=%s recall_k=%d "
+                "原始=%d 正分=%d 正文校验=%d 配额保留=%d",
+                request.collection_name,
+                quota_terms,
+                quota_recall_k,
+                raw_count,
+                positive_count,
+                validated_count,
+                len(must_recall),
+            )
+            return must_recall
+
+        return await asyncio.to_thread(_validate_and_merge)
 
     search_start = time.time()
     query_vector = None
@@ -377,6 +388,8 @@ async def search(
     skip_similarity_threshold = False
     sparse_path_used = False
     must_recall_candidates: List[VectorSearchResultItem] = []
+    # 配额补召回任务（混合检索路径与主检索并行启动，降级时取消）
+    quota_task: Optional[asyncio.Task] = None
 
     if request.sparse_only:
         logger.info(
@@ -400,17 +413,23 @@ async def search(
             model_name=request.embedding_model,
             model_config=embed_config,
         )
-        async with _get_embed_sem_pool().acquire(request.embedding_provider, "embed"):
-            vectors = await asyncio.to_thread(
-                embed_strategy.embed, request.query_text, request.dimension or 1024
-            )
-        query_vector = (
-            vectors
-            if isinstance(vectors, list) and vectors and isinstance(vectors[0], float)
-            else vectors[0]
-        )
 
-        async def _dense_search():
+        async def _embed_query():
+            async with _get_embed_sem_pool().acquire(request.embedding_provider, "embed"):
+                return await asyncio.to_thread(
+                    embed_strategy.embed, request.query_text, request.dimension or 1024
+                )
+
+        async def _dense_chain():
+            # embed → 稠密检索的串行链。稀疏主查询与配额补召回不依赖
+            # query_vector，可与本链并行执行
+            nonlocal query_vector
+            vectors = await _embed_query()
+            query_vector = (
+                vectors
+                if isinstance(vectors, list) and vectors and isinstance(vectors[0], float)
+                else vectors[0]
+            )
             return await asyncio.to_thread(
                 store.similarity_search,
                 collection_name=request.collection_name,
@@ -421,6 +440,10 @@ async def search(
                 **search_kwargs,
             )
 
+        # 配额补召回与主检索三路并行；混合检索失败降级时再取消
+        if want_hybrid and can_hybrid:
+            quota_task = asyncio.create_task(_collect_sparse_quota_candidates())
+
         if want_hybrid and can_hybrid:
             logger.info(
                 "[检索] 模式=双路全库 RRF 提供方=%s db=%s collection=%s 窗口=%d 降级策略=%s",
@@ -430,7 +453,7 @@ async def search(
             try:
                 await recorder.start("vector_retrieve", "正在执行向量检索")
                 await recorder.start("bm25_retrieve", "正在执行稀疏检索")
-                dense_raw, sparse_raw = await asyncio.gather(_dense_search(), _sparse_search())
+                dense_raw, sparse_raw = await asyncio.gather(_dense_chain(), _sparse_search())
                 logger.info(
                     "[检索] 稠密召回完成 collection=%s 结果数=%d",
                     request.collection_name,
@@ -462,6 +485,9 @@ async def search(
                 skip_similarity_threshold = True
                 sparse_path_used = True
             except (RuntimeError, NotImplementedError) as hybrid_err:
+                if quota_task is not None:
+                    quota_task.cancel()
+                    quota_task = None
                 if request.hybrid_fallback_strategy == "reject":
                     logger.error(
                         "[检索] 混合检索失败且降级策略=reject provider=%s db=%s: %s",
@@ -475,7 +501,7 @@ async def search(
                     request.provider, request.vector_db_name, hybrid_err,
                 )
                 await recorder.start("vector_retrieve", "混合检索降级为向量检索")
-                raw_results = await _dense_search()
+                raw_results = await _dense_chain()
                 results = _raw_to_items(raw_results, request)
                 await recorder.end("vector_retrieve", "向量检索完成")
         elif want_hybrid and not can_hybrid:
@@ -489,7 +515,7 @@ async def search(
                 request.provider, request.vector_db_name,
             )
             await recorder.start("vector_retrieve", "正在执行向量检索")
-            raw_results = await _dense_search()
+            raw_results = await _dense_chain()
             results = _raw_to_items(raw_results, request)
             await recorder.end("vector_retrieve", "向量检索完成")
         else:
@@ -499,14 +525,20 @@ async def search(
                 _vector_top_k, want_hybrid,
             )
             await recorder.start("vector_retrieve", "正在执行向量检索")
-            raw_results = await _dense_search()
+            raw_results = await _dense_chain()
             results = _raw_to_items(raw_results, request)
             await recorder.end(
                 "vector_retrieve", "向量检索完成", data={"sources": {"vector": len(results)}}
             )
 
     if sparse_path_used:
-        must_recall_candidates = await _collect_sparse_quota_candidates()
+        # 配额任务已在主检索期间并行跑完；sparse_only 路径此刻才启动
+        if quota_task is not None:
+            must_recall_candidates = await quota_task
+        else:
+            must_recall_candidates = await _collect_sparse_quota_candidates()
+    elif quota_task is not None:
+        quota_task.cancel()
     # 调用方预计算保底块（图检索）与稀疏配额共用 must-recall 通道
     external_must_recall = [m for m in (must_recall_items or []) if m.id]
     if external_must_recall:
@@ -519,13 +551,14 @@ async def search(
         results = [r for r in results if r.score >= request.threshold]
 
     # 3. Optional Rerank
+    rerank_response = None
+    rerank_pool = results
     if request.rerank_provider and request.rerank_model:
         await recorder.start("rerank", "正在对候选片段进行精排")
         rerank_start = time.time()
         # 配额保底并入精排池：锚点词正分且正文精确命中、但 RRF 排名不足的片段，
         # 也应获得被精排评分的机会。此前 must_recall_candidates 只回填响应字段、
         # 无任何消费方，保底从未真正生效。
-        rerank_pool = results
         if must_recall_candidates:
             main_ids = {item.id for item in results}
             extra = [m for m in must_recall_candidates if m.id not in main_ids]
@@ -536,21 +569,47 @@ async def search(
                     len(results), len(extra),
                 )
         logger.info(
-            "[检索] 重排开始 提供方=%s 模型=%s 候选=%d top_n=%s",
+            "[检索] 重排开始 提供方=%s 模型=%s 候选=%d top_n=%s 预算=%.1fs",
             request.rerank_provider, request.rerank_model,
-            len(rerank_pool), request.rerank_top_n,
+            len(rerank_pool), request.rerank_top_n, RERANK_TIMEOUT_SECONDS,
         )
         rerank_strategy = RerankStrategyFactory.create(
             provider=request.rerank_provider,
             model_name=request.rerank_model,
-            model_config={},
+            model_config={"timeout": RERANK_TIMEOUT_SECONDS},
         )
-        rerank_response = await rerank_strategy.rerank(
-            query=request.query_text,
-            search_results=rerank_pool,
-            top_n=request.rerank_top_n,
-        )
+        try:
+            rerank_response = await asyncio.wait_for(
+                rerank_strategy.rerank(
+                    query=request.query_text,
+                    search_results=rerank_pool,
+                    top_n=request.rerank_top_n,
+                ),
+                timeout=RERANK_TIMEOUT_SECONDS,
+            )
+        except asyncio.TimeoutError:
+            await recorder.end(
+                "rerank",
+                status="error",
+                detail=f"精排超时（>{int(RERANK_TIMEOUT_SECONDS * 1000)}ms），已降级为原序候选",
+            )
+            logger.warning(
+                "[检索] 精排超时降级 提供方=%s 模型=%s 候选=%d 预算=%.1fs",
+                request.rerank_provider, request.rerank_model,
+                len(rerank_pool), RERANK_TIMEOUT_SECONDS,
+            )
+        except Exception as rerank_err:
+            await recorder.end(
+                "rerank",
+                status="error",
+                detail=f"精排失败，已降级为原序候选：{rerank_err}",
+            )
+            logger.warning(
+                "[检索] 精排失败降级 提供方=%s 模型=%s 错误=%s",
+                request.rerank_provider, request.rerank_model, rerank_err,
+            )
 
+    if rerank_response is not None:
         rerank_items = []
         for rr in rerank_response.results:
             rerank_items.append(RerankResultItem(

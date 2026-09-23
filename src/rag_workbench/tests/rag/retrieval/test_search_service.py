@@ -262,6 +262,10 @@ class TestSearchServiceWithRerank:
 
 
         async def mock_to_thread_fn(func, *args, **kwargs):
+            # 生产代码会把本地闭包（如配额校验）也丢进 to_thread：
+            # 非 MagicMock 的真实可调用直接执行，桩对象继续走下方原分支
+            if not isinstance(func, MagicMock):
+                return func(*args, **kwargs)
             if hasattr(func, '__name__') and 'embed' in func.__name__.lower():
                 return [0.1] * 1024
             return store_result
@@ -586,6 +590,10 @@ class TestSearchServiceHybridNative:
         mock_store.get_capabilities.return_value = MagicMock(hybrid_search="native")
 
         async def mock_to_thread(func, *args, **kwargs):
+            # 生产代码会把本地闭包（如配额校验）也丢进 to_thread：
+            # 非 MagicMock 的真实可调用直接执行，桩对象继续走下方原分支
+            if not isinstance(func, MagicMock):
+                return func(*args, **kwargs)
             if func is mock_store.sparse_search:
                 return sparse_result
             if func is mock_store.similarity_search:
@@ -620,6 +628,10 @@ class TestSearchServiceHybridNative:
         mock_store.get_capabilities.return_value = MagicMock(hybrid_search="native")
 
         async def mock_to_thread(func, *args, **kwargs):
+            # 生产代码会把本地闭包（如配额校验）也丢进 to_thread：
+            # 非 MagicMock 的真实可调用直接执行，桩对象继续走下方原分支
+            if not isinstance(func, MagicMock):
+                return func(*args, **kwargs)
             if func is mock_store.sparse_search:
                 return sparse_result
             if func is mock_store.similarity_search:
@@ -647,6 +659,10 @@ class TestSearchServiceHybridNative:
         mock_store.sparse_search.side_effect = RuntimeError("hybrid search failed")
 
         async def mock_to_thread_fn(func, *args, **kwargs):
+            # 生产代码会把本地闭包（如配额校验）也丢进 to_thread：
+            # 非 MagicMock 的真实可调用直接执行，桩对象继续走下方原分支
+            if not isinstance(func, MagicMock):
+                return func(*args, **kwargs)
             if func is mock_store.sparse_search:
                 raise RuntimeError("hybrid search failed")
             if func is mock_store.similarity_search:
@@ -676,6 +692,10 @@ class TestSearchServiceHybridNative:
         mock_store.get_capabilities.return_value = MagicMock(hybrid_search="native")
 
         async def mock_to_thread(func, *args, **kwargs):
+            # 生产代码会把本地闭包（如配额校验）也丢进 to_thread：
+            # 非 MagicMock 的真实可调用直接执行，桩对象继续走下方原分支
+            if not isinstance(func, MagicMock):
+                return func(*args, **kwargs)
             if func is mock_store.sparse_search:
                 raise RuntimeError("hybrid failed")
             if func is mock_store.similarity_search:
@@ -805,6 +825,10 @@ class TestSearchServiceHybridRerank:
         mock_rerank_strategy.rerank = AsyncMock(return_value=mock_rerank_response)
 
         async def mock_to_thread(func, *args, **kwargs):
+            # 生产代码会把本地闭包（如配额校验）也丢进 to_thread：
+            # 非 MagicMock 的真实可调用直接执行，桩对象继续走下方原分支
+            if not isinstance(func, MagicMock):
+                return func(*args, **kwargs)
             if func is mock_store.sparse_search:
                 return sparse_result
             if func is mock_store.similarity_search:
@@ -839,6 +863,10 @@ class TestSearchServiceSparseOnly:
         mock_embed = MagicMock()
 
         async def mock_to_thread(func, *args, **kwargs):
+            # 生产代码会把本地闭包（如配额校验）也丢进 to_thread：
+            # 非 MagicMock 的真实可调用直接执行，桩对象继续走下方原分支
+            if not isinstance(func, MagicMock):
+                return func(*args, **kwargs)
             if func is mock_store.sparse_search:
                 return store_result
             raise AssertionError(f"unexpected to_thread target: {func}")
@@ -881,6 +909,10 @@ class TestSparseQuota:
         mock_store.get_capabilities.return_value = MagicMock(hybrid_search="native")
 
         async def mock_to_thread(func, *args, **kwargs):
+            # 生产代码会把本地闭包（如配额校验）也丢进 to_thread：
+            # 非 MagicMock 的真实可调用直接执行，桩对象继续走下方原分支
+            if not isinstance(func, MagicMock):
+                return func(*args, **kwargs)
             if func is mock_store.sparse_search:
                 if kwargs.get("query_text") == request.query_text:
                     return main_result
@@ -911,6 +943,10 @@ class TestSparseQuota:
         mock_store.get_capabilities.return_value = MagicMock(hybrid_search="native")
 
         async def mock_to_thread(func, *args, **kwargs):
+            # 生产代码会把本地闭包（如配额校验）也丢进 to_thread：
+            # 非 MagicMock 的真实可调用直接执行，桩对象继续走下方原分支
+            if not isinstance(func, MagicMock):
+                return func(*args, **kwargs)
             if func is mock_store.sparse_search:
                 if kwargs.get("query_text") == request.query_text:
                     return main_result
@@ -956,6 +992,10 @@ class TestSparseQuota:
         sparse_calls = 0
 
         async def mock_to_thread(func, *args, **kwargs):
+            # 生产代码会把本地闭包（如配额校验）也丢进 to_thread：
+            # 非 MagicMock 的真实可调用直接执行，桩对象继续走下方原分支
+            if not isinstance(func, MagicMock):
+                return func(*args, **kwargs)
             nonlocal sparse_calls
             if func is mock_store.sparse_search:
                 sparse_calls += 1
@@ -990,6 +1030,10 @@ class TestSparseQuota:
         sparse_calls = 0
 
         async def mock_to_thread(func, *args, **kwargs):
+            # 生产代码会把本地闭包（如配额校验）也丢进 to_thread：
+            # 非 MagicMock 的真实可调用直接执行，桩对象继续走下方原分支
+            if not isinstance(func, MagicMock):
+                return func(*args, **kwargs)
             nonlocal sparse_calls
             if func is mock_store.sparse_search:
                 sparse_calls += 1
@@ -1031,6 +1075,10 @@ class TestSparseQuota:
         call_count = {"n": 0}
 
         async def mock_to_thread(func, *args, **kwargs):
+            # 生产代码会把本地闭包（如配额校验）也丢进 to_thread：
+            # 非 MagicMock 的真实可调用直接执行，桩对象继续走下方原分支
+            if not isinstance(func, MagicMock):
+                return func(*args, **kwargs)
             if func is mock_store.sparse_search:
                 call_count["n"] += 1
                 return main_result
@@ -1061,6 +1109,10 @@ class TestSparseQuota:
         mock_store.get_capabilities.return_value = MagicMock(hybrid_search="none")
 
         async def mock_to_thread(func, *args, **kwargs):
+            # 生产代码会把本地闭包（如配额校验）也丢进 to_thread：
+            # 非 MagicMock 的真实可调用直接执行，桩对象继续走下方原分支
+            if not isinstance(func, MagicMock):
+                return func(*args, **kwargs)
             if func is mock_store.sparse_search:
                 raise AssertionError("纯向量检索不应调用 sparse_search")
             if func is mock_store.similarity_search:
@@ -1123,6 +1175,10 @@ class TestSparseQuotaWithRerank:
         mock_rerank_strategy.rerank = AsyncMock(return_value=mock_rerank_response)
 
         async def mock_to_thread(func, *args, **kwargs):
+            # 生产代码会把本地闭包（如配额校验）也丢进 to_thread：
+            # 非 MagicMock 的真实可调用直接执行，桩对象继续走下方原分支
+            if not isinstance(func, MagicMock):
+                return func(*args, **kwargs)
             if func is mock_store.similarity_search:
                 return dense_result
             if func is mock_store.sparse_search:
@@ -1195,6 +1251,10 @@ class TestSparseQuotaWithRerank:
         mock_rerank_strategy.rerank = AsyncMock(return_value=mock_rerank_response)
 
         async def mock_to_thread(func, *args, **kwargs):
+            # 生产代码会把本地闭包（如配额校验）也丢进 to_thread：
+            # 非 MagicMock 的真实可调用直接执行，桩对象继续走下方原分支
+            if not isinstance(func, MagicMock):
+                return func(*args, **kwargs)
             if func is mock_store.similarity_search:
                 return dense_result
             if func is mock_store.sparse_search:
@@ -1267,6 +1327,10 @@ class TestExternalMustRecallItems:
         mock_rerank_strategy.rerank = AsyncMock(return_value=mock_rerank_response)
 
         async def mock_to_thread(func, *args, **kwargs):
+            # 生产代码会把本地闭包（如配额校验）也丢进 to_thread：
+            # 非 MagicMock 的真实可调用直接执行，桩对象继续走下方原分支
+            if not isinstance(func, MagicMock):
+                return func(*args, **kwargs)
             if func is mock_store.similarity_search:
                 return dense_result
             return [0.1] * 1024
@@ -1304,6 +1368,10 @@ class TestExternalMustRecallItems:
         mock_store.get_capabilities.return_value = MagicMock(hybrid_search="none")
 
         async def mock_to_thread(func, *args, **kwargs):
+            # 生产代码会把本地闭包（如配额校验）也丢进 to_thread：
+            # 非 MagicMock 的真实可调用直接执行，桩对象继续走下方原分支
+            if not isinstance(func, MagicMock):
+                return func(*args, **kwargs)
             if func is mock_store.similarity_search:
                 return dense_result
             return [0.1] * 1024
@@ -1340,6 +1408,10 @@ class TestExternalMustRecallItems:
         mock_store.get_capabilities.return_value = MagicMock(hybrid_search="none")
 
         async def mock_to_thread(func, *args, **kwargs):
+            # 生产代码会把本地闭包（如配额校验）也丢进 to_thread：
+            # 非 MagicMock 的真实可调用直接执行，桩对象继续走下方原分支
+            if not isinstance(func, MagicMock):
+                return func(*args, **kwargs)
             if func is mock_store.similarity_search:
                 return dense_result
             return [0.1] * 1024
