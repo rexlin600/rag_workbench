@@ -73,6 +73,8 @@
                 </td>
                 <td class="h-12 px-4 align-middle text-sm font-medium text-gray-900">
                   {{ doc.doc_name }}
+                    <span v-if="doc.status === 'processing'" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 animate-pulse">处理中</span>
+                    <span v-else-if="doc.status === 'failed'" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700" :title="doc.error_message || ''">失败</span>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500">
                   {{ doc.doc_size ? formatFileSize(doc.doc_size) : '-' }}
@@ -94,7 +96,7 @@
                   <div class="flex items-center gap-2">
                     <button
                       @click="openDetail(doc.id)"
-                      :disabled="loadingDetail"
+                      :disabled="loadingDetail || doc.status === 'processing'"
                       class="inline-flex items-center justify-center gap-1.5 rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 text-blue-600 hover:text-blue-900 hover:underline h-9 px-3"
                     >
                       <svg v-if="loadingDetail && openingDetailId === doc.id" class="animate-spin h-3.5 w-3.5" fill="none" viewBox="0 0 24 24">
@@ -105,7 +107,7 @@
                     </button>
                     <button
                       @click="confirmDelete(doc)"
-                      :disabled="deletingIds.includes(doc.id)"
+                      :disabled="deletingIds.includes(doc.id) || doc.status === 'processing'"
                       class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 text-red-600 hover:text-red-900 hover:underline h-9 px-3"
                     >
                       <svg

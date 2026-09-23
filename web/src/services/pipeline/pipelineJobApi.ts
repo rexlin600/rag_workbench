@@ -1,8 +1,8 @@
 /**
- * 流水线后台任务：提交后服务端继续跑，观看 SSE 断开不会取消任务。
+ * 流水线后台任务：提交后服务端继续跑，进度以轮询获取（任务状态持久化在
+ * 数据库，多 worker 部署下任意实例可应答），断开/关 Tab 不会取消任务。
  */
-import api, { API_BASE_URL } from '../axios'
-import { createParser } from 'eventsource-parser'
+import api from '../axios'
 import { createLogger } from '@/utils/logger'
 
 const logger = createLogger('pipelineJobApi')
@@ -30,25 +30,24 @@ export interface PipelineJobInfo {
   error?: string | null
   created_at: string
   updated_at: string
-  event_count?: number
 }
 
-export interface PipelineJobSnapshotEvent extends PipelineJobInfo {
-  type: 'snapshot'
-}
+const POLL_INTERVAL_MS = 1000
 
+// localStorage（非 sessionStorage）：任务态在服务端数据库，
+// 跨标签页/新开窗口也能恢复观看
 const STORAGE_PREFIX = 'ragwb:pipeline-job:'
 
 export function savePipelineJobId(jobType: PipelineJobType, jobId: string) {
-  sessionStorage.setItem(`${STORAGE_PREFIX}${jobType}`, jobId)
+  localStorage.setItem(`${STORAGE_PREFIX}${jobType}`, jobId)
 }
 
 export function getPipelineJobId(jobType: PipelineJobType): string | null {
-  return sessionStorage.getItem(`${STORAGE_PREFIX}${jobType}`)
+  return localStorage.getItem(`${STORAGE_PREFIX}${jobType}`)
 }
 
 export function clearPipelineJobId(jobType: PipelineJobType) {
-  sessionStorage.removeItem(`${STORAGE_PREFIX}${jobType}`)
+  localStorage.removeItem(`${STORAGE_PREFIX}${jobType}`)
 }
 
 export async function getPipelineJob(jobId: string): Promise<PipelineJobInfo | null> {
@@ -74,10 +73,20 @@ export async function submitPipelineJob(
   return response.data
 }
 
-export async function submitLoadJob(formData: FormData): Promise<PipelineJobInfo> {
+export async function submitLoadJob(
+  formData: FormData,
+  onUploadProgress?: (percent: number) => void
+): Promise<PipelineJobInfo> {
   const response = await api.post<{ success: boolean; data?: PipelineJobInfo }>(
     '/api/v1/pipeline-jobs/load',
-    formData
+    formData,
+    onUploadProgress
+      ? {
+          onUploadProgress: (e) => {
+            if (e.total) onUploadProgress(Math.round((e.loaded / e.total) * 100))
+          },
+        }
+      : undefined
   )
   if (!response.success || !response.data) {
     throw new Error('提交加载任务失败')
@@ -86,65 +95,64 @@ export async function submitLoadJob(formData: FormData): Promise<PipelineJobInfo
   return response.data
 }
 
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(finish, ms)
+    function finish() {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', finish)
+      resolve()
+    }
+    signal?.addEventListener('abort', finish)
+  })
+}
+
+/**
+ * 轮询任务并按快照差异合成事件流（与旧 SSE 事件形状对齐，页面消费方无感）：
+ * - progress 变化 → {type:'progress', ...progress}
+ * - 终态 done → {type:'done', ...result}
+ * - 终态 error → {type:'error', message}
+ */
 export async function* watchPipelineJob<T = Record<string, unknown>>(
   jobId: string,
   signal?: AbortSignal
 ): AsyncGenerator<T, void, unknown> {
-  const url = `${API_BASE_URL}/api/v1/pipeline-jobs/${jobId}/stream`
-  const token = localStorage.getItem('access_token')
-  const pending: T[] = []
-  const parser = createParser({
-    onEvent: (event) => {
-      try {
-        pending.push(JSON.parse(event.data))
-      } catch (e) {
-        logger.error('Failed to parse SSE chunk:', e, event.data)
-      }
-    },
-  })
-
-  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
-  try {
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: {
-        Accept: 'text/event-stream',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      signal,
-    })
-    if (!response.ok) {
-      if (response.status === 401) {
-        localStorage.removeItem('access_token')
-        localStorage.removeItem('user_info')
-      }
-      throw new Error(`HTTP ${response.status}: ${await response.text()}`)
-    }
-    reader = response.body?.getReader()
-    if (!reader) throw new Error('Response body is not readable')
-    const decoder = new TextDecoder()
+  let lastProgressJson = ''
+  for (;;) {
+    if (signal?.aborted) return
+    let job: PipelineJobInfo | null = null
     try {
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) {
-          const tail = decoder.decode(undefined, { stream: false })
-          if (tail) parser.feed(tail)
-          yield* pending.splice(0)
-          break
-        }
-        parser.feed(decoder.decode(value, { stream: true }))
-        yield* pending.splice(0)
-      }
-    } finally {
-      parser.reset()
-      try { reader.releaseLock() } catch { /* already released */ }
+      job = await getPipelineJob(jobId)
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return
+      logger.error('轮询任务状态失败:', error)
+      yield {
+        type: 'error',
+        message: error instanceof Error ? error.message : '轮询任务状态失败',
+      } as T
+      return
     }
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') return
-    yield {
-      type: 'error',
-      message: error instanceof Error ? error.message : '未知错误',
-    } as T
+    if (!job) {
+      yield { type: 'error', message: '任务不存在或已被清理' } as T
+      return
+    }
+
+    const progress = job.progress || {}
+    const progressJson = JSON.stringify(progress)
+    if (progressJson !== lastProgressJson && Object.keys(progress).length > 0) {
+      lastProgressJson = progressJson
+      yield { type: 'progress', ...progress } as T
+    }
+
+    if (job.status === 'done') {
+      yield { type: 'done', ...(job.result || {}) } as T
+      return
+    }
+    if (job.status === 'error') {
+      yield { type: 'error', message: job.error || '后台任务失败' } as T
+      return
+    }
+    await sleep(POLL_INTERVAL_MS, signal)
   }
 }
 

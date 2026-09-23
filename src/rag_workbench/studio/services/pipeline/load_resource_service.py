@@ -129,6 +129,9 @@ class LoadedDocumentService:
                     loading_duration=row.duration_seconds or 0.0,
                     file_path=row.file_path,
                     result_file_size=row.file_size or 0,
+                        status=row.status or "completed",
+                        job_id=row.job_id,
+                        error_message=row.error_message,
                 )
             )
 

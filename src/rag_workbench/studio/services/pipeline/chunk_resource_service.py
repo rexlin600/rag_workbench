@@ -96,6 +96,9 @@ class ChunkedDocumentService:
                         chunk_params=row.stage_params or {},
                         file_path=row.file_path,
                         result_file_size=row.file_size or 0,
+                        status=row.status or "completed",
+                        job_id=row.job_id,
+                        error_message=row.error_message,
                     )
                 )
 

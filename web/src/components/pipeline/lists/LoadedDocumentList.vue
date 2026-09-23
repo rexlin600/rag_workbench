@@ -75,7 +75,7 @@
               <tr
                 v-else
                 v-for="doc in documents"
-                :key="doc.doc_id"
+                :key="doc.job_id || doc.doc_id || doc.id"
                 class="border-b border-gray-200 transition-colors hover:bg-gray-50/50 data-[state=selected]:bg-gray-50"
               >
                 <td class="h-12 px-4 align-middle text-sm text-gray-500 font-mono">
@@ -93,6 +93,8 @@
                 </td>
                 <td class="h-12 px-4 align-middle text-sm font-medium text-gray-900">
                   {{ doc.doc_name }}
+                    <span v-if="doc.status === 'processing'" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 animate-pulse">处理中</span>
+                    <span v-else-if="doc.status === 'failed'" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700" :title="doc.error_message || ''">失败</span>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500">
                   {{ doc.doc_category || '-' }}
@@ -127,14 +129,14 @@
                   <div class="flex items-center gap-2">
                     <button
                       @click="viewDocumentDetail(doc.doc_id)"
-                      :disabled="loadingDetail"
+                      :disabled="loadingDetail || doc.status === 'processing'"
                       class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 text-blue-600 hover:text-blue-900 hover:underline h-9 px-3"
                     >
                       详情
                     </button>
                     <button
                       @click="confirmDelete(doc)"
-                      :disabled="deletingIds.includes(doc.doc_id)"
+                      :disabled="deletingIds.includes(doc.doc_id) || doc.status === 'processing'"
                       class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 text-red-600 hover:text-red-900 hover:underline h-9 px-3"
                     >
                       <svg

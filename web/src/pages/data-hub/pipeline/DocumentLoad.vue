@@ -661,7 +661,8 @@ const handleLoadDocument = async () => {
 
   streamAbortController = new AbortController();
   try {
-    // 使用流式 API
+    // 使用流式 API；上传阶段用 axios onUploadProgress 驱动横幅，
+    // 大文件不再在"点击→任务建立"之间无反馈
     for await (const event of loadDocumentStream(
       {
         file: uploadedFile.value.file,
@@ -669,7 +670,10 @@ const handleLoadDocument = async () => {
         loader_params: loaderParams,
       },
       10,  // 每批 10 个文档
-      streamAbortController.signal
+      streamAbortController.signal,
+      (percent) => {
+        streamMessage.value = `正在上传文件… ${percent}%`;
+      }
     )) {
       applyLoadStreamEvent(event);
     }

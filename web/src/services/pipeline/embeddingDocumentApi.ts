@@ -1,7 +1,6 @@
 /**
  * 文档嵌入 API 服务
  */
-import api from '../axios'
 import { markJobFinished, submitPipelineJob, watchPipelineJob } from './pipelineJobApi'
 
 export interface EmbedDocumentRequest {
@@ -73,33 +72,6 @@ export type EmbedStreamEvent =
   | { type: 'progress'; current: number; total: number }
   | { type: 'done'; data: EmbedDocumentResponse['data'] }
   | { type: 'error'; message: string }
-
-/**
- * 开始向量嵌入
- */
-export async function embedDocument(
-  request: EmbedDocumentRequest
-): Promise<EmbedDocumentResponse> {
-  const formData = new FormData()
-  formData.append('source_type', request.source_type)
-  formData.append('source_id', request.source_id)
-  formData.append('provider', request.provider)
-  formData.append('model_name', request.model_name)
-  
-  if (request.dimension !== null && request.dimension !== undefined) {
-    formData.append('dimension', request.dimension.toString())
-  }
-  
-  if (request.max_input_length !== null && request.max_input_length !== undefined) {
-    formData.append('max_input_length', request.max_input_length.toString())
-  }
-
-  const response = await api.post<EmbedDocumentResponse>(
-    '/api/v1/embed-document/start',
-    formData
-  )
-  return response
-}
 
 /**
  * 流式向量嵌入（SSE 进度）

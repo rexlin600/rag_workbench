@@ -19,6 +19,9 @@ export interface EmbeddedDocumentListItem {
   embedding_duration: number
   file_path: string
   result_file_size?: number
+  status?: 'processing' | 'completed' | 'failed'
+  job_id?: string | null
+  error_message?: string | null
   // 前端使用的别名字段（用于兼容）
   embed_file_id?: string
   file_name?: string

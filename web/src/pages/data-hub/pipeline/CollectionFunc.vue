@@ -702,7 +702,25 @@ const applyStoreStreamEvent = (event: {
   eta_seconds?: number
   retry_count?: number
   concurrency?: number
+  current?: number
+  total?: number
 }) => {
+  if (event.type === 'progress') {
+    // 轮询模式合成的进度事件：current/total 即写入进度
+    const total = event.total || 0
+    const current = event.current || 0
+    storeProgress.value = {
+      current,
+      total,
+      percent: total > 0 ? Math.round((current / total) * 100) : 0,
+      elapsedMs: event.elapsed_ms,
+      throughputPerSecond: event.throughput_per_second,
+      etaSeconds: event.eta_seconds,
+      retryCount: event.retry_count,
+      concurrency: event.concurrency,
+    }
+    return
+  }
   if (event.type === 'started') {
     // 任务已启动：立刻显示 0/N 初始进度，点击后无需等首批写入完成
     storeProgress.value = { current: 0, total: event.total_count || 0, percent: 0 }

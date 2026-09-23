@@ -17,7 +17,7 @@ class EmbeddedDocumentListItem(BaseModel):
     """嵌入文档列表项模型"""
 
     id: str
-    doc_id: str
+    doc_id: Optional[str] = None
     doc_name: str
     doc_category: Optional[str] = None
     doc_size: Optional[int] = None
@@ -29,8 +29,11 @@ class EmbeddedDocumentListItem(BaseModel):
     embedding_model_name: str
     embedding_params: Dict[str, Any] = Field(default_factory=dict)
     embedding_duration: float
-    file_path: str
+    file_path: Optional[str] = None
     result_file_size: Optional[int] = 0
+    status: str = "completed"
+    job_id: Optional[str] = None
+    error_message: Optional[str] = None
 
 
 class EmbeddedDocumentListResponse(BaseModel):

@@ -21,6 +21,9 @@ export interface LoadedDocumentListItem {
   loading_duration: number
   file_path: string
   result_file_size?: number
+  status?: 'processing' | 'completed' | 'failed'
+  job_id?: string | null
+  error_message?: string | null
 }
 
 export interface ChunkMetadata {

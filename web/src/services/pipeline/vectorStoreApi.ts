@@ -1,7 +1,6 @@
 /**
  * 向量存储 API 服务
  */
-import api from '../axios'
 import { markJobFinished, submitPipelineJob, watchPipelineJob } from './pipelineJobApi'
 
 export interface VectorStoreRequest {
@@ -36,36 +35,6 @@ export interface VectorStoreResponse {
   message?: string
 }
 
-/**
- * 开始向量存储
- */
-export async function startVectorStore(
-  request: VectorStoreRequest
-): Promise<VectorStoreResponse> {
-  const formData = new FormData()
-  formData.append('file_path', request.file_path)
-  formData.append('provider', request.provider)
-  formData.append('vector_db_name', request.vector_db_name)
-  formData.append('collection_name', request.collection_name)
-  formData.append('dimension', request.dimension.toString())
-
-  if (request.batch_size !== null && request.batch_size !== undefined) {
-    formData.append('batch_size', request.batch_size.toString())
-  }
-  if (request.field_map && Object.keys(request.field_map).length > 0) {
-    formData.append('field_map', JSON.stringify(request.field_map))
-  }
-  if (request.schema_types && Object.keys(request.schema_types).length > 0) {
-    formData.append('schema_types', JSON.stringify(request.schema_types))
-  }
-
-  const response = await api.post<VectorStoreResponse>(
-    '/api/v1/vector-store/start',
-    formData
-  )
-  return response
-}
-
 export type VectorStoreStreamEvent =
   | {
       type: 'started'
@@ -94,9 +63,10 @@ export type VectorStoreStreamEvent =
       duration: number
     }
   | { type: 'error'; message: string }
+  | { type: 'progress'; [key: string]: unknown }
 
 /**
- * 流式向量存储（SSE 进度）
+ * 提交后台向量写入任务并轮询进度
  */
 export async function* startVectorStoreStream(
   request: VectorStoreRequest,

@@ -17,7 +17,7 @@ class LoadedDocumentListItem(BaseModel):
     """加载文档列表项模型"""
 
     id: str
-    doc_id: str
+    doc_id: Optional[str] = None
     doc_name: str
     doc_category: Optional[str] = None
     doc_size: Optional[int] = None
@@ -26,8 +26,11 @@ class LoadedDocumentListItem(BaseModel):
     loading_name: str
     loading_params: Dict[str, Any] = Field(default_factory=dict)
     loading_duration: float
-    file_path: str
+    file_path: Optional[str] = None
     result_file_size: Optional[int] = 0
+    status: str = "completed"
+    job_id: Optional[str] = None
+    error_message: Optional[str] = None
 
 
 class LoadedDocumentListResponse(BaseModel):

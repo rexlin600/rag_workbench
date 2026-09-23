@@ -156,27 +156,6 @@ export async function previewSeparatorChunks(
 }
 
 /**
- * 开始切块文档
- */
-export async function chunkDocument(
-  request: ChunkDocumentRequest
-): Promise<ChunkDocumentResponse> {
-  const formData = new FormData()
-  formData.append('file_id', request.file_id)
-  formData.append('chunk_strategy', request.chunk_strategy)
-  
-  if (request.chunk_strategy_params) {
-    formData.append('chunk_strategy_params', JSON.stringify(request.chunk_strategy_params))
-  }
-
-  const response = await api.post<ChunkDocumentResponse>(
-    '/api/v1/chunk-document/start',
-    formData
-  )
-  return response
-}
-
-/**
  * 流式切块文档（SSE）
  * @param request 切块请求
  * @param signal AbortSignal，组件卸载时用于中止请求
