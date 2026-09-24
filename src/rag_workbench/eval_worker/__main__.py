@@ -24,6 +24,7 @@ import uuid  # noqa: E402
 from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 
 from rag_workbench.core.bootstrap import prepare_environment, prewarm_jieba  # noqa: E402
+from rag_workbench.core.config import config  # noqa: E402
 
 prepare_environment()
 
@@ -83,8 +84,9 @@ def main() -> None:
     configure_third_party_loggers()
     worker_id = _worker_id()
     logger.info(
-        "[Worker] 启动 worker=%s 评测并发=%d 轮询间隔=%.1fs（兼领图谱构建）",
-        worker_id, CONCURRENCY, POLL_INTERVAL,
+        "[Worker] 启动 worker=%s 评测并发=%d 图谱构建并发=%d（窗口级，构建同时仅 1 个）"
+        "轮询间隔=%.1fs",
+        worker_id, CONCURRENCY, config.GRAPH_EXTRACT_CONCURRENCY, POLL_INTERVAL,
     )
 
     asyncio.run(init_db())
