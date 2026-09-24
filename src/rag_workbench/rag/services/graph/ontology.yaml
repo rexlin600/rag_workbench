@@ -1,0 +1,358 @@
+# =============================================================================
+# 图谱抽取本体定义（GraphRAG G1b）
+#
+# 结构：基础层 _base（POLE+O） + 领域包（inherits: _base）
+# 合并：resolved = (base − 被领域同名覆盖的) ∪ domain.add
+#       与 Neo4j create-context-graph 的 _base.yaml 语义一致
+#
+# 设计依据：
+#   - Neo4j POLE+O（Person/Object/Location/Event/Organization）基线本体
+#   - Microsoft GraphRAG：关系不设封闭类型枚举，用 description/keywords/strength 表达
+#   - schema.org 顶层类（Person/Organization/Place/Event/Product/CreativeWork/Thing）
+#
+# 关键原则：
+#   1. 实体类型可枚举、关系谓词不枚举（关系清单一律为「建议词表」，不做硬过滤）
+#   2. 越界实体不丢弃：打 type_out_of_schema 标记并保留
+#   3. 每个域必须声明容器关系（is_container: true），否则子类型实体必然孤立
+#   4. 时间节点只在与事件建立关系时创建，结构上保证无孤儿
+# =============================================================================
+
+version: "1.0"
+
+# -----------------------------------------------------------------------------
+# 基础层：POLE+O
+# 所有知识库自动获得，领域包无需重复声明
+# -----------------------------------------------------------------------------
+base:
+  id: _base
+  name: POLE+O 基础本体
+  description: 跨领域最小本体，对齐 Neo4j POLE+O 与 schema.org 顶层类
+
+  entity_types:
+    - label: 人物
+      pole_type: PERSON
+      schema_org: Person
+      description: 自然人、虚构角色、以姓名或角色被提及的人
+      examples: [李强, 王毅, 韩立, 埃隆·马斯克]
+      orphan_risk: low
+      properties:
+        - {name: aliases, type: "string[]", description: 别名/简称/译名}
+        - {name: title,   type: string,     description: 职务或头衔}
+
+    - label: 组织
+      pole_type: ORGANIZATION
+      schema_org: Organization
+      description: 公司、政府机构、部门、团体、势力
+      examples: [水利部, 国务院, 七玄门, 二十国集团]
+      orphan_risk: low
+      properties:
+        - {name: aliases, type: "string[]"}
+
+    - label: 地点
+      pole_type: LOCATION
+      schema_org: Place
+      description: 地理区域、场所、建筑、行政区
+      examples: [北京, 人民大会堂, 乌克兰]
+      orphan_risk: medium
+      properties:
+        - {name: aliases, type: "string[]"}
+
+    - label: 事件
+      pole_type: EVENT
+      schema_org: Event
+      description: 会议、活动、事故、交易、沟通、时段
+      examples: [国务院常务会议, 第31届世界大学生夏季运动会]
+      orphan_risk: medium
+      properties:
+        - {name: aliases, type: "string[]"}
+
+    - label: 物品
+      pole_type: OBJECT
+      schema_org: Product
+      description: 物理或数字实体：文档、法规、软件、产品、资金、器物（主兜底类）
+      examples: ["《互联网信息服务管理办法》", APP, 长春功]
+      is_fallback: true
+      orphan_risk: high
+      properties:
+        - {name: aliases, type: "string[]"}
+
+    - label: 其他
+      pole_type: OTHER
+      schema_org: Thing
+      description: 以上都不属于时的次兜底。禁止因类型无法归类而丢弃实体
+      is_fallback: true
+      orphan_risk: high
+
+  # ---------------------------------------------------------------------------
+  # 时间子类型：所有领域通用
+  # 对齐 Neo4j POLE+O —— DATE/TIME 置于 EVENT 之下，不设独立顶层时间类型
+  # 依据：实测粒度越细重复度越低（年月日 80% 只出现一次），做顶层类型必然大量孤儿
+  # ---------------------------------------------------------------------------
+  entity_subtypes:
+    - label: 时间点
+      parent: 事件
+      description: 精确时间点。仅在与事件建立关系时创建，故结构上无孤儿
+      examples: [1945年8月6日, 2023-08-13, 3:30 PM]
+      orphan_risk: none
+      properties:
+        - {name: value,       type: date,    required: true, description: "ISO 8601 归一化值，如 2023-08-13"}
+        - {name: raw,         type: string,  required: true, description: 原文写法，便于回溯与重新归一化}
+        - {name: granularity, type: enum,    required: true, enum: [hour, day, month, year]}
+        - {name: is_relative, type: boolean, default: false, description: "是否为「近日/今年」等相对表述"}
+
+    - label: 时期
+      parent: 事件
+      description: 有跨度的时间段。天然连接多个事件，孤儿风险低
+      examples: [2023年, 十四五, 抗战时期, 炼气期]
+      orphan_risk: low
+      properties:
+        - {name: name,  type: string, required: true}
+        - {name: start, type: date}
+        - {name: end,   type: date}
+
+  # ---------------------------------------------------------------------------
+  # 基础关系（所有领域前置）
+  # is_container: true 的关系是防孤儿的核心——子类型实体靠它挂上连接
+  # reify: true 的关系是 n 元事件型关系，必须事件化才能承载时间和地点
+  # 每条关系声明 source/target，抽取时按约束校验方向（防反向重复边）
+  # ---------------------------------------------------------------------------
+  relation_types:
+    - {type: 任职,   source: [人物],                 target: [组织],       description: 人物在组织中担任职务}
+    - {type: 参与,   source: [人物, 组织],           target: [事件],       description: 参与某事件}
+    - {type: 位于,   source: [组织, 物品, 事件],     target: [地点],       description: 实体所处地点,             is_container: true}
+    - {type: 属于,   source: [物品, 组织, 事件],     target: [物品, 组织], description: 从属与包含（核心防孤儿关系）, is_container: true}
+    - {type: 拥有,   source: [人物, 组织],           target: [物品],       description: 持有或拥有某物,           is_container: true}
+    - {type: 发布,   source: [组织],                 target: [物品],       description: 发布文件、政策或产品}
+    - {type: 引用,   source: [物品],                 target: [物品],       description: 文档之间的引用与依据}
+    - {type: 发生于, source: [事件],                 target: [时间点],     description: 事件发生的时间,           is_container: true}
+    - {type: 起始于, source: [事件, 物品],           target: [时间点],     description: 开始时间,                 is_container: true}
+    - {type: 结束于, source: [事件, 物品],           target: [时间点],     description: 结束时间,                 is_container: true}
+    - {type: 处于,   source: [事件, 物品, 人物],     target: [时期],       description: 所属时期,                 is_container: true}
+
+# -----------------------------------------------------------------------------
+# 领域包
+# 每域建议只选 1 个，最终类型数 = 6（base） + 4~5（domain add） ≈ 10~11 类
+# 类型表越长 LLM 分类精度越低，勿贪多
+# -----------------------------------------------------------------------------
+domains:
+
+  # ===========================================================================
+  - id: news
+    name: 新闻
+    description: 新闻资讯、时政报道
+    tagline: 人物、机构、会议、政策法规
+
+    add_entity_subtypes:
+      # 注意：职务【不做实体】。它是 任职 关系的属性（任职 {title: "部长"}）
+      # 以及 人物.props.title，做成独立实体必然产生孤儿（一个职务名只出现一次）
+      - {label: 机构部门, parent: 组织, description: 组织的内设机构, examples: [外交部, 国家发改委]}
+      - label: 政策法规
+        parent: 物品
+        description: 政策、法规、通知、意见
+        examples: ["《互联网信息服务管理办法》", "《关于促进民营经济发展壮大的意见》"]
+        properties:
+          - {name: 发文机关, type: string}
+          - {name: 发文字号, type: string}
+          - {name: 施行日期, type: date}
+          - {name: 失效日期, type: date}
+      - {label: 会议活动, parent: 事件, description: 会议、论坛、仪式, examples: [国务院常务会议]}
+
+    relations:
+      - {type: 出席,   source: [人物],       target: [事件], description: 人物出席活动}
+      - {type: 会见,   source: [人物],       target: [人物], description: 人物之间的会见会谈, reify: true}
+      - {type: 访问,   source: [人物],       target: [地点], description: 人物出访某地,       reify: true}
+      - {type: 签署,   source: [组织, 人物], target: [物品], description: 签署协议或文件,     reify: true}
+      - {type: 发生地, source: [事件],       target: [地点], description: 事件举办地点,       is_container: true}
+
+    time_usage: 事件节点带 start_time；「2023年」建时期节点，「8月13日」只做属性
+
+  # ===========================================================================
+  - id: legal
+    name: 法律条文
+    description: 法律法规、条例、办法、条款
+
+    add_entity_subtypes:
+      - label: 法规
+        parent: 物品
+        description: 法律、条例、办法、规定
+        examples: ["《医疗器械监督管理条例》"]
+        properties:
+          - {name: 效力层级, type: enum, enum: [法律, 行政法规, 部门规章, 地方性法规, 司法解释]}
+          - {name: 施行日期, type: date}
+          - {name: 失效日期, type: date}
+      - label: 条款
+        parent: 物品
+        kind: dependent          # 依附型：必须由容器关系挂载，否则必为孤儿
+        description: 法规中的条、款、项
+        examples: ["第二十三条", "第五款"]
+        properties:
+          - {name: 条号, type: string}
+          - {name: 款项, type: string}
+      - label: 罚则
+        parent: 物品
+        kind: dependent
+        description: 处罚条款
+        properties: [{name: 处罚种类, type: string}, {name: 幅度, type: string}]
+
+    relations:
+      - {type: 属于,     source: [条款],       target: [法规], description: 条款归属法规,   is_container: true}
+      - {type: 制定,     source: [组织],       target: [法规], description: 机关制定法规}
+      - {type: 依据,     source: [法规],       target: [法规], description: 法规的上位依据}
+      - {type: 修订,     source: [法规],       target: [法规], description: 法规修订关系}
+      - {type: 废止,     source: [法规],       target: [法规], description: 法规废止关系}
+      - {type: 违反,     source: [事件],       target: [条款], description: 行为违反条款}
+      - {type: 规定处罚, source: [条款],       target: [罚则], description: 条款规定罚则,   is_container: true}
+
+    time_usage: 法规属性带施行日期/失效日期；修订关系带时间
+
+  # ===========================================================================
+  - id: novel
+    name: 小说
+    description: 网络小说、文学作品
+
+    add_entity_subtypes:
+      - {label: 角色,     parent: 人物, description: 虚构人物,   properties: [{name: 境界, type: string}]}
+      - {label: 门派势力, parent: 组织, description: 宗门、门派、势力, examples: [七玄门]}
+      - label: 功法技能
+        parent: 物品
+        kind: dependent
+        description: 功法、法术、武技
+        examples: [火弹术, 长春功]
+        properties: [{name: 品阶, type: string}]
+      - label: 物品法宝
+        parent: 物品
+        kind: dependent
+        description: 法宝、兵器、器物
+        examples: [眨眼剑]
+        properties: [{name: 品阶, type: string}]
+      - label: 丹药
+        parent: 物品
+        kind: dependent
+        description: 丹药、灵药
+        examples: [黄龙丹]
+        properties: [{name: 功效, type: string}]
+
+    relations:
+      - {type: 属于, source: [功法技能, 物品法宝, 丹药], target: [门派势力], description: 功法法宝归属门派, is_container: true}
+      - {type: 隶属, source: [角色],                     target: [门派势力], description: 角色所属门派}
+      - {type: 师徒, source: [角色],                     target: [角色],     description: "师承关系，方向：师父 → 徒弟"}
+      - {type: 持有, source: [角色],                     target: [物品法宝], description: 角色持有法宝,     is_container: true}
+      - {type: 修炼, source: [角色],                     target: [功法技能], description: 角色修炼功法,     is_container: true}
+      - {type: 敌对, source: [门派势力],                 target: [门派势力], description: 势力敌对关系}
+
+    time_usage: 多为相对时间（三日后、数年前），只做属性不入节点；走叙事顺序
+
+  # ===========================================================================
+  - id: tech
+    name: 技术文档
+    description: 产品文档、API 文档、开发手册
+
+    add_entity_subtypes:
+      - {label: 组件服务, parent: 物品, description: 模块、服务、组件, properties: [{name: 版本, type: string}]}
+      - label: 接口API
+        parent: 物品
+        kind: dependent
+        description: 接口、方法、端点
+        properties:
+          - {name: 方法,     type: string}
+          - {name: 路径,     type: string}
+          - {name: 是否废弃, type: boolean, default: false}
+      - label: 配置参数
+        parent: 物品
+        kind: dependent
+        description: 参数、配置项
+        properties: [{name: 类型, type: string}, {name: 默认值, type: string}, {name: 是否必填, type: boolean}]
+      - label: 错误码
+        parent: 物品
+        kind: dependent
+        description: 错误码与异常
+        properties: [{name: 码值, type: string}, {name: 含义, type: string}]
+      - label: 概念术语
+        parent: 物品
+        kind: dependent
+        description: 术语与领域概念
+        properties: [{name: 定义, type: string}]
+
+    relations:
+      - {type: 属于, source: [接口API, 配置参数, 错误码, 概念术语], target: [组件服务, 接口API], description: 从属关系, is_container: true}
+      - {type: 依赖, source: [组件服务],                 target: [组件服务],         description: 组件依赖}
+      - {type: 调用, source: [接口API],                  target: [接口API],          description: 接口调用}
+      - {type: 配置, source: [配置参数],                 target: [组件服务],         description: 参数配置组件}
+      - {type: 兼容, source: [组件服务],                 target: [组件服务],         description: 版本兼容}
+      - {type: 废弃, source: [组件服务],                 target: [接口API],          description: 版本废弃接口}
+
+    time_usage: 组件属性带发布日期/废弃日期；兼容关系带版本与时间
+
+  # ===========================================================================
+  - id: requirement
+    name: 需求文档
+    description: 产品需求、软件需求规格说明
+
+    add_entity_subtypes:
+      - label: 需求项
+        parent: 物品
+        kind: dependent
+        description: 单条需求
+        properties:
+          - {name: 编号,   type: string}
+          - {name: 优先级, type: enum, enum: [P0, P1, P2, P3]}
+          - {name: 状态,   type: enum, enum: [待评审, 已确认, 开发中, 已完成, 已废弃]}
+      - {label: 角色干系人, parent: 人物, description: 需求相关角色, properties: [{name: 角色, type: string}]}
+      - {label: 用例场景,   parent: 事件, description: 用例与场景,   properties: [{name: 前置条件, type: string}, {name: 主流程, type: string}]}
+      - label: 验收标准
+        parent: 物品
+        kind: dependent
+        description: 验收条件
+        properties: [{name: 验收方式, type: string}]
+      - {label: 模块,       parent: 物品, description: 功能模块}
+
+    relations:
+      - {type: 属于, source: [需求项],     target: [模块],     description: 需求归属模块, is_container: true}
+      - {type: 验证, source: [验收标准],   target: [需求项],   description: 验收标准验证需求, is_container: true}
+      - {type: 派生, source: [需求项],     target: [需求项],   description: 需求派生}
+      - {type: 依赖, source: [需求项],     target: [需求项],   description: 需求依赖}
+      - {type: 提出, source: [角色干系人], target: [需求项],   description: 干系人提出需求}
+      - {type: 实现, source: [用例场景],   target: [需求项],   description: 用例实现需求}
+
+    time_usage: 需求项属性带提出时间/计划完成/验收时间
+
+# -----------------------------------------------------------------------------
+# 抽取契约：提示词与后处理必须遵守，用于压制孤儿
+# -----------------------------------------------------------------------------
+extraction_contract:
+
+  # 越界处理：严禁静默丢弃
+  on_unknown_entity_type: tag_and_keep        # 打 type_out_of_schema 标记后保留
+  on_unknown_relation_type: keep_raw_predicate # 保留原始谓词写入 r.type，不做白名单过滤
+  relation_hints_only: true                   # 关系清单仅用于引导提示词，不作为闸门
+
+  # 端点回填：关系引用的实体名若不在本轮实体表中，补建为兜底类型而非丢弃关系
+  backfill_relation_endpoints:
+    enabled: true
+    fallback_type: 其他
+
+  # 方向校验：关系 source/target 与 schema 不符时，优先按 schema 纠正方向，不产生反向重复边
+  enforce_relation_direction: true
+
+  # 时间节点创建规则：只允许由关系驱动创建，避免时间节点孤立
+  time_node_creation: relation_driven_only
+
+  # 分块窗口内一致性约束（写入提示词）
+  prompt_constraints:
+    - relations.source / relations.target 必须来自 entities 数组，不得引入新名字
+    - 每个实体应至少参与一条关系；确无关系时保留实体但标注 no_relation: true
+    - 无法归入给定类型的实体，type 填「其他」，不得省略该实体
+    - quote 必须是原文连续片段
+
+  # 时间归一化
+  time_normalization:
+    target_format: ISO8601
+    keep_raw: true
+    resolve_relative: true      # 「近日」「今年」结合文档发布时间解析
+    relabel_granularity: true
+
+  # 关系附加字段（对齐 LightRAG，承载封闭枚举装不下的语义）
+  relation_extra_fields:
+    - keywords   # 关系关键词列表
+    - strength   # 关系强度 0~1
+    - quote      # 原文依据
