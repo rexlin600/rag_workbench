@@ -26,7 +26,7 @@ class RerankConfigCRUDService(BaseService):
         stmt = select(RerankConfig).where(RerankConfig.deleted_flag.is_(False))
         if provider:
             stmt = stmt.where(RerankConfig.provider == provider)
-        stmt = stmt.order_by(RerankConfig.id)
+        stmt = stmt.order_by(RerankConfig.provider, RerankConfig.id)
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
 

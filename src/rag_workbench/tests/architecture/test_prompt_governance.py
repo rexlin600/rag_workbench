@@ -87,3 +87,12 @@ def test_default_rag_template_keeps_atomic_answers_concise():
     seed_sql = (PACKAGE_ROOT.parent.parent / "sql" / "init.sql").read_text(encoding="utf-8")
     assert "直接、明确反证" in seed_sql
     assert "结论一句" in seed_sql
+
+
+def test_seed_has_no_stateful_memory_template_artifacts():
+    """无状态边界：种子中不残留画像/长期记忆占位符与 mem0 场景模板行。"""
+    seed_sql = (PACKAGE_ROOT.parent.parent / "sql" / "init.sql").read_text(encoding="utf-8")
+    assert "{{profile}}" not in seed_sql
+    assert "{{long_term_memory}}" not in seed_sql
+    assert "memory_profile_v1" not in seed_sql
+    assert "memory_extraction_v1" not in seed_sql

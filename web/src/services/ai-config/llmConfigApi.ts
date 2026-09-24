@@ -53,7 +53,3 @@ export async function toggleLLMConfig(id: number, enabled: boolean): Promise<{ s
 export async function deleteLLMConfig(id: number): Promise<void> {
   await api.delete(`/api/v1/llm-configs/${id}`)
 }
-
-export async function reorderLLMConfigs(orders: Array<{ id: number; sort_order: number }>): Promise<void> {
-  await api.patch('/api/v1/llm-configs/reorder', orders)
-}

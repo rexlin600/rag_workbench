@@ -1,7 +1,7 @@
 """LLM 配置管理路由"""
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -37,11 +37,6 @@ class LLMConfigCreateReq(BaseModel):
     provider_extra: Dict[str, Any] = {}
     extra_headers: Optional[Dict[str, str]] = None
     is_enabled: bool = True
-
-
-class LLMReorderItem(BaseModel):
-    id: int
-    sort_order: int
 
 
 class LLMConfigUpdateReq(BaseModel):
@@ -134,16 +129,6 @@ async def disable_llm_config(
     if not config:
         raise HTTPException(status_code=404, detail="LLM配置不存在")
     return {"success": True, "data": config}
-
-
-@router.patch("/reorder", summary="批量更新 LLM 排列顺序")
-async def reorder_llm_configs(
-    data: List[LLMReorderItem],
-    session: AsyncSession = Depends(get_session),
-):
-    svc = LLMConfigCRUDService(session)
-    await svc.reorder([{"id": item.id, "sort_order": item.sort_order} for item in data])
-    return {"success": True}
 
 
 @router.delete("/{config_id}", summary="删除 LLM 配置")

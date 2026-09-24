@@ -34,7 +34,7 @@ class VectorDatabaseCRUDService(BaseService):
             stmt = select(VectorDatabase).where(VectorDatabase.deleted_flag.is_(False))
             if provider:
                 stmt = stmt.where(VectorDatabase.provider == provider)
-            stmt = stmt.order_by(VectorDatabase.id).offset(offset).limit(page_size)
+            stmt = stmt.order_by(VectorDatabase.provider, VectorDatabase.id).offset(offset).limit(page_size)
             result = await self.session.execute(stmt)
             items = result.scalars().all()
 

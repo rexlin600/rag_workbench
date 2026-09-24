@@ -30,19 +30,9 @@ class LLMConfigCRUDService(BaseService):
         stmt = select(LLMConfig).where(LLMConfig.deleted_flag.is_(False))
         if provider:
             stmt = stmt.where(LLMConfig.provider == provider)
-        stmt = stmt.order_by(LLMConfig.sort_order, LLMConfig.id)
+        stmt = stmt.order_by(LLMConfig.provider, LLMConfig.id)
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
-
-    async def reorder(self, orders: List[Dict[str, int]]) -> bool:
-        """批量更新 sort_order。orders 格式: [{id: 1, sort_order: 0}, ...]"""
-        for item in orders:
-            config = await self.get_by_id(item["id"])
-            if config:
-                config.sort_order = item["sort_order"]
-        await self.session.commit()
-        self._invalidate_runtime_caches()
-        return True
 
     async def get_by_id(self, config_id: int) -> Optional[LLMConfig]:
         stmt = select(LLMConfig).where(

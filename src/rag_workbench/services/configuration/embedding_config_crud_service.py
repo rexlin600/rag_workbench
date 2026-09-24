@@ -20,7 +20,7 @@ class EmbeddingConfigCRUDService(BaseService):
         stmt = select(EmbeddingConfig).where(EmbeddingConfig.deleted_flag.is_(False))
         if provider:
             stmt = stmt.where(EmbeddingConfig.provider == provider)
-        stmt = stmt.order_by(EmbeddingConfig.id)
+        stmt = stmt.order_by(EmbeddingConfig.provider, EmbeddingConfig.id)
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
 

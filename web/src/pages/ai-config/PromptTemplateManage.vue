@@ -711,13 +711,13 @@ const TEMPLATE_TYPE_SPECS: Record<number, TemplateTypeSpec> = {
     params: [
       { name: '{{context}}',  description: '向量检索到的文档内容',                          example: '[doc:1] ...' },
       { name: '{{question}}', description: '用户当前问题',                                  example: '宁姚的功法有哪些？' },
-      { name: '{{history}}',  description: '对话历史 Q&A（最近 N 轮，用于上下文补全）',     example: 'Q1: ...\nA1: ...' },
+      { name: '{{history}}',  description: '调用方随请求提供的会话历史（无状态短期记忆；为空时仅按当前问题作答）', example: 'Q1: ...\nA1: ...' },
     ],
   },
   2: {
     typeName: '规划检索',
     params: [
-      { name: '{{history}}',  description: '对话历史 Q&A（最近 1 轮，用于代词消解）',       example: 'Q1: ...\nA1: ...' },
+      { name: '{{history}}',  description: '调用方随请求提供的会话历史（用于指代消解；为空时仅按当前单句规划）', example: 'Q1: ...\nA1: ...' },
       { name: '{{question}}', description: '用户当前问题',                                  example: '她的功法有哪些？' },
     ],
   },
@@ -746,7 +746,7 @@ const TEMPLATE_TYPE_SPECS: Record<number, TemplateTypeSpec> = {
   ]},
   16: { typeName: '直接生成', params: [
     { name: '{{question}}', description: '用户当前问题', example: '解释一下什么是 RAG？' },
-    { name: '{{history}}', description: '对话历史 Q&A（用于保持多轮上下文）', example: 'Q1: ...\nA1: ...' },
+    { name: '{{history}}', description: '调用方随请求提供的会话历史（可为空）', example: 'Q1: ...\nA1: ...' },
   ]},
   17: { typeName: '用户画像提炼', params: [
     { name: '{{memories}}', description: '待提炼的长期记忆事实列表', example: '- 用户偏好中文回答\n- 用户关注 RAG 配置' },

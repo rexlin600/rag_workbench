@@ -461,8 +461,6 @@ VALUES (5, 'rag_query_advanced_v1', 'RAG查询V1', 1, 1, 'v1.4', '# 角色
 {{history}}
 
 ## 检索上下文
-{{context}}
-
 {{context}}', '{"context": "检索上下文", "history": "调用方随请求提供的会话历史（为空时仅按当前问题作答）", "question": "当前问题"}', NULL, NULL, '增强RAG查询模板，结合对话历史提供更准确的回答', true, '2026-05-17 00:00:00', '2026-09-23 00:00:00.000000', false);
 
 INSERT INTO public.cfg_prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, description, is_enabled, created_at, updated_at, deleted_flag)
