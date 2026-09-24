@@ -177,12 +177,21 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
         from rag_workbench.rag.services.graph.llm_response_cache import (
             LlmResponseCache,
         )
-        from rag_workbench.utils.app_context_util import get_async_session_local
+        from sqlalchemy.orm import sessionmaker
 
         sync_db = get_sync_db()
         try:
             service = None
-            async with get_async_session_local()() as session:
+            # 后台线程独立 asyncio 循环：必须用独立引擎（NullPool），
+            # 全局 session local 的连接池绑定主 API 循环会跨循环报错
+            from sqlalchemy.ext.asyncio import create_async_engine
+            from sqlalchemy.pool import NullPool
+            from sqlmodel.ext.asyncio.session import AsyncSession as _AsyncSession
+            from rag_workbench.core.config import config as _config
+
+            engine = create_async_engine(_config.DATABASE_URL, poolclass=NullPool)
+            session_factory = sessionmaker(engine, class_=_AsyncSession, expire_on_commit=False)
+            async with session_factory() as session:
                 resolved = await QAConfigResolver(session).resolve_active()
                 llm = None
                 if params.get("llm_config_id"):
@@ -214,15 +223,15 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
                 )
                 schema_types = params.get("entity_types") or []
                 relation_types = params.get("relation_types") or []
+                from rag_workbench.rag.services.graph.graph_extract_service import (
+                    DEFAULT_EXTRACTION_SYSTEM_PROMPT,
+                    DEFAULT_EXTRACTION_USER_PROMPT,
+                )
                 system_prompt = (template.system_prompt if template else "") or (
-                    "你是图谱抽取专家。从文本窗口中抽取实体与关系，严格按 JSON 契约输出。"
+                    DEFAULT_EXTRACTION_SYSTEM_PROMPT
                 )
                 user_prompt = (template.user_prompt_template if template else "") or (
-                    "类型白名单：{{schema}}\n\n文本窗口：\n{{passage}}\n\n"
-                    "输出 JSON：{\"entities\":[{\"name\":\"\",\"type\":\"\",\"aliases\":[],"
-                    "\"chunk_refs\":[],\"quote\":\"\",\"confidence\":1.0}],"
-                    "\"relations\":[{\"source\":\"\",\"target\":\"\",\"type\":\"\","
-                    "\"chunk_refs\":[],\"quote\":\"\",\"confidence\":1.0}]}"
+                    DEFAULT_EXTRACTION_USER_PROMPT
                 )
 
                 async def progress(message: str, done: int, total: int) -> None:

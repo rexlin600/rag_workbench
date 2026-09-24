@@ -44,7 +44,7 @@ class FakeRunnable:
     """假 LLM：按窗口返回固定抽取 JSON；记录调用次数。"""
     calls = 0
 
-    def __init__(self, llm_config):
+    def __init__(self, llm_config, fresh_model=False, runtime_params=None):
         FakeLLMResponse_payload = json.dumps({
             "entities": [
                 {"name": "韩立", "type": "人物", "aliases": ["韩师弟"], "chunk_refs": ["C1"], "quote": "韩立在七玄门", "confidence": 0.95},

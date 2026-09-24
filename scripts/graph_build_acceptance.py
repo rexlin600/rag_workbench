@@ -1,0 +1,235 @@
+"""G1 真实建图验收脚本：对 knowledge_news 跑真实 LLM 图谱构建。
+
+用法（在 src/rag_workbench 下，config 自动加载 repo 根 .env）：
+  uv run python ../../scripts/graph_build_acceptance.py --mode dry
+  uv run python ../../scripts/graph_build_acceptance.py --mode build --max-windows 50
+  uv run python ../../scripts/graph_build_acceptance.py --mode cachecheck --max-windows 50
+  uv run python ../../scripts/graph_build_acceptance.py --mode provenance --sample 20
+
+模式说明：
+  dry        只抽前 10 窗口出样例与 token 报价，不入图；
+  build      真实构建（默认 max_windows=50 采样，DoD 口径「采样构建跑通」）；
+  cachecheck 以相同参数重跑，验证全部命中缓存（llm_tokens==0）；
+  provenance 抽检最新图谱产物 N 条实体/关系的溯源可回原文。
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import random
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from sqlalchemy import select  # noqa: E402
+from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
+from sqlalchemy.pool import NullPool  # noqa: E402
+from sqlalchemy.orm import sessionmaker  # noqa: E402
+from sqlmodel.ext.asyncio.session import AsyncSession  # noqa: E402
+
+from rag_workbench.core.config import config  # noqa: E402  (触发 .env 加载)
+from rag_workbench.engine.graph.factory import GraphStorageFactory  # noqa: E402
+from rag_workbench.rag.services.configuration.qa_config_resolver import (  # noqa: E402
+    QAConfigResolver,
+)
+from rag_workbench.rag.services.graph.graph_extract_service import (  # noqa: E402
+    GraphExtractService,
+    load_chunk_rows,
+)
+from rag_workbench.services.configuration.llm_config_crud_service import (  # noqa: E402
+    LLMConfigCRUDService,
+)
+
+COLLECTION = "knowledge_news"
+ENTITY_TYPES = ["人物", "组织", "事件", "地点", "政策"]
+RELATION_TYPES = ["举办", "参与", "任职", "发布", "合作", "出台"]
+CHUNK_ARTIFACT_SQL = (
+    "SELECT file_path FROM studio_pipeline_artifacts "
+    "WHERE stage='chunk' AND status='completed' "
+    "AND doc_name LIKE '新闻知识_V4%' ORDER BY id DESC LIMIT 1"
+)
+GRAPH_DIR = Path.home() / "Library/Caches/RAG Workbench/temp/graph_document"
+
+
+def make_session_factory():
+    engine = create_async_engine(config.DATABASE_URL, poolclass=NullPool)
+    return engine, sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+
+
+def chunk_file_path_sync() -> str:
+    out = subprocess_run_psql(CHUNK_ARTIFACT_SQL)
+    if not out:
+        raise SystemExit("未找到 knowledge_news 切块产物（doc_name LIKE '新闻知识_V4%'）")
+    return out
+
+
+def subprocess_run_psql(sql: str) -> str:
+    import subprocess
+
+    return subprocess.run(
+        ["docker", "exec", "rag-postgres", "psql", "-t", "-A", "-U", "postgres",
+         "-d", "rag_workbench", "-c", sql],
+        capture_output=True, text=True,
+    ).stdout.strip()
+
+
+async def load_llm(session, llm_config_id):
+    llm = None
+    if llm_config_id:
+        llm = await LLMConfigCRUDService(session).get_by_id(llm_config_id)
+    if llm is None:
+        resolved = await QAConfigResolver(session).resolve_active()
+        llm = resolved.intent_llm or resolved.rewrite_llm or resolved.answer_llm
+    if llm is None:
+        raise SystemExit("LLM 配置不可用")
+    print(f"LLM: {llm.provider}/{llm.model_name}")
+    return llm
+
+
+def make_service(llm, adapter=None, cache=None, dry_run=False, max_windows=None):
+    return GraphExtractService(
+        llm_config=llm,
+        template_system="",
+        template_user="",
+        entity_types=ENTITY_TYPES,
+        relation_types=RELATION_TYPES,
+        adapter=adapter,
+        cache=cache,
+        dry_run=dry_run,
+        max_windows=max_windows,
+    )
+
+
+async def run_build(llm, mode, max_windows):
+    file_path = chunk_file_path_sync()
+    _, rows = load_chunk_rows(file_path)
+    print(f"切块产物: {file_path}（{len(rows)} 块）")
+    engine, factory = make_session_factory()
+    adapter = GraphStorageFactory.get_adapter("neo4j", {}) if mode == "build" else None
+    async with factory() as session:
+        cache = None
+        if mode == "build":
+            from rag_workbench.rag.services.graph.llm_response_cache import LlmResponseCache
+
+            cache = LlmResponseCache(session)
+        service = make_service(llm, adapter=adapter, cache=cache,
+                               dry_run=(mode == "dry"), max_windows=max_windows)
+        result = await service.run(file_path, COLLECTION)
+    print(json.dumps(result, ensure_ascii=False, indent=1))
+    return result
+
+
+async def run_build_with_replay(llm, mapping):
+    file_path = chunk_file_path_sync()
+    adapter = GraphStorageFactory.get_adapter("neo4j", {})
+    service = make_service(llm, adapter=adapter)
+    result = await service.run_replay(file_path, COLLECTION, mapping)
+    print(json.dumps(result, ensure_ascii=False, indent=1))
+
+
+async def run_provenance(sample: int):
+    graph_files = sorted(
+        GRAPH_DIR.glob(f"{COLLECTION}_graph_*.jsonl"),
+        key=lambda p: p.stat().st_mtime,
+    )
+    if not graph_files:
+        raise SystemExit("没有图谱产物文件")
+    latest = graph_files[-1]
+    print("产物:", latest.name)
+    lines = [json.loads(l) for l in latest.read_text(encoding="utf-8").splitlines() if l.strip()]
+    meta = lines[0]
+    entries = [l for l in lines[1:] if l.get("type") in ("entity", "relation")]
+    file_path = chunk_file_path_sync()
+    source_doc_id, rows = load_chunk_rows(file_path)  # 切块产物源 doc_id（溯源应指向它）
+    chunk_by_id = {r["id"]: r for r in rows}
+    entity_names = {
+        l["id"]: [l["name"]] + [a for a in l.get("aliases", []) if a]
+        for l in lines[1:] if l.get("type") == "entity"
+    }
+    file_path = chunk_file_path_sync()
+    _, rows = load_chunk_rows(file_path)
+    chunk_by_id = {r["id"]: r for r in rows}
+
+    bad_doc = [
+        e for e in entries
+        if not e.get("sources")
+        or any(s.get("doc_id") != source_doc_id for s in e["sources"])
+    ]
+    print(f"总条目: {len(entries)} | 溯源缺失/源 doc 不一致: {len(bad_doc)}（应指向切块产物 doc_id={source_doc_id[:12]}…）")
+
+    random.seed(42)
+    sample_entries = random.sample(entries, min(sample, len(entries)))
+    ok = 0
+    for e in sample_entries:
+        checks = []
+        for s in e["sources"]:
+            chunk = chunk_by_id.get(s.get("chunk_id"))
+            if chunk is None:
+                checks.append(False)
+                continue
+            content = chunk.get("content") or ""
+            if e["type"] == "entity":
+                hit = e["name"] in content or any(a in content for a in e.get("aliases", []))
+                if e.get("quote"):
+                    hit = hit or (e["quote"] in content)
+            else:
+                # 关系：任一端点实体名命中原文，或 quote 命中
+                src_names = entity_names.get(e.get("source"), [])
+                tgt_names = entity_names.get(e.get("target"), [])
+                hit = any(n in content for n in src_names + tgt_names)
+                q = e.get("quote") or ""
+                if q:
+                    hit = hit or (q in content)
+            checks.append(hit)
+        passed = any(checks) if checks else False
+        ok += passed
+        tag = "PASS" if passed else "FAIL"
+        label = e.get("name") or f'{e.get("source")}→{e.get("target")}'
+        first_chunk = e["sources"][0]["chunk_id"] if e.get("sources") else "无"
+        print(f"[{tag}] {e['type']}: {label} | chunk={first_chunk}")
+    rate = ok / len(sample_entries) if sample_entries else 0
+    print(f"\n抽检通过率: {ok}/{len(sample_entries)} = {rate:.0%}")
+
+
+async def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--mode", required=True,
+                        choices=["dry", "build", "cachecheck", "provenance", "replay"])
+    parser.add_argument("--max-windows", type=int, default=50)
+    parser.add_argument("--sample", type=int, default=20)
+    parser.add_argument("--llm-config-id", type=int, default=None)
+    args = parser.parse_args()
+
+    engine, factory = make_session_factory()
+    async with factory() as session:
+        llm = await load_llm(session, args.llm_config_id)
+
+    if args.mode == "dry":
+        await run_build(llm, "dry", max_windows=None)
+    elif args.mode == "build":
+        await run_build(llm, "build", args.max_windows)
+    elif args.mode == "cachecheck":
+        result = await run_build(llm, "build", args.max_windows)
+        assert result["cache_hits"] == result["executed_windows"], "存在未命中缓存的窗口"
+        assert result["llm_tokens"] == 0, "缓存重跑仍产生 token 计费"
+        print("缓存验证通过：全部窗口命中，零 LLM 计费")
+    elif args.mode == "replay":
+        mapping = {
+            "entities": [
+                {"field": "event", "type": "事件"},
+                {"field": "region", "type": "地点"},
+            ],
+            "relations": [
+                {"source_field": "region", "target_field": "event",
+                 "type": "涉及", "source_type": "地点", "target_type": "事件"},
+            ],
+        }
+        await run_build_with_replay(llm, mapping)
+    elif args.mode == "provenance":
+        await run_provenance(args.sample)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

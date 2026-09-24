@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
-JOB_TYPES = ("load", "chunk", "embed", "store")
+JOB_TYPES = ("load", "chunk", "embed", "store", "graph")
 TERMINAL_STATUSES = frozenset({"done", "error"})
 # 进度写库节流：活跃期间至多每秒一次，终态强制落库
 FLUSH_INTERVAL_SECONDS = 1.0

@@ -127,6 +127,11 @@ _P_PASSAGE = TemplateParam(
     "待抽取的文本窗口（切块按 [C1..] 编号）",
     "[C1] 第一块内容\n\n[C2] 第二块内容",
 )
+_P_ANSWER = TemplateParam(
+    "answer",
+    "参考答案（Ground Truth）",
+    "参考标准答案文本",
+)
 
 # ── 各模板类型参数集 ──────────────────────────────────────────────────────
 TEMPLATE_TYPE_SPECS: Dict[int, TemplateTypeSpec] = {
@@ -166,4 +171,5 @@ TEMPLATE_TYPE_SPECS: Dict[int, TemplateTypeSpec] = {
     15: TemplateTypeSpec(15, "上下文压缩", [_P_QUESTION, _P_DOCUMENT]),
     16: TemplateTypeSpec(16, "直接生成", [_P_QUESTION, _P_HISTORY]),
     19: TemplateTypeSpec(19, "图谱抽取", [_P_SCHEMA, _P_PASSAGE]),
+    20: TemplateTypeSpec(20, "RAGAS评测", [_P_QUESTION, _P_CONTEXT, _P_ANSWER]),
 }

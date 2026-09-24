@@ -1,6 +1,6 @@
 """图谱构建流水线（G1b）：切块 JSONL → 章节窗口 LLM 抽取 → 确定性 ID → 入图。
 
-设计要点（docs/superpowers/specs/2026-09-24-graphrag-g1-design.md）：
+设计要点：
 - 确定性 ID（H6）：实体 = sha1(normalize(name)|type)，关系 = sha1(source|type|target)；
   LLM 只产出名称/属性，不产出 id——重跑与断点续跑 upsert 天然幂等；
 - 预算护栏（H7）：max_windows / max_tokens 超限熔断暂停；dry-run 只抽前 10 窗口出报价；
@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import time
 import unicodedata
 import uuid
@@ -28,6 +29,22 @@ logger = logging.getLogger(__name__)
 
 SCENE = "graph_extract"
 DRY_RUN_WINDOWS = 10
+
+# 默认抽取提示词（type 19 模板缺省内容；构建任务可用自定义模板覆盖）
+DEFAULT_EXTRACTION_SYSTEM_PROMPT = (
+    "你是知识图谱抽取专家。从给定的文本窗口中抽取实体与关系，只依据文本内容，"
+    "不得使用外部知识。输出严格合法的 JSON 对象，格式："
+    '{"entities": [{"name": "实体名", "type": "实体类型", "aliases": ["别名"], '
+    '"chunk_refs": ["C1"], "quote": "支持该实体的原文片段", "confidence": 0.95}], '
+    '"relations": [{"source": "主体实体名", "target": "客体实体名", "type": "关系类型", '
+    '"chunk_refs": ["C1"], "quote": "原文片段", "confidence": 0.9}]}。'
+    "注意：只使用 schema 给定的类型；quote 必须是原文的连续片段；"
+    "字符串内不留未转义引号；不要输出 json 以外的任何内容（全小写 json）。"
+)
+DEFAULT_EXTRACTION_USER_PROMPT = (
+    "实体与关系类型白名单（JSON）：{{schema}}\n\n"
+    "文本窗口（每块以 [C编号] 开头，chunk_refs 引用该编号）：\n{{passage}}"
+)
 
 
 def normalize_name(name: str) -> str:
@@ -85,16 +102,23 @@ def build_windows(
     return windows
 
 
-def parse_llm_json(text: str) -> Dict[str, Any]:
-    """宽松解析 LLM 输出 JSON：剥 ``` 围栏后 json.loads，失败抛 ValueError。"""
+def repair_json_text(text: str) -> str:
+    """修复 LLM JSON 最高频瑕疵：剥围栏 + 去尾逗号。"""
     raw = (text or "").strip()
     if raw.startswith("```"):
         raw = raw.strip("`")
         if raw.lower().startswith("json"):
             raw = raw[4:]
         raw = raw.strip()
+    raw = re.sub(r",\s*([}\]])", r"\1", raw)
+    return raw
+
+
+def parse_llm_json(text: str, retries: int = 0) -> Dict[str, Any]:
+    """宽松解析：修复后 json.loads(strict=False)，失败抛 ValueError。"""
+    raw = repair_json_text(text)
     try:
-        data = json.loads(raw)
+        data = json.loads(raw, strict=False)
     except json.JSONDecodeError as e:
         raise ValueError(f"抽取输出不是有效 JSON: {e}") from e
     if not isinstance(data, dict):
@@ -138,10 +162,13 @@ class GraphExtractService:
         max_windows: Optional[int] = None,
         max_tokens: Optional[int] = None,
         dry_run: bool = False,
+        max_output_tokens: int = 16000,
     ):
         self.llm_config = llm_config
-        self.template_system = template_system
-        self.template_user = template_user
+        self.max_output_tokens = max_output_tokens
+        # 空模板回落默认抽取提示词（json_object 模式要求 messages 含 "json" 字样）
+        self.template_system = template_system or DEFAULT_EXTRACTION_SYSTEM_PROMPT
+        self.template_user = template_user or DEFAULT_EXTRACTION_USER_PROMPT
         self.entity_types = [t for t in (entity_types or []) if str(t).strip()]
         self.relation_types = [t for t in (relation_types or []) if str(t).strip()]
         self.adapter = adapter
@@ -204,16 +231,35 @@ class GraphExtractService:
                 self._cache_hit = True
         if cached is None:
             self._cache_hit = False
-            runnable = LLMRunnable(self.llm_config)
+            # response_format=json_object 从结构上保证合法 JSON（新闻标题内
+            # 的引号不再打断解析）；repair_json_text + 重试仍保留作双保险
+            runnable = LLMRunnable(
+                self.llm_config,
+                fresh_model=True,
+                runtime_params={"default_parameters": {
+                    "max_tokens": self.max_output_tokens,
+                    "response_format": {"type": "json_object"},
+                }},
+            )
             response = await runnable.ainvoke(
                 [
                     {"role": "system", "content": system},
                     {"role": "user", "content": user},
                 ]
             )
-            raw_text = response.content
-            data = parse_llm_json(raw_text)
             self._last_tokens = int(getattr(response, "total_tokens", 0) or 0)
+            try:
+                data = parse_llm_json(response.content)
+            except ValueError:
+                # 解析失败重试一次（LLM 随机性，二次通常合法）
+                retry = await runnable.ainvoke(
+                    [
+                        {"role": "system", "content": system},
+                        {"role": "user", "content": user + "\n\n注意：只输出严格合法的 JSON，字符串内不留未转义引号，不要尾逗号。"},
+                    ]
+                )
+                self._last_tokens += int(getattr(retry, "total_tokens", 0) or 0)
+                data = parse_llm_json(retry.content, retries=1)
             if self.cache is not None:
                 # dry-run 也写缓存：全量确认后窗口重跑零重复计费
                 await self.cache.put(
@@ -277,7 +323,11 @@ class GraphExtractService:
                 "confidence": float(rel.get("confidence") or 1.0),
                 "sources": sources,
             })
-        return {"entities": entities_out, "relations": relations_out}
+        return {
+            "entities": entities_out,
+            "relations": relations_out,
+            "cache_hit": bool(getattr(self, "_cache_hit", False)),
+        }
 
     # ── 累积与入图 ───────────────────────────────────────────
 
@@ -364,8 +414,9 @@ class GraphExtractService:
             except Exception as e:
                 stats.windows_failed += 1
                 logger.warning("[图谱抽取] 窗口失败 index=%d 错误=%s", index, e)
+                extracted = {}
             stats.llm_tokens += getattr(self, "_last_tokens", 0)
-            if getattr(self, "_cache_hit", False):
+            if extracted.get("cache_hit"):
                 cache_hits += 1
             executed += 1
 
@@ -440,18 +491,22 @@ class GraphExtractService:
         with open(output_path, "w", encoding="utf-8") as f:
             f.write(json.dumps(meta, ensure_ascii=False) + "\n")
             for ent in entities:
-                f.write(json.dumps({"type": "entity", **{
-                    "id": ent.id, "name": ent.name, "type": ent.type,
+                f.write(json.dumps({
+                    "type": "entity",
+                    "id": ent.id, "name": ent.name, "entity_type": ent.type,
                     "aliases": ent.aliases,
+                    "quote": (ent.props or {}).get("quote"),
                     "sources": [{"doc_id": s.doc_id, "chunk_id": s.chunk_id} for s in ent.sources],
-                }}, ensure_ascii=False) + "\n")
+                }, ensure_ascii=False) + "\n")
             for rel in relations:
-                f.write(json.dumps({"type": "relation", **{
-                    "id": rel.id, "type": rel.type,
+                f.write(json.dumps({
+                    "type": "relation",
+                    "id": rel.id, "relation_type": rel.type,
                     "source": rel.from_entity_id, "target": rel.to_entity_id,
                     "confidence": rel.confidence,
+                    "quote": (rel.props or {}).get("quote"),
                     "sources": [{"doc_id": s.doc_id, "chunk_id": s.chunk_id} for s in rel.sources],
-                }}, ensure_ascii=False) + "\n")
+                }, ensure_ascii=False) + "\n")
         return output_path
 
 

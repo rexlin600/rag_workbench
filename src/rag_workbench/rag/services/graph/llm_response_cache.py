@@ -64,7 +64,7 @@ class LlmResponseCache:
                 source_refs=source_refs or [],
             )
         )
-        await self.session.flush()
+        await self.session.commit()
 
     async def invalidate_by_docs(self, doc_ids: Iterable[str]) -> int:
         """按来源文档 id 联动失效；返回删除行数。"""
@@ -84,4 +84,5 @@ class LlmResponseCache:
         if not targets:
             return 0
         await self.session.execute(delete(RagLlmCache).where(RagLlmCache.id.in_(targets)))
+        await self.session.commit()
         return len(targets)
