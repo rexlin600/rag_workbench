@@ -112,9 +112,10 @@ DASHTEXT_BM25_MODEL_URL = os.getenv(
     "https://dashvector-data.oss-cn-beijing.aliyuncs.com/public/sparsevector/bm25_zh_default.json",
 ).strip()
 
-# 图谱抽取并发窗口数：纯 IO 等待型任务，上限受 LLM 供应商 RPM/TPM 配额约束；
-# 超额请求由 429 指数退避兜底，只会拖慢不会打挂。经实测（见 scripts/graph_build_acceptance.py
-# --mode sweep）取墙钟时间拐点值。
-GRAPH_EXTRACT_CONCURRENCY = int(os.getenv("GRAPH_EXTRACT_CONCURRENCY", "4"))
+# 图谱抽取并发窗口数：纯 IO 等待型任务，上限受 LLM 供应商有效并发约束；
+# 超额请求由 429 指数退避兜底，只会拖慢不会打挂。sweep 实测（scripts/
+# graph_build_acceptance.py --mode sweep）：4/8/16/32 → 259/137/134/133s，
+# 拐点在 8，16/32 持平属平台侧排队压并发，加并发零收益
+GRAPH_EXTRACT_CONCURRENCY = int(os.getenv("GRAPH_EXTRACT_CONCURRENCY", "8"))
 # 限流退避重试次数（2/4/8/16/30s 指数退避）
 GRAPH_EXTRACT_RATE_RETRIES = int(os.getenv("GRAPH_EXTRACT_RATE_RETRIES", "5"))
