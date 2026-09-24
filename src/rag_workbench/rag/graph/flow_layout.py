@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
-from rag_workbench.rag.graph.pipeline_steps import STEP_BY_ID
+from rag_workbench.rag.graph.pipeline_steps import MODE_MILESTONES, MODE_PATH_SETS, STEP_BY_ID
 
 # ── 布局常量 ──────────────────────────────────────────────
 NODE_W = 256       # 节点宽度（须与 RagFlowNode.vue 一致）
@@ -46,7 +46,7 @@ REDUNDANT_EDGE_LABELS = {
     ("rewrite_query", "graph_retrieve"),
 }
 
-RECALL_PATH_NODES = ("vector_retrieve", "bm25_retrieve", "graph_retrieve")
+RECALL_PATH_NODES = ("vector_retrieve", "bm25_retrieve", "graph_retrieve", "graph_global")
 # 拓扑图始终展示三路召回骨架（未启用则灰显 + 虚线），避免关图后整条路径消失
 TOPOLOGY_PINNED_NODES = frozenset(RECALL_PATH_NODES)
 S4_CHAIN_NODES = (
@@ -82,7 +82,7 @@ GROUP_DEFS: List[Tuple[str, str, str, str, str, int, int, List[List[Optional[str
     ]),
     ("S4", "④ 检索召回",   "#e0f2fe", "#7dd3fc", "#0369a1", 1, 2, [
         # 占位；实际网格由 _build_s4_node_rows 按启用路径生成（三路时 merge 居中）
-        ["vector_retrieve", "bm25_retrieve", "graph_retrieve"],
+        ["vector_retrieve", "bm25_retrieve", "graph_retrieve", "graph_global"],
         [None, "merge_results", None],
         [None, "rerank", None],
         [None, "top_k_filter", None],
@@ -475,6 +475,9 @@ def _build_edge_defs(
     if laid("graph_retrieve"):
         edges.append((last_prep, "graph_retrieve", None, True))
         edges.append(("graph_retrieve", "merge_results", "图", True))
+    if laid("graph_global"):
+        edges.append((last_prep, "graph_global", None, True))
+        edges.append(("graph_global", "merge_results", "图全局", True))
 
     chain = [nid for nid in RECALL_CHAIN if vis(nid)]
     for src, tgt in zip(chain, chain[1:], strict=False):
@@ -515,6 +518,12 @@ def build_flow_data(
     """
     groups, node_positions = _compute_layout(active_nodes)
 
+    # 模式归属反查（G1a）：路径 → 包含该路径的模式名列表，作为节点徽标下发
+    path_modes: Dict[str, List[str]] = {}
+    for mode, paths in MODE_PATH_SETS.items():
+        for path in paths:
+            path_modes.setdefault(path, []).append(mode)
+
     # 组装业务节点
     nodes: List[Dict[str, Any]] = []
     for nid, pos_info in node_positions.items():
@@ -542,6 +551,14 @@ def build_flow_data(
 
         subtitle = " · ".join(sub_parts) if sub_parts else None
 
+        # 模式徽标（additive）：该路径所属的检索模式；任一所属模式已上线则路径
+        # 已上线（milestone=None），否则取最早上线里程碑供前端灰显「开发中」
+        node_path_modes = path_modes.get((STEP_BY_ID[nid].path or ""), [])
+        pending_milestones = [MODE_MILESTONES[m] for m in node_path_modes if MODE_MILESTONES.get(m)]
+        milestone = None if not pending_milestones or any(
+            not MODE_MILESTONES.get(m) for m in node_path_modes
+        ) else min(pending_milestones)
+
         nodes.append({
             "id": nid,
             "type": "ragNode",
@@ -552,6 +569,8 @@ def build_flow_data(
                 "subtitle": subtitle,
                 "status": "active" if is_active else "disabled",
                 "disabled_reason": reason,
+                "modes": node_path_modes,
+                "milestone": milestone,
             },
             "zIndex": 5,
         })

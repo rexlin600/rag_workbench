@@ -117,6 +117,23 @@ class IntentLLMConfig(BaseModel):
     prompt_template_id: Optional[int] = Field(None, description="意图识别专用提示词模板 ID（可选）")
 
 
+class EvalLLMConfig(BaseModel):
+    """评测 Judge LLM 配置（RAGAS 离线评分专用，挂在 fast_llm_config.eval 下）
+
+    评测任务（eval_runs）发起时由后端从此处解析 Judge 模型并快照进 run，
+    请求侧传入的 llm_config_id 不再生效——跨 run 对比必须钉死同一 judge（V7 教训），
+    且 judge 只能来自「已启用」的 LLM 配置。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    llm_config_id: Optional[int] = Field(None, description="评测 Judge LLM 配置 ID（必填，仅限已启用模型）")
+    llm_parameters: Dict[str, Any] = Field(
+        default_factory=dict,
+        description="Judge LLM 参数覆盖（合并进模型 default_parameters 后供 RAGAS 评分链使用；如 temperature）",
+    )
+
+
 # ── 旧格式兼容（迁移用）──────────────────────────────────────────────────────
 
 
@@ -165,7 +182,13 @@ class RetrievalConfig(BaseModel):
         0.0, ge=0.0, le=1.0,
         description="精排分数阈值（仅非混合路径；与向量相似度量纲无关）",
     )
-    enable_hybrid_search: bool = Field(False, description="启用混合检索（向量 + 稀疏 RRF 融合）")
+    enable_hybrid_search: bool = Field(False, description="启用混合检索（向量 + 稀疏 RRF 融合）；retrieval_mode 引入后仅作迁移来源，语义以 retrieval_mode 为准")
+    retrieval_mode: Literal[
+        "vector", "hybrid", "local", "global", "graph", "mix"
+    ] = Field(
+        "hybrid",
+        description="检索模式（路径预设）：vector=纯向量；hybrid=稠密+稀疏（默认，v2 基线口径）；local/global/graph 随 G2/G3 上线；mix=G4 全路径",
+    )
     hybrid_fallback_strategy: str = Field(
         "dense_only",
         description="混合检索降级策略: dense_only（静默降级为纯向量）| reject（不支持时报错）",
@@ -245,6 +268,12 @@ class RetrievalConfig(BaseModel):
         if "enable_bm25" in data:
             legacy = data.pop("enable_bm25")
             data.setdefault("enable_hybrid_search", legacy)
+        # retrieval_mode 迁移（H12 双写规则）：mode 未显式给出时才从旧开关推导，
+        # mode 显式存在时以 mode 为准，旧布尔只作兼容字段保留。
+        if not data.get("retrieval_mode"):
+            data["retrieval_mode"] = (
+                "hybrid" if data.get("enable_hybrid_search") else "vector"
+            ) if "enable_hybrid_search" in data else "hybrid"
         return data
 
     @field_validator("hybrid_fallback_strategy")

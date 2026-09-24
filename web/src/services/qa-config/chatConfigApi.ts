@@ -94,7 +94,18 @@ export interface FastLLMConfig {
   prompt_optimize: IntentLLMConfig
 }
 
+export type RetrievalMode = 'vector' | 'hybrid' | 'local' | 'global' | 'graph' | 'mix'
+
+export interface RetrievalModeOption {
+  value: RetrievalMode
+  label: string
+  enabled: boolean
+  milestone: string | null
+  paths: string[]
+}
+
 export interface RetrievalConfig {
+  retrieval_mode?: RetrievalMode
   retrieve_n?: number
   top_k?: number
   similarity_threshold?: number
@@ -224,4 +235,12 @@ export async function updateQAConfigDefaults(
     data
   )
   return response
+}
+
+// 检索模式可用性（后端注册表派生：模式一次定义、全量可见、分期可用）
+export async function getRetrievalModes(): Promise<RetrievalModeOption[]> {
+  const response = await api.get<{ modes: RetrievalModeOption[] }>(
+    '/api/v1/rag-graph/retrieval-modes'
+  )
+  return response?.modes ?? []
 }

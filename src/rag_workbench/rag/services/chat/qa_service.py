@@ -13,6 +13,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple, Union
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.engine.llm.runnable import LLMRunnable
@@ -34,6 +35,7 @@ from rag_workbench.rag.services.configuration.required_prompt_template_service i
 )
 from rag_workbench.rag.services.retrieval import search_service as _search_service
 from rag_workbench.rag.services.retrieval.graph_retrieve import retrieve_graph_evidence
+from rag_workbench.rag.graph.pipeline_steps import build_mode_context
 from rag_workbench.rag.services.retrieval.search_types import (
     RerankSearchResponseData,
     SimilaritySearchRequest,
@@ -208,10 +210,43 @@ class _QAContext:
     # _build_stats 时实时取 steps()（快照会漏掉生成阶段步骤）
     pipeline_trace: Optional[List[Dict[str, Any]]] = None
     trace_recorder: Optional["PipelineTraceRecorder"] = None
+    # 检索模式双口径（G1a）：requested=请求/编排值，effective=可用集收缩后实际值
+    requested_mode: str = ""
+    effective_mode: str = ""
 
     def __post_init__(self):
         if self.parent_stats is None:
             self.parent_stats = {}
+
+
+async def _graph_paths_available(session: AsyncSession, kb_snapshot: Optional[Dict[str, Any]]) -> bool:
+    """图路径可用性：当前知识库作用域是否存在已完成的图谱构建产物。
+
+    数据源 = 流水线产物登记表（stage="graph"，G1b 的 graph_extract 任务写入，
+    metadata_json.collection_name 标识作用域）。登记为准、不运行时查图——
+    登记存在但图被清的极端情况由检索空结果按 no_link 兜底，不算错误。
+    G1b 落地前该查询恒为空 → 图路径恒不可用（模式按治理规则收缩）。
+    """
+    from rag_workbench.studio.models.pipeline_artifact import PipelineArtifact
+
+    collection = str((kb_snapshot or {}).get("collection_name") or "").strip()
+    if not collection:
+        return False
+    try:
+        stmt = (
+            select(PipelineArtifact.id)
+            .where(
+                PipelineArtifact.stage == "graph",
+                PipelineArtifact.status == "completed",
+                PipelineArtifact.metadata_json["collection_name"].as_string() == collection,
+            )
+            .limit(1)
+        )
+        row = (await session.execute(stmt)).scalar_one_or_none()
+        return row is not None
+    except Exception:
+        # 登记表异常不阻塞问答主链（fail-open 到无图路径）
+        return False
 
 
 class DocumentQAService:
@@ -631,10 +666,26 @@ class DocumentQAService:
         await recorder.start("resolve_config", "正在加载问答编排")
         resolved = await QAConfigResolver(self.session).resolve_active()
         retrieval_config = resolved.retrieval_config
-        await recorder.end("resolve_config", "已加载当前问答编排")
+        # 模式解析：请求级覆盖 > 编排默认；可用性 = 产物登记表（G1b 前图路径恒不可用）
+        graph_available = await _graph_paths_available(self.session, kb_snapshot)
+        mode_ctx = build_mode_context(
+            request.retrieval_mode or getattr(retrieval_config, "retrieval_mode", None),
+            retrieval_config,
+            graph_available=graph_available,
+        )
+        await recorder.end(
+            "resolve_config",
+            "已加载当前问答编排",
+            data={
+                "requested_mode": mode_ctx["requested_mode"],
+                "effective_mode": mode_ctx["effective_mode"],
+                "mode_paths": sorted(mode_ctx["mode_paths"]),
+                "shrink_reasons": mode_ctx["shrink_reasons"],
+            },
+        )
         # Send the server-resolved plan before any optional branch starts. The
         # browser replaces its optimistic plan with this authoritative list.
-        await recorder.emit_plan(build_pipeline_plan(resolved))
+        await recorder.emit_plan(build_pipeline_plan(resolved, mode_ctx))
 
         # Step 0.5/Step 1a/Step 2 意图分类 + 规划检索（首 Token 优化后的一体编排）
         adaptive_routing = getattr(retrieval_config, "adaptive_routing", None)
@@ -739,13 +790,16 @@ class DocumentQAService:
                 intent_time=intent_time,
                 trace_id=trace_id,
                 trace_recorder=recorder,
+                requested_mode=mode_ctx["requested_mode"],
+                effective_mode=mode_ctx["effective_mode"],
             )
 
         # Step 3: 执行检索
         # Step 3a（可选，默认关闭）：图检索 — link → expand → serialize，
-        # 图块经 must-recall 保送进精排候选池；失败 fail-open 不阻塞主链
+        # 图块经 must-recall 保送进精排候选池；失败 fail-open 不阻塞主链。
+        # G1a 起开路由模式路径成员判定（enable_graph_retrieve 语义被模式吸收）
         graph_must_recall: List[Any] = []
-        if getattr(retrieval_config, "enable_graph_retrieve", False):
+        if "graph_local" in mode_ctx["mode_paths"]:
             await recorder.start("graph_retrieve", "正在执行图检索")
             graph_items, graph_trace = await retrieve_graph_evidence(
                 query_text, retrieval_config, kb_snapshot
@@ -777,6 +831,7 @@ class DocumentQAService:
             retrieval_config=retrieval_config,
             query_text=query_text,
             rerank_model=resolved.rerank_model,
+            mode_paths=mode_ctx["mode_paths"],
         )
 
         search_results = await _search_service.search(
@@ -819,6 +874,8 @@ class DocumentQAService:
                 early_reason="no_retrieval_hit",
                 trace_id=trace_id,
                 trace_recorder=recorder,
+                requested_mode=mode_ctx["requested_mode"],
+                effective_mode=mode_ctx["effective_mode"],
             )
 
         return _QAContext(
@@ -839,6 +896,8 @@ class DocumentQAService:
             rerank_tokens=rerank_tokens,
             trace_id=trace_id,
             trace_recorder=recorder,
+            requested_mode=mode_ctx["requested_mode"],
+            effective_mode=mode_ctx["effective_mode"],
         )
 
     @staticmethod
@@ -1304,16 +1363,23 @@ class DocumentQAService:
         retrieval_config,
         query_text: str,
         rerank_model,
+        mode_paths: Optional[set] = None,
     ) -> SimilaritySearchRequest:
-        """构建检索请求"""
+        """构建检索请求。
+
+        mode_paths（G1a 模式系统）：当前模式可执行的检索路径集合；缺省时从
+        enable_hybrid_search 迁移（兼容旧调用方/测试）。sparse 路径在集合中
+        才启用稠密+稀疏 RRF 融合。
+        """
         enable_rerank = bool(retrieval_config.enable_rerank and rerank_model)
         similarity_threshold = retrieval_config.similarity_threshold or None
         enable_parent_context = bool(getattr(retrieval_config, "enable_parent_context", False))
+        if mode_paths is None:
+            mode_paths = {"dense"} | ({"sparse"} if retrieval_config.enable_hybrid_search else set())
+        enable_hybrid = "sparse" in mode_paths
         # 开启混合检索 / Rerank / 父块注入时均需要更宽的候选窗口
         # （父块注入会按 parent_id 去重收缩条数，需候选池回补）
-        need_wider_recall = (
-            enable_rerank or retrieval_config.enable_hybrid_search or enable_parent_context
-        )
+        need_wider_recall = enable_rerank or enable_hybrid or enable_parent_context
         return SimilaritySearchRequest(
             # 知识库配置
             provider=request.provider,
@@ -1336,8 +1402,8 @@ class DocumentQAService:
             consistency_level=request.consistency_level,
             timeout=request.timeout,
             offset=request.offset,
-            # 混合检索配置
-            enable_hybrid_search=retrieval_config.enable_hybrid_search,
+            # 混合检索配置：sparse 路径在当前模式路径集合中才启用 RRF 融合
+            enable_hybrid_search=enable_hybrid,
             hybrid_fallback_strategy=retrieval_config.hybrid_fallback_strategy,
             sparse_quota_terms=retrieval_config.sparse_quota_terms,
             sparse_quota_top_k=retrieval_config.sparse_quota_top_k,

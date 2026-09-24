@@ -53,6 +53,9 @@ class StepSpec:
     optional: bool = False     # 可选支路：计划按开路条件裁剪
     topology_only: bool = False  # 仅拓扑展示，不产生执行事件
     lane: Optional[str] = None   # 并行泳道（稠密/稀疏/图同属 recall，并行召回）
+    # 检索路径原语（dense/sparse/graph_local/graph_global）：模式系统按
+    # MODE_PATH_SETS[path] 决定开路；None = 非检索路径步骤，走 enabled_when。
+    path: Optional[str] = None
     # 开路条件谓词：入参为 retrieval 配置（DTO 或 dict），True 才进计划/事件
     enabled_when: Optional[Callable[[Any], bool]] = None
 
@@ -77,18 +80,24 @@ STEPS: List[StepSpec] = [
     StepSpec(id="rewrite_query", label="规划检索", kind="rewrite", group="S3"),
     StepSpec(
         id="graph_retrieve", label="图检索", kind="graph", group="S4",
-        optional=True, lane="recall",
+        optional=True, lane="recall", path="graph_local",
         enabled_when=lambda c: flag(c, "enable_graph_retrieve"),
     ),
-    StepSpec(id="vector_retrieve", label="稠密检索", kind="vector", group="S4", lane="recall"),
+    StepSpec(
+        id="graph_global", label="图全局检索", kind="graph", group="S4",
+        optional=True, lane="recall", path="graph_global",
+        # G3 上线（社区摘要检索）；topology_only = 仅拓扑展示，不产生执行事件
+        topology_only=True,
+    ),
+    StepSpec(id="vector_retrieve", label="稠密检索", kind="vector", group="S4", lane="recall", path="dense"),
     StepSpec(
         id="bm25_retrieve", label="稀疏检索", kind="bm25", group="S4",
-        optional=True, lane="recall",
+        optional=True, lane="recall", path="sparse",
         enabled_when=lambda c: flag(c, "enable_hybrid_search"),
     ),
     StepSpec(
         id="merge_results", label="融合去重", kind="merge", group="S4",
-        optional=True,
+        optional=True, path="sparse",
         enabled_when=lambda c: flag(c, "enable_hybrid_search"),
     ),
     StepSpec(
@@ -122,21 +131,142 @@ STEP_BY_ID: Dict[str, StepSpec] = {spec.id: spec for spec in STEPS}
 
 EXECUTION_STEP_IDS: List[str] = [spec.id for spec in STEPS if not spec.topology_only]
 
+# ── 检索模式系统（G1a 骨架）────────────────────────────────
+# 术语与组合语义见 功能迭代计划「六模式检索族」：
+# 模式 = 检索路径的命名集合（显式枚举，非其他模式之并，防集合漂移）。
+# local / global 锚定 GraphRAG 原论文；hybrid 锚定 IR 标准义（稠密+稀疏）。
 
-def build_pipeline_plan(resolved: Any) -> List[Dict[str, Any]]:
+RETRIEVAL_MODES = ("vector", "hybrid", "local", "global", "graph", "mix")
+
+# 模式中文名（配置页 / 评测档案 / 编排图共用，禁止前端手抄）
+RETRIEVAL_MODE_LABELS: Dict[str, str] = {
+    "vector": "向量检索",
+    "hybrid": "混合检索",
+    "local": "图局部检索",
+    "global": "图全局检索",
+    "graph": "图谱检索",
+    "mix": "综合检索",
+}
+
+# 各模式启用的检索路径集合（唯一事实源；新增路径须显式声明归属模式）
+MODE_PATH_SETS: Dict[str, set] = {
+    "vector": {"dense"},
+    "hybrid": {"dense", "sparse"},
+    "local": {"graph_local"},
+    "global": {"graph_global"},
+    "graph": {"graph_local", "graph_global"},
+    "mix": {"dense", "sparse", "graph_local", "graph_global"},
+}
+
+# 各模式上线里程碑（可用性数据源：注册表派生接口下发，前端不硬编码）
+MODE_MILESTONES: Dict[str, str] = {
+    "vector": "",
+    "hybrid": "",
+    "local": "G2",
+    "global": "G3",
+    "graph": "G3",
+    "mix": "G4",
+}
+
+DEFAULT_RETRIEVAL_MODE = "hybrid"
+
+
+def normalize_retrieval_mode(mode: Any) -> str:
+    """归一化模式值：非法/缺省回落默认 hybrid（配置与请求共用）。"""
+    mode = (str(mode).strip().lower() if mode else "") or DEFAULT_RETRIEVAL_MODE
+    return mode if mode in MODE_PATH_SETS else DEFAULT_RETRIEVAL_MODE
+
+
+def build_mode_context(
+    requested_mode: Any,
+    retrieval: Any = None,
+    graph_available: bool = False,
+) -> Dict[str, Any]:
+    """解析请求/编排的模式 → 可执行路径集合。
+
+    规则（功能迭代计划「组合与去重治理」）：
+    - 实际执行路径 = 定义集合 ∩ 可用集合；graph 路径可用性由调用方按
+      产物登记表判定（G1b 前恒 False）；
+    - 不可用路径剔除后若集合为空，fail-open 回退 hybrid；
+    - requested / effective 双口径返回，收缩原因随行（trace 与评测档案用）。
+    """
+    requested = normalize_retrieval_mode(requested_mode)
+    paths = set(MODE_PATH_SETS[requested])
+    reasons: List[str] = []
+    graph_paths = {"graph_local", "graph_global"}
+    # 里程碑门控：未上线模式（MODE_MILESTONES 非空）的路径一律不可执行——
+    # 「开发中」可见不可用；上线时清空对应里程碑即放开（改数据不是发版）
+    launched_paths: set = set()
+    for mode in RETRIEVAL_MODES:
+        if not MODE_MILESTONES.get(mode):
+            launched_paths |= MODE_PATH_SETS[mode]
+    unlaunched = paths - launched_paths
+    if unlaunched:
+        paths &= launched_paths
+        reasons.append("部分路径尚在开发中，已按可用集收缩")
+    if paths & graph_paths and not graph_available:
+        paths -= graph_paths
+        reasons.append("图谱产物不可用，图路径已剔除")
+    if not paths:
+        reasons.append("请求模式无可用路径，fail-open 回退 hybrid")
+        paths = set(MODE_PATH_SETS[DEFAULT_RETRIEVAL_MODE])
+    effective = requested if paths == MODE_PATH_SETS[requested] else _closest_mode(paths)
+    return {
+        "requested_mode": requested,
+        "effective_mode": effective,
+        "mode_paths": paths,
+        "graph_available": graph_available,
+        "shrink_reasons": reasons,
+    }
+
+
+def _closest_mode(paths: set) -> str:
+    """按路径集合反查模式名；无精确匹配时回退 hybrid。"""
+    for mode, mode_paths in MODE_PATH_SETS.items():
+        if paths == mode_paths:
+            return mode
+    return DEFAULT_RETRIEVAL_MODE
+
+
+def mode_availability() -> List[Dict[str, Any]]:
+    """模式可用性常量（配置页选择器数据源，前端不硬编码开发状态）。"""
+    out: List[Dict[str, Any]] = []
+    for mode in RETRIEVAL_MODES:
+        milestone = MODE_MILESTONES[mode]
+        out.append({
+            "value": mode,
+            "label": RETRIEVAL_MODE_LABELS[mode],
+            "enabled": not milestone,
+            "milestone": milestone or None,
+            "paths": sorted(MODE_PATH_SETS[mode]),
+        })
+    return out
+
+
+def build_pipeline_plan(
+    resolved: Any,
+    mode_ctx: Optional[Dict[str, Any]] = None,
+) -> List[Dict[str, Any]]:
     """由已解析的 QA 配置生成本次请求的执行计划（SSE pipeline_plan 事件载荷）。
 
     计划只包含当前执行链真实会走的步骤；rerank 还要求配置了可用的 rerank 模型。
+    检索路径步骤（带 ``path`` 字段）按 ``mode_ctx.mode_paths`` 成员判定；其余步骤
+    走各自 ``enabled_when`` 配置谓词。``mode_ctx`` 由 :func:`build_mode_context` 生成。
     """
     retrieval = dig(resolved, "retrieval_config", resolved)
     rerank_ready = dig(resolved, "rerank_model", None) is not None
+    mode_paths = (mode_ctx or {}).get("mode_paths")
     plan: List[Dict[str, Any]] = []
     for spec in STEPS:
         if spec.topology_only:
             continue
         if spec.id == "rerank" and not rerank_ready:
             continue
-        if spec.enabled_when is not None and not spec.enabled_when(retrieval):
+        if spec.path is not None and mode_paths is not None:
+            # 检索路径步骤：模式路径成员为唯一开路依据
+            if spec.path not in mode_paths:
+                continue
+        elif spec.enabled_when is not None and not spec.enabled_when(retrieval):
             continue
         plan.append({"id": spec.id, "label": spec.label, "optional": spec.optional})
     return plan

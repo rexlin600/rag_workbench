@@ -77,6 +77,11 @@ class DocumentQARequest(BaseModel):
     max_references: int = Field(5, ge=0, le=20, description="最多返回的最终引用数")
     force_rag: bool = Field(False, description="强制走 RAG 检索路径，忽略自适应路由（评测场景使用，防止 no_retrieval 意图导致 contexts 为空）")
     eval_mode: bool = Field(False, description="评测轻量模式：跳过查询重写、查询扩展、生成自检，减少每题 LLM 调用次数，提升评测吞吐，同时避免触发 API 限流")
+    retrieval_mode: Optional[Literal["vector", "hybrid", "local", "global", "graph", "mix"]] = Field(
+        None,
+        description="检索模式覆盖（路径预设）：vector=纯向量；hybrid=稠密+稀疏；local/global/graph 随 G2/G3 上线；mix=G4 全路径。"
+            "缺省时使用问答编排的 retrieval_mode；图路径在作用域内无图谱产物时按治理规则收缩并 fail-open 到 hybrid",
+    )
 
     model_config = ConfigDict(
         json_schema_extra={

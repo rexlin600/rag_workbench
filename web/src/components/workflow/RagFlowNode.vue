@@ -31,6 +31,11 @@
           <span class="rag-node__label truncate">{{ data.label }}</span>
         </div>
         
+        <span
+          v-if="data.milestone"
+          class="rag-node__status-badge shrink-0"
+          title="该检索路径尚未上线（可见但不可用）"
+        >开发中·{{ data.milestone }}</span>
         <span v-if="isDisabled" class="rag-node__reason shrink-0">未启用</span>
         <span
           v-else-if="parsedMetadata?.statusHint"
@@ -85,6 +90,10 @@ interface RagNodeData {
   subtitle?: string | null
   status: 'active' | 'disabled'
   disabled_reason?: string | null
+  /** 该路径所属的检索模式（G1a 模式系统下发，旧数据缺省） */
+  modes?: string[]
+  /** 最早上线里程碑；非空表示路径未上线（前端灰显「开发中」） */
+  milestone?: string | null
 }
 
 const props = defineProps<{

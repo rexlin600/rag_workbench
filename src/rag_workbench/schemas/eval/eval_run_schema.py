@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -44,6 +44,10 @@ class EvalRunCreateReq(BaseModel):
     sample_method: str = Field(
         default="random",
         description="抽样方式：目前仅支持 random（随机抽样）",
+    )
+    retrieval_mode: Optional[Literal["vector", "hybrid", "local", "global", "graph", "mix"]] = Field(
+        None,
+        description="检索模式覆盖（路径预设）；缺省跟随当前问答编排的 retrieval_mode。归档进 run 的 collection_config",
     )
     sample_size: int = Field(
         default=10,

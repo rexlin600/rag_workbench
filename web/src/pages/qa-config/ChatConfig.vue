@@ -297,52 +297,36 @@
                 </div>
               </div>
 
-              <!-- 双路混合 -->
-              <ToggleCard color="#6366f1" :enabled="config.retrieval_config.enable_hybrid_search ?? false"
-                title="双路混合检索" desc="稠密与稀疏各跑全库一路，RRF 融合后再精排到 Top-K（需向量库 hybrid_support=native）"
-                @toggle="config.retrieval_config.enable_hybrid_search = $event">
+              <!-- 检索模式（G1a：一次定义、全量可见、分期可用） -->
+              <ToggleCard color="#6366f1" :enabled="true"
+                title="检索模式" desc="模式决定开哪些检索路径（向量 / 稠密+稀疏 / 图局部 / 图全局 / 综合）。未上线的模式可见但不可选。"
+                @toggle="() => {}">
                 <template #content>
-                  <div class="flex flex-wrap items-center gap-3 mt-2">
+                  <div class="flex flex-wrap items-center gap-2 mt-2">
+                    <button v-for="option in retrievalModeOptions" :key="option.value" type="button"
+                      :disabled="!option.enabled"
+                      :title="option.enabled ? optionLabel(option) : `${optionLabel(option)}（开发中·${option.milestone}）`"
+                      :class="['px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors',
+                        config.retrieval_config.retrieval_mode === option.value
+                          ? 'bg-gray-900 text-white border-gray-900'
+                          : option.enabled
+                            ? 'bg-white text-gray-700 border-gray-300 hover:border-gray-400'
+                            : 'bg-gray-50 text-gray-300 border-gray-200 cursor-not-allowed']"
+                      @click="option.enabled && (config.retrieval_config.retrieval_mode = option.value)">
+                      {{ option.label }}<template v-if="!option.enabled">（开发中·{{ option.milestone }}）</template>
+                    </button>
+                  </div>
+                  <p class="w-full text-xs text-gray-400 mt-2">
+                    {{ modePathsHint }}；图路径随 G2/G3 上线，图谱产物缺失时自动收缩回混合检索
+                  </p>
+                  <div v-if="config.retrieval_config.retrieval_mode === 'hybrid' || config.retrieval_config.retrieval_mode === 'mix'"
+                    class="flex flex-wrap items-center gap-3 mt-2">
                     <label class="text-xs font-medium text-gray-700 shrink-0">降级策略</label>
                     <select v-model="config.retrieval_config.hybrid_fallback_strategy"
                       class="px-2 py-1 text-xs border border-gray-300 rounded-lg">
                       <option value="dense_only">静默降级为纯向量检索（推荐）</option>
                       <option value="reject">不支持时直接报错</option>
                     </select>
-                  </div>
-                  <div class="flex flex-wrap items-center gap-3 mt-3 pt-3 border-t border-gray-100">
-                    <label class="text-xs font-medium text-gray-700 shrink-0">稀疏配额</label>
-                    <input v-model.number="config.retrieval_config.sparse_quota_terms" type="number" min="0" max="10"
-                      class="w-16 px-2 py-1 text-xs border border-gray-300 rounded-lg" title="挑词数，0=关闭">
-                    <span class="text-xs text-gray-400">个信息锚点 ×</span>
-                    <input v-model.number="config.retrieval_config.sparse_quota_top_k" type="number" min="1" max="20"
-                      class="w-16 px-2 py-1 text-xs border border-gray-300 rounded-lg" title="每个词保底拼入条数"
-                      :disabled="!config.retrieval_config.sparse_quota_terms">
-                    <span class="text-xs text-gray-400">条保底</span>
-                  </div>
-                </template>
-              </ToggleCard>
-
-              <!-- 图检索（G0 实验） -->
-              <ToggleCard color="#059669" :enabled="config.retrieval_config.enable_graph_retrieve ?? false"
-                title="图检索（实验）" desc="实体链接 + 受限 hop；图块经 must-recall 保送，默认关闭，不影响向量基线"
-                @toggle="config.retrieval_config.enable_graph_retrieve = $event">
-                <template #content>
-                  <div class="flex flex-wrap items-center gap-3 mt-2">
-                    <label class="text-xs font-medium text-gray-700 shrink-0">最大跳数</label>
-                    <input v-model.number="config.retrieval_config.graph_max_hops" type="number" min="1" max="2"
-                      :placeholder="String(RETRIEVAL_DEFAULTS.graph_max_hops)"
-                      class="w-16 px-2 py-1 text-xs border border-gray-300 rounded-lg">
-                    <label class="text-xs font-medium text-gray-700 shrink-0">块数上限</label>
-                    <input v-model.number="config.retrieval_config.graph_result_limit" type="number" min="1" max="100"
-                      :placeholder="String(RETRIEVAL_DEFAULTS.graph_result_limit)"
-                      class="w-16 px-2 py-1 text-xs border border-gray-300 rounded-lg">
-                    <label class="text-xs font-medium text-gray-700 shrink-0">存储</label>
-                    <select v-model="config.retrieval_config.graph_store"
-                      class="px-2 py-1 text-xs border border-gray-300 rounded-lg">
-                      <option value="neo4j">neo4j</option>
-                    </select>
-                    <span class="text-xs text-gray-400">默认关；跳数 2 / 块 20 / neo4j</span>
                   </div>
                 </template>
               </ToggleCard>
@@ -527,7 +511,8 @@ import { getLLMConfigs, type LLMConfig } from '@/services/ai-config/llmConfigApi
 import { getEmbeddingModels, type EmbeddingModel } from '@/services/ai-config/embeddingModelApi'
 import { getVectorDatabases, type VectorDatabase } from '@/services/ai-config/vectorDatabaseApi'
 import { getPromptTemplates, type PromptTemplate } from '@/services/ai-config/promptTemplateApi'
-import { getQAConfigDefaults, updateQAConfigDefaults } from '@/services/qa-config/chatConfigApi'
+import { getQAConfigDefaults, getRetrievalModes, updateQAConfigDefaults } from '@/services/qa-config/chatConfigApi'
+import type { RetrievalModeOption } from '@/services/qa-config/chatConfigApi'
 import { listCollections, type CollectionInfo } from '@/services/pipeline/collectionApi'
 import PageHead from '@/components/ui/PageHead.vue'
 import Switch from '@/components/ui/Switch.vue'
@@ -719,6 +704,7 @@ const RETRIEVAL_DEFAULTS = {
   rerank_model_id: undefined as number | undefined,
   rerank_top_n: 10,
   rerank_threshold: 0.5,
+  retrieval_mode: 'hybrid' as 'vector' | 'hybrid' | 'local' | 'global' | 'graph' | 'mix',
   enable_hybrid_search: false,
   hybrid_fallback_strategy: 'dense_only',
   enable_graph_retrieve: false,
@@ -771,6 +757,28 @@ const availableLLMs = ref<LLMConfig[]>([])
 const availableRerankModels = ref<any[]>([])
 const availableEmbeddings = ref<EmbeddingModel[]>([])
 const availableVectorDbs = ref<VectorDatabase[]>([])
+// 检索模式可用性：后端注册表派生（可见但不可点击，放开时只改数据不发版）
+// 内置兜底：接口不可用时仅 vector/hybrid 可选（与后端 G1 里程碑一致）
+const retrievalModeOptions = ref<RetrievalModeOption[]>([
+  { value: 'vector', label: '向量检索', enabled: true, milestone: null, paths: ['dense'] },
+  { value: 'hybrid', label: '混合检索', enabled: true, milestone: null, paths: ['dense', 'sparse'] },
+  { value: 'local', label: '图局部检索', enabled: false, milestone: 'G2', paths: ['graph_local'] },
+  { value: 'global', label: '图全局检索', enabled: false, milestone: 'G3', paths: ['graph_global'] },
+  { value: 'graph', label: '图谱检索', enabled: false, milestone: 'G3', paths: ['graph_local', 'graph_global'] },
+  { value: 'mix', label: '综合检索', enabled: false, milestone: 'G4', paths: ['dense', 'sparse', 'graph_local', 'graph_global'] },
+])
+const optionLabel = (o: RetrievalModeOption) => o.label
+const modePathsHint = computed(() => {
+  const hints: Record<string, string> = {
+    vector: '仅稠密向量一路全库召回',
+    hybrid: '稠密 + 稀疏双路全库召回，RRF 融合（v2 基线口径）',
+    local: '仅图局部路径：实体链接 + 受限邻域展开',
+    global: '仅图全局路径：社区摘要检索下钻',
+    graph: '图局部 + 图全局，不掺向量路',
+    mix: '全部路径综合检索',
+  }
+  return hints[config.value?.retrieval_config?.retrieval_mode] ?? ''
+})
 const availableWebSearchConfigs = ref<any[]>([])
 
 const enabledLLMs = computed(() => availableLLMs.value.filter(l => l.is_enabled))
@@ -1042,10 +1050,13 @@ const buildRetrievalConfigPayload = () => {
   const rc = config.value.retrieval_config
   const hops = Number(rc.graph_max_hops)
   const limit = Number(rc.graph_result_limit)
+  const mode = rc.retrieval_mode ?? 'hybrid'
   return {
     ...rc,
     enable_rerank: Boolean(rc.enable_rerank && rc.rerank_model_id),
-    enable_graph_retrieve: Boolean(rc.enable_graph_retrieve),
+    // H12 双写规则:retrieval_mode 为准,旧开关按模式派生回写(兼容迁移期)
+    enable_hybrid_search: mode === 'hybrid' || mode === 'mix',
+    enable_graph_retrieve: ['local', 'global', 'graph', 'mix'].includes(mode),
     graph_max_hops: Number.isFinite(hops) && hops >= 1 ? Math.min(2, Math.trunc(hops)) : RETRIEVAL_DEFAULTS.graph_max_hops,
     graph_result_limit: Number.isFinite(limit) && limit >= 1
       ? Math.min(100, Math.trunc(limit))
@@ -1200,6 +1211,7 @@ const loadCurrentConfig = async () => {
           rerank_model_id: retrieval.rerank_model_id ?? undefined,
           rerank_top_n: retrieval.rerank_top_n ?? retrieval.top_k ?? RETRIEVAL_DEFAULTS.rerank_top_n,
           rerank_threshold: retrieval.rerank_threshold ?? RETRIEVAL_DEFAULTS.rerank_threshold,
+          retrieval_mode: retrieval.retrieval_mode ?? RETRIEVAL_DEFAULTS.retrieval_mode,
           enable_hybrid_search: retrieval.enable_hybrid_search ?? retrieval.enable_bm25 ?? RETRIEVAL_DEFAULTS.enable_hybrid_search,
           hybrid_fallback_strategy: retrieval.hybrid_fallback_strategy ?? RETRIEVAL_DEFAULTS.hybrid_fallback_strategy,
           enable_graph_retrieve: retrieval.enable_graph_retrieve ?? RETRIEVAL_DEFAULTS.enable_graph_retrieve,
@@ -1352,6 +1364,9 @@ watch(() => enableRerank.value, (v) => {
 })
 
 onMounted(async () => {
+  getRetrievalModes().then((modes) => {
+    if (modes.length) retrievalModeOptions.value = modes
+  }).catch(() => { /* 常量加载失败保留内置默认：仅 vector/hybrid 可选 */ })
   await loadLLMs()
   await Promise.all([loadTemplates(), loadRerankModels(), loadEmbeddings(), loadVectorDbs(), loadCurrentConfig(), loadWebSearchConfigs()])
   applyRouteSection()

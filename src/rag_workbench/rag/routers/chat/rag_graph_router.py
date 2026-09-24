@@ -10,9 +10,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.core.database import get_session
 from rag_workbench.rag.graph.flow_layout import build_flow_data
+from rag_workbench.rag.graph.pipeline_steps import MODE_PATH_SETS, mode_availability
 from rag_workbench.rag.models.qa_config_defaults import QAConfigDefaults
 
 router = APIRouter(prefix="/rag-graph", tags=["RAG 流程编排"])
+
+
+@router.get("/retrieval-modes", summary="检索模式可用性（配置页选择器数据源）")
+async def get_retrieval_modes() -> dict[str, Any]:
+    """模式一次定义、全量可见、分期可用：enabled=false 的模式前端禁用并标「开发中·里程碑」。
+
+    数据源为 StepSpec 注册表（MODE_PATH_SETS / MODE_MILESTONES），前端不硬编码开发状态——
+    放开模式时只改注册表数据，不需要前端发版。
+    """
+    return {"modes": mode_availability()}
 
 
 def _enabled(value: Any) -> bool:
@@ -22,8 +33,15 @@ def _enabled(value: Any) -> bool:
 def _graph_state(retrieval: dict[str, Any], fast_llm: dict[str, Any]) -> tuple[dict[str, bool], dict[str, str]]:
     """Map the stateless QA configuration onto the visual-only topology."""
     rerank = _enabled(retrieval.get("enable_rerank")) and bool(retrieval.get("rerank_model_id"))
-    hybrid = _enabled(retrieval.get("enable_hybrid_search"))
-    graph_retrieve = _enabled(retrieval.get("enable_graph_retrieve"))
+    # G1a：编排存在 retrieval_mode 时按模式路径集判定（旧布尔仅作缺省迁移）
+    mode = (retrieval.get("retrieval_mode") or "").strip()
+    mode_paths = MODE_PATH_SETS.get(mode) if mode else None
+    if mode_paths is not None:
+        hybrid = "sparse" in mode_paths
+        graph_retrieve = "graph_local" in mode_paths
+    else:
+        hybrid = _enabled(retrieval.get("enable_hybrid_search"))
+        graph_retrieve = _enabled(retrieval.get("enable_graph_retrieve"))
     parent = _enabled(retrieval.get("enable_parent_context"))
     web = _enabled((retrieval.get("web_search_fallback") or {}).get("enabled"))
     rewrite = _enabled((retrieval.get("rewrite_scene") or {}).get("enabled"))

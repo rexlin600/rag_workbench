@@ -48,12 +48,16 @@ async def create_run(
         )
 
     svc = EvalRunService(session)
+    # 模式归档（H10）：run 档案记录 retrieval_mode，QA 请求按此覆盖编排默认
+    collection_config = dict(data.collection_config)
+    if data.retrieval_mode:
+        collection_config["retrieval_mode"] = data.retrieval_mode
     # 只落库 pending：执行由独立 eval worker 进程领取（API 进程不再承载评测负载）
     return await svc.create_run(
         eval_set_id=data.eval_set_id,
         name=data.name,
         llm_config_id=data.llm_config_id,
-        collection_config=data.collection_config,
+        collection_config=collection_config,
         sample_config=build_sample_config(data.sample_method, data.sample_size),
     )
 
