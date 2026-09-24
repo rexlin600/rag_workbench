@@ -262,23 +262,25 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
                     )
 
             # 产物登记（stage=graph）：读取产物 JSONL 首行 metadata 幂等登记，
-            # 模式谓词的图可用性探测即查询此登记
-            try:
-                meta_line = None
-                with open(result["artifact_path"], encoding="utf-8") as fh:
-                    meta_line = json.loads(fh.readline())
-                from rag_workbench.studio.services.pipeline.artifact_registry_service import (
-                    ArtifactRegistryService,
-                )
+            # 模式谓词的图可用性探测即查询此登记。dry-run 只是 10 窗样例报价，
+            # 不得登记（否则错误激活图路可用性，甚至覆盖全量构建的登记行）
+            if not params.get("dry_run"):
+                try:
+                    meta_line = None
+                    with open(result["artifact_path"], encoding="utf-8") as fh:
+                        meta_line = json.loads(fh.readline())
+                    from rag_workbench.studio.services.pipeline.artifact_registry_service import (
+                        ArtifactRegistryService,
+                    )
 
-                ArtifactRegistryService(sync_db).register(
-                    stage="graph",
-                    metadata=meta_line,
-                    file_path=Path(result["artifact_path"]),
-                )
-            except Exception as e:
-                logger.warning("[图谱构建] 产物登记失败 collection=%s 错误=%s",
-                               params["collection_name"], e)
+                    ArtifactRegistryService(sync_db).register(
+                        stage="graph",
+                        metadata=meta_line,
+                        file_path=Path(result["artifact_path"]),
+                    )
+                except Exception as e:
+                    logger.warning("[图谱构建] 产物登记失败 collection=%s 错误=%s",
+                                   params["collection_name"], e)
 
             manager.publish(job.id, {
                 "type": "done",

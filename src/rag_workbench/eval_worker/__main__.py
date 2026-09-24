@@ -83,7 +83,7 @@ def main() -> None:
     configure_third_party_loggers()
     worker_id = _worker_id()
     logger.info(
-        "[EvalWorker] 启动 worker=%s 评测并发=%d 轮询间隔=%.1fs（兼领图谱构建）",
+        "[Worker] 启动 worker=%s 评测并发=%d 轮询间隔=%.1fs（兼领图谱构建）",
         worker_id, CONCURRENCY, POLL_INTERVAL,
     )
 
@@ -116,7 +116,7 @@ def main() -> None:
     heartbeat.start()
 
     def _request_stop(signum, frame):
-        logger.info("[EvalWorker] 收到信号 %s，等待在跑评测结束后退出…", signum)
+        logger.info("[Worker] 收到信号 %s，等待在跑评测结束后退出…", signum)
         _stop.set()
 
     signal.signal(signal.SIGINT, _request_stop)
@@ -132,7 +132,7 @@ def main() -> None:
                 try:
                     claimed = claim_next_run(session, worker_id)
                 except Exception:
-                    logger.warning("[EvalWorker] 领取评测失败", exc_info=True)
+                    logger.warning("[Worker] 领取评测失败", exc_info=True)
                 finally:
                     session.close()
             if claimed is None:
@@ -140,7 +140,7 @@ def main() -> None:
             else:
                 run_id = claimed["id"]
                 logger.info(
-                    "[EvalWorker] 已领取评测 run_id=%s sample=%s/%s",
+                    "[Worker] 已领取评测 run_id=%s sample=%s/%s",
                     run_id, claimed["sample_method"], claimed["sample_size"],
                 )
                 with _active_lock:
@@ -156,12 +156,12 @@ def main() -> None:
             try:
                 job_manager.try_claim_graph_job()
             except Exception:
-                logger.warning("[EvalWorker] 领取图谱构建任务失败", exc_info=True)
+                logger.warning("[Worker] 领取图谱构建任务失败", exc_info=True)
     finally:
         executor.shutdown(wait=True)
         job_manager.shutdown()
         asyncio.run(close_database())
-        logger.info("[EvalWorker] 已退出 worker=%s", worker_id)
+        logger.info("[Worker] 已退出 worker=%s", worker_id)
 
 
 if __name__ == "__main__":

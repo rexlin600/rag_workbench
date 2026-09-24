@@ -285,7 +285,7 @@ rag_workbench/
 │   ├── models/              # 共享 ORM
 │   ├── studio/              # 文档加工流水线与集合管理
 │   ├── rag/                 # 问答、评测、编排步骤注册表
-│   ├── eval_worker/         # 独立评测进程
+│   ├── eval_worker/         # 后台任务进程（评测领取 + 图谱构建领取执行）
 │   ├── main.py
 │   └── start-local.sh
 ├── web/                     # Vue 3 SPA
@@ -319,7 +319,7 @@ rag_workbench/
 评测与问答**同链路**，只额外置 `force_rag=True` 禁止自适应路由把评测题分流到直答。
 
 - 指标：`faithfulness`、`answer_relevancy`、`context_precision`、`context_recall` + RAGAS 综合分 + P95 + 引用覆盖率
-- 执行：独立 `eval_worker` 进程，`FOR UPDATE SKIP LOCKED` 原子领取 + 心跳租约
+- 执行：独立 `eval_worker` 进程（兼领图谱构建），`FOR UPDATE SKIP LOCKED` 原子领取 + 心跳租约
 - 裁判提示词由 `cfg_prompt_template`（type 20）驱动，**代码零硬编码**；Judge 模型与参数在创建 run 时快照落库
 
 **最新运营点（Golden_News_V12，2026-09-24）**
