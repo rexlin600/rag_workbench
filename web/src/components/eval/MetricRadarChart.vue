@@ -50,7 +50,7 @@ const chartData = computed(() => ({
       borderColor: c,
       pointBackgroundColor: c,
       pointRadius: 4,
-      borderWidth: 2,
+      borderWidth: 1,
     }
   }),
 }))
