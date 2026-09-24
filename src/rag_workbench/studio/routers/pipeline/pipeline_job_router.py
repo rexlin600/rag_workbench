@@ -9,6 +9,7 @@ from typing import Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 
+from rag_workbench.core.database import get_sync_db
 from rag_workbench.core.logger import setup_logger
 from rag_workbench.engine.structured.record_util import parse_json_object
 from rag_workbench.studio.services.pipeline.pipeline_job_manager import get_pipeline_job_manager
@@ -233,7 +234,8 @@ async def submit_graph_extract_job(
 
     - file_id（产物登记 id）或 file_path 二选一，指向切块产物 JSONL；
     - dry_run=true 只抽前 10 窗口出样例与报价，不入图不登记；
-    - llm_config_id 缺省使用问答编排的意图/规划 LLM。
+    - llm_config_id 缺省使用问答编排的意图/规划 LLM；
+    - 任务只入库排队，由独立 worker 进程领取执行（构建耗时长，不占用 API 进程）。
     """
     from rag_workbench.studio.services.pipeline.artifact_registry_service import (
         ArtifactRegistryService,
@@ -262,7 +264,7 @@ async def submit_graph_extract_job(
         return [str(t).strip() for t in parsed if str(t).strip()]
 
     manager = get_pipeline_job_manager()
-    job = manager.submit(
+    job = manager.enqueue(
         "graph",
         {
             "file_path": resolved_path,

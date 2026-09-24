@@ -194,7 +194,7 @@ if [[ "${SKIP_EVAL_WORKER:-0}" != "1" ]]; then
         PYTHONUNBUFFERED=1 "$VENV_PYTHON" -m rag_workbench.eval_worker
     ) &
     WORKER_PID=$!
-    info "评测 worker 已启动 (PID ${WORKER_PID}，日志见 runtime/logs/eval_worker.log)"
+    info "后台 worker 已启动（评测 + 图谱构建，PID ${WORKER_PID}，日志见 runtime/logs/eval_worker.log）"
     echo ""
 fi
 echo "=========================================="

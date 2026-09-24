@@ -10,7 +10,9 @@
   dry        只抽前 10 窗口出样例与 token 报价，不入图；
   build      真实构建（默认 max_windows=50 采样，DoD 口径「采样构建跑通」）；
   cachecheck 以相同参数重跑，验证全部命中缓存（llm_tokens==0）；
-  provenance 抽检最新图谱产物 N 条实体/关系的溯源可回原文。
+  provenance 抽检最新图谱产物 N 条实体/关系的溯源可回原文；
+  sweep      并发基准：按 --sweep-levels 各取一段不相交窗口（互不命中缓存）
+             真实调用 LLM，对比墙钟时间取拐点，用于敲定 GRAPH_EXTRACT_CONCURRENCY。
 """
 from __future__ import annotations
 
@@ -19,6 +21,7 @@ import asyncio
 import json
 import random
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -88,7 +91,7 @@ async def load_llm(session, llm_config_id):
     return llm
 
 
-def make_service(llm, adapter=None, cache=None, dry_run=False, max_windows=None, concurrency=4, progress=None):
+def make_service(llm, adapter=None, cache=None, dry_run=False, max_windows=None, concurrency=None, progress=None):
     return GraphExtractService(
         llm_config=llm,
         template_system="",
@@ -104,8 +107,13 @@ def make_service(llm, adapter=None, cache=None, dry_run=False, max_windows=None,
     )
 
 
-async def run_build(llm, mode, max_windows, concurrency=4):
-    file_path = chunk_file_path_sync()
+async def run_build(llm, mode, max_windows, concurrency=None, file_path=None):
+    """mode：build=真实入图；dry=10 窗样例报价；extract=全量抽取但只出产物不入图。
+
+    extract 供 sweep 使用：服务端 dry_run=False 不触发 10 窗上限，
+    adapter=None 跳过入图（见 service.run 的 upsert 门控）。
+    """
+    file_path = file_path or chunk_file_path_sync()
     _, rows = load_chunk_rows(file_path)
     print(f"切块产物: {file_path}（{len(rows)} 块）")
     engine, factory = make_session_factory()
@@ -118,10 +126,52 @@ async def run_build(llm, mode, max_windows, concurrency=4):
     progress = (lambda done, total, msg: print(f"[{done}/{total}] {msg}", flush=True))
     service = make_service(llm, adapter=adapter, cache=cache,
                            dry_run=(mode == "dry"), max_windows=max_windows,
-                           concurrency=concurrency, progress=progress)
+                           concurrency=concurrency or config.GRAPH_EXTRACT_CONCURRENCY,
+                           progress=progress)
     result = await service.run(file_path, COLLECTION)
     print(json.dumps(result, ensure_ascii=False, indent=1))
     return result
+
+
+async def run_sweep(llm, levels, windows_per_level):
+    """并发基准：每档取一段不相交窗口（切片文件），墙钟时间对比取拐点。
+
+    extract 模式不带 LlmResponseCache、不入图，各档全部真实调用 LLM，
+    互不命中缓存，只测纯抽取吞吐。
+    """
+    file_path = chunk_file_path_sync()
+    _, rows = load_chunk_rows(file_path)
+    need = len(levels) * windows_per_level
+    if len(rows) < need:
+        raise SystemExit(f"需要 {need} 块做切片，产物只有 {len(rows)} 块，调小 --max-windows")
+    with open(file_path, encoding="utf-8") as f:
+        meta_line = f.readline()
+    print(f"并发基准：levels={levels}，每档 {windows_per_level} 窗（共 {need} 块，互不相交）")
+    summary = []
+    for i, c in enumerate(levels):
+        slice_rows = rows[i * windows_per_level : (i + 1) * windows_per_level]
+        slice_path = GRAPH_DIR / f"{COLLECTION}_sweep_c{c}.jsonl"
+        GRAPH_DIR.mkdir(parents=True, exist_ok=True)
+        with open(slice_path, "w", encoding="utf-8") as out:
+            out.write(meta_line)
+            for r in slice_rows:
+                out.write(json.dumps(r, ensure_ascii=False) + "\n")
+        started = time.monotonic()
+        result = await run_build(llm, "extract", max_windows=None,
+                                 concurrency=c, file_path=str(slice_path))
+        elapsed = time.monotonic() - started
+        summary.append({"concurrency": c, "seconds": round(elapsed, 1),
+                        "windows": result.get("executed_windows"),
+                        "tokens": result.get("llm_tokens")})
+        print(f"[sweep] concurrency={c} 耗时={elapsed:.1f}s "
+              f"windows={result.get('executed_windows')} tokens={result.get('llm_tokens')}")
+    print("\n===== Sweep 汇总 =====")
+    for s in summary:
+        print(f"concurrency={s['concurrency']:>3}  耗时={s['seconds']:>7.1f}s  "
+              f"窗口={s['windows']}  tokens={s['tokens']}")
+    best = min(summary, key=lambda x: x["seconds"])
+    print(f"推荐并发: {best['concurrency']}（耗时 {best['seconds']}s）— "
+          f"写入 .env GRAPH_EXTRACT_CONCURRENCY={best['concurrency']}")
 
 
 async def run_build_with_replay(llm, mapping):
@@ -142,7 +192,6 @@ async def run_provenance(sample: int):
     latest = graph_files[-1]
     print("产物:", latest.name)
     lines = [json.loads(l) for l in latest.read_text(encoding="utf-8").splitlines() if l.strip()]
-    meta = lines[0]
     entries = [l for l in lines[1:] if l.get("type") in ("entity", "relation")]
     file_path = chunk_file_path_sync()
     source_doc_id, rows = load_chunk_rows(file_path)  # 切块产物源 doc_id（溯源应指向它）
@@ -199,11 +248,14 @@ async def run_provenance(sample: int):
 async def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", required=True,
-                        choices=["dry", "build", "cachecheck", "provenance", "replay"])
+                        choices=["dry", "build", "cachecheck", "provenance", "replay", "sweep"])
     parser.add_argument("--max-windows", type=int, default=50)
     parser.add_argument("--sample", type=int, default=20)
     parser.add_argument("--llm-config-id", type=int, default=None)
-    parser.add_argument("--concurrency", type=int, default=4)
+    parser.add_argument("--concurrency", type=int, default=None,
+                        help="缺省读 .env GRAPH_EXTRACT_CONCURRENCY")
+    parser.add_argument("--sweep-levels", type=str, default="4,8,16,32",
+                        help="sweep 模式的并发档位，逗号分隔")
     args = parser.parse_args()
 
     engine, factory = make_session_factory()
@@ -214,6 +266,12 @@ async def main():
         await run_build(llm, "dry", max_windows=None, concurrency=args.concurrency)
     elif args.mode == "build":
         await run_build(llm, "build", args.max_windows, concurrency=args.concurrency)
+    elif args.mode == "sweep":
+        import logging
+
+        logging.basicConfig(level=logging.WARNING, format="%(message)s")
+        levels = [int(x) for x in args.sweep_levels.split(",") if x.strip()]
+        await run_sweep(llm, levels, args.max_windows)
     elif args.mode == "cachecheck":
         result = await run_build(llm, "build", args.max_windows)
         assert result["cache_hits"] == result["executed_windows"], "存在未命中缓存的窗口"

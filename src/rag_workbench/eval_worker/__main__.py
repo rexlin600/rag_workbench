@@ -1,8 +1,9 @@
 """
-评测执行 worker 进程入口。
+评测与图谱构建 worker 进程入口。
 
-职责：轮询 eval_runs 表领取 pending 评测，在独立线程中执行完整评测
-（QA 并发 + RAGAS 评分），把评测的 CPU/IO 负载彻底移出 API 进程。
+职责：轮询领取两类后台任务，在独立线程中执行，把长任务负载彻底移出 API 进程：
+1. eval_runs 表的 pending 评测（QA 并发 + RAGAS 评分）；
+2. studio_pipeline_jobs 表的 queued 图谱构建（LLM 窗口抽取，长任务串行执行）。
 启动方式：PYTHONPATH=src python -m rag_workbench.eval_worker
 （start-local.sh 会随 API 一起拉起）。
 """
@@ -81,15 +82,25 @@ def _heartbeat_loop(worker_id: str) -> None:
 def main() -> None:
     configure_third_party_loggers()
     worker_id = _worker_id()
-    logger.info("[EvalWorker] 启动 worker=%s 并发=%d 轮询间隔=%.1fs", worker_id, CONCURRENCY, POLL_INTERVAL)
+    logger.info(
+        "[EvalWorker] 启动 worker=%s 评测并发=%d 轮询间隔=%.1fs（兼领图谱构建）",
+        worker_id, CONCURRENCY, POLL_INTERVAL,
+    )
 
     asyncio.run(init_db())
     threading.Thread(target=prewarm_jieba, daemon=True).start()
 
     from rag_workbench.core.cache import get_redis
     from rag_workbench.core.database import AsyncSessionLocal
+    from rag_workbench.studio.services.pipeline.pipeline_job_manager import (
+        get_pipeline_job_manager,
+    )
 
     configure_app_context(async_session_local=AsyncSessionLocal, redis_factory=get_redis)
+
+    # 图谱构建任务的执行载体：manager 自带心跳线程与孤儿回收（启动时回收
+    # 上一进程遗留的心跳过期任务），领取的任务纳入其内存写穿缓存统一落库
+    job_manager = get_pipeline_job_manager()
 
     # 回收上一个 worker 进程遗留的 running 评测（心跳过期判定，不误杀活跃 run）
     session = get_sync_db()
@@ -126,23 +137,29 @@ def main() -> None:
                     session.close()
             if claimed is None:
                 _stop.wait(POLL_INTERVAL)
-                continue
+            else:
+                run_id = claimed["id"]
+                logger.info(
+                    "[EvalWorker] 已领取评测 run_id=%s sample=%s/%s",
+                    run_id, claimed["sample_method"], claimed["sample_size"],
+                )
+                with _active_lock:
+                    _active_run_ids.add(run_id)
 
-            run_id = claimed["id"]
-            logger.info(
-                "[EvalWorker] 已领取评测 run_id=%s sample=%s/%s",
-                run_id, claimed["sample_method"], claimed["sample_size"],
-            )
-            with _active_lock:
-                _active_run_ids.add(run_id)
+                executor.submit(
+                    _execute_run, run_id, claimed["sample_method"], claimed["sample_size"]
+                ).add_done_callback(lambda _f, rid=run_id: _on_done(rid))
+                # 领取成功后立刻尝试再领，尽快填满并发额度
+                time.sleep(0.1)
 
-            executor.submit(
-                _execute_run, run_id, claimed["sample_method"], claimed["sample_size"]
-            ).add_done_callback(lambda _f, rid=run_id: _on_done(rid))
-            # 领取成功后立刻尝试再领，尽快填满并发额度
-            time.sleep(0.1)
+            # 图谱构建与评测互不占额度：每轮都尝试领取（manager 内部保证单构建串行）
+            try:
+                job_manager.try_claim_graph_job()
+            except Exception:
+                logger.warning("[EvalWorker] 领取图谱构建任务失败", exc_info=True)
     finally:
         executor.shutdown(wait=True)
+        job_manager.shutdown()
         asyncio.run(close_database())
         logger.info("[EvalWorker] 已退出 worker=%s", worker_id)
 

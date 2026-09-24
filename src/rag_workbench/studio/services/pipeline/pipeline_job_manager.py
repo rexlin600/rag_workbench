@@ -86,6 +86,49 @@ def _row_to_job(row) -> PipelineJob:
     )
 
 
+def claim_next_graph_job(session, owner_id: str) -> Optional[PipelineJob]:
+    """领取一条 queued 的图谱构建任务（跨进程安全的原子领取）。
+
+    PG 用 FOR UPDATE SKIP LOCKED；sqlite/不支持的后端降级为普通读 + 条件更新
+    抢占（与评测领取同一套路）。成功置 running + owner + 心跳并提交；
+    无可领取任务或并发被抢返回 None。
+    """
+    from sqlalchemy import select, update
+
+    from rag_workbench.studio.models.pipeline_job import PipelineJob as JobRow
+
+    base_stmt = (
+        select(JobRow)
+        .where(JobRow.job_type == "graph", JobRow.status == "queued")
+        .order_by(JobRow.created_at, JobRow.id)
+        .limit(1)
+    )
+    try:
+        row = session.execute(base_stmt.with_for_update(skip_locked=True)).scalars().first()
+    except Exception:
+        session.rollback()
+        row = session.execute(base_stmt).scalars().first()
+    if row is None:
+        session.commit()
+        return None
+    claimed = session.execute(
+        update(JobRow)
+        .where(JobRow.id == row.id, JobRow.status == "queued")
+        .values(
+            status="running",
+            owner_id=owner_id,
+            heartbeat_at=_utcnow(),
+            updated_at=_utcnow(),
+        )
+    )
+    session.commit()
+    if not claimed.rowcount:
+        return None
+    job = _row_to_job(row)
+    job.status = "running"
+    return job
+
+
 class PipelineJobManager:
     def __init__(self, max_workers: int = 4):
         self.owner_id = f"{uuid.uuid4().hex[:12]}:{os.getpid()}"
@@ -179,6 +222,8 @@ class PipelineJobManager:
                     (JobRow.heartbeat_at.is_(None)) | (JobRow.heartbeat_at < stale_before),
                 )
             ).scalars().all()
+            # graph 构建的 queued 是合法长态（等待独立 worker 领取），不按孤儿回收
+            rows = [r for r in rows if not (r.job_type == "graph" and r.status == "queued")]
             for row in rows:
                 row.status = "error"
                 row.error = "服务重启，后台任务已中断，请重新提交"
@@ -294,6 +339,52 @@ class PipelineJobManager:
         self._executor.submit(self._run_job, job.id)
         logger.info("[流水线任务] 已提交 type=%s id=%s label=%s owner=%s", job_type, job.id, job.label, self.owner_id)
         return job
+
+    def enqueue(self, job_type: str, params: Dict[str, Any], label: str = "") -> PipelineJob:
+        """只入库排队，不在本进程执行；由独立 worker 轮询领取（当前用于 graph 构建）。"""
+        if job_type not in JOB_TYPES:
+            raise ValueError(f"不支持的任务类型: {job_type}")
+        job = PipelineJob(
+            id=str(uuid.uuid4()),
+            job_type=job_type,
+            label=label or job_type,
+            params=params,
+        )
+        self._insert_row(job)
+        logger.info("[流水线任务] 已入队待领取 type=%s id=%s label=%s", job_type, job.id, job.label)
+        return job
+
+    def try_claim_graph_job(self) -> Optional[str]:
+        """领取一条 queued 的图谱构建任务到本进程执行（独立 worker 调用）。
+
+        领取后纳入内存写穿缓存，进度落库与心跳由本 manager 的既有机制接管。
+        同一 worker 同时只跑一个图谱构建（长任务串行，避免双倍供应商开销）。
+        返回任务 id；无可领取任务或已有构建在跑返回 None。
+        """
+        with self._lock:
+            active_graph = sum(
+                1 for job in self._jobs.values()
+                if job.job_type == "graph" and job.status not in TERMINAL_STATUSES
+            )
+        if active_graph >= 1:
+            return None
+
+        session = self._session()
+        try:
+            claimed_job = claim_next_graph_job(session, self.owner_id)
+        finally:
+            session.close()
+        if claimed_job is None:
+            return None
+
+        with self._lock:
+            self._jobs[claimed_job.id] = claimed_job
+        self._executor.submit(self._run_job, claimed_job.id)
+        logger.info(
+            "[流水线任务] worker 已领取图谱构建 id=%s label=%s owner=%s",
+            claimed_job.id, claimed_job.label, self.owner_id,
+        )
+        return claimed_job.id
 
     def publish(self, job_id: str, event: Dict[str, Any]) -> None:
         with self._lock:

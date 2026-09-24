@@ -5,8 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-
-from sqlalchemy import select
+from pathlib import Path
 
 from rag_workbench.core.database import get_sync_db
 from rag_workbench.studio.services.pipeline.chunk_pipeline_service import ChunkDocumentService
@@ -17,8 +16,6 @@ from rag_workbench.studio.services.pipeline.pipeline_job_manager import (
     PipelineJobManager,
 )
 from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
-
-from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
@@ -166,8 +163,9 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
     params = job.params
 
     async def _consume() -> None:
+        from sqlalchemy.orm import sessionmaker
+
         from rag_workbench.engine.graph.factory import GraphStorageFactory
-        from rag_workbench.rag.models.prompt_template import PromptTemplate
         from rag_workbench.rag.services.configuration.qa_config_resolver import (
             QAConfigResolver,
         )
@@ -178,7 +176,6 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
         from rag_workbench.rag.services.graph.llm_response_cache import (
             LlmResponseCache,
         )
-        from sqlalchemy.orm import sessionmaker
 
         sync_db = get_sync_db()
         try:
@@ -188,6 +185,7 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
             from sqlalchemy.ext.asyncio import create_async_engine
             from sqlalchemy.pool import NullPool
             from sqlmodel.ext.asyncio.session import AsyncSession as _AsyncSession
+
             from rag_workbench.core.config import config as _config
 
             engine = create_async_engine(_config.DATABASE_URL, poolclass=NullPool)
@@ -241,7 +239,13 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
                     max_windows=params.get("max_windows"),
                     max_tokens=params.get("max_tokens"),
                     dry_run=bool(params.get("dry_run")),
-                    concurrency=int(params.get("concurrency") or 4),
+                    concurrency=int(
+                        params.get("concurrency") or _config.GRAPH_EXTRACT_CONCURRENCY
+                    ),
+                    rate_limit_retries=int(
+                        params.get("rate_limit_retries")
+                        or _config.GRAPH_EXTRACT_RATE_RETRIES
+                    ),
                     llm_parameters=scene.get("llm_parameters") or {},
                     progress=progress,
                 )
