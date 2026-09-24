@@ -132,6 +132,30 @@ class EvalLLMConfig(BaseModel):
         default_factory=dict,
         description="Judge LLM 参数覆盖（合并进模型 default_parameters 后供 RAGAS 评分链使用；如 temperature）",
     )
+    prompt_template_id: Optional[int] = Field(
+        None,
+        description="RAGAS 评测专用提示词模板 ID（必填，仅限已启用模板）",
+    )
+
+
+class GraphExtractLLMConfig(BaseModel):
+    """图谱抽取场景配置（挂在 fast_llm_config.graph_extract 下，G1b）
+
+    图谱构建的模型与提示词以编排配置为唯一事实源（与评测 Judge 同款管理方式），
+    代码不再内置写死的模型/提示词——内置默认仅作场景未配置时的兜底。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    llm_config_id: Optional[int] = Field(None, description="图谱抽取 LLM 配置 ID；缺省回退意图/规划 LLM")
+    llm_parameters: Dict[str, Any] = Field(
+        default_factory=dict,
+        description="抽取 LLM 参数覆盖（合并进模型 default_parameters；如 temperature/max_tokens）",
+    )
+    prompt_template_id: Optional[int] = Field(
+        None,
+        description="图谱抽取提示词模板 ID（类型 19）；缺省使用内置默认抽取提示词",
+    )
 
 
 # ── 旧格式兼容（迁移用）──────────────────────────────────────────────────────

@@ -88,7 +88,7 @@ async def load_llm(session, llm_config_id):
     return llm
 
 
-def make_service(llm, adapter=None, cache=None, dry_run=False, max_windows=None):
+def make_service(llm, adapter=None, cache=None, dry_run=False, max_windows=None, concurrency=4, progress=None):
     return GraphExtractService(
         llm_config=llm,
         template_system="",
@@ -99,24 +99,27 @@ def make_service(llm, adapter=None, cache=None, dry_run=False, max_windows=None)
         cache=cache,
         dry_run=dry_run,
         max_windows=max_windows,
+        concurrency=concurrency,
+        progress=progress,
     )
 
 
-async def run_build(llm, mode, max_windows):
+async def run_build(llm, mode, max_windows, concurrency=4):
     file_path = chunk_file_path_sync()
     _, rows = load_chunk_rows(file_path)
     print(f"切块产物: {file_path}（{len(rows)} 块）")
     engine, factory = make_session_factory()
     adapter = GraphStorageFactory.get_adapter("neo4j", {}) if mode == "build" else None
-    async with factory() as session:
-        cache = None
-        if mode == "build":
-            from rag_workbench.rag.services.graph.llm_response_cache import LlmResponseCache
+    cache = None
+    if mode == "build":
+        from rag_workbench.rag.services.graph.llm_response_cache import LlmResponseCache
 
-            cache = LlmResponseCache(session)
-        service = make_service(llm, adapter=adapter, cache=cache,
-                               dry_run=(mode == "dry"), max_windows=max_windows)
-        result = await service.run(file_path, COLLECTION)
+        cache = LlmResponseCache(factory)
+    progress = (lambda done, total, msg: print(f"[{done}/{total}] {msg}", flush=True))
+    service = make_service(llm, adapter=adapter, cache=cache,
+                           dry_run=(mode == "dry"), max_windows=max_windows,
+                           concurrency=concurrency, progress=progress)
+    result = await service.run(file_path, COLLECTION)
     print(json.dumps(result, ensure_ascii=False, indent=1))
     return result
 
@@ -200,6 +203,7 @@ async def main():
     parser.add_argument("--max-windows", type=int, default=50)
     parser.add_argument("--sample", type=int, default=20)
     parser.add_argument("--llm-config-id", type=int, default=None)
+    parser.add_argument("--concurrency", type=int, default=4)
     args = parser.parse_args()
 
     engine, factory = make_session_factory()
@@ -207,9 +211,9 @@ async def main():
         llm = await load_llm(session, args.llm_config_id)
 
     if args.mode == "dry":
-        await run_build(llm, "dry", max_windows=None)
+        await run_build(llm, "dry", max_windows=None, concurrency=args.concurrency)
     elif args.mode == "build":
-        await run_build(llm, "build", args.max_windows)
+        await run_build(llm, "build", args.max_windows, concurrency=args.concurrency)
     elif args.mode == "cachecheck":
         result = await run_build(llm, "build", args.max_windows)
         assert result["cache_hits"] == result["executed_windows"], "存在未命中缓存的窗口"

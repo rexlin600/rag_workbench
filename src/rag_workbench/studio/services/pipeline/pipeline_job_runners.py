@@ -206,33 +206,25 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
                     llm = resolved.intent_llm or resolved.rewrite_llm or resolved.answer_llm
                 if llm is None:
                     raise ValueError("图谱抽取 LLM 不可用：未指定 llm_config_id 且编排未配置 LLM")
-                template_id = params.get("template_id")
-                template = (
-                    (
-                        await session.execute(
-                            select(PromptTemplate).where(
-                                PromptTemplate.id == int(template_id),
-                                PromptTemplate.deleted_flag.is_(False),
-                            )
-                        )
-                    )
-                    .scalars()
-                    .first()
-                    if template_id
-                    else None
+                scene = await resolve_graph_extract_config(
+                    session,
+                    llm_config_id=params.get("llm_config_id"),
+                    template_id=params.get("template_id"),
                 )
+                llm = scene["llm_record"] or llm
+                template = scene["template"]
                 schema_types = params.get("entity_types") or []
                 relation_types = params.get("relation_types") or []
-                from rag_workbench.rag.services.graph.graph_extract_service import (
-                    DEFAULT_EXTRACTION_SYSTEM_PROMPT,
-                    DEFAULT_EXTRACTION_USER_PROMPT,
-                )
-                system_prompt = (template.system_prompt if template else "") or (
-                    DEFAULT_EXTRACTION_SYSTEM_PROMPT
-                )
-                user_prompt = (template.user_prompt_template if template else "") or (
-                    DEFAULT_EXTRACTION_USER_PROMPT
-                )
+                system_prompt = (template.system_prompt if template else "") or ""
+                user_prompt = (template.user_prompt_template if template else "") or ""               
+
+
+                def _progress(done: int, total: int, message: str) -> None:
+                    manager.publish(job.id, {
+                        "type": "progress",
+                        "value": int(done / max(total, 1) * 100),
+                        "message": message,
+                    })
 
                 async def progress(message: str, done: int, total: int) -> None:
                     manager.publish(job.id, {
@@ -250,7 +242,7 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
                     adapter=GraphStorageFactory.get_adapter(
                         params.get("graph_store") or "neo4j", {}
                     ),
-                    cache=LlmResponseCache(session),
+                    cache=LlmResponseCache(session_factory),
                     window_size=int(params.get("window_size") or 6),
                     overlap=int(params.get("overlap") or 1),
                     max_windows=params.get("max_windows"),

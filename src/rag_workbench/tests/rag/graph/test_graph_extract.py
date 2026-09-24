@@ -214,3 +214,94 @@ def test_replay_records_deterministic():
     assert len(out["relations"]) == 1
     rel = next(iter(out["relations"].values()))
     assert {s.chunk_id for s in rel.sources} == {"r1", "r2"}  # 两行溯源累积
+
+
+# ── 并发与限流重试（G1b 优化）────────────────────────────────
+
+
+async def _fast_sleep(seconds):
+    return None
+
+
+class FlakyRateLimitRunnable:
+    """前 N 次调用抛 429 限流错误，之后成功。"""
+
+    calls = 0
+    fail_next = 0
+
+    def __init__(self, llm_config, fresh_model=False, runtime_params=None):
+        pass
+
+    async def ainvoke(self, messages):
+        type(self).calls += 1
+        if type(self).fail_next > 0:
+            type(self).fail_next -= 1
+            raise RuntimeError("Error code: 429 - Throttling: Rate limit reached")
+        return FakeLLMResponse(content=json.dumps({
+            "entities": [{"name": f"实体{type(self).calls}", "type": "人物",
+                          "chunk_refs": ["C1"], "confidence": 0.9}],
+            "relations": [],
+        }, ensure_ascii=False), total_tokens=10)
+
+
+@pytest.mark.anyio
+async def test_rate_limit_retry_recovers(tmp_path, monkeypatch):
+    """限流错误按退避重试后成功，不丢窗口（sleep 打桩加速）。"""
+    file_path = tmp_path / "chunks.jsonl"
+    _write_chunk_jsonl(file_path, _rows(6))
+    service = GraphExtractService(
+        llm_config=MagicLLM(), template_system="s", template_user="u",
+        entity_types=["人物"], relation_types=[],
+        adapter=None, concurrency=3, rate_limit_retries=5,
+        dry_run=True,
+    )
+    FlakyRateLimitRunnable.calls = 0
+    FlakyRateLimitRunnable.fail_next = 4
+    import asyncio as _aio
+    with patch("rag_workbench.engine.llm.runnable.LLMRunnable", FlakyRateLimitRunnable), \
+         monkeypatch.context() as m:
+        m.setattr(_aio, "sleep", _fast_sleep)
+        result = await service.run(str(file_path), "kb_test")
+    assert result["windows_failed"] == 0
+    assert result["windows_done"] == 1
+    assert FlakyRateLimitRunnable.calls >= 2  # 至少经历一次限流重试
+
+
+class SlowRunnable:
+    """慢速 LLM：跟踪并发峰值。"""
+
+    state = {"current": 0, "max": 0, "seq": 0}
+
+    def __init__(self, llm_config, fresh_model=False, runtime_params=None):
+        pass
+
+    async def ainvoke(self, messages):
+        SlowRunnable.state["current"] += 1
+        SlowRunnable.state["max"] = max(SlowRunnable.state["max"], SlowRunnable.state["current"])
+        import asyncio as _aio
+        await _aio.sleep(0.05)
+        SlowRunnable.state["current"] -= 1
+        SlowRunnable.state["seq"] += 1
+        i = SlowRunnable.state["seq"]
+        return FakeLLMResponse(content=json.dumps({
+            "entities": [{"name": f"实体{i}", "type": "人物",
+                          "chunk_refs": ["C1"], "confidence": 0.9}],
+            "relations": [],
+        }, ensure_ascii=False), total_tokens=10)
+
+
+@pytest.mark.anyio
+async def test_concurrency_respects_semaphore(tmp_path):
+    """并发峰值不超过 concurrency 设置。"""
+    file_path = tmp_path / "chunks.jsonl"
+    _write_chunk_jsonl(file_path, _rows(30))
+    service = GraphExtractService(
+        llm_config=MagicLLM(), template_system="s", template_user="u",
+        entity_types=["人物"], relation_types=[],
+        adapter=None, concurrency=3, dry_run=True,
+    )
+    SlowRunnable.state = {"current": 0, "max": 0, "seq": 0}
+    with patch("rag_workbench.engine.llm.runnable.LLMRunnable", SlowRunnable):
+        result = await service.run(str(file_path), "kb_test")
+    assert result["windows_done"] == 6
+    assert SlowRunnable.state["max"] <= 3, f"并发峰值超限: {SlowRunnable.state['max']}"

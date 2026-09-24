@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -137,6 +138,7 @@ class ExtractStats:
     llm_tokens: int = 0
     cache_hits: int = 0
     paused_by_budget: bool = False
+    skipped_by_budget: int = 0
     dry_run: bool = False
     duration_seconds: float = 0.0
 
@@ -163,9 +165,18 @@ class GraphExtractService:
         max_tokens: Optional[int] = None,
         dry_run: bool = False,
         max_output_tokens: int = 16000,
+        concurrency: int = 4,
+        rate_limit_retries: int = 5,
+        llm_parameters: Optional[Dict[str, Any]] = None,
+        progress: Optional[Any] = None,
     ):
         self.llm_config = llm_config
         self.max_output_tokens = max_output_tokens
+        self.concurrency = max(1, int(concurrency))
+        self.rate_limit_retries = max(1, int(rate_limit_retries))
+        self.llm_parameters = dict(llm_parameters or {})
+        # 进度回调 progress(done: int, total: int, message: str)，每窗口完成触发
+        self.progress = progress
         # 空模板回落默认抽取提示词（json_object 模式要求 messages 含 "json" 字样）
         self.template_system = template_system or DEFAULT_EXTRACTION_SYSTEM_PROMPT
         self.template_user = template_user or DEFAULT_EXTRACTION_USER_PROMPT
@@ -209,6 +220,39 @@ class GraphExtractService:
         """窗口内编号 [C1..] → 真实切块 id。"""
         return {i: str(row.get("id") or "") for i, row in enumerate(window, 1)}
 
+    # ── LLM 调用（限流退避重试）────────────────────────────────
+
+    @staticmethod
+    def _is_rate_limit_error(exc: Exception) -> bool:
+        text = str(exc).lower()
+        return any(
+            token in text
+            for token in ("429", "rate limit", "rate_limit", "限流", "throttl", "too many request", "并发")
+        )
+
+    async def _ainvoke_with_retry(self, runnable, messages: List[Dict[str, str]]) -> tuple[Any, int]:
+        """调用 LLM：限流/超载按指数退避等待重试（2s 起步），其他异常立即抛出。
+
+        返回 (response, retry_wait_seconds_total)。
+        """
+        backoffs = [2, 4, 8, 16, 30]
+        total_wait = 0
+        attempt = 0
+        while True:
+            try:
+                return await runnable.ainvoke(messages), total_wait
+            except Exception as exc:
+                attempt += 1
+                if attempt > self.rate_limit_retries or not self._is_rate_limit_error(exc):
+                    raise
+                wait = backoffs[min(attempt, len(backoffs)) - 1]
+                logger.warning(
+                    "[图谱抽取] 触发限流，%.0fs 后重试（第 %d/%d 次）: %s",
+                    wait, attempt, self.rate_limit_retries, str(exc)[:160],
+                )
+                await asyncio.sleep(wait)
+                total_wait += wait
+
     # ── 单窗口抽取 ───────────────────────────────────────────
 
     async def extract_window(
@@ -237,27 +281,24 @@ class GraphExtractService:
                 self.llm_config,
                 fresh_model=True,
                 runtime_params={"default_parameters": {
+                    **self.llm_parameters,
                     "max_tokens": self.max_output_tokens,
                     "response_format": {"type": "json_object"},
                 }},
             )
-            response = await runnable.ainvoke(
-                [
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": user},
-                ]
-            )
+            response, _ = await self._ainvoke_with_retry(runnable, [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ])
             self._last_tokens = int(getattr(response, "total_tokens", 0) or 0)
             try:
                 data = parse_llm_json(response.content)
             except ValueError:
                 # 解析失败重试一次（LLM 随机性，二次通常合法）
-                retry = await runnable.ainvoke(
-                    [
-                        {"role": "system", "content": system},
-                        {"role": "user", "content": user + "\n\n注意：只输出严格合法的 JSON，字符串内不留未转义引号，不要尾逗号。"},
-                    ]
-                )
+                retry, _ = await self._ainvoke_with_retry(runnable, [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user + "\n\n注意：只输出严格合法的 JSON，字符串内不留未转义引号，不要尾逗号。"},
+                ])
                 self._last_tokens += int(getattr(retry, "total_tokens", 0) or 0)
                 data = parse_llm_json(retry.content, retries=1)
             if self.cache is not None:
@@ -397,28 +438,56 @@ class GraphExtractService:
         self._cache_hit = False
         cache_hits = 0
         executed = 0
-        for index, window in enumerate(windows):
-            if self.max_windows is not None and index >= self.max_windows:
-                stats.paused_by_budget = True
-                break
-            if self.dry_run and index >= DRY_RUN_WINDOWS:
-                stats.paused_by_budget = True
-                break
-            if self.max_tokens is not None and stats.llm_tokens >= self.max_tokens:
-                stats.paused_by_budget = True
-                break
-            try:
-                extracted = await self.extract_window(window, doc_id=doc_id)
-                self.accumulate(acc, extracted, stats, doc_fallback=doc_id or collection_name)
-                stats.windows_done += 1
-            except Exception as e:
-                stats.windows_failed += 1
-                logger.warning("[图谱抽取] 窗口失败 index=%d 错误=%s", index, e)
-                extracted = {}
-            stats.llm_tokens += getattr(self, "_last_tokens", 0)
-            if extracted.get("cache_hit"):
-                cache_hits += 1
-            executed += 1
+
+        # 预算裁剪（并发语义）：待抽取窗口 = 定义窗口 ∩ 预算窗口，超限记 paused
+        limit = len(windows)
+        if self.max_windows is not None:
+            limit = min(limit, self.max_windows)
+        if self.dry_run:
+            limit = min(limit, DRY_RUN_WINDOWS)
+        to_run = windows[:limit]
+        stats.paused_by_budget = limit < len(windows)
+
+        # 并发抽取（参照嵌入/写入模式）：Semaphore 限并发 + 限流退避重试；
+        # token 预算用原子计数器，超限窗口记 skipped 不再发起调用
+        semaphore = asyncio.Semaphore(self.concurrency)
+        token_lock = asyncio.Lock()
+        tokens_used = 0
+        tokens_skipped = 0
+        done_count = 0
+        total = len(to_run)
+        acc_lock = asyncio.Lock()
+
+        async def _one(index: int, window: List[Dict[str, Any]]) -> None:
+            nonlocal tokens_used, tokens_skipped, done_count, cache_hits
+            async with semaphore:
+                if self.max_tokens is not None:
+                    async with token_lock:
+                        if tokens_used >= self.max_tokens:
+                            tokens_skipped += 1
+                            return
+                try:
+                    extracted = await self.extract_window(window, doc_id=doc_id)
+                    async with acc_lock:
+                        self.accumulate(acc, extracted, stats, doc_fallback=doc_id or collection_name)
+                        stats.windows_done += 1
+                        stats.llm_tokens += getattr(self, "_last_tokens", 0)
+                    if extracted.get("cache_hit"):
+                        cache_hits += 1
+                except Exception as e:
+                    stats.windows_failed += 1
+                    logger.warning("[图谱抽取] 窗口失败 index=%d 错误=%s", index, e)
+                finally:
+                    if self.progress is not None:
+                        try:
+                            await self.progress(done_count, total, f"窗口 {index + 1} 完成")
+                        except Exception:
+                            pass
+                    done_count += 1
+
+        await asyncio.gather(*[_one(i, w) for i, w in enumerate(to_run)])
+        stats.skipped_by_budget = tokens_skipped
+        executed = len(to_run)
 
         stats.cache_hits = cache_hits
         result: Dict[str, Any] = {
@@ -430,6 +499,7 @@ class GraphExtractService:
             "relations": len(acc.get("relations", {})),
             "llm_tokens": stats.llm_tokens,
             "cache_hits": stats.cache_hits,
+            "skipped_by_budget": stats.skipped_by_budget,
             "paused_by_budget": stats.paused_by_budget,
             "dry_run": self.dry_run,
             "executed_windows": executed,
@@ -442,8 +512,6 @@ class GraphExtractService:
             def _upsert() -> None:
                 self.adapter.upsert_entities(collection_name, entities)
                 self.adapter.upsert_relations(collection_name, relations)
-
-            import asyncio
 
             await asyncio.to_thread(_upsert)
 
@@ -601,8 +669,6 @@ def replay_records(
         entities = list(out["entities"].values())
         relations = list(out["relations"].values())
         if not self.dry_run and self.adapter is not None:
-            import asyncio
-
             await asyncio.to_thread(
                 lambda: (
                     self.adapter.upsert_entities(collection_name, entities),
@@ -620,3 +686,72 @@ def replay_records(
             "schema_version": self.schema_version(),
             "duration_seconds": round(time.time() - started, 1),
         }
+
+
+async def resolve_graph_extract_config(
+    session,
+    *,
+    llm_config_id: Optional[int] = None,
+    template_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """解析图谱抽取场景配置：任务参数 > fast_llm_config.graph_extract > 兜底。
+
+    与评测 resolve_judge_config 同款管理方式——模型与提示词以「问答编排 →
+    工具配置」为唯一事实源，代码不内置写死。返回::
+
+        {"llm_record": LLMConfig|None, "template": PromptTemplate|None,
+         "llm_parameters": dict}
+    """
+    from rag_workbench.models.llm_config import LLMConfig
+    from rag_workbench.rag.models.prompt_template import PromptTemplate
+    from rag_workbench.rag.models.qa_config_defaults import QAConfigDefaults
+    from rag_workbench.schemas.configuration.dto.qa_config_sections_dto import (
+        GraphExtractLLMConfig,
+    )
+
+    config = (
+        await session.execute(
+            select(QAConfigDefaults)
+            .where(
+                QAConfigDefaults.deleted_flag == False,  # noqa: E712
+                QAConfigDefaults.is_active == True,  # noqa: E712
+            )
+            .order_by(QAConfigDefaults.updated_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    section = ((config.fast_llm_config or {}).get("graph_extract") or {}) if config else {}
+    try:
+        scene = GraphExtractLLMConfig.model_validate(section)
+    except Exception:
+        scene = GraphExtractLLMConfig()
+
+    eff_llm_id = llm_config_id or scene.llm_config_id
+    eff_template_id = template_id or scene.prompt_template_id
+
+    llm_record = None
+    if eff_llm_id:
+        llm_record = (
+            await session.execute(
+                select(LLMConfig).where(
+                    LLMConfig.id == eff_llm_id,
+                    LLMConfig.deleted_flag == False,  # noqa: E712
+                )
+            )
+        ).scalar_one_or_none()
+    template = None
+    if eff_template_id:
+        template = (
+            await session.execute(
+                select(PromptTemplate).where(
+                    PromptTemplate.id == eff_template_id,
+                    PromptTemplate.deleted_flag == False,  # noqa: E712
+                )
+            )
+        ).scalar_one_or_none()
+
+    return {
+        "llm_record": llm_record,
+        "template": template,
+        "llm_parameters": dict(scene.llm_parameters or {}),
+    }
