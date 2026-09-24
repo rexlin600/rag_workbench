@@ -16,7 +16,7 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
@@ -30,10 +30,12 @@ HEARTBEAT_INTERVAL_SECONDS = 5.0
 ORPHAN_TTL = timedelta(minutes=3)
 
 
-def _utcnow() -> datetime:
-    # naive UTC：表列为 TIMESTAMP without time zone，aware datetime 会在
-    # asyncpg/psycopg2 与 sqlite 之间产生类型/比较问题
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+def _now() -> datetime:
+    # 库内时间戳统一存服务器本地时间（北京时间，naive）：表列为 TIMESTAMP
+    # without time zone，aware datetime 会在 asyncpg/psycopg2 与 sqlite 之间
+    # 产生类型/比较问题；PG 实例时区已设为 Asia/Shanghai（docker-compose
+    # command 与 ALTER DATABASE 双保险），server_default 与此处写入口径一致
+    return datetime.now()
 
 
 def _iso(value: Optional[datetime]) -> Optional[str]:
@@ -52,8 +54,8 @@ class PipelineJob:
     progress: Dict[str, Any] = field(default_factory=dict)
     result: Optional[Dict[str, Any]] = None
     error: Optional[str] = None
-    created_at: str = field(default_factory=lambda: _utcnow().isoformat())
-    updated_at: str = field(default_factory=lambda: _utcnow().isoformat())
+    created_at: str = field(default_factory=lambda: _now().isoformat())
+    updated_at: str = field(default_factory=lambda: _now().isoformat())
     # 写库节流时间戳（进程内，无需跨进程一致）
     last_flush_at: float = field(default=0.0, repr=False)
 
@@ -117,8 +119,8 @@ def claim_next_graph_job(session, owner_id: str) -> Optional[PipelineJob]:
         .values(
             status="running",
             owner_id=owner_id,
-            heartbeat_at=_utcnow(),
-            updated_at=_utcnow(),
+            heartbeat_at=_now(),
+            updated_at=_now(),
         )
     )
     session.commit()
@@ -139,7 +141,7 @@ def mark_graph_jobs_interrupted(session, job_ids, *, requeue: bool, message: str
         return 0
     from rag_workbench.studio.models.pipeline_job import PipelineJob as JobRow
 
-    now = _utcnow()
+    now = _now()
     changed = 0
     try:
         for job_id in job_ids:
@@ -198,7 +200,7 @@ class PipelineJobManager:
                 params=job.params,
                 status=job.status,
                 progress=job.progress,
-                heartbeat_at=_utcnow(),
+                heartbeat_at=_now(),
                 owner_id=self.owner_id,
             ))
             session.commit()
@@ -224,9 +226,9 @@ class PipelineJobManager:
             row.progress = dict(job.progress) if job.progress else None
             row.result = job.result
             row.error = job.error
-            row.updated_at = _utcnow()
+            row.updated_at = _now()
             if job.status not in TERMINAL_STATUSES:
-                row.heartbeat_at = _utcnow()
+                row.heartbeat_at = _now()
                 row.owner_id = self.owner_id
             session.commit()
         except Exception:
@@ -247,7 +249,7 @@ class PipelineJobManager:
 
         from rag_workbench.studio.models.pipeline_job import PipelineJob as JobRow
 
-        stale_before = _utcnow() - ORPHAN_TTL
+        stale_before = _now() - ORPHAN_TTL
         session = self._session()
         try:
             rows = session.execute(
@@ -262,7 +264,7 @@ class PipelineJobManager:
                 row.status = "error"
                 row.error = "服务重启，后台任务已中断，请重新提交"
                 row.progress = {**(row.progress or {}), "message": row.error}
-                row.updated_at = _utcnow()
+                row.updated_at = _now()
             if rows:
                 session.commit()
                 logger.warning("[流水线任务] 孤儿回收 数量=%d ids=%s", len(rows), [r.id for r in rows])
@@ -304,7 +306,7 @@ class PipelineJobManager:
                 session.execute(
                     update(JobRow)
                     .where(JobRow.id.in_(active_ids), JobRow.status.in_(("queued", "running")))
-                    .values(heartbeat_at=_utcnow(), owner_id=self.owner_id)
+                    .values(heartbeat_at=_now(), owner_id=self.owner_id)
                 )
                 session.commit()
             except Exception:
@@ -488,7 +490,7 @@ class PipelineJobManager:
         elif event_type == "error":
             job.status = "error"
             job.error = event.get("message") or "任务失败"
-        job.updated_at = _utcnow().isoformat()
+        job.updated_at = _now().isoformat()
         self._update_row(job, force=event_type in TERMINAL_STATUSES)
         if job.status == "error":
             self._fail_job_placeholder(job_id, job.error or "任务失败")
@@ -499,7 +501,7 @@ class PipelineJobManager:
         if job is None:
             return
         job.status = "running"
-        job.updated_at = _utcnow().isoformat()
+        job.updated_at = _now().isoformat()
         self._update_row(job, force=True)
         try:
             from rag_workbench.studio.services.pipeline.pipeline_job_runners import run_pipeline_job

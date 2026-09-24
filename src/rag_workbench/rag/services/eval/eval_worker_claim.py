@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Optional, Sequence
 
 from sqlalchemy import select, update
@@ -28,8 +28,9 @@ STALE_THRESHOLD = timedelta(minutes=5)
 
 
 def _now() -> datetime:
-    # naive UTC，与表列 TIMESTAMP without time zone 对齐
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    # 库内时间戳统一存服务器本地时间（北京时间，naive），与表列 TIMESTAMP
+    # without time zone 及 PG 实例时区（Asia/Shanghai）口径一致
+    return datetime.now()
 
 
 def claim_next_run(session: Session, worker_id: str) -> Optional[dict]:

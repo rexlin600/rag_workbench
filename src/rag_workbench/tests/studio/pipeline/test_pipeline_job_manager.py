@@ -24,7 +24,7 @@ from rag_workbench.studio.services.pipeline import artifact_registry_service as 
 from rag_workbench.studio.services.pipeline.pipeline_job_manager import (
     PipelineJobManager,
     TERMINAL_STATUSES,
-    _utcnow,
+    _now,
 )
 
 
@@ -136,9 +136,9 @@ def test_error_event_marks_row_error_and_fails_placeholder(manager, sync_db):
 def test_orphan_recovery_marks_stale_rows(sync_db, monkeypatch):
     # 两条非终态：一条心跳过期，一条新鲜
     stale = JobRow(id="stale-job", job_type="load", label="a", status="running",
-                   heartbeat_at=_utcnow() - timedelta(minutes=10))
+                   heartbeat_at=_now() - timedelta(minutes=10))
     fresh = JobRow(id="fresh-job", job_type="load", label="b", status="running",
-                   heartbeat_at=_utcnow())
+                   heartbeat_at=_now())
     sync_db.add_all([stale, fresh])
     sync_db.commit()
 

@@ -33,7 +33,7 @@ import os
 import random
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -462,7 +462,7 @@ class EvalRunService(BaseService):
             .values(
                 status="failed",
                 error_message=ORPHAN_INTERRUPT_MESSAGE,
-                finished_at=datetime.now(timezone.utc).replace(tzinfo=None),
+                finished_at=datetime.now(),
             )
         )
         await self.session.commit()
@@ -782,7 +782,7 @@ async def _inner_do_execute_run(
         run_obj = (await session.execute(select(EvalRun).where(EvalRun.id == run_id))).scalar_one()
         run_obj.status = "running"
         run_obj.total_items = len(items)
-        run_obj.started_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        run_obj.started_at = datetime.now()
         await _ensure_run_item_stubs(session, run_id, items)
         await session.commit()
 
@@ -1027,7 +1027,7 @@ async def _inner_do_execute_run(
         run_obj.avg_ragas_score = avg_ragas
         run_obj.p95_latency_ms = _p95_latency_ms(qa_rows)
         run_obj.citation_coverage = _citation_coverage(qa_rows)
-        run_obj.finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        run_obj.finished_at = datetime.now()
         if score_fail_count:
             run_obj.error_message = f"{score_fail_count} 题 RAGAS 评分失败"
         await session.commit()
@@ -1102,7 +1102,7 @@ async def _mark_run_failed(run_id: int, reason: str) -> None:
             if run:
                 run.status = "failed"
                 run.error_message = reason
-                run.finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
+                run.finished_at = datetime.now()
                 await session.commit()
     except Exception as e:
         logger.error("[EvalRun] 更新失败状态出错 run_id=%d: %s", run_id, e)

@@ -8,6 +8,8 @@ services:
     image: pgvector/pgvector:pg18
     container_name: rag-postgres
     restart: unless-stopped
+    # 库内 naive 时间戳统一北京时间口径（与应用层 datetime.now() 一致）
+    command: ["postgres", "-c", "timezone=Asia/Shanghai"]
     environment:
       POSTGRES_USER: ${DB_USER:-postgres}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-123456}
