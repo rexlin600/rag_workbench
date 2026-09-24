@@ -1,18 +1,22 @@
 """
-图谱构建任务领取逻辑测试（sqlite 降级路径）
+图谱构建任务领取/退出处置逻辑测试（sqlite 降级路径）
 
 验证场景：
 - claim_next_graph_job 领取 queued → running + owner + 心跳写入
 - 无 queued、终态、其他 job_type 的行不被领取；graph 的 queued 才可领取
 - 多条 queued 按创建时间先后领取（FIFO）
+- mark_graph_jobs_interrupted：requeue 置回 queued 并清归属；error 写原因；
+  终态行跳过
 """
 
 import uuid
+from datetime import datetime
 
 import pytest
 from rag_workbench.studio.models.pipeline_job import PipelineJob as JobRow
 from rag_workbench.studio.services.pipeline.pipeline_job_manager import (
     claim_next_graph_job,
+    mark_graph_jobs_interrupted,
 )
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -71,3 +75,41 @@ def test_claim_fifo_by_created_at(sync_db):
     job = claim_next_graph_job(sync_db, "worker-a")
     assert job is not None
     assert job.id == earlier.id
+
+
+def test_mark_interrupted_requeue_clears_ownership(sync_db):
+    running = _add_job(sync_db, status="running", owner_id="worker-a",
+                       heartbeat_at=datetime.utcnow(), progress={"value": 30, "message": "跑着"})
+    done = _add_job(sync_db, status="done")
+
+    changed = mark_graph_jobs_interrupted(
+        sync_db, [running.id, done.id], requeue=True, message="worker 停止"
+    )
+
+    assert changed == 1
+    row = sync_db.get(JobRow, running.id)
+    assert row.status == "queued"
+    assert row.owner_id is None
+    assert row.heartbeat_at is None
+    assert row.progress["message"] == "worker 停止"
+    # 终态行不受影响
+    assert sync_db.get(JobRow, done.id).status == "done"
+
+
+def test_mark_interrupted_error_writes_reason(sync_db):
+    running = _add_job(sync_db, status="running", owner_id="worker-a")
+
+    changed = mark_graph_jobs_interrupted(
+        sync_db, [running.id], requeue=False, message="worker 停止，构建已中断"
+    )
+
+    assert changed == 1
+    row = sync_db.get(JobRow, running.id)
+    assert row.status == "error"
+    assert row.error == "worker 停止，构建已中断"
+    assert row.progress["message"] == "worker 停止，构建已中断"
+
+
+def test_mark_interrupted_ignores_unknown_ids(sync_db):
+    assert mark_graph_jobs_interrupted(sync_db, ["no-such-id"], requeue=True, message="x") == 0
+    assert mark_graph_jobs_interrupted(sync_db, [], requeue=True, message="x") == 0

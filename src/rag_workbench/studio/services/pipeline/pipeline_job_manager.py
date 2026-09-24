@@ -129,6 +129,40 @@ def claim_next_graph_job(session, owner_id: str) -> Optional[PipelineJob]:
     return job
 
 
+def mark_graph_jobs_interrupted(session, job_ids, *, requeue: bool, message: str) -> int:
+    """进程退出前处置在跑的图谱构建，返回实际处置数（终态行跳过）。
+
+    requeue=True 置回 queued 由下一个 worker 自动续跑（已抽取窗口命中
+    LLM 响应缓存，续跑近乎零成本）；False 置 error。两者都清空心跳归属。
+    """
+    if not job_ids:
+        return 0
+    from rag_workbench.studio.models.pipeline_job import PipelineJob as JobRow
+
+    now = _utcnow()
+    changed = 0
+    try:
+        for job_id in job_ids:
+            row = session.get(JobRow, job_id)
+            if row is None or row.status in TERMINAL_STATUSES:
+                continue
+            if requeue:
+                row.status = "queued"
+                row.owner_id = None
+                row.heartbeat_at = None
+            else:
+                row.status = "error"
+                row.error = message
+            row.progress = {**(row.progress or {}), "message": message}
+            row.updated_at = now
+            changed += 1
+        session.commit()
+    except Exception:
+        session.rollback()
+        logger.warning("[流水线任务] 退出处置图谱构建失败 ids=%s", job_ids, exc_info=True)
+    return changed
+
+
 class PipelineJobManager:
     def __init__(self, max_workers: int = 4):
         self.owner_id = f"{uuid.uuid4().hex[:12]}:{os.getpid()}"
@@ -385,6 +419,37 @@ class PipelineJobManager:
             claimed_job.id, claimed_job.label, self.owner_id,
         )
         return claimed_job.id
+
+    def stop_active_graph_builds(self, *, requeue: bool, message: str) -> int:
+        """进程退出前处置本进程在跑的图谱构建，返回实际处置数。
+
+        构建线程没有协作取消令牌，无法真正中断：这里把任务从写穿缓存摘除
+        （后续 publish 变 no-op，不会再覆盖状态）并写 DB 终态。调用方处置
+        后应强制退出进程（os._exit）——否则 ThreadPoolExecutor 的 atexit
+        会等构建线程跑完（小时级）才放行。
+        """
+        with self._lock:
+            active_ids = [
+                job.id for job in self._jobs.values()
+                if job.job_type == "graph" and job.status not in TERMINAL_STATUSES
+            ]
+            for job_id in active_ids:
+                self._jobs.pop(job_id, None)
+        if not active_ids:
+            return 0
+        session = self._session()
+        try:
+            changed = mark_graph_jobs_interrupted(
+                session, active_ids, requeue=requeue, message=message
+            )
+        finally:
+            session.close()
+        if changed:
+            logger.warning(
+                "[流水线任务] 进程退出处置图谱构建 requeue=%s 数量=%d ids=%s",
+                requeue, changed, active_ids,
+            )
+        return changed
 
     def publish(self, job_id: str, event: Dict[str, Any]) -> None:
         with self._lock:

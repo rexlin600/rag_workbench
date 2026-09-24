@@ -116,7 +116,7 @@ def main() -> None:
     heartbeat.start()
 
     def _request_stop(signum, frame):
-        logger.info("[Worker] 收到信号 %s，等待在跑评测结束后退出…", signum)
+        logger.info("[Worker] 收到信号 %s，等待在跑评测结束后退出（在跑图谱构建将重新排队）", signum)
         _stop.set()
 
     signal.signal(signal.SIGINT, _request_stop)
@@ -160,7 +160,15 @@ def main() -> None:
     finally:
         executor.shutdown(wait=True)
         job_manager.shutdown()
+        # 图谱构建线程没有协作取消令牌：标记重新排队后必须强制退出，
+        # 否则 ThreadPoolExecutor 的 atexit 会等构建跑完（小时级）才放进程走
+        interrupted = job_manager.stop_active_graph_builds(
+            requeue=True,
+            message="worker 进程停止，构建已重新排队，worker 启动后自动续跑（已抽取窗口命中缓存）",
+        )
         asyncio.run(close_database())
+        if interrupted:
+            os._exit(0)
         logger.info("[Worker] 已退出 worker=%s", worker_id)
 
 
