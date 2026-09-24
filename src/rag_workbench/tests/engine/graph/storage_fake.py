@@ -94,3 +94,8 @@ class InMemoryGraphStorage(BaseGraphStorage):
 
         graph["edges"] = {eid: e for eid, e in graph["edges"].items() if not hit(e)}
         graph["nodes"] = {nid: n for nid, n in graph["nodes"].items() if not hit(n)}
+
+    def clear_graph(self, graph_id: str) -> None:
+        graph = self._graph(graph_id)
+        graph["nodes"].clear()
+        graph["edges"].clear()
