@@ -11,6 +11,7 @@ set -euo pipefail
 
 export LANG="${LANG:-C.UTF-8}"
 export LC_ALL="${LC_ALL:-C.UTF-8}"
+export PATH="/Applications/Postgres.app/Contents/Versions/18/bin:/Applications/Postgres.app/Contents/Versions/17/bin:/Applications/Postgres.app/Contents/Versions/16/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -42,6 +43,8 @@ SCHEMA_TABLES=(
     studio_document_loaders
     studio_chunking_strategies
     studio_collection_metadata
+    studio_pipeline_artifacts
+    studio_pipeline_jobs
     rag_qa_config_defaults
     eval_sets
     eval_set_items
@@ -86,6 +89,8 @@ DROP_TABLES=(
     rerank_config
     cfg_web_search_config
     web_search_config
+    studio_pipeline_artifacts
+    studio_pipeline_jobs
     studio_batch_embed_tasks
     batch_embed_tasks
     studio_collection_metadata
