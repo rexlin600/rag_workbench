@@ -397,7 +397,9 @@ CREATE TABLE public.eval_runs (
     citation_coverage numeric(6,4),
     claimed_by character varying(64),
     claimed_at timestamp without time zone,
-    heartbeat_at timestamp without time zone
+    heartbeat_at timestamp without time zone,
+    judge_llm_parameters jsonb,
+    judge_prompt_template_id integer
 );
 
 CREATE INDEX idx_eval_runs_set_id ON public.eval_runs USING btree (eval_set_id);

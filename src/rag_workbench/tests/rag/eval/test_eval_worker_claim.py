@@ -11,10 +11,6 @@
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlmodel import SQLModel
-
 from rag_workbench.rag.models.eval_run import EvalRun
 from rag_workbench.rag.services.eval.eval_worker_claim import (
     _now,
@@ -22,6 +18,9 @@ from rag_workbench.rag.services.eval.eval_worker_claim import (
     fail_stale_runs,
     refresh_heartbeats,
 )
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlmodel import SQLModel
 
 
 @pytest.fixture(autouse=True)

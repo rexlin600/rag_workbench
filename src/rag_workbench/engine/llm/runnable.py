@@ -252,10 +252,13 @@ class LLMRunnable:
         self,
         llm_config: LLMConfigLike,
         runtime_params: Optional[Dict[str, Any]] = None,
+        fresh_model: bool = False,
     ):
         self.llm_config = llm_config
         self.runtime_params = runtime_params or {}
-        self._chat: BaseChatModel = _get_or_build_chat_model(llm_config)
+        # fresh_model=True：独立 asyncio 循环（后台任务线程）中新建模型实例，
+        # 绕过工厂的跨循环模型缓存
+        self._chat: BaseChatModel = _get_or_build_chat_model(llm_config, fresh=fresh_model)
 
     @property
     def provider(self) -> str:

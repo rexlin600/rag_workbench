@@ -312,9 +312,57 @@ VALUES (5, 'rag_query_advanced_v1', 'RAG查询V2', 1, 1, 'v2.1', '# 角色与证
 ## 检索上下文
 {{context}}', '{"context": "检索上下文", "history": "调用方随请求提供的会话历史（为空时仅按当前问题作答）", "question": "当前问题"}', NULL, NULL, '增强RAG查询模板，结合对话历史提供更准确的回答', true, '2026-05-17 00:00:00', '2026-09-24 02:04:29.344494', false);
 
+INSERT INTO public.cfg_prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, description, is_enabled, created_at, updated_at, deleted_flag)
+OVERRIDING SYSTEM VALUE
+VALUES (71, 'ragas_context_precision_v1', 'RAGAS上下文精确率评测', 20, 1, 'v1.0', '# 角色
+你是专业的 RAG 检索上下文精确率评测裁判。
+
+# 任务
+给定用户问题（question）、参考答案（answer）和检索到的上下文片段（context），判断该上下文是否对推导参考答案有用。
+
+# 判定准则
+1. 包含任一部分答案所需信息即为有用（verdict 1）：即使仅覆盖多要点答案的一部分（如新闻双事实题中的一个事件、部分关键数字或实体），也必须判定为有用（verdict 1）。部分覆盖仍然算有用。
+2. 只有当上下文与问题和答案完全无关、不包含推导答案所需的任何有效信息时，才判定为无用（verdict 0）。
+3. 保持客观公正，严格依据给定的参考答案与上下文核对事实。
+
+# 输出契约
+必须输出严格合法的 JSON 对象，包含 reason 和 verdict 两个字段，不要使用 Markdown 代码块或额外文本包裹：
+{"reason": "<判定原因说明>", "verdict": 1} 或 {"reason": "<判定原因说明>", "verdict": 0}
+
+# 示例
+## 示例 1（有用 · 包含部分关键事实）
+输入:
+question: 港珠澳大桥珠海公路口岸在7月和8月第一个周末的出入境车辆数分别达到了哪些记录？
+context: 港珠澳大桥珠海公路口岸出入境车辆持续攀升，8月6日单日出入境车辆数首次突破1万辆次，达到10300辆次。
+answer: 7月23日周末出入境车辆数达到单日9800辆次的记录；8月6日首次突破单日1万辆次，达到10300辆次。
+输出:
+{"reason": "该上下文包含了答案中8月6日10300辆次这一关键事实，虽未覆盖7月的9800辆次记录，但提供了部分答案所需信息，对推导答案是有用的。", "verdict": 1}
+
+## 示例 2（无用 · 完全无关）
+输入:
+question: 中国证监会为活跃资本市场采取了哪些具体措施？
+context: 中新网新疆塔城8月2日电 随着暑期旅游旺季的到来，进入7月，新疆塔城巴克图口岸边境游持续升温，出入境旅客数量稳步增长。
+answer: 包括优化互联互通机制、增设人民币股票交易柜台、降低证券交易经手费及同步降低佣金费率等措施。
+输出:
+{"reason": "该上下文讲述的是新疆边境口岸旅游情况，与证监会活跃资本市场的措施完全无关，不包含推导答案所需的任何信息。", "verdict": 0}', 'question:
+{{question}}
+
+context:
+{{context}}
+
+answer:
+{{answer}}', '{"question": "用户当前问题", "context": "待评估的检索切块", "answer": "参考答案（Ground Truth）"}', NULL, NULL, 'RAGAS 评测裁判提示词：评估检索上下文对于推导参考答案是否有用（支持多要点部分覆盖判定）', true, '2026-09-24 00:00:00', '2026-09-24 00:00:00', false);
+
+INSERT INTO public.cfg_prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, description, is_enabled, created_at, updated_at, deleted_flag)
+OVERRIDING SYSTEM VALUE
+VALUES (72, 'graph_extract_v1', '图谱抽取（实体与关系）', 19, 1, 'v1.0', '你是知识图谱抽取专家。从给定的文本窗口中抽取实体与关系，只依据文本内容，不得使用外部知识。输出严格合法的 JSON 对象，格式：{"entities": [{"name": "实体名", "type": "实体类型", "aliases": ["别名"], "chunk_refs": ["C1"], "quote": "支持该实体的原文片段", "confidence": 0.95}], "relations": [{"source": "主体实体名", "target": "客体实体名", "type": "关系类型", "chunk_refs": ["C1"], "quote": "原文片段", "confidence": 0.9}]}。注意：只使用 schema 给定的类型；quote 必须是原文的连续片段；字符串内不留未转义引号；不要输出 json 以外的任何内容（全小写 json）。', '实体与关系类型白名单（JSON）：{{schema}}
+
+文本窗口（每块以 [C编号] 开头，chunk_refs 引用该编号）：
+{{passage}}', '{"schema": "图谱类型白名单（实体/关系类型 JSON）", "passage": "待抽取的文本窗口（[C1..] 编号）"}', NULL, NULL, '图谱构建窗口抽取提示词：按 schema 白名单抽取实体与关系，输出严格 JSON（G1 抽取配置化默认模板）', true, '2026-09-24 00:00:00', '2026-09-24 00:00:00', false);
+
 INSERT INTO public.rag_qa_config_defaults (id, name, description, answer_llm_config, fast_llm_config, retrieval_config, rewrite_scene, is_active, created_at, updated_at, deleted_flag, knowledge_base)
 OVERRIDING SYSTEM VALUE
-VALUES (3, '默认配置', NULL, '{"llm_config_id": 16, "llm_parameters": {}, "prompt_template_id": 5, "prompt_template_mode": "system"}', '{"intent": {"llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "prompt_template_id": 64}, "prompt_optimize": {"llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "prompt_template_id": 68}}', '{"top_k": 15, "graph_id": null, "retrieve_n": 50, "graph_store": "neo4j", "rerank_top_n": 15, "enable_rerank": true, "rewrite_scene": {"enabled": true, "llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "max_query_chars": 1000, "prompt_template_id": 65, "prompt_template_mode": "system"}, "graph_max_hops": 2, "rerank_model_id": 1, "adaptive_routing": null, "rerank_threshold": 0.5, "parent_max_tokens": 8000, "graph_result_limit": 20, "parent_inject_mode": "full", "sparse_quota_terms": 3, "sparse_quota_top_k": 3, "web_search_fallback": null, "enable_hybrid_search": true, "parent_window_tokens": 600, "similarity_threshold": 0.3, "enable_graph_retrieve": false, "enable_parent_context": false, "inject_parent_content": true, "hybrid_fallback_strategy": "dense_only", "graph_edge_type_allowlist": []}', '{"enabled": true, "llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "max_query_chars": 1000, "prompt_template_id": 65, "prompt_template_mode": "system"}', true, '2026-06-10 09:10:56.348406', '2026-09-24 01:44:16.15234', false, '{"provider": "Zilliz", "dimension": 1024, "vector_db_name": "Milvus", "collection_name": "knowledge_news", "embedding_config_id": 1}');
+VALUES (3, '默认配置', NULL, '{"llm_config_id": 16, "llm_parameters": {}, "prompt_template_id": 5, "prompt_template_mode": "system"}', '{"intent": {"llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "prompt_template_id": 64}, "prompt_optimize": {"llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "prompt_template_id": 68}, "eval": {"llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {"temperature": 0}}, "prompt_template_id": 71}, "graph_extract": {"llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "prompt_template_id": 72}}', '{"top_k": 15, "graph_id": null, "retrieve_n": 50, "graph_store": "neo4j", "rerank_top_n": 15, "enable_rerank": true, "rewrite_scene": {"enabled": true, "llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "max_query_chars": 1000, "prompt_template_id": 65, "prompt_template_mode": "system"}, "graph_max_hops": 2, "rerank_model_id": 1, "adaptive_routing": null, "rerank_threshold": 0.5, "parent_max_tokens": 8000, "graph_result_limit": 20, "parent_inject_mode": "full", "sparse_quota_terms": 3, "sparse_quota_top_k": 3, "web_search_fallback": null, "enable_hybrid_search": true, "parent_window_tokens": 600, "similarity_threshold": 0.3, "enable_graph_retrieve": false, "enable_parent_context": false, "inject_parent_content": true, "hybrid_fallback_strategy": "dense_only", "graph_edge_type_allowlist": []}', '{"enabled": true, "llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "max_query_chars": 1000, "prompt_template_id": 65, "prompt_template_mode": "system"}', true, '2026-06-10 09:10:56.348406', '2026-09-24 01:44:16.15234', false, '{"provider": "Zilliz", "dimension": 1024, "vector_db_name": "Milvus", "collection_name": "knowledge_news", "embedding_config_id": 1}');
 
 INSERT INTO public.cfg_rerank_config (id, provider, provider_display_name, model_name, model_display_name, description, is_local, base_url, api_key_env, auth_type, parameters, is_enabled, score_direction, score_min, score_max, tokenizer_path, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE

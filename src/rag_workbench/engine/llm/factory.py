@@ -189,22 +189,25 @@ def _cache_key(llm_config: LLMConfigLike) -> str:
     return json.dumps(payload, sort_keys=True, default=str)
 
 
-def _get_or_build_chat_model(llm_config: LLMConfigLike) -> Any:
+def _get_or_build_chat_model(llm_config: LLMConfigLike, fresh: bool = False) -> Any:
     """
     返回缓存的或新建的 ChatModel 实例。
 
-    线程安全：双重检查 + 锁。
+    线程安全：双重检查 + 锁。``fresh=True`` 时绕过缓存新建（后台任务线程
+    在独立 asyncio 循环中运行，复用主循环构建的模型会跨循环共用连接池），
+    且不写回缓存。
     """
     key = _cache_key(llm_config)
-    cached = _cache.get(key)
-    if cached is not None:
-        return cached
-
-    with _cache_lock:
+    if not fresh:
         cached = _cache.get(key)
         if cached is not None:
             return cached
 
+    with _cache_lock:
+        if not fresh:
+            cached = _cache.get(key)
+            if cached is not None:
+                return cached
         init_kw, model_kw = _route_params(llm_config)
         provider_extra = dict(llm_config.provider_extra or {})
         extra_headers = dict(llm_config.extra_headers or {}) or None
@@ -229,7 +232,8 @@ def _get_or_build_chat_model(llm_config: LLMConfigLike) -> Any:
         from rag_workbench.engine.llm.chat_model import ChatOpenAIExtended
 
         chat = ChatOpenAIExtended(**ctor_kwargs)
-        _cache[key] = chat
+        if not fresh:
+            _cache[key] = chat
         logger.debug(
             "[LLM工厂] 构建 ChatModel 完成 provider=%s model=%s base_url=%s "
             "init_kw=%s model_kw=%s extra_body=%s",

@@ -108,6 +108,7 @@ export interface EvalRunRead {
   eval_set_id: number
   name: string | null
   llm_config_id: number | null
+  judge_prompt_template_id?: number | null
   collection_config: EvalRunCollectionConfig | null
   sample_config?: EvalRunSampleConfig | null
   status: 'pending' | 'running' | 'done' | 'failed'
@@ -146,7 +147,8 @@ export interface EvalRunCollectionConfig {
 export interface EvalRunCreate {
   eval_set_id: number
   name?: string | null
-  llm_config_id: number
+  /** 已废弃：Judge LLM 由问答编排「评测 LLM」决定，后端忽略此字段 */
+  llm_config_id?: number
   collection_config: EvalRunCollectionConfig
   sample_method?: 'random'
   sample_size?: number

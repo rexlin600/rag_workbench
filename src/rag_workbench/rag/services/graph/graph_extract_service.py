@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import json
 import logging
 import re
@@ -21,6 +22,8 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
+
+from sqlalchemy import select
 
 from rag_workbench.engine.graph.domain_adapter import GraphDomainAdapter
 from rag_workbench.engine.graph.models import Entity, Relation, Source
@@ -275,16 +278,26 @@ class GraphExtractService:
                 self._cache_hit = True
         if cached is None:
             self._cache_hit = False
-            # response_format=json_object 从结构上保证合法 JSON（新闻标题内
-            # 的引号不再打断解析）；repair_json_text + 重试仍保留作双保险
+            # 场景参数（问答编排 → 工具配置 → 抽取 LLM）与内置抽取约束合并：
+            # response_format=json_object 从结构上保证合法 JSON（新闻标题内的
+            # 引号不再打断解析），max_tokens 兜底大输出；repair_json_text 作双保险
+            from rag_workbench.engine.llm.factory import split_runtime_overrides
+
+            defaults, provider_extra, extra_headers = split_runtime_overrides(
+                self.llm_parameters
+            )
+            defaults = {**defaults, "response_format": {"type": "json_object"}}
+            # 显式配置的 max_tokens 优先；未配置时用内置大输出兜底，避免 JSON 截断
+            defaults.setdefault("max_tokens", self.max_output_tokens)
+            runtime_overrides: Dict[str, Any] = {"default_parameters": defaults}
+            if provider_extra:
+                runtime_overrides["provider_extra"] = provider_extra
+            if extra_headers:
+                runtime_overrides["extra_headers"] = extra_headers
             runnable = LLMRunnable(
                 self.llm_config,
                 fresh_model=True,
-                runtime_params={"default_parameters": {
-                    **self.llm_parameters,
-                    "max_tokens": self.max_output_tokens,
-                    "response_format": {"type": "json_object"},
-                }},
+                runtime_params=runtime_overrides,
             )
             response, _ = await self._ainvoke_with_retry(runnable, [
                 {"role": "system", "content": system},
@@ -480,7 +493,11 @@ class GraphExtractService:
                 finally:
                     if self.progress is not None:
                         try:
-                            await self.progress(done_count, total, f"窗口 {index + 1} 完成")
+                            progressed = self.progress(
+                                done_count, total, f"窗口 {index + 1} 完成"
+                            )
+                            if inspect.isawaitable(progressed):
+                                await progressed
                         except Exception:
                             pass
                     done_count += 1
@@ -577,6 +594,36 @@ class GraphExtractService:
                 }, ensure_ascii=False) + "\n")
         return output_path
 
+    async def run_replay(
+        self, file_path: str, collection_name: str, mapping: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """JSON 回放构建：声明式映射 record 字段入图（不经 LLM，确定性）。"""
+        started = time.time()
+        doc_id, rows = load_chunk_rows(file_path)
+        for row in rows:
+            row.setdefault("doc_id", doc_id)
+        out = replay_records(rows, mapping, doc_fallback=doc_id or collection_name)
+        entities = list(out["entities"].values())
+        relations = list(out["relations"].values())
+        if not self.dry_run and self.adapter is not None:
+            await asyncio.to_thread(
+                lambda: (
+                    self.adapter.upsert_entities(collection_name, entities),
+                    self.adapter.upsert_relations(collection_name, relations),
+                )
+            )
+        output_path = self._write_artifact(collection_name, entities, relations, ExtractStats(dry_run=self.dry_run))
+        return {
+            "collection_name": collection_name,
+            "mode": "replay",
+            "entities": len(entities),
+            "relations": len(relations),
+            "dry_run": self.dry_run,
+            "artifact_path": str(output_path),
+            "schema_version": self.schema_version(),
+            "duration_seconds": round(time.time() - started, 1),
+        }
+
 
 # ── JSON 回放（G1c）：结构化 records 声明式映射入图，不经 LLM ──────────────
 
@@ -655,37 +702,6 @@ def replay_records(
                         props={"confidence": 1.0},
                     )
     return {"entities": entities, "relations": relations}
-
-
-    async def run_replay(
-        self, file_path: str, collection_name: str, mapping: Dict[str, Any]
-    ) -> Dict[str, Any]:
-        """JSON 回放构建：声明式映射 record 字段入图（不经 LLM，确定性）。"""
-        started = time.time()
-        doc_id, rows = load_chunk_rows(file_path)
-        for row in rows:
-            row.setdefault("doc_id", doc_id)
-        out = replay_records(rows, mapping, doc_fallback=doc_id or collection_name)
-        entities = list(out["entities"].values())
-        relations = list(out["relations"].values())
-        if not self.dry_run and self.adapter is not None:
-            await asyncio.to_thread(
-                lambda: (
-                    self.adapter.upsert_entities(collection_name, entities),
-                    self.adapter.upsert_relations(collection_name, relations),
-                )
-            )
-        output_path = self._write_artifact(collection_name, entities, relations, ExtractStats(dry_run=self.dry_run))
-        return {
-            "collection_name": collection_name,
-            "mode": "replay",
-            "entities": len(entities),
-            "relations": len(relations),
-            "dry_run": self.dry_run,
-            "artifact_path": str(output_path),
-            "schema_version": self.schema_version(),
-            "duration_seconds": round(time.time() - started, 1),
-        }
 
 
 async def resolve_graph_extract_config(

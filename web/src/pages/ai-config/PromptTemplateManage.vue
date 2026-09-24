@@ -667,6 +667,8 @@ const TEMPLATE_TYPE_OPTIONS: Record<number, string> = {
   16: '直接生成',
   17: '用户画像提炼',
   18: '长期记忆抽取',
+  19: '图谱抽取',
+  20: 'RAGAS评测',
 }
 
 // 无状态化后已废弃的记忆场景类型：仅用于存量模板的展示，不再允许新建
@@ -752,6 +754,21 @@ const TEMPLATE_TYPE_SPECS: Record<number, TemplateTypeSpec> = {
     { name: '{{memories}}', description: '待提炼的长期记忆事实列表', example: '- 用户偏好中文回答\n- 用户关注 RAG 配置' },
   ]},
   18: { typeName: '长期记忆抽取', params: [] },
+  19: {
+    typeName: '图谱抽取',
+    params: [
+      { name: '{{schema}}',  description: '图谱类型白名单（实体/关系类型 JSON）', example: '{"entity_types": ...}' },
+      { name: '{{passage}}', description: '待抽取的文本窗口（[C1..] 编号）',        example: '[C1] ...' },
+    ],
+  },
+  20: {
+    typeName: 'RAGAS评测',
+    params: [
+      { name: '{{question}}', description: '用户当前问题',                          example: '港珠澳大桥珠海公路口岸出入境车辆记录？' },
+      { name: '{{context}}',  description: '待评估的检索切块（Context Chunk）',    example: '港珠澳大桥珠海公路口岸出入境车辆持续攀升...' },
+      { name: '{{answer}}',   description: '参考答案（Ground Truth）',             example: '8月6日首次突破单日1万辆次...' },
+    ],
+  },
 }
 
 const placeholderHints = computed(() => {
@@ -898,6 +915,8 @@ const getTemplateTypeColorClass = (type: number): string => {
     16: 'bg-sky-100 text-sky-800 border-sky-200',          // 直接生成 - 天蓝色（无检索路径）
     17: 'bg-purple-100 text-purple-800 border-purple-200', // 用户画像提炼 - 紫色（用户特征）
     18: 'bg-teal-100 text-teal-800 border-teal-200',       // 长期记忆抽取 - 青绿色（记忆存储）
+    19: 'bg-emerald-100 text-emerald-800 border-emerald-200', // 图谱抽取 - 翠绿色
+    20: 'bg-red-100 text-red-800 border-red-200',          // RAGAS评测 - 红色（评测裁判）
   }
   return colors[type] || 'bg-gray-100 text-gray-800 border-gray-200'
 }

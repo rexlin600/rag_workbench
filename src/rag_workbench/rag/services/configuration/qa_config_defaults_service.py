@@ -19,6 +19,8 @@ from rag_workbench.rag.services.configuration.required_prompt_template_service i
 from rag_workbench.rag.services.configuration.rerank_config_service import RerankConfigService
 from rag_workbench.schemas.configuration.dto.qa_config_sections_dto import (
     AnswerLLMConfig,
+    EvalLLMConfig,
+    GraphExtractLLMConfig,
     IntentLLMConfig,
     RetrievalConfig,
 )
@@ -72,6 +74,7 @@ class QAConfigDefaultsService(BaseService):
         answer_llm = AnswerLLMConfig.model_validate(answer_llm_config or {})
         fast = fast_llm_config or {}
         intent_llm = IntentLLMConfig.model_validate(fast.get("intent") or {})
+        eval_llm = EvalLLMConfig.model_validate(fast.get("eval") or {})
 
         retrieval_dict = dict(retrieval_config or {})
         retrieval_dict["rewrite_scene"] = self._sanitize_scene_config(
@@ -85,7 +88,15 @@ class QAConfigDefaultsService(BaseService):
             retrieval_dict["enable_rerank"] = False
 
         retrieval = RetrievalConfig.model_validate(retrieval_dict)
-        return answer_llm, intent_llm, retrieval
+        return answer_llm, intent_llm, eval_llm, retrieval
+
+    @staticmethod
+    def _parse_graph_extract(
+        fast_llm_config: Optional[Dict[str, Any]],
+    ) -> GraphExtractLLMConfig:
+        """解析图谱抽取场景（fast_llm_config.graph_extract），缺省返回空配置。"""
+        fast = fast_llm_config or {}
+        return GraphExtractLLMConfig.model_validate(fast.get("graph_extract") or {})
 
     async def _validate_refs(
         self,
@@ -93,6 +104,8 @@ class QAConfigDefaultsService(BaseService):
         intent_llm: IntentLLMConfig,
         retrieval: RetrievalConfig,
         fast_llm_config: Optional[Dict[str, Any]] = None,
+        eval_llm: Optional[EvalLLMConfig] = None,
+        graph_extract: Optional[GraphExtractLLMConfig] = None,
     ) -> None:
         llm_svc = LLMConfigService(self.session)
         rerank_svc = RerankConfigService(self.session)
@@ -137,6 +150,23 @@ class QAConfigDefaultsService(BaseService):
         await _validate_llm(intent_llm.llm_config_id, "意图识别 LLM ")
         await _validate_prompt(intent_llm.prompt_template_id, "意图识别", 12)
         await _validate_scene(retrieval.rewrite_scene, "规划检索场景", 2)
+
+        # 评测 LLM（默认必填）：评测任务的 RAGAS Judge 只能选已启用模型，且必须绑定已启用的 RAGAS 评测提示词模板
+        if eval_llm is not None:
+            if not eval_llm.llm_config_id:
+                raise ValueError("评测 LLM 必须选择 LLM 配置")
+            await _validate_llm(eval_llm.llm_config_id, "评测 LLM ")
+            if not eval_llm.prompt_template_id:
+                raise ValueError("评测 LLM 必须选择 RAGAS 评测提示词模板")
+            await _validate_prompt(eval_llm.prompt_template_id, "评测 LLM ", 20)
+
+        # 图谱抽取（G1）：配置了 LLM 时必须绑定 19-图谱抽取模板；
+        # 未配置时运行时回退意图/规划 LLM + 内置默认提示词（兼容旧配置）
+        if graph_extract is not None and graph_extract.llm_config_id:
+            await _validate_llm(graph_extract.llm_config_id, "图谱抽取 LLM ")
+            if not graph_extract.prompt_template_id:
+                raise ValueError("图谱抽取 LLM 必须选择图谱抽取提示词模板")
+            await _validate_prompt(graph_extract.prompt_template_id, "图谱抽取 LLM ", 19)
 
         adaptive = retrieval.adaptive_routing
         if adaptive and adaptive.enabled:
@@ -252,7 +282,7 @@ class QAConfigDefaultsService(BaseService):
             if not config:
                 return None
 
-            answer_llm, intent_llm, retrieval = self._parse_sections(
+            answer_llm, intent_llm, eval_llm, retrieval = self._parse_sections(
                 config.answer_llm_config,
                 config.retrieval_config,
                 fast_llm_config=config.fast_llm_config,
@@ -294,9 +324,13 @@ class QAConfigDefaultsService(BaseService):
             if parent_context_warning:
                 warnings.append(parent_context_warning)
 
-            # 构建返回的 fast_llm_config：intent 始终来自解析后的 intent_llm，其他子键原样透传
+            # 构建返回的 fast_llm_config：intent/eval/graph_extract 始终来自解析后对象，其他子键原样透传
             base_fast = dict(config.fast_llm_config or {})
             base_fast["intent"] = intent_llm.model_dump()
+            base_fast["eval"] = eval_llm.model_dump()
+            base_fast["graph_extract"] = self._parse_graph_extract(
+                config.fast_llm_config
+            ).model_dump()
 
             result_data = {
                 "id": config.id,
@@ -390,15 +424,18 @@ class QAConfigDefaultsService(BaseService):
             if rewrite_scene is not None:
                 retrieval_dict = {**retrieval_dict, "rewrite_scene": rewrite_scene}
 
-            answer_llm, intent_llm, retrieval = self._parse_sections(
+            answer_llm, intent_llm, eval_llm, retrieval = self._parse_sections(
                 answer_dict, retrieval_dict,
                 fast_llm_config=merged_fast,
             )
+            graph_extract = self._parse_graph_extract(merged_fast)
             await self._validate_refs(
                 answer_llm,
                 intent_llm,
                 retrieval,
                 merged_fast,
+                eval_llm=eval_llm,
+                graph_extract=graph_extract,
             )
             self._assert_required_rewrite_scene(rewrite_scene)
 
@@ -420,6 +457,8 @@ class QAConfigDefaultsService(BaseService):
                 logger.warning("[QA配置][ALERT] %s", parent_context_warning)
 
             merged_fast["intent"] = intent_llm.model_dump()
+            merged_fast["eval"] = eval_llm.model_dump()
+            merged_fast["graph_extract"] = graph_extract.model_dump()
 
             if config:
                 if "name" in config_data:

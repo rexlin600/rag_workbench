@@ -20,22 +20,23 @@ from rag_workbench.rag.services.graph.llm_response_cache import (
 
 
 @pytest.fixture
-async def cache_session():
-    """只建 rag_llm_cache 表（公共夹具会被全库 JSONB 模型卡在 SQLite 编译）。"""
+async def cache_session_factory():
+    """只建 rag_llm_cache 表（公共夹具会被全库 JSONB 模型卡在 SQLite 编译）。
+
+    返回 session_factory（LlmResponseCache 现按工厂注入，每操作独立短会话）。
+    """
     from rag_workbench.rag.models.rag_llm_cache import RagLlmCache
 
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     async with engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all, tables=[RagLlmCache.__table__])
-    session_factory = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    async with session_factory() as session:
-        yield session
+    yield sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     await engine.dispose()
 
 
 @pytest.mark.anyio
-async def test_cache_put_get_roundtrip(cache_session):
-    cache = LlmResponseCache(cache_session)
+async def test_cache_put_get_roundtrip(cache_session_factory):
+    cache = LlmResponseCache(cache_session_factory)
     prompt = "抽取窗口"
     assert await cache.get("graph_extract", "Alibaba/qwen", prompt) is None
     await cache.put(
@@ -52,8 +53,8 @@ async def test_cache_put_get_roundtrip(cache_session):
 
 
 @pytest.mark.anyio
-async def test_cache_invalidate_by_docs(cache_session):
-    cache = LlmResponseCache(cache_session)
+async def test_cache_invalidate_by_docs(cache_session_factory):
+    cache = LlmResponseCache(cache_session_factory)
     await cache.put("graph_extract", "m", "p1", {"x": 1}, source_refs=[{"doc_id": "d1"}])
     await cache.put("graph_extract", "m", "p2", {"x": 2}, source_refs=[{"doc_id": "d2"}])
     deleted = await cache.invalidate_by_docs(["d1"])

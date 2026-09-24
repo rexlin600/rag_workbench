@@ -92,6 +92,10 @@ export interface FastLLMConfig {
   // 新字段
   intent: IntentLLMConfig
   prompt_optimize: IntentLLMConfig
+  // 评测任务 RAGAS 评分裁判（问答编排 → 工具配置 → 评测 LLM）
+  eval?: IntentLLMConfig
+  // 图谱构建窗口抽取场景（问答编排 → 工具配置 → 抽取 LLM）
+  graph_extract?: IntentLLMConfig
 }
 
 export type RetrievalMode = 'vector' | 'hybrid' | 'local' | 'global' | 'graph' | 'mix'

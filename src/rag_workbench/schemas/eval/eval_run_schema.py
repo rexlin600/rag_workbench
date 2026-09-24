@@ -9,6 +9,8 @@ class EvalRunResp(BaseModel):
     eval_set_id: int
     name: Optional[str] = None
     llm_config_id: Optional[int] = None
+    judge_llm_parameters: Optional[Dict[str, Any]] = None
+    judge_prompt_template_id: Optional[int] = None
     collection_config: Optional[Dict[str, Any]] = None
     sample_config: Optional[Dict[str, Any]] = None
     status: str
@@ -34,7 +36,13 @@ class EvalRunResp(BaseModel):
 class EvalRunCreateReq(BaseModel):
     eval_set_id: int
     name: Optional[str] = Field(default=None, max_length=128)
-    llm_config_id: int = Field(description="本次运行使用的 Judge LLM")
+    llm_config_id: Optional[int] = Field(
+        default=None,
+        description=(
+            "已废弃：Judge LLM 统一由「问答编排 → 工具配置 → 评测 LLM」决定，"
+            "此字段仅为兼容旧客户端保留，传入值会被忽略"
+        ),
+    )
     collection_config: Dict[str, Any] = Field(
         description=(
             "本次运行使用的知识库连接参数"

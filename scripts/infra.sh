@@ -26,7 +26,6 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 COMPOSE_FILE="$ROOT_DIR/docker-compose.yml"
 SRC_ENV="$ROOT_DIR/src/rag_workbench/.env"
 SRC_ENV_EXAMPLE="$ROOT_DIR/src/rag_workbench/.env.example"
-ROOT_ENV="$ROOT_DIR/.env"
 PROJECT_NAME="rag-workbench"
 
 # 终端输出着色
@@ -77,10 +76,8 @@ ensure_env_file() {
         fi
     fi
 
-    # 保持工程根目录下的 .env 软链接指向 src/rag_workbench/.env
-    if [[ ! -e "$ROOT_ENV" ]]; then
-        ln -sf "src/rag_workbench/.env" "$ROOT_ENV"
-    fi
+    # 不再维护根目录 .env 软链：所有脚本与前端都直接读 src/rag_workbench/.env；
+    # 本脚本通过 --env-file 把它传给 docker compose，故根软链已冗余。
 }
 
 read_env_var() {

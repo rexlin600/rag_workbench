@@ -498,6 +498,53 @@
             </div>
           </div>
 
+          <!-- 评测 LLM -->
+          <div v-if="activeSection === 'eval-llm'" class="p-6 max-w-5xl mx-auto">
+            <SectionHeader color="#ef4444" title="评测 LLM" effect="live" desc="评测任务的 RAGAS 评分裁判（Judge）。发起评测时只读引用此处配置，修改保存后对后续新评测生效。" :required="true" />
+            <div class="mt-5 space-y-4">
+              <LLMSceneSelector
+                v-model:llm-config-id="config.fast_llm_config.eval.llm_config_id"
+                v-model:prompt-template-id="config.fast_llm_config.eval.prompt_template_id"
+                v-model:params="evalLlmParametersEditor"
+                :show-prompt-template="true"
+                :expected-template-type="20"
+                template-placeholder="请选择 RAGAS 评测提示词模板"
+                :llm-list="availableLLMs" :template-list="availableTemplates"
+                :loading-llm="loadingLLMs" :loading-templates="loadingTemplates"
+                model-placeholder="请选择评测 LLM"
+                @parse-error="evalLlmParseError = $event"
+              />
+              <div class="px-4 py-3 bg-blue-50 border border-blue-100 rounded-xl text-xs text-blue-700 leading-relaxed">
+                此处参数是评测评分链的唯一参数入口：未填写的项沿用模型默认参数，显式填写的项原样覆盖模型默认参数，
+                并随每次评测任务快照存档。仅可选择「已启用」的模型。
+              </div>
+            </div>
+          </div>
+
+          <!-- 抽取 LLM -->
+          <div v-if="activeSection === 'graph-extract'" class="p-6 max-w-5xl mx-auto">
+            <SectionHeader color="#10b981" title="抽取 LLM" effect="live" desc="图谱构建（G1）窗口抽取的模型、参数与提示词。建议选择便宜、快速的模型，配合并发抽取与限流退避以最快速度完成构建；保存后对后续新建图任务生效。" :required="true" />
+            <div class="mt-5 space-y-4">
+              <LLMSceneSelector
+                v-model:llm-config-id="config.fast_llm_config.graph_extract.llm_config_id"
+                v-model:prompt-template-id="config.fast_llm_config.graph_extract.prompt_template_id"
+                v-model:params="graphExtractLlmParametersEditor"
+                :show-prompt-template="true"
+                :expected-template-type="19"
+                template-placeholder="请选择图谱抽取提示词模板"
+                :llm-list="availableLLMs" :template-list="availableTemplates"
+                :loading-llm="loadingLLMs" :loading-templates="loadingTemplates"
+                model-placeholder="请选择图谱抽取 LLM（建议便宜快速模型）"
+                @parse-error="graphExtractLlmParseError = $event"
+              />
+              <div class="px-4 py-3 bg-emerald-50 border border-emerald-100 rounded-xl text-xs text-emerald-700 leading-relaxed">
+                图谱抽取以「窗口」为单位并发调用（默认并发 4），命中限流（429）时按 2/4/8/16/30 秒指数退避自动重试，
+                结果按「模型 + 提示词」哈希缓存，重跑自动跳过已抽窗口。此处参数是抽取调用的唯一参数入口，
+                未填写的项沿用模型默认参数，显式填写的项原样覆盖；仅可选择「已启用」的模型。
+              </div>
+            </div>
+          </div>
+
         </template>
         </div>
       </div>
@@ -609,6 +656,8 @@ const sections = [
   { key: 'parent',     label: '④ 父块注入',    color: '#0ea5e9', desc: 'inject_parent',                     required: false },
   { key: 'answer',     label: '⑤ 应答 LLM',   color: '#f97316', desc: 'complete → LLM 回答生成',           required: true  },
   { key: 'prompt-opt', label: '提示词优化',    color: '#64748b', desc: '「一键优化」调用的模型，非管线节点', required: true  },
+  { key: 'eval-llm',   label: '评测 LLM',      color: '#ef4444', desc: '评测任务 RAGAS 评分裁判',           required: true  },
+  { key: 'graph-extract', label: '抽取 LLM',   color: '#10b981', desc: '图谱构建窗口抽取模型与提示词',      required: true  },
 ]
 
 const sectionByKey = (key: string) => sections.find(s => s.key === key)!
@@ -642,8 +691,8 @@ const navigationGroups = [
   {
     key: 'tool',
     label: '工具配置',
-    desc: '提示词优化等独立工具',
-    items: [sectionByKey('prompt-opt')],
+    desc: '提示词优化、评测 LLM、图谱抽取等独立工具',
+    items: [sectionByKey('prompt-opt'), sectionByKey('eval-llm'), sectionByKey('graph-extract')],
   },
 ]
 
@@ -732,6 +781,8 @@ const createEmptyConfig = () => ({
   fast_llm_config: {
     intent:          { llm_config_id: undefined as number | undefined, llm_parameters: {} as Record<string, any>, prompt_template_id: undefined as number | undefined },
     prompt_optimize: { llm_config_id: undefined as number | undefined, llm_parameters: {} as Record<string, any>, prompt_template_id: undefined as number | undefined },
+    eval:            { llm_config_id: undefined as number | undefined, prompt_template_id: undefined as number | undefined, llm_parameters: {} as Record<string, any> },
+    graph_extract:   { llm_config_id: undefined as number | undefined, prompt_template_id: undefined as number | undefined, llm_parameters: {} as Record<string, any> },
   },
   // 顶层独立字段（已从 retrieval_config 提取）
   rewrite_scene: { enabled: true, llm_config_id: undefined as number | undefined, llm_parameters: {} as Record<string, any>, prompt_template_id: undefined as number | undefined, prompt_template_mode: 'system', max_query_chars: QUERY_PLAN_MAX_CHARS_DEFAULT } as any,
@@ -957,6 +1008,8 @@ const answerModelAccentColor = (idx: number) => ANSWER_MODEL_ACCENT_COLORS[idx %
 const intentLlmParameters = ref<Record<string, any>>({})
 const promptOptimizeLlmParameters = ref<Record<string, any>>({})
 const rewriteSceneLlmParameters = ref<Record<string, any>>({})
+const evalLlmParameters = ref<Record<string, any>>({})
+const graphExtractLlmParameters = ref<Record<string, any>>({})
 
 const STD_PARAM_KEYS = new Set(['temperature', 'top_p', 'max_tokens', 'max_completion_tokens', 'stop', 'presence_penalty', 'frequency_penalty', 'seed', 'reasoning_effort', 'response_format'])
 
@@ -995,13 +1048,17 @@ function llmParametersEditorBinding(refState: Ref<Record<string, any>>) {
 const intentLlmParametersEditor = llmParametersEditorBinding(intentLlmParameters)
 const promptOptimizeLlmParametersEditor = llmParametersEditorBinding(promptOptimizeLlmParameters)
 const rewriteSceneLlmParametersEditor = llmParametersEditorBinding(rewriteSceneLlmParameters)
+const evalLlmParametersEditor = llmParametersEditorBinding(evalLlmParameters)
+const graphExtractLlmParametersEditor = llmParametersEditorBinding(graphExtractLlmParameters)
 
 // 解析错误
 const intentLlmParseError = ref(false)
 const rewriteSceneLlmParseError = ref(false)
 const promptOptimizeLlmParseError = ref(false)
+const evalLlmParseError = ref(false)
+const graphExtractLlmParseError = ref(false)
 const anyLlmParseError = computed(() =>
-  intentLlmParseError.value || rewriteSceneLlmParseError.value || promptOptimizeLlmParseError.value
+  intentLlmParseError.value || rewriteSceneLlmParseError.value || promptOptimizeLlmParseError.value || evalLlmParseError.value || graphExtractLlmParseError.value
 )
 
 const ensureRewriteScene = () => {
@@ -1084,6 +1141,16 @@ const buildAnswerLLMConfigPayload = () => {
 const buildFastLLMConfigPayload = () => ({
   intent: { ...config.value.fast_llm_config.intent, llm_parameters: { ...intentLlmParameters.value } },
   prompt_optimize: { ...config.value.fast_llm_config.prompt_optimize, llm_parameters: { ...promptOptimizeLlmParameters.value } },
+  eval: {
+    llm_config_id: config.value.fast_llm_config.eval?.llm_config_id,
+    prompt_template_id: config.value.fast_llm_config.eval?.prompt_template_id,
+    llm_parameters: { ...evalLlmParameters.value },
+  },
+  graph_extract: {
+    llm_config_id: config.value.fast_llm_config.graph_extract?.llm_config_id,
+    prompt_template_id: config.value.fast_llm_config.graph_extract?.prompt_template_id,
+    llm_parameters: { ...graphExtractLlmParameters.value },
+  },
 })
 
 const buildCurrentSnapshot = () => ({
@@ -1248,6 +1315,22 @@ const loadCurrentConfig = async () => {
         promptOptimizeLlmParameters.value = normalizeLlmParametersShape(fastLlmRaw.prompt_optimize.llm_parameters || {})
       }
 
+      const evalCfgRaw = fastLlmRaw.eval || {}
+      config.value.fast_llm_config.eval = {
+        llm_config_id: evalCfgRaw.llm_config_id,
+        prompt_template_id: evalCfgRaw.prompt_template_id,
+        llm_parameters: evalCfgRaw.llm_parameters || {},
+      }
+      evalLlmParameters.value = normalizeLlmParametersShape(evalCfgRaw.llm_parameters || {})
+
+      const graphExtractRaw = fastLlmRaw.graph_extract || {}
+      config.value.fast_llm_config.graph_extract = {
+        llm_config_id: graphExtractRaw.llm_config_id,
+        prompt_template_id: graphExtractRaw.prompt_template_id,
+        llm_parameters: graphExtractRaw.llm_parameters || {},
+      }
+      graphExtractLlmParameters.value = normalizeLlmParametersShape(graphExtractRaw.llm_parameters || {})
+
       rewriteSceneLlmParameters.value = (rwScene?.enabled && rwScene.llm_parameters) ? normalizeLlmParametersShape(rwScene.llm_parameters) : {}
 
       const adaptiveData = retrieval.adaptive_routing
@@ -1266,6 +1349,8 @@ const loadCurrentConfig = async () => {
       enableRerank.value = false
       intentLlmParameters.value = {}
       rewriteSceneLlmParameters.value = {}
+      evalLlmParameters.value = {}
+      graphExtractLlmParameters.value = {}
     }
   } catch (err) {
     logger.error('加载配置失败:', err)
@@ -1296,6 +1381,26 @@ const handleSave = async () => {
   )
   if (!defaultAnswerLLM) errors.push('应答 LLM：必须选择一个已启用模型作为默认模型')
   if (!config.value.answer_llm_config.prompt_template_id) errors.push('应答 LLM：必须选择公共应答提示词模板')
+
+  const evalLlmId = config.value.fast_llm_config.eval?.llm_config_id
+  if (!evalLlmId) {
+    errors.push('评测 LLM：必须选择评测 LLM 配置')
+  } else if (!availableLLMs.value.find(llm => llm.id === evalLlmId && llm.is_enabled)) {
+    errors.push('评测 LLM：必须选择一个已启用模型')
+  }
+  if (!config.value.fast_llm_config.eval?.prompt_template_id) {
+    errors.push('评测 LLM：必须选择 RAGAS 评测提示词模板')
+  }
+
+  const graphExtractLlmId = config.value.fast_llm_config.graph_extract?.llm_config_id
+  if (!graphExtractLlmId) {
+    errors.push('抽取 LLM：必须选择图谱抽取 LLM 配置')
+  } else if (!availableLLMs.value.find(llm => llm.id === graphExtractLlmId && llm.is_enabled)) {
+    errors.push('抽取 LLM：必须选择一个已启用模型')
+  }
+  if (!config.value.fast_llm_config.graph_extract?.prompt_template_id) {
+    errors.push('抽取 LLM：必须选择图谱抽取提示词模板')
+  }
 
   const rc = config.value.retrieval_config
   if (rc.top_k > rc.retrieve_n) errors.push('知识检索：最终 Top-K 不得超过召回窗口 N')

@@ -66,6 +66,90 @@ class EvalRunNotRetryableError(Exception):
         super().__init__(f"仅失败的评测任务可以重试，当前状态为 {status}")
 
 
+class EvalJudgeNotConfiguredError(Exception):
+    """评测 LLM 未配置或不可用（发起评测前置条件）。"""
+
+
+async def resolve_judge_config(session: AsyncSession) -> Tuple[int, Dict[str, Any], int]:
+    """从「问答编排 → 工具配置 → 评测 LLM」分区解析本次评测的 Judge 与提示词模板。
+
+    Judge 模型、参数与提示词模板以编排配置为唯一事实源（必填、仅限已启用模型与模板），
+    创建 run 时快照 llm_config_id + 参数覆盖 + prompt_template_id，保证 run 档案可复现
+    （V7 教训：跨 run 对比必须钉死同一 judge 与评测 prompt，严禁代码硬编码）。
+    """
+    from rag_workbench.models.llm_config import LLMConfig
+    from rag_workbench.rag.models.qa_config_defaults import QAConfigDefaults
+    from rag_workbench.rag.services.configuration.required_prompt_template_service import (
+        PromptTemplateConfigurationError,
+        require_prompt_template,
+    )
+    from rag_workbench.schemas.configuration.dto.qa_config_sections_dto import EvalLLMConfig
+
+    config = (
+        await session.execute(
+            select(QAConfigDefaults)
+            .where(
+                QAConfigDefaults.deleted_flag == False,  # noqa: E712
+                QAConfigDefaults.is_active == True,  # noqa: E712
+            )
+            .order_by(QAConfigDefaults.updated_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+    eval_section = ((config.fast_llm_config or {}).get("eval") or {}) if config else {}
+    try:
+        eval_llm = EvalLLMConfig.model_validate(eval_section)
+    except Exception as exc:
+        raise EvalJudgeNotConfiguredError(
+            "评测 LLM 配置格式非法，请在「问答编排 → 工具配置 → 评测 LLM」中重新保存"
+        ) from exc
+
+    if not eval_llm.llm_config_id:
+        raise EvalJudgeNotConfiguredError(
+            "尚未配置评测 LLM，请先在「问答编排 → 工具配置 → 评测 LLM」中选择模型"
+        )
+
+    llm = (
+        await session.execute(
+            select(LLMConfig).where(
+                LLMConfig.id == eval_llm.llm_config_id,
+                LLMConfig.deleted_flag == False,  # noqa: E712
+            )
+        )
+    ).scalar_one_or_none()
+    if not llm:
+        raise EvalJudgeNotConfiguredError(
+            f"评测 LLM 配置 id={eval_llm.llm_config_id} 不存在或已删除，请重新选择"
+        )
+    if not llm.is_enabled:
+        raise EvalJudgeNotConfiguredError(
+            f"评测 LLM 指向的模型 {llm.model_display_name or llm.model_name} 未启用，"
+            "请启用该模型或改选其他已启用模型"
+        )
+
+    if not eval_llm.prompt_template_id:
+        raise EvalJudgeNotConfiguredError(
+            "尚未配置评测提示词模板，请先在「问答编排 → 工具配置 → 评测 LLM」中选择 RAGAS 评测提示词"
+        )
+
+    try:
+        await require_prompt_template(
+            session,
+            template_id=eval_llm.prompt_template_id,
+            expected_type=20,
+            scene_name="评测 LLM",
+        )
+    except PromptTemplateConfigurationError as exc:
+        raise EvalJudgeNotConfiguredError(str(exc)) from exc
+
+    return (
+        int(eval_llm.llm_config_id),
+        dict(eval_llm.llm_parameters or {}),
+        int(eval_llm.prompt_template_id),
+    )
+
+
 def _avg(lst: List[float]) -> Optional[float]:
     return round(sum(lst) / len(lst), 4) if lst else None
 
@@ -339,6 +423,8 @@ class EvalRunService(BaseService):
         llm_config_id: Optional[int] = None,
         collection_config: Optional[Dict[str, Any]] = None,
         sample_config: Optional[Dict[str, Any]] = None,
+        judge_llm_parameters: Optional[Dict[str, Any]] = None,
+        judge_prompt_template_id: Optional[int] = None,
     ) -> EvalRun:
         run = EvalRun(
             eval_set_id=eval_set_id,
@@ -346,6 +432,8 @@ class EvalRunService(BaseService):
             llm_config_id=llm_config_id,
             collection_config=collection_config,
             sample_config=sample_config,
+            judge_llm_parameters=judge_llm_parameters,
+            judge_prompt_template_id=judge_prompt_template_id,
         )
         self.session.add(run)
         await self.session.commit()
@@ -545,6 +633,7 @@ async def _inner_do_execute_run(
     from rag_workbench.engine.eval.ragas_adapters import build_ragas_embeddings, build_ragas_llm
     from rag_workbench.models.embedding_config import EmbeddingConfig
     from rag_workbench.models.llm_config import LLMConfig
+    from rag_workbench.rag.services.configuration.required_prompt_template_service import require_prompt_template
     from rag_workbench.utils.app_context_util import get_async_session_local
 
     AsyncSessionLocal = get_async_session_local()
@@ -586,6 +675,10 @@ async def _inner_do_execute_run(
 
     if not run.llm_config_id:
         await _mark_run_failed(run_id, "未配置评估 LLM，请在发起评测时选择 Judge LLM")
+        return
+
+    if not run.judge_prompt_template_id:
+        await _mark_run_failed(run_id, "未配置评测提示词模板，不允许无模板执行评测")
         return
 
     # 已有明细（含中断前写出的 stub）则复用同一批题；否则按抽样参数抽一次
@@ -633,6 +726,17 @@ async def _inner_do_execute_run(
                 )
             ).scalar_one_or_none()
 
+        try:
+            eval_prompt_template = await require_prompt_template(
+                session,
+                template_id=run.judge_prompt_template_id,
+                expected_type=20,
+                scene_name="RAGAS评测",
+            )
+        except Exception as exc:
+            await _mark_run_failed(run_id, f"加载评测提示词模板失败：{exc}")
+            return
+
     if not llm_cfg:
         await _mark_run_failed(run_id, f"LLM 配置 id={effective_llm_id} 不存在或已删除")
         return
@@ -646,7 +750,10 @@ async def _inner_do_execute_run(
     )
     eval_sem_pool = SemaphorePool()
 
-    ragas_llm = build_ragas_llm(llm_cfg)
+    # Judge 参数覆盖：创建 run 时从「评测 LLM」编排分区快照（缺省空 dict）
+    judge_llm_parameters: Dict[str, Any] = dict(run.judge_llm_parameters or {})
+
+    ragas_llm = build_ragas_llm(llm_cfg, param_overrides=judge_llm_parameters)
     ragas_emb = None
     if embed_cfg:
         extra = embed_cfg.model_config_extra or {}
@@ -738,6 +845,7 @@ async def _inner_do_execute_run(
             metrics_map = build_offline_metrics(
                 ragas_llm,
                 ragas_emb,
+                eval_prompt_template=eval_prompt_template,
                 include_context_metrics=has_contexts,
             )
             if not metrics_map:

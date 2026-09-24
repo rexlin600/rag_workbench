@@ -220,17 +220,21 @@
               </div>
               <div class="flex flex-col gap-1.5">
                 <label class="text-sm font-medium text-gray-700">
-                  评估 LLM <span class="text-red-500">*</span>
-                  <span class="ml-1 font-normal text-gray-400 text-xs">Judge LLM</span>
+                  评测 LLM <span class="text-red-500">*</span>
+                  <span class="ml-1 font-normal text-gray-400 text-xs">由问答编排统一配置</span>
                 </label>
-                <select v-model="createForm.llm_config_id"
-                  class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm bg-white hover:border-gray-400">
-                  <option :value="0" disabled>请选择评估 LLM</option>
-                  <option v-for="llm in llmList" :key="llm.id" :value="llm.id">
-                    {{ llm.model_display_name || llm.model_name }}
-                  </option>
-                </select>
-                <p v-if="!llmList.length" class="text-xs text-red-500">暂无可用 LLM，请先在「大语言模型」页添加</p>
+                <div
+                  class="w-full px-3 py-2 border rounded-lg text-sm flex items-center justify-between gap-2"
+                  :class="evalLlmConfigured
+                    ? 'border-gray-200 bg-gray-50 text-gray-700'
+                    : 'border-red-200 bg-red-50 text-red-600'"
+                >
+                  <span class="truncate">{{ evalLlmConfigured ? evalLlmLabel : '未配置' }}</span>
+                  <span class="text-[11px] text-gray-400 shrink-0">只读</span>
+                </div>
+                <p v-if="!evalLlmConfigured" class="text-xs text-red-500">
+                  尚未配置评测 LLM，请前往「问答编排 → 工具配置 → 评测 LLM」设置后再发起评测
+                </p>
               </div>
             </div>
 
@@ -354,7 +358,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import PageHead from '@/components/ui/PageHead.vue'
 import Dialog from '@/components/ui/Dialog.vue'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
@@ -375,6 +379,7 @@ import { getVectorDatabases } from '@/services/ai-config/vectorDatabaseApi'
 import type { VectorDatabase } from '@/services/ai-config/vectorDatabaseApi'
 import { listCollections } from '@/services/pipeline/collectionApi'
 import type { CollectionInfo } from '@/services/pipeline/collectionApi'
+import { getQAConfigDefaults } from '@/services/qa-config/chatConfigApi'
 
 const loading = ref(false)
 const runs = ref<EvalRunRead[]>([])
@@ -502,9 +507,20 @@ const createError = ref('')
 const createForm = ref({
   name: '',
   eval_set_id: 0,
-  llm_config_id: 0,
   sample_method: 'random' as const,
   sample_size: 10,
+})
+
+// 评测 LLM：来自问答编排/工具配置，发起页只读展示
+const evalLlmId = ref<number | null>(null)
+const evalLlmConfigured = computed(() => !!evalLlmId.value)
+const evalLlmLabel = computed(() => {
+  if (!evalLlmId.value) return ''
+  const llm = llmList.value.find(l => l.id === evalLlmId.value)
+  if (!llm) return `LLM #${evalLlmId.value}`
+  const provider = llm.provider_display_name || llm.provider || ''
+  const model = llm.model_display_name || llm.model_name || ''
+  return provider ? `${provider} - ${model}` : model
 })
 
 // 发起评测弹窗内独立的知识库选择状态
@@ -547,11 +563,9 @@ const autoMatchEmbedding = (collectionName: string) => {
 const SAMPLE_SIZES = [1, 5, 10, 25, 50, 100, 200]
 
 const openCreate = () => {
-  const lastLlmId = runs.value.find(r => r.llm_config_id)?.llm_config_id
   createForm.value = {
     name: '',
     eval_set_id: evalSets.value[0]?.id ?? 0,
-    llm_config_id: lastLlmId || llmList.value[0]?.id || 0,
     sample_method: 'random',
     sample_size: 10,
   }
@@ -572,7 +586,7 @@ const doCreate = async () => {
   if (!runVectorDbId.value) { createError.value = '请选择向量数据库'; return }
   if (!runCollectionName.value) { createError.value = '请选择知识库集合'; return }
   if (!runEmbeddingId.value) { createError.value = '请选择 Embedding 模型'; return }
-  if (!createForm.value.llm_config_id) { createError.value = '请选择评估 LLM'; return }
+  if (!evalLlmConfigured.value) { createError.value = '尚未配置评测 LLM，请前往「问答编排 → 工具配置 → 评测 LLM」设置'; return }
 
   const db = vectorDbs.value.find(d => d.id === runVectorDbId.value)!
   const col = runCollections.value.find(c => c.name === runCollectionName.value)!
@@ -584,7 +598,6 @@ const doCreate = async () => {
     const run = await createEvalRun({
       eval_set_id: createForm.value.eval_set_id,
       name: createForm.value.name || null,
-      llm_config_id: createForm.value.llm_config_id,
       collection_config: {
         provider: db.provider,
         vector_db_name: db.vector_db_name,
@@ -617,16 +630,20 @@ const getStatusBadgeClass = (status: string) => {
 }
 
 onMounted(async () => {
-  const [sets, llmResp, embResp, dbResp] = await Promise.all([
+  const [sets, llmResp, embResp, dbResp, qaCfgResp] = await Promise.all([
     listEvalSets(),
     getLLMConfigs(1, 200),
     getEmbeddingModels(1, 200),
     getVectorDatabases(1, 100),
+    getQAConfigDefaults().catch(() => null),
   ])
   evalSets.value = sets
   llmList.value = llmResp.data.items
   embList.value = embResp.data.items
   vectorDbs.value = dbResp.data.items.filter((db: any) => db.enable)
+  // 评测 LLM 只读引用：问答编排 → 工具配置 → 评测 LLM
+  const evalCfg = (qaCfgResp as any)?.data?.fast_llm_config?.eval
+  evalLlmId.value = typeof evalCfg?.llm_config_id === 'number' ? evalCfg.llm_config_id : null
   loadRuns()
 })
 

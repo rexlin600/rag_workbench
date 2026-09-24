@@ -1,91 +1,159 @@
 # RAG Workbench
 
-文档加工与知识问答工作台。一套代码、一个 FastAPI、一个 Vue SPA、一张 PostgreSQL 库（业务表全部在 `public`）。
+![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12-3776AB?logo=python&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A520-339933?logo=nodedotjs&logoColor=white)
+![License](https://img.shields.io/badge/License-MIT-yellow)
+![Status](https://img.shields.io/badge/Status-active%20development-orange)
 
-登录一次即可使用文档加工管道与知识问答。
+![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688?logo=fastapi&logoColor=white)
+![Vue](https://img.shields.io/badge/Vue-3.5-4FC08D?logo=vuedotjs&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pgvector%2018-4169E1?logo=postgresql&logoColor=white)
+![Milvus](https://img.shields.io/badge/Milvus-3.0-00A1EA?logo=milvus&logoColor=white)
+![Neo4j](https://img.shields.io/badge/Neo4j-5.x-4581C3?logo=neo4j&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-6.x-DC382D?logo=redis&logoColor=white)
+![RAGAS](https://img.shields.io/badge/Eval-RAGAS%200.3-7C3AED)
+![Latest RAGAS](https://img.shields.io/badge/latest%20RAGAS%20score-0.900-2563EB)
 
-## 项目结构
+**文档加工与知识问答工作台。** 一套代码、一个 FastAPI、一个 Vue SPA、一张 PostgreSQL 库，把「文档加载 → 切块 → 嵌入 → 向量写入 → 集合治理」的加工管道与「意图 → 规划检索 → 稠密∥稀疏 → RRF → 精排 → Top-K → 生成」的问答主链，收在同一套配置与同一个引擎抽象之下。
 
+服务以**无状态 RAG 核心**的边界对外提供检索与生成能力：身份、会话、消息与记忆由调用方持有。
+
+---
+
+## 目录
+
+- [特性](#特性)
+- [架构总览](#架构总览)
+- [快速开始](#快速开始)
+- [配置](#配置)
+- [使用](#使用)
+- [测试](#测试)
+- [项目结构](#项目结构)
+- [检索主链](#检索主链)
+- [评测](#评测)
+- [运行时目录](#运行时目录)
+- [已知限制与安全说明](#已知限制与安全说明)
+- [文档](#文档)
+- [贡献](#贡献)
+- [许可证](#许可证)
+
+---
+
+## 特性
+
+**文档加工**
+
+- 🟢 **15 种加载器**：文本 / CSV / JSON / JSONL / TOML / XML / Markdown / RTF / Word / Excel / PPT / PDF；PDF 支持 PyMuPDF、Unstructured、PyMuPDF4LLM（结构保留转 Markdown）三条路径
+- 🟢 **6 种切块策略**：不切块、递归、Markdown 标题、语义切块、父子切块（Small-to-Big）、按记录切分
+- 🟢 **父子切块**：子块检索 → 父窗精排 → `window` / `full` 注入；父向量默认取子块向量均值，省一次嵌入 API 调用
+- 🟢 **3 种向量库**：Milvus（生产/回归标准后端）、Chroma、DashVector —— 以显式**能力矩阵**分发，不做 try/except 探测
+- 🟢 **任务可观察**：状态落库、进度事件流、孤儿任务回收、JSONL 原子写 + 字节偏移索引
+
+**检索**
+
+- 🟢 **双路全库混合检索**：稠密与稀疏各跑全库一路，客户端 **RRF** 融合（`k=60`，按排名不按分数）
+- 🟢 **原生稀疏**：Milvus 走服务端 BM25 Function，DashVector 走 DashText 分侧编码
+- 🟢 **无统计锚点保底**：确定性选词 + 正文精确 token 校验，经 must-recall 通道进入精排池参与打分
+- 🟢 **上下文预算治理**：hash 预筛 + 长度比剪枝 + hard/soft 双预算 + 字符级二分截断
+- 🟣 **六模式检索族**：`vector` / `hybrid` 已上线，`local` / `global` / `graph` / `mix` 已定义并可见、按里程碑分期放开
+
+**GraphRAG**
+
+- 🟢 **通用图存储 + 领域适配层**：业务只依赖 `BaseGraphStorage` 与 `GraphDomainAdapter`，禁止写 Cypher
+- 🟢 **确定性 ID**：实体/关系 id 为 `sha1` 派生，LLM 不产出 id → 重跑 upsert 天然幂等
+- 🟢 **溯源强制**：每条实体/关系必须携带 `doc_id` + `chunk_id`，否则入图直接报错
+- 🟡 **构建流水线**：窗口抽取、预算门控、响应缓存已落地；端到端仍有集成断点，见[工程介绍 §5.3](./INTRODUCE.html#s5-3)
+
+**评测与治理**
+
+- 🟢 **RAGAS 四指标** + 综合分 + P95 + 引用覆盖率；评测与问答**同链路**（同一个 `qa()`）
+- 🟢 **独立 eval worker**：`FOR UPDATE SKIP LOCKED` 原子领取 + 心跳租约 + 超时回收
+- 🟢 **配置驱动提示词**：提示词走库表，代码禁止内置语义补丁（见[工程宪法 §08](./INTRODUCE.html#s8)）
+
+---
+
+## 架构总览
+
+```mermaid
+flowchart TB
+    subgraph P["web/ 展现层"]
+        direction LR
+        P1["Vue 3 SPA"] --- P2["VueFlow 编排图"] --- P3["SSE 流式问答"] --- P4["评测分析图表"]
+    end
+    subgraph R["routers/ API 边界"]
+        direction LR
+        R1["ai_config"] --- R2["studio/*"] --- R3["rag/*"]
+    end
+    subgraph V["services/ 业务编排"]
+        direction LR
+        V1["DocumentQAService"] --- V2["search_service"] --- V3["GraphExtractService"] --- V4["PipelineJobManager"]
+    end
+    subgraph E["engine/ 可替换能力"]
+        direction LR
+        E1["loader"] --- E2["chunk"] --- E3["embed"] --- E4["vector"] --- E5["rerank"] --- E6["sparse / BM25"] --- E7["graph"] --- E8["llm"] --- E9["eval"]
+    end
+    subgraph C["core/ 基座"]
+        direction LR
+        C1["config"] --- C2["database"] --- C3["cache"] --- C4["rate_limit"] --- C5["middleware"]
+    end
+    P --> R --> V --> E --> C
 ```
-rag_workbench/
-├── docker-compose.yml       # 基础环境 Compose (PostgreSQL, Redis, Neo4j, Milvus)
-├── start-infra.sh           # 一键启动基础环境快捷脚本
-├── scripts/                 # install / backup / infra
-├── sql/
-│   ├── schema.sql           # 仅 DDL（统一 public 业务表）
-│   └── init.sql             # 仅目录型种子（不含会话 / eval 运行史）
-├── docs/                    # 设计稿与迭代规格（superpowers）
-├── src/rag_workbench/
-│   ├── core/                # 配置、鉴权、数据库、缓存
-│   ├── engine/              # 加载 / 切块 / 嵌入 / 向量 / LLM / Rerank / 稀疏编码
-│   ├── models/              # 共享 ORM（sys_user / llm / embedding / vector / rerank / prompt / web search）
-│   ├── studio/              # 文档加工流水线与集合管理
-│   ├── rag/                 # 问答、评测、LangGraph
-│   ├── main.py
-│   └── start-local.sh       # 只起后端 :8080
-├── web/
-│   └── start-local.sh       # 只起前端 :9999
-├── README.md
-└── 功能迭代计划.md
-```
 
-## 技术栈
+依赖单向：`web → routers → schemas → services → engine → core`。业务层不直接依赖任何厂商 SDK。
 
-| 层 | 技术 |
-|---|---|
-| 后端 | Python 3.10+ / FastAPI / SQLModel / PostgreSQL / Redis / LangGraph |
-| 前端 | Vue 3 / Vite / TypeScript / Tailwind CSS / Pinia |
-| 向量数据库 | Milvus / Chroma / DashVector |
-| 图存储（实验） | Neo4j（可选；业务经 `GraphStore`，默认关图检索） |
-| 包管理 | uv（后端）/ npm（前端）|
+> 完整架构说明、RRF/BM25 实现细节、GraphRAG 实现状态与评测数据，见 **[工程介绍](./INTRODUCE.html)**。
 
-## 环境要求
+---
 
-- Python >= 3.10（< 3.13）
-- Node.js >= 20
-- PostgreSQL 13+（需 `vector` 扩展）
-- Redis 6+
-- [uv](https://docs.astral.sh/uv/)
+## 快速开始
 
-## 安装
+### 环境要求
+
+| 依赖 | 版本 |
+| --- | --- |
+| Python | `>=3.10,<3.13` |
+| Node.js | `>=20`（npm `>=9`） |
+| PostgreSQL | 13+，需 `vector` 扩展（Compose 提供 pgvector 18） |
+| Redis | 6+ |
+| [uv](https://docs.astral.sh/uv/) | 最新版 |
+| Docker + Compose v2 | 可选，用于一键起基础设施 |
+
+### 安装
 
 ```bash
 ./scripts/install.sh
+
+# 只装后端（跳过前端依赖）
+SKIP_FRONTEND=1 ./scripts/install.sh
 ```
 
-会同步后端 `.venv`、必要时安装 spaCy 模型，并安装 `web/` 前端依赖。可用 `SKIP_FRONTEND=1` 只装后端。
+脚本会同步后端 `.venv`、必要时安装 spaCy 模型，并安装 `web/` 前端依赖。
 
-## 基础环境一键启动 (Docker)
-
-工程支持使用 Docker Compose 一键拉起运行所需的全部外部基础设施（PostgreSQL + pgvector、Redis、Neo4j、Milvus 全套及 Milvus Web 管理端 Attu）：
+### 启动基础设施
 
 ```bash
-# 一键启动所有基础组件（含 Attu）并等待健康检查就绪
-./start-infra.sh
-# 或
-./scripts/infra.sh up
-
-# 查看组件容器运行状态与端口健康度
-./scripts/infra.sh status
-
-# 查看指定组件日志（如 postgres / redis / neo4j / milvus / attu）
-./scripts/infra.sh logs [service]
-
-# 停止基础环境
+./scripts/infra.sh up         # 启动全部组件并等待健康就绪
+./scripts/infra.sh status     # 查看容器状态与端口健康度
+./scripts/infra.sh logs milvus
 ./scripts/infra.sh down
 ```
 
-> **注意与说明**：
-> - 数据库账号、密码、端口与 `.env` 完全对齐（默认 PostgreSQL 密码 `123456`，Redis 默认免密，Neo4j 默认免密/可通过 `NEO4J_PASSWORD` 开启认证）。
-> - Milvus Web 控制台 **Attu** 默认启动，访问地址为：`http://localhost:8005`。
-> - PostgreSQL 容器首次启动时会自动执行 `sql/schema.sql` 和 `sql/init.sql`，无需手动建库。
-> - 如需在容器运行中重新导入或重置种子数据，可执行 `./scripts/infra.sh init-db`。
+| 服务 | 镜像 | 端口 | 说明 |
+| --- | --- | --- | --- |
+| PostgreSQL | `pgvector/pgvector:pg18` | 5432 | 首次启动自动执行 `schema.sql` + `init.sql` |
+| Redis | `redis:6-alpine` | 6379 | 缓存 |
+| Neo4j | `neo4j:5-community` | 7474 / 7687 | GraphRAG 图存储（可选） |
+| Milvus | `milvusdb/milvus:v3.0.1` | 19530 | 向量库（standalone） |
+| Attu | `zilliz/attu:v3.0.0` | 8005 | Milvus Web 控制台 |
+| MinIO | `minio/minio` | 9001 | Milvus 对象存储 |
 
-## 数据库
+数据库账号、密码与端口与 `src/rag_workbench/.env` 对齐（`infra.sh` 通过 `--env-file` 显式传入）。容器运行中如需重置种子数据：`./scripts/infra.sh init-db`。
 
-库名：`rag_workbench`。业务表在 **`public`**。仓库只维护两份 SQL：`schema.sql`（DDL）与 `init.sql`（目录种子）。
+> [!NOTE]
+> 请统一用 `./scripts/infra.sh` 管理容器 —— 它会读取 `src/rag_workbench/.env` 并把凭据交给 Compose。
+> 若绕过脚本直接执行裸 `docker compose up`，Compose 会改用 `docker-compose.yml` 里的**内置默认值**（当前与 `.env` 一致，均为 `postgres/123456`、5432、19530 等）。一旦你在 `.env` 里自定义过密码或端口，裸跑就会与后端配置不一致，此时务必改用脚本。
 
-表名按域加前缀：`sys_` 系统主体、`cfg_` 共享配置、`studio_` 文档加工、`rag_` 问答、`eval_` 评测。列名不改（例如 `eval_runs.llm_config_id`）。
+**不使用 Docker 时**，手工建库：
 
 ```bash
 createdb rag_workbench
@@ -93,110 +161,239 @@ psql -d rag_workbench -f sql/schema.sql
 psql -d rag_workbench -f sql/init.sql
 ```
 
-`schema.sql` 会删除并重建本应用业务表（不 `DROP SCHEMA public`，也不动 `platform` / `graphrag` 等其它 schema）。DROP 同时包含无前缀旧表名，便于从旧结构重建。随后 `init.sql` 写入默认用户、LLM / Embedding / 向量库、loader、切块、prompt、问答默认、rerank、web search。不含会话、评测运行史、collection 实例。
+### 启动
 
-若 DataGrip 里上一次执行失败，先 `ROLLBACK` 再整份重跑 `schema.sql` → `init.sql`。历史会话等运行时数据请自行备份；仓库不再提供跨 schema 迁移脚本。
-
-## 启动
-
-没有根目录一键前后端脚本。开两个终端：
+开两个终端：
 
 ```bash
-# 终端 1 — 后端 API
+# 终端 1 — 后端 API（:8080），同时拉起 eval worker
 src/rag_workbench/start-local.sh
 
-# 终端 2 — 前端
+# 终端 2 — 前端（:9999）
 web/start-local.sh
 ```
 
 | 服务 | 地址 |
-|---|---|
+| --- | --- |
 | 前端 | http://127.0.0.1:9999 |
 | API | http://127.0.0.1:8080 |
-| API 文档 | http://127.0.0.1:8080/docs （Scalar，不是 Swagger） |
+| API 文档 | http://127.0.0.1:8080/docs（**Scalar**，不是 Swagger） |
 
-改端口时同步：`src/rag_workbench/.env` 的 `PORT` / `CORS_ORIGINS`，以及 `web/.env` 的 `VITE_DEV_PORT` / `VITE_API_URL`。`SKIP_SYNC=1` 可跳过启动前的依赖安装。
+- `SKIP_SYNC=1` 跳过启动前的依赖安装
+- `SKIP_EVAL_WORKER=1` 不拉起评测 worker
+- `WORKERS>1` 时后端以稳定模式启动（关闭热重载）
 
-## 侧栏与默认路由
+---
+
+## 配置
+
+```bash
+cp src/rag_workbench/.env.example src/rag_workbench/.env
+```
+
+> [!IMPORTANT]
+> **`JWT_SECRET_KEY`、`AUTH_EXEMPT_PATHS`、`ROLE_USER_API_WHITELIST` 是启动硬性要求** —— 配置层在 import 时校验，缺失会直接抛 `RuntimeError` 拒绝启动。
+> 这三项是历史鉴权体系留下的配置契约，**当前应用已无鉴权中间件**（详见[已知限制](#已知限制与安全说明)）。本地开发填入任意占位值即可，生产环境请填入真实随机值：
+>
+> ```bash
+> python -c "import secrets; print(secrets.token_urlsafe(48))"
+> ```
+
+**端口与 API 地址只在后端 `.env` 声明一处**，前端不维护自己的 `.env` —— `web/vite.config.ts` 会自动读取并派生：
+
+| 后端 `src/rag_workbench/.env` | 前端用途 |
+| --- | --- |
+| `PORT` | 派生 API 地址 `http://127.0.0.1:<PORT>`，供 dev 代理 target 与 axios `baseURL` 使用 |
+| `FRONTEND_PORT` | Vite dev server 监听端口 |
+
+因此改端口只需动后端 `.env`；注意同步更新同文件里的 `CORS_ORIGINS`，使其包含前端地址。
+
+如需在**不改后端 `.env`** 的前提下临时覆盖（例如前端连远程后端），使用前端专用变量名，不会与后端变量冲突：
+
+```bash
+VITE_API_URL=http://10.0.0.5:8080 npm run dev
+VITE_API_HOST=10.0.0.5 VITE_DEV_PORT=8888 npm run dev
+```
+
+`web/start-local.sh` 同样支持用 `FRONTEND_PORT=8888` 覆盖。
+
+---
+
+## 使用
 
 前端默认进入 `/workbench/qna`（知识问答）。侧栏分组：
 
 | 分组 | 内容 |
-|---|---|
+| --- | --- |
 | 知识问答 | `/workbench/qna` |
-| 问答配置 | 问答编排、长期记忆 |
+| 问答配置 | 问答编排 |
 | 问答评估 | 评测数据、评测任务、评测分析 |
-| 文档加工 | 文档加载 → 切块 → 嵌入 → 向量写入 → 集合管理 |
+| 文档加工 | 文档加载 → 切块 → 嵌入 → 集合管理 |
 | AI 配置 | 大语言模型 / 嵌入模型 / 向量数据库 / 重排序 / 提示词 / 联网检索 |
 
-系统账号可访问加工、评测与配置；普通用户默认使用知识问答。
+配置页分两套语义：AI 配置挂 `/ai-config/*`，问答编排挂 `/qa-config/*`。旧路径 `/configuration/*`、`/resource/*` 会重定向到新路径。
 
-配置页拆成两套：AI 配置挂在 `/ai-config/*`；问答编排 / 长期记忆归入 `/qa-config/*` 与记忆管理页。旧路径 `/configuration/*`、`/resource/*` 会重定向到对应新路径。
-
-## 问答主链（摘要）
-
-`意图 → 记忆预加载 → 规划检索 → 稠密∥稀疏 → RRF（可选锚点保底）→ Rerank（父窗）→ Top-K → 父块注入 → 生成`。
-
-- 混合检索 = 双路全库召回 + 客户端 RRF；本地空结果才 Web 降级。
-- DashVector 稀疏侧使用 **DashText BM25**（文档/查询分侧编码）；换编码器后需重建或全量重写 hybrid 集合的 `sparse_vector`。
-- 父子切块开启时：检索只打子块；精排可用父块局部窗口；生成前再按 window/full 注入父块。
-- 切块策略共 6 种：不切块、递归、Markdown 标题、语义、父子、按记录。
-- 最终进模型条数统一为 **Top-K**（开启精排时精排亦截取为 K）。
-
-细节与路线图见 [功能迭代计划.md](./功能迭代计划.md)。
-
-## 开发
+**无状态问答接口**
 
 ```bash
-# 后端测试（在 src/rag_workbench 下，PYTHONPATH 含 src）
+curl -X POST http://127.0.0.1:8080/api/v1/document-qa/search \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "question": "……",
+    "include_references": true,
+    "trace_level": "summary"
+  }'
+```
+
+流式版本为 `POST /api/v1/document-qa/stream`（SSE）。请求自带 `conversation_history` 与 `memory_context` 即完整上下文。
+
+---
+
+## 测试
+
+```bash
 cd src/rag_workbench
 uv run pytest
+```
 
-# 前端
+前端：
+
+```bash
 cd web
 npm run dev
 npm run build
+npm run lint
 ```
+
+> [!NOTE]
+> 后端有 116 个测试模块（约 2.4 万行）；**前端目前没有测试**，`web/tests/` 为空。
+
+---
+
+## 项目结构
+
+```
+rag_workbench/
+├── docker-compose.yml       # 基础环境（PostgreSQL / Redis / Neo4j / Milvus / Attu）
+├── scripts/                 # install / infra / backup / graph_build_acceptance
+├── sql/
+│   ├── schema.sql           # 仅 DDL（业务表统一在 public）
+│   └── init.sql             # 仅目录型种子
+├── src/rag_workbench/
+│   ├── core/                # 配置、数据库、缓存、限流、中间件、日志
+│   ├── engine/              # 加载 / 切块 / 嵌入 / 向量 / 精排 / 稀疏 / 图 / LLM / 评测
+│   ├── models/              # 共享 ORM
+│   ├── studio/              # 文档加工流水线与集合管理
+│   ├── rag/                 # 问答、评测、编排步骤注册表
+│   ├── eval_worker/         # 独立评测进程
+│   ├── main.py
+│   └── start-local.sh
+├── web/                     # Vue 3 SPA
+├── README.md                # 项目说明
+├── INTRODUCE.html           # 工程介绍（含架构图、指标条与语义配色）
+├── LICENSE                  # MIT
+└── 功能迭代计划.md          # 里程碑与路线图
+```
+
+**数据库表名按域加前缀**：`cfg_` 共享配置、`studio_` 文档加工、`rag_` 问答、`eval_` 评测。`schema.sql` 会重建本应用业务表（不 `DROP SCHEMA public`，也不动其它 schema）。
+
+---
+
+## 检索主链
+
+```
+意图 → 规划检索 → 稠密 ∥ 稀疏 → RRF（+锚点保底）→ Rerank（父窗）→ Top-K → 父块注入 → 生成
+```
+
+- **混合检索 = 双路全库召回 + 客户端 RRF**；本地空结果才 Web 降级
+- 父子切块开启时：检索只打子块；精排可用父块局部窗口；生成前按 `window` / `full` 注入父块
+- 最终进模型条数统一为 **Top-K**（开启精排时精排亦截取为 K）
+- 失败一律降级不阻塞：精排超时 → 原序候选；图路异常 → fail-open 空列表
+
+实现细节（RRF 公式与归一化、BM25 双路径、锚点选词算法、上下文预算二分截断）见[工程介绍 §4 检索主链](./INTRODUCE.html#s4)。
+
+---
+
+## 评测
+
+评测与问答**同链路**，只额外置 `force_rag=True` 禁止自适应路由把评测题分流到直答。
+
+- 指标：`faithfulness`、`answer_relevancy`、`context_precision`、`context_recall` + RAGAS 综合分 + P95 + 引用覆盖率
+- 执行：独立 `eval_worker` 进程，`FOR UPDATE SKIP LOCKED` 原子领取 + 心跳租约
+- 裁判提示词由 `cfg_prompt_template`（type 20）驱动，**代码零硬编码**；Judge 模型与参数在创建 run 时快照落库
+
+**最新运营点（Golden_News_V12，2026-09-24）**
+
+| 指标 | 数值 | 门槛 |
+| --- | --- | --- |
+| faithfulness | 0.962 | ≥ 0.90 🟢 |
+| context_precision | 0.933 | ≥ 0.80 🟢 |
+| context_recall | 0.941 | ≥ 0.85 🟢 |
+| answer_relevancy | 0.766 | ≥ 0.85 🔴 |
+| RAGAS 综合分 | 0.900 | — |
+
+指标取自运行库 `eval_runs`，完整 12 次运行趋势与归因见[工程介绍 §6.5](./INTRODUCE.html#s6-5)。
+
+---
 
 ## 运行时目录
 
 | 变量 | 用途 | 默认（macOS） |
-|---|---|---|
+| --- | --- | --- |
 | `RAGWB_DATA_DIR` | DB 落地 / 文档落地 / 中间文件 | `~/Library/Application Support/RAG Workbench` |
 | `RAGWB_CACHE_DIR` | tokenizer / HuggingFace 模型缓存 | `~/Library/Caches/RAG Workbench` |
 | `RAGWB_LOG_DIR` | API 日志 / 脚本日志 | `~/Library/Logs/RAG Workbench` |
-| `HF_ENDPOINT` | HuggingFace 镜像，国内推荐 `https://hf-mirror.com` | `https://huggingface.co` |
+| `HF_ENDPOINT` | HuggingFace 镜像（国内推荐 `https://hf-mirror.com`） | `https://huggingface.co` |
 
-Linux 默认目录分别为 `~/.local/share/rag-workbench`、`~/.cache/rag-workbench`、`~/.local/state/rag-workbench`。
+Linux 对应 `~/.local/share/rag-workbench`、`~/.cache/rag-workbench`、`~/.local/state/rag-workbench`。
 
-`main.py` 启动时会把 `HF_HOME` / `HF_HUB_CACHE` / `SENTENCE_TRANSFORMERS_HOME` 指到 `RAGWB_CACHE_DIR/huggingface/`，避免模型下载到工程目录。
+启动时会把 `HF_HOME` / `HF_HUB_CACHE` / `SENTENCE_TRANSFORMERS_HOME` 指向 `RAGWB_CACHE_DIR/huggingface/`，避免模型下载到工程目录。
 
-## GraphRAG G0（实验）
+**Tokenizer 策略**：在线 provider（DashScope / Z.ai / OpenAI 等）零 HuggingFace 依赖，全部走 tiktoken `cl100k_base`；本地 HuggingFace embedding 仍走真 tokenizer。Factory 按需 import，选择阿里云时不会触发 `transformers` / `torch` 加载。
 
-- 问答侧已预留 `graph_retrieve`，**默认关闭**；开启前需配置 `NEO4J_*`（或使用 Memory 策略做单测）。
-- 图块经 must-recall 保送进候选，**不做**与向量等权的三路 RRF（加权融合属后续阶段）。
-- 评测题可标 `query_kind`（`single` / `multi` / `global`），分析页按题型分组。已有库需手工 `ALTER` 加列（见发布说明；`schema.sql` 仅保留 CREATE）。
-- 设计与实现计划见 `docs/superpowers/specs/2026-09-16-graphrag-g0-design.md`。
-- 图检索 UI 默认：关、跳数 `2`、块数 `20`、存储 `memory`（未落库字段加载时自动补齐）。
+---
 
-## Tokenizer 策略
+## 已知限制与安全说明
 
-- **在线 provider（DashScope / Z.ai / OpenAI 等）零 HuggingFace 依赖** — 全部走 tiktoken `cl100k_base`
-- 本地 HuggingFace embedding 仍走真 tokenizer（需要推理权重）
-- Factory 按需 import：选择阿里云时不会触发 `transformers / torch` 加载
-- Embedding/LLM/Rerank 的 tokenizer_path 均以 DB 配置为准，NULL 退化到 `cl100k_base`
+> [!CAUTION]
+> **当前版本没有内置鉴权。** 认证路由、鉴权中间件与前端登录页已随「无状态 RAG 核心」重构整体移除，但配置层仍要求 `JWT_SECRET_KEY` 等三项存在。
+> **部署到任何非本机环境前，必须在反向代理或 API 网关层实施认证与访问控制。** 不要直接暴露 API 端口。
 
-## 鉴权
+其它已知限制：
 
-- Bearer JWT，`JWT_ISSUER=rag_workbench`
-- Redis key 前缀 `ragwb:auth:token:` / `ragwb:auth:user:`
-- 每次认证请求滑动续期，新 token 经 `X-Access-Token` 返回
-- 切过旧服务后需要重新登录
+- **GraphRAG 图检索默认关闭**，且 G1b 构建流水线存在集成断点（端到端尚不可用）；`local` / `global` / `graph` / `mix` 四种模式已可见但不可执行
+- **Milvus 写入非幂等**：集合主键 `auto_id=True` + `insert`，重跑「嵌入 + 写入」会重复写入，需要先清空集合
+- **加工任务没有 pause / cancel / resume**：中断即丢失任务，无 single-job 去重
+- **切块策略 UI 只暴露 4 种**：`layered` 与 `no_chunk` 已实现但未种子化到 `init.sql`
+- **前端无鉴权处理、无测试**，存在少量孤儿组件
+- **仓库没有 CI**，测试需本地执行
 
-## 安全
+---
 
-生产环境部署前必须修改 `JWT_SECRET_KEY`。`.env` 不要提交到版本控制。
+## 文档
+
+| 文档 | 内容 |
+| --- | --- |
+| [INTRODUCE.html](./INTRODUCE.html) | 工程介绍：架构、技术栈、RRF/BM25 实现细节、GraphRAG 状态与缺陷、评测数据、技术亮点、工程宪法、风险台账 |
+| [功能迭代计划.md](./功能迭代计划.md) | 里程碑、路线图与决策备忘 |
+
+---
+
+## 贡献
+
+1. Fork 并创建特性分支
+2. **新增任何 LLM 调用前，必须同时定义：业务开关、模型配置、提示词模板类型与 ID、模板变量契约、结构化输出契约、失败行为与可观测信息、保存时与运行时测试**（七项缺一不可）；提示词必须存放在 `cfg_prompt_template` 库表中。见[工程宪法 §08](./INTRODUCE.html#s8)
+3. 修改检索或接入图谱后，请用同一 Golden 题集回归对照
+4. 后端改动跑 `uv run pytest`，前端改动跑 `npm run lint && npm run build`
+
+---
 
 ## 许可证
 
-MIT
+本项目采用 **MIT** 许可证，详见 [LICENSE](./LICENSE)。
+
+---
+
+<p align="center">
+  <sub>RAG Workbench · 文档加工 × 混合检索 × GraphRAG</sub>
+</p>

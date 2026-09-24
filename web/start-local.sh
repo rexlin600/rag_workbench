@@ -5,7 +5,7 @@
 #
 # 可选:
 #   SKIP_SYNC=1          跳过 install.sh
-#   FRONTEND_PORT        覆盖 web/.env 的 VITE_DEV_PORT
+#   FRONTEND_PORT        覆盖 src/rag_workbench/.env 的 FRONTEND_PORT
 
 set -euo pipefail
 
@@ -124,7 +124,7 @@ if [[ ! -f "$WEB_DIR/package.json" ]]; then
     exit 1
 fi
 
-FRONTEND_PORT="${FRONTEND_PORT:-$(read_dotenv "$WEB_DIR/.env" VITE_DEV_PORT "$DEFAULT_FRONTEND_PORT")}"
+FRONTEND_PORT="${FRONTEND_PORT:-$(read_dotenv "$ROOT_DIR/src/rag_workbench/.env" FRONTEND_PORT "$DEFAULT_FRONTEND_PORT")}"
 
 trap cleanup INT TERM EXIT
 

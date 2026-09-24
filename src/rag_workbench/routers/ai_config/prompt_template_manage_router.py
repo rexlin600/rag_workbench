@@ -33,7 +33,7 @@ router = APIRouter(prefix="/prompt-templates", tags=["提示词模板管理"])
 class PromptOptimizeRequest(BaseModel):
     scope: Literal["system", "user"] = Field(..., description="待优化提示词作用域")
     content: str = Field(..., min_length=1, description="原始提示词内容")
-    template_type: Optional[int] = Field(None, ge=1, le=18, description="模板类型，用于提示 LLM 保留占位符")
+    template_type: Optional[int] = Field(None, ge=1, le=30, description="模板类型，用于提示 LLM 保留占位符")
     language: Optional[int] = Field(None, ge=1, le=3, description="语言：1=中文 2=英文 3=多语言")
     description: Optional[str] = Field(None, description="模板描述，作为优化背景信息")
     counterpart: Optional[str] = Field(None, description="同模板下另一侧提示词，作为上下文以保持一致风格")
@@ -70,7 +70,7 @@ async def list_templates(
     page_size: int = Query(20, ge=1, le=100, description="每页数量"),
     template_code: str = Query(None, description="模板标识码（模糊查询）"),
     template_name: str = Query(None, description="模板名称（模糊查询）"),
-    template_type: int = Query(None, ge=1, le=18, description="模板类型"),
+    template_type: int = Query(None, ge=1, le=30, description="模板类型"),
     language: int = Query(None, ge=1, le=3, description="语言"),
     is_enabled: bool = Query(None, description="是否启用"),
     sort_by: str = Query(None, description="排序字段"),

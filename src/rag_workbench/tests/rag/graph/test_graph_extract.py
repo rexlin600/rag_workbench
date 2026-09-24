@@ -14,6 +14,7 @@ from rag_workbench.rag.services.graph.graph_extract_service import (
     normalize_name,
     relation_id,
     replay_records,
+    resolve_graph_extract_config,
 )
 
 
@@ -305,3 +306,67 @@ async def test_concurrency_respects_semaphore(tmp_path):
         result = await service.run(str(file_path), "kb_test")
     assert result["windows_done"] == 6
     assert SlowRunnable.state["max"] <= 3, f"并发峰值超限: {SlowRunnable.state['max']}"
+
+
+# ── 场景配置解析（G1 抽取配置化）─────────────────────────────
+
+
+class _FakeResult:
+    def __init__(self, value):
+        self._value = value
+
+    def scalar_one_or_none(self):
+        return self._value
+
+
+class _FakeConfigSession:
+    """按调用顺序返回 active config → LLM → 模板。"""
+
+    def __init__(self, config, llm_record=None, template=None):
+        self._results = [config, llm_record, template]
+        self.calls = 0
+
+    async def execute(self, stmt):
+        self.calls += 1
+        return _FakeResult(self._results[self.calls - 1])
+
+
+@pytest.mark.anyio
+async def test_resolve_graph_extract_config_prefers_scene():
+    from types import SimpleNamespace
+
+    config = SimpleNamespace(fast_llm_config={
+        "graph_extract": {
+            "llm_config_id": 9,
+            "prompt_template_id": 72,
+            "llm_parameters": {"temperature": 0},
+        },
+    })
+    llm = SimpleNamespace(id=9)
+    template = SimpleNamespace(id=72)
+    scene = await resolve_graph_extract_config(_FakeConfigSession(config, llm, template))
+    assert scene["llm_record"] is llm
+    assert scene["template"] is template
+    assert scene["llm_parameters"] == {"temperature": 0}
+
+
+@pytest.mark.anyio
+async def test_resolve_graph_extract_config_task_override_wins():
+    from types import SimpleNamespace
+
+    config = SimpleNamespace(fast_llm_config={
+        "graph_extract": {"llm_config_id": 9, "prompt_template_id": 72},
+    })
+    session = _FakeConfigSession(config, SimpleNamespace(id=5), SimpleNamespace(id=7))
+    scene = await resolve_graph_extract_config(session, llm_config_id=5, template_id=7)
+    assert scene["llm_record"].id == 5
+    assert scene["template"].id == 7
+
+
+@pytest.mark.anyio
+async def test_resolve_graph_extract_config_missing_scene_falls_back():
+    scene = await resolve_graph_extract_config(_FakeConfigSession(None))
+    assert scene["llm_record"] is None
+    assert scene["template"] is None
+    assert scene["llm_parameters"] == {}
+

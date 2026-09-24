@@ -3,6 +3,7 @@
  */
 import axios, { type AxiosRequestConfig } from 'axios'
 
+// 由 vite.config.ts 从后端 .env 派生后注入 VITE_API_URL（见 web/vite.config.ts）
 export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8080'
 
 // 创建原始 axios 实例

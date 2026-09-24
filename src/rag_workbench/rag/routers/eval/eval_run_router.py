@@ -3,15 +3,15 @@
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.core.database import get_session
-from rag_workbench.models.llm_config import LLMConfig
 from rag_workbench.rag.services.eval.eval_run_service import (
+    EvalJudgeNotConfiguredError,
     EvalRunNotRetryableError,
     EvalRunService,
     build_sample_config,
+    resolve_judge_config,
 )
 from rag_workbench.schemas.eval.eval_run_schema import (
     EvalRunCreateReq,
@@ -36,16 +36,12 @@ async def create_run(
     data: EvalRunCreateReq,
     session: AsyncSession = Depends(get_session),
 ):
-    llm_record = (
-        await session.execute(
-            select(LLMConfig).where(LLMConfig.id == data.llm_config_id, LLMConfig.deleted_flag == False)  # noqa: E712
-        )
-    ).scalar_one_or_none()
-    if not llm_record:
-        raise HTTPException(
-            status_code=422,
-            detail=f"评估 LLM 配置 id={data.llm_config_id} 不存在或已删除，请重新选择",
-        )
+    # Judge 模型/参数以「问答编排 → 工具配置 → 评测 LLM」为唯一事实源；
+    # 请求体中的 llm_config_id 已废弃，忽略（V7 教训：judge 必须统一收口）。
+    try:
+        judge_llm_id, judge_llm_parameters, judge_prompt_template_id = await resolve_judge_config(session)
+    except EvalJudgeNotConfiguredError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     svc = EvalRunService(session)
     # 模式归档（H10）：run 档案记录 retrieval_mode，QA 请求按此覆盖编排默认
@@ -56,9 +52,11 @@ async def create_run(
     return await svc.create_run(
         eval_set_id=data.eval_set_id,
         name=data.name,
-        llm_config_id=data.llm_config_id,
+        llm_config_id=judge_llm_id,
         collection_config=collection_config,
         sample_config=build_sample_config(data.sample_method, data.sample_size),
+        judge_llm_parameters=judge_llm_parameters,
+        judge_prompt_template_id=judge_prompt_template_id,
     )
 
 

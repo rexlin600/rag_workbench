@@ -193,9 +193,7 @@ cmd_install() {
     echo ""
 
     ensure_env_file "$SRC_DIR/.env" "$SRC_DIR/.env.example" "后端"
-    if [[ "${SKIP_FRONTEND:-0}" != "1" ]]; then
-        ensure_env_file "$WEB_DIR/.env" "$WEB_DIR/.env.example" "前端"
-    fi
+    # 前端不再维护独立 .env：vite.config.ts 从后端 .env 派生端口与 API 地址
     echo ""
 
     install_backend "$mode"

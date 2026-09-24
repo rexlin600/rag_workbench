@@ -35,6 +35,16 @@ class EvalRun(SQLModel, table=True):
         sa_column=Column(_JSONB, nullable=True),
         description="抽样参数 {method, size}，供中断后重试复用",
     )
+    judge_llm_parameters: Optional[Dict[str, Any]] = Field(
+        default=None,
+        sa_column=Column(_JSONB, nullable=True),
+        description="创建时快照的 Judge LLM 参数覆盖（来自问答编排/工具配置的评测 LLM 分区），保证 run 可复现",
+    )
+    judge_prompt_template_id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(Integer, nullable=True),
+        description="创建时快照的 RAGAS 评测提示词模板 ID（来自问答编排/工具配置的评测 LLM 分区），保证 run 可复现",
+    )
     status: str = Field(
         default="pending",
         max_length=32,

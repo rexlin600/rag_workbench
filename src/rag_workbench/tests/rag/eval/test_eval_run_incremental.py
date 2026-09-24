@@ -92,7 +92,8 @@ class TestOfflineMetricSelection:
         eval_metrics = pytest.importorskip("rag_workbench.engine.eval.metrics")
         monkeypatch.setattr(eval_metrics, "AnswerRelevancy", lambda **_: "answer")
         monkeypatch.setattr(eval_metrics, "Faithfulness", lambda **_: "faithfulness")
-        monkeypatch.setattr(eval_metrics, "ContextPrecision", lambda **_: "precision")
+        monkeypatch.setattr(eval_metrics, "ConfiguredContextPrecision", lambda **_: "precision")
+        monkeypatch.setattr(eval_metrics, "PartialUsefulContextPrecision", lambda **_: "precision")
         monkeypatch.setattr(eval_metrics, "ContextRecall", lambda **_: "recall")
 
         metrics = eval_metrics.build_offline_metrics(

@@ -173,6 +173,7 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
         )
         from rag_workbench.rag.services.graph.graph_extract_service import (
             GraphExtractService,
+            resolve_graph_extract_config,
         )
         from rag_workbench.rag.services.graph.llm_response_cache import (
             LlmResponseCache,
@@ -216,17 +217,9 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
                 schema_types = params.get("entity_types") or []
                 relation_types = params.get("relation_types") or []
                 system_prompt = (template.system_prompt if template else "") or ""
-                user_prompt = (template.user_prompt_template if template else "") or ""               
+                user_prompt = (template.user_prompt_template if template else "") or ""
 
-
-                def _progress(done: int, total: int, message: str) -> None:
-                    manager.publish(job.id, {
-                        "type": "progress",
-                        "value": int(done / max(total, 1) * 100),
-                        "message": message,
-                    })
-
-                async def progress(message: str, done: int, total: int) -> None:
+                def progress(done: int, total: int, message: str) -> None:
                     manager.publish(job.id, {
                         "type": "progress",
                         "value": int(done / max(total, 1) * 100),
@@ -248,6 +241,9 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
                     max_windows=params.get("max_windows"),
                     max_tokens=params.get("max_tokens"),
                     dry_run=bool(params.get("dry_run")),
+                    concurrency=int(params.get("concurrency") or 4),
+                    llm_parameters=scene.get("llm_parameters") or {},
+                    progress=progress,
                 )
                 if params.get("replay_mapping"):
                     result = await service.run_replay(

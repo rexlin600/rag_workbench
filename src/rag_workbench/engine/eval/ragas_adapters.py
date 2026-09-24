@@ -12,11 +12,16 @@ import os
 from typing import Any, List
 
 from langchain_core.embeddings import Embeddings
-from ragas.embeddings import LangchainEmbeddingsWrapper
-from ragas.llms import LangchainLLMWrapper
 
-from rag_workbench.engine.embed.base import BaseEmbeddingStrategy
-from rag_workbench.engine.llm.factory import _get_or_build_chat_model
+from rag_workbench.engine.eval.compat import ensure_ragas_importable
+
+ensure_ragas_importable()  # 必须先于 ragas 导入（langchain-community vertexai 兼容）
+
+from ragas.embeddings import LangchainEmbeddingsWrapper  # noqa: E402
+from ragas.llms import LangchainLLMWrapper  # noqa: E402
+
+from rag_workbench.engine.embed.base import BaseEmbeddingStrategy  # noqa: E402
+from rag_workbench.engine.llm.factory import _get_or_build_chat_model  # noqa: E402
 
 # RAGAS 评分任务不需要 thinking 模式，且需要足够的 max_tokens 以完整输出评分结果。
 #
@@ -31,6 +36,10 @@ _THINKING_OBJECT_PROVIDERS = frozenset({"deepseek", "zhipuai", "zhipu_ai", "doub
 # 原因：Faithfulness 等指标需要逐条枚举 statements + 逐一核验，输出长度不可预估；
 # 硬编码固定值（4096/8192）在复杂答案下仍会触发 LLMDidNotFinishException。
 # 如需限制，可通过环境变量 RAGAS_MAX_TOKENS 设置（不设则为 None，即不限制）。
+#
+# Judge 参数唯一入口：问答编排 → 工具配置 → 评测 LLM 分区的 llm_parameters。
+# 评分链不做任何隐藏参数改写（无温度收敛、无环境变量覆盖）：
+# 未覆盖的参数沿用模型 default_parameters，显式覆盖的参数原样生效。
 _ragas_max_tokens_env = os.getenv("RAGAS_MAX_TOKENS")
 _RAGAS_MAX_TOKENS: "int | None" = int(_ragas_max_tokens_env) if _ragas_max_tokens_env else None
 
@@ -62,7 +71,12 @@ class _RagasLLMConfig:
     thinking 模式（不需要推理过程，只需要稳定的判分结果），因此直接强制关闭。
     """
 
-    def __init__(self, original: Any, ragas_max_tokens: int = _RAGAS_MAX_TOKENS) -> None:
+    def __init__(
+        self,
+        original: Any,
+        ragas_max_tokens: int = _RAGAS_MAX_TOKENS,
+        param_overrides: "dict | None" = None,
+    ) -> None:
         self._original = original
 
         # 1. 显式关闭 thinking（按厂商约定的键名强制置为"禁用"状态，而非仅删除）。
@@ -85,7 +99,24 @@ class _RagasLLMConfig:
         #    - RAGAS_MAX_TOKENS 环境变量有值 → 使用指定值
         #    - 未设置（None）→ 从 default_parameters 中移除 max_tokens，
         #      让模型使用 API 侧默认的最大输出 tokens，避免 LLMDidNotFinishException
+        # 参数合并顺序：模型 default_parameters < 评测 LLM 分区覆盖（param_overrides）。
+        # 评分链不做任何其他改写（无温度收敛、无环境变量覆盖），
+        # 未覆盖参数原样沿用模型 default_parameters。
+        # param_overrides 兼容两种形状（与 QA 链 _sanitize_llm_parameters 一致）：
+        #   双层 {"default_parameters": {...}, "provider_extra": {...}}
+        #   平铺 {"temperature": 0, ...}（直接视为 default_parameters 级覆盖）
         raw_params: dict = dict(original.default_parameters or {})
+        overrides = dict(param_overrides or {})
+        extra_overrides: dict = {}
+        if "default_parameters" in overrides or "provider_extra" in overrides:
+            extra_overrides = {
+                k: v for k, v in dict(overrides.pop("provider_extra", None) or {}).items()
+                if k not in _THINKING_PARAM_KEYS
+            }
+            dp = dict(overrides.pop("default_parameters", None) or {})
+            overrides = {**dp, **overrides}
+        raw_params.update(overrides)
+        self._clean_extra.update(extra_overrides)
         if ragas_max_tokens is not None:
             raw_params["max_tokens"] = ragas_max_tokens
         else:
@@ -122,12 +153,17 @@ class StrategyEmbeddingsAdapter(Embeddings):
         return await asyncio.to_thread(self._strategy.embed, text, self._dim)
 
 
-def build_ragas_llm(llm_config) -> LangchainLLMWrapper:
+def build_ragas_llm(
+    llm_config,
+    param_overrides: "dict | None" = None,
+) -> LangchainLLMWrapper:
     """根据 LLMConfig（或兼容 duck-type 对象）构建 RAGAS LLM 包装器。
 
     通过 _RagasLLMConfig 代理同时解决两个问题：
       1. 显式关闭 thinking 参数 → 避免 DashScope 400
       2. 注入高 max_tokens → 避免 LLMDidNotFinishException
+    参数唯一入口：param_overrides（来自问答编排「评测 LLM」分区的快照），
+    原样合并进模型 default_parameters，评分链不做其他任何参数改写。
     返回原始 ChatModel 实例（非 RunnableBinding），RAGAS 可正常访问其属性。
 
     bypass_n=True：项目内所有 provider 统一走 ChatOpenAIExtended（OpenAI 兼容协议），
@@ -139,7 +175,7 @@ def build_ragas_llm(llm_config) -> LangchainLLMWrapper:
     独立的 n=1 请求（LangchainLLMWrapper.generate_text 的 else 分支），结果等价，
     仅多几次请求耗时，兼容性更好。
     """
-    ragas_config = _RagasLLMConfig(llm_config)
+    ragas_config = _RagasLLMConfig(llm_config, param_overrides=param_overrides)
     chat_model = _get_or_build_chat_model(ragas_config)
     return LangchainLLMWrapper(chat_model, bypass_n=True)
 
