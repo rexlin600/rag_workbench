@@ -77,6 +77,7 @@ LOAD_DIR = ensure_dir(TEMP_DIR / "loaded_document")
 CHUNK_DIR = ensure_dir(TEMP_DIR / "chunked_document")
 EMBED_DIR = ensure_dir(TEMP_DIR / "embedded_document")
 STORE_LOG_DIR = ensure_dir(TEMP_DIR / "vector_store_logs")
+GRAPH_DIR = ensure_dir(TEMP_DIR / "graph_document")
 PIPELINE_JOB_DIR = ensure_dir(TEMP_DIR / "pipeline_jobs")
 
 LOG_DIR = ensure_dir(RUNTIME_LOG_ROOT / "api")

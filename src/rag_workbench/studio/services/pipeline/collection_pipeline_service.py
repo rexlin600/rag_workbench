@@ -180,4 +180,20 @@ class CollectionService:
                     provider, vector_db_name, name, e,
                 )
 
+            # 图谱资产联动清理（G1b）：清图 + 产物登记失效 + 抽取缓存失效
+            try:
+                from rag_workbench.rag.services.graph.graph_cleanup import (
+                    cleanup_graph_for_collection,
+                )
+
+                cleanup = await cleanup_graph_for_collection(self.session, name)
+                logger.info(
+                    "图谱联动清理完成 collection=%s 清图=%s 登记=%s",
+                    name, cleanup.get("graph_cleared"), cleanup.get("artifacts_deleted"),
+                )
+            except Exception as e:
+                logger.warning(
+                    "图谱联动清理失败 collection=%s 错误=%s", name, e
+                )
+
         return deleted

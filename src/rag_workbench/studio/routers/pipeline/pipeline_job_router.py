@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from typing import Optional
 
@@ -208,4 +209,83 @@ async def submit_store_job(
         },
         label=collection_name,
     )
+    return {"success": True, "data": job.to_public_dict()}
+
+
+@router.post("/graph-extract", summary="提交图谱构建任务（G1b）")
+async def submit_graph_extract_job(
+    file_id: Optional[str] = Form(None),
+    file_path: Optional[str] = Form(None),
+    collection_name: str = Form(...),
+    llm_config_id: Optional[int] = Form(None),
+    template_id: Optional[int] = Form(None),
+    entity_types: Optional[str] = Form(None),
+    relation_types: Optional[str] = Form(None),
+    window_size: int = Form(6),
+    overlap: int = Form(1),
+    max_windows: Optional[int] = Form(None),
+    max_tokens: Optional[int] = Form(None),
+    dry_run: bool = Form(False),
+    graph_store: str = Form("neo4j"),
+    replay_mapping: Optional[str] = Form(None),
+):
+    """切块产物 → 章节窗口 LLM 抽取 → 确定性 ID → 入图。
+
+    - file_id（产物登记 id）或 file_path 二选一，指向切块产物 JSONL；
+    - dry_run=true 只抽前 10 窗口出样例与报价，不入图不登记；
+    - llm_config_id 缺省使用问答编排的意图/规划 LLM。
+    """
+    from rag_workbench.studio.services.pipeline.artifact_registry_service import (
+        ArtifactRegistryService,
+    )
+
+    resolved_path = file_path
+    if not resolved_path and file_id:
+        sync_db = get_sync_db()
+        try:
+            row = ArtifactRegistryService(sync_db).find_by_artifact_id(file_id)
+            resolved_path = row.file_path if row else None
+        finally:
+            sync_db.close()
+    if not resolved_path:
+        raise HTTPException(status_code=400, detail="file_id 或 file_path 必须提供一个")
+
+    def _parse_types(raw: Optional[str]) -> list[str]:
+        if not raw:
+            return []
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise HTTPException(status_code=400, detail=f"类型白名单必须是 JSON 数组: {exc}") from exc
+        if not isinstance(parsed, list):
+            raise HTTPException(status_code=400, detail="类型白名单必须是 JSON 数组")
+        return [str(t).strip() for t in parsed if str(t).strip()]
+
+    manager = get_pipeline_job_manager()
+    job = manager.submit(
+        "graph",
+        {
+            "file_path": resolved_path,
+            "collection_name": collection_name,
+            "llm_config_id": llm_config_id,
+            "template_id": template_id,
+            "entity_types": _parse_types(entity_types),
+            "relation_types": _parse_types(relation_types),
+            "window_size": window_size,
+            "overlap": overlap,
+            "max_windows": max_windows,
+            "max_tokens": max_tokens,
+            "dry_run": dry_run,
+            "graph_store": graph_store,
+            "replay_mapping": (
+                json.loads(replay_mapping) if replay_mapping else None
+            ),
+        },
+        label=f"{collection_name}:graph" + ("（dry-run）" if dry_run else ""),
+    )
+    _insert_placeholder("graph", job, {
+        "graph_store": graph_store,
+        "dry_run": dry_run,
+        "collection_name": collection_name,
+    })
     return {"success": True, "data": job.to_public_dict()}

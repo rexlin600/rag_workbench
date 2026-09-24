@@ -117,6 +117,16 @@ _P_LANGUAGE = TemplateParam("language", "目标语言代码", "1")
 _P_DESCRIPTION = TemplateParam("description", "模板业务描述", "")
 _P_KNOWLEDGE_BASE = TemplateParam("knowledge_base", "当前知识库机器数据", "{}")
 _P_ALLOWED_INTENTS = TemplateParam("allowed_intents", "允许输出的意图枚举", "[]")
+_P_SCHEMA = TemplateParam(
+    "schema",
+    "图谱类型白名单（实体类型/关系类型，JSON）",
+    '{"entity_types": ["人物", "组织"], "relation_types": ["任职", "合作"]}',
+)
+_P_PASSAGE = TemplateParam(
+    "passage",
+    "待抽取的文本窗口（切块按 [C1..] 编号）",
+    "[C1] 第一块内容\n\n[C2] 第二块内容",
+)
 
 # ── 各模板类型参数集 ──────────────────────────────────────────────────────
 TEMPLATE_TYPE_SPECS: Dict[int, TemplateTypeSpec] = {
@@ -155,4 +165,5 @@ TEMPLATE_TYPE_SPECS: Dict[int, TemplateTypeSpec] = {
     ),
     15: TemplateTypeSpec(15, "上下文压缩", [_P_QUESTION, _P_DOCUMENT]),
     16: TemplateTypeSpec(16, "直接生成", [_P_QUESTION, _P_HISTORY]),
+    19: TemplateTypeSpec(19, "图谱抽取", [_P_SCHEMA, _P_PASSAGE]),
 }

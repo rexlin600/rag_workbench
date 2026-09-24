@@ -280,6 +280,18 @@ class Neo4jGraphStorage(BaseGraphStorage):
             )
             session.run(T.DELETE_CHUNK_NODES, graph_id=gid, doc_id=doc_id)
 
+    def clear_graph(self, graph_id: str) -> None:
+        """清空作用域内全部节点与边（DETACH DELETE 级联移除 REL）。"""
+        gid = require_graph_id(graph_id)
+        with self._session() as session:
+            session.run(
+                """
+                MATCH (n {graph_id: $graph_id})
+                DETACH DELETE n
+                """,
+                graph_id=gid,
+            )
+
 
 # 兼容旧名
 Neo4jGraphStore = Neo4jGraphStorage

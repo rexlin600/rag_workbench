@@ -6,6 +6,8 @@ import asyncio
 import json
 import logging
 
+from sqlalchemy import select
+
 from rag_workbench.core.database import get_sync_db
 from rag_workbench.studio.services.pipeline.chunk_pipeline_service import ChunkDocumentService
 from rag_workbench.studio.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
@@ -16,6 +18,8 @@ from rag_workbench.studio.services.pipeline.pipeline_job_manager import (
 )
 from rag_workbench.studio.services.pipeline.vector_store_pipeline_service import VectorStoreService
 
+from pathlib import Path
+
 logger = logging.getLogger(__name__)
 
 
@@ -25,6 +29,7 @@ def run_pipeline_job(manager: PipelineJobManager, job: PipelineJob) -> None:
         "chunk": _run_chunk,
         "embed": _run_embed,
         "store": _run_store,
+        "graph": _run_graph_extract,
     }
     runner = runners.get(job.job_type)
     if runner is None:
@@ -48,6 +53,7 @@ _START_MESSAGES = {
     "chunk": "正在定位源文件…",
     "embed": "正在定位源文件…",
     "store": "正在读取向量文件…",
+    "graph": "正在定位切块产物…",
 }
 
 
@@ -153,3 +159,144 @@ def _run_store(manager: PipelineJobManager, job: PipelineJob) -> None:
                 manager.publish(job.id, event)
     finally:
         sync_db.close()
+
+
+def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
+    """图谱构建任务（G1b）：窗口抽取 → 确定性 ID → 入图 → 产物登记。"""
+    params = job.params
+
+    async def _consume() -> None:
+        from rag_workbench.engine.graph.factory import GraphStorageFactory
+        from rag_workbench.rag.models.prompt_template import PromptTemplate
+        from rag_workbench.rag.services.configuration.qa_config_resolver import (
+            QAConfigResolver,
+        )
+        from rag_workbench.rag.services.graph.graph_extract_service import (
+            GraphExtractService,
+        )
+        from rag_workbench.rag.services.graph.llm_response_cache import (
+            LlmResponseCache,
+        )
+        from rag_workbench.utils.app_context_util import get_async_session_local
+
+        sync_db = get_sync_db()
+        try:
+            service = None
+            async with get_async_session_local()() as session:
+                resolved = await QAConfigResolver(session).resolve_active()
+                llm = None
+                if params.get("llm_config_id"):
+                    from rag_workbench.services.configuration.llm_config_crud_service import (
+                        LLMConfigCRUDService,
+                    )
+
+                    llm = await LLMConfigCRUDService(session).get_by_id(
+                        int(params["llm_config_id"])
+                    )
+                if llm is None:
+                    llm = resolved.intent_llm or resolved.rewrite_llm or resolved.answer_llm
+                if llm is None:
+                    raise ValueError("图谱抽取 LLM 不可用：未指定 llm_config_id 且编排未配置 LLM")
+                template_id = params.get("template_id")
+                template = (
+                    (
+                        await session.execute(
+                            select(PromptTemplate).where(
+                                PromptTemplate.id == int(template_id),
+                                PromptTemplate.deleted_flag.is_(False),
+                            )
+                        )
+                    )
+                    .scalars()
+                    .first()
+                    if template_id
+                    else None
+                )
+                schema_types = params.get("entity_types") or []
+                relation_types = params.get("relation_types") or []
+                system_prompt = (template.system_prompt if template else "") or (
+                    "你是图谱抽取专家。从文本窗口中抽取实体与关系，严格按 JSON 契约输出。"
+                )
+                user_prompt = (template.user_prompt_template if template else "") or (
+                    "类型白名单：{{schema}}\n\n文本窗口：\n{{passage}}\n\n"
+                    "输出 JSON：{\"entities\":[{\"name\":\"\",\"type\":\"\",\"aliases\":[],"
+                    "\"chunk_refs\":[],\"quote\":\"\",\"confidence\":1.0}],"
+                    "\"relations\":[{\"source\":\"\",\"target\":\"\",\"type\":\"\","
+                    "\"chunk_refs\":[],\"quote\":\"\",\"confidence\":1.0}]}"
+                )
+
+                async def progress(message: str, done: int, total: int) -> None:
+                    manager.publish(job.id, {
+                        "type": "progress",
+                        "value": int(done / max(total, 1) * 100),
+                        "message": message,
+                    })
+
+                service = GraphExtractService(
+                    llm_config=llm,
+                    template_system=system_prompt,
+                    template_user=user_prompt,
+                    entity_types=schema_types,
+                    relation_types=relation_types,
+                    adapter=GraphStorageFactory.get_adapter(
+                        params.get("graph_store") or "neo4j", {}
+                    ),
+                    cache=LlmResponseCache(session),
+                    window_size=int(params.get("window_size") or 6),
+                    overlap=int(params.get("overlap") or 1),
+                    max_windows=params.get("max_windows"),
+                    max_tokens=params.get("max_tokens"),
+                    dry_run=bool(params.get("dry_run")),
+                )
+                if params.get("replay_mapping"):
+                    result = await service.run_replay(
+                        file_path=params["file_path"],
+                        collection_name=params["collection_name"],
+                        mapping=params["replay_mapping"],
+                    )
+                else:
+                    result = await service.run(
+                        file_path=params["file_path"],
+                        collection_name=params["collection_name"],
+                    )
+
+            # 产物登记（stage=graph）：读取产物 JSONL 首行 metadata 幂等登记，
+            # 模式谓词的图可用性探测即查询此登记
+            try:
+                meta_line = None
+                with open(result["artifact_path"], encoding="utf-8") as fh:
+                    meta_line = json.loads(fh.readline())
+                from rag_workbench.studio.services.pipeline.artifact_registry_service import (
+                    ArtifactRegistryService,
+                )
+
+                ArtifactRegistryService(sync_db).register(
+                    stage="graph",
+                    metadata=meta_line,
+                    file_path=Path(result["artifact_path"]),
+                )
+            except Exception as e:
+                logger.warning("[图谱构建] 产物登记失败 collection=%s 错误=%s",
+                               params["collection_name"], e)
+
+            manager.publish(job.id, {
+                "type": "done",
+                "metadata": {
+                    "graph": {
+                        "graph_code": "neo4j",
+                        "graph_name": "图谱构建",
+                        "graph_params": {
+                            "mode": "dry_run" if params.get("dry_run") else "full",
+                            "collection": params["collection_name"],
+                        },
+                        "graph_total": int(result.get("entities", 0)) + int(result.get("relations", 0)),
+                        "graph_duration": result.get("duration_seconds") or 0.0,
+                    },
+                },
+                "result": result,
+                "total": int(result.get("entities", 0)) + int(result.get("relations", 0)),
+            })
+        finally:
+            sync_db.close()
+
+    asyncio.run(_consume())

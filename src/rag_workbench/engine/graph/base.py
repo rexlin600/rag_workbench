@@ -99,6 +99,13 @@ class BaseGraphStorage(ABC):
         """删除 sources 中含该 doc_id 的节点/边（运维接口）。"""
         raise NotImplementedError
 
+    def clear_graph(self, graph_id: str) -> None:
+        """清空作用域内全部节点与边（运维接口：重建前调用）。
+
+        默认未实现——后端按能力提供（Neo4j 已实现，测试假实现按需覆盖）。
+        """
+        raise NotImplementedError(f"{type(self).__name__} 未实现 clear_graph")
+
 
 # 兼容旧名
 GraphStoreCapability = GraphStorageCapability

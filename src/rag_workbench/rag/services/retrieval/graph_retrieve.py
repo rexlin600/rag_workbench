@@ -145,3 +145,45 @@ async def retrieve_graph_evidence(
     except Exception as e:  # fail-open：图路缺席不阻塞主链
         logger.exception("[图检索] fail-open 错误=%s", e)
         return [], {"status": "error", "error": str(e)}
+
+
+async def assemble_candidates(
+    graph_id: str,
+    query_text: str,
+    *,
+    adapter: GraphDomainAdapter,
+    hops: int = 2,
+    limit: int = 20,
+    edge_types: Optional[List[str]] = None,
+    min_confidence: Optional[float] = None,
+) -> tuple[List[VectorSearchResultItem], Dict[str, Any]]:
+    """图独立路径契约（H1，G2 启用）：不经 search() 保送，直接产出候选池。
+
+    与 retrieve_graph_evidence（前置保送步形态）共享底层机制，区别在定位：
+    - 前者：稠密稀疏在场时的图增强支路，产物仅走 must-recall 汇入；
+    - 后者（本函数）：模式谓词下的完整召回路径，产物即主候选池，
+      后续与其它路径一起走统一融合/精排/Top-K。
+
+    返回 (候选块列表, trace)；链接失败/空结果返回空列表 + no_link trace，不抛错。
+    """
+    if not (graph_id or "").strip():
+        return [], {"status": "no_link", "reason": "graph_id 为空"}
+    try:
+        items = await asyncio.to_thread(
+            _collect_sync, adapter, graph_id, query_text, hops, limit, edge_types
+        )
+        if min_confidence is not None:
+            # 置信度过滤发生在证据块对应的关系层（G1 置信度全量入图、查询侧过滤）
+            items = [
+                i for i in items
+                if not i.metadata or float(i.metadata.get("confidence", 1.0)) >= min_confidence
+            ]
+        return items, {
+            "status": "ok" if items else "no_link",
+            "graph_id": graph_id,
+            "hops": hops,
+            "block_count": len(items),
+        }
+    except Exception as e:  # fail-open：图路缺席不阻塞主链
+        logger.exception("[图检索] assemble_candidates fail-open 错误=%s", e)
+        return [], {"status": "error", "error": str(e)}
