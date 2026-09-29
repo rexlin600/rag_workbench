@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>RAG Workbench 工程结构与架构对比分析</title>
+  <style>
+    :root {
+      --bg: #f3f6f4;
+      --paper: #ffffff;
+      --paper-2: #f8faf8;
+      --ink: #17211d;
+      --muted: #607069;
+      --line: #d9e2dd;
+      --brand: #176b52;
+      --brand-2: #0e4737;
+      --blue: #2d5f8b;
+      --amber: #a46016;
+      --red: #a13d3d;
+      --violet: #6d50a0;
+      --shadow: 0 18px 55px rgba(32, 55, 45, .09);
+      --radius: 18px;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 8% 0%, rgba(23, 107, 82, .10), transparent 24rem),
+        linear-gradient(180deg, #eef4f0 0, var(--bg) 28rem);
+      font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      line-height: 1.68;
+    }
+    a { color: var(--brand); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+    .shell { width: min(1180px, calc(100% - 32px)); margin: 0 auto; }
+    .hero { padding: 72px 0 44px; }
+    .eyebrow { font: 700 12px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .16em; color: var(--brand); text-transform: uppercase; }
+    h1 { max-width: 850px; margin: 15px 0 20px; font-size: clamp(38px, 6vw, 72px); line-height: 1.06; letter-spacing: -.045em; }
+    .lede { max-width: 850px; margin: 0; color: var(--muted); font-size: clamp(17px, 2vw, 21px); }
+    .meta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
+    .chip { display: inline-flex; align-items: center; gap: 8px; padding: 7px 11px; border: 1px solid var(--line); border-radius: 999px; background: rgba(255,255,255,.7); color: var(--muted); font-size: 13px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--brand); }
+    .layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 34px; align-items: start; }
+    nav { position: sticky; top: 18px; padding: 18px; border: 1px solid var(--line); border-radius: 16px; background: rgba(255,255,255,.82); backdrop-filter: blur(14px); box-shadow: 0 8px 24px rgba(32,55,45,.05); }
+    nav strong { display: block; margin-bottom: 10px; font-size: 13px; }
+    nav a { display: block; padding: 7px 9px; border-radius: 8px; color: var(--muted); text-decoration: none; font-size: 13px; }
+    nav a:hover { color: var(--brand-2); background: #edf5f1; }
+    main { min-width: 0; }
+    section { margin-bottom: 30px; padding: clamp(22px, 4vw, 42px); border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); box-shadow: var(--shadow); }
+    section > :first-child { margin-top: 0; }
+    section > :last-child { margin-bottom: 0; }
+    h2 { margin: 0 0 22px; font-size: clamp(26px, 3vw, 38px); line-height: 1.15; letter-spacing: -.025em; }
+    h3 { margin: 30px 0 12px; font-size: 19px; line-height: 1.3; }
+    p { margin: 10px 0; }
+    .callout { padding: 18px 20px; border-left: 4px solid var(--brand); border-radius: 0 12px 12px 0; background: #eef7f2; }
+    .callout strong { color: var(--brand-2); }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 14px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; }
+    .card { padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper-2); }
+    .card h3 { margin: 5px 0 8px; font-size: 18px; }
+    .label { font: 700 11px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .12em; text-transform: uppercase; color: var(--brand); }
+    .score { margin-top: 10px; font-size: 34px; line-height: 1; font-weight: 800; letter-spacing: -.04em; }
+    .score small { font-size: 14px; color: var(--muted); font-weight: 600; letter-spacing: 0; }
+    .bar { height: 7px; margin-top: 14px; border-radius: 999px; background: #e2e9e5; overflow: hidden; }
+    .bar > i { display: block; height: 100%; border-radius: inherit; background: var(--brand); }
+    table { width: 100%; border-collapse: collapse; margin: 18px 0 0; font-size: 14px; }
+    th, td { padding: 13px 12px; border-bottom: 1px solid var(--line); vertical-align: top; text-align: left; }
+    th { position: sticky; top: 0; z-index: 1; color: var(--brand-2); background: #edf5f1; font-size: 12px; letter-spacing: .02em; }
+    tbody tr:hover { background: #fafcfb; }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 13px; }
+    .table-wrap table { min-width: 830px; margin: 0; }
+    .table-wrap th:first-child, .table-wrap td:first-child { width: 15%; font-weight: 700; }
+    .arch { display: grid; gap: 10px; margin: 20px 0; }
+    .layer { display: grid; grid-template-columns: 128px minmax(0,1fr); gap: 14px; align-items: center; padding: 13px 16px; border: 1px solid var(--line); border-radius: 12px; background: linear-gradient(90deg, #f1f7f3, #fff); }
+    .layer b { color: var(--brand-2); }
+    .layer span { color: var(--muted); font-size: 14px; }
+    .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 18px 0; }
+    .node { padding: 8px 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper-2); font-size: 13px; font-weight: 650; }
+    .arrow { color: var(--brand); font-weight: 900; }
+    .good { color: var(--brand); }
+    .warn { color: var(--amber); }
+    .risk { color: var(--red); }
+    .tag { display: inline-block; margin: 2px 3px 2px 0; padding: 2px 7px; border-radius: 999px; color: #fff; background: var(--brand); font-size: 11px; font-weight: 750; }
+    .tag.p1 { background: var(--red); }
+    .tag.p2 { background: var(--amber); }
+    .tag.p3 { background: var(--blue); }
+    .tag.ref { background: var(--violet); }
+    ol.roadmap { margin: 0; padding: 0; list-style: none; counter-reset: step; }
+    .roadmap li { position: relative; margin: 0 0 12px; padding: 18px 18px 18px 68px; border: 1px solid var(--line); border-radius: 13px; background: var(--paper-2); }
+    .roadmap li::before { counter-increment: step; content: counter(step); position: absolute; left: 18px; top: 18px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; color: #fff; background: var(--brand-2); font-weight: 800; }
+    .roadmap b { display: block; margin-bottom: 4px; }
+    code { padding: .12em .38em; border: 1px solid #dce5e0; border-radius: 5px; background: #f1f5f3; font: .9em ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .evidence { color: var(--muted); font-size: 13px; }
+    .footer { padding: 20px 0 60px; color: var(--muted); font-size: 13px; }
+    @media (max-width: 900px) {
+      .layout { grid-template-columns: 1fr; }
+      nav { position: static; display: flex; overflow-x: auto; gap: 4px; }
+      nav strong { display: none; }
+      nav a { flex: 0 0 auto; }
+      .grid-3, .grid-2 { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 560px) {
+      .shell { width: min(100% - 20px, 1180px); }
+      .hero { padding-top: 42px; }
+      section { padding: 20px 16px; }
+      .layer { grid-template-columns: 1fr; gap: 2px; }
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg:#101613; --paper:#171f1b; --paper-2:#1b2520; --ink:#edf5f1; --muted:#a8b8b0; --line:#34453d; --brand:#70c9a9; --brand-2:#a0e1c8; --shadow:none; }
+      body { background: radial-gradient(circle at 8% 0%, rgba(65,155,120,.14), transparent 24rem), var(--bg); }
+      .chip, nav { background: rgba(23,31,27,.86); }
+      nav a:hover, th, .callout { background:#203229; }
+      .layer { background:linear-gradient(90deg,#1d2d25,#171f1b); }
+      code { background:#202b25; border-color:#394a42; }
+      tbody tr:hover { background:#1b2520; }
+    }
+    @media print {
+      body { background:#fff; color:#111; }
+      .shell { width:100%; }
+      .hero { padding:20px 0; }
+      .layout { display:block; }
+      nav { display:none; }
+      section { box-shadow:none; break-inside:avoid; margin-bottom:14px; }
+      th { position:static; }
+      a { color:#111; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero shell">
+    <div class="eyebrow">Architecture review · Local source audit</div>
+    <h1>RAG Workbench<br>对比分析与平台化重构建议</h1>
+    <p class="lede">以本地源码为准，对比 LightRAG 的“图谱 RAG 内核”与 WeKnora 的“企业知识平台”，并围绕模块化部署、Provider 插件、多租户隔离、Langfuse 与可恢复知识加工给出目标架构。</p>
+    <div class="meta">
+      <span class="chip"><span class="dot"></span>分析日期 2026-09-29</span>
+      <span class="chip">RAG Workbench <code>ad2134a7</code></span>
+      <span class="chip">LightRAG <code>452ad0726</code></span>
+      <span class="chip">WeKnora <code>1912ba26</code></span>
+    </div>
+  </header>
+
+  <div class="shell layout">
+    <nav aria-label="报告目录">
+      <strong>报告目录</strong>
+      <a href="#summary">01 · 结论摘要</a>
+      <a href="#scope">02 · 范围与方法</a>
+      <a href="#structure">03 · 工程结构</a>
+      <a href="#architecture">04 · 架构对比</a>
+      <a href="#target">05 · 目标架构</a>
+      <a href="#strengths">06 · 优势与差距</a>
+      <a href="#recommendations">07 · 优化建议</a>
+      <a href="#roadmap">08 · 实施路线</a>
+      <a href="#evidence">09 · 证据索引</a>
+    </nav>
+
+    <main>
+      <section id="summary">
+        <div class="eyebrow">01 · Executive summary</div>
+        <h2>结论：方向正确，下一阶段应从“功能完备”转向“边界收口与生产化”</h2>
+        <div class="callout"><strong>一句话定位：</strong>RAG Workbench 已形成“知识加工 + 混合检索 + 评测闭环”的差异化产品形态；下一阶段不是继续堆功能，而是把它升级成可独立部署、可插拔、支持租户/空间隔离的 RAG 平台。模块化、Provider 契约、身份权限、配置治理、Langfuse、可恢复知识流水线应作为同一轮架构改造协同设计。</div>
+        <div class="grid-3" style="margin-top:18px">
+          <article class="card"><span class="label">Structure clarity</span><div class="score">3.6 <small>/ 5</small></div><div class="bar"><i style="width:72%"></i></div><p>纵向域与横向能力已有分层，但旧顶层包与新域结构并存。</p></article>
+          <article class="card"><span class="label">Extensibility</span><div class="score">4.0 <small>/ 5</small></div><div class="bar"><i style="width:80%"></i></div><p>10 组 factory/strategy 是明显优势，向量库能力矩阵思路成熟。</p></article>
+          <article class="card"><span class="label">Production readiness</span><div class="score">2.4 <small>/ 5</small></div><div class="bar"><i style="width:48%;background:var(--amber)"></i></div><p>鉴权、任务恢复、CI、前端测试与可部署应用镜像仍是硬缺口。</p></article>
+        </div>
+        <p class="evidence">评分是基于当前仓库快照的启发式评估，用于排优先级，不是行业基准。</p>
+      </section>
+
+      <section id="scope">
+        <div class="eyebrow">02 · Scope &amp; method</div>
+        <h2>对标对象与判断口径</h2>
+        <div class="grid-3">
+          <article class="card"><span class="label">Your project</span><h3>RAG Workbench</h3><p>FastAPI + Vue 3；面向文档加工、问答配置、检索调优与 RAGAS 评测。</p></article>
+          <article class="card"><span class="label">Open source A</span><h3>LightRAG</h3><p>Python SDK/Server 双形态；以知识图谱构建、图检索和可插拔存储为核心。</p></article>
+          <article class="card"><span class="label">Open source B</span><h3>WeKnora</h3><p>Go + Vue 的综合知识平台；覆盖 RAG、Agent、MCP、沙箱、多渠道与企业部署。</p></article>
+        </div>
+        <h3>审查口径</h3>
+        <p>本报告只依据本地仓库中的源码、README、依赖清单、测试与 CI 配置，不依据营销页面。检查维度包括：目录组织、依赖方向、核心抽象、后台任务、存储边界、扩展机制、安全、部署、测试与持续集成。</p>
+        <p><span class="tag ref">注意</span> 三个项目定位不同，因此不把“模块多、代码量大”直接视为更优；重点判断某种设计是否适合 RAG Workbench 的目标。</p>
+      </section>
+
+      <section id="structure">
+        <div class="eyebrow">03 · Repository structure</div>
+        <h2>工程结构对比</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>维度</th><th>RAG Workbench</th><th>LightRAG</th><th>WeKnora</th></tr></thead>
+            <tbody>
+              <tr><td>顶层组织</td><td><code>src/rag_workbench</code> + <code>web</code> + 基础设施 compose</td><td><code>lightrag</code> 核心包 + <code>lightrag_webui</code> + 部署与工具</td><td><code>internal</code> 主服务 + <code>frontend</code> + <code>cmd</code> + 多子产品</td></tr>
+              <tr><td>后端规模</td><td>477 个 Python 文件；生产代码约 45.6k 行，测试约 26.0k 行</td><td>176 个核心 Python 文件；测试文件 525 个</td><td>主服务生产 Go 文件 1,216 个；Go 测试文件 1,318 个</td></tr>
+              <tr><td>前端规模</td><td>108 个 Vue/TS 文件，约 30.8k 行；0 个测试文件</td><td>232 个 TS/TSX 文件，有独立 WebUI CI</td><td>650 个 Vue/TS 文件，组件与工具测试广泛</td></tr>
+              <tr><td>模块风格</td><td>分层架构 + <code>rag</code>/<code>studio</code> 领域包 + strategy/factory</td><td>中心编排器 + mixin + storage/provider adapter</td><td>领域化 <code>internal</code> + application/infrastructure + DI 容器</td></tr>
+              <tr><td>仓库治理</td><td>无 <code>.github/workflows</code></td><td>测试、lint、WebUI、发布、容器等多条 workflow</td><td>前端、Go lint、镜像、Helm、CLI/MCP 等多条 workflow</td></tr>
+              <tr><td>部署交付</td><td>compose 仅启动 PostgreSQL/Redis/Neo4j/Milvus/Attu 等依赖</td><td>Server、Docker、K8s、PyPI/SDK 多路径</td><td>Compose、Helm、桌面端、CLI、Server 多形态</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>RAG Workbench 当前目录逻辑</h3>
+        <div class="arch" aria-label="RAG Workbench 分层结构">
+          <div class="layer"><b>web/</b><span>Vue SPA、配置管理、流水线页面、问答与评测分析</span></div>
+          <div class="layer"><b>routers / schemas</b><span>HTTP 边界与 DTO；现有 shared、studio、rag 三套路由入口</span></div>
+          <div class="layer"><b>services</b><span>业务用例编排；问答、检索、评测、流水线任务</span></div>
+          <div class="layer"><b>engine</b><span>loader / chunk / embed / vector / rerank / graph / llm / eval 等可替换能力</span></div>
+          <div class="layer"><b>core</b><span>配置、数据库、缓存、日志、限流与中间件</span></div>
+        </div>
+        <p><span class="good">优点：</span>README 声明的单向依赖清晰，engine 下大量 strategy/factory 已经把供应商差异隔离起来。<span class="warn">问题：</span>实际目录同时存在顶层 <code>models/services/routers</code> 与 <code>rag/*</code>、<code>studio/*</code> 两种组织方式，形成“按技术层”和“按业务域”混搭。</p>
+      </section>
+
+      <section id="architecture">
+        <div class="eyebrow">04 · Architecture comparison</div>
+        <h2>核心架构差异</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>能力</th><th>RAG Workbench</th><th>LightRAG</th><th>WeKnora</th></tr></thead>
+            <tbody>
+              <tr><td>产品中心</td><td><strong>RAG 实验与运营工作台</strong>：加工、配置、检索、评测一体</td><td><strong>图谱 RAG 引擎</strong>：可嵌入 SDK，也可独立 Server</td><td><strong>知识与 Agent 平台</strong>：RAG 是平台能力之一</td></tr>
+              <tr><td>主编排方式</td><td>Service 编排 + LangGraph + 独立 eval worker</td><td><code>LightRAG</code> 编排类组合 pipeline / role LLM / migration mixin</td><td>Application service + repository/interface + DI 容器 + Asynq 等运行时</td></tr>
+              <tr><td>检索模型</td><td>稠密/稀疏双路全库召回，RRF、锚点保底、父窗精排</td><td>local/global/hybrid/naive/mix，图与向量深度结合</td><td>多知识库检索，并延伸到 Agent、工具和多渠道上下文</td></tr>
+              <tr><td>图谱能力</td><td>图存储抽象与确定性 ID 设计较好；端到端仍有集成断点</td><td>核心成熟能力；实体关系抽取、图检索、删除/恢复契约完整</td><td>图谱是综合平台中的可选知识能力，和 Agent/知识处理结合</td></tr>
+              <tr><td>存储抽象</td><td>Milvus/Chroma/DashVector + Neo4j；按能力矩阵分发</td><td>KV / Vector / Graph / DocStatus 四类接口，多后端注册表</td><td>repository/interface + 多向量库、对象存储、关系库适配</td></tr>
+              <tr><td>一致性与恢复</td><td>评测领取有租约/心跳；加工任务尚无 pause/cancel/resume，向量写入存在非幂等路径</td><td>明确记录多存储无事务下的残留状态、恢复锚点与并发契约</td><td>平台级任务、事件、锁、限流与运行时抽象更完整</td></tr>
+              <tr><td>扩展机制</td><td>Python ABC + factory/strategy，开发直观</td><td>基类 + 注册表 + provider/storage adapter，SDK 友好</td><td>Go interface + DI；扩展面广但认知成本更高</td></tr>
+              <tr><td>安全边界</td><td class="risk">当前无内置鉴权；OpenAPI 中仍保留旧鉴权说明</td><td>API key / 账户令牌能力，并明确公开部署注意事项</td><td>组织、权限、渠道接入与部署能力更接近企业平台</td></tr>
+              <tr><td>可观测性</td><td>请求 ID、结构化日志、任务状态、评测指标；缺统一 trace/metric 体系</td><td>流水线状态、修复工具、契约文档与可选 Langfuse</td><td>OpenTelemetry、Langfuse、审计与多运行时观测能力</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>最值得保留的检索主链</h3>
+        <div class="flow" aria-label="RAG Workbench 检索流程">
+          <span class="node">意图 / 规划</span><span class="arrow">→</span>
+          <span class="node">稠密 ∥ 稀疏</span><span class="arrow">→</span>
+          <span class="node">RRF + 锚点</span><span class="arrow">→</span>
+          <span class="node">Rerank 父窗</span><span class="arrow">→</span>
+          <span class="node">预算治理</span><span class="arrow">→</span>
+          <span class="node">生成 / 引用</span>
+        </div>
+        <p>这条链路不是简单追随开源项目，而是 RAG Workbench 自身最有价值的架构资产。优化时应围绕它建立稳定的领域接口、可观测事件和回归评测，而不是把项目重构成 LightRAG 或 WeKnora 的缩小版。</p>
+      </section>
+
+      <section id="target">
+        <div class="eyebrow">05 · Target architecture</div>
+        <h2>建议目标：模块化单体 + 独立运行进程 + Provider 插件平台</h2>
+        <div class="callout"><strong>不要一开始拆成大量微服务。</strong>先在一个 monorepo 内建立清晰模块边界，再把有独立伸缩、资源或故障隔离需求的入口打成不同镜像。这样能够获得 WeKnora 式的工程拆分收益，又不会立即承担分布式事务和服务治理成本。</div>
+
+        <h3>工程与镜像拓扑</h3>
+        <div class="arch" aria-label="目标工程结构">
+          <div class="layer"><b>apps/web</b><span>Vue 前端工程；独立构建静态镜像，只依赖版本化 HTTP/SSE API</span></div>
+          <div class="layer"><b>apps/api</b><span>认证、配置、知识库、问答、评测控制面；保持无状态，可水平扩展</span></div>
+          <div class="layer"><b>workers/ingest</b><span>加载、解析、切块、嵌入、索引、图谱构建；按 CPU/GPU/IO 队列独立扩容</span></div>
+          <div class="layer"><b>workers/eval</b><span>离线评测与回归任务；避免与在线问答竞争资源</span></div>
+          <div class="layer"><b>packages/domain</b><span>Tenant、Workspace、KnowledgeBase、Pipeline、Provider 等纯领域模型与规则</span></div>
+          <div class="layer"><b>packages/application</b><span>用例编排、端口接口、事务边界、权限策略；不直接依赖厂商 SDK</span></div>
+          <div class="layer"><b>packages/providers</b><span>LLM、Embedding、Rerank、Vector、Graph、Loader、Parser、WebSearch 插件实现</span></div>
+          <div class="layer"><b>packages/platform</b><span>数据库、队列、对象存储、密钥、Langfuse、日志和公共 Web 契约</span></div>
+        </div>
+        <p>API、ingest worker、eval worker 可以共享同一组 Python package，但使用不同入口和 Docker target 构建。前端必须独立工程化。是否继续拆 query worker，应由吞吐与资源数据决定，而不是为了目录对称。</p>
+
+        <h3>最小资源与权限模型</h3>
+        <div class="flow" aria-label="多租户资源层级">
+          <span class="node">System</span><span class="arrow">→</span>
+          <span class="node">Tenant 租户</span><span class="arrow">→</span>
+          <span class="node">Workspace 空间</span><span class="arrow">→</span>
+          <span class="node">KnowledgeBase 知识库</span><span class="arrow">→</span>
+          <span class="node">Document / Run / Session</span>
+        </div>
+        <p>用户通过 membership 加入租户或空间；第一版只需要 <code>owner / admin / editor / viewer</code> 四级 RBAC。所有业务资源都必须有 <code>tenant_id</code>，空间内资源再带 <code>workspace_id</code>；权限判断使用统一 <code>Principal + Scope + Policy</code>，禁止在路由和 SQL 中零散拼接。</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>层级</th><th>职责</th><th>建议配置范围</th><th>隔离要求</th></tr></thead>
+            <tbody>
+              <tr><td>System</td><td>平台启动与基础设施</td><td>DB/Redis、加密主密钥、JWT 签名、Langfuse 地址</td><td>只由部署系统注入，不进业务页面</td></tr>
+              <tr><td>Tenant</td><td>组织级账号、配额、供应商目录</td><td>Provider 凭证、向量库连接、配额、默认策略</td><td>密钥加密存储；租户之间完全不可见</td></tr>
+              <tr><td>Workspace</td><td>团队协作与项目边界</td><td>默认模型绑定、知识库、提示词、评测集</td><td>成员与角色独立；缓存/队列/存储带空间命名空间</td></tr>
+              <tr><td>KnowledgeBase</td><td>数据与检索边界</td><td>加工流水线版本、Embedding、索引与检索策略</td><td>向量 collection、图 workspace、对象路径确定性隔离</td></tr>
+              <tr><td>User</td><td>个人偏好而非共享基础设施</td><td>界面偏好、个人默认空间、会话</td><td>不要让个人配置覆盖知识库索引关键参数</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Provider 插件契约</h3>
+        <p>“工厂 + 策略”适合内部实现选择；要升级成 Provider 插件，还需补齐稳定的产品契约：</p>
+        <div class="grid-3">
+          <article class="card"><span class="label">Manifest</span><h3>声明</h3><p><code>id/version/kind/capabilities</code>、配置 JSON Schema、支持的协议与迁移版本。</p></article>
+          <article class="card"><span class="label">Runtime</span><h3>运行</h3><p><code>create/health/test/execute/close</code> 生命周期，超时、并发、批量与流式语义。</p></article>
+          <article class="card"><span class="label">Governance</span><h3>治理</h3><p>统一错误分类、凭证脱敏、租户配额、审计、可观测属性和兼容性测试套件。</p></article>
+        </div>
+        <p>OpenAI-compatible 与 Anthropic-compatible 应视为协议 adapter；“供应商连接”“模型定义”“业务用途绑定”应分开建模，避免每增加一个模型就在配置表中增加新字段。</p>
+
+        <h3>Langfuse 的正确边界</h3>
+        <div class="grid-2">
+          <article class="card"><span class="label">Move to Langfuse</span><h3>交给 Langfuse</h3><p>LLM/Embedding/Rerank 调用、Prompt、token、费用、检索 span、generation、评分与跨 API/worker 的 trace 关联。</p></article>
+          <article class="card"><span class="label">Keep in product</span><h3>仍由业务系统负责</h3><p>request_id、job 状态、checkpoint、进度事件、权限审计、资源变更记录和面向用户的加工历史。</p></article>
+        </div>
+        <p>建议使用 W3C <code>traceparent</code> 跨 API 与队列传递上下文，并把 <code>tenant_id/workspace_id/kb_id/job_id</code> 作为 Langfuse metadata。Langfuse 故障必须 fail-open，不能阻塞真实问答或加工任务。</p>
+
+        <h3>关于“优化后代码和文件会降低”</h3>
+        <p><strong>代码总量可能下降，但文件数量大概率会上升。</strong>更优雅的衡量指标应是单模块职责、依赖扇入/扇出、重复代码、圈复杂度、测试隔离和变更影响面，而不是文件数。通过统一 Provider 协议、删除重复 DTO/工厂胶水和供应商分支，总行数可以下降；通过拆分超大模块，文件数上升是合理结果。</p>
+      </section>
+
+      <section id="strengths">
+        <div class="eyebrow">06 · Strengths &amp; gaps</div>
+        <h2>优势、结构异味与关键风险</h2>
+        <div class="grid-2">
+          <article class="card">
+            <span class="label">What is already strong</span>
+            <h3>应继续放大的优势</h3>
+            <ul>
+              <li>加载、切块、嵌入、向量、重排、图、LLM 均已形成明确策略扩展点。</li>
+              <li>混合检索不是“拼装 API”，而有 RRF、锚点保底、父窗与预算治理。</li>
+              <li>评测与真实问答共用链路，避免评测代码与生产代码漂移。</li>
+              <li>图谱实体/关系使用确定性 ID 并强制溯源，设计方向正确。</li>
+              <li>评测 worker 使用原子领取、心跳租约与超时回收，已有可靠任务设计基础。</li>
+            </ul>
+          </article>
+          <article class="card">
+            <span class="label">Architecture smells</span>
+            <h3>当前最明显的结构异味</h3>
+            <ul>
+              <li><code>qa_service.py</code> 达 2,277 行，多个 Milvus strategy 超过 1,000 行，职责边界过宽。</li>
+              <li>前端多个页面/组件超过 1,000 行，且 108 个源码文件没有测试。</li>
+              <li><code>utils/tokenizer_util.py</code> 与 <code>engine/tokenizer/tokenizer_util.py</code> 内容完全相同。</li>
+              <li><code>engine/eval/metrics.py</code> 反向依赖 <code>rag.services</code>，违反 README 声明的依赖方向。</li>
+              <li>OpenAPI 仍描述 JWT 登录流程，但 README 与实际路由表明鉴权已移除，文档和运行时漂移。</li>
+              <li>compose 只交付依赖组件，没有 API/worker/web 应用服务，生产交付不可复现。</li>
+            </ul>
+          </article>
+        </div>
+        <h3>风险排序</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>风险</th><th>影响</th><th>证据</th><th>等级</th></tr></thead>
+            <tbody>
+              <tr><td>公网暴露风险</td><td>配置、知识库、模型密钥与问答接口可能被未授权访问</td><td>README 明确说明当前无内置鉴权</td><td><span class="tag p1">P0</span></td></tr>
+              <tr><td>租户隔离缺失</td><td>仅增加登录并不能阻止横向越权，跨库、跨缓存和跨向量索引都可能泄露</td><td>现有业务模型几乎没有 tenant/workspace scope</td><td><span class="tag p1">P0</span></td></tr>
+              <tr><td>页面密钥入库风险</td><td>数据库备份、日志或响应可能泄露 Provider/API Key</td><td>当前配置模型含 API Key，尚无统一加密与脱敏层</td><td><span class="tag p1">P0</span></td></tr>
+              <tr><td>加工任务不可恢复</td><td>长文档/大批量任务中断后需重做，重复写入又可能产生脏数据</td><td>无 pause/cancel/resume；Milvus <code>auto_id + insert</code> 非幂等</td><td><span class="tag p1">P0</span></td></tr>
+              <tr><td>回归防线不足</td><td>核心链路修改依赖人工验证，前端与接口契约容易漂移</td><td>无 CI；前端 0 测试</td><td><span class="tag p1">P0</span></td></tr>
+              <tr><td>模块热点持续膨胀</td><td>并行开发冲突、难测、局部修改影响面过大</td><td>后端/前端均有 1k–2k 行单文件</td><td><span class="tag p2">P1</span></td></tr>
+              <tr><td>架构规则只在文档中</td><td>依赖倒置被悄悄破坏，后续重构成本递增</td><td>engine → rag.services 的实际反向依赖</td><td><span class="tag p2">P1</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="recommendations">
+        <div class="eyebrow">07 · Recommendations</div>
+        <h2>除既定方向外，还需补齐的关键点</h2>
+        <ol class="roadmap">
+          <li><b><span class="tag p1">P0</span> 先定义租户数据边界，再改表</b>建立统一 <code>ResourceScope(tenant_id, workspace_id, actor)</code>，所有 repository 必须接收 scope，并由测试证明跨租户 ID 即使被猜中也返回不可见。隔离不只覆盖 PostgreSQL，还要覆盖 Redis key、向量 collection/partition、Neo4j workspace、对象存储路径、队列 payload、缓存和 Langfuse metadata。建议增加自动化“tenant leakage”测试矩阵。</li>
+          <li><b><span class="tag p1">P0</span> 页面化配置必须配套密钥治理</b>API Key、向量库密码等从 <code>.env</code> 搬入数据库后，必须使用 AES-GCM envelope encryption 或外部 KMS/Vault；API 永不回传明文，只返回 <code>is_configured</code> 与掩码；支持测试连接、更新覆盖、吊销、轮换和审计。<strong>不能清空所有环境变量</strong>：数据库连接、Redis、JWT/Session 签名、数据加密主密钥和 Langfuse 系统连接仍属于部署级 secret。</li>
+          <li><b><span class="tag p1">P0</span> 配置要有作用域、继承和不可变快照</b>定义 <code>system → tenant → workspace → knowledge base → run</code> 的解析优先级；索引关键配置在任务创建时快照，避免运行中修改 Embedding 模型导致同一索引混用。对 Prompt、Pipeline、Provider binding 做版本化，运行记录保存版本 ID 和 config hash，才能重放与审计。</li>
+          <li><b><span class="tag p1">P0</span> 知识加工采用事件化、幂等的状态机</b>统一 job/stage/attempt/lease/checkpoint/artifact 模型，阶段至少包含 pending、running、succeeded、failed、cancel_requested、cancelled；使用确定性 artifact ID 和向量 upsert。数据库状态与队列投递采用 transactional outbox，防止“落库成功但消息丢失”。恢复按阶段和产物校验继续，而不是整条任务重跑。</li>
+          <li><b><span class="tag p2">P1</span> Provider 契约还要解决版本与故障隔离</b>除了 factory/strategy，要定义插件 manifest、语义版本、配置迁移、能力协商、兼容测试与弃用策略。第三方插件不要获得任意数据库访问；优先在进程内只支持可信内置插件，未来再按需求增加独立 runner/sidecar 隔离。超时、熔断、重试、限流和错误分类由统一 execution gateway 承担。</li>
+          <li><b><span class="tag p2">P1</span> Langfuse 替代观测实现，不替代业务事实</b>删除手写的 generation/span 存储与展示胶水，保留 request ID、任务进度、状态历史和审计表。通过 W3C trace context 串起 API 与 worker；Langfuse 失败必须 fail-open。额外保留 Prometheus/OpenTelemetry 系统指标，因为队列积压、CPU、数据库连接池等不是 Langfuse 的职责。</li>
+          <li><b><span class="tag p2">P1</span> 建立数据生命周期、配额与删除语义</b>租户需要文档容量、向量量、并发、token/费用配额；删除知识库必须明确软删、延迟清理、向量/图/对象文件级联与恢复窗口。建立 usage ledger，记录 Provider 成本和资源用量，为限流、账单与容量规划提供事实来源。</li>
+          <li><b><span class="tag p2">P1</span> 用 API 契约解耦前后端和镜像发布</b>OpenAPI 作为唯一 HTTP 契约，生成 TypeScript client；SSE/任务事件定义版本化 schema。前后端镜像应能独立发布但必须有兼容窗口，API 返回服务版本与 schema 版本。数据库 migration 由单独 job 执行，不让多个 API 实例并发自动改表。</li>
+          <li><b><span class="tag p2">P1</span> 模块拆分配套架构测试</b>保持 domain 不依赖 FastAPI/SQLAlchemy/厂商 SDK，application 只依赖端口，provider/platform 实现端口。用 import-linter 固化规则并修复现有 <code>engine → rag.services</code> 反向依赖。拆分 <code>qa_service.py</code> 和 Milvus 热点时按变化原因切，不按固定行数机械切割。</li>
+          <li><b><span class="tag p3">P2</span> 加上迁移、灰度与回滚路线</b>多租户字段与配置迁移应采用 expand → backfill → dual-read/verify → contract；旧 <code>.env</code> 配置提供一次性导入器，导入后输出核对报告。新旧流水线短期双跑小样本并比较产物数量、检索质量和成本，避免大爆炸式重写。</li>
+          <li><b><span class="tag p3">P2</span> 补齐备份恢复与灾难演练</b>关系库、对象文件、向量索引和图存储必须有一致的备份清单与重建路径。优先保证“原始文档 + 配置快照 + 产物清单”可重建派生索引；定义 RPO/RTO，并定期验证恢复，而不是只验证备份命令成功。</li>
+          <li><b><span class="tag p3">P2</span> 把评测优势变成发布门禁</b>建立稳定 golden set，记录 Recall@K、MRR/nDCG、答案质量、引用覆盖率、P95 与费用；Provider、切块、检索或 Prompt 版本变化均自动与基线比较。再配合后端、前端、架构与跨租户隔离 CI，形成完整回归防线。</li>
+        </ol>
+      </section>
+
+      <section id="roadmap">
+        <div class="eyebrow">08 · Delivery roadmap</div>
+        <h2>建议实施路线</h2>
+        <div class="grid-3">
+          <article class="card"><span class="label">Phase A · 基线</span><h3>边界先行</h3><ul><li>冻结资源层级与 RBAC</li><li>Principal/Scope/Policy</li><li>跨租户隔离测试</li><li>模块依赖规则与 CI</li><li>API/worker/web 镜像骨架</li></ul></article>
+          <article class="card"><span class="label">Phase B · 底座</span><h3>配置与运行时</h3><ul><li>密钥加密与 Provider registry</li><li>配置继承、版本与快照</li><li>可恢复加工状态机</li><li>Outbox、幂等与产物登记</li><li>Langfuse + 系统指标</li></ul></article>
+          <article class="card"><span class="label">Phase C · 迁移</span><h3>渐进替换</h3><ul><li>旧配置导入与数据回填</li><li>知识库管理新页面</li><li>QA/Milvus 热点拆分</li><li>新旧链路灰度比对</li><li>评测门禁与恢复演练</li></ul></article>
+        </div>
+        <h3>完成标准</h3>
+        <p>建议用可验证结果而非“重构完成”来收口：跨租户资源不可越权；密钥无法从 API/日志取回；任务中途杀进程后可续跑；相同文档重试无重复向量；Provider 可通过契约测试插拔；前后端镜像独立发布；Langfuse 能串起 API 与 worker；旧数据可迁移且可回滚。</p>
+      </section>
+
+      <section id="evidence">
+        <div class="eyebrow">09 · Evidence index</div>
+        <h2>本地证据索引</h2>
+        <div class="grid-2">
+          <article class="card">
+            <h3>RAG Workbench</h3>
+            <ul>
+              <li><a href="../README.md">README：架构、特性与已知限制</a></li>
+              <li><a href="../src/rag_workbench/main.py">FastAPI 装配与生命周期</a></li>
+              <li><a href="../src/rag_workbench/core/openapi.py">OpenAPI 文档与鉴权描述</a></li>
+              <li><a href="../src/rag_workbench/engine/eval/metrics.py">engine 反向依赖证据</a></li>
+              <li><a href="../src/rag_workbench/rag/services/chat/qa_service.py">QA 服务热点</a></li>
+              <li><a href="../docker-compose.yml">基础设施 compose</a></li>
+            </ul>
+          </article>
+          <article class="card">
+            <h3>开源对标</h3>
+            <ul>
+              <li><a href="../../LightRAG/README-zh.md">LightRAG 中文 README</a></li>
+              <li><a href="../../LightRAG/lightrag/kg/__init__.py">LightRAG 存储注册表</a></li>
+              <li><a href="../../LightRAG/AGENTS.md">LightRAG 架构与一致性契约摘要</a></li>
+              <li><a href="../../WeKnora/README_CN.md">WeKnora 中文 README 与架构概览</a></li>
+              <li><a href="../../WeKnora/internal/container">WeKnora DI 容器</a></li>
+              <li><a href="../../WeKnora/internal/types/tenant_member.go">WeKnora 租户成员与 RBAC</a></li>
+              <li><a href="../../WeKnora/internal/middleware/auth_context.go">WeKnora 统一身份上下文</a></li>
+              <li><a href="../../WeKnora/internal/tracing/langfuse">WeKnora Langfuse 与异步链路传播</a></li>
+              <li><a href="../../WeKnora/internal/utils/crypto.go">WeKnora 数据库密钥加密</a></li>
+              <li><a href="../../WeKnora/.github/workflows">WeKnora CI 工作流</a></li>
+            </ul>
+          </article>
+        </div>
+        <p class="evidence">统计排除了虚拟环境、缓存与 node_modules；行数用于识别结构热点，不用于评价代码质量。开源仓库均按本地 checkout 快照分析，后续上游变化不包含在本报告中。</p>
+      </section>
+    </main>
+  </div>
+
+  <footer class="footer shell">RAG Workbench architecture review · 2026-09-29 · self-contained HTML</footer>
+</body>
+</html>

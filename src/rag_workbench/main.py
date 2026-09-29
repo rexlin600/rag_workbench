@@ -1,4 +1,4 @@
-"""RAG Workbench 服务入口（默认 port 8080）"""
+"""RAG Workbench 服务入口（监听端口见 .env 的 PORT，默认 8080）"""
 
 import json
 import os

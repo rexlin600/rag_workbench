@@ -36,7 +36,7 @@ def _split_env_list(value: str) -> List[str]:
     return [item.strip() for item in value.split(",") if item.strip()]
 
 
-# 服务器配置（统一应用：后端 8080 / 前端 9999）
+# 服务器配置（PORT / FRONTEND_PORT 以 .env 为准；下方为未配置时的默认值）
 HOST = os.getenv("HOST", "0.0.0.0")
 PORT = int(os.getenv("PORT", "8080"))
 FRONTEND_PORT = os.getenv("FRONTEND_PORT", "9999")

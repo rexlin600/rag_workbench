@@ -5,6 +5,7 @@ import { createLogger, defineConfig, type Logger, type LogOptions } from 'vite'
 
 const DEFAULT_FRONTEND_PORT = 9999
 const DEFAULT_API_HOST = '127.0.0.1'
+/** 后端 .env 缺失或未设 PORT 时的兜底，正常运行时以 src/rag_workbench/.env 的 PORT 为准 */
 const DEFAULT_API_PORT = '8080'
 
 /**

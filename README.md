@@ -206,7 +206,7 @@ cp src/rag_workbench/.env.example src/rag_workbench/.env
 | `PORT` | 派生 API 地址 `http://127.0.0.1:<PORT>`，供 dev 代理 target 与 axios `baseURL` 使用 |
 | `FRONTEND_PORT` | Vite dev server 监听端口 |
 
-因此改端口只需动后端 `.env`；注意同步更新同文件里的 `CORS_ORIGINS`，使其包含前端地址。
+因此改端口只需动后端 `.env` 的 `PORT`（及可选的 `FRONTEND_PORT`），并**重启前后端**；`CORS_ORIGINS` 未设置时会随二者自动生成。
 
 如需在**不改后端 `.env`** 的前提下临时覆盖（例如前端连远程后端），使用前端专用变量名，不会与后端变量冲突：
 

@@ -18,6 +18,7 @@ export LC_ALL="${LC_ALL:-C.UTF-8}"
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SRC_DIR/../.." && pwd)"
 INSTALL_SH="$ROOT_DIR/scripts/install.sh"
+# .env 未设 PORT 时的兜底；实际端口以 src/rag_workbench/.env 为准
 DEFAULT_BACKEND_PORT=8080
 
 export FORCE_COLOR="${FORCE_COLOR:-1}"
