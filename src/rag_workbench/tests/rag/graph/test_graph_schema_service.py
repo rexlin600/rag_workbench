@@ -128,3 +128,21 @@ def test_list_schema_views_library_merge(db):
     assert views["法宝"]["owned"] and not views["法宝"]["overridden"]
     assert res["stats"] == {"total": 3, "enabled": 3, "required": 1, "overrides": 2}
     assert res["scopes"] == ["kb"]
+
+
+def test_list_schema_views_all_scopes_flat(db):
+    upsert_schema_type(db, collection_name="", kind="entity", label="人物", required=True, pack="base", sort_order=1)
+    upsert_schema_type(db, collection_name="", kind="entity", label="丹药", enabled=False, pack="novel", sort_order=2)
+    upsert_schema_type(db, collection_name="kb", kind="entity", label="丹药", enabled=True, pack="novel", origin="user")
+    upsert_schema_type(db, collection_name="kb", kind="entity", label="法宝", enabled=True, pack="novel", origin="user")
+
+    res = list_schema_views(db, "__all__", kind="entity", page=1, page_size=10)
+    # 平铺：丹药全局行与 kb 覆盖行各占一行
+    dan = [v for v in res["items"] if v["row"]["label"] == "丹药"]
+    assert len(dan) == 2
+    g_dan = next(v for v in dan if (v["row"]["collection_name"] or "") == "")
+    assert g_dan["owned"] and not g_dan["eff_enabled"] and not g_dan["overridden"]
+    kb_dan = next(v for v in dan if v["row"]["collection_name"] == "kb")
+    assert kb_dan["owned"] and kb_dan["eff_enabled"] and kb_dan["overridden"]
+    assert res["stats"] == {"total": 4, "enabled": 3, "required": 1, "overrides": 2}
+    assert res["scopes"] == ["kb"]

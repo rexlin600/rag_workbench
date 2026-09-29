@@ -111,7 +111,7 @@ async def get_graph_schema_defaults():
 
 @router.get("/graph-schema", summary="图谱词表：全局预设 + 本库覆盖（P0-10）")
 async def list_graph_schema(
-    collection_name: str = Query("", description="知识库；空=只返回全局预设"),
+    collection_name: str = Query("", description="知识库；空=仅全局预设；__all__=全部平铺（预设 + 各库覆盖）"),
     kind: Optional[str] = Query(None, description="entity | relation"),
     all_scopes: bool = Query(False, description="true=返回全部作用域（全量模式）"),
     page: Optional[int] = Query(None, ge=1, description="页码；传值走管理页分页视图（合并视图 + 排序）"),

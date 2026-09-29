@@ -270,33 +270,56 @@ def list_schema_views(
     page: int = 1,
     page_size: int = 20,
 ) -> Dict[str, Any]:
-    """管理页分页查询：全局（或 全局⊕本库覆盖）合并视图，按 (来源, 领域包, 词条) 排序。"""
+    """管理页分页查询，按 (来源, 领域包, 词条) 排序。
+
+    - scope=""：仅全局预设行；
+    - scope=<库>：合并视图（本库覆盖行 ⊕ 未覆盖的全局行，全局行可写该库覆盖）；
+    - scope="__all__"：全部平铺（全局预设行 + 各库覆盖行各占一行）。
+    """
     globals_ = list_schema_types(db, collection_name="", kind=kind)
-    overrides = list_schema_types(db, collection_name=scope, kind=kind) if scope else []
 
     views: List[Dict[str, Any]] = []
-    if scope:
+    if scope == "__all__":
+        lib_rows = [
+            r
+            for r in list_schema_types(db, collection_name=None, kind=kind)
+            if (r.collection_name or "") != ""
+        ]
         by_key = {(g.kind, g.label): g for g in globals_}
-        covered = set()
-        for o in overrides:
-            covered.add((o.kind, o.label))
-            g = by_key.get((o.kind, o.label))
-            views.append(
-                _schema_view(g, o, owned=True, eff=o.enabled, overridden=g is not None, required=False)
-            )
-        for g in globals_:
-            if (g.kind, g.label) in covered:
-                continue
-            views.append(
-                _schema_view(
-                    g, None, owned=False, eff=g.required or g.enabled, overridden=False, required=g.required
-                )
-            )
-    else:
         for g in globals_:
             views.append(
                 _schema_view(g, None, owned=True, eff=g.required or g.enabled, overridden=False, required=g.required)
             )
+        for o in lib_rows:
+            g = by_key.get((o.kind, o.label))
+            views.append(
+                _schema_view(g, o, owned=True, eff=o.enabled, overridden=g is not None, required=False)
+            )
+        overrides = lib_rows
+    else:
+        overrides = list_schema_types(db, collection_name=scope, kind=kind) if scope else []
+        if scope:
+            by_key = {(g.kind, g.label): g for g in globals_}
+            covered = set()
+            for o in overrides:
+                covered.add((o.kind, o.label))
+                g = by_key.get((o.kind, o.label))
+                views.append(
+                    _schema_view(g, o, owned=True, eff=o.enabled, overridden=g is not None, required=False)
+                )
+            for g in globals_:
+                if (g.kind, g.label) in covered:
+                    continue
+                views.append(
+                    _schema_view(
+                        g, None, owned=False, eff=g.required or g.enabled, overridden=False, required=g.required
+                    )
+                )
+        else:
+            for g in globals_:
+                views.append(
+                    _schema_view(g, None, owned=True, eff=g.required or g.enabled, overridden=False, required=g.required)
+                )
 
     # 统计口径：当前作用域 + 类型（不含 pack/来源/关键字过滤）
     stats = {

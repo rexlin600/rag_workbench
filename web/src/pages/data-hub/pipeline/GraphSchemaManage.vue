@@ -41,7 +41,7 @@
             v-model="scope"
             class="px-3 py-1.5 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
           >
-            <option value="">全局预设（所有知识库）</option>
+            <option value="__all__">全部</option>
             <option v-for="s in scopeOptions" :key="s" :value="s">{{ s }}</option>
           </select>
           <select
@@ -60,7 +60,7 @@
         </div>
 
         <p class="text-[11px] text-gray-400 leading-4 mb-2 shrink-0">
-          全局预设对所有知识库生效；切换到具体知识库后，开关写入「本库覆盖行」，只影响该库（全局停用词条可为单库开启，反之亦然）。
+          「全部」平铺全局预设与各库覆盖行：预设对所有知识库生效，覆盖行只影响所属库；切换到具体知识库后，开关写入该库覆盖行（可为该库单独启用/停用预设词条）。
           预设必选（required）词条不可删除、不可全局停用。改动在下次构建生效。
         </p>
 
@@ -112,7 +112,7 @@
                   <div class="flex items-center gap-1.5">
                     <Switch
                       :model-value="v.eff_enabled"
-                      :disabled="v.required && scope === ''"
+                      :disabled="v.required && v.owned"
                       @update:model-value="toggleInject(v)"
                     />
                     <span
@@ -323,7 +323,7 @@ const toast = useToast()
 // ── Tab 与过滤状态 ───────────────────────────────────────────
 const PAGE_SIZE = 20
 const activeKind = ref<'entity' | 'relation'>('entity')
-const scope = ref('')
+const scope = ref('__all__')
 const packFilter = ref('')
 const keyword = ref('')
 const page = ref(1)
@@ -347,9 +347,9 @@ async function loadViews() {
       page_size: PAGE_SIZE,
     })
     scopeOptions.value = data.scopes
-    // 作用域已被删空 → 回退全局预设（watcher 会重新加载）
-    if (scope.value && !data.scopes.includes(scope.value)) {
-      scope.value = ''
+    // 作用域已被删空 → 回退「全部」（watcher 会重新加载）
+    if (scope.value !== '__all__' && !data.scopes.includes(scope.value)) {
+      scope.value = '__all__'
       return
     }
     views.value = data.items
@@ -421,8 +421,10 @@ const statsLine = computed(() => {
   const s = stats.value
   if (!s) return ''
   const base = `${s.total} 词条 · 注入 ${s.enabled} · 必选 ${s.required}`
-  if (scope.value) return `${base} · 本库覆盖 ${s.overrides}`
-  return `${base} · 覆盖库 ${scopeOptions.value.length} 个`
+  if (scope.value === '__all__') {
+    return `${base} · 覆盖行 ${s.overrides} · 覆盖库 ${scopeOptions.value.length} 个`
+  }
+  return `${base} · 本库覆盖 ${s.overrides}`
 })
 
 function hintBrief(v: GraphSchemaViewRow): string {
@@ -441,12 +443,47 @@ function hintFull(v: GraphSchemaViewRow): string {
   return (v.row.examples ?? []).join('、') || '—'
 }
 
-// ── 注入开关（全局行直接改；库作用域写覆盖行）────────────────
+// ── 注入开关（覆盖行/预设行直改；库视图的全局行写该库覆盖）────
 async function toggleInject(v: GraphSchemaViewRow) {
   const target = !v.eff_enabled
+  const isLibRow = (v.row.collection_name || '') !== ''
   let payload: GraphSchemaTypeUpsertPayload
-  if (scope.value === '') {
-    const g = v.global!
+  if (isLibRow) {
+    const src = v.override ?? v.row
+    payload = {
+      collection_name: src.collection_name || '',
+      kind: src.kind as 'entity' | 'relation',
+      label: src.label,
+      description: src.description,
+      examples: src.examples,
+      source_hint: src.source_hint,
+      target_hint: src.target_hint,
+      origin: src.origin || 'user',
+      enabled: target,
+      pack: src.pack,
+      required: false,
+      sort_order: src.sort_order ?? 0,
+    }
+  } else if (!v.owned) {
+    // 库视图中的全局行 → 写该库覆盖行（继承全局元数据）
+    const g = v.global ?? v.row
+    payload = {
+      collection_name: scope.value,
+      kind: g.kind as 'entity' | 'relation',
+      label: g.label,
+      description: g.description,
+      examples: g.examples,
+      source_hint: g.source_hint,
+      target_hint: g.target_hint,
+      origin: 'user',
+      enabled: target,
+      pack: g.pack,
+      required: false,
+      sort_order: g.sort_order ?? 0,
+    }
+  } else {
+    // 全局预设行（「全部」视图）：直接改全局（required 行已被开关禁用）
+    const g = v.global ?? v.row
     payload = {
       collection_name: '',
       kind: g.kind as 'entity' | 'relation',
@@ -459,23 +496,7 @@ async function toggleInject(v: GraphSchemaViewRow) {
       enabled: target,
       pack: g.pack,
       required: g.required,
-      sort_order: g.sort_order,
-    }
-  } else {
-    const src = v.override ?? v.global!
-    payload = {
-      collection_name: scope.value,
-      kind: src.kind as 'entity' | 'relation',
-      label: src.label,
-      description: v.override ? v.override.description : src.description,
-      examples: v.override ? v.override.examples : src.examples,
-      source_hint: v.override ? v.override.source_hint : src.source_hint,
-      target_hint: v.override ? v.override.target_hint : src.target_hint,
-      origin: v.override?.origin ?? 'user',
-      enabled: target,
-      pack: src.pack,
-      required: false,
-      sort_order: src.sort_order,
+      sort_order: g.sort_order ?? 0,
     }
   }
   try {
@@ -522,7 +543,7 @@ function openCreate() {
   editingRequired.value = false
   editOrigin.value = 'user'
   Object.assign(editForm, {
-    scope: scope.value,
+    scope: scope.value === '__all__' ? '' : scope.value,
     kind: activeKind.value,
     label: '',
     description: '',
