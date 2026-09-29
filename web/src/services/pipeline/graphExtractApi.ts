@@ -309,6 +309,8 @@ export interface GraphBuildRequest {
   dry_run_sample?: 'head' | 'evenly'
   mode?: 'incremental' | 'rebuild'
   cache_policy?: 'keep' | 'clear'
+  window_size?: number
+  window_overlap?: number
 }
 
 export interface GraphBuildDoneEvent {
@@ -343,6 +345,10 @@ export async function* startGraphBuildStream(
   if (request.relation_types?.length) formData.append('relation_types', JSON.stringify(request.relation_types))
   if (request.dry_run) formData.append('dry_run', 'true')
   if (request.dry_run_sample) formData.append('dry_run_sample', request.dry_run_sample)
+  if (request.window_size && request.window_size > 1) {
+    formData.append('window_size', String(request.window_size))
+    if (request.window_overlap) formData.append('window_overlap', String(request.window_overlap))
+  }
   if (request.mode) formData.append('mode', request.mode)
   if (request.cache_policy) formData.append('cache_policy', request.cache_policy)
   try {

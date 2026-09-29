@@ -269,16 +269,29 @@
 
           <div class="bg-gray-50 rounded-lg border border-gray-200 p-3 space-y-3">
             <div class="space-y-2">
-              <p class="text-sm font-semibold text-gray-800">试运行抽样方式</p>
-              <p class="text-[11px] text-gray-500">底部「试运行」只抽不写图，用于出报价与样例</p>
-              <label class="flex items-start gap-2 text-sm cursor-pointer">
-                <input type="radio" class="mt-0.5 accent-indigo-600" value="head" v-model="form.dry_run_sample" />
-                <span>前 10 块<span class="block text-[11px] text-gray-500">快速验证</span></span>
-              </label>
-              <label class="flex items-start gap-2 text-sm cursor-pointer">
-                <input type="radio" class="mt-0.5 accent-indigo-600" value="evenly" v-model="form.dry_run_sample" />
-                <span>等距抽样 10 块<span class="block text-[11px] text-gray-500">头/中/尾各取，验证更可靠</span></span>
-              </label>
+              <p class="text-sm font-semibold text-gray-800">窗口合并</p>
+              <p class="text-[11px] text-gray-500">N 个连续块合为一窗抽取；小说等切碎语料可降 ~N 倍调用并改善跨块共指</p>
+              <div class="flex items-center gap-3 text-sm">
+                <select
+                  v-model.number="form.window_size"
+                  class="px-2 py-1.5 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
+                >
+                  <option :value="1">一块一窗（默认）</option>
+                  <option :value="4">4 块一窗</option>
+                  <option :value="6">6 块一窗</option>
+                  <option :value="8">8 块一窗</option>
+                </select>
+                <label v-if="form.window_size > 1" class="flex items-center gap-1.5 text-gray-600">
+                  重叠
+                  <input
+                    v-model.number="form.window_overlap"
+                    type="number" min="0" :max="form.window_size - 1"
+                    class="w-16 px-2 py-1 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
+                  />
+                  块
+                </label>
+                <span v-if="form.window_size > 1" class="text-[11px] text-gray-500">窗口口径变化会触发该库重抽</span>
+              </div>
             </div>
 
             <div class="space-y-2 pt-1 border-t border-gray-200">
@@ -473,7 +486,7 @@
             <button
               class="px-4 py-2 text-sm font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               :disabled="!canSubmit"
-              @click="submitBuild(true)"
+              @click="openDryRunConfirm"
             >
               试运行
             </button>
@@ -481,6 +494,40 @@
               {{ form.mode === 'rebuild' ? '清空重建' : '开始构建' }}
             </button>
           </div>
+        </div>
+      </template>
+    </Dialog>
+
+    <!-- 试运行确认：抽样方式在此选择；窗口合并策略透出确认 -->
+    <Dialog v-model:visible="dryRunConfirmVisible" title="确认试运行" width="max-w-lg">
+      <div class="space-y-4 text-sm">
+        <div class="bg-gray-50 border border-gray-200 rounded-lg p-3 space-y-1.5">
+          <div class="flex justify-between"><span class="text-gray-500">目标知识库</span><span class="font-medium">{{ targetCollection }}</span></div>
+          <div class="flex justify-between"><span class="text-gray-500">切块产物</span><span class="font-medium">{{ pickedItems.length }} 份 · {{ pickedChunks.toLocaleString() }} 块</span></div>
+          <div class="flex justify-between"><span class="text-gray-500">窗口合并</span><span class="font-medium">{{ windowStrategyLabel }}</span></div>
+          <div class="flex justify-between"><span class="text-gray-500">预计抽样</span><span class="font-medium">{{ dryRunWindowCount.toLocaleString() }} 窗 · 真实调用 LLM 计费</span></div>
+        </div>
+
+        <div class="space-y-2">
+          <p class="text-sm font-semibold text-gray-800">抽样方式</p>
+          <label class="flex items-start gap-2 text-sm cursor-pointer">
+            <input type="radio" class="mt-0.5 accent-indigo-600" value="head" v-model="dryRunSample" />
+            <span>前 10 窗<span class="block text-[11px] text-gray-500">快速验证</span></span>
+          </label>
+          <label class="flex items-start gap-2 text-sm cursor-pointer">
+            <input type="radio" class="mt-0.5 accent-indigo-600" value="evenly" v-model="dryRunSample" />
+            <span>等距抽样 10 窗<span class="block text-[11px] text-gray-500">头/中/尾各取，验证更可靠</span></span>
+          </label>
+        </div>
+
+        <p class="text-xs text-gray-500 border-t border-gray-100 pt-2">
+          试运行只抽不写图、不登记产物、不写构建状态，产出报价与样例文件；结果用于人工确认后正式构建。
+        </p>
+      </div>
+      <template #footer>
+        <div class="flex justify-end gap-2">
+          <button class="btn btn-ghost" @click="dryRunConfirmVisible = false">取消</button>
+          <button class="btn btn-primary" @click="confirmDryRun">开始试运行</button>
         </div>
       </template>
     </Dialog>
@@ -893,7 +940,36 @@ const form = reactive({
   dry_run_sample: 'head' as 'head' | 'evenly',
   mode: 'incremental' as 'incremental' | 'rebuild',
   cache_policy: 'keep' as 'keep' | 'clear',
+  window_size: 1,
+  window_overlap: 0,
 })
+
+// ── 试运行确认弹窗（抽样方式在此选择，窗口合并策略透出确认）──
+const dryRunConfirmVisible = ref(false)
+const dryRunSample = ref<'head' | 'evenly'>('head')
+const pickedChunks = computed(() => pickedItems.value.reduce((s, a) => s + (a.chunk_total || 0), 0))
+const windowStrategyLabel = computed(() =>
+  form.window_size > 1
+    ? `${form.window_size} 块一窗 · 重叠 ${form.window_overlap} 块`
+    : '一块一窗（默认）',
+)
+const dryRunWindowCount = computed(() => {
+  const windows = form.window_size > 1
+    ? Math.ceil(pickedChunks.value / Math.max(1, form.window_size - form.window_overlap))
+    : pickedChunks.value
+  return Math.min(windows, 10)
+})
+
+function openDryRunConfirm() {
+  dryRunSample.value = form.dry_run_sample
+  dryRunConfirmVisible.value = true
+}
+
+function confirmDryRun() {
+  form.dry_run_sample = dryRunSample.value
+  dryRunConfirmVisible.value = false
+  submitBuild(true)
+}
 
 const dialogArtifacts = computed(() => items.value.filter((i) => i.file_alive))
 const pickedItems = computed(() =>
@@ -910,9 +986,12 @@ const pickMeta = computed(() => {
 const costLine = computed(() => {
   const chunks = pickedItems.value.reduce((s, a) => s + (a.chunk_total || 0), 0)
   if (chunks <= 0) return '请选择切块产物'
-  const sample = Math.min(chunks, 10)
+  const windows = form.window_size > 1
+    ? Math.ceil(chunks / Math.max(1, form.window_size - form.window_overlap))
+    : chunks
+  const sample = Math.min(windows, 10)
   const action = form.mode === 'rebuild' ? '清空重建' : '正式构建'
-  return `试运行抽 <b>${sample.toLocaleString()}</b> 块·不写图；${action} <b>${chunks.toLocaleString()}</b> 次·未变块 0 计费`
+  return `试运行抽 <b>${sample.toLocaleString()}</b> 窗·不写图；${action} <b>${windows.toLocaleString()}</b> 窗·未变窗 0 计费`
 })
 
 function applyDefaults() {
@@ -1111,13 +1190,21 @@ async function openBuild(item?: GraphStatusItem) {
 }
 
 const canSubmit = computed(
-  () => Boolean(targetCollection.value.trim()) && pickedItems.value.length > 0 && !jobRunning.value,
+  () =>
+    Boolean(targetCollection.value.trim()) &&
+    pickedItems.value.length > 0 &&
+    !jobRunning.value &&
+    form.window_overlap < form.window_size,
 )
 
 async function submitBuild(dryRun: boolean) {
   const collection = targetCollection.value.trim()
   if (!collection) {
     toast.warning('请填写目标知识库')
+    return
+  }
+  if (form.window_overlap >= form.window_size) {
+    toast.warning('窗口重叠数必须小于窗口大小')
     return
   }
   dialogOpen.value = false
@@ -1131,6 +1218,8 @@ async function submitBuild(dryRun: boolean) {
     dry_run_sample: form.dry_run_sample,
     mode: dryRun ? ('incremental' as const) : form.mode,
     cache_policy: form.cache_policy,
+    window_size: form.window_size,
+    window_overlap: form.window_overlap,
   }
   for await (const event of startGraphBuildStream(request)) {
     applyStreamEvent(event)
