@@ -52,6 +52,7 @@ DROP TABLE IF EXISTS
     public.cfg_vector_database,
     public.vector_database,
     public.rag_llm_cache,
+    public.graph_build_state,
     public.graph_schema_type,
     public.sys_user,
     public.cfg_users,
@@ -500,4 +501,38 @@ CREATE SEQUENCE public.rag_llm_cache_id_seq
     CACHE 1;
 ALTER SEQUENCE public.rag_llm_cache_id_seq OWNED BY public.rag_llm_cache.id;
 ALTER TABLE ONLY public.graph_schema_type ALTER COLUMN id SET DEFAULT nextval('public.graph_schema_type_id_seq'::regclass);
+
+CREATE TABLE public.graph_build_state (
+    id bigint NOT NULL,
+    graph_id character varying(256) NOT NULL,
+    doc_id character varying(256) NOT NULL,
+    doc_key character varying(512),
+    artifact_id character varying(64),
+    file_path text,
+    content_hash character varying(64),
+    schema_version character varying(128),
+    windows_total integer DEFAULT 0 NOT NULL,
+    entity_count integer DEFAULT 0 NOT NULL,
+    relation_count integer DEFAULT 0 NOT NULL,
+    prompt_template_id integer DEFAULT 0 NOT NULL,
+    built_at character varying(64),
+    extra jsonb,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT pk_graph_build_state PRIMARY KEY (id),
+    CONSTRAINT uq_graph_build_state_gid_doc UNIQUE (graph_id, doc_id)
+);
+
+CREATE INDEX ix_graph_build_state_graph_id ON public.graph_build_state USING btree (graph_id);
+
+CREATE SEQUENCE public.graph_build_state_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.graph_build_state_id_seq OWNED BY public.graph_build_state.id;
+
+ALTER TABLE ONLY public.graph_build_state ALTER COLUMN id SET DEFAULT nextval('public.graph_build_state_id_seq'::regclass);
 ALTER TABLE ONLY public.rag_llm_cache ALTER COLUMN id SET DEFAULT nextval('public.rag_llm_cache_id_seq'::regclass);

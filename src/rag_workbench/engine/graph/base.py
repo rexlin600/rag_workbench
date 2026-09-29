@@ -1,6 +1,7 @@
 """通用图存储协议与能力矩阵（G0 修订）。"""
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -33,6 +34,23 @@ def require_graph_id(graph_id: str) -> str:
     if not gid:
         raise ValueError("graph_id 不能为空：GraphStorage 读写必须带作用域以隔离知识库")
     return gid
+
+
+# 动态语义边类型（MS GraphRAG 风格）：抽取出的关系名即 Neo4j 关系类型。
+# 只保留「文字/数字/下划线/CJK」，其余连续字符折叠为 _；upper 对 CJK 为恒等；
+# Neo4j 类型字符集内安全（无反引号/注入面），经 apoc 参数化写入无拼接。
+_INVALID_EDGE_TYPE_CHARS = re.compile(r"[^\w]+", re.UNICODE)
+
+
+def sanitize_relation_edge_type(rel_type: Any) -> str:
+    """把业务关系名转成合法的 Neo4j 关系类型（UPPER_SNAKE 风格，CJK 保留）。
+
+    例：'位于' → '位于'；'works at' → 'WORKS_AT'；'' / None → 'RELATED'。
+    业务原名仍存于边的 type 属性，检索过滤与展示不受影响。
+    """
+    cleaned = _INVALID_EDGE_TYPE_CHARS.sub("_", str(rel_type or "").strip())
+    cleaned = cleaned.strip("_").upper()
+    return (cleaned or "RELATED")[:128]
 
 
 class BaseGraphStorage(ABC):
@@ -133,23 +151,6 @@ class BaseGraphStorage(ABC):
         默认未实现——后端按能力提供。
         """
         raise NotImplementedError(f"{type(self).__name__} 未实现 graph_doc_ids")
-
-    # ── 图内构建状态（:BuildState）：增量缓存/报告，事实源仍是图数据本身 ──
-    def upsert_build_state(self, graph_id: str, doc_id: str, data: Dict[str, Any]) -> None:
-        """写入/更新一份文档的构建状态（内容哈希/schema 版本等），键 = doc_id。"""
-        raise NotImplementedError(f"{type(self).__name__} 未实现 upsert_build_state")
-
-    def get_build_states(self, graph_id: str) -> Dict[str, Dict[str, Any]]:
-        """按作用域取全部构建状态：{doc_id: props}。"""
-        raise NotImplementedError(f"{type(self).__name__} 未实现 get_build_states")
-
-    def get_all_build_states(self) -> Dict[str, Dict[str, Dict[str, Any]]]:
-        """取全部构建状态：{doc_id: {graph_id: props}}（构建页跨库对账用）。"""
-        raise NotImplementedError(f"{type(self).__name__} 未实现 get_all_build_states")
-
-    def delete_build_state(self, graph_id: str, doc_id: str) -> None:
-        """删除一份文档的构建状态（键 = doc_id）。"""
-        raise NotImplementedError(f"{type(self).__name__} 未实现 delete_build_state")
 
 
 # 兼容旧名

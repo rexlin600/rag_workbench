@@ -364,7 +364,7 @@ async def _run_graph_sync(
     cache = service.cache
     # 构建状态事实源在图：从 :BuildState 读（原 graph_document_state 表已下线）
     import asyncio as _aio
-    states = await _aio.to_thread(load_build_states, storage, collection)
+    states = await _aio.to_thread(load_build_states, collection)
 
     # 清空重建：先清图；cache_policy=clear 时按该库历史 doc 精确失效（无参照回退场景全清）
     if mode == "rebuild" and not params.get("dry_run"):

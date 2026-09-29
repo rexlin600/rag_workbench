@@ -54,12 +54,12 @@ def _get_storage():
         return None
 
 
-def _load_build_states(storage) -> Dict[str, List[BuildState]]:
-    """全部 :BuildState → {doc_id: [BuildState, ...]}（一文档可建入多库）。"""
-    if storage is None:
-        return {}
+def _load_build_states() -> Dict[str, List[BuildState]]:
+    """全部构建状态（PG graph_build_state 表）→ {doc_id: [BuildState, ...]}（一文档可建入多库）。"""
     try:
-        raw = storage.get_all_build_states() or {}
+        from rag_workbench.rag.services.graph.build_state_store import get_all_build_states
+
+        raw = get_all_build_states() or {}
     except Exception as e:
         logger.warning("[图谱状态] BuildState 读取失败: %s", e)
         return {}
@@ -228,8 +228,8 @@ def build_graph_status(
         if x
     }
 
-    storage = _get_storage()
-    states_by_id = _load_build_states(storage)
+    storage = _get_storage()  # 图事实源查询（doc_presence）仍需图存储
+    states_by_id = _load_build_states()
 
     # 图事实源：按 doc_id 反查图内落点（页面行 + BuildState 行，覆盖 phantom 对账）
     presence_doc_ids = list(dict.fromkeys(
@@ -373,12 +373,11 @@ def build_graph_status(
 
 
 def list_graph_build_states() -> Dict[str, Any]:
-    """图内全部 :BuildState 节点明细（可视化用）。"""
-    storage = _get_storage()
-    if storage is None:
-        return {"items": [], "total": 0, "available": False}
+    """全部构建状态明细（PG graph_build_state 表，可视化用）。"""
     try:
-        raw = storage.get_all_build_states() or {}
+        from rag_workbench.rag.services.graph.build_state_store import get_all_build_states
+
+        raw = get_all_build_states() or {}
     except Exception as e:
         logger.warning("[图谱状态] BuildState 明细读取失败: %s", e)
         return {"items": [], "total": 0, "available": False}

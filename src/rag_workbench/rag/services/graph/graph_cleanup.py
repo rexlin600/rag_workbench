@@ -39,12 +39,13 @@ async def cleanup_graph_for_collection(
 
     scope = collection_name.strip()
 
-    # 0. 先取图内构建状态的 doc_ids（缓存精确失效的参照；clear_graph 会一并删除）
+    # 0. 先取构建状态（PG graph_build_state 表）的 doc_ids（缓存精确失效的参照）
     storage = None
     doc_ids = []
     try:
-        storage = GraphStorageFactory.get_storage("neo4j", {})
-        states = storage.get_build_states(scope) or {}
+        from rag_workbench.rag.services.graph.build_state_store import get_build_states
+
+        states = get_build_states(scope) or {}
         doc_ids = [
             str(p.get("doc_id") or "")
             for p in states.values() if p.get("doc_id")
@@ -53,7 +54,7 @@ async def cleanup_graph_for_collection(
         logger.warning("[图谱清理] 构建状态读取失败 collection=%s 错误=%s", scope, e)
     result["states_deleted"] = len(doc_ids)
 
-    # 1. 清图（DETACH DELETE 命中该 graph_id 的全部节点，含 :BuildState）
+    # 1. 清图（DETACH DELETE 命中该 graph_id 的全部节点与边）
     try:
         if storage is None:
             storage = GraphStorageFactory.get_storage("neo4j", {})

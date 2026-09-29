@@ -265,31 +265,50 @@ def test_drift_flag_detection():
     assert drift_flag(0, 0) is None               # 都空（异常但非漂移信号）
 
 
-# ── 图内构建状态 :BuildState（替代 graph_document_state 表）─────
+# ── 构建状态外置 PG（graph_build_state 表，原 :BuildState 图内节点已下线）──
 
 
-def test_build_state_roundtrip_in_graph():
-    st = InMemoryGraphStorage()
-    # 键 = doc_id（P0-16）
-    st.upsert_build_state("kb", "d1", {
-        "doc_id": "d1", "content_hash": "a" * 32,
-        "schema_version": "v1", "entity_count": 7,
+def test_build_state_roundtrip_in_pg(tmp_path, monkeypatch):
+    from sqlalchemy import create_engine, select
+    from sqlalchemy.orm import sessionmaker
+    from sqlmodel import SQLModel
+
+    from rag_workbench.rag.models.graph_build_state import GraphBuildState
+    from rag_workbench.rag.services.graph.build_state_store import GraphBuildStateService
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'gbs.db'}")
+    SQLModel.metadata.create_all(engine, tables=[GraphBuildState.__table__])
+    session = sessionmaker(bind=engine)()
+    svc = GraphBuildStateService(session)
+
+    # 键 = (graph_id, doc_id)；未知键进 extra 兜底
+    svc.upsert("kb", "d1", {
+        "doc_id": "d1", "doc_key": "d.jsonl", "content_hash": "a" * 32,
+        "schema_version": "v1", "entity_count": 7, "legacy_field": "x",
     })
-    got = st.get_build_states("kb")["d1"]
+    got = svc.get_states("kb")["d1"]
     assert got["doc_id"] == "d1" and got["graph_id"] == "kb"
-    assert st.get_all_build_states()["d1"]["kb"]["content_hash"] == "a" * 32
+    assert got["content_hash"] == "a" * 32 and got["entity_count"] == 7
+    assert got["legacy_field"] == "x"
+    assert svc.get_all_states()["d1"]["kb"]["schema_version"] == "v1"
 
-    states = load_build_states(st, "kb")
+    # 重复 upsert 走更新（唯一约束防重复行）
+    svc.upsert("kb", "d1", {"doc_id": "d1", "content_hash": "b" * 32, "entity_count": 8})
+    rows = session.execute(select(GraphBuildState)).scalars().all()
+    assert len(rows) == 1 and rows[0].entity_count == 8 and rows[0].content_hash == "b" * 32
+
+    # load_build_states（同步计划入口）读 PG store
+    monkeypatch.setattr(
+        "rag_workbench.rag.services.graph.build_state_store.get_build_states",
+        lambda gid: svc.get_states(gid),
+    )
+    states = load_build_states("kb")
     assert states["d1"].collection_name == "kb"
-    assert states["d1"].entity_count == 7
+    assert states["d1"].entity_count == 8
 
-    st.delete_build_state("kb", "d1")
-    assert st.get_build_states("kb") == {}
-
-    # clear_graph 一并清掉 :BuildState（collection 删除路径）
-    st.upsert_build_state("kb", "d1", {"doc_id": "d1", "content_hash": "a" * 32})
-    st.clear_graph("kb")
-    assert st.get_build_states("kb") == {}
+    svc.delete("kb", "d1")
+    assert svc.get_states("kb") == {}
+    engine.dispose()
 
 
 # ── 以图为准：状态弱校验 + missing 态（G1b v2.1）──────────────
@@ -354,7 +373,7 @@ class _SyncExtractStub:
 
 
 @pytest.mark.asyncio
-async def test_sync_run_skip_build_cleanup_and_cache_discipline():
+async def test_sync_run_skip_build_cleanup_and_cache_discipline(monkeypatch):
     from rag_workbench.rag.services.graph.graph_sync_service import (
         GraphSyncService,
         SyncItem,
@@ -366,10 +385,16 @@ async def test_sync_run_skip_build_cleanup_and_cache_discipline():
     svc = GraphSyncService(
         extract_service=extract, storage=storage, cache=cache, schema_version="v1"
     )
-    storage.upsert_build_state("kb", "dA", {
-        "doc_id": "dA", "doc_key": "a.jsonl", "content_hash": "h" * 32,
-        "schema_version": "v1", "entity_count": 1, "relation_count": 1,
-    })
+    # 构建状态已外置 PG：打桩记录 upsert/delete（不触真实库）
+    state_writes, state_deletes = [], []
+    monkeypatch.setattr(
+        "rag_workbench.rag.services.graph.build_state_store.upsert_build_state",
+        lambda gid, doc_id, props: state_writes.append(doc_id),
+    )
+    monkeypatch.setattr(
+        "rag_workbench.rag.services.graph.build_state_store.delete_build_state",
+        lambda gid, doc_id: state_deletes.append(doc_id),
+    )
     items = [
         SyncItem(artifact_id="a1", doc_key="a.jsonl", doc_id="dA", file_path="/tmp/none", action="skip"),
         SyncItem(artifact_id="b1", doc_key="b.jsonl", doc_id="dB", file_path="/tmp/none2", action="build"),
@@ -380,8 +405,9 @@ async def test_sync_run_skip_build_cleanup_and_cache_discipline():
 
     assert res.skipped == 1 and res.cleaned == 1
     assert extract.runs == ["/tmp/none2"]  # skip 不重抽、cleanup 不调 LLM
-    assert "dB" in storage.get_build_states("kb")  # build 写 BuildState
-    assert "dA" in storage.get_build_states("kb")  # skip 不动状态
+    assert state_writes == ["dB"]  # build 写状态
+    assert "dA" not in state_writes and "dA" not in state_deletes  # skip 不动状态
+    assert state_deletes == ["dC"]  # cleanup 删状态
     # 缓存纪律：只有 cleanup 失效缓存；build 不清（P0-2）
     assert cache.invalidated == [["dC"]]
 
@@ -419,10 +445,14 @@ def test_build_graph_status_document_level(monkeypatch, tmp_path):
     _write_chunk_jsonl(chunk_file2, _rows(3))
 
     st = InMemoryGraphStorage()
-    st.upsert_build_state("kb", "d1", {
+    states_payload = {"d1": {"kb": {
         "doc_id": "d1", "doc_key": "a.jsonl", "content_hash": "a" * 32,
         "schema_version": "v1", "entity_count": 2, "relation_count": 1,
-    })
+    }}}
+    monkeypatch.setattr(
+        "rag_workbench.rag.services.graph.build_state_store.get_all_build_states",
+        lambda: states_payload,
+    )
     st.upsert_node("kb", "e1", {"name": "x", "sources": [{"doc_id": "d1", "chunk_id": "c1"}]})
     monkeypatch.setattr(gss, "_get_storage", lambda: st)
 
@@ -464,10 +494,16 @@ class _FakeExtractService:
 
 
 @pytest.mark.asyncio
-async def test_cleanup_keeps_cache_on_update_clears_on_delete():
+async def test_cleanup_keeps_cache_on_update_clears_on_delete(monkeypatch):
     from rag_workbench.rag.services.graph.graph_sync_service import (
         GraphSyncService,
         SyncItem,
+    )
+
+    state_deletes: list = []
+    monkeypatch.setattr(
+        "rag_workbench.rag.services.graph.build_state_store.delete_build_state",
+        lambda gid, doc_id: state_deletes.append(doc_id),
     )
 
     storage = InMemoryGraphStorage()
@@ -484,6 +520,7 @@ async def test_cleanup_keeps_cache_on_update_clears_on_delete():
     await svc._cleanup("kb", item, keep_state=True)
     assert cache.invalidated == []
 
-    # 删除/清理路径：失效该文档缓存
+    # 删除/清理路径：失效该文档缓存 + 删 PG 状态
     await svc._cleanup("kb", item, keep_state=False)
     assert cache.invalidated == [["d1"]]
+    assert state_deletes == ["d1"]

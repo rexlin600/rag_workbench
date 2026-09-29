@@ -1,4 +1,13 @@
-"""Neo4j 通用图存储（G0）：参数化 Cypher + graph_id 隔离。"""
+"""Neo4j 通用图存储（G0）：参数化 Cypher + graph_id 隔离。
+
+关系建模（MS GraphRAG 风格，动态语义边类型）：
+- 关系的 Neo4j 边类型 = 抽取关系名经 sanitize_relation_edge_type 净化（如 :任职 / :WORKS_AT），
+  经 apoc.merge.relationship 参数化写入；业务原名保留在边的 type 属性。
+- 实体/关系的业务字段（quote/description/keywords/strength/置信度等）全部为
+  一等属性（SET e += $props），不再打包 props_json。
+- 构建状态不入图：BuildState 由 PostgreSQL graph_build_state 表承载
+  （rag/services/graph/build_state_store.py）。
+"""
 from __future__ import annotations
 
 import json
@@ -12,21 +21,25 @@ from rag_workbench.engine.graph.base import (
     EdgeRef,
     GraphStorageCapability,
     require_graph_id,
+    sanitize_relation_edge_type,
 )
 
 logger = logging.getLogger(__name__)
 
 # 图谱属性索引（幂等建一次）：MERGE 主键 / 类型过滤 / 按文档清理都依赖，
-# 无索引时每次 upsert 全库扫，全量构建不可用（G1b A6）
+# 无索引时每次 upsert 全库扫，全量构建不可用（G1b A6）。
+# 关系不再建类型索引：动态边类型下无固定 token 可建，遍历均从实体索引起跳。
 _INDEX_STATEMENTS = (
     "CREATE INDEX graph_entity_gid_id IF NOT EXISTS FOR (e:Entity) ON (e.graph_id, e.id)",
     "CREATE INDEX graph_entity_gid_type IF NOT EXISTS FOR (e:Entity) ON (e.graph_id, e.type)",
     "CREATE INDEX graph_chunk_gid_doc IF NOT EXISTS FOR (c:Chunk) ON (c.graph_id, c.doc_id)",
-    "CREATE INDEX graph_rel_gid_type IF NOT EXISTS FOR ()-[r:REL]-() ON (r.graph_id, r.type)",
-    "CREATE INDEX graph_buildstate_gid_docid IF NOT EXISTS FOR (b:BuildState) ON (b.graph_id, b.doc_id)",
     "CREATE INDEX graph_entity_start_time IF NOT EXISTS FOR (e:Entity) ON (e.start_time)",
 )
 _indexes_ready = False
+
+# properties() 里属于存储系统而非业务 props 的键（读回业务 props 时剔除）
+_NODE_SYSTEM_KEYS = {"graph_id", "id", "name", "type", "aliases"}
+_EDGE_SYSTEM_KEYS = {"graph_id", "id", "type", "confidence", "sources_json"}
 
 
 def _ensure_indexes(session) -> None:
@@ -56,6 +69,27 @@ def _parse_sources_field(raw: Any) -> List[Dict[str, Any]]:
     except json.JSONDecodeError:
         return []
     return [s for s in (data or []) if isinstance(s, dict)]
+
+
+def _flat_props(props: Any) -> Dict[str, Any]:
+    """业务 props 扁平化为一等属性：仅保留标量与标量列表（Neo4j 属性约束）。"""
+    out: Dict[str, Any] = {}
+    for key, value in dict(props or {}).items():
+        if value is None or isinstance(value, (bool, int, float, str)):
+            out[key] = value
+        elif isinstance(value, (list, tuple)) and all(
+            v is None or isinstance(v, (bool, int, float, str)) for v in value
+        ):
+            out[key] = list(value)
+        # dict 等复杂结构无法作一等属性：丢弃（溯源类走 sources_json，时间类走 native）
+    return out
+
+
+def _strip_keys(raw: Any, system_keys: set) -> Dict[str, Any]:
+    props = dict(raw or {})
+    for key in system_keys:
+        props.pop(key, None)
+    return props
 
 
 class Neo4jGraphStorage(BaseGraphStorage):
@@ -120,7 +154,7 @@ class Neo4jGraphStorage(BaseGraphStorage):
                 name=data.get("name") or nid,
                 type=data.get("type") or "",
                 aliases=list(data.get("aliases") or []),
-                props_json=json.dumps(data.get("props") or {}, ensure_ascii=False),
+                props=_flat_props(data.get("props")),
                 native=dict(data.get("native") or {}),
                 sources=sources if isinstance(sources, list) else [],
             )
@@ -156,38 +190,46 @@ class Neo4jGraphStorage(BaseGraphStorage):
         eid = (edge_id or "").strip()
         if not eid:
             raise ValueError("edge_id 不能为空")
+        biz_type = str(data.get("type") or "")
+        rel_type = sanitize_relation_edge_type(biz_type)
         with self._session() as session:
             _ensure_indexes(session)
             # 读改写合并溯源：同关系跨文档/跨次构建只增不减
+            # （动态边类型下按边 id 属性定位，不限定类型）
             prev = session.run(
-                "MATCH ()-[r:REL {graph_id: $graph_id, id: $id}]->() "
-                "RETURN r.sources_json AS sj LIMIT 1",
-                graph_id=gid, id=eid,
+                "MATCH (a:Entity {graph_id: $graph_id, id: $from_id})-[r]->"
+                "(b:Entity {graph_id: $graph_id, id: $to_id}) "
+                "WHERE r.id = $id RETURN r.sources_json AS sj LIMIT 1",
+                graph_id=gid, from_id=source_id, to_id=target_id, id=eid,
             ).single()
             merged_sources = self._merge_sources(
                 prev.get("sj") if prev else None, data.get("sources") or []
             )
             session.run(
-                T.UPSERT_RELATION_V2,
+                T.UPSERT_RELATION_DYNAMIC,
                 graph_id=gid,
                 id=eid,
                 from_id=source_id,
                 to_id=target_id,
-                type=data.get("type") or "",
+                rel_type=rel_type,
+                type=biz_type,
                 confidence=float(data.get("confidence") or 1.0),
-                props_json=json.dumps(data.get("props") or {}, ensure_ascii=False),
+                props=_flat_props(data.get("props")),
                 sources_json=_sources_json(merged_sources),
             )
 
     def graph_stats(self, graph_id: str) -> Dict[str, int]:
-        """图谱规模统计（实体/关系/Chunk/文档数），图谱构建页状态栏用。"""
+        """图谱规模统计（实体/关系/Chunk/文档数），图谱构建页状态栏用。
+
+        关系按「带 graph_id 属性的边」统计——SOURCED_FROM 无该属性，天然排除。
+        """
         gid = require_graph_id(graph_id)
         with self._session() as session:
             entities = session.run(
                 "MATCH (e:Entity {graph_id: $gid}) RETURN count(e) AS n", gid=gid
             ).single().get("n")
             relations = session.run(
-                "MATCH ()-[r:REL {graph_id: $gid}]->() RETURN count(r) AS n", gid=gid
+                "MATCH ()-[r]->() WHERE r.graph_id = $gid RETURN count(r) AS n", gid=gid
             ).single().get("n")
             chunks = session.run(
                 "MATCH (c:Chunk {graph_id: $gid}) RETURN count(c) AS n", gid=gid
@@ -260,58 +302,6 @@ class Neo4jGraphStorage(BaseGraphStorage):
             ).data()
         return [str(r["doc_id"]) for r in rows if r.get("doc_id")]
 
-    # ── 图内构建状态（:BuildState）：替代台账表的事实源载体 ──────
-    def upsert_build_state(self, graph_id: str, doc_id: str, data: Dict[str, Any]) -> None:
-        gid = require_graph_id(graph_id)
-        key = (doc_id or "").strip()
-        if not key:
-            raise ValueError("doc_id 不能为空")
-        props = {k: v for k, v in dict(data or {}).items() if v is not None}
-        props["graph_id"] = gid
-        props["doc_id"] = key
-        with self._session() as session:
-            _ensure_indexes(session)
-            session.run(
-                "MERGE (b:BuildState {graph_id: $graph_id, doc_id: $doc_id}) "
-                "SET b += $props",
-                graph_id=gid, doc_id=key, props=props,
-            )
-
-    def get_build_states(self, graph_id: str) -> Dict[str, Dict[str, Any]]:
-        gid = require_graph_id(graph_id)
-        with self._session() as session:
-            rows = session.run(
-                "MATCH (b:BuildState {graph_id: $graph_id}) RETURN properties(b) AS p",
-                graph_id=gid,
-            ).data()
-        out: Dict[str, Dict[str, Any]] = {}
-        for r in rows:
-            node = dict(r.get("p") or {})
-            key = str(node.get("doc_id") or "")
-            if key:
-                out[key] = node
-        return out
-
-    def get_all_build_states(self) -> Dict[str, Dict[str, Dict[str, Any]]]:
-        with self._session() as session:
-            rows = session.run("MATCH (b:BuildState) RETURN properties(b) AS p").data()
-        out: Dict[str, Dict[str, Dict[str, Any]]] = {}
-        for r in rows:
-            node = dict(r.get("p") or {})
-            gid = str(node.get("graph_id") or "")
-            key = str(node.get("doc_id") or "")
-            if gid and key:
-                out.setdefault(key, {})[gid] = node
-        return out
-
-    def delete_build_state(self, graph_id: str, doc_id: str) -> None:
-        gid = require_graph_id(graph_id)
-        with self._session() as session:
-            session.run(
-                "MATCH (b:BuildState {graph_id: $graph_id, doc_id: $doc_id}) DELETE b",
-                graph_id=gid, doc_id=(doc_id or "").strip(),
-            )
-
     def has_node(self, graph_id: str, node_id: str) -> bool:
         return self.get_node(graph_id, node_id) is not None
 
@@ -322,11 +312,7 @@ class Neo4jGraphStorage(BaseGraphStorage):
                 """
                 MATCH (e:Entity {graph_id: $graph_id, id: $id})
                 RETURN e.id AS id, e.name AS name, e.type AS type,
-                       coalesce(e.aliases, []) AS aliases,
-                       coalesce(e.props_json, '{}') AS props_json,
-                       e.start_time AS start_time, e.end_time AS end_time,
-                       e.time_raw AS time_raw, e.time_granularity AS time_granularity,
-                       e.is_relative AS is_relative
+                       coalesce(e.aliases, []) AS aliases, properties(e) AS props
                 """,
                 graph_id=gid,
                 id=node_id,
@@ -346,16 +332,8 @@ class Neo4jGraphStorage(BaseGraphStorage):
         return out
 
     def _node_record_to_data(self, session, graph_id: str, record) -> Dict[str, Any]:
-        props_raw = record.get("props_json") or "{}"
-        try:
-            props = json.loads(props_raw) if isinstance(props_raw, str) else {}
-        except json.JSONDecodeError:
-            props = {}
-        # 原生时间属性（可索引/范围查询）合并回 props，检索侧无需区分存储位置
-        for _k in ("start_time", "end_time", "time_raw", "time_granularity", "is_relative"):
-            _v = record.get(_k)
-            if _v is not None:
-                props.setdefault(_k, _v)
+        # 业务 props = 节点全量属性剔除系统键（时间等一等属性天然包含在内）
+        props = _strip_keys(record.get("props"), _NODE_SYSTEM_KEYS)
         eid = record["id"]
         sources = [
             {
@@ -380,10 +358,10 @@ class Neo4jGraphStorage(BaseGraphStorage):
         with self._session() as session:
             result = session.run(
                 """
-                MATCH (n:Entity {graph_id: $graph_id, id: $id})-[r:REL]-(m:Entity {graph_id: $graph_id})
+                MATCH (n:Entity {graph_id: $graph_id, id: $id})-[r]-(m:Entity {graph_id: $graph_id})
                 WHERE r.graph_id = $graph_id
                 RETURN r.id AS edge_id, r.type AS type, r.confidence AS confidence,
-                       coalesce(r.props_json, '{}') AS props_json,
+                       properties(r) AS props,
                        coalesce(r.sources_json, '[]') AS sources_json,
                        startNode(r).id AS source_id, endNode(r).id AS target_id,
                        m.id AS neighbor_id
@@ -393,16 +371,11 @@ class Neo4jGraphStorage(BaseGraphStorage):
             )
             refs: List[EdgeRef] = []
             for rec in result:
-                props_raw = rec.get("props_json") or "{}"
-                try:
-                    props = json.loads(props_raw) if isinstance(props_raw, str) else {}
-                except json.JSONDecodeError:
-                    props = {}
                 data = {
                     "id": rec["edge_id"],
                     "type": rec.get("type") or "",
                     "confidence": float(rec.get("confidence") or 1.0),
-                    "props": props,
+                    "props": _strip_keys(rec.get("props"), _EDGE_SYSTEM_KEYS),
                     "sources": _parse_sources_field(rec.get("sources_json")),
                     "source_id": rec["source_id"],
                     "target_id": rec["target_id"],
@@ -450,7 +423,8 @@ class Neo4jGraphStorage(BaseGraphStorage):
         with self._session() as session:
             session.run(
                 """
-                MATCH ()-[r:REL {graph_id: $graph_id, id: $id}]->()
+                MATCH ()-[r]->()
+                WHERE r.graph_id = $graph_id AND r.id = $id
                 DELETE r
                 """,
                 graph_id=gid,
@@ -462,7 +436,7 @@ class Neo4jGraphStorage(BaseGraphStorage):
 
         - 关系：解析 sources_json 按 doc_id 过滤（非子串匹配），有剩余来源则
           只扣减该文档来源并回写，无剩余才删——多来源关系不再被整条误删；
-        - 实体：删该文档的 SOURCED_FROM 边；无剩余溯源且无 REL 边才删节点
+        - 实体：删该文档的 SOURCED_FROM 边；无剩余溯源且无关系边才删节点
           （有边的实体保留，防端点回填后悬空，N5 保护）；
         - Chunk 节点随文档删除。
         """
@@ -474,8 +448,8 @@ class Neo4jGraphStorage(BaseGraphStorage):
             _ensure_indexes(session)
             rows = session.run(
                 """
-                MATCH ()-[r:REL {graph_id: $graph_id}]->()
-                WHERE r.sources_json CONTAINS $doc_id
+                MATCH ()-[r]->()
+                WHERE r.graph_id = $graph_id AND r.sources_json CONTAINS $doc_id
                 RETURN elementId(r) AS eid, r.sources_json AS sj
                 """,
                 graph_id=gid,
@@ -488,7 +462,7 @@ class Neo4jGraphStorage(BaseGraphStorage):
                 remaining = [s for s in sources if s.get("doc_id") != doc_id]
                 if remaining:
                     session.run(
-                        "MATCH ()-[r:REL]-() WHERE elementId(r) = $eid "
+                        "MATCH ()-[r]-() WHERE elementId(r) = $eid "
                         "SET r.sources_json = $sj",
                         eid=row["eid"],
                         sj=_sources_json(remaining),
@@ -496,7 +470,7 @@ class Neo4jGraphStorage(BaseGraphStorage):
                     kept_total += 1
                 else:
                     session.run(
-                        "MATCH ()-[r:REL]-() WHERE elementId(r) = $eid DELETE r",
+                        "MATCH ()-[r]-() WHERE elementId(r) = $eid DELETE r",
                         eid=row["eid"],
                     )
                     removed_rels += 1
@@ -510,7 +484,7 @@ class Neo4jGraphStorage(BaseGraphStorage):
         )
 
     def clear_graph(self, graph_id: str) -> None:
-        """清空作用域内全部节点与边（DETACH DELETE 级联移除 REL）。"""
+        """清空作用域内全部节点与边（DETACH DELETE 级联移除关系边）。"""
         gid = require_graph_id(graph_id)
         with self._session() as session:
             session.run(

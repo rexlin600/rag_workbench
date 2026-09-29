@@ -124,9 +124,11 @@ class BuildState:
         }
 
 
-def load_build_states(storage, collection_name: str) -> Dict[str, BuildState]:
-    """从图加载该作用域的全部构建状态，键为 doc_key。"""
-    rows = storage.get_build_states(collection_name) or {}
+def load_build_states(collection_name: str) -> Dict[str, BuildState]:
+    """从 PG（graph_build_state 表）加载该作用域的全部构建状态，键为 doc_key。"""
+    from rag_workbench.rag.services.graph.build_state_store import get_build_states
+
+    rows = get_build_states(collection_name) or {}
     return {
         key: (val if isinstance(val, BuildState) else BuildState.from_props(collection_name, val))
         for key, val in rows.items()
@@ -326,9 +328,9 @@ class GraphSyncService:
         if not keep_state and not self.service.dry_run:
             import asyncio
 
-            await asyncio.to_thread(
-                self.storage.delete_build_state, collection_name, item.doc_id
-            )
+            from rag_workbench.rag.services.graph.build_state_store import delete_build_state
+
+            await asyncio.to_thread(delete_build_state, collection_name, item.doc_id)
 
     async def _run_storage_delete(self, collection_name: str, doc_id: str) -> None:
         import asyncio
@@ -356,6 +358,8 @@ class GraphSyncService:
             prompt_template_id=self.template_id or 0,
             built_at=datetime.now().isoformat(timespec="seconds"),
         )
+        from rag_workbench.rag.services.graph.build_state_store import upsert_build_state
+
         await asyncio.to_thread(
-            self.storage.upsert_build_state, collection_name, item.doc_id, state.to_props()
+            upsert_build_state, collection_name, item.doc_id, state.to_props()
         )
