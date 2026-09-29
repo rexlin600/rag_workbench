@@ -162,7 +162,7 @@ MODE_PATH_SETS: Dict[str, set] = {
 MODE_MILESTONES: Dict[str, str] = {
     "vector": "",
     "hybrid": "",
-    "local": "G2",
+    "local": "",  # G2 上线：图局部检索（实体链接 → 受限展开 → 证据块）
     "global": "G3",
     "graph": "G3",
     "mix": "G4",
@@ -210,7 +210,18 @@ def build_mode_context(
     if not paths:
         reasons.append("请求模式无可用路径，fail-open 回退 hybrid")
         paths = set(MODE_PATH_SETS[DEFAULT_RETRIEVAL_MODE])
-    effective = requested if paths == MODE_PATH_SETS[requested] else _closest_mode(paths)
+    if paths == MODE_PATH_SETS[requested]:
+        effective = requested
+    else:
+        effective = _closest_mode(paths)
+        if MODE_PATH_SETS.get(effective) != paths:
+            # 收缩后无同名模式预设（如 mix 剔除 graph_global 后剩三路径）：
+            # 治理不变式「模式=路径的显式集合」要求执行路径必须等于某个
+            # 命名预设——按 hybrid 口径收敛路径集合，杜绝「名字叫 hybrid
+            # 实际多跑一条图路」的名字/路径漂移
+            reasons.append("收缩后无同名模式预设，按 hybrid 口径执行")
+            paths = set(MODE_PATH_SETS[DEFAULT_RETRIEVAL_MODE])
+            effective = DEFAULT_RETRIEVAL_MODE
     return {
         "requested_mode": requested,
         "effective_mode": effective,

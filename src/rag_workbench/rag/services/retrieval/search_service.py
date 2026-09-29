@@ -391,7 +391,17 @@ async def search(
     # 配额补召回任务（混合检索路径与主检索并行启动，降级时取消）
     quota_task: Optional[asyncio.Task] = None
 
-    if request.sparse_only:
+    if request.graph_only:
+        # 纯图路（G2 local 模式契约）：无向量/稀疏检索，主池为空；
+        # 图证据块经 must-recall 通道在尾部统一汇入（精排池合并 / 头部保送）
+        results = []
+        skip_similarity_threshold = True
+        logger.info(
+            "[检索] 模式=纯图路（local） 图证据块=%d 精排=%s",
+            len([m for m in (must_recall_items or []) if m.id]),
+            bool(request.rerank_provider),
+        )
+    elif request.sparse_only:
         logger.info(
             "[检索] 模式=全库稀疏检索 提供方=%s db=%s collection=%s top_k=%d",
             request.provider, request.vector_db_name, request.collection_name, _vector_top_k,

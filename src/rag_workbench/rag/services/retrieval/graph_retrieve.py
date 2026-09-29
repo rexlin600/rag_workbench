@@ -56,6 +56,80 @@ def resolve_graph_id(retrieval_config: Any, kb_snapshot: Optional[Dict[str, Any]
     )
 
 
+_MAX_LINKED_ENTITIES = 8
+
+
+def link_query_entities(
+    adapter: GraphDomainAdapter,
+    graph_id: str,
+    query_text: str,
+    *,
+    max_entities: int = _MAX_LINKED_ENTITIES,
+) -> Tuple[List[Any], Dict[str, Any]]:
+    """问句实体链接（G2）：候选名精确匹配为主 + 跨度去重叠选优。
+
+    链接策略：extract_entity_candidates 产出的候选名（无分隔中文问句依赖
+    子串爆炸生成）一次性交给 ``link_entities`` 做大小写不敏感精确匹配
+    （name/aliases）。命中后按「出现位置早者优先、跨度长者优先」贪心选取
+    互不重叠的命中跨度——同一句里「韩立」与包含它的更长实体只保留更长者，
+    避免 substring 噪声实体挤占展开配额。
+
+    Returns:
+        (选中实体列表, 链接 trace)；未链接到返回 ([], trace)。
+    """
+    names = extract_entity_candidates(query_text)
+    if not names:
+        return [], {"strategy": "exact+deoverlap", "candidates": 0, "linked": 0}
+
+    linked = adapter.link_entities(graph_id, names)
+    if not linked:
+        return [], {
+            "strategy": "exact+deoverlap",
+            "candidates": len(names),
+            "linked": 0,
+        }
+
+    lowered = (query_text or "").lower()
+    # 每个实体取其在问句中的最佳命中跨度（位置最早、名字最长）
+    spans: List[Tuple[int, int, Any]] = []  # (start, -length, entity)
+    for ent in linked:
+        variants = [str(ent.name or "")] + [str(a) for a in (ent.aliases or []) if a]
+        best: Optional[Tuple[int, int]] = None  # (start, length)
+        for v in variants:
+            if not v:
+                continue
+            idx = lowered.find(v.lower())
+            if idx < 0:
+                continue
+            length = len(v)
+            if best is None or idx < best[0] or (idx == best[0] and length > best[1]):
+                best = (idx, length)
+        if best is not None:
+            spans.append((best[0], -best[1], ent))
+
+    # 贪心去重叠：位置早者优先，同位置长跨度优先
+    spans.sort(key=lambda s: (s[0], s[1]))
+    selected: List[Any] = []
+    occupied_until = -1
+    for start, neg_len, ent in spans:
+        if start < occupied_until:
+            continue  # 与已选跨度重叠，丢弃
+        occupied_until = start - neg_len
+        selected.append(ent)
+        if len(selected) >= max_entities:
+            break
+
+    return selected, {
+        "strategy": "exact+deoverlap",
+        "candidates": len(names),
+        "linked": len(linked),
+        "selected": [
+            {"name": e.name, "type": getattr(e, "type", ""), "id": e.id}
+            for e in selected
+        ],
+    }
+
+
 def _collect_sync(
     adapter: GraphDomainAdapter,
     graph_id: str,
@@ -63,12 +137,11 @@ def _collect_sync(
     hops: int,
     limit: int,
     edge_types: Optional[List[str]],
-) -> List[VectorSearchResultItem]:
-    """同步链路：link → expand → serialize → 证据块（Neo4j 驱动为同步 IO）。"""
-    names = extract_entity_candidates(query_text)
-    linked = adapter.link_entities(graph_id, names) if names else []
+) -> Tuple[List[VectorSearchResultItem], Dict[str, Any]]:
+    """同步链路：link（去重叠选优）→ expand → serialize → 证据块 + 链接 trace。"""
+    linked, link_trace = link_query_entities(adapter, graph_id, query_text)
     if not linked:
-        return []
+        return [], link_trace
 
     subgraph = adapter.expand(
         graph_id,
@@ -98,7 +171,7 @@ def _collect_sync(
                 },
             )
         )
-    return items
+    return items, link_trace
 
 
 async def retrieve_graph_evidence(
@@ -133,7 +206,7 @@ async def retrieve_graph_evidence(
             getattr(retrieval_config, "graph_edge_type_allowlist", None) or []
         )
 
-        items = await asyncio.to_thread(
+        items, link_trace = await asyncio.to_thread(
             _collect_sync, adapter, graph_id, query_text, hops, limit, edge_types or None
         )
         return items, {
@@ -141,6 +214,7 @@ async def retrieve_graph_evidence(
             "graph_id": graph_id,
             "hops": hops,
             "block_count": len(items),
+            "link": link_trace,
         }
     except Exception as e:  # fail-open：图路缺席不阻塞主链
         logger.exception("[图检索] fail-open 错误=%s", e)
@@ -169,7 +243,7 @@ async def assemble_candidates(
     if not (graph_id or "").strip():
         return [], {"status": "no_link", "reason": "graph_id 为空"}
     try:
-        items = await asyncio.to_thread(
+        items, link_trace = await asyncio.to_thread(
             _collect_sync, adapter, graph_id, query_text, hops, limit, edge_types
         )
         if min_confidence is not None:
@@ -183,6 +257,7 @@ async def assemble_candidates(
             "graph_id": graph_id,
             "hops": hops,
             "block_count": len(items),
+            "link": link_trace,
         }
     except Exception as e:  # fail-open：图路缺席不阻塞主链
         logger.exception("[图检索] assemble_candidates fail-open 错误=%s", e)

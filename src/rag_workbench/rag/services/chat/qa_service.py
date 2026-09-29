@@ -1377,6 +1377,9 @@ class DocumentQAService:
         if mode_paths is None:
             mode_paths = {"dense"} | ({"sparse"} if retrieval_config.enable_hybrid_search else set())
         enable_hybrid = "sparse" in mode_paths
+        # 纯图路（local 模式）：路径集合不含 dense/sparse，候选池完全由
+        # 图证据块构成，检索层跳过嵌入与向量库访问
+        graph_only = not (mode_paths & {"dense", "sparse"})
         # 开启混合检索 / Rerank / 父块注入时均需要更宽的候选窗口
         # （父块注入会按 parent_id 去重收缩条数，需候选池回补）
         need_wider_recall = enable_rerank or enable_hybrid or enable_parent_context
@@ -1404,6 +1407,7 @@ class DocumentQAService:
             offset=request.offset,
             # 混合检索配置：sparse 路径在当前模式路径集合中才启用 RRF 融合
             enable_hybrid_search=enable_hybrid,
+            graph_only=graph_only,
             hybrid_fallback_strategy=retrieval_config.hybrid_fallback_strategy,
             sparse_quota_terms=retrieval_config.sparse_quota_terms,
             sparse_quota_top_k=retrieval_config.sparse_quota_top_k,

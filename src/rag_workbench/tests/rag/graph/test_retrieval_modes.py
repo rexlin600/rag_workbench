@@ -97,14 +97,21 @@ def test_plan_matrix_local_with_graph():
 
 
 def test_milestone_gating_blocks_unlaunched_modes():
-    """G1 内未上线模式一律收缩为 hybrid（可见但不可用）。"""
-    for mode in RETRIEVAL_MODES:
-        if not MODE_MILESTONES.get(mode):
-            continue
+    """未上线模式按可用集收缩（G2 起 local 已毕业，graph 收缩到 local 半边）。"""
+    expected = {
+        # graph_global 全门控 → 空 → fail-open hybrid
+        "global": ("hybrid", {"dense", "sparse"}),
+        # graph_local 已上线：graph 剔除 graph_global 后命中 local 预设
+        "graph": ("local", {"graph_local"}),
+        # mix 剔除 graph_global 后剩三路径无同名预设 → 按 hybrid 口径收敛
+        "mix": ("hybrid", {"dense", "sparse"}),
+    }
+    for mode, (eff, paths) in expected.items():
+        assert MODE_MILESTONES.get(mode), f"{mode} 应仍在门控中"
         ctx, _ = _plan_ids(mode, graph_available=True)
-        assert ctx["effective_mode"] == "hybrid"
-        assert ctx["mode_paths"] == {"dense", "sparse"}
-        assert any("开发中" in r or "未上线" in r for r in ctx["shrink_reasons"])
+        assert ctx["effective_mode"] == eff, mode
+        assert ctx["mode_paths"] == paths, mode
+        assert any("开发中" in r or "未上线" in r for r in ctx["shrink_reasons"]), mode
 
 
 def test_launched_modes_unaffected_by_gating():
