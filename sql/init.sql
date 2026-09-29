@@ -30,9 +30,10 @@ INSERT INTO public.cfg_llm_config (id, provider, provider_display_name, model_na
 OVERRIDING SYSTEM VALUE
 VALUES (24, 'Z.ai', '智谱AI-CodingPlan', 'glm-5.3-flash', 'GLM-5.3-flash', 'chat', 'GLM-5.3-Flash/GLM-5.3-FlashX 是 GLM-5 系列首个原生多模态模型，以极致低成本架构实现超越 GLM-5.2 的更强智能：', 'https://open.bigmodel.cn/api/coding/paas/v4', '', NULL, NULL, 'bearer', true, true, true, false, 1000000, 1000000, 128000, NULL, '{"top_p": 0.95, "max_tokens": 4096, "temperature": 1}', '{"thinking": {"type": "enabled"}}', 'null', false, 0, '2026-09-24 09:29:25.283882', '2026-09-24 09:44:20.734', false);
 
+-- 内置默认向量库：本服务启动连接的 PostgreSQL（pgvector 扩展）
 INSERT INTO public.cfg_vector_database (id, provider, provider_display_name, vector_db_name, vector_db_display_name, description, is_local, parameters, enable, hybrid_support, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
-VALUES (1, 'Chroma', 'Chroma', 'Chroma', 'Chroma', '开源向量数据库，轻量级易用，默认Docker部署', true, '[]', false, 'none', '2025-12-23 22:17:47', '2026-05-15 18:13:51', false);
+VALUES (1, 'PostgreSQL', 'PostgreSQL', 'PostgreSQL', 'PostgreSQL (pgvector)', '默认向量数据库：本服务启动连接的 PostgreSQL（pgvector 扩展），连接信息继承服务配置', true, '[]', true, 'none', '2025-12-23 22:17:47', '2026-05-15 18:13:51', false);
 
 INSERT INTO public.cfg_vector_database (id, provider, provider_display_name, vector_db_name, vector_db_display_name, description, is_local, parameters, enable, hybrid_support, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE

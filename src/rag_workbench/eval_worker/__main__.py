@@ -168,7 +168,10 @@ def main() -> None:
             requeue=True,
             message="worker 进程停止，构建已重新排队，worker 启动后自动续跑（已抽取窗口命中缓存）",
         )
-        asyncio.run(close_database())
+        # 不调用 close_database()：全局引擎的池化连接绑定在已关闭的主事件循环上，
+        # 跨循环 dispose 必然触发 asyncpg "Event loop is closed" 噪音堆栈
+        #（sqlalchemy 逐连接记 ERROR 后强制回收，功能无损但很吵）。
+        # 连接由进程退出统一回收，这里直接跳过优雅关闭。
         if interrupted:
             os._exit(0)
         logger.info("[Worker] 已退出 worker=%s", worker_id)

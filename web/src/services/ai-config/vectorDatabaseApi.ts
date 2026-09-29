@@ -19,6 +19,53 @@ export interface VectorDatabase {
 
 export type VectorDatabaseListResponse = ListResponse<VectorDatabase>
 
+/** 类型目录字段 schema（对齐 WeKnora VectorStoreFieldInfo） */
+export interface VectorStoreFieldInfo {
+  name: string
+  type: 'string' | 'number' | 'boolean'
+  required?: boolean
+  sensitive?: boolean
+  default?: string | number | boolean
+  description?: string
+  immutable?: boolean
+  min?: number
+  max?: number
+  enum?: string[]
+}
+
+/** 向量数据库类型（GET /vector-databases/types） */
+export interface VectorStoreTypeInfo {
+  type: string
+  display_name: string
+  description?: string
+  /** 内置默认库（随服务自动注册，不可删除） */
+  builtin?: boolean
+  /** 连接信息继承本服务配置，无需填写 */
+  use_default_connection?: boolean
+  /** 检索引擎三件套是否已适配；false 时仅支持注册与连接测试 */
+  runtime_ready?: boolean
+  connection_fields: VectorStoreFieldInfo[]
+  index_fields?: VectorStoreFieldInfo[]
+}
+
+/** 查询支持的向量数据库类型目录 */
+export async function getVectorStoreTypes(): Promise<VectorStoreTypeInfo[]> {
+  const res = await api.get<{ success: boolean; data: VectorStoreTypeInfo[] }>('/api/v1/vector-databases/types')
+  return res?.data ?? []
+}
+
+/** 测试向量数据库连接（真实探针，按类型分发） */
+export async function testVectorStoreConnection(
+  type: string,
+  parameters: Record<string, unknown>
+): Promise<{ ok: boolean; message: string }> {
+  const res = await api.post<{ success: boolean; data: { ok: boolean; message: string } }>(
+    '/api/v1/vector-databases/test-connection',
+    { type, parameters }
+  )
+  return res?.data ?? { ok: false, message: '无响应' }
+}
+
 /**
  * 分页查询向量数据库列表
  */
@@ -83,4 +130,14 @@ export async function disableVectorDatabase(
   vectorDbName: string
 ): Promise<{ success: boolean; data: VectorDatabase }> {
   return api.patch(`/api/v1/vector-databases/${provider}/${vectorDbName}/disable`)
+}
+
+/**
+ * 删除向量数据库（内置 PostgreSQL 默认库会被后端拒绝）
+ */
+export async function deleteVectorDatabase(
+  provider: string,
+  vectorDbName: string
+): Promise<{ success: boolean; message?: string }> {
+  return api.delete(`/api/v1/vector-databases/${provider}/${vectorDbName}`)
 }

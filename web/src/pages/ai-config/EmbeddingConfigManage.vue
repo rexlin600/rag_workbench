@@ -119,9 +119,9 @@
       </div>
     </div>
 
-    <!-- 新增/编辑对话框 -->
+    <!-- 新增/编辑对话框：左右两栏（左基础信息、右模型参数），字段全宽 -->
     <div v-if="showDrawer" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div class="bg-white rounded-2xl shadow-xl w-full max-w-xl max-h-[90vh] flex flex-col" @click.stop>
+      <div class="bg-white rounded-2xl shadow-xl w-full max-w-5xl max-h-[92vh] flex flex-col" @click.stop>
         <!-- 标题栏 -->
         <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-white shrink-0">
           <h3 class="text-lg font-semibold text-gray-900">{{ editing ? '编辑' : '新增' }}嵌入模型</h3>
@@ -132,116 +132,113 @@
 
         <!-- 表单 -->
         <div class="flex-1 overflow-y-auto px-6 py-5 bg-gradient-to-br from-gray-50/50 to-white">
-          <form @submit.prevent="handleSave" class="space-y-4">
-            <!-- 基础信息 -->
-            <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
-              <h4 class="text-sm font-semibold text-gray-700 mb-3">基础信息</h4>
-              <div class="space-y-3">
-                <div class="grid grid-cols-2 gap-3">
-                  <div>
-                    <label class="label-sm">供应商标识 <span class="text-red-500">*</span></label>
-                    <input v-model="form.provider" class="input-sm" placeholder="如 Alibaba" />
-                  </div>
-                  <div>
-                    <label class="label-sm">供应商显示名称 <span class="text-red-500">*</span></label>
-                    <input v-model="form.provider_display_name" class="input-sm" placeholder="如 阿里云" />
-                  </div>
+          <form @submit.prevent="handleSave">
+            <div class="grid grid-cols-2 gap-5 items-start">
+              <!-- 左栏：基础信息（字段全宽堆叠） -->
+              <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50 space-y-3">
+                <h4 class="text-sm font-semibold text-gray-700">基础信息</h4>
+                <div>
+                  <label class="label-sm">服务商 <span class="text-red-500">*</span></label>
+                  <ProviderSelect v-model="form.provider" :options="providerSelectOptions" @update:model-value="onProviderChange" />
+                  <CatalogModelHint :provider="providerOf(form.provider)" />
                 </div>
-                <div class="grid grid-cols-2 gap-3">
-                  <div>
-                    <label class="label-sm">模型名称 <span class="text-red-500">*</span></label>
-                    <input v-model="form.model_name" class="input-sm font-mono" placeholder="如 text-embedding-v4" />
-                  </div>
-                  <div>
-                    <label class="label-sm">模型显示名称 <span class="text-red-500">*</span></label>
-                    <input v-model="form.model_display_name" class="input-sm" placeholder="如 text-embedding-v4" />
-                  </div>
+                <div>
+                  <label class="label-sm">供应商显示名称 <span class="text-red-500">*</span></label>
+                  <input v-model="form.provider_display_name" class="input-sm w-full" placeholder="选择服务商后自动带出" />
                 </div>
-                <div class="grid grid-cols-2 gap-3">
-                  <div>
-                    <label class="label-sm">Base URL</label>
-                    <input v-model="form.base_url" class="input-sm" placeholder="API 端点" />
-                  </div>
-                  <div>
-                    <label class="label-sm">API Key 环境变量 <span class="text-gray-400 font-normal">（可选）</span></label>
-                    <input v-model="form.api_key_env" class="input-sm font-mono" placeholder="留空按供应商自动识别" />
-                  </div>
+                <div>
+                  <label class="label-sm">模型名称 <span class="text-red-500">*</span> <span class="text-gray-400 font-normal">（可搜索目录）</span></label>
+                  <input v-model="form.model_name" @input="applyEnabled = true" class="input-sm w-full font-mono" list="embedding-catalog-models" placeholder="如 text-embedding-v4" />
+                  <datalist id="embedding-catalog-models">
+                    <option v-for="m in listedModels(form.provider)" :key="m.id" :value="m.id">{{ m.name }}</option>
+                  </datalist>
+                  <CatalogModelHint :model="matchedModel" />
+                </div>
+                <div>
+                  <label class="label-sm">模型显示名称 <span class="text-red-500">*</span></label>
+                  <input v-model="form.model_display_name" class="input-sm w-full" placeholder="如 text-embedding-v4" />
+                </div>
+                <div>
+                  <label class="label-sm">Base URL</label>
+                  <input v-model="form.base_url" class="input-sm w-full" placeholder="选择服务商后自动带出" />
+                </div>
+                <div>
+                  <label class="label-sm">API Key 环境变量 <span class="text-gray-400 font-normal">（可选）</span></label>
+                  <input v-model="form.api_key_env" class="input-sm w-full font-mono" placeholder="留空按供应商自动识别" />
                 </div>
                 <div>
                   <label class="label-sm">描述</label>
                   <textarea v-model="form.description" rows="2" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm resize-none bg-white transition-all"></textarea>
                 </div>
               </div>
-            </div>
 
-            <!-- 模型参数 -->
-            <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
-              <h4 class="text-sm font-semibold text-gray-700 mb-3">模型参数</h4>
-              <div class="space-y-3">
+              <!-- 右栏：模型参数 -->
+              <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
+                <h4 class="text-sm font-semibold text-gray-700 mb-3">模型参数 <span class="text-xs font-normal text-gray-400">（选中目录模型后自动带出）</span></h4>
+                <div class="space-y-3">
+                  <!-- 维度 Tag-Input -->
+                  <div>
+                    <div class="flex items-center justify-between mb-1">
+                      <label class="label-sm">支持的向量维度</label>
+                      <div class="flex gap-1">
+                        <button type="button" @click="addPresetDims([1024, 2048, 1536, 768, 512, 256, 128, 64])" class="preset-chip">Qwen3 全系</button>
+                        <button type="button" @click="addPresetDims([1024, 768, 512, 256, 128, 64])" class="preset-chip">text-v3</button>
+                        <button type="button" @click="addPresetDims([1024])" class="preset-chip">BGE</button>
+                        <button type="button" @click="form.dimensions = []" class="preset-chip">清空</button>
+                      </div>
+                    </div>
+                    <!-- Tag 容器：点击内部空白也能聚焦输入框 -->
+                    <div
+                      class="flex flex-wrap gap-1.5 items-center min-h-[42px] px-2.5 py-2 border border-gray-300 rounded-lg bg-white focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-blue-400 cursor-text transition-all"
+                      @click="focusDimInput"
+                    >
+                      <span
+                        v-for="(d, idx) in form.dimensions"
+                        :key="idx"
+                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 text-xs font-mono border border-indigo-200 select-none"
+                      >
+                        {{ d }}
+                        <button
+                          type="button"
+                          @click.stop="removeDim(idx)"
+                          class="text-indigo-400 hover:text-red-500 leading-none font-bold transition-colors"
+                        >×</button>
+                      </span>
+                      <input
+                        ref="dimInputRef"
+                        v-model="dimInput"
+                        @keydown.enter.prevent="addDim"
+                        @keydown.space.prevent="addDim"
+                        @keydown="onDimKeydown"
+                        @blur="addDim"
+                        @paste.prevent="onDimPaste"
+                        type="text"
+                        inputmode="numeric"
+                        placeholder="输入维度，Enter 添加"
+                        class="flex-1 min-w-[120px] outline-none text-xs font-mono bg-transparent placeholder-gray-400"
+                      />
+                    </div>
+                    <p class="mt-1 text-xs text-gray-400">输入数字后按 Enter / 空格 / 逗号添加；支持粘贴逗号分隔的多个值</p>
+                  </div>
 
-                <!-- 维度 Tag-Input -->
-                <div>
-                  <div class="flex items-center justify-between mb-1">
-                    <label class="label-sm">支持的向量维度</label>
-                    <div class="flex gap-1">
-                      <button type="button" @click="addPresetDims([1024, 2048, 1536, 768, 512, 256, 128, 64])" class="preset-chip">Qwen3 全系</button>
-                      <button type="button" @click="addPresetDims([1024, 768, 512, 256, 128, 64])" class="preset-chip">text-v3</button>
-                      <button type="button" @click="addPresetDims([1024])" class="preset-chip">BGE</button>
-                      <button type="button" @click="form.dimensions = []" class="preset-chip">清空</button>
+                  <div class="grid grid-cols-2 gap-3">
+                    <div>
+                      <label class="label-sm">最大输入长度（Tokens）</label>
+                      <input v-model.number="form.max_input_length" type="number" class="input-sm w-full" placeholder="如 8192" />
+                    </div>
+                    <div class="flex items-end pb-1">
+                      <label class="flex items-center gap-2 cursor-pointer">
+                        <input v-model="form.is_local" type="checkbox" class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500" />
+                        <span class="text-sm text-gray-700">本地模型</span>
+                      </label>
                     </div>
                   </div>
-                  <!-- Tag 容器：点击内部空白也能聚焦输入框 -->
-                  <div
-                    class="flex flex-wrap gap-1.5 items-center min-h-[42px] px-2.5 py-2 border border-gray-300 rounded-lg bg-white focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-blue-400 cursor-text transition-all"
-                    @click="focusDimInput"
-                  >
-                    <span
-                      v-for="(d, idx) in form.dimensions"
-                      :key="idx"
-                      class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 text-xs font-mono border border-indigo-200 select-none"
-                    >
-                      {{ d }}
-                      <button
-                        type="button"
-                        @click.stop="removeDim(idx)"
-                        class="text-indigo-400 hover:text-red-500 leading-none font-bold transition-colors"
-                      >×</button>
-                    </span>
-                    <input
-                      ref="dimInputRef"
-                      v-model="dimInput"
-                      @keydown.enter.prevent="addDim"
-                      @keydown.space.prevent="addDim"
-                      @keydown="onDimKeydown"
-                      @blur="addDim"
-                      @paste.prevent="onDimPaste"
-                      type="text"
-                      inputmode="numeric"
-                      placeholder="输入维度，Enter 添加"
-                      class="flex-1 min-w-[120px] outline-none text-xs font-mono bg-transparent placeholder-gray-400"
-                    />
-                  </div>
-                  <p class="mt-1 text-xs text-gray-400">输入数字后按 Enter / 空格 / 逗号添加；支持粘贴逗号分隔的多个值</p>
                 </div>
-
-                <div class="grid grid-cols-2 gap-3">
-                  <div>
-                    <label class="label-sm">最大输入长度（Tokens）</label>
-                    <input v-model.number="form.max_input_length" type="number" class="input-sm" placeholder="如 8192" />
-                  </div>
-                  <div class="flex items-end pb-1">
-                    <label class="flex items-center gap-2 cursor-pointer">
-                      <input v-model="form.is_local" type="checkbox" class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500" />
-                      <span class="text-sm text-gray-700">本地模型</span>
-                    </label>
-                  </div>
-                </div>
-
               </div>
             </div>
 
             <!-- 按钮 -->
-            <div class="flex justify-end gap-3 pt-3 border-t border-gray-200">
+            <div class="flex justify-end gap-3 pt-4 mt-4 border-t border-gray-200">
               <button @click="closeDrawer" type="button" class="inline-flex items-center justify-center rounded-xl border-2 border-gray-300 bg-white px-5 py-2 text-sm font-semibold text-gray-700 shadow-sm transition-all hover:bg-gray-50 hover:border-gray-400 h-9">取消</button>
               <button type="submit" :disabled="saving" class="btn">
                 {{ saving ? '保存中...' : '保存' }}
@@ -269,10 +266,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { Plus, RefreshCw, X } from 'lucide-vue-next'
 import PageHead from '@/components/ui/PageHead.vue'
+import CatalogModelHint from '@/components/ai-config/CatalogModelHint.vue'
+import ProviderSelect, { type ProviderOption } from '@/components/ai-config/ProviderSelect.vue'
 import { useToast } from '@/composables/useToast'
+import { useModelCatalog } from '@/composables/useModelCatalog'
 import { getEmbeddingModels, createEmbeddingModel, updateEmbeddingModel, deleteEmbeddingModel, type EmbeddingModel } from '@/services/ai-config/embeddingModelApi'
 
 const toast = useToast()
@@ -289,6 +289,21 @@ const deleting = ref(false)
 const dimInput = ref('')
 const dimInputRef = ref<HTMLInputElement | null>(null)
 
+// ---- 模型目录：服务商 → 模型级联 ----
+const { providers, providerOf, listedModels, findModel, defaultBaseUrl } = useModelCatalog('embedding')
+
+/** 服务商下拉选项：中文名优先，带图标 */
+const providerSelectOptions = computed<ProviderOption[]>(() =>
+  providers.value.map((p) => ({
+    value: p.value,
+    label: p.labels?.['zh-CN'] || p.label,
+    icon_url: p.icon_url,
+  })),
+)
+
+// 自托管网关默认按本地部署处理
+const SELF_HOSTED_PROVIDERS = new Set(['generic', 'gpustack', 'litellm'])
+
 const defaultForm = () => ({
   provider: '', provider_display_name: '', model_name: '', model_display_name: '',
   description: '', base_url: '', api_key_env: '',
@@ -297,6 +312,42 @@ const defaultForm = () => ({
   is_local: false,
 })
 const form = ref(defaultForm())
+
+// 目录匹配与自动带出（与 LLM 页一致的交互守卫）
+const matchedModel = computed(() => findModel(form.value.provider, form.value.model_name))
+const appliedModelId = ref('')
+const applyEnabled = ref(false)
+
+watch(matchedModel, (entry) => {
+  const id = entry?.id ?? ''
+  if (!applyEnabled.value || !entry || id === appliedModelId.value) return
+  appliedModelId.value = id
+  // 通配家族命中：只带出能力参数，显示名称保留给用户（家族名不是模型名）
+  if (!entry.pattern_only) {
+    form.value.model_display_name = entry.name || form.value.model_display_name
+  }
+  if (entry.dimension) form.value.dimensions = [entry.dimension]
+  if (entry.context_window) form.value.max_input_length = entry.context_window
+})
+
+const onProviderChange = () => {
+  applyEnabled.value = true
+  appliedModelId.value = ''
+  // 清空上一家服务商代入的数据，避免交叉影响
+  form.value.model_name = ''
+  form.value.model_display_name = ''
+  form.value.dimensions = []
+  form.value.max_input_length = null
+  if (form.value.description.startsWith('目录模型：')) form.value.description = ''
+  const provider = providerOf(form.value.provider)
+  // Base URL / 环境变量无条件重置后再带出：新服务商没有默认值时必须清空，
+  // 不能残留上一家的端点
+  form.value.base_url = provider ? defaultBaseUrl(form.value.provider) : ''
+  form.value.api_key_env = provider?.api_key_env_default || ''
+  if (!provider) return
+  form.value.provider_display_name = provider.labels?.['zh-CN'] || provider.label
+  form.value.is_local = SELF_HOSTED_PROVIDERS.has(provider.value)
+}
 
 const load = async () => {
   loading.value = true
@@ -309,13 +360,17 @@ const openCreate = () => {
   editing.value = null
   form.value = defaultForm()
   dimInput.value = ''
+  appliedModelId.value = ''
+  applyEnabled.value = false
   showDrawer.value = true
 }
 const openEdit = (item: EmbeddingModel) => {
   editing.value = item
+  // 兼容历史数据：目录内已知厂商统一归一到标准 id（大小写别名）
+  const known = providerOf(item.provider)
   form.value = {
     ...defaultForm(),
-    provider: item.provider,
+    provider: known ? known.value : item.provider,
     provider_display_name: item.provider_display_name,
     model_name: item.model_name,
     model_display_name: item.model_display_name,
@@ -327,6 +382,9 @@ const openEdit = (item: EmbeddingModel) => {
     is_local: item.is_local,
   }
   dimInput.value = ''
+  // 已有值不回填覆盖；用户手动改服务商/模型后才恢复自动带出
+  appliedModelId.value = matchedModel.value?.id ?? ''
+  applyEnabled.value = false
   showDrawer.value = true
 }
 const closeDrawer = () => { showDrawer.value = false; editing.value = null }

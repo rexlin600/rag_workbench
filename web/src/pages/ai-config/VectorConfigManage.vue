@@ -1,6 +1,6 @@
 <template>
   <div class="flex flex-col h-full">
-    <PageHead title="向量数据库" subtitle="管理向量数据库提供商及其连接参数">
+    <PageHead title="向量数据库" subtitle="注册与管理向量数据库实例，默认内置 PostgreSQL（本服务数据库）">
       <template #meta>
         <div class="flex items-center gap-2">
           <button
@@ -17,7 +17,7 @@
             class="btn btn-primary"
           >
             <Plus class="h-4 w-4" />
-            新增配置
+            新增数据库
           </button>
         </div>
       </template>
@@ -29,9 +29,9 @@
           <table class="w-full border-collapse">
             <thead>
               <tr class="border-b border-gray-200 bg-gray-50/50 hover:bg-gray-50/80">
-                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">供应商</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">数据库</th>
-                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">部署类型</th>
+                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">类型</th>
+                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">部署方式</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">混合检索</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">描述</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">状态</th>
@@ -57,77 +57,54 @@
                 class="border-b border-gray-200 transition-colors hover:bg-gray-50/50"
               >
                 <td class="h-12 px-4 align-middle text-sm">
-                  <div class="font-medium text-gray-900">{{ item.provider_display_name }}</div>
-                  <div class="text-xs text-gray-400 font-mono">{{ item.provider }}</div>
+                  <div class="flex items-center gap-2">
+                    <span class="font-medium text-gray-900">{{ item.vector_db_display_name }}</span>
+                    <span v-if="isBuiltin(item)" class="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200">DEFAULT</span>
+                  </div>
+                  <div class="text-xs text-gray-400 font-mono">{{ item.vector_db_name }}</div>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
-                  <div class="font-medium text-gray-900">{{ item.vector_db_display_name }}</div>
-                  <div class="text-xs text-gray-400 font-mono">{{ item.vector_db_name }}</div>
+                  <div class="text-gray-700">{{ item.provider_display_name }}</div>
+                  <div class="text-xs text-gray-400 font-mono">{{ item.provider }}</div>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
                   <span
                     :class="item.is_local ? 'bg-blue-100 text-blue-800' : 'bg-purple-100 text-purple-800'"
-                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
+                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium whitespace-nowrap"
                   >
                     {{ item.is_local ? '本地' : '云端' }}
                   </span>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
                   <span
-                    :class="item.hybrid_support === 'native' ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-500'"
-                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
-                    :title="item.hybrid_support === 'native' ? '支持 BM25 + 向量 RRF 混合检索' : '仅支持纯向量检索'"
+                    :class="item.hybrid_support === 'native' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-gray-50 text-gray-500 border-gray-200'"
+                    class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border whitespace-nowrap"
                   >
-                    {{ item.hybrid_support === 'native' ? '✓ 混合检索' : '仅向量' }}
+                    {{ item.hybrid_support === 'native' ? '原生混合' : '纯向量' }}
                   </span>
                 </td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-500 max-w-[200px]">
-                  <div class="truncate">{{ item.description || '-' }}</div>
+                <td class="h-12 px-4 align-middle text-sm text-gray-500">
+                  <div class="truncate max-w-[240px]" :title="item.description || ''">{{ item.description || '-' }}</div>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
-                  <div class="flex items-center gap-2">
-                    <span
-                      :class="item.enable ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'"
-                      class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
-                    >
-                      {{ item.enable ? '启用' : '禁用' }}
-                    </span>
-                    <span v-if="Array.isArray(item.parameters) && item.parameters.length > 0"
-                      class="inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-amber-50 text-amber-700 border border-amber-200 font-mono"
-                      :title="(item.parameters as any[]).map((p: any) => p.name || p.label).join(', ')"
-                    >
-                      {{ (item.parameters as any[]).length }} 个参数
-                    </span>
-                  </div>
+                  <span
+                    :class="item.enable ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'"
+                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium whitespace-nowrap"
+                  >
+                    {{ item.enable ? '启用' : '禁用' }}
+                  </span>
                 </td>
-                <td class="h-12 px-4 align-middle text-left text-sm">
-                  <div class="flex items-center gap-2">
+                <td class="h-12 px-4 align-middle text-sm">
+                  <div class="flex items-center gap-2 whitespace-nowrap">
+                    <button @click="openEdit(item)" class="text-blue-600 hover:text-blue-900 hover:underline text-sm font-medium">编辑</button>
+                    <button @click="handleTestFromList(item)" class="text-indigo-600 hover:text-indigo-900 hover:underline text-sm font-medium">测试连接</button>
+                    <button v-if="item.enable" @click="handleToggle(item)" class="text-orange-600 hover:text-orange-900 hover:underline text-sm font-medium">禁用</button>
+                    <button v-else @click="handleToggle(item)" class="text-green-600 hover:text-green-900 hover:underline text-sm font-medium">启用</button>
                     <button
-                      @click="openEdit(item)"
-                      class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors text-blue-600 hover:text-blue-900 hover:underline h-9 px-3"
-                    >
-                      编辑
-                    </button>
-                    <button
+                      v-if="!isBuiltin(item)"
                       @click="confirmDelete(item)"
-                      class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors text-red-600 hover:text-red-900 hover:underline h-9 px-3"
-                    >
-                      删除
-                    </button>
-                    <button
-                      v-if="item.enable"
-                      @click="handleToggle(item)"
-                      class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors text-orange-600 hover:text-orange-900 hover:underline h-9 px-3"
-                    >
-                      禁用
-                    </button>
-                    <button
-                      v-else
-                      @click="handleToggle(item)"
-                      class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors text-green-600 hover:text-green-900 hover:underline h-9 px-3"
-                    >
-                      启用
-                    </button>
+                      class="text-red-600 hover:text-red-900 hover:underline text-sm font-medium"
+                    >删除</button>
                   </div>
                 </td>
               </tr>
@@ -137,109 +114,145 @@
       </div>
     </div>
 
-    <!-- 新增/编辑对话框 -->
-    <div
-      v-if="showDrawer"
-      class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4"
-    >
-      <div
-        class="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col"
-        @click.stop
-      >
+    <!-- 新增/编辑对话框：左右两栏（左基础信息、右连接配置） -->
+    <div v-if="showDrawer" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+      <div class="bg-white rounded-2xl shadow-xl w-full max-w-5xl max-h-[92vh] flex flex-col" @click.stop>
         <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-white shrink-0">
-          <h3 class="text-lg font-semibold text-gray-900">{{ editing ? '编辑' : '新增' }}向量数据库</h3>
+          <h3 class="text-lg font-semibold text-gray-900">{{ editing ? '编辑' : '添加' }}向量数据库</h3>
           <button @click="closeDrawer" type="button" class="text-gray-400 hover:text-gray-600 transition-colors p-1 hover:bg-gray-100 rounded-lg">
             <X class="w-5 h-5" />
           </button>
         </div>
 
         <div class="flex-1 overflow-y-auto px-6 py-5 bg-gradient-to-br from-gray-50/50 to-white">
-          <form @submit.prevent="handleSave" class="space-y-4">
-            <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
-              <h4 class="text-sm font-semibold text-gray-700 mb-3">基础信息</h4>
-              <div class="space-y-4">
-                <div class="grid grid-cols-2 gap-4">
-                  <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">供应商标识 <span class="text-red-500">*</span></label>
-                    <input v-model="form.provider" class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white transition-all" />
-                  </div>
-                  <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">供应商显示名称 <span class="text-red-500">*</span></label>
-                    <input v-model="form.provider_display_name" class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white transition-all" />
-                  </div>
-                </div>
-                <div class="grid grid-cols-2 gap-4">
-                  <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">数据库名称 <span class="text-red-500">*</span></label>
-                    <input v-model="form.vector_db_name" class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white transition-all font-mono" />
-                  </div>
-                  <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">数据库显示名称 <span class="text-red-500">*</span></label>
-                    <input v-model="form.vector_db_display_name" class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white transition-all" />
+          <form @submit.prevent="handleSave">
+            <div class="grid grid-cols-2 gap-5 items-start">
+              <!-- 左栏：基础信息 -->
+              <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50 space-y-3">
+                <h4 class="text-sm font-semibold text-gray-700">基础信息</h4>
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">引擎类型 <span class="text-red-500">*</span></label>
+                  <ProviderSelect
+                    v-if="!legacyMode"
+                    v-model="form.type"
+                    :options="typeOptions"
+                    @update:model-value="onTypeChange"
+                  />
+                  <input v-else v-model="form.provider" disabled class="w-full px-2.5 py-2 border border-gray-200 rounded-lg bg-gray-100 text-xs font-mono text-gray-500" />
+                  <div v-if="selectedType" class="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-gray-500">
+                    <span>{{ selectedType.description }}</span>
+                    <span
+                      v-if="selectedType.runtime_ready"
+                      class="inline-flex items-center px-1.5 py-0.5 rounded border border-emerald-200 bg-emerald-50 text-emerald-700"
+                    >检索引擎已适配</span>
+                    <span
+                      v-else
+                      class="inline-flex items-center px-1.5 py-0.5 rounded border border-amber-200 bg-amber-50 text-amber-700"
+                    >检索引擎适配中，当前可注册与测试连接</span>
                   </div>
                 </div>
                 <div>
-                  <label class="block text-sm font-medium text-gray-700 mb-2">描述</label>
-                  <textarea v-model="form.description" rows="2" class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm resize-none bg-white transition-all"></textarea>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">显示名称 <span class="text-red-500">*</span></label>
+                  <input v-model="form.vector_db_display_name" class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs bg-white transition-all" placeholder="选择引擎类型后自动带出" />
                 </div>
-                <label class="flex items-center gap-2 cursor-pointer">
-                  <input v-model="form.is_local" type="checkbox" class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500" />
-                  <span class="text-sm text-gray-700">本地数据库</span>
-                </label>
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">描述</label>
+                  <textarea v-model="form.description" rows="3" class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs resize-none bg-white transition-all"></textarea>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div class="flex items-end pb-1">
+                    <label class="flex items-center gap-2 cursor-pointer">
+                      <input v-model="form.is_local" type="checkbox" class="w-3.5 h-3.5 text-blue-600 border-gray-300 rounded" />
+                      <span class="text-xs text-gray-700">本地部署</span>
+                    </label>
+                  </div>
+                  <div class="flex items-end pb-1">
+                    <label class="flex items-center gap-2 cursor-pointer">
+                      <input v-model="form.hybrid_support" true-value="native" false-value="none" type="checkbox" class="w-3.5 h-3.5 text-blue-600 border-gray-300 rounded" />
+                      <span class="text-xs text-gray-700">原生混合检索（BM25 + 向量 RRF）</span>
+                    </label>
+                  </div>
+                </div>
               </div>
-            </div>
 
-            <!-- 混合检索能力配置 -->
-            <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
-              <h4 class="text-sm font-semibold text-gray-700 mb-3">混合检索能力</h4>
+              <!-- 右栏：连接配置 + 测试 -->
               <div class="space-y-3">
-                <div>
-                  <label class="block text-sm font-medium text-gray-700 mb-2">BM25 混合检索支持级别</label>
-                  <select
-                    v-model="form.hybrid_support"
-                    class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white transition-all"
-                  >
-                    <option value="none">不支持混合检索（纯向量检索）</option>
-                    <option value="native">原生支持（BM25 + 向量 RRF 融合）</option>
-                  </select>
-                </div>
-                <!-- 提示信息 -->
-                <div v-if="form.hybrid_support === 'native'" class="rounded-lg p-3 text-xs" :class="hybridHint.cls">
-                  <p class="font-medium mb-1">{{ hybridHint.title }}</p>
-                  <p>{{ hybridHint.detail }}</p>
-                </div>
-                <div v-else class="rounded-lg p-3 bg-gray-50 border border-gray-200 text-xs text-gray-500">
-                  当前配置为仅向量检索模式，启用混合检索可提升关键词相关性召回效果。
+                <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50 space-y-3">
+                  <div class="flex items-center justify-between">
+                    <h4 class="text-sm font-semibold text-gray-700">连接配置</h4>
+                    <button
+                      type="button"
+                      :disabled="testing"
+                      @click="handleTestConnection"
+                      class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-300 bg-white text-xs font-medium text-indigo-700 hover:bg-indigo-50 transition-colors disabled:opacity-50"
+                    >
+                      <Loader2 v-if="testing" class="h-3.5 w-3.5 animate-spin" />
+                      {{ testing ? '测试中...' : '测试连接' }}
+                    </button>
+                  </div>
+                  <p
+                    v-if="testResult"
+                    class="rounded-lg px-3 py-2 text-xs border"
+                    :class="testResult.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-red-50 border-red-200 text-red-600'"
+                  >{{ testResult.message }}</p>
+                  <p v-if="selectedType?.use_default_connection" class="rounded-lg px-3 py-2 text-xs bg-blue-50 border border-blue-200 text-blue-700">
+                    内置默认库：主机留空即继承本服务数据库连接（DATABASE_URL），无需填写。
+                  </p>
+
+                  <div v-if="!legacyMode" class="space-y-3">
+                    <div v-for="field in allFields" :key="field.name">
+                      <label class="block text-xs font-medium text-gray-600 mb-1">
+                        {{ field.name }}
+                        <span v-if="field.required" class="text-red-500">*</span>
+                        <span class="text-gray-400 font-normal">（{{ field.description || field.type }}）</span>
+                      </label>
+                      <!-- boolean -->
+                      <label v-if="field.type === 'boolean'" class="flex items-center gap-2 cursor-pointer">
+                        <input
+                          v-model="fieldValues[field.name]"
+                          type="checkbox"
+                          class="w-3.5 h-3.5 text-blue-600 border-gray-300 rounded"
+                        />
+                        <span class="text-xs text-gray-600">启用</span>
+                      </label>
+                      <!-- enum select -->
+                      <select
+                        v-else-if="field.enum?.length"
+                        v-model="fieldValues[field.name]"
+                        class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs bg-white transition-all"
+                      >
+                        <option v-for="opt in field.enum" :key="opt" :value="opt">{{ opt }}</option>
+                      </select>
+                      <!-- number / password / string -->
+                      <input
+                        v-else
+                        v-model="fieldValues[field.name]"
+                        :type="field.sensitive ? 'password' : (field.type === 'number' ? 'number' : 'text')"
+                        :min="field.min"
+                        :max="field.max"
+                        class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs bg-white transition-all font-mono"
+                      />
+                    </div>
+                    <p v-if="!allFields.length" class="text-xs text-gray-400">该类型无额外连接参数</p>
+                  </div>
+
+                  <!-- 历史自定义配置：保留 JSON 编辑 -->
+                  <div v-else class="space-y-2">
+                    <p class="text-xs text-amber-600">该配置来自历史版本（类型不在当前目录中），仅支持以 JSON 维护参数。</p>
+                    <textarea
+                      v-model="form.parametersStr"
+                      rows="8"
+                      spellcheck="false"
+                      class="w-full px-2.5 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs font-mono bg-white transition-all resize-y"
+                      :class="paramsError ? 'border-red-400' : 'border-gray-300'"
+                    ></textarea>
+                    <p v-if="paramsError" class="text-xs text-red-500">{{ paramsError }}</p>
+                  </div>
                 </div>
               </div>
             </div>
 
-            <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
-              <div class="flex items-center justify-between mb-2">
-                <h4 class="text-sm font-semibold text-gray-700">连接参数 <span class="text-xs font-normal text-gray-400">（JSON 数组，定义该数据库所需的连接字段）</span></h4>
-                <div class="flex gap-1.5">
-                  <button type="button" @click="formatParams" class="px-2 py-0.5 text-xs rounded border border-gray-200 bg-white text-gray-600 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 transition-colors">格式化</button>
-                  <button type="button" @click="validateParams" class="px-2 py-0.5 text-xs rounded border border-gray-200 bg-white text-gray-600 hover:bg-green-50 hover:border-green-300 hover:text-green-700 transition-colors">验证</button>
-                  <button type="button" @click="form.parametersStr = '[]'" class="px-2 py-0.5 text-xs rounded border border-gray-200 bg-white text-gray-600 hover:bg-gray-100 transition-colors">清空</button>
-                </div>
-              </div>
-              <p v-if="paramsError" class="mb-2 text-xs text-red-500">{{ paramsError }}</p>
-              <p v-else-if="paramsValid" class="mb-2 text-xs text-green-600">✓ JSON 格式正确</p>
-              <textarea
-                v-model="form.parametersStr"
-                rows="10"
-                spellcheck="false"
-                class="w-full px-3 py-2.5 border rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs font-mono bg-white transition-all resize-y"
-                :class="paramsError ? 'border-red-400' : 'border-gray-300'"
-                placeholder='[]'
-                @input="paramsError = ''; paramsValid = false"
-              ></textarea>
-              <p class="mt-2 text-xs text-gray-400">
-                每个元素格式：<code class="font-mono">{"name": "api_key", "type": "string", "label": "API Key", "default": "", "required": true}</code>
-              </p>
-            </div>
-
-            <div class="flex justify-end gap-3 pt-4 border-t border-gray-200">
+            <div class="flex justify-end gap-3 pt-4 mt-4 border-t border-gray-200">
               <button @click="closeDrawer" type="button" class="inline-flex items-center justify-center rounded-xl border-2 border-gray-300 bg-white px-5 py-2 text-sm font-semibold text-gray-700 shadow-sm transition-all hover:bg-gray-50 hover:border-gray-400 h-9">取消</button>
               <button type="submit" :disabled="saving" class="btn">
                 {{ saving ? '保存中...' : '保存' }}
@@ -251,7 +264,7 @@
     </div>
 
     <div v-if="showDelete" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div class="bg-white rounded-2xl shadow-xl w-full max-md mx-auto p-6" @click.stop>
+      <div class="bg-white rounded-2xl shadow-xl w-full max-w-md mx-auto p-6" @click.stop>
         <h3 class="text-xl font-semibold text-gray-900 mb-4">确认删除</h3>
         <p class="text-gray-600 mb-6">确定要删除向量数据库 "{{ deleteTarget?.vector_db_display_name }}" 吗？此操作不可撤销。</p>
         <div class="flex justify-end gap-3">
@@ -266,9 +279,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
-import { Plus, RefreshCw, X } from 'lucide-vue-next'
+import { ref, computed, reactive, onMounted } from 'vue'
+import { Plus, RefreshCw, X, Loader2 } from 'lucide-vue-next'
 import PageHead from '@/components/ui/PageHead.vue'
+import ProviderSelect, { type ProviderOption } from '@/components/ai-config/ProviderSelect.vue'
 import { useToast } from '@/composables/useToast'
 import {
   getVectorDatabases,
@@ -276,7 +290,12 @@ import {
   updateVectorDatabase,
   enableVectorDatabase,
   disableVectorDatabase,
-  type VectorDatabase
+  deleteVectorDatabase,
+  getVectorStoreTypes,
+  testVectorStoreConnection,
+  type VectorDatabase,
+  type VectorStoreTypeInfo,
+  type VectorStoreFieldInfo,
 } from '@/services/ai-config/vectorDatabaseApi'
 import { createLogger } from '@/utils/logger'
 
@@ -292,7 +311,14 @@ const showDelete = ref(false)
 const deleteTarget = ref<VectorDatabase | null>(null)
 const deleting = ref(false)
 
+// ---- 类型目录 ----
+const types = ref<VectorStoreTypeInfo[]>([])
+const testing = ref(false)
+const testResult = ref<{ ok: boolean; message: string } | null>(null)
+const paramsError = ref('')
+
 const defaultForm = () => ({
+  type: '',
   provider: '',
   provider_display_name: '',
   vector_db_name: '',
@@ -303,119 +329,212 @@ const defaultForm = () => ({
   hybrid_support: 'none' as 'native' | 'none',
 })
 const form = ref(defaultForm())
+const fieldValues = reactive<Record<string, unknown>>({})
 
-/** 根据当前 provider + hybrid_support 选择返回对应提示 */
-const hybridHint = computed(() => {
-  const p = form.value.provider.toLowerCase()
-  if (p.includes('zilliz') || p.includes('milvus')) {
-    return {
-      cls: 'bg-emerald-50 border border-emerald-200 text-emerald-700',
-      title: '✓ Milvus 原生混合检索',
-      detail: '需要 Milvus 2.5+ 且 Collection 在入库时已创建 SPARSE_FLOAT_VECTOR 稀疏向量字段。BM25 由 Milvus 内置分词器处理，无需额外模型。',
-    }
-  } else if (p.includes('alibaba') || p.includes('dashvector')) {
-    return {
-      cls: 'bg-emerald-50 border border-emerald-200 text-emerald-700',
-      title: '✓ DashVector 混合检索',
-      detail: '建表时强制 metric=dotproduct；入库与查询两端使用一致的 jieba 分词 + blake2b 确定性哈希写入 / 编码 sparse_vector。',
-    }
-  } else {
-    return {
-      cls: 'bg-blue-50 border border-blue-200 text-blue-700',
-      title: '混合检索已启用',
-      detail: '请确认该向量数据库已支持稀疏向量字段，且入库时已同步写入 BM25 稀疏向量。',
-    }
-  }
+const typeOptions = computed<ProviderOption[]>(() =>
+  // 内置 PostgreSQL 随服务自动注册，不在「新增」清单中重复提供
+  types.value
+    .filter((t) => !t.builtin)
+    .map((t) => ({
+      value: t.type,
+      label: t.display_name,
+      typesLabel: t.runtime_ready ? '已适配' : '待适配',
+    })),
+)
+
+const selectedType = computed(() => types.value.find((t) => t.type === form.value.type) || null)
+
+/** 历史自定义配置（对不上类型目录）→ 退化为 JSON 编辑 */
+const legacyMode = computed(() => !!editing.value && !typeInfoOf(editing.value))
+
+const allFields = computed<VectorStoreFieldInfo[]>(() => {
+  const t = selectedType.value
+  if (!t) return []
+  return [...(t.connection_fields || []), ...(t.index_fields || [])]
 })
-const paramsError = ref('')
-const paramsValid = ref(false)
 
-const formatParams = () => {
-  try {
-    const parsed = JSON.parse(form.value.parametersStr || '[]')
-    form.value.parametersStr = JSON.stringify(parsed, null, 2)
-    paramsError.value = ''
-    paramsValid.value = true
-  } catch (e: any) {
-    paramsError.value = `格式化失败：${e.message}`
-    paramsValid.value = false
+function isBuiltin(item: VectorDatabase): boolean {
+  return item.provider.toLowerCase() === 'postgresql' && item.vector_db_name.toLowerCase() === 'postgresql'
+}
+
+function typeInfoOf(item: VectorDatabase): VectorStoreTypeInfo | null {
+  const byProvider = types.value.find((t) => t.type === item.provider.toLowerCase())
+  if (byProvider) return byProvider
+  // 历史行（如 Alibaba/DashVector）：按 vector_db_name 对齐类型目录，
+  // 使其也能用动态表单编辑
+  return types.value.find((t) => t.display_name.toLowerCase() === item.vector_db_name.toLowerCase()) || null
+}
+
+function handleTestFromList(item: VectorDatabase) {
+  const info = typeInfoOf(item)
+  const params: Record<string, unknown> = {}
+  for (const p of item.parameters || []) {
+    if (p && typeof p.name === 'string' && p.value !== undefined && p.value !== '') params[p.name] = p.value
+  }
+  testing.value = true
+  testResult.value = null
+  testVectorStoreConnection(info?.type || item.provider.toLowerCase(), params)
+    .then((r) => {
+      testResult.value = r
+      r.ok ? toast.success(r.message) : toast.error(r.message)
+    })
+    .catch(() => toast.error('连接测试请求失败'))
+    .finally(() => (testing.value = false))
+}
+
+/** 由字段 schema 生成默认值表 */
+function resetFieldValues(type: VectorStoreTypeInfo, existing?: Array<Record<string, unknown>>) {
+  Object.keys(fieldValues).forEach((k) => delete fieldValues[k])
+  const existingByName: Record<string, unknown> = {}
+  for (const p of existing || []) {
+    if (p && typeof p.name === 'string') existingByName[p.name] = p.value
+  }
+  for (const f of [...(type.connection_fields || []), ...(type.index_fields || [])]) {
+    if (existingByName[f.name] !== undefined && existingByName[f.name] !== '') {
+      fieldValues[f.name] = existingByName[f.name]
+    } else {
+      fieldValues[f.name] = f.default ?? (f.type === 'boolean' ? false : '')
+    }
   }
 }
 
-const validateParams = () => {
-  try {
-    const parsed = JSON.parse(form.value.parametersStr || '[]')
-    if (!Array.isArray(parsed)) { paramsError.value = '必须是 JSON 数组'; paramsValid.value = false; return }
-    paramsError.value = ''
-    paramsValid.value = true
-  } catch (e: any) {
-    paramsError.value = `JSON 解析错误：${e.message}`
-    paramsValid.value = false
-  }
+/** 字段值 → parameters 列表（后端按 name/value/default 读取） */
+function buildParameters(): Array<Record<string, unknown>> {
+  return allFields.value
+    .filter((f) => fieldValues[f.name] !== '' && fieldValues[f.name] !== undefined)
+    .map((f) => ({ name: f.name, value: fieldValues[f.name], type: f.type, label: f.description || f.name }))
 }
 
 const load = async () => {
   loading.value = true
-  try { 
-    const res = await getVectorDatabases(1, 100); 
-    // 健壮性处理：支持 res.data, res.data.items, 或直接 res 包含 items
+  try {
+    const [res, typeList] = await Promise.all([getVectorDatabases(1, 100), getVectorStoreTypes()])
+    types.value = typeList
     if (res.data && Array.isArray(res.data.items)) {
-      items.value = res.data.items;
+      items.value = res.data.items
     } else if (Array.isArray(res.data)) {
-      items.value = res.data;
+      items.value = res.data
     } else {
-      items.value = [];
+      items.value = []
     }
+  } catch (e) {
+    logger.error('Vector load failed:', e)
+    toast.error('加载失败')
+  } finally {
+    loading.value = false
   }
-  catch (e) { 
-    logger.error('Vector load failed:', e);
-    toast.error('加载失败'); 
-  }
-  finally { loading.value = false }
 }
 
-const openCreate = () => { editing.value = null; form.value = defaultForm(); showDrawer.value = true }
+const openCreate = () => {
+  editing.value = null
+  form.value = defaultForm()
+  Object.keys(fieldValues).forEach((k) => delete fieldValues[k])
+  testResult.value = null
+  showDrawer.value = true
+}
+
 const openEdit = (item: VectorDatabase) => {
   editing.value = item
-  form.value = {
-    ...defaultForm(),
-    provider: item.provider,
-    provider_display_name: item.provider_display_name,
-    vector_db_name: item.vector_db_name,
-    vector_db_display_name: item.vector_db_display_name,
-    description: item.description || '',
-    parametersStr: JSON.stringify(item.parameters || [], null, 2),
-    is_local: item.is_local,
-    hybrid_support: item.hybrid_support ?? 'none',
+  testResult.value = null
+  const type = typeInfoOf(item)
+  if (type) {
+    form.value = {
+      ...defaultForm(),
+      type: type.type,
+      provider: item.provider,
+      provider_display_name: item.provider_display_name,
+      vector_db_name: item.vector_db_name,
+      vector_db_display_name: item.vector_db_display_name,
+      description: item.description || '',
+      is_local: item.is_local,
+      hybrid_support: item.hybrid_support ?? 'none',
+    }
+    resetFieldValues(type, item.parameters || [])
+  } else {
+    form.value = {
+      ...defaultForm(),
+      provider: item.provider,
+      provider_display_name: item.provider_display_name,
+      vector_db_name: item.vector_db_name,
+      vector_db_display_name: item.vector_db_display_name,
+      description: item.description || '',
+      parametersStr: JSON.stringify(item.parameters || [], null, 2),
+      is_local: item.is_local,
+      hybrid_support: item.hybrid_support ?? 'none',
+    }
   }
   showDrawer.value = true
 }
 const closeDrawer = () => { showDrawer.value = false; editing.value = null }
 
+/** 切换引擎类型：清空上一类型的连接配置，带入新类型默认值 */
+function onTypeChange(type: string) {
+  const info = types.value.find((t) => t.type === type)
+  if (!info) return
+  form.value.provider = info.type
+  form.value.provider_display_name = info.display_name
+  form.value.vector_db_name = info.display_name
+  form.value.vector_db_display_name = info.display_name
+  form.value.description = info.description || ''
+  // 自托管引擎默认本地部署；托管云服务（腾讯 VectorDB）默认云端
+  form.value.is_local = info.type !== 'tencent_vectordb'
+  resetFieldValues(info)
+  testResult.value = null
+}
+
+async function handleTestConnection() {
+  if (!selectedType.value) { toast.error('请先选择引擎类型'); return }
+  testing.value = true
+  testResult.value = null
+  try {
+    const params: Record<string, unknown> = {}
+    for (const f of allFields.value) params[f.name] = fieldValues[f.name]
+    testResult.value = await testVectorStoreConnection(selectedType.value.type, params)
+  } catch {
+    testResult.value = { ok: false, message: '连接测试请求失败' }
+  } finally {
+    testing.value = false
+  }
+}
+
 const handleToggle = async (item: VectorDatabase) => {
-  try { 
+  try {
     if (item.enable) { await disableVectorDatabase(item.provider, item.vector_db_name) }
     else { await enableVectorDatabase(item.provider, item.vector_db_name) }
-    await load() 
-  }
-  catch { toast.error('操作失败') }
+    await load()
+  } catch { toast.error('操作失败') }
 }
 
 const handleSave = async () => {
-  if (!form.value.provider || !form.value.vector_db_name) { toast.error('请填写必填字段'); return }
+  if (!form.value.vector_db_display_name) { toast.error('请填写显示名称'); return }
   saving.value = true
   try {
-    let params = []
-    try { params = JSON.parse(form.value.parametersStr) } catch { toast.error('参数 JSON 格式不正确'); saving.value = false; return }
-    
-    const payload: any = { ...form.value, parameters: params }
-    delete payload.parametersStr
-    
-    if (editing.value) { 
-      await updateVectorDatabase(editing.value.provider, editing.value.vector_db_name, payload) 
+    let payload: Record<string, unknown>
+    if (legacyMode.value) {
+      let params: unknown
+      try { params = JSON.parse(form.value.parametersStr || '[]') } catch { toast.error('参数 JSON 格式不正确'); saving.value = false; return }
+      payload = { ...form.value, parameters: params }
+      delete payload.parametersStr
+      delete payload.type
+    } else {
+      if (!form.value.type) { toast.error('请选择引擎类型'); saving.value = false; return }
+      payload = {
+        provider: form.value.provider,
+        provider_display_name: form.value.provider_display_name,
+        vector_db_name: form.value.vector_db_name,
+        vector_db_display_name: form.value.vector_db_display_name,
+        description: form.value.description,
+        parameters: buildParameters(),
+        is_local: form.value.is_local,
+        enable: true,
+        hybrid_support: form.value.hybrid_support,
+      }
     }
-    else { 
-      await createVectorDatabase(payload) 
+
+    if (editing.value) {
+      await updateVectorDatabase(editing.value.provider, editing.value.vector_db_name, payload)
+    } else {
+      await createVectorDatabase(payload)
     }
     toast.success(editing.value ? '已更新' : '已创建'); closeDrawer(); await load()
   } catch (e: any) { toast.error(e?.response?.data?.detail || '保存失败') }
@@ -424,8 +543,15 @@ const handleSave = async () => {
 
 const confirmDelete = (item: VectorDatabase) => { deleteTarget.value = item; showDelete.value = true }
 const handleDelete = async () => {
-  toast.warning('后端暂未提供删除向量数据库 API')
-  showDelete.value = false
+  if (!deleteTarget.value) return
+  deleting.value = true
+  try {
+    await deleteVectorDatabase(deleteTarget.value.provider, deleteTarget.value.vector_db_name)
+    showDelete.value = false
+    toast.success('已删除')
+    await load()
+  } catch (e: any) { toast.error(e?.response?.data?.detail || '删除失败') }
+  finally { deleting.value = false }
 }
 
 onMounted(load)

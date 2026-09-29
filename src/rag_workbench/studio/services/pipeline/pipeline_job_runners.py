@@ -181,7 +181,21 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
             LlmResponseCache,
         )
 
-        sync_db = get_sync_db()
+        # sync 会话换专用 AUTOCOMMIT 引擎：get_sync_db 的共享引擎是普通事务模式，
+        # 构建期间 vocab / 产物登记的只读查询会让会话在整个构建期间停留
+        # idle in transaction（与下方 async 会话同类问题，会以 ACCESS SHARE
+        # 锁阻塞重启时的启动迁移 DDL）
+        from sqlalchemy import create_engine as _create_sync_engine
+        from sqlalchemy.pool import NullPool as _SyncNullPool
+
+        from rag_workbench.core.config import config as _config
+
+        sync_engine = _create_sync_engine(
+            _config.DATABASE_URL.replace("+asyncpg", ""),
+            poolclass=_SyncNullPool,
+            isolation_level="AUTOCOMMIT",
+        )
+        sync_db = sessionmaker(bind=sync_engine)()
         try:
             service = None
             # 后台线程独立 asyncio 循环：必须用独立引擎（NullPool），
@@ -192,7 +206,14 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
 
             from rag_workbench.core.config import config as _config
 
-            engine = create_async_engine(_config.DATABASE_URL, poolclass=NullPool)
+            engine = create_async_engine(
+                _config.DATABASE_URL,
+                poolclass=NullPool,
+                # AUTOCOMMIT：构建跨越多个 LLM 长步骤，禁止会话在只读查询后
+                # 停留 idle in transaction（其 ACCESS SHARE 锁会堵死重启时的
+                # 启动迁移 DDL，形成全库锁队列）；各写入语句本就按步骤独立提交。
+                isolation_level="AUTOCOMMIT",
+            )
             session_factory = sessionmaker(engine, class_=_AsyncSession, expire_on_commit=False)
             async with session_factory() as session:
                 resolved = await QAConfigResolver(session).resolve_active()
@@ -322,6 +343,7 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
             })
         finally:
             sync_db.close()
+            sync_engine.dispose()
 
     asyncio.run(_consume())
 

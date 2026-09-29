@@ -19,20 +19,20 @@ class CollectionStrategyFactory:
         if cls._strategies is not None:
             return
 
-        from rag_workbench.engine.vector.collection.strategies.chroma import (
-            ChromaCollectionStrategy,
-        )
         from rag_workbench.engine.vector.collection.strategies.dashvector import (
             DashVectorCollectionStrategy,
         )
         from rag_workbench.engine.vector.collection.strategies.milvus_standalone import (
             MilvusStandaloneCollectionStrategy,
         )
+        from rag_workbench.engine.vector.collection.strategies.pgvector import (
+            PgVectorCollectionStrategy,
+        )
 
         cls._strategies = {
             "Milvus": MilvusStandaloneCollectionStrategy,
-            "Chroma": ChromaCollectionStrategy,
             "DashVector": DashVectorCollectionStrategy,
+            "PostgreSQL": PgVectorCollectionStrategy,
         }
 
     @classmethod

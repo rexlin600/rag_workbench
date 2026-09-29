@@ -89,6 +89,18 @@ async def lifespan(app: FastAPI):
                 await init_db()
                 logger.info("[启动] 数据库初始化完成")
 
+                # 内置默认向量库（PostgreSQL/pgvector）配置行保障（幂等）
+                try:
+                    from rag_workbench.core.database import AsyncSessionLocal as _session_local
+                    from rag_workbench.services.vector_store_catalog.bootstrap import (
+                        ensure_builtin_vector_database,
+                    )
+
+                    async with _session_local() as _session:
+                        await ensure_builtin_vector_database(_session)
+                except Exception as e:
+                    logger.warning("[启动] 内置默认向量库保障失败 错误=%s", e)
+
                 # 产物登记表存量回填：为升级前已产生的产物文件补登记（幂等）。
                 # 多 worker 下用 PG 咨询锁保证只回填一次（sqlite 测试库跳过锁）
                 try:

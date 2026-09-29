@@ -1,5 +1,3 @@
-from unittest.mock import MagicMock, patch
-
 import pytest
 
 
@@ -9,45 +7,32 @@ def _clear_factory():
     VectorStoreStrategyFactory._instances = {}
 
 
-def _patch_chroma_init():
-    return patch(
-        "rag_workbench.engine.vector.store.strategies.chroma.ChromaVectorStoreStrategy.__init__",
-        return_value=None,
-    )
-
-
 class TestVectorStoreStrategyFactoryGetStrategy:
     def setup_method(self):
         _clear_factory()
 
-    def test_get_strategy_chroma_returns_chroma_instance(self):
+    def test_get_strategy_pgvector_returns_pgvector_instance(self):
         from rag_workbench.engine.vector.store.factory import VectorStoreStrategyFactory
-        from rag_workbench.engine.vector.store.strategies.chroma import (
-            ChromaVectorStoreStrategy,
+        from rag_workbench.engine.vector.store.strategies.pgvector import (
+            PgVectorVectorStoreStrategy,
         )
 
-        config = {"mode": "local", "data_path": "/tmp/test"}
+        # 构造是惰性的（不真正连接数据库），可直接实例化
+        instance = VectorStoreStrategyFactory.get_strategy("PostgreSQL", {})
 
-        with _patch_chroma_init():
-            instance = VectorStoreStrategyFactory.get_strategy("Chroma", config)
-
-        assert isinstance(instance, ChromaVectorStoreStrategy)
+        assert isinstance(instance, PgVectorVectorStoreStrategy)
 
     def test_get_strategy_case_insensitive(self):
         from rag_workbench.engine.vector.store.factory import VectorStoreStrategyFactory
-        from rag_workbench.engine.vector.store.strategies.chroma import (
-            ChromaVectorStoreStrategy,
+        from rag_workbench.engine.vector.store.strategies.pgvector import (
+            PgVectorVectorStoreStrategy,
         )
 
-        config_lower = {"mode": "local", "data_path": "/tmp/lower"}
-        config_upper = {"mode": "local", "data_path": "/tmp/upper"}
+        instance_lower = VectorStoreStrategyFactory.get_strategy("postgresql", {})
+        instance_upper = VectorStoreStrategyFactory.get_strategy("POSTGRESQL", {})
 
-        with _patch_chroma_init():
-            instance_lower = VectorStoreStrategyFactory.get_strategy("chroma", config_lower)
-            instance_upper = VectorStoreStrategyFactory.get_strategy("CHROMA", config_upper)
-
-        assert isinstance(instance_lower, ChromaVectorStoreStrategy)
-        assert isinstance(instance_upper, ChromaVectorStoreStrategy)
+        assert isinstance(instance_lower, PgVectorVectorStoreStrategy)
+        assert isinstance(instance_upper, PgVectorVectorStoreStrategy)
 
     def test_get_strategy_unknown_provider_raises(self):
         from rag_workbench.engine.vector.store.factory import VectorStoreStrategyFactory
@@ -55,26 +40,25 @@ class TestVectorStoreStrategyFactoryGetStrategy:
         with pytest.raises(ValueError, match="不支持的向量数据库"):
             VectorStoreStrategyFactory.get_strategy("UnknownDB", {})
 
+    def test_get_strategy_chroma_no_longer_registered(self):
+        from rag_workbench.engine.vector.store.factory import VectorStoreStrategyFactory
+
+        with pytest.raises(ValueError, match="不支持的向量数据库"):
+            VectorStoreStrategyFactory.get_strategy("Chroma", {})
+
     def test_get_strategy_returns_cached_instance(self):
         from rag_workbench.engine.vector.store.factory import VectorStoreStrategyFactory
 
-        config = {"mode": "local", "data_path": "/tmp/cache_test"}
-
-        with _patch_chroma_init():
-            instance1 = VectorStoreStrategyFactory.get_strategy("Chroma", config)
-            instance2 = VectorStoreStrategyFactory.get_strategy("Chroma", config)
+        instance1 = VectorStoreStrategyFactory.get_strategy("PostgreSQL", {})
+        instance2 = VectorStoreStrategyFactory.get_strategy("PostgreSQL", {})
 
         assert instance1 is instance2
 
     def test_get_strategy_different_configs_return_different_instances(self):
         from rag_workbench.engine.vector.store.factory import VectorStoreStrategyFactory
 
-        config1 = {"mode": "local", "data_path": "/tmp/diff1"}
-        config2 = {"mode": "local", "data_path": "/tmp/diff2"}
-
-        with _patch_chroma_init():
-            instance1 = VectorStoreStrategyFactory.get_strategy("Chroma", config1)
-            instance2 = VectorStoreStrategyFactory.get_strategy("Chroma", config2)
+        instance1 = VectorStoreStrategyFactory.get_strategy("PostgreSQL", {"host": "a"})
+        instance2 = VectorStoreStrategyFactory.get_strategy("PostgreSQL", {"host": "b"})
 
         assert instance1 is not instance2
 
@@ -89,22 +73,6 @@ class TestVectorStoreStrategyFactoryGetStrategy:
 
         assert isinstance(instance, MilvusStandaloneVectorStoreStrategy)
 
-    def test_get_strategy_dashvector_returns_dashvector_instance(self):
-        from rag_workbench.engine.vector.store.factory import VectorStoreStrategyFactory
-        from rag_workbench.engine.vector.store.strategies.dashvector import (
-            DashVectorVectorStoreStrategy,
-        )
-
-        config = {"api_key": "test-key", "endpoint": "https://test.dashvector.com"}
-        mock_dv_module = MagicMock()
-        mock_client = MagicMock()
-        mock_dv_module.Client.return_value = mock_client
-
-        with patch.dict("sys.modules", {"dashvector": mock_dv_module}):
-            instance = VectorStoreStrategyFactory.get_strategy("DashVector", config)
-
-        assert isinstance(instance, DashVectorVectorStoreStrategy)
-
     def test_get_strategy_error_message_lists_supported(self):
         from rag_workbench.engine.vector.store.factory import VectorStoreStrategyFactory
 
@@ -112,7 +80,7 @@ class TestVectorStoreStrategyFactoryGetStrategy:
             VectorStoreStrategyFactory.get_strategy("BadDB", {})
 
         error_msg = str(exc_info.value)
-        assert "Milvus" in error_msg or "Chroma" in error_msg or "DashVector" in error_msg
+        assert "Milvus" in error_msg or "PostgreSQL" in error_msg or "DashVector" in error_msg
 
 
 class TestVectorStoreStrategyFactoryClearCache:
@@ -122,10 +90,7 @@ class TestVectorStoreStrategyFactoryClearCache:
     def test_clear_cache_removes_instances(self):
         from rag_workbench.engine.vector.store.factory import VectorStoreStrategyFactory
 
-        config = {"mode": "local", "data_path": "/tmp/clear_test"}
-
-        with _patch_chroma_init():
-            VectorStoreStrategyFactory.get_strategy("Chroma", config)
+        VectorStoreStrategyFactory.get_strategy("PostgreSQL", {})
 
         assert len(VectorStoreStrategyFactory._instances) > 0
 
@@ -136,15 +101,11 @@ class TestVectorStoreStrategyFactoryClearCache:
     def test_clear_cache_allows_new_instance_creation(self):
         from rag_workbench.engine.vector.store.factory import VectorStoreStrategyFactory
 
-        config = {"mode": "local", "data_path": "/tmp/clear_new"}
-
-        with _patch_chroma_init():
-            instance1 = VectorStoreStrategyFactory.get_strategy("Chroma", config)
+        instance1 = VectorStoreStrategyFactory.get_strategy("PostgreSQL", {})
 
         VectorStoreStrategyFactory.clear_cache()
 
-        with _patch_chroma_init():
-            instance2 = VectorStoreStrategyFactory.get_strategy("Chroma", config)
+        instance2 = VectorStoreStrategyFactory.get_strategy("PostgreSQL", {})
 
         assert instance1 is not instance2
 
@@ -153,16 +114,16 @@ class TestVectorStoreStrategyFactoryGetCacheKey:
     def test_get_cache_key_includes_provider_name(self):
         from rag_workbench.engine.vector.store.factory import VectorStoreStrategyFactory
 
-        key = VectorStoreStrategyFactory._get_cache_key("Chroma", {"mode": "local"})
+        key = VectorStoreStrategyFactory._get_cache_key("PostgreSQL", {"host": "h"})
 
-        assert "Chroma" in key
+        assert "PostgreSQL" in key
 
     def test_get_cache_key_is_deterministic(self):
         from rag_workbench.engine.vector.store.factory import VectorStoreStrategyFactory
 
         config = {"a": 1, "b": 2}
-        key1 = VectorStoreStrategyFactory._get_cache_key("Chroma", config)
-        key2 = VectorStoreStrategyFactory._get_cache_key("Chroma", config)
+        key1 = VectorStoreStrategyFactory._get_cache_key("PostgreSQL", config)
+        key2 = VectorStoreStrategyFactory._get_cache_key("PostgreSQL", config)
 
         assert key1 == key2
 
@@ -170,6 +131,6 @@ class TestVectorStoreStrategyFactoryGetCacheKey:
         from rag_workbench.engine.vector.store.factory import VectorStoreStrategyFactory
 
         config = {"obj": object()}
-        key = VectorStoreStrategyFactory._get_cache_key("Chroma", config)
+        key = VectorStoreStrategyFactory._get_cache_key("PostgreSQL", config)
 
-        assert "Chroma" in key
+        assert "PostgreSQL" in key

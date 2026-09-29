@@ -64,7 +64,7 @@ class VectorDatabaseCRUDService(BaseService):
     async def get_by_provider_and_name(
         self, provider: str, vector_db_name: str
     ) -> Optional[VectorDatabase]:
-        """根据供应商和数据库名称查询"""
+        """根据供应商和数据库名称查询（不含已删除）"""
         stmt = select(VectorDatabase).where(
             VectorDatabase.provider == provider,
             VectorDatabase.vector_db_name == vector_db_name,
@@ -72,6 +72,37 @@ class VectorDatabaseCRUDService(BaseService):
         )
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
+
+    async def get_any_by_provider_and_name(
+        self, provider: str, vector_db_name: str
+    ) -> Optional[VectorDatabase]:
+        """根据供应商和数据库名称查询（含软删除行）。
+
+        (provider, vector_db_name) 上有唯一约束，软删除行仍占用键位：
+        重建同名配置前必须先查它，命中软删除行时走复活而不是撞唯一键。
+        """
+        stmt = select(VectorDatabase).where(
+            VectorDatabase.provider == provider,
+            VectorDatabase.vector_db_name == vector_db_name,
+        )
+        result = await self.session.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def resurrect(self, db_id: int, data: Dict[str, Any]) -> VectorDatabase:
+        """复活软删除行：清除删除标记并覆盖为最新配置。"""
+        stmt = select(VectorDatabase).where(VectorDatabase.id == db_id)
+        result = await self.session.execute(stmt)
+        db = result.scalar_one_or_none()
+        if db is None:
+            raise ValueError(f"向量数据库配置不存在: id={db_id}")
+        for key, value in data.items():
+            if hasattr(db, key) and value is not None:
+                setattr(db, key, value)
+        db.deleted_flag = False
+        db.enable = bool(data.get("enable", True))
+        await self.session.commit()
+        await self.session.refresh(db)
+        return db
 
     async def create(self, data: Dict[str, Any]) -> VectorDatabase:
         db = VectorDatabase(**data)

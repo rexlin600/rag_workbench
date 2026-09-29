@@ -21,20 +21,20 @@ class VectorStoreStrategyFactory:
         if cls._strategies is not None:
             return
 
-        from rag_workbench.engine.vector.store.strategies.chroma import (
-            ChromaVectorStoreStrategy,
-        )
         from rag_workbench.engine.vector.store.strategies.dashvector import (
             DashVectorVectorStoreStrategy,
         )
         from rag_workbench.engine.vector.store.strategies.milvus_standalone import (
             MilvusStandaloneVectorStoreStrategy,
         )
+        from rag_workbench.engine.vector.store.strategies.pgvector import (
+            PgVectorVectorStoreStrategy,
+        )
 
         cls._strategies = {
             "Milvus": MilvusStandaloneVectorStoreStrategy,
             "DashVector": DashVectorVectorStoreStrategy,
-            "Chroma": ChromaVectorStoreStrategy,
+            "PostgreSQL": PgVectorVectorStoreStrategy,
         }
 
     @classmethod

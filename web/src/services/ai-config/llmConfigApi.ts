@@ -20,6 +20,7 @@ export interface LLMConfig {
   max_output_tokens: number | null
   default_parameters: Record<string, unknown>
   provider_extra: Record<string, unknown>
+  extra_headers?: Record<string, string> | null
   is_enabled: boolean
   sort_order: number
   created_at: string

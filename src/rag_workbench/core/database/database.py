@@ -75,11 +75,105 @@ async def get_session() -> AsyncGenerator[AsyncSession, None]:
                 await session.close()
 
 
+class _MigrationLockBusy(RuntimeError):
+    """启动迁移锁被其他实例持有（快速失败后由 init_db 退避重试）"""
+
+
+# 启动迁移咨询锁键（API 与 eval_worker 同时启动时串行化 init_db）
+_PG_MIGRATION_LOCK_KEY = 94002
+_MIGRATION_MAX_ATTEMPTS = 6
+_MIGRATION_BACKOFF_SECONDS = 5
+
+# 启动增量迁移涉及的表：init_db 每次启动先做列存在性预检，
+# 列已存在（绝大多数重启）时完全跳过对应 ALTER，避免 ACCESS EXCLUSIVE 锁排队
+_MIGRATION_TABLES = ("eval_runs", "eval_run_items", "studio_pipeline_artifacts")
+
+
+async def _load_column_guard(conn):
+    """读取迁移目标表的列元数据。
+
+    返回 (existing, forced_not_null)：
+    existing = {(schema.table, column)} 已存在列；forced_not_null = 仍为 NOT NULL 的列。
+    """
+    from sqlalchemy import text
+
+    tables = ", ".join(f"'{t}'" for t in _MIGRATION_TABLES)
+    rows = (
+        await conn.execute(text(
+            "SELECT table_schema || '.' || table_name AS tbl, column_name, is_nullable "
+            "FROM information_schema.columns WHERE table_name IN (" + tables + ")"
+        ))
+    ).fetchall()
+    existing = set()
+    forced_not_null = set()
+    for tbl, col, nullable in rows:
+        existing.add((str(tbl).lower(), str(col).lower()))
+        if str(nullable).upper() == "NO":
+            forced_not_null.add((str(tbl).lower(), str(col).lower()))
+    return existing, forced_not_null
+
+
+async def _ensure_column(conn, guard, table: str, column: str, ddl: str) -> None:
+    """列已存在时跳过 ALTER（等价于 ADD COLUMN IF NOT EXISTS，但不再拿排他锁）。"""
+    if (table.lower(), column.lower()) in guard[0]:
+        return
+    from sqlalchemy import text
+
+    await conn.execute(text(ddl))
+
+
+async def _drop_not_null_if_needed(conn, guard, table: str, column: str, ddl: str) -> None:
+    """列已可空时跳过 DROP NOT NULL。"""
+    if (table.lower(), column.lower()) not in guard[1]:
+        return
+    from sqlalchemy import text
+
+    await conn.execute(text(ddl))
+
+
 async def init_db() -> None:
+    """建表 + 幂等增量迁移 + 默认数据种子。
+
+    PostgreSQL 下带三重自愈：
+    1. 咨询锁（pg_try_advisory_lock）串行化 API / eval_worker 双实例并发初始化；
+    2. 事务级 lock_timeout=3s：拿不到表锁快速失败，绝不在锁队列里无限排队；
+    3. 列存在性预检：无新迁移的常规启动零 ALTER，从源头消除锁竞争。
+    拿不到锁时按 backoff 重试，多次失败后抛错由调用方记录并继续启动。
+    """
+    is_pg = engine.dialect.name == "postgresql"
+    last_error: Exception | None = None
+    for attempt in range(1, _MIGRATION_MAX_ATTEMPTS + 1):
+        try:
+            await _init_schema(is_pg)
+            return
+        except _MigrationLockBusy as e:
+            last_error = e
+            wait = min(30, _MIGRATION_BACKOFF_SECONDS * attempt)
+            logger.warning(
+                "[数据库] 启动迁移锁忙（第 %d/%d 次尝试），%ds 后重试：%s",
+                attempt, _MIGRATION_MAX_ATTEMPTS, wait, e,
+            )
+            await asyncio.sleep(wait)
+    raise RuntimeError(f"数据库启动迁移多次重试仍未获得迁移锁: {last_error}")
+
+
+async def _init_schema(is_pg: bool) -> None:
     try:
-        async with engine.begin() as conn:
+        async with engine.connect() as conn:
             # 确保 public schema 存在（mem0 pgvector 强依赖 public schema 进行元数据查询与建表）
             from sqlalchemy import text
+            if is_pg:
+                got = (
+                    await conn.execute(
+                        text("SELECT pg_try_advisory_lock(:key)"), {"key": _PG_MIGRATION_LOCK_KEY}
+                    )
+                ).scalar()
+                if not got:
+                    raise _MigrationLockBusy("pg_advisory_lock 未获取（其他实例正在初始化）")
+            try:
+                await conn.execute(text("CREATE SCHEMA IF NOT EXISTS public;"))
+            except Exception as e:
+                logger.warning("[数据库] 尝试创建 public 模式失败，错误=%s", e)
             try:
                 await conn.execute(text("CREATE SCHEMA IF NOT EXISTS public;"))
             except Exception as e:
@@ -94,198 +188,197 @@ async def init_db() -> None:
                 except Exception as alter_e:
                     logger.warning("[数据库] 尝试启用或调整 pgvector 扩展到 public 模式失败，主错误=%s，次错误=%s", e, alter_e)
 
-            schemas = {
-                table.schema
-                for table in SQLModel.metadata.tables.values()
-                if table.schema
-            }
-            for schema in sorted(schemas):
-                await conn.execute(CreateSchema(schema, if_not_exists=True))
-            await conn.run_sync(SQLModel.metadata.create_all)
-            # create_all 不会给已有表加列；评测重试依赖 sample_config，
-            # 执行链路追踪依赖 eval_run_items.pipeline_trace
+            # 会话级快速失败：ALTER 拿不到锁 3s 即放弃（配合外层退避重试），绝不在锁队列里悬挂
+            if is_pg:
+                await conn.execute(text("SET lock_timeout = '3s'"))
+            column_guard = await _load_column_guard(conn)
             try:
-                await conn.execute(text(
-                    "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS sample_config jsonb"
-                ))
-                await conn.execute(text(
-                    "ALTER TABLE public.eval_run_items ADD COLUMN IF NOT EXISTS pipeline_trace jsonb"
-                ))
-                await conn.execute(text(
-                    "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS judge_llm_parameters jsonb"
-                ))
-            except Exception as e:
-                logger.warning("[数据库] 补齐评测表增量列失败 错误=%s", e)
-            # eval worker 领取/心跳列：评测执行已拆至独立 worker 进程
-            try:
-                await conn.execute(text(
-                    "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS claimed_by varchar(64)"
-                ))
-                await conn.execute(text(
-                    "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS claimed_at timestamp"
-                ))
-                await conn.execute(text(
-                    "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS heartbeat_at timestamp"
-                ))
-            except Exception as e:
-                logger.warning("[数据库] 补齐评测 worker 领取列失败 错误=%s", e)
-            # 登记表"进行中"行：status/job_id/error_message；doc_id/file_path 放宽可空
-            # （processing 占位行尚无产物文件与 doc_id，完成时回填）
-            try:
-                await conn.execute(text(
-                    "ALTER TABLE public.studio_pipeline_artifacts "
-                    "ADD COLUMN IF NOT EXISTS status varchar(16) NOT NULL DEFAULT 'completed'"
-                ))
-                await conn.execute(text(
-                    "ALTER TABLE public.studio_pipeline_artifacts "
-                    "ADD COLUMN IF NOT EXISTS job_id varchar(36)"
-                ))
-                await conn.execute(text(
-                    "ALTER TABLE public.studio_pipeline_artifacts "
-                    "ADD COLUMN IF NOT EXISTS error_message text"
-                ))
-                await conn.execute(text(
-                    "ALTER TABLE public.studio_pipeline_artifacts ALTER COLUMN doc_id DROP NOT NULL"
-                ))
-                await conn.execute(text(
-                    "ALTER TABLE public.studio_pipeline_artifacts ALTER COLUMN file_path DROP NOT NULL"
-                ))
-                await conn.execute(text(
-                    "CREATE INDEX IF NOT EXISTS idx_studio_pipeline_artifacts_status "
-                    "ON public.studio_pipeline_artifacts (status)"
-                ))
-                await conn.execute(text(
-                    "CREATE INDEX IF NOT EXISTS idx_studio_pipeline_artifacts_job_id "
-                    "ON public.studio_pipeline_artifacts (job_id)"
-                ))
-            except Exception as e:
-                logger.warning("[数据库] 补齐产物登记表增量列失败 错误=%s", e)
-
-            # 补齐评测 prompt 模板快照列与默认数据种子
-            try:
-                await conn.execute(text(
-                    "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS judge_prompt_template_id integer"
-                ))
-            except Exception as e:
-                logger.warning("[数据库] 补齐 eval_runs.judge_prompt_template_id 列失败 错误=%s", e)
-
-            try:
-                result = await conn.execute(text(
-                    "SELECT id FROM public.cfg_prompt_template WHERE template_type = 20 AND deleted_flag = false LIMIT 1"
-                ))
-                row = result.fetchone()
-                eval_tpl_id = row[0] if row else None
-                if not eval_tpl_id:
-                    ins_res = await conn.execute(text("""
-                        INSERT INTO public.cfg_prompt_template (
-                            template_code, template_name, template_type, language, version,
-                            system_prompt, user_prompt_template, variables, description, is_enabled
-                        ) VALUES (
-                            'ragas_context_precision_v1',
-                            'RAGAS上下文精确率评测',
-                            20,
-                            1,
-                            'v1.0',
-                            E'# 角色\\n你是专业的 RAG 检索上下文精确率评测裁判。\\n\\n# 任务\\n给定用户问题（question）、参考答案（answer）和检索到的上下文片段（context），判断该上下文是否对推导参考答案有用。\\n\\n# 判定准则\\n1. 包含任一部分答案所需信息即为有用（verdict 1）：即使仅覆盖多要点答案的一部分（如新闻双事实题中的一个事件、部分关键数字或实体），也必须判定为有用（verdict 1）。部分覆盖仍然算有用。\\n2. 只有当上下文与问题和答案完全无关、不包含推导答案所需的任何有效信息时，才判定为无用（verdict 0）。\\n3. 保持客观公正，严格依据给定的参考答案与上下文核对事实。\\n\\n# 输出契约\\n必须输出严格合法的 JSON 对象，包含 reason 和 verdict 两个字段，不要使用 Markdown 代码块或额外文本包裹：\\n{"reason": "<判定原因说明>", "verdict": 1} 或 {"reason": "<判定原因说明>", "verdict": 0}\\n\\n# 示例\\n## 示例 1（有用 · 包含部分关键事实）\\n输入:\\nquestion: 港珠澳大桥珠海公路口岸在7月和8月第一个周末的出入境车辆数分别达到了哪些记录？\\ncontext: 港珠澳大桥珠海公路口岸出入境车辆持续攀升，8月6日单日出入境车辆数首次突破1万辆次，达到10300辆次。\\nanswer: 7月23日周末出入境车辆数达到单日9800辆次的记录；8月6日首次突破单日1万辆次，达到10300辆次。\\n输出:\\n{"reason": "该上下文包含了答案中8月6日10300辆次这一关键事实，虽未覆盖7月的9800辆次记录，但提供了部分答案所需信息，对推导答案是有用的。", "verdict": 1}\\n\\n## 示例 2（无用 · 完全无关）\\n输入:\\nquestion: 中国证监会为活跃资本市场采取了哪些具体措施？\\ncontext: 中新网新疆塔城8月2日电 随着暑期旅游旺季的到来，进入7月，新疆塔城巴克图口岸边境游持续升温，出入境旅客数量稳步增长。\\nanswer: 包括优化互联互通机制、增设人民币股票交易柜台、降低证券交易经手费及同步降低佣金费率等措施。\\n输出:\\n{"reason": "该上下文讲述的是新疆边境口岸旅游情况，与证监会活跃资本市场的措施完全无关，不包含推导答案所需的任何信息。", "verdict": 0}',
-                            E'question:\\n{{question}}\\n\\ncontext:\\n{{context}}\\n\\nanswer:\\n{{answer}}',
-                            '{"question": "用户当前问题", "context": "待评估的检索切块", "answer": "参考答案（Ground Truth）"}'::jsonb,
-                            'RAGAS 评测裁判提示词：评估检索上下文对于推导参考答案是否有用（支持多要点部分覆盖判定）',
-                            true
-                        ) RETURNING id
-                    """))
-                    ins_row = ins_res.fetchone()
-                    eval_tpl_id = ins_row[0] if ins_row else None
-
-                if eval_tpl_id:
-                    await conn.execute(text(f"""
-                        UPDATE public.rag_qa_config_defaults
-                        SET fast_llm_config = jsonb_set(
-                            fast_llm_config,
-                            '{{eval,prompt_template_id}}',
-                            to_jsonb({eval_tpl_id}::int),
-                            true
-                        )
-                        WHERE is_active = true
-                          AND deleted_flag = false
-                          AND fast_llm_config->'eval' IS NOT NULL
-                          AND (fast_llm_config->'eval'->>'prompt_template_id' IS NULL);
-                    """))
-            except Exception as e:
-                logger.warning("[数据库] 初始化 RAGAS 评测提示词种子或补齐绑定失败 错误=%s", e)
-
-            # 补齐图谱抽取提示词种子与编排场景绑定（G1 抽取配置化）
-            try:
-                graph_tpl_row = (
+                schemas = {
+                    table.schema
+                    for table in SQLModel.metadata.tables.values()
+                    if table.schema
+                }
+                for schema in sorted(schemas):
+                    await conn.execute(CreateSchema(schema, if_not_exists=True))
+                await conn.run_sync(SQLModel.metadata.create_all)
+                # create_all 不会给已有表加列；评测重试依赖 sample_config，
+                # 执行链路追踪依赖 eval_run_items.pipeline_trace
+                try:
+                    await _ensure_column(conn, column_guard, "public.eval_runs", "sample_config",
+                                         "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS sample_config jsonb")
+                    await _ensure_column(conn, column_guard, "public.eval_run_items", "pipeline_trace",
+                                         "ALTER TABLE public.eval_run_items ADD COLUMN IF NOT EXISTS pipeline_trace jsonb")
+                    await _ensure_column(conn, column_guard, "public.eval_runs", "judge_llm_parameters",
+                                         "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS judge_llm_parameters jsonb")
+                except Exception as e:
+                    logger.warning("[数据库] 补齐评测表增量列失败 错误=%s", e)
+                # eval worker 领取/心跳列：评测执行已拆至独立 worker 进程
+                try:
+                    await _ensure_column(conn, column_guard, "public.eval_runs", "claimed_by",
+                                         "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS claimed_by varchar(64)")
+                    await _ensure_column(conn, column_guard, "public.eval_runs", "claimed_at",
+                                         "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS claimed_at timestamp")
+                    await _ensure_column(conn, column_guard, "public.eval_runs", "heartbeat_at",
+                                         "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS heartbeat_at timestamp")
+                except Exception as e:
+                    logger.warning("[数据库] 补齐评测 worker 领取列失败 错误=%s", e)
+                # 登记表"进行中"行：status/job_id/error_message；doc_id/file_path 放宽可空
+                # （processing 占位行尚无产物文件与 doc_id，完成时回填）
+                try:
+                    await _ensure_column(conn, column_guard, "public.studio_pipeline_artifacts", "status",
+                                         "ALTER TABLE public.studio_pipeline_artifacts "
+                                         "ADD COLUMN IF NOT EXISTS status varchar(16) NOT NULL DEFAULT 'completed'")
+                    await _ensure_column(conn, column_guard, "public.studio_pipeline_artifacts", "job_id",
+                                         "ALTER TABLE public.studio_pipeline_artifacts "
+                                         "ADD COLUMN IF NOT EXISTS job_id varchar(36)")
+                    await _ensure_column(conn, column_guard, "public.studio_pipeline_artifacts", "error_message",
+                                         "ALTER TABLE public.studio_pipeline_artifacts "
+                                         "ADD COLUMN IF NOT EXISTS error_message text")
+                    await _drop_not_null_if_needed(conn, column_guard, "public.studio_pipeline_artifacts", "doc_id",
+                                                   "ALTER TABLE public.studio_pipeline_artifacts ALTER COLUMN doc_id DROP NOT NULL")
+                    await _drop_not_null_if_needed(conn, column_guard, "public.studio_pipeline_artifacts", "file_path",
+                                                   "ALTER TABLE public.studio_pipeline_artifacts ALTER COLUMN file_path DROP NOT NULL")
                     await conn.execute(text(
-                        "SELECT id FROM public.cfg_prompt_template "
-                        "WHERE template_type = 19 AND deleted_flag = false LIMIT 1"
+                        "CREATE INDEX IF NOT EXISTS idx_studio_pipeline_artifacts_status "
+                        "ON public.studio_pipeline_artifacts (status)"
                     ))
-                ).fetchone()
-                graph_tpl_id = graph_tpl_row[0] if graph_tpl_row else None
-                if not graph_tpl_id:
-                    from rag_workbench.rag.services.graph.graph_extract_service import (
-                        DEFAULT_EXTRACTION_SYSTEM_PROMPT,
-                        DEFAULT_EXTRACTION_USER_PROMPT,
-                    )
+                    await conn.execute(text(
+                        "CREATE INDEX IF NOT EXISTS idx_studio_pipeline_artifacts_job_id "
+                        "ON public.studio_pipeline_artifacts (job_id)"
+                    ))
+                except Exception as e:
+                    logger.warning("[数据库] 补齐产物登记表增量列失败 错误=%s", e)
 
-                    ins_res = await conn.execute(
-                        text("""
+                # 补齐评测 prompt 模板快照列与默认数据种子
+                try:
+                    await _ensure_column(conn, column_guard, "public.eval_runs", "judge_prompt_template_id",
+                                         "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS judge_prompt_template_id integer")
+                except Exception as e:
+                    logger.warning("[数据库] 补齐 eval_runs.judge_prompt_template_id 列失败 错误=%s", e)
+
+                try:
+                    result = await conn.execute(text(
+                        "SELECT id FROM public.cfg_prompt_template WHERE template_type = 20 AND deleted_flag = false LIMIT 1"
+                    ))
+                    row = result.fetchone()
+                    eval_tpl_id = row[0] if row else None
+                    if not eval_tpl_id:
+                        ins_res = await conn.execute(text("""
                             INSERT INTO public.cfg_prompt_template (
                                 template_code, template_name, template_type, language, version,
                                 system_prompt, user_prompt_template, variables, description, is_enabled
                             ) VALUES (
-                                'graph_extract_v1', '图谱抽取（实体与关系）', 19, 1, 'v1.0',
-                                :system_prompt, :user_prompt, CAST(:variables AS jsonb),
-                                '图谱构建窗口抽取提示词：按类型词表（含说明/示例）抽取实体与关系，输出严格 JSON（G1 抽取配置化默认模板）',
+                                'ragas_context_precision_v1',
+                                'RAGAS上下文精确率评测',
+                                20,
+                                1,
+                                'v1.0',
+                                E'# 角色\\n你是专业的 RAG 检索上下文精确率评测裁判。\\n\\n# 任务\\n给定用户问题（question）、参考答案（answer）和检索到的上下文片段（context），判断该上下文是否对推导参考答案有用。\\n\\n# 判定准则\\n1. 包含任一部分答案所需信息即为有用（verdict 1）：即使仅覆盖多要点答案的一部分（如新闻双事实题中的一个事件、部分关键数字或实体），也必须判定为有用（verdict 1）。部分覆盖仍然算有用。\\n2. 只有当上下文与问题和答案完全无关、不包含推导答案所需的任何有效信息时，才判定为无用（verdict 0）。\\n3. 保持客观公正，严格依据给定的参考答案与上下文核对事实。\\n\\n# 输出契约\\n必须输出严格合法的 JSON 对象，包含 reason 和 verdict 两个字段，不要使用 Markdown 代码块或额外文本包裹：\\n{"reason": "<判定原因说明>", "verdict": 1} 或 {"reason": "<判定原因说明>", "verdict": 0}\\n\\n# 示例\\n## 示例 1（有用 · 包含部分关键事实）\\n输入:\\nquestion: 港珠澳大桥珠海公路口岸在7月和8月第一个周末的出入境车辆数分别达到了哪些记录？\\ncontext: 港珠澳大桥珠海公路口岸出入境车辆持续攀升，8月6日单日出入境车辆数首次突破1万辆次，达到10300辆次。\\nanswer: 7月23日周末出入境车辆数达到单日9800辆次的记录；8月6日首次突破单日1万辆次，达到10300辆次。\\n输出:\\n{"reason": "该上下文包含了答案中8月6日10300辆次这一关键事实，虽未覆盖7月的9800辆次记录，但提供了部分答案所需信息，对推导答案是有用的。", "verdict": 1}\\n\\n## 示例 2（无用 · 完全无关）\\n输入:\\nquestion: 中国证监会为活跃资本市场采取了哪些具体措施？\\ncontext: 中新网新疆塔城8月2日电 随着暑期旅游旺季的到来，进入7月，新疆塔城巴克图口岸边境游持续升温，出入境旅客数量稳步增长。\\nanswer: 包括优化互联互通机制、增设人民币股票交易柜台、降低证券交易经手费及同步降低佣金费率等措施。\\n输出:\\n{"reason": "该上下文讲述的是新疆边境口岸旅游情况，与证监会活跃资本市场的措施完全无关，不包含推导答案所需的任何信息。", "verdict": 0}',
+                                E'question:\\n{{question}}\\n\\ncontext:\\n{{context}}\\n\\nanswer:\\n{{answer}}',
+                                '{"question": "用户当前问题", "context": "待评估的检索切块", "answer": "参考答案（Ground Truth）"}'::jsonb,
+                                'RAGAS 评测裁判提示词：评估检索上下文对于推导参考答案是否有用（支持多要点部分覆盖判定）',
                                 true
                             ) RETURNING id
-                        """),
-                        {
-                            "system_prompt": DEFAULT_EXTRACTION_SYSTEM_PROMPT,
-                            "user_prompt": DEFAULT_EXTRACTION_USER_PROMPT,
-                            "variables": json.dumps(
-                                {
-                                    "schema": "类型词表（实体/关系类型 JSON，含说明/示例）",
-                                    "passage": "待抽取的文本窗口（[C1..] 编号）",
-                                },
-                                ensure_ascii=False,
-                            ),
-                        },
-                    )
-                    ins_row = ins_res.fetchone()
-                    graph_tpl_id = ins_row[0] if ins_row else None
+                        """))
+                        ins_row = ins_res.fetchone()
+                        eval_tpl_id = ins_row[0] if ins_row else None
 
-                if graph_tpl_id:
-                    # 场景缺省回退到评测/意图 LLM；提示词绑定到 19-图谱抽取模板
-                    await conn.execute(text(
-                        "UPDATE public.rag_qa_config_defaults "
-                        "SET fast_llm_config = jsonb_set("
-                        "fast_llm_config, '{graph_extract}', '{}'::jsonb, true) "
-                        "WHERE is_active = true AND deleted_flag = false "
-                        "AND fast_llm_config->'graph_extract' IS NULL"
-                    ))
-                    await conn.execute(text(
-                        "UPDATE public.rag_qa_config_defaults "
-                        "SET fast_llm_config = jsonb_set("
-                        "fast_llm_config, '{graph_extract,llm_config_id}', to_jsonb(COALESCE("
-                        "(fast_llm_config->'graph_extract'->>'llm_config_id')::int, "
-                        "(fast_llm_config->'eval'->>'llm_config_id')::int, "
-                        "(fast_llm_config->'intent'->>'llm_config_id')::int)), true) "
-                        "WHERE is_active = true AND deleted_flag = false "
-                        "AND fast_llm_config->'graph_extract'->>'llm_config_id' IS NULL "
-                        "AND (fast_llm_config->'eval'->>'llm_config_id' IS NOT NULL "
-                        "OR fast_llm_config->'intent'->>'llm_config_id' IS NOT NULL)"
-                    ))
-                    await conn.execute(text(
-                        "UPDATE public.rag_qa_config_defaults "
-                        "SET fast_llm_config = jsonb_set("
-                        "fast_llm_config, '{graph_extract,prompt_template_id}', "
-                        "to_jsonb(CAST(:tpl_id AS int)), true) "
-                        "WHERE is_active = true AND deleted_flag = false "
-                        "AND fast_llm_config->'graph_extract'->>'prompt_template_id' IS NULL"
-                    ), {"tpl_id": graph_tpl_id})
-            except Exception as e:
-                logger.warning("[数据库] 初始化图谱抽取提示词种子或补齐绑定失败 错误=%s", e)
+                    if eval_tpl_id:
+                        await conn.execute(text(f"""
+                            UPDATE public.rag_qa_config_defaults
+                            SET fast_llm_config = jsonb_set(
+                                fast_llm_config,
+                                '{{eval,prompt_template_id}}',
+                                to_jsonb({eval_tpl_id}::int),
+                                true
+                            )
+                            WHERE is_active = true
+                              AND deleted_flag = false
+                              AND fast_llm_config->'eval' IS NOT NULL
+                              AND (fast_llm_config->'eval'->>'prompt_template_id' IS NULL);
+                        """))
+                except Exception as e:
+                    logger.warning("[数据库] 初始化 RAGAS 评测提示词种子或补齐绑定失败 错误=%s", e)
+
+                # 补齐图谱抽取提示词种子与编排场景绑定（G1 抽取配置化）
+                try:
+                    graph_tpl_row = (
+                        await conn.execute(text(
+                            "SELECT id FROM public.cfg_prompt_template "
+                            "WHERE template_type = 19 AND deleted_flag = false LIMIT 1"
+                        ))
+                    ).fetchone()
+                    graph_tpl_id = graph_tpl_row[0] if graph_tpl_row else None
+                    if not graph_tpl_id:
+                        from rag_workbench.rag.services.graph.graph_extract_service import (
+                            DEFAULT_EXTRACTION_SYSTEM_PROMPT,
+                            DEFAULT_EXTRACTION_USER_PROMPT,
+                        )
+
+                        ins_res = await conn.execute(
+                            text("""
+                                INSERT INTO public.cfg_prompt_template (
+                                    template_code, template_name, template_type, language, version,
+                                    system_prompt, user_prompt_template, variables, description, is_enabled
+                                ) VALUES (
+                                    'graph_extract_v1', '图谱抽取（实体与关系）', 19, 1, 'v1.0',
+                                    :system_prompt, :user_prompt, CAST(:variables AS jsonb),
+                                    '图谱构建窗口抽取提示词：按类型词表（含说明/示例）抽取实体与关系，输出严格 JSON（G1 抽取配置化默认模板）',
+                                    true
+                                ) RETURNING id
+                            """),
+                            {
+                                "system_prompt": DEFAULT_EXTRACTION_SYSTEM_PROMPT,
+                                "user_prompt": DEFAULT_EXTRACTION_USER_PROMPT,
+                                "variables": json.dumps(
+                                    {
+                                        "schema": "类型词表（实体/关系类型 JSON，含说明/示例）",
+                                        "passage": "待抽取的文本窗口（[C1..] 编号）",
+                                    },
+                                    ensure_ascii=False,
+                                ),
+                            },
+                        )
+                        ins_row = ins_res.fetchone()
+                        graph_tpl_id = ins_row[0] if ins_row else None
+
+                    if graph_tpl_id:
+                        # 场景缺省回退到评测/意图 LLM；提示词绑定到 19-图谱抽取模板
+                        await conn.execute(text(
+                            "UPDATE public.rag_qa_config_defaults "
+                            "SET fast_llm_config = jsonb_set("
+                            "fast_llm_config, '{graph_extract}', '{}'::jsonb, true) "
+                            "WHERE is_active = true AND deleted_flag = false "
+                            "AND fast_llm_config->'graph_extract' IS NULL"
+                        ))
+                        await conn.execute(text(
+                            "UPDATE public.rag_qa_config_defaults "
+                            "SET fast_llm_config = jsonb_set("
+                            "fast_llm_config, '{graph_extract,llm_config_id}', to_jsonb(COALESCE("
+                            "(fast_llm_config->'graph_extract'->>'llm_config_id')::int, "
+                            "(fast_llm_config->'eval'->>'llm_config_id')::int, "
+                            "(fast_llm_config->'intent'->>'llm_config_id')::int)), true) "
+                            "WHERE is_active = true AND deleted_flag = false "
+                            "AND fast_llm_config->'graph_extract'->>'llm_config_id' IS NULL "
+                            "AND (fast_llm_config->'eval'->>'llm_config_id' IS NOT NULL "
+                            "OR fast_llm_config->'intent'->>'llm_config_id' IS NOT NULL)"
+                        ))
+                        await conn.execute(text(
+                            "UPDATE public.rag_qa_config_defaults "
+                            "SET fast_llm_config = jsonb_set("
+                            "fast_llm_config, '{graph_extract,prompt_template_id}', "
+                            "to_jsonb(CAST(:tpl_id AS int)), true) "
+                            "WHERE is_active = true AND deleted_flag = false "
+                            "AND fast_llm_config->'graph_extract'->>'prompt_template_id' IS NULL"
+                        ), {"tpl_id": graph_tpl_id})
+                except Exception as e:
+                    logger.warning("[数据库] 初始化图谱抽取提示词种子或补齐绑定失败 错误=%s", e)
+
+            finally:
+                if is_pg:
+                    await conn.execute(
+                        text("SELECT pg_advisory_unlock(:key)"), {"key": _PG_MIGRATION_LOCK_KEY}
+                    )
     except Exception as e:
         logger.error("[数据库] 初始化失败 错误=%s", e)
         raise

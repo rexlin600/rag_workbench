@@ -17,7 +17,7 @@ class TestVectorStoreStrategyFactory:
         VectorStoreStrategyFactory._strategies = {
             "Milvus": mock_cls,
             "DashVector": MagicMock(),
-            "Chroma": MagicMock(),
+            "PostgreSQL": MagicMock(),
         }
 
         result = VectorStoreStrategyFactory.get_strategy("Milvus", {"host": "localhost"})
@@ -29,12 +29,12 @@ class TestVectorStoreStrategyFactory:
         mock_instance = MagicMock()
         mock_cls = MagicMock(return_value=mock_instance)
         VectorStoreStrategyFactory._strategies = {
-            "Chroma": mock_cls,
+            "PostgreSQL": mock_cls,
             "Milvus": MagicMock(),
             "DashVector": MagicMock(),
         }
 
-        result = VectorStoreStrategyFactory.get_strategy("chroma", {})
+        result = VectorStoreStrategyFactory.get_strategy("postgresql", {})
         assert result is mock_instance
 
     def test_get_strategy_unknown_raises(self):
@@ -42,7 +42,7 @@ class TestVectorStoreStrategyFactory:
         VectorStoreStrategyFactory._strategies = {
             "Milvus": MagicMock(),
             "DashVector": MagicMock(),
-            "Chroma": MagicMock(),
+            "PostgreSQL": MagicMock(),
         }
 
         with pytest.raises(ValueError, match="不支持的向量数据库"):

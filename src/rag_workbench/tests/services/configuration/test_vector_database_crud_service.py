@@ -156,3 +156,39 @@ class TestVectorDatabaseCRUDService:
 
         result = await service.soft_delete(999)
         assert result is False
+
+
+async def test_resurrect_clears_deleted_flag_and_overwrites(mock_session):
+    """复活软删除行：清除标记并覆盖为最新配置（唯一键占用问题的修复路径）。"""
+    svc = VectorDatabaseCRUDService(mock_session)
+
+    row = _make_db(db_id=9, provider="milvus", vector_db_name="Milvus", deleted=True)
+    # resurrect 直接按 id 查（不过滤 deleted_flag）
+    exec_result = MagicMock()
+    exec_result.scalar_one_or_none.return_value = row
+    mock_session.execute = AsyncMock(return_value=exec_result)
+
+    data = {
+        "provider": "milvus",
+        "vector_db_name": "Milvus",
+        "vector_db_display_name": "重建的 Milvus",
+        "description": "recreated",
+        "parameters": [{"name": "host", "value": "localhost"}],
+        "enable": True,
+    }
+    result = await svc.resurrect(9, data)
+
+    assert result.deleted_flag is False
+    assert result.enable is True
+    assert result.vector_db_display_name == "重建的 Milvus"
+    mock_session.commit.assert_awaited()
+
+
+async def test_resurrect_missing_raises(mock_session):
+    svc = VectorDatabaseCRUDService(mock_session)
+    exec_result = MagicMock()
+    exec_result.scalar_one_or_none.return_value = None
+    mock_session.execute = AsyncMock(return_value=exec_result)
+
+    with pytest.raises(ValueError, match="不存在"):
+        await svc.resurrect(999, {})

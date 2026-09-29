@@ -18,7 +18,7 @@ class TestCollectionStrategyFactory:
             factory = _get_factory()
             factory._strategies = None
 
-            mock_chroma_cls = MagicMock()
+            mock_pgvector_cls = MagicMock()
             mock_dashvector_cls = MagicMock()
             mock_milvus_cls = MagicMock()
             mock_instance = MagicMock()
@@ -30,26 +30,26 @@ class TestCollectionStrategyFactory:
             ):
                 factory._strategies = {
                     "Milvus": mock_milvus_cls,
-                    "Chroma": mock_chroma_cls,
+                    "PostgreSQL": mock_pgvector_cls,
                     "DashVector": mock_dashvector_cls,
                 }
                 result = factory.get_strategy("Milvus", {"host": "localhost"})
 
         assert result is mock_instance
 
-    def test_get_strategy_chroma(self):
+    def test_get_strategy_pgvector(self):
         with patch("rag_workbench.utils.datahub.vector_db_env_util.build_vector_db_config", return_value={}):
             factory = _get_factory()
-            mock_chroma_cls = MagicMock()
+            mock_pgvector_cls = MagicMock()
             mock_instance = MagicMock()
-            mock_chroma_cls.return_value = mock_instance
+            mock_pgvector_cls.return_value = mock_instance
             factory._strategies = {
                 "Milvus": MagicMock(),
-                "Chroma": mock_chroma_cls,
+                "PostgreSQL": mock_pgvector_cls,
                 "DashVector": MagicMock(),
             }
 
-            result = factory.get_strategy("Chroma", {"mode": "local"})
+            result = factory.get_strategy("PostgreSQL", {"host": "localhost"})
 
         assert result is mock_instance
 
@@ -61,7 +61,7 @@ class TestCollectionStrategyFactory:
             mock_dv_cls.return_value = mock_instance
             factory._strategies = {
                 "Milvus": MagicMock(),
-                "Chroma": MagicMock(),
+                "PostgreSQL": MagicMock(),
                 "DashVector": mock_dv_cls,
             }
 
@@ -74,7 +74,7 @@ class TestCollectionStrategyFactory:
             factory = _get_factory()
             factory._strategies = {
                 "Milvus": MagicMock(),
-                "Chroma": MagicMock(),
+                "PostgreSQL": MagicMock(),
                 "DashVector": MagicMock(),
             }
 
@@ -96,7 +96,7 @@ class TestCollectionStrategyFactory:
             mock_cls.side_effect = capture_config
             factory._strategies = {
                 "Milvus": mock_cls,
-                "Chroma": MagicMock(),
+                "PostgreSQL": MagicMock(),
                 "DashVector": MagicMock(),
             }
 
@@ -110,7 +110,7 @@ class TestCollectionStrategyFactory:
         factory._strategies = None
 
         with patch(
-            "rag_workbench.engine.vector.collection.strategies.chroma.ChromaCollectionStrategy"
+            "rag_workbench.engine.vector.collection.strategies.pgvector.PgVectorCollectionStrategy"
         ), patch(
             "rag_workbench.engine.vector.collection.strategies.dashvector.DashVectorCollectionStrategy"
         ), patch(

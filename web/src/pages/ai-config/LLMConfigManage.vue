@@ -124,13 +124,13 @@
       </div>
     </div>
 
-    <!-- 新增/编辑对话框：双列横向布局，一屏展示 -->
+    <!-- 新增/编辑对话框：左右两栏（左基础信息、右参数区），字段全宽 -->
     <div
       v-if="showDrawer"
       class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4"
     >
       <div
-        class="bg-white rounded-2xl shadow-xl w-full max-w-5xl max-h-[95vh] flex flex-col"
+        class="bg-white rounded-2xl shadow-xl w-full max-w-6xl max-h-[92vh] flex flex-col"
         @click.stop
       >
         <!-- 标题栏 -->
@@ -141,70 +141,66 @@
           </button>
         </div>
 
-        <!-- 表单内容：双列 -->
+        <!-- 表单内容：左右两栏 -->
         <div class="flex-1 overflow-y-auto px-6 py-5 bg-gradient-to-br from-gray-50/50 to-white">
           <form @submit.prevent="handleSave">
-            <div class="grid grid-cols-2 gap-5">
+            <div class="grid grid-cols-2 gap-5 items-start">
 
-              <!-- 左列：基础信息 -->
-              <div class="space-y-3">
-                <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
-                  <h4 class="text-sm font-semibold text-gray-700 mb-3">基础信息</h4>
-                  <div class="space-y-3">
-                    <div class="grid grid-cols-2 gap-3">
-                      <div>
-                        <label class="block text-xs font-medium text-gray-600 mb-1">供应商标识 <span class="text-red-500">*</span></label>
-                        <input v-model="form.provider" class="input-sm" placeholder="如 Alibaba" />
-                      </div>
-                      <div>
-                        <label class="block text-xs font-medium text-gray-600 mb-1">供应商显示名称 <span class="text-red-500">*</span></label>
-                        <input v-model="form.provider_display_name" class="input-sm" placeholder="如 阿里云" />
-                      </div>
-                    </div>
-                    <div class="grid grid-cols-2 gap-3">
-                      <div>
-                        <label class="block text-xs font-medium text-gray-600 mb-1">模型名称 <span class="text-red-500">*</span></label>
-                        <input v-model="form.model_name" class="input-sm font-mono" placeholder="如 qwen-plus" />
-                      </div>
-                      <div>
-                        <label class="block text-xs font-medium text-gray-600 mb-1">模型显示名称 <span class="text-red-500">*</span></label>
-                        <input v-model="form.model_display_name" class="input-sm" placeholder="如 Qwen Plus" />
-                      </div>
-                    </div>
-                    <div>
-                      <label class="block text-xs font-medium text-gray-600 mb-1">Base URL</label>
-                      <input v-model="form.base_url" class="input-sm" placeholder="API 端点地址" />
-                    </div>
-                    <div>
-                      <label class="block text-xs font-medium text-gray-600 mb-1">API Key 环境变量 <span class="text-gray-400 font-normal">（可选，留空按供应商自动识别）</span></label>
-                      <input v-model="form.api_key_env" class="input-sm font-mono" placeholder="如 DASHSCOPE_API_KEY" />
-                    </div>
-                    <div>
-                      <label class="block text-xs font-medium text-gray-600 mb-1">描述</label>
-                      <textarea v-model="form.description" rows="2" class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs resize-none bg-white transition-all"></textarea>
-                    </div>
-                  </div>
+              <!-- 左栏：基础信息（字段全宽堆叠，最大化下拉与输入宽度） -->
+              <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50 space-y-3">
+                <h4 class="text-sm font-semibold text-gray-700">基础信息</h4>
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">服务商 <span class="text-red-500">*</span></label>
+                  <ProviderSelect v-model="form.provider" :options="providerSelectOptions" @update:model-value="onProviderChange" />
+                  <CatalogModelHint :provider="providerOf(form.provider)" />
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">供应商显示名称 <span class="text-red-500">*</span></label>
+                  <input v-model="form.provider_display_name" class="input-sm w-full" placeholder="选择服务商后自动带出" />
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">模型名称 <span class="text-red-500">*</span> <span class="text-gray-400 font-normal">（可搜索目录）</span></label>
+                  <input v-model="form.model_name" @input="applyEnabled = true" class="input-sm w-full font-mono" list="llm-catalog-models" placeholder="如 qwen-plus" />
+                  <datalist id="llm-catalog-models">
+                    <option v-for="m in listedModels(form.provider)" :key="m.id" :value="m.id">{{ m.name }}</option>
+                  </datalist>
+                  <CatalogModelHint :model="matchedModel" />
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">模型显示名称 <span class="text-red-500">*</span></label>
+                  <input v-model="form.model_display_name" class="input-sm w-full" placeholder="如 Qwen Plus" />
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">Base URL</label>
+                  <input v-model="form.base_url" class="input-sm w-full" placeholder="选择服务商后自动带出" />
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">API Key 环境变量 <span class="text-gray-400 font-normal">（可选，留空按供应商自动识别）</span></label>
+                  <input v-model="form.api_key_env" class="input-sm w-full font-mono" placeholder="如 DASHSCOPE_API_KEY" />
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">描述</label>
+                  <textarea v-model="form.description" rows="2" class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs resize-none bg-white transition-all"></textarea>
                 </div>
               </div>
 
-              <!-- 右列：模型参数 + JSON 编辑器 -->
+              <!-- 右栏：模型参数与调用配置 -->
               <div class="space-y-3">
-                <!-- 模型参数 -->
                 <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
-                  <h4 class="text-sm font-semibold text-gray-700 mb-3">模型参数</h4>
+                  <h4 class="text-sm font-semibold text-gray-700 mb-3">模型参数 <span class="text-xs font-normal text-gray-400">（选中目录模型后自动带出）</span></h4>
                   <div class="space-y-3">
                     <div class="grid grid-cols-3 gap-2">
                       <div>
                         <label class="block text-xs font-medium text-gray-600 mb-1">上下文窗口</label>
-                        <input v-model.number="form.context_window" type="number" class="input-sm" />
+                        <input v-model.number="form.context_window" type="number" class="input-sm w-full" />
                       </div>
                       <div>
                         <label class="block text-xs font-medium text-gray-600 mb-1">最大输入 Tokens</label>
-                        <input v-model.number="form.max_input_tokens" type="number" class="input-sm" />
+                        <input v-model.number="form.max_input_tokens" type="number" class="input-sm w-full" />
                       </div>
                       <div>
                         <label class="block text-xs font-medium text-gray-600 mb-1">最大输出 Tokens</label>
-                        <input v-model.number="form.max_output_tokens" type="number" class="input-sm" />
+                        <input v-model.number="form.max_output_tokens" type="number" class="input-sm w-full" />
                       </div>
                     </div>
                     <div class="flex flex-wrap gap-x-4 gap-y-1.5">
@@ -236,6 +232,19 @@
                     v-model="form.llm_parameters"
                     @parse-error="hasParseError = $event"
                   />
+                </div>
+
+                <!-- 自定义请求头（透传 default_headers，覆盖厂商特殊网关要求） -->
+                <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
+                  <h4 class="text-sm font-semibold text-gray-700 mb-3">自定义请求头 <span class="text-gray-400 font-normal text-xs">（JSON，可选）</span></h4>
+                  <textarea
+                    v-model="extraHeadersText"
+                    rows="3"
+                    class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs font-mono resize-none bg-white transition-all"
+                    :class="extraHeadersError ? 'border-red-400 focus:ring-red-300' : ''"
+                    placeholder='如 {"X-Custom-Auth": "xxx"}'
+                  ></textarea>
+                  <p v-if="extraHeadersError" class="mt-1 text-xs text-red-500">{{ extraHeadersError }}</p>
                 </div>
               </div>
             </div>
@@ -283,11 +292,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { Plus, RefreshCw, X } from 'lucide-vue-next'
 import PageHead from '@/components/ui/PageHead.vue'
 import LLMParametersEditor from '@/components/llm/LLMParametersEditor.vue'
+import CatalogModelHint from '@/components/ai-config/CatalogModelHint.vue'
+import ProviderSelect, { type ProviderOption } from '@/components/ai-config/ProviderSelect.vue'
 import { useToast } from '@/composables/useToast'
+import { useModelCatalog } from '@/composables/useModelCatalog'
 import { getLLMConfigs, createLLMConfig, updateLLMConfig, toggleLLMConfig, deleteLLMConfig, type LLMConfig } from '@/services/ai-config/llmConfigApi'
 
 const toast = useToast()
@@ -299,6 +311,19 @@ const saving = ref(false)
 const showDelete = ref(false)
 const deleteTarget = ref<LLMConfig | null>(null)
 const deleting = ref(false)
+
+// ---- 模型目录：服务商 → 模型级联 ----
+const { providers, providerOf, listedModels, findModel, defaultBaseUrl } = useModelCatalog('chat')
+
+/** 服务商下拉选项：中文名优先，带图标与类型标注 */
+const providerSelectOptions = computed<ProviderOption[]>(() =>
+  providers.value.map((p) => ({
+    value: p.value,
+    label: p.labels?.['zh-CN'] || p.label,
+    icon_url: p.icon_url,
+    typesLabel: p.model_types?.filter((t) => t !== 'vllm' && t !== 'asr').join(' · '),
+  })),
+)
 
 const defaultForm = () => ({
   provider: '', provider_display_name: '', model_name: '', model_display_name: '',
@@ -312,6 +337,89 @@ const defaultForm = () => ({
 const form = ref(defaultForm())
 const hasParseError = ref(false)
 
+// 自定义请求头编辑（JSON 文本 <-> extra_headers 对象）
+const extraHeadersText = ref('')
+const extraHeadersError = ref('')
+const parsedExtraHeaders = ref<Record<string, string> | null>(null)
+watch(extraHeadersText, (text) => {
+  const t = text.trim()
+  if (!t) { extraHeadersError.value = ''; parsedExtraHeaders.value = {}; return }
+  try {
+    const obj = JSON.parse(t)
+    if (typeof obj !== 'object' || obj === null || Array.isArray(obj)) {
+      extraHeadersError.value = '需要 JSON 对象，如 {"X-Custom-Auth": "xxx"}'
+      parsedExtraHeaders.value = null
+      return
+    }
+    extraHeadersError.value = ''
+    parsedExtraHeaders.value = obj as Record<string, string>
+  } catch {
+    extraHeadersError.value = 'JSON 格式有误'
+    parsedExtraHeaders.value = null
+  }
+})
+
+// 目录匹配与自动带出：
+// - matchedModel 随表单值实时匹配目录（精确 id / 别名 / 通配家族）
+// - 仅在用户交互（切换服务商、输入模型名）后才允许覆盖表单，编辑已有配置时
+//   目录数据晚到不会冲掉手工值
+const matchedModel = computed(() => findModel(form.value.provider, form.value.model_name))
+const appliedModelId = ref('')
+const applyEnabled = ref(false)
+
+watch(matchedModel, (entry) => {
+  const id = entry?.id ?? ''
+  if (!applyEnabled.value || !entry || id === appliedModelId.value) return
+  appliedModelId.value = id
+  // 通配家族命中：只带出能力参数，显示名称保留给用户（家族名不是模型名）
+  if (!entry.pattern_only) {
+    form.value.model_display_name = entry.name || form.value.model_display_name
+  }
+  form.value.context_window = entry.context_window ?? null
+  form.value.max_output_tokens = entry.max_output_tokens ?? null
+  // 目录没有厂商单独标注的输入上限，按「上下文 − 最大输出」保守推导；
+  // 未标注输出上限时输入可用整个上下文窗口
+  if (entry.context_window != null) {
+    const derivedInput = entry.max_output_tokens != null
+      ? entry.context_window - entry.max_output_tokens
+      : entry.context_window
+    form.value.max_input_tokens = derivedInput > 0 ? derivedInput : null
+  } else {
+    form.value.max_input_tokens = null
+  }
+  form.value.supports_vision = (entry.input ?? []).includes('image')
+  form.value.supports_reasoning = entry.reasoning
+  if (!form.value.description && entry.source) {
+    form.value.description = `目录模型：${entry.name}（${providerOf(form.value.provider)?.label ?? ''}）`
+  }
+})
+
+const onProviderChange = () => {
+  applyEnabled.value = true
+  appliedModelId.value = ''
+  // 清空上一家服务商代入的数据，避免交叉影响：
+  // 模型身份、能力标记、目录带出的参数与描述全部重置
+  form.value.model_name = ''
+  form.value.model_display_name = ''
+  form.value.context_window = null
+  form.value.max_input_tokens = null
+  form.value.max_output_tokens = null
+  form.value.supports_streaming = true
+  form.value.supports_vision = false
+  form.value.supports_function = false
+  form.value.supports_reasoning = false
+  form.value.llm_parameters = { default_parameters: {}, provider_extra: {} }
+  extraHeadersText.value = ''
+  if (form.value.description.startsWith('目录模型：')) form.value.description = ''
+  const provider = providerOf(form.value.provider)
+  // Base URL / 环境变量无条件重置后再带出：新服务商没有默认值时必须清空，
+  // 不能残留上一家的端点
+  form.value.base_url = provider ? defaultBaseUrl(form.value.provider) : ''
+  form.value.api_key_env = provider?.api_key_env_default || ''
+  if (!provider) return
+  form.value.provider_display_name = provider.labels?.['zh-CN'] || provider.label
+}
+
 const load = async () => {
   loading.value = true
   try {
@@ -321,12 +429,22 @@ const load = async () => {
   finally { loading.value = false }
 }
 
-const openCreate = () => { editing.value = null; form.value = defaultForm(); hasParseError.value = false; showDrawer.value = true }
+const openCreate = () => {
+  editing.value = null
+  form.value = defaultForm()
+  extraHeadersText.value = ''
+  hasParseError.value = false
+  appliedModelId.value = ''
+  applyEnabled.value = false
+  showDrawer.value = true
+}
 const openEdit = (item: LLMConfig) => {
   editing.value = item
+  // 兼容历史数据：目录内已知厂商统一归一到标准 id（大小写别名）
+  const known = providerOf(item.provider)
   form.value = {
     ...defaultForm(),
-    provider: item.provider,
+    provider: known ? known.value : item.provider,
     provider_display_name: item.provider_display_name,
     model_name: item.model_name,
     model_display_name: item.model_display_name,
@@ -346,6 +464,12 @@ const openEdit = (item: LLMConfig) => {
       provider_extra: { ...(item.provider_extra || {}) },
     },
   }
+  extraHeadersText.value = item.extra_headers && Object.keys(item.extra_headers).length
+    ? JSON.stringify(item.extra_headers, null, 2)
+    : ''
+  // 已有值不回填覆盖：记为已应用；用户手动改服务商/模型后才恢复自动带出
+  appliedModelId.value = matchedModel.value?.id ?? ''
+  applyEnabled.value = false
   hasParseError.value = false
   showDrawer.value = true
 }
@@ -354,10 +478,16 @@ const closeDrawer = () => { showDrawer.value = false; editing.value = null }
 const handleSave = async () => {
   if (!form.value.provider || !form.value.model_name || !form.value.model_display_name) { toast.error('请填写必填字段'); return }
   if (hasParseError.value) { toast.error('参数 JSON 格式有误，请检查后再保存'); return }
+  if (extraHeadersError.value) { toast.error('自定义请求头 JSON 格式有误'); return }
   saving.value = true
   try {
     const { llm_parameters, ...rest } = form.value
-    const payload = { ...rest, default_parameters: llm_parameters.default_parameters, provider_extra: llm_parameters.provider_extra }
+    const payload = {
+      ...rest,
+      default_parameters: llm_parameters.default_parameters,
+      provider_extra: llm_parameters.provider_extra,
+      extra_headers: Object.keys(parsedExtraHeaders.value ?? {}).length ? parsedExtraHeaders.value : null,
+    }
     if (editing.value) { await updateLLMConfig(editing.value.id, payload) }
     else { await createLLMConfig(payload) }
     toast.success(editing.value ? '已更新' : '已创建')

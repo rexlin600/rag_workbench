@@ -601,6 +601,10 @@ async def _do_execute_run(
             "timeout": 10,
         },
         pool_pre_ping=True,
+        # AUTOCOMMIT：评测运行横跨 QA 并发与 RAGAS 评分多个长阶段，逐语句提交
+        # 避免只读查询后的会话长期停留 idle in transaction（会以 ACCESS SHARE
+        # 锁阻塞后端重启时的启动迁移 DDL）；进度/心跳本就按条独立落库。
+        isolation_level="AUTOCOMMIT",
     )
     logger.info(
         "[EvalRun] run_id=%d 评测专属 DB 连接池：pool_size=%d max_overflow=%d pool_timeout=%ds",

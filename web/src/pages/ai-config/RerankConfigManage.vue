@@ -121,13 +121,13 @@
       </div>
     </div>
 
-    <!-- 新增/编辑对话框 -->
+    <!-- 新增/编辑对话框：左右两栏（左基础信息、右评分参数），字段全宽 -->
     <div
       v-if="showDrawer"
       class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4"
     >
       <div
-        class="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col"
+        class="bg-white rounded-2xl shadow-xl w-full max-w-5xl max-h-[92vh] flex flex-col"
         @click.stop
       >
         <!-- 标题栏 -->
@@ -140,40 +140,39 @@
 
         <!-- 表单内容 -->
         <div class="flex-1 overflow-y-auto px-6 py-5 bg-gradient-to-br from-gray-50/50 to-white">
-          <form @submit.prevent="handleSave" class="space-y-4">
-            <!-- 基础信息：双列 -->
-            <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
-              <h4 class="text-sm font-semibold text-gray-700 mb-3">基础信息</h4>
-              <div class="space-y-3">
-                <div class="grid grid-cols-2 gap-3">
-                  <div>
-                    <label class="block text-xs font-medium text-gray-600 mb-1">供应商标识 <span class="text-red-500">*</span></label>
-                    <input v-model="form.provider" class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs bg-white transition-all" />
-                  </div>
-                  <div>
-                    <label class="block text-xs font-medium text-gray-600 mb-1">供应商显示名称 <span class="text-red-500">*</span></label>
-                    <input v-model="form.provider_display_name" class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs bg-white transition-all" />
-                  </div>
+          <form @submit.prevent="handleSave">
+            <div class="grid grid-cols-2 gap-5 items-start">
+              <!-- 左栏：基础信息（字段全宽堆叠） -->
+              <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50 space-y-3">
+                <h4 class="text-sm font-semibold text-gray-700">基础信息</h4>
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">服务商 <span class="text-red-500">*</span></label>
+                  <ProviderSelect v-model="form.provider" :options="providerSelectOptions" @update:model-value="onProviderChange" />
+                  <CatalogModelHint :provider="providerOf(form.provider)" />
                 </div>
-                <div class="grid grid-cols-2 gap-3">
-                  <div>
-                    <label class="block text-xs font-medium text-gray-600 mb-1">模型名称 <span class="text-red-500">*</span></label>
-                    <input v-model="form.model_name" class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs bg-white transition-all font-mono" />
-                  </div>
-                  <div>
-                    <label class="block text-xs font-medium text-gray-600 mb-1">模型显示名称 <span class="text-red-500">*</span></label>
-                    <input v-model="form.model_display_name" class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs bg-white transition-all" />
-                  </div>
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">供应商显示名称 <span class="text-red-500">*</span></label>
+                  <input v-model="form.provider_display_name" class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs bg-white transition-all" placeholder="选择服务商后自动带出" />
                 </div>
-                <div class="grid grid-cols-2 gap-3">
-                  <div>
-                    <label class="block text-xs font-medium text-gray-600 mb-1">Base URL</label>
-                    <input v-model="form.base_url" class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs bg-white transition-all" placeholder="推理端点" />
-                  </div>
-                  <div>
-                    <label class="block text-xs font-medium text-gray-600 mb-1">API Key 环境变量 <span class="text-gray-400">（可选）</span></label>
-                    <input v-model="form.api_key_env" class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs bg-white transition-all font-mono" placeholder="留空按供应商自动识别" />
-                  </div>
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">模型名称 <span class="text-red-500">*</span> <span class="text-gray-400 font-normal">（可搜索目录）</span></label>
+                  <input v-model="form.model_name" @input="applyEnabled = true" class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs bg-white transition-all font-mono" list="rerank-catalog-models" />
+                  <datalist id="rerank-catalog-models">
+                    <option v-for="m in listedModels(form.provider)" :key="m.id" :value="m.id">{{ m.name }}</option>
+                  </datalist>
+                  <CatalogModelHint :model="matchedModel" />
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">模型显示名称 <span class="text-red-500">*</span></label>
+                  <input v-model="form.model_display_name" class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs bg-white transition-all" />
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">Base URL</label>
+                  <input v-model="form.base_url" class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs bg-white transition-all" placeholder="选择服务商后自动带出" />
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">API Key 环境变量 <span class="text-gray-400">（可选）</span></label>
+                  <input v-model="form.api_key_env" class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs bg-white transition-all font-mono" placeholder="留空按供应商自动识别" />
                 </div>
                 <div>
                   <label class="block text-xs font-medium text-gray-600 mb-1">描述</label>
@@ -184,12 +183,10 @@
                   <span class="text-xs text-gray-700">本地模型</span>
                 </label>
               </div>
-            </div>
 
-            <!-- 评分参数 -->
-            <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
-              <h4 class="text-sm font-semibold text-gray-700 mb-3">评分参数</h4>
-              <div class="grid grid-cols-3 gap-3">
+              <!-- 右栏：评分参数 -->
+              <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50 space-y-3">
+                <h4 class="text-sm font-semibold text-gray-700">评分参数 <span class="text-xs font-normal text-gray-400">（通常保持默认）</span></h4>
                 <div>
                   <label class="block text-xs font-medium text-gray-600 mb-1">分数方向</label>
                   <select v-model="form.score_direction" class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs bg-white transition-all">
@@ -209,7 +206,7 @@
             </div>
 
             <!-- 按钮 -->
-            <div class="flex justify-end gap-3 pt-3 border-t border-gray-200">
+            <div class="flex justify-end gap-3 pt-4 mt-4 border-t border-gray-200">
               <button
                 @click="closeDrawer"
                 type="button"
@@ -261,10 +258,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { Plus, RefreshCw, X } from 'lucide-vue-next'
 import PageHead from '@/components/ui/PageHead.vue'
+import CatalogModelHint from '@/components/ai-config/CatalogModelHint.vue'
+import ProviderSelect, { type ProviderOption } from '@/components/ai-config/ProviderSelect.vue'
 import { useToast } from '@/composables/useToast'
+import { useModelCatalog } from '@/composables/useModelCatalog'
 import { getRerankModels, createRerankModel, updateRerankModel, deleteRerankModel, type RerankModel } from '@/services/ai-config/rerankModelApi'
 
 const toast = useToast()
@@ -277,8 +277,55 @@ const showDelete = ref(false)
 const deleteTarget = ref<RerankModel | null>(null)
 const deleting = ref(false)
 
+// ---- 模型目录：服务商 → 模型级联 ----
+const { providers, providerOf, listedModels, findModel, defaultBaseUrl } = useModelCatalog('rerank')
+
+/** 服务商下拉选项：中文名优先，带图标 */
+const providerSelectOptions = computed<ProviderOption[]>(() =>
+  providers.value.map((p) => ({
+    value: p.value,
+    label: p.labels?.['zh-CN'] || p.label,
+    icon_url: p.icon_url,
+  })),
+)
+
+// 自托管网关默认按本地部署处理
+const SELF_HOSTED_PROVIDERS = new Set(['generic', 'gpustack', 'litellm'])
+
 const defaultForm = () => ({ provider: '', provider_display_name: '', model_name: '', model_display_name: '', description: '', base_url: '', api_key_env: '', is_local: false, score_direction: 'higher_better', score_min: 0, score_max: 1 })
 const form = ref(defaultForm())
+
+// 目录匹配与自动带出（与 LLM 页一致的交互守卫）
+const matchedModel = computed(() => findModel(form.value.provider, form.value.model_name))
+const appliedModelId = ref('')
+const applyEnabled = ref(false)
+
+watch(matchedModel, (entry) => {
+  const id = entry?.id ?? ''
+  if (!applyEnabled.value || !entry || id === appliedModelId.value) return
+  appliedModelId.value = id
+  // 通配家族命中：只带出能力参数，显示名称保留给用户（家族名不是模型名）
+  if (!entry.pattern_only) {
+    form.value.model_display_name = entry.name || form.value.model_display_name
+  }
+})
+
+const onProviderChange = () => {
+  applyEnabled.value = true
+  appliedModelId.value = ''
+  // 清空上一家服务商代入的数据，避免交叉影响
+  form.value.model_name = ''
+  form.value.model_display_name = ''
+  if (form.value.description.startsWith('目录模型：')) form.value.description = ''
+  const provider = providerOf(form.value.provider)
+  // Base URL / 环境变量无条件重置后再带出：新服务商没有默认值时必须清空，
+  // 不能残留上一家的端点
+  form.value.base_url = provider ? defaultBaseUrl(form.value.provider) : ''
+  form.value.api_key_env = provider?.api_key_env_default || ''
+  if (!provider) return
+  form.value.provider_display_name = provider.labels?.['zh-CN'] || provider.label
+  form.value.is_local = SELF_HOSTED_PROVIDERS.has(provider.value)
+}
 
 const load = async () => {
   loading.value = true
@@ -287,10 +334,33 @@ const load = async () => {
   finally { loading.value = false }
 }
 
-const openCreate = () => { editing.value = null; form.value = defaultForm(); showDrawer.value = true }
+const openCreate = () => {
+  editing.value = null
+  form.value = defaultForm()
+  appliedModelId.value = ''
+  applyEnabled.value = false
+  showDrawer.value = true
+}
 const openEdit = (item: RerankModel) => {
   editing.value = item
-  form.value = { provider: item.provider, provider_display_name: item.provider_display_name, model_name: item.model_name, model_display_name: item.model_display_name, description: item.description || '', base_url: item.base_url || '', api_key_env: (item as any).api_key_env || '', is_local: item.is_local, score_direction: (item as any).score_direction || 'higher_better', score_min: (item as any).score_min ?? 0, score_max: (item as any).score_max ?? 1 }
+  // 兼容历史数据：目录内已知厂商统一归一到标准 id（大小写别名）
+  const known = providerOf(item.provider)
+  form.value = {
+    provider: known ? known.value : item.provider,
+    provider_display_name: item.provider_display_name,
+    model_name: item.model_name,
+    model_display_name: item.model_display_name,
+    description: item.description || '',
+    base_url: item.base_url || '',
+    api_key_env: (item as any).api_key_env || '',
+    is_local: item.is_local,
+    score_direction: (item as any).score_direction || 'higher_better',
+    score_min: (item as any).score_min ?? 0,
+    score_max: (item as any).score_max ?? 1,
+  }
+  // 已有值不回填覆盖；用户手动改服务商/模型后才恢复自动带出
+  appliedModelId.value = matchedModel.value?.id ?? ''
+  applyEnabled.value = false
   showDrawer.value = true
 }
 const closeDrawer = () => { showDrawer.value = false; editing.value = null }
