@@ -179,19 +179,67 @@ export interface GraphSchemaTypeItem {
   target_hint?: string[]
   origin: string
   enabled: boolean
+  deleted_flag?: boolean
   pack: string
   required: boolean
   sort_order: number
+  updated_at?: string | null
 }
 
 /** 全局预设 + 指定本库覆盖（解析在前端完成，与后端 resolve_vocabulary 同规则）。 */
-export async function getGraphSchema(collectionName?: string): Promise<GraphSchemaTypeItem[]> {
+export async function getGraphSchema(
+  collectionName?: string,
+  allScopes = false,
+): Promise<GraphSchemaTypeItem[]> {
   const response = await api.get<{ success: boolean; data?: { items: GraphSchemaTypeItem[] } }>(
     '/api/v1/pipeline-jobs/graph-schema',
-    { params: { collection_name: collectionName || undefined } },
+    { params: { collection_name: collectionName || undefined, all_scopes: allScopes || undefined } },
   )
   if (!response.success || !response.data) throw new Error('查询图谱词表失败')
   return response.data.items
+}
+
+/** 词条 upsert 入参：命中 (collection_name, kind, label) 即整体覆盖，软删行复活。 */
+export interface GraphSchemaTypeUpsertPayload {
+  collection_name?: string
+  kind: 'entity' | 'relation'
+  label: string
+  description?: string | null
+  examples?: string[]
+  source_hint?: string[]
+  target_hint?: string[]
+  origin?: string
+  enabled?: boolean
+  pack?: string
+  required?: boolean
+  sort_order?: number
+}
+
+export async function upsertGraphSchemaType(
+  payload: GraphSchemaTypeUpsertPayload,
+): Promise<GraphSchemaTypeItem> {
+  const response = await api.post<{ success: boolean; data?: GraphSchemaTypeItem }>(
+    '/api/v1/pipeline-jobs/graph-schema',
+    payload,
+  )
+  if (!response.success || !response.data) throw new Error('保存图谱词条失败')
+  return response.data
+}
+
+export async function deleteGraphSchemaType(id: number): Promise<void> {
+  const response = await api.delete<{ success: boolean }>(
+    `/api/v1/pipeline-jobs/graph-schema/${id}`,
+  )
+  if (!response.success) throw new Error('删除图谱词条失败')
+}
+
+/** 观测词条（observed）提升为启用（→ promoted），下一次构建生效。 */
+export async function promoteGraphSchemaType(id: number): Promise<GraphSchemaTypeItem> {
+  const response = await api.post<{ success: boolean; data?: GraphSchemaTypeItem }>(
+    `/api/v1/pipeline-jobs/graph-schema/${id}/promote`,
+  )
+  if (!response.success || !response.data) throw new Error('提升图谱词条失败')
+  return response.data
 }
 
 // ── 构建任务 ────────────────────────────────────────────────

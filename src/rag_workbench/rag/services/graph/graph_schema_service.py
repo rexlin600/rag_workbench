@@ -48,7 +48,13 @@ def _term(row: GraphSchemaType) -> Dict[str, Any]:
     return term
 
 
-def _merge_request(base: List[Dict[str, Any]], request) -> List[Dict[str, Any]]:
+def _merge_request(
+    base: List[Dict[str, Any]],
+    request,
+    lookup: Optional[Dict[Any, GraphSchemaType]] = None,
+    kind: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """request 临时词条并入 base；命中词表行时带回完整描述/示例（构建弹窗勾选领域包场景）。"""
     out = list(base)
     seen = {str(t.get("label") or "").lower() for t in out if t.get("label")}
     for item in request or []:
@@ -60,7 +66,11 @@ def _merge_request(base: List[Dict[str, Any]], request) -> List[Dict[str, Any]]:
         if not label or key in seen:
             continue
         seen.add(key)
-        out.append(dict(item) if isinstance(item, dict) else {"label": label})
+        row = lookup.get((kind, key)) if lookup is not None and kind else None
+        if row is not None:
+            out.append(_term(row))
+        else:
+            out.append(dict(item) if isinstance(item, dict) else {"label": label})
     return out
 
 
@@ -120,6 +130,8 @@ def resolve_vocabulary(
         for r in rows
         if scope and (r.collection_name or "") == scope
     }
+    # 全部未删行按 (kind, label) 索引：request 勾选的停用词条也能带回完整元数据
+    lookup = {(r.kind, (r.label or "").lower()): r for r in rows if (r.label or "").strip()}
 
     def _resolve(kind: str, request) -> List[Dict[str, Any]]:
         chosen: Dict[str, GraphSchemaType] = {}
@@ -134,7 +146,7 @@ def resolve_vocabulary(
             else:
                 chosen.pop(key, None)
         chosen_sorted = sorted(chosen.values(), key=lambda r: (r.sort_order or 0, r.label or ""))
-        return _merge_request([_term(r) for r in chosen_sorted], request)
+        return _merge_request([_term(r) for r in chosen_sorted], request, lookup, kind)
 
     ent = _resolve("entity", request_entity_types)
     rel = _resolve("relation", request_relation_types)
@@ -176,6 +188,8 @@ def upsert_schema_type(
             GraphSchemaType.label == label,
         )
     ).scalars().first()
+    if row is not None and row.required and not enabled:
+        raise ValueError("预设必填词条不可停用（required=true）")
     if row is None:
         row = GraphSchemaType(collection_name=scope, kind=kind, label=label)
         db.add(row)
@@ -198,6 +212,8 @@ def soft_delete_schema_type(db, type_id: int) -> bool:
     row = db.get(GraphSchemaType, int(type_id))
     if row is None:
         return False
+    if row.required:
+        raise ValueError("预设必填词条不可删除（required=true）")
     row.deleted_flag = True
     row.enabled = False
     db.commit()

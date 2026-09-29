@@ -36,6 +36,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '图谱构建', menu: 'pipeline' },
       },
       {
+        path: '/pipeline/graph-schema',
+        name: 'GraphSchemaManage',
+        component: () => import('@/pages/data-hub/pipeline/GraphSchemaManage.vue'),
+        meta: { title: '图谱词表', menu: 'pipeline' },
+      },
+      {
         path: '/pipeline/vector-store',
         redirect: '/pipeline/collection-func',
       },

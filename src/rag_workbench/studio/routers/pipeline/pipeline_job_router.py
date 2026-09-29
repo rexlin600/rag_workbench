@@ -113,6 +113,7 @@ async def get_graph_schema_defaults():
 async def list_graph_schema(
     collection_name: str = Query("", description="知识库；空=只返回全局预设"),
     kind: Optional[str] = Query(None, description="entity | relation"),
+    all_scopes: bool = Query(False, description="true=返回全部作用域（词表管理页用）"),
 ):
     def _query():
         from rag_workbench.rag.services.graph.graph_schema_service import (
@@ -122,9 +123,12 @@ async def list_graph_schema(
 
         sync_db = get_sync_db()
         try:
-            items = list_schema_types(sync_db, collection_name="", kind=kind)
-            if collection_name:
-                items = items + list_schema_types(sync_db, collection_name=collection_name, kind=kind)
+            if all_scopes:
+                items = list_schema_types(sync_db, kind=kind)
+            else:
+                items = list_schema_types(sync_db, collection_name="", kind=kind)
+                if collection_name:
+                    items = items + list_schema_types(sync_db, collection_name=collection_name, kind=kind)
             return [to_public(r) for r in items]
         finally:
             sync_db.close()
@@ -171,6 +175,8 @@ async def delete_graph_schema(type_id: int):
         sync_db = get_sync_db()
         try:
             return soft_delete_schema_type(sync_db, type_id)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from None
         finally:
             sync_db.close()
 

@@ -304,7 +304,7 @@
           </div>
         </div>
 
-        <!-- 右：抽取类型（无领域预设，仅实体 / 关系两张表） -->
+        <!-- 右：抽取类型（词表 = graph_schema_type：全局预设 ⊕ 本库覆盖，P0-10） -->
         <div class="space-y-4 lg:border-l lg:border-gray-100 lg:pl-6">
           <div class="flex items-center justify-between">
             <h5 class="text-sm font-semibold text-gray-700 flex items-center gap-2">
@@ -316,17 +316,19 @@
 
           <div>
             <label class="block text-xs font-semibold text-gray-500 mb-1.5">
-              实体类型（可增删 · {{ entTags.length }} 类）
+              实体类型（本次注入 {{ entTags.length }} 类）
             </label>
             <div class="border border-gray-300 rounded-md p-2 flex flex-wrap gap-1.5 focus-within:ring-1 focus-within:ring-indigo-500 focus-within:border-indigo-500">
               <span
                 v-for="t in entTags"
-                :key="t"
+                :key="`e-${t}`"
                 class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold border"
-                :class="defaultEntSet.has(t) ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-indigo-50 text-indigo-700 border-indigo-100'"
+                :class="lockedEntSet.has(t) ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-indigo-50 text-indigo-700 border-indigo-100'"
+                :title="termTitle('entity', t)"
               >
                 {{ t }}
-                <button type="button" class="text-gray-400 hover:text-red-600" @click="removeTag('ent', t)">✕</button>
+                <span v-if="lockedEntSet.has(t)" class="text-[10px] font-normal text-gray-400" title="词表已启用，构建时必注入">词表</span>
+                <button v-else type="button" class="text-gray-400 hover:text-red-600" @click="removeTag('ent', t)">✕</button>
               </span>
               <input
                 v-model="entInput"
@@ -335,21 +337,64 @@
                 @keydown.enter.prevent="addTag('ent')"
               />
             </div>
+            <!-- 领域包勾选（graph_schema_type 停用词条，勾选后仅本次构建生效） -->
+            <div class="mt-2 border border-gray-200 rounded-md overflow-hidden">
+              <div class="flex flex-wrap gap-1.5 p-1.5">
+                <button
+                  v-for="grp in entPackGroups"
+                  :key="grp.pack"
+                  type="button"
+                  class="px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors"
+                  :class="entPackOpen === grp.pack ? 'bg-indigo-600 text-white border-indigo-600' : packChipClass(grp)"
+                  @click="entPackOpen = entPackOpen === grp.pack ? '' : grp.pack"
+                >
+                  {{ packLabel(grp.pack) }}
+                  <span class="text-[10px]" :class="entPackOpen === grp.pack ? 'text-indigo-100' : 'text-gray-400'">{{ grp.checked }}/{{ grp.terms.length }}</span>
+                </button>
+              </div>
+              <div v-if="entPackOpen" class="border-t border-gray-100 bg-gray-50/60 px-2 py-2">
+                <div class="flex flex-wrap gap-x-3 gap-y-1">
+                  <label
+                    v-for="term in entPackGroups.find((g) => g.pack === entPackOpen)?.terms ?? []"
+                    :key="term.label"
+                    class="inline-flex items-center gap-1 text-xs cursor-pointer"
+                    :class="term.locked ? 'cursor-default' : ''"
+                    :title="term.description || ''"
+                  >
+                    <input
+                      type="checkbox"
+                      class="accent-indigo-600"
+                      :checked="lockedEntSet.has(term.label) || entTags.includes(term.label)"
+                      :disabled="term.locked"
+                      @change="togglePackTerm('ent', term.label)"
+                    />
+                    <span :class="term.locked ? 'text-gray-400' : 'text-gray-700'">{{ term.label }}</span>
+                  </label>
+                </div>
+                <div class="flex items-center gap-2.5 mt-1.5 text-[11px]">
+                  <button type="button" class="text-indigo-600 hover:underline" @click="setPackTerms('ent', true)">全选</button>
+                  <button type="button" class="text-gray-500 hover:underline" @click="setPackTerms('ent', false)">清空</button>
+                  <span class="text-gray-300">勾选仅对本次构建生效</span>
+                </div>
+              </div>
+            </div>
           </div>
 
           <div>
             <label class="block text-xs font-semibold text-gray-500 mb-1.5">
-              关系引导词（可增删 · {{ relTags.length }} 项）
+              关系引导词（本次注入 {{ relTags.length }} 项）
             </label>
             <div class="border border-gray-300 rounded-md p-2 flex flex-wrap gap-1.5 focus-within:ring-1 focus-within:ring-indigo-500 focus-within:border-indigo-500">
               <span
                 v-for="t in relTags"
-                :key="t"
+                :key="`r-${t}`"
                 class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold border"
-                :class="defaultRelSet.has(t) ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-indigo-50 text-indigo-700 border-indigo-100'"
+                :class="lockedRelSet.has(t) ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-indigo-50 text-indigo-700 border-indigo-100'"
+                :title="termTitle('relation', t)"
               >
                 {{ t }}
-                <button type="button" class="text-gray-400 hover:text-red-600" @click="removeTag('rel', t)">✕</button>
+                <span v-if="lockedRelSet.has(t)" class="text-[10px] font-normal text-gray-400" title="词表已启用，构建时必注入">词表</span>
+                <button v-else type="button" class="text-gray-400 hover:text-red-600" @click="removeTag('rel', t)">✕</button>
               </span>
               <input
                 v-model="relInput"
@@ -358,9 +403,58 @@
                 @keydown.enter.prevent="addTag('rel')"
               />
             </div>
+            <div class="mt-2 border border-gray-200 rounded-md overflow-hidden">
+              <div class="flex flex-wrap gap-1.5 p-1.5">
+                <button
+                  v-for="grp in relPackGroups"
+                  :key="grp.pack"
+                  type="button"
+                  class="px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors"
+                  :class="relPackOpen === grp.pack ? 'bg-indigo-600 text-white border-indigo-600' : packChipClass(grp)"
+                  @click="relPackOpen = relPackOpen === grp.pack ? '' : grp.pack"
+                >
+                  {{ packLabel(grp.pack) }}
+                  <span class="text-[10px]" :class="relPackOpen === grp.pack ? 'text-indigo-100' : 'text-gray-400'">{{ grp.checked }}/{{ grp.terms.length }}</span>
+                </button>
+              </div>
+              <div v-if="relPackOpen" class="border-t border-gray-100 bg-gray-50/60 px-2 py-2">
+                <div class="flex flex-wrap gap-x-3 gap-y-1">
+                  <label
+                    v-for="term in relPackGroups.find((g) => g.pack === relPackOpen)?.terms ?? []"
+                    :key="term.label"
+                    class="inline-flex items-center gap-1 text-xs cursor-pointer"
+                    :class="term.locked ? 'cursor-default' : ''"
+                    :title="term.description || ''"
+                  >
+                    <input
+                      type="checkbox"
+                      class="accent-indigo-600"
+                      :checked="lockedRelSet.has(term.label) || relTags.includes(term.label)"
+                      :disabled="term.locked"
+                      @change="togglePackTerm('rel', term.label)"
+                    />
+                    <span :class="term.locked ? 'text-gray-400' : 'text-gray-700'">{{ term.label }}</span>
+                  </label>
+                </div>
+                <div class="flex items-center gap-2.5 mt-1.5 text-[11px]">
+                  <button type="button" class="text-indigo-600 hover:underline" @click="setPackTerms('rel', true)">全选</button>
+                  <button type="button" class="text-gray-500 hover:underline" @click="setPackTerms('rel', false)">清空</button>
+                  <span class="text-gray-300">勾选仅对本次构建生效</span>
+                </div>
+              </div>
+            </div>
           </div>
 
+          <label
+            v-if="newPackPicks.length"
+            class="flex items-start gap-2 text-xs text-gray-600 bg-indigo-50/60 border border-indigo-100 rounded-md px-2.5 py-2 cursor-pointer"
+          >
+            <input v-model="persistPackPicks" type="checkbox" class="mt-0.5 accent-indigo-600" />
+            <span>记住勾选：把 {{ newPackPicks.length }} 个词条写入「{{ targetCollection }}」词表覆盖，下次构建默认勾选</span>
+          </label>
+
           <p class="text-[11px] text-gray-400 leading-4">
+            灰色 = 词表已启用（构建必注入，可在<router-link to="/pipeline/graph-schema" class="text-indigo-600 hover:underline">图谱词表</router-link>页管理）；蓝色 = 本次勾选 / 手输。
             类型表越长 LLM 分类精度越低，建议实体 10~12 类封顶；「位于 / 属于」是防孤儿的关键引导词。
           </p>
         </div>
@@ -504,6 +598,7 @@ import {
   getGraphSchemaDefaults,
   getGraphStatus,
   startGraphBuildStream,
+  upsertGraphSchemaType,
   type GraphBuildState,
   type GraphBuildStreamEvent,
   type GraphSchemaTypeItem,
@@ -730,11 +825,9 @@ function toggleSelectAll(e: Event) {
   else selectedIds.value = selectedIds.value.filter((id) => !ids.includes(id))
 }
 
-// ── 抽取类型（去领域预设：仅实体 / 关系两张表，默认值来自后端本体）──
+// ── 抽取类型（兜底默认值来自后端本体 ontology；运行时事实源是词表）──
 const defaultEnt = ref<string[]>([])
 const defaultRel = ref<string[]>([])
-const defaultEntSet = computed(() => new Set(defaultEnt.value))
-const defaultRelSet = computed(() => new Set(defaultRel.value))
 let defaultsLoaded = false
 
 async function loadDefaults() {
@@ -754,7 +847,9 @@ async function loadDefaults() {
 // ── 词表（graph_schema_type）：全局预设 ⊕ 本库稀疏覆盖（P0-10）──
 const schemaItems = ref<GraphSchemaTypeItem[]>([])
 
-function resolvedLabels(kind: 'entity' | 'relation'): string[] {
+/** 已启用词条（required ∪ enabled ⊕ 本库覆盖）：后端构建必注入，弹窗内锁定不可删。 */
+function lockedLabels(kind: 'entity' | 'relation'): string[] {
+  if (!schemaItems.value.length) return kind === 'entity' ? [...defaultEnt.value] : [...defaultRel.value]
   const scope = targetCollection.value.trim()
   const globals = schemaItems.value.filter((i) => (i.collection_name || '') === '' && i.kind === kind)
   const overrides = new Map(
@@ -777,8 +872,8 @@ async function loadSchemaForCollection() {
   } catch {
     schemaItems.value = []
   }
-  const ent = resolvedLabels('entity')
-  const rel = resolvedLabels('relation')
+  const ent = lockedLabels('entity')
+  const rel = lockedLabels('relation')
   if (ent.length || rel.length) {
     entTags.value = ent
     relTags.value = rel
@@ -821,8 +916,11 @@ const costLine = computed(() => {
 })
 
 function applyDefaults() {
-  entTags.value = [...defaultEnt.value]
-  relTags.value = [...defaultRel.value]
+  entTags.value = lockedLabels('entity')
+  relTags.value = lockedLabels('relation')
+  entPackOpen.value = ''
+  relPackOpen.value = ''
+  persistPackPicks.value = false
 }
 
 function addTag(kind: 'ent' | 'rel') {
@@ -838,6 +936,161 @@ function removeTag(kind: 'ent' | 'rel', tag: string) {
   tags.value = tags.value.filter((t) => t !== tag)
 }
 
+// ── 领域包勾选（词表中停用的词条，勾选后本次构建生效）────────
+interface PackTerm {
+  label: string
+  description?: string | null
+  locked: boolean
+}
+interface PackGroup {
+  pack: string
+  terms: PackTerm[]
+  checked: number
+}
+
+const PACK_LABEL: Record<string, string> = {
+  base: '基础必选',
+  news: '新闻',
+  policy: '政策',
+  legal: '法规',
+  novel: '小说',
+  corporate: '企业',
+  tech: '科技',
+  intro: '介绍',
+}
+
+function packLabel(pack: string): string {
+  return PACK_LABEL[pack] ?? pack
+}
+
+const PACK_ORDER = Object.keys(PACK_LABEL)
+
+const lockedEntSet = computed(() => new Set(lockedLabels('entity')))
+const lockedRelSet = computed(() => new Set(lockedLabels('relation')))
+
+function packGroupsFor(kind: 'entity' | 'relation', lockedSet: Set<string>, tags: string[]): PackGroup[] {
+  const scope = targetCollection.value.trim()
+  // 同名词条以本库覆盖行的元数据优先
+  const byLabel = new Map<string, GraphSchemaTypeItem>()
+  for (const i of schemaItems.value) {
+    if (i.kind !== kind) continue
+    if (!byLabel.has(i.label) || (scope && (i.collection_name || '') === scope)) byLabel.set(i.label, i)
+  }
+  const groups = new Map<string, PackTerm[]>()
+  for (const row of byLabel.values()) {
+    const list = groups.get(row.pack) ?? []
+    list.push({ label: row.label, description: row.description, locked: lockedSet.has(row.label) })
+    groups.set(row.pack, list)
+  }
+  for (const label of lockedSet) {
+    if (!byLabel.has(label)) {
+      const list = groups.get('base') ?? []
+      list.push({ label, locked: true })
+      groups.set('base', list)
+    }
+  }
+  return [...groups.entries()]
+    .map(([pack, terms]) => ({
+      pack,
+      terms: terms.sort((a, b) => Number(a.locked) - Number(b.locked) || a.label.localeCompare(b.label)),
+      checked: terms.filter((t) => t.locked || tags.includes(t.label)).length,
+    }))
+    .sort((a, b) => PACK_ORDER.indexOf(a.pack) - PACK_ORDER.indexOf(b.pack))
+}
+
+const entPackGroups = computed(() => packGroupsFor('entity', lockedEntSet.value, entTags.value))
+const relPackGroups = computed(() => packGroupsFor('relation', lockedRelSet.value, relTags.value))
+const entPackOpen = ref('')
+const relPackOpen = ref('')
+
+function packChipClass(grp: PackGroup): string {
+  const full = grp.checked >= grp.terms.length
+  return full
+    ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+    : grp.checked > 0
+      ? 'bg-white text-indigo-600 border-indigo-200'
+      : 'bg-white text-gray-600 border-gray-200'
+}
+
+function togglePackTerm(kind: 'ent' | 'rel', label: string) {
+  const locked = kind === 'ent' ? lockedEntSet : lockedRelSet
+  const tags = kind === 'ent' ? entTags : relTags
+  if (locked.value.has(label)) return
+  if (tags.value.includes(label)) tags.value = tags.value.filter((t) => t !== label)
+  else tags.value = [...tags.value, label]
+}
+
+function setPackTerms(kind: 'ent' | 'rel', on: boolean) {
+  const open = kind === 'ent' ? entPackOpen.value : relPackOpen.value
+  const groups = kind === 'ent' ? entPackGroups.value : relPackGroups.value
+  const group = groups.find((g) => g.pack === open)
+  if (!group) return
+  const tags = kind === 'ent' ? entTags : relTags
+  const labels = group.terms.filter((t) => !t.locked).map((t) => t.label)
+  if (on) tags.value = [...new Set([...tags.value, ...labels])]
+  else tags.value = tags.value.filter((t) => !labels.includes(t))
+}
+
+/** 词条 tooltip：描述 + 示例（+ 关系方向提示）。 */
+function termTitle(kind: 'entity' | 'relation', label: string): string {
+  const rows = schemaItems.value.filter((i) => i.kind === kind && i.label === label)
+  if (!rows.length) return ''
+  const scope = targetCollection.value.trim()
+  const row = rows.find((i) => (i.collection_name || '') === scope) ?? rows[0]
+  const parts: string[] = []
+  if (row.description) parts.push(row.description)
+  if (row.examples?.length) parts.push(`例：${row.examples.join('、')}`)
+  if (kind === 'relation' && (row.source_hint?.length || row.target_hint?.length)) {
+    parts.push(`${(row.source_hint ?? []).join('/')} → ${(row.target_hint ?? []).join('/')}`)
+  }
+  return parts.join('\n')
+}
+
+// ── 勾选记忆（写入本库词表覆盖）──────────────────────────────
+const persistPackPicks = ref(false)
+
+/** 本次勾选、但词表中处于停用状态的词条 → 可一键写入本库覆盖行。 */
+const newPackPicks = computed(() => {
+  const out: { kind: 'entity' | 'relation'; label: string; row?: GraphSchemaTypeItem }[] = []
+  if (!targetCollection.value.trim()) return out
+  for (const kind of ['entity', 'relation'] as const) {
+    const locked = kind === 'entity' ? lockedEntSet.value : lockedRelSet.value
+    const tags = kind === 'entity' ? entTags.value : relTags.value
+    for (const label of tags) {
+      if (locked.has(label)) continue
+      const rows = schemaItems.value.filter((i) => i.kind === kind && i.label === label)
+      const row = rows.find((i) => (i.collection_name || '') === targetCollection.value.trim()) ?? rows[0]
+      if (row && !row.enabled) out.push({ kind, label, row })
+    }
+  }
+  return out
+})
+
+async function persistPicks(collection: string): Promise<void> {
+  if (!persistPackPicks.value || !newPackPicks.value.length) return
+  const results = await Promise.allSettled(
+    newPackPicks.value.map((p) =>
+      upsertGraphSchemaType({
+        collection_name: collection,
+        kind: p.kind,
+        label: p.label,
+        description: p.row?.description ?? null,
+        examples: p.row?.examples ?? [],
+        source_hint: p.row?.source_hint ?? [],
+        target_hint: p.row?.target_hint ?? [],
+        pack: p.row?.pack ?? 'base',
+        enabled: true,
+        origin: 'user',
+        sort_order: p.row?.sort_order ?? 0,
+      }),
+    ),
+  )
+  const failed = results.filter((r) => r.status === 'rejected').length
+  if (failed) toast.warning(`${failed} 个词条写入词表覆盖失败，可到图谱词表页重试`)
+  else toast.success(`已把 ${newPackPicks.value.length} 个词条写入「${collection}」词表覆盖`)
+  persistPackPicks.value = false
+}
+
 async function openBuild(item?: GraphStatusItem) {
   if (item) {
     if (item.artifact_id && !selectedIds.value.includes(item.artifact_id)) selectedIds.value.push(item.artifact_id)
@@ -848,6 +1101,9 @@ async function openBuild(item?: GraphStatusItem) {
       .map((i) => i.artifact_id)
   }
   if (!targetCollection.value && collectionFilter.value) targetCollection.value = collectionFilter.value
+  entPackOpen.value = ''
+  relPackOpen.value = ''
+  persistPackPicks.value = false
   await loadSchemaForCollection()
   form.mode = 'incremental'
   form.cache_policy = 'keep'
@@ -865,6 +1121,7 @@ async function submitBuild(dryRun: boolean) {
     return
   }
   dialogOpen.value = false
+  await persistPicks(collection)
   const request = {
     file_ids: pickedItems.value.map((a) => a.artifact_id),
     collection_name: collection,

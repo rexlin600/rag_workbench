@@ -70,3 +70,27 @@ def test_resolve_falls_back_to_ontology_when_empty(db):
     v = resolve_vocabulary(db, "kb")
     assert any(t["label"] == "人物" for t in v["entity_types"])
     assert any(t["label"] == "位于" for t in v["relation_types"])
+
+
+def test_request_label_matches_disabled_row_keeps_metadata(db):
+    """构建弹窗勾选停用的领域包词条：并入词表时带回完整描述/示例（不带裸 label）。"""
+    _seed_globals(db)
+    v = resolve_vocabulary(db, "kb", request_entity_types=["丹药"])
+    dan = next(t for t in v["entity_types"] if t["label"] == "丹药")
+    assert dan.get("description") == "丹药" and dan.get("pack") == "novel"
+
+    # 未入库的自定义词条保持裸 label
+    v2 = resolve_vocabulary(db, "kb", request_entity_types=["自定义类型"])
+    custom = next(t for t in v2["entity_types"] if t["label"] == "自定义类型")
+    assert "description" not in custom
+
+
+def test_required_row_protected_from_delete_and_disable(db):
+    row = upsert_schema_type(
+        db, collection_name="", kind="relation", label="位于",
+        description="防孤儿", required=True, sort_order=1,
+    )
+    with pytest.raises(ValueError):
+        soft_delete_schema_type(db, row.id)
+    with pytest.raises(ValueError):
+        upsert_schema_type(db, collection_name="", kind="relation", label="位于", enabled=False, required=True)
