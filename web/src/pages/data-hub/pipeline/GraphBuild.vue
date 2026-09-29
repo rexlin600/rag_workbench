@@ -485,7 +485,7 @@
       </template>
     </Dialog>
 
-    <Dialog v-model:visible="historyDialogVisible" title="&#x6784;&#x5EFA;&#x5386;&#x53F2;" width="max-w-5xl">
+    <Dialog v-model:visible="historyDialogVisible" title="&#x6784;&#x5EFA;&#x5386;&#x53F2;" width="max-w-6xl">
       <div class="flex items-center justify-between mb-3">
         <p class="text-xs text-gray-500">&#x4EC5;&#x663E;&#x793A;&#x56FE;&#x8C31;&#x6784;&#x5EFA;&#x4EFB;&#x52A1;&#xFF08;&#x6700;&#x65B0; 100 &#x6761;&#xFF09;</p>
         <button type="button" class="text-xs text-indigo-600 hover:underline" @click="loadHistory">&#x5237;&#x65B0;</button>
@@ -508,7 +508,7 @@
             <tr v-for="job in historyJobs" :key="job.id" class="hover:bg-gray-50 align-top">
               <td class="py-2 px-2 border-b border-gray-100 font-mono text-[11px] text-gray-700">{{ job.id }}</td>
               <td class="py-2 px-2 border-b border-gray-100">
-                <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border" :class="historyStatusClass(job.status)">
+                <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap" :class="historyStatusClass(job.status)">
                   {{ historyStatusLabel(job.status) }}
                 </span>
               </td>

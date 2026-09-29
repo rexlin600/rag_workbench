@@ -38,6 +38,46 @@ SET rel.id = $id,
 RETURN rel.id AS id
 """
 
+# ── 批量入图（G1 收口优化）：UNWIND 单次提交，消除逐条网络往返 ──
+
+UPSERT_ENTITY_BATCH = """
+UNWIND $rows AS row
+MERGE (e:Entity {graph_id: $graph_id, id: row.id})
+SET e.name = row.name,
+    e.type = row.type,
+    e.aliases = apoc.coll.toSet(coalesce(e.aliases, []) + row.aliases),
+    e += row.props,
+    e += row.native
+WITH e, row
+UNWIND row.sources AS s
+MERGE (c:Chunk {graph_id: $graph_id, doc_id: s.doc_id, chunk_id: s.chunk_id})
+SET c.quote = coalesce(s.quote, c.quote)
+MERGE (e)-[:SOURCED_FROM]->(c)
+"""
+
+# 关系的溯源合并已在应用层完成（预取旧 sources_json + _merge_sources），
+# 批量内直接删旧建新
+UPSERT_RELATION_BATCH = """
+UNWIND $rows AS row
+MATCH (a:Entity {graph_id: $graph_id, id: row.from_id})
+MATCH (b:Entity {graph_id: $graph_id, id: row.to_id})
+OPTIONAL MATCH (a)-[old]->(b) WHERE old.graph_id = $graph_id AND old.id = row.id
+DELETE old
+WITH a, b, row
+CALL apoc.merge.relationship(a, row.rel_type, row.props, {}, b) YIELD rel
+SET rel.id = row.id,
+    rel.graph_id = $graph_id,
+    rel.type = row.type,
+    rel.confidence = row.confidence,
+    rel.sources_json = row.sources_json
+"""
+
+REL_SOURCES_BY_IDS = """
+MATCH (a:Entity {graph_id: $graph_id})-[r]->(b:Entity {graph_id: $graph_id})
+WHERE r.id IN $ids
+RETURN r.id AS id, r.sources_json AS sj
+"""
+
 LINK_BY_NAME = """
 MATCH (e:Entity {graph_id: $graph_id})
 WHERE toLower(e.name) IN $names

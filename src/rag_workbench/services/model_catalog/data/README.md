@@ -15,26 +15,15 @@
 已按需求剔除 WeKnora 云服务（weknoracloud）。WeKnora 的目录本身由其维护者
 对照 models.dev 与各厂商官方文档评审更新，因此复用其目录即可覆盖主流厂商。
 
-## 未来厂商模型更新了怎么办
+## 目录维护
 
-不需要去翻官方文档，两条通道（见 `scripts/sync_model_catalog.py`）：
+目录作为经过评审的静态快照随代码维护，不在仓库中保留临时同步脚本。更新时：
 
-1. **从 WeKnora 再生成（推荐）** —— WeKnora 升级目录后一键同步：
+1. 对照 WeKnora、models.dev 和厂商官方文档核对变更来源。
+2. 直接更新 `providers.json`、`models.generated.json` 与必要的图标资源。
+3. 在评审中确认 Provider ID、模型类型、能力数字和来源链接，避免未经核对的批量覆盖。
 
-   ```bash
-   git clone --depth 1 https://github.com/Tencent/WeKnora.git /tmp/WeKnora
-   python scripts/sync_model_catalog.py from-weknora /tmp/WeKnora
-   ```
-
-2. **对比 models.dev** —— 开源模型元数据聚合（WeKnora 同源），可快速核对
-   上下文窗口 / 最大输出的变化并发现新模型：
-
-   ```bash
-   python scripts/sync_model_catalog.py check-models-dev            # 只报告
-   python scripts/sync_model_catalog.py check-models-dev --update   # 合并写入
-   ```
-
-改动后运行单测确认：
+改动后运行目录单测确认：
 
 ```bash
 cd src/rag_workbench && PYTHONPATH=.. .venv/bin/python -m pytest tests/services/model_catalog -q

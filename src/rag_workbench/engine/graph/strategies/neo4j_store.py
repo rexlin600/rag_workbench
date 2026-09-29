@@ -26,6 +26,9 @@ from rag_workbench.engine.graph.base import (
 
 logger = logging.getLogger(__name__)
 
+# 批量入图批大小：UNWIND 单事务行数上限（行内含列表/属性图，500 平衡内存与往返）
+_BATCH_SIZE = 500
+
 # 图谱属性索引（幂等建一次）：MERGE 主键 / 类型过滤 / 按文档清理都依赖，
 # 无索引时每次 upsert 全库扫，全量构建不可用（G1b A6）。
 # 关系不再建类型索引：动态边类型下无固定 token 可建，遍历均从实体索引起跳。
@@ -217,6 +220,81 @@ class Neo4jGraphStorage(BaseGraphStorage):
                 props=_flat_props(data.get("props")),
                 sources_json=_sources_json(merged_sources),
             )
+
+    def upsert_nodes(
+        self, graph_id: str, nodes: Sequence[Tuple[str, Dict[str, Any]]]
+    ) -> None:
+        """批量写实体：UNWIND 单次提交一批（含 Chunk/SOURCED_FROM 挂接）。"""
+        gid = require_graph_id(graph_id)
+        rows: List[Dict[str, Any]] = []
+        for node_id, data in nodes or []:
+            nid = (node_id or "").strip()
+            if not nid:
+                raise ValueError("node_id 不能为空")
+            rows.append({
+                "id": nid,
+                "name": data.get("name") or nid,
+                "type": data.get("type") or "",
+                "aliases": list(data.get("aliases") or []),
+                "props": _flat_props(data.get("props")),
+                "native": dict(data.get("native") or {}),
+                "sources": data.get("sources") if isinstance(data.get("sources"), list) else [],
+            })
+        if not rows:
+            return
+        with self._session() as session:
+            _ensure_indexes(session)
+            for i in range(0, len(rows), _BATCH_SIZE):
+                session.run(
+                    T.UPSERT_ENTITY_BATCH, graph_id=gid, rows=rows[i : i + _BATCH_SIZE]
+                )
+
+    def upsert_edges(
+        self,
+        graph_id: str,
+        edges: Sequence[Tuple[str, str, str, Dict[str, Any]]],
+    ) -> None:
+        """批量写关系：先一次预取旧溯源做应用层合并，再分批删旧建新。"""
+        gid = require_graph_id(graph_id)
+        rows: List[Dict[str, Any]] = []
+        edge_ids: List[str] = []
+        for edge_id, source_id, target_id, data in edges or []:
+            eid = (edge_id or "").strip()
+            if not eid:
+                raise ValueError("edge_id 不能为空")
+            edge_ids.append(eid)
+            biz_type = str(data.get("type") or "")
+            rows.append({
+                "id": eid,
+                "from_id": source_id,
+                "to_id": target_id,
+                "rel_type": sanitize_relation_edge_type(biz_type),
+                "type": biz_type,
+                "confidence": float(data.get("confidence") or 1.0),
+                "props": _flat_props(data.get("props")),
+                "sources_incoming": data.get("sources") if isinstance(data.get("sources"), list) else [],
+            })
+        if not rows:
+            return
+        with self._session() as session:
+            _ensure_indexes(session)
+            # 预取旧溯源（动态边类型下按 id 属性定位，类型无关）
+            existing: Dict[str, str] = {}
+            for i in range(0, len(edge_ids), _BATCH_SIZE):
+                for r in session.run(
+                    T.REL_SOURCES_BY_IDS,
+                    graph_id=gid,
+                    ids=edge_ids[i : i + _BATCH_SIZE],
+                ):
+                    existing[r["id"]] = r.get("sj") or "[]"
+            for row in rows:
+                row["sources_json"] = _sources_json(
+                    self._merge_sources(existing.get(row["id"]), row.pop("sources_incoming"))
+                )
+            for i in range(0, len(rows), _BATCH_SIZE):
+                session.run(
+                    T.UPSERT_RELATION_BATCH, graph_id=gid, rows=rows[i : i + _BATCH_SIZE]
+                )
 
     def graph_stats(self, graph_id: str) -> Dict[str, int]:
         """图谱规模统计（实体/关系/Chunk/文档数），图谱构建页状态栏用。

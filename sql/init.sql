@@ -2,46 +2,49 @@
 -- 由 scripts/backup.sh 根据当前数据库生成
 -- 先跑 schema.sql，再跑本文件。
 -- 写入 LLM / Embedding / 向量库、loader、切块、prompt、问答默认、rerank、web search、图谱词表。
--- 不含会话、评测运行史、collection 实例。
+-- 不含会话、评测运行史、collection 实例或运行时凭据。
 -- DataGrip 可整文件执行。
 
 INSERT INTO public.cfg_llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, supports_reasoning, supports_streaming, supports_vision, supports_function, context_window, max_input_tokens, max_output_tokens, tokenizer_path, default_parameters, provider_extra, extra_headers, is_enabled, sort_order, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
-VALUES (21, 'DeepSeek', '深度思考', 'deepseek-v4-pro', 'DeepSeek V4 Pro', 'chat', 'DeepSeek V4 Pro 旗舰版，高性能推理，支持非思考/思考双模式，1M 上下文，最大输出 384K token', 'https://api.deepseek.com', '', NULL, NULL, 'bearer', true, true, false, true, 1000000, 1000000, 393216, NULL, '{"top_p": 0.8, "max_tokens": 2000, "temperature": 0.7}', '{"enable_thinking": true, "thinking_budget": 8192, "incremental_output": true}', NULL, false, 4, '2026-06-10 15:03:14.527693', '2026-09-17 19:06:09.679584', false);
+VALUES (21, 'deepseek', 'DeepSeek 深度求索', 'deepseek-v4-pro', 'DeepSeek V4 Pro', 'chat', 'DeepSeek V4 Pro 旗舰版，高性能推理，支持非思考/思考双模式，1M 上下文，最大输出 384K token', 'https://api.deepseek.com/v1', 'DEEPSEEK_API_KEY', NULL, NULL, 'bearer', true, true, false, false, 1000000, 616000, 384000, NULL, '{}', '{}', NULL, false, 4, '2026-06-10 15:03:14.527693', '2026-09-30 00:59:21.782211', false);
 
 INSERT INTO public.cfg_llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, supports_reasoning, supports_streaming, supports_vision, supports_function, context_window, max_input_tokens, max_output_tokens, tokenizer_path, default_parameters, provider_extra, extra_headers, is_enabled, sort_order, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
-VALUES (16, 'Alibaba', '阿里云', 'qwen3.8-flash', 'Qwen3.8-Flash', 'chat', 'Qwen3.8-Flash 是千问最新推出的多模态大模型，兼具强大的理解与生成能力和出色的响应速度。模型原生支持百万级上下文窗口，能够一次性处理超长文档、代码仓库和复杂对话。在编程辅助、智能体协作、图文理解等场景中表现尤为出色——无论是自动修复代码、操作桌面应用，还是分析图表与长视频，都能给出准确、高质量的结果。同时兼容 OpenAI 与 Anthropic 主流接口协议，可无缝接入 Claude Code、Codex 等开发者工具，轻松构建高并发应用与智能工作流。凭借优异的性能与极具竞争力的推理成本，Qwen3.8-Flash 是开发者和企业在 AI 应用中兼顾效果与效率的理想选择。', 'https://dashscope.aliyuncs.com/compatible-mode/v1', '', 'qwen3.6-flash-2026-04-16', NULL, 'bearer', true, true, false, true, 1000000, 100000, 32768, NULL, '{"top_p": 0.8, "max_tokens": 8192, "temperature": 0.7}', '{"enable_thinking": true, "thinking_budget": 4096, "incremental_output": true}', NULL, true, 0, '2026-05-29 16:37:38.157283', '2026-09-18 01:26:25.848401', false);
+VALUES (23, 'zhipu', '智谱 BigModel', 'glm-5.3', 'GLM-5.3', 'chat', 'GLM-5.3 是智谱最新旗舰模型，复杂软件工程与 Agent 任务能力全面进阶。它使用与 GLM-5.2 相同的基础模型——所有提升均来自后训练。与 GLM-5.2 相比，它在复杂编程和长程任务方面表现更加出色：', 'https://open.bigmodel.cn/api/paas/v4', 'ZHIPUAI_API_KEY', NULL, NULL, 'bearer', true, true, false, false, 1000000, 868928, 131072, NULL, '{}', '{}', NULL, false, 7, '2026-06-10 15:11:41.442318', '2026-09-30 00:59:54.543531', false);
 
 INSERT INTO public.cfg_llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, supports_reasoning, supports_streaming, supports_vision, supports_function, context_window, max_input_tokens, max_output_tokens, tokenizer_path, default_parameters, provider_extra, extra_headers, is_enabled, sort_order, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
-VALUES (5, 'DeepSeek', '深度思考', 'deepseek-v4-flash', 'DeepSeek V4 Flash', 'chat', 'DeepSeek V4 Flash，支持非思考/思考双模式，1M 上下文，最大输出 384K token，支持 JSON
-  输出、工具调用', 'https://api.deepseek.com', '', NULL, NULL, 'bearer', true, true, false, true, 1000000, 1000000, 393216, NULL, '{"top_p": 1, "max_tokens": 2000, "temperature": 1}', '{"thinking": {"type": "enabled", "budget_tokens": 2000}}', NULL, false, 2, '2026-05-29 16:37:38.157283', '2026-09-17 19:06:11.144939', false);
+VALUES (16, 'Alibaba', '阿里云', 'qwen3.8-flash', 'Qwen3.8-Flash', 'chat', 'Qwen3.8-Flash 是千问最新推出的多模态大模型，兼具强大的理解与生成能力和出色的响应速度。模型原生支持百万级上下文窗口，能够一次性处理超长文档、代码仓库和复杂对话。在编程辅助、智能体协作、图文理解等场景中表现尤为出色——无论是自动修复代码、操作桌面应用，还是分析图表与长视频，都能给出准确、高质量的结果。同时兼容 OpenAI 与 Anthropic 主流接口协议，可无缝接入 Claude Code、Codex 等开发者工具，轻松构建高并发应用与智能工作流。凭借优异的性能与极具竞争力的推理成本，Qwen3.8-Flash 是开发者和企业在 AI 应用中兼顾效果与效率的理想选择。', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'DASHSCOPE_API_KEY', 'qwen3.6-flash-2026-04-16', NULL, 'bearer', true, true, false, true, 1000000, 100000, 32768, NULL, '{"top_p": 0.8, "max_tokens": 8192, "temperature": 0.7}', '{"enable_thinking": true, "thinking_budget": 4096, "incremental_output": true}', NULL, true, 0, '2026-05-29 16:37:38.157283', '2026-09-30 01:33:55.91956', false);
 
 INSERT INTO public.cfg_llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, supports_reasoning, supports_streaming, supports_vision, supports_function, context_window, max_input_tokens, max_output_tokens, tokenizer_path, default_parameters, provider_extra, extra_headers, is_enabled, sort_order, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
-VALUES (23, 'Z.ai', '智谱AI-CodingPlan', 'glm-5.3', 'GLM-5.3', 'chat', 'GLM-5.3 是智谱最新旗舰模型，复杂软件工程与 Agent 任务能力全面进阶。它使用与 GLM-5.2 相同的基础模型——所有提升均来自后训练。与 GLM-5.2 相比，它在复杂编程和长程任务方面表现更加出色：', 'https://open.bigmodel.cn/api/coding/paas/v4', '', NULL, NULL, 'bearer', true, true, false, false, 1000000, 1000000, 128000, NULL, '{"top_p": 0.95, "max_tokens": 4096, "temperature": 1}', '{"thinking": {"type": "enabled"}}', NULL, false, 7, '2026-06-10 15:11:41.442318', '2026-09-24 09:30:05.329811', false);
+VALUES (5, 'deepseek', 'DeepSeek 深度求索', 'deepseek-flash', 'DeepSeek V4.1 Flash', 'chat', 'DeepSeek V4 Flash，支持非思考/思考双模式，1M 上下文，最大输出 384K token，支持 JSON
+  输出、工具调用', 'https://api.deepseek.com/v1', 'DEEPSEEK_API_KEY', NULL, NULL, 'bearer', true, true, true, false, 1000000, 616000, 384000, NULL, '{}', '{}', NULL, false, 2, '2026-05-29 16:37:38.157283', '2026-09-30 02:32:48.666387', false);
 
 INSERT INTO public.cfg_llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, supports_reasoning, supports_streaming, supports_vision, supports_function, context_window, max_input_tokens, max_output_tokens, tokenizer_path, default_parameters, provider_extra, extra_headers, is_enabled, sort_order, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
-VALUES (15, 'Alibaba', '阿里云', 'qwen3.8-max', 'Qwen3.8-Max', 'chat', '2.4万亿参数MoE旗舰，编程与办公能力全面跃升，可自主编程十数天交付完整项目。胜任法律、金融、设计等数百种专业任务，一次对话端到端交付生产级成果。原生视觉理解贯穿规划、执行与验证全流程，支持超长文档与长视频的深度语义解析。长程任务中自主规划与闭环迭代，持续进化。', 'https://dashscope.aliyuncs.com/compatible-mode/v1', '', 'qwen3.6-plus-2026-04-02', NULL, 'bearer', true, true, false, true, 1000000, 1000000, 32768, NULL, '{"top_p": 0.8, "max_tokens": 10000, "temperature": 0.7}', '{"enable_thinking": true, "thinking_budget": 8192, "incremental_output": true}', NULL, true, 1, '2026-05-29 16:37:38.157283', '2026-09-24 09:15:17.713492', false);
+VALUES (24, 'zhipu', '智谱 BigModel', 'glm-5.3-flash', 'GLM-5.3 Flash', 'chat', 'GLM-5.3-Flash/GLM-5.3-FlashX 是 GLM-5 系列首个原生多模态模型，以极致低成本架构实现超越 GLM-5.2 的更强智能：', 'https://open.bigmodel.cn/api/paas/v4', 'ZHIPUAI_API_KEY', NULL, NULL, 'bearer', true, true, true, false, 1000000, 868928, 131072, NULL, '{}', '{}', 'null', false, 0, '2026-09-24 09:29:25.283882', '2026-09-30 01:00:17.567955', false);
 
 INSERT INTO public.cfg_llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, supports_reasoning, supports_streaming, supports_vision, supports_function, context_window, max_input_tokens, max_output_tokens, tokenizer_path, default_parameters, provider_extra, extra_headers, is_enabled, sort_order, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
-VALUES (24, 'Z.ai', '智谱AI-CodingPlan', 'glm-5.3-flash', 'GLM-5.3-flash', 'chat', 'GLM-5.3-Flash/GLM-5.3-FlashX 是 GLM-5 系列首个原生多模态模型，以极致低成本架构实现超越 GLM-5.2 的更强智能：', 'https://open.bigmodel.cn/api/coding/paas/v4', '', NULL, NULL, 'bearer', true, true, true, false, 1000000, 1000000, 128000, NULL, '{"top_p": 0.95, "max_tokens": 4096, "temperature": 1}', '{"thinking": {"type": "enabled"}}', 'null', false, 0, '2026-09-24 09:29:25.283882', '2026-09-24 09:44:20.734', false);
-
--- 内置默认向量库：本服务启动连接的 PostgreSQL（pgvector 扩展）
-INSERT INTO public.cfg_vector_database (id, provider, provider_display_name, vector_db_name, vector_db_display_name, description, is_local, parameters, enable, hybrid_support, created_at, updated_at, deleted_flag)
-OVERRIDING SYSTEM VALUE
-VALUES (1, 'PostgreSQL', 'PostgreSQL', 'PostgreSQL', 'PostgreSQL (pgvector)', '默认向量数据库：本服务启动连接的 PostgreSQL（pgvector 扩展），连接信息继承服务配置', true, '[]', true, 'none', '2025-12-23 22:17:47', '2026-05-15 18:13:51', false);
+VALUES (15, 'Alibaba', '阿里云', 'qwen3.8-max', 'Qwen3.8-Max', 'chat', '2.4万亿参数MoE旗舰，编程与办公能力全面跃升，可自主编程十数天交付完整项目。胜任法律、金融、设计等数百种专业任务，一次对话端到端交付生产级成果。原生视觉理解贯穿规划、执行与验证全流程，支持超长文档与长视频的深度语义解析。长程任务中自主规划与闭环迭代，持续进化。', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'DASHSCOPE_API_KEY', 'qwen3.6-plus-2026-04-02', NULL, 'bearer', true, true, false, true, 1000000, 1000000, 32768, NULL, '{"top_p": 0.8, "max_tokens": 10000, "temperature": 0.7}', '{"enable_thinking": true, "thinking_budget": 8192, "incremental_output": true}', NULL, true, 1, '2026-05-29 16:37:38.157283', '2026-09-30 01:33:52.276989', false);
 
 INSERT INTO public.cfg_vector_database (id, provider, provider_display_name, vector_db_name, vector_db_display_name, description, is_local, parameters, enable, hybrid_support, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
-VALUES (3, 'Zilliz', 'Zilliz', 'Milvus', 'Milvus', '开源向量数据库，高性能，默认Docker部署', true, '[{"name": "dimension", "type": "number", "label": "向量维度", "widget": "select", "default": 768, "options": [{"label": "384 (MiniLM)", "value": 384}, {"label": "768 (Base)", "value": 768}, {"label": "1024 (Large)", "value": 1024}, {"label": "1536 (OpenAI)", "value": 1536}, {"label": "2048", "value": 2048}], "required": true}, {"name": "metric_type", "type": "string", "label": "距离度量类型", "widget": "select", "default": "COSINE", "options": [{"label": "COSINE (余弦相似度)", "value": "COSINE"}, {"label": "L2 (欧氏距离)", "value": "L2"}, {"label": "IP (内积)", "value": "IP"}], "required": true}]', true, 'native', '2025-12-23 22:17:47', '2026-09-18 14:47:27.521388', false);
+VALUES (8, 'PostgreSQL', 'PostgreSQL', 'PostgreSQL', 'PostgreSQL (pgvector)', '默认向量数据库：本服务启动连接的 PostgreSQL（pgvector 扩展），连接信息继承服务配置', true, '[{"name":"host","type":"string","label":"主机（留空则使用本服务 DATABASE_URL）","value":"localhost"},{"name":"port","type":"number","label":"端口","value":5432},{"name":"database","type":"string","label":"数据库名","value":"rag_workbench"},{"name":"username","type":"string","label":"用户名","value":"postgres"},{"name":"password","type":"string","label":"密码","value":""},{"name":"metric_type","type":"string","label":"默认距离度量（建集合时可覆盖）","value":"COSINE"}]', true, 'none', '2026-09-30 01:16:41.754968', '2026-09-30 01:38:46.708016', false);
 
 INSERT INTO public.cfg_vector_database (id, provider, provider_display_name, vector_db_name, vector_db_display_name, description, is_local, parameters, enable, hybrid_support, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
-VALUES (7, 'Alibaba', '阿里云', 'DashVector', 'DashVector', '全托管向量数据库服务', false, '[{"name": "dimension", "type": "number", "label": "向量维度", "widget": "select", "default": 1536, "required": true}, {"name": "metric", "type": "string", "label": "距离度量方式", "widget": "select", "default": "cosine", "required": true}]', true, 'native', '2025-12-23 22:17:47', '2026-09-18 14:47:48.6204', false);
+VALUES (9, 'milvus', 'Milvus', 'Milvus', 'Milvus', '开源向量数据库，高性能，默认Docker部署', true, '[{"name":"host","type":"string","label":"Host","value":"localhost"},{"name":"port","type":"number","label":"Port","value":19530},{"name":"db_name","type":"string","label":"Database Name","value":"default"},{"name":"username","type":"string","label":"Username","value":"root"},{"name":"secure","type":"boolean","label":"Use TLS","value":false},{"name":"dimension","type":"number","label":"向量维度","value":"1024"},{"name":"metric_type","type":"string","label":"距离度量类型","value":"COSINE"}]', true, 'native', '2026-09-30 01:25:45.839749', '2026-09-30 01:38:22.84877', false);
+
+INSERT INTO public.cfg_vector_database (id, provider, provider_display_name, vector_db_name, vector_db_display_name, description, is_local, parameters, enable, hybrid_support, created_at, updated_at, deleted_flag)
+OVERRIDING SYSTEM VALUE
+VALUES (7, 'Alibaba', '阿里云', 'DashVector', 'DashVector', '全托管向量数据库服务', false, '[{"name":"endpoint","type":"string","label":"DashVector 接入点地址","value":"vrs-cn-bpl4r0w0t00019.dashvector.cn-beijing.aliyuncs.com"},{"name":"api_key","type":"string","label":"Api-Key","value":""},{"name":"dimension","type":"number","label":"向量维度","value":"1024"},{"name":"metric","type":"string","label":"距离度量方式","value":"cosine"}]', true, 'native', '2025-12-23 22:17:47', '2026-09-30 01:47:12.468953', false);
+
+INSERT INTO public.cfg_embedding_config (id, provider, provider_display_name, model_name, model_display_name, is_local, description, dimensions, max_input_length, tokenizer_path, base_url, api_key_env, model_config_extra, is_enabled, created_at, updated_at, deleted_flag)
+OVERRIDING SYSTEM VALUE
+VALUES (3, 'Z.ai', '智谱 BigModel', 'embedding-3', 'Embedding-3', false, '智谱AI最新旗舰，支持高维', '[2048, 1024, 768, 512, 256, 128, 64]', 3072, 'cl100k_base', 'https://open.bigmodel.cn/api/paas/v4', 'ZHIPUAI_API_KEY', '{}', false, '2026-05-29 16:37:38.522367', '2026-09-30 01:01:58.44023', false);
 
 INSERT INTO public.cfg_embedding_config (id, provider, provider_display_name, model_name, model_display_name, is_local, description, dimensions, max_input_length, tokenizer_path, base_url, api_key_env, model_config_extra, is_enabled, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
@@ -50,10 +53,6 @@ VALUES (2, 'Alibaba', '阿里云', 'text-embedding-v3', 'text-embedding-v3', fal
 INSERT INTO public.cfg_embedding_config (id, provider, provider_display_name, model_name, model_display_name, is_local, description, dimensions, max_input_length, tokenizer_path, base_url, api_key_env, model_config_extra, is_enabled, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
 VALUES (1, 'Alibaba', '阿里云', 'text-embedding-v4', 'text-embedding-v4', false, '最新旗舰Qwen3内核，支持8k+长文，支持全动态维度(64-2048)', '[1024, 2048, 1536, 768, 512, 256, 128, 64]', 8192, 'cl100k_base', 'https://dashscope.aliyuncs.com/compatible-mode/v1', NULL, '{}', true, '2026-05-29 16:37:38.522367', '2026-06-05 09:07:56.502483', false);
-
-INSERT INTO public.cfg_embedding_config (id, provider, provider_display_name, model_name, model_display_name, is_local, description, dimensions, max_input_length, tokenizer_path, base_url, api_key_env, model_config_extra, is_enabled, created_at, updated_at, deleted_flag)
-OVERRIDING SYSTEM VALUE
-VALUES (3, 'Z.ai', '智谱AI', 'embedding-3', 'embedding-3', false, '智谱AI最新旗舰，支持高维', '[256, 512, 1024, 2048]', 3072, 'cl100k_base', 'https://open.bigmodel.cn/api/paas/v4', NULL, '{}', false, '2026-05-29 16:37:38.522367', '2026-06-05 09:07:56.502483', false);
 
 INSERT INTO public.cfg_embedding_config (id, provider, provider_display_name, model_name, model_display_name, is_local, description, dimensions, max_input_length, tokenizer_path, base_url, api_key_env, model_config_extra, is_enabled, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
@@ -69,23 +68,15 @@ VALUES (6, 'HuggingFace', 'HuggingFace', 'BAAI/bge-base-zh-v1.5', 'bge-base-zh-v
 
 INSERT INTO public.cfg_embedding_config (id, provider, provider_display_name, model_name, model_display_name, is_local, description, dimensions, max_input_length, tokenizer_path, base_url, api_key_env, model_config_extra, is_enabled, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
-VALUES (7, 'Alibaba', '阿里云', 'text-embedding-async-v1', 'text-embedding-async-v1', false, '离线异步接口基础版', '[1536]', 2048, 'cl100k_base', NULL, NULL, '{}', true, '2025-12-23 18:45:27', '2026-05-15 19:05:24', false);
+VALUES (11, 'Z.ai', '智谱 BigModel', 'embedding-2', 'Embedding-2', false, '第二代稳定版', '[1024]', 512, 'cl100k_base', 'https://open.bigmodel.cn/api/paas/v4', 'ZHIPUAI_API_KEY', '{}', false, '2025-12-23 18:45:27', '2026-09-30 01:01:02.480359', false);
 
 INSERT INTO public.cfg_embedding_config (id, provider, provider_display_name, model_name, model_display_name, is_local, description, dimensions, max_input_length, tokenizer_path, base_url, api_key_env, model_config_extra, is_enabled, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
-VALUES (8, 'Alibaba', '阿里云', 'text-embedding-async-v2', 'text-embedding-async-v2', false, '离线异步接口专用，支持 100k tokens 超大上下文', '[1536]', 100000, 'cl100k_base', NULL, NULL, '{}', true, '2025-12-23 18:45:27', '2026-05-15 19:05:24', false);
+VALUES (12, 'aliyun', '阿里云 DashScope', 'qwen3.7-text-embedding-flash', 'Qwen3.7 Text Embedding Flash', false, '', '[2048, 1536, 1024, 768, 512, 256, 128, 64]', NULL, NULL, 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'DASHSCOPE_API_KEY', '{}', true, '2026-09-30 01:01:17.267096', '2026-09-30 01:01:50.527769', false);
 
 INSERT INTO public.cfg_embedding_config (id, provider, provider_display_name, model_name, model_display_name, is_local, description, dimensions, max_input_length, tokenizer_path, base_url, api_key_env, model_config_extra, is_enabled, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
-VALUES (9, 'Alibaba', '阿里云', 'text-embedding-v1', 'text-embedding-v1', false, '基础款模型', '[1536]', 2048, 'cl100k_base', NULL, NULL, '{}', true, '2025-12-23 18:45:27', '2026-05-15 19:05:23', false);
-
-INSERT INTO public.cfg_embedding_config (id, provider, provider_display_name, model_name, model_display_name, is_local, description, dimensions, max_input_length, tokenizer_path, base_url, api_key_env, model_config_extra, is_enabled, created_at, updated_at, deleted_flag)
-OVERRIDING SYSTEM VALUE
-VALUES (10, 'Alibaba', '阿里云', 'text-embedding-v2', 'text-embedding-v2', false, '经典平衡模型，10语种', '[1536]', 2048, 'cl100k_base', NULL, NULL, '{}', true, '2025-12-23 18:45:27', '2026-05-15 19:05:23', false);
-
-INSERT INTO public.cfg_embedding_config (id, provider, provider_display_name, model_name, model_display_name, is_local, description, dimensions, max_input_length, tokenizer_path, base_url, api_key_env, model_config_extra, is_enabled, created_at, updated_at, deleted_flag)
-OVERRIDING SYSTEM VALUE
-VALUES (11, 'Z.ai', '智谱AI', 'embedding-2', 'embedding-2', false, '第二代稳定版', '[1024]', 512, 'cl100k_base', NULL, NULL, '{}', false, '2025-12-23 18:45:27', '2026-04-27 17:33:14', false);
+VALUES (13, 'aliyun', '阿里云 DashScope', 'qwen3.7-text-embedding', 'Qwen3.7 Text Embedding', false, '', '[2048, 1536, 1024, 768, 512, 256, 128, 64]', NULL, NULL, 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'DASHSCOPE_API_KEY', '{}', true, '2026-09-30 01:01:23.861537', '2026-09-30 01:01:53.658723', false);
 
 INSERT INTO public.studio_document_loaders (id, loader_code, display_name, description, class_path, is_enable, parameters, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
@@ -385,7 +376,7 @@ VALUES (72, 'graph_extract_v1', '图谱抽取（实体与关系）', 19, 1, 'v1.
 
 INSERT INTO public.rag_qa_config_defaults (id, name, description, answer_llm_config, fast_llm_config, retrieval_config, rewrite_scene, is_active, created_at, updated_at, deleted_flag, knowledge_base)
 OVERRIDING SYSTEM VALUE
-VALUES (3, '默认配置', NULL, '{"llm_config_id": 16, "llm_parameters": {}, "prompt_template_id": 5, "prompt_template_mode": "system"}', '{"eval": {"llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {"temperature": 0}}, "prompt_template_id": 71}, "intent": {"llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "prompt_template_id": 64}, "graph_extract": {"llm_config_id": 16, "llm_parameters": {"provider_extra": {"enable_thinking": true, "thinking_budget": 8192, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 128000, "temperature": 0}}, "prompt_template_id": 72}, "prompt_optimize": {"llm_config_id": 15, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "prompt_template_id": 68}}', '{"top_k": 15, "graph_id": null, "retrieve_n": 50, "graph_store": "neo4j", "rerank_top_n": 15, "enable_rerank": true, "rewrite_scene": {"enabled": true, "llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "max_query_chars": 1000, "prompt_template_id": 65, "prompt_template_mode": "system"}, "graph_max_hops": 2, "retrieval_mode": "hybrid", "rerank_model_id": 1, "adaptive_routing": null, "rerank_threshold": 0.5, "parent_max_tokens": 8000, "graph_result_limit": 20, "parent_inject_mode": "full", "sparse_quota_terms": 3, "sparse_quota_top_k": 3, "web_search_fallback": null, "enable_hybrid_search": true, "parent_window_tokens": 600, "similarity_threshold": 0.3, "enable_graph_retrieve": false, "enable_parent_context": false, "inject_parent_content": true, "hybrid_fallback_strategy": "dense_only", "graph_edge_type_allowlist": []}', '{"enabled": true, "llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "max_query_chars": 1000, "prompt_template_id": 65, "prompt_template_mode": "system"}', true, '2026-06-10 17:10:56.348406', '2026-09-24 17:55:37.309157', false, '{"provider": "Zilliz", "dimension": 1024, "vector_db_name": "Milvus", "collection_name": "knowledge_news", "embedding_config_id": 1}');
+VALUES (3, '默认配置', NULL, '{"llm_config_id": 15, "llm_parameters": {}, "prompt_template_id": 5, "prompt_template_mode": "system"}', '{"eval": {"llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {"temperature": 0}}, "prompt_template_id": 71}, "intent": {"llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "prompt_template_id": 64}, "graph_extract": {"llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {"enable_thinking": true, "thinking_budget": 8192, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 128000, "temperature": 0}}, "prompt_template_id": 72}, "prompt_optimize": {"llm_config_id": 15, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "prompt_template_id": 68}}', '{"top_k": 15, "graph_id": null, "retrieve_n": 50, "graph_store": "neo4j", "rerank_top_n": 15, "enable_rerank": true, "rewrite_scene": {"enabled": true, "llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "max_query_chars": 1000, "prompt_template_id": 65, "prompt_template_mode": "system"}, "graph_max_hops": 2, "retrieval_mode": "hybrid", "rerank_model_id": 1, "adaptive_routing": null, "rerank_threshold": 0.5, "parent_max_tokens": 8000, "graph_result_limit": 20, "parent_inject_mode": "full", "sparse_quota_terms": 3, "sparse_quota_top_k": 3, "web_search_fallback": null, "enable_hybrid_search": true, "parent_window_tokens": 600, "similarity_threshold": 0.3, "enable_graph_retrieve": false, "enable_parent_context": false, "inject_parent_content": true, "hybrid_fallback_strategy": "dense_only", "graph_edge_type_allowlist": []}', '{"enabled": true, "llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "max_query_chars": 1000, "prompt_template_id": 65, "prompt_template_mode": "system"}', true, '2026-06-10 17:10:56.348406', '2026-09-30 02:33:16.002165', false, NULL);
 
 INSERT INTO public.cfg_rerank_config (id, provider, provider_display_name, model_name, model_display_name, description, is_local, base_url, api_key_env, auth_type, parameters, is_enabled, score_direction, score_min, score_max, tokenizer_path, created_at, updated_at, deleted_flag)
 OVERRIDING SYSTEM VALUE
@@ -441,435 +432,435 @@ VALUES (5, 'Bailian', '阿里云百炼 (IQS)', '阿里云 IQS 默认', 'BAILIAN_
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (16, '', 'entity', '机构部门', '组织的内设机构或下属单位', '["外交部", "国家发改委"]', '[]', '[]', 'preset', false, false, 'news', false, 16, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (16, '', 'entity', '机构部门', '组织的内设机构或下属单位', '["外交部", "国家发改委"]', '[]', '[]', 'preset', false, false, 'news', false, 16, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (17, '', 'entity', '政策法规', '政策、法规、通知、意见', '["《关于促进民营经济发展壮大的意见》"]', '[]', '[]', 'preset', false, false, 'news', false, 17, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (17, '', 'entity', '政策法规', '政策、法规、通知、意见', '["《关于促进民营经济发展壮大的意见》"]', '[]', '[]', 'preset', false, false, 'news', false, 17, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (18, '', 'entity', '会议活动', '会议、论坛、仪式、出访等活动', '["国务院常务会议"]', '[]', '[]', 'preset', false, false, 'news', false, 18, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (19, '', 'entity', '媒体', '报刊、通讯社、网站等媒体机构', '["新华社", "人民日报"]', '[]', '[]', 'preset', false, false, 'news', false, 19, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (19, '', 'entity', '媒体', '报刊、通讯社、网站等媒体机构', '["新华社", "人民日报"]', '[]', '[]', 'preset', false, false, 'news', false, 19, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (20, '', 'relation', '出席', '人物出席活动', '[]', '["人物"]', '["事件"]', 'preset', false, false, 'news', false, 20, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (20, '', 'relation', '出席', '人物出席活动', '[]', '["人物"]', '["事件"]', 'preset', false, false, 'news', false, 20, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (21, '', 'relation', '会见', '人物之间的会见会谈', '[]', '["人物"]', '["人物"]', 'preset', false, false, 'news', false, 21, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (21, '', 'relation', '会见', '人物之间的会见会谈', '[]', '["人物"]', '["人物"]', 'preset', false, false, 'news', false, 21, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (22, '', 'relation', '访问', '人物出访某地或某国', '[]', '["人物", "组织"]', '["地点", "组织"]', 'preset', false, false, 'news', false, 22, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (22, '', 'relation', '访问', '人物出访某地或某国', '[]', '["人物", "组织"]', '["地点", "组织"]', 'preset', false, false, 'news', false, 22, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (23, '', 'relation', '签署', '签署协议或文件', '[]', '["组织", "人物"]', '["物品"]', 'preset', false, false, 'news', false, 23, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (23, '', 'relation', '签署', '签署协议或文件', '[]', '["组织", "人物"]', '["物品"]', 'preset', false, false, 'news', false, 23, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (24, '', 'relation', '发生地', '事件发生或举办的地点', '[]', '["事件"]', '["地点"]', 'preset', false, false, 'news', false, 24, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (24, '', 'relation', '发生地', '事件发生或举办的地点', '[]', '["事件"]', '["地点"]', 'preset', false, false, 'news', false, 24, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (25, '', 'relation', '合作', '组织之间的合作', '[]', '["组织", "人物"]', '["组织", "人物"]', 'preset', false, false, 'news', false, 25, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (25, '', 'relation', '合作', '组织之间的合作', '[]', '["组织", "人物"]', '["组织", "人物"]', 'preset', false, false, 'news', false, 25, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (26, '', 'relation', '隶属', '组织或人物隶属于上级组织', '[]', '["组织", "人物"]', '["组织"]', 'preset', false, false, 'news', false, 26, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (26, '', 'relation', '隶属', '组织或人物隶属于上级组织', '[]', '["组织", "人物"]', '["组织"]', 'preset', false, false, 'news', false, 26, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (27, '', 'entity', '政策文件', '政策、规划、意见、通知等文件', '["《十四五规划》"]', '[]', '[]', 'preset', false, false, 'policy', false, 27, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (27, '', 'entity', '政策文件', '政策、规划、意见、通知等文件', '["《十四五规划》"]', '[]', '[]', 'preset', false, false, 'policy', false, 27, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (28, '', 'entity', '政策目标', '政策要达成的目标或指标', '["碳达峰"]', '[]', '[]', 'preset', false, false, 'policy', false, 28, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (28, '', 'entity', '政策目标', '政策要达成的目标或指标', '["碳达峰"]', '[]', '[]', 'preset', false, false, 'policy', false, 28, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (29, '', 'entity', '政策措施', '为达成目标采取的具体措施', '["减税降费"]', '[]', '[]', 'preset', false, false, 'policy', false, 29, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (29, '', 'entity', '政策措施', '为达成目标采取的具体措施', '["减税降费"]', '[]', '[]', 'preset', false, false, 'policy', false, 29, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (30, '', 'entity', '实施主体', '负责落实政策的组织或部门', '["财政部"]', '[]', '[]', 'preset', false, false, 'policy', false, 30, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (30, '', 'entity', '实施主体', '负责落实政策的组织或部门', '["财政部"]', '[]', '[]', 'preset', false, false, 'policy', false, 30, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (31, '', 'entity', '适用对象', '政策覆盖的企业、群体或地区', '["小微企业"]', '[]', '[]', 'preset', false, false, 'policy', false, 31, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (31, '', 'entity', '适用对象', '政策覆盖的企业、群体或地区', '["小微企业"]', '[]', '[]', 'preset', false, false, 'policy', false, 31, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (40, '', 'entity', '法规', '法律、条例、办法、规定、司法解释', '["《医疗器械监督管理条例》"]', '[]', '[]', 'preset', false, false, 'legal', false, 40, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (32, '', 'entity', '政策工具', '财政、税收、金融等工具手段', '["专项债"]', '[]', '[]', 'preset', false, false, 'policy', false, 32, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (41, '', 'entity', '条款', '法规中的条、款、项', '["第二十三条", "第五款"]', '[]', '[]', 'preset', false, false, 'legal', false, 41, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (33, '', 'relation', '制定', '机关制定政策文件', '[]', '["组织"]', '["政策文件"]', 'preset', false, false, 'policy', false, 33, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (42, '', 'entity', '罚则', '处罚条款与责任形式', '["责令停产停业"]', '[]', '[]', 'preset', false, false, 'legal', false, 42, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (34, '', 'relation', '依据', '政策文件的上位依据', '[]', '["政策文件"]', '["政策文件"]', 'preset', false, false, 'policy', false, 34, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (43, '', 'entity', '法律主体', '法律关系中的自然人、法人或组织', '["当事人", "经营者"]', '[]', '[]', 'preset', false, false, 'legal', false, 43, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (35, '', 'relation', '落实', '组织落实政策措施', '[]', '["组织", "实施主体"]', '["政策措施"]', 'preset', false, false, 'policy', false, 35, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (44, '', 'entity', '法律责任', '违法或违约产生的责任', '["连带责任"]', '[]', '[]', 'preset', false, false, 'legal', false, 44, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (36, '', 'relation', '考核', '对政策目标进行考核', '[]', '["组织", "实施主体"]', '["政策目标"]', 'preset', false, false, 'policy', false, 36, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (45, '', 'entity', '司法解释', '司法机关对法律的解释', '["法释〔2023〕1号"]', '[]', '[]', 'preset', false, false, 'legal', false, 45, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (37, '', 'relation', '适用', '政策适用于某类对象', '[]', '["政策文件"]', '["适用对象"]', 'preset', false, false, 'policy', false, 37, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (46, '', 'relation', '修订', '法规修订', '[]', '["法规"]', '["法规"]', 'preset', false, false, 'legal', false, 48, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (38, '', 'relation', '配套', '配套措施与工具', '[]', '["政策文件", "政策措施"]', '["政策工具", "政策措施"]', 'preset', false, false, 'policy', false, 38, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (47, '', 'relation', '废止', '法规废止', '[]', '["法规"]', '["法规"]', 'preset', false, false, 'legal', false, 49, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (39, '', 'relation', '引用', '政策文件之间的引用', '[]', '["政策文件"]', '["政策文件"]', 'preset', false, false, 'policy', false, 39, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (48, '', 'relation', '违反', '行为或主体违反条款', '[]', '["事件", "法律主体"]', '["条款", "法规"]', 'preset', false, false, 'legal', false, 50, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (40, '', 'entity', '法规', '法律、条例、办法、规定、司法解释', '["《医疗器械监督管理条例》"]', '[]', '[]', 'preset', false, false, 'legal', false, 40, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (49, '', 'relation', '规定处罚', '条款规定罚则', '[]', '["条款"]', '["罚则"]', 'preset', false, false, 'legal', false, 51, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (41, '', 'entity', '条款', '法规中的条、款、项', '["第二十三条", "第五款"]', '[]', '[]', 'preset', false, false, 'legal', false, 41, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (50, '', 'relation', '援引', '司法解释或法规援引上位法', '[]', '["司法解释", "法规"]', '["法规"]', 'preset', false, false, 'legal', false, 53, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (42, '', 'entity', '罚则', '处罚条款与责任形式', '["责令停产停业"]', '[]', '[]', 'preset', false, false, 'legal', false, 42, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (51, '', 'entity', '角色', '虚构人物与角色', '["韩立", "南宫婉"]', '[]', '[]', 'preset', false, false, 'novel', false, 54, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (43, '', 'entity', '法律主体', '法律关系中的自然人、法人或组织', '["当事人", "经营者"]', '[]', '[]', 'preset', false, false, 'legal', false, 43, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (52, '', 'entity', '门派势力', '宗门、门派、家族、势力', '["七玄门"]', '[]', '[]', 'preset', false, false, 'novel', false, 55, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (44, '', 'entity', '法律责任', '违法或违约产生的责任', '["连带责任"]', '[]', '[]', 'preset', false, false, 'legal', false, 44, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (53, '', 'entity', '功法技能', '功法、法术、武技', '["长春功"]', '[]', '[]', 'preset', false, false, 'novel', false, 56, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (45, '', 'entity', '司法解释', '司法机关对法律的解释', '["法释〔2023〕1号"]', '[]', '[]', 'preset', false, false, 'legal', false, 45, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (54, '', 'entity', '物品法宝', '法宝、兵器、器物', '["眨眼剑"]', '[]', '[]', 'preset', false, false, 'novel', false, 57, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (46, '', 'relation', '修订', '法规修订', '[]', '["法规"]', '["法规"]', 'preset', false, false, 'legal', false, 48, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (55, '', 'entity', '丹药', '丹药、灵药', '["黄龙丹"]', '[]', '[]', 'preset', false, false, 'novel', false, 58, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (47, '', 'relation', '废止', '法规废止', '[]', '["法规"]', '["法规"]', 'preset', false, false, 'legal', false, 49, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (18, '', 'entity', '会议活动', '会议、论坛、仪式、出访等活动', '["国务院常务会议"]', '[]', '[]', 'preset', false, false, 'news', false, 18, '2026-09-24 23:38:52.924705', '2026-09-29 23:15:26.472137');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (100, '', 'entity', '典型案例', '客户案例、成功案例', '["某银行知识库项目"]', '[]', '[]', 'preset', false, false, 'intro', false, 110, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (56, '', 'entity', '境界', '修炼境界或等级', '["炼气期", "筑基期"]', '[]', '[]', 'preset', false, false, 'novel', false, 59, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (48, '', 'relation', '违反', '行为或主体违反条款', '[]', '["事件", "法律主体"]', '["条款", "法规"]', 'preset', false, false, 'legal', false, 50, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (57, '', 'entity', '种族', '族群、种属', '["妖族"]', '[]', '[]', 'preset', false, false, 'novel', false, 60, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (49, '', 'relation', '规定处罚', '条款规定罚则', '[]', '["条款"]', '["罚则"]', 'preset', false, false, 'legal', false, 51, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (58, '', 'relation', '师徒', '师承关系（师父 → 徒弟）', '[]', '["角色"]', '["角色"]', 'preset', false, false, 'novel', false, 62, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (50, '', 'relation', '援引', '司法解释或法规援引上位法', '[]', '["司法解释", "法规"]', '["法规"]', 'preset', false, false, 'legal', false, 53, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (59, '', 'relation', '持有', '角色持有法宝物品', '[]', '["角色"]', '["物品法宝"]', 'preset', false, false, 'novel', false, 63, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (51, '', 'entity', '角色', '虚构人物与角色', '["韩立", "南宫婉"]', '[]', '[]', 'preset', false, false, 'novel', false, 54, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (60, '', 'relation', '修炼', '角色修炼功法技能', '[]', '["角色"]', '["功法技能"]', 'preset', false, false, 'novel', false, 64, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (52, '', 'entity', '门派势力', '宗门、门派、家族、势力', '["七玄门"]', '[]', '[]', 'preset', false, false, 'novel', false, 55, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (61, '', 'relation', '敌对', '势力或角色之间的敌对', '[]', '["门派势力", "角色"]', '["门派势力", "角色"]', 'preset', false, false, 'novel', false, 65, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (53, '', 'entity', '功法技能', '功法、法术、武技', '["长春功"]', '[]', '[]', 'preset', false, false, 'novel', false, 56, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (62, '', 'relation', '出身', '角色所属种族', '[]', '["角色"]', '["种族"]', 'preset', false, false, 'novel', false, 66, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (54, '', 'entity', '物品法宝', '法宝、兵器、器物', '["眨眼剑"]', '[]', '[]', 'preset', false, false, 'novel', false, 57, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (63, '', 'entity', '部门', '公司内部部门或团队', '["研发部", "市场部"]', '[]', '[]', 'preset', false, false, 'corporate', false, 68, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (55, '', 'entity', '丹药', '丹药、灵药', '["黄龙丹"]', '[]', '[]', 'preset', false, false, 'novel', false, 58, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (64, '', 'entity', '岗位', '职位、岗位、角色', '["产品经理", "后端工程师"]', '[]', '[]', 'preset', false, false, 'corporate', false, 69, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (56, '', 'entity', '境界', '修炼境界或等级', '["炼气期", "筑基期"]', '[]', '[]', 'preset', false, false, 'novel', false, 59, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (65, '', 'entity', '员工', '公司员工或成员', '["张三"]', '[]', '[]', 'preset', false, false, 'corporate', false, 70, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (57, '', 'entity', '种族', '族群、种属', '["妖族"]', '[]', '[]', 'preset', false, false, 'novel', false, 60, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (66, '', 'entity', '项目', '项目、专项工作', '["RAG 平台建设"]', '[]', '[]', 'preset', false, false, 'corporate', false, 71, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (58, '', 'relation', '师徒', '师承关系（师父 → 徒弟）', '[]', '["角色"]', '["角色"]', 'preset', false, false, 'novel', false, 62, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (67, '', 'entity', '制度流程', '制度、规范、流程、SOP', '["报销制度"]', '[]', '[]', 'preset', false, false, 'corporate', false, 72, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (59, '', 'relation', '持有', '角色持有法宝物品', '[]', '["角色"]', '["物品法宝"]', 'preset', false, false, 'novel', false, 63, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (68, '', 'entity', '会议', '例会、评审会、专题会', '["双周例会"]', '[]', '[]', 'preset', false, false, 'corporate', false, 73, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (60, '', 'relation', '修炼', '角色修炼功法技能', '[]', '["角色"]', '["功法技能"]', 'preset', false, false, 'novel', false, 64, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (69, '', 'entity', '报告文档', '报告、方案、纪要、文档', '["季度经营分析报告"]', '[]', '[]', 'preset', false, false, 'corporate', false, 74, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (61, '', 'relation', '敌对', '势力或角色之间的敌对', '[]', '["门派势力", "角色"]', '["门派势力", "角色"]', 'preset', false, false, 'novel', false, 65, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (70, '', 'entity', '客户', '客户、甲方、合作单位', '["某银行"]', '[]', '[]', 'preset', false, false, 'corporate', false, 75, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (62, '', 'relation', '出身', '角色所属种族', '[]', '["角色"]', '["种族"]', 'preset', false, false, 'novel', false, 66, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (71, '', 'entity', '产品', '公司产品或服务', '["知识问答平台"]', '[]', '[]', 'preset', false, false, 'corporate', false, 76, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (63, '', 'entity', '部门', '公司内部部门或团队', '["研发部", "市场部"]', '[]', '[]', 'preset', false, false, 'corporate', false, 68, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (72, '', 'entity', '指标', 'KPI、经营指标、考核项', '["营收", "留存率"]', '[]', '[]', 'preset', false, false, 'corporate', false, 77, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (64, '', 'entity', '岗位', '职位、岗位、角色', '["产品经理", "后端工程师"]', '[]', '[]', 'preset', false, false, 'corporate', false, 69, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (73, '', 'relation', '负责', '员工负责项目或模块', '[]', '["员工"]', '["项目", "产品"]', 'preset', false, false, 'corporate', false, 80, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (65, '', 'entity', '员工', '公司员工或成员', '["张三"]', '[]', '[]', 'preset', false, false, 'corporate', false, 70, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (74, '', 'relation', '汇报', '汇报关系', '[]', '["员工"]', '["员工", "部门"]', 'preset', false, false, 'corporate', false, 82, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (66, '', 'entity', '项目', '项目、专项工作', '["RAG 平台建设"]', '[]', '[]', 'preset', false, false, 'corporate', false, 71, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (75, '', 'relation', '审批', '岗位或部门审批流程', '[]', '["岗位", "部门"]', '["制度流程"]', 'preset', false, false, 'corporate', false, 83, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (67, '', 'entity', '制度流程', '制度、规范、流程、SOP', '["报销制度"]', '[]', '[]', 'preset', false, false, 'corporate', false, 72, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (76, '', 'relation', '协作', '部门之间的协作', '[]', '["部门"]', '["部门"]', 'preset', false, false, 'corporate', false, 84, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (68, '', 'entity', '会议', '例会、评审会、专题会', '["双周例会"]', '[]', '[]', 'preset', false, false, 'corporate', false, 73, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (77, '', 'relation', '产出', '项目产出报告文档', '[]', '["项目"]', '["报告文档"]', 'preset', false, false, 'corporate', false, 85, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (69, '', 'entity', '报告文档', '报告、方案、纪要、文档', '["季度经营分析报告"]', '[]', '[]', 'preset', false, false, 'corporate', false, 74, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (78, '', 'relation', '服务', '部门或产品服务客户', '[]', '["部门", "产品"]', '["客户"]', 'preset', false, false, 'corporate', false, 86, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (70, '', 'entity', '客户', '客户、甲方、合作单位', '["某银行"]', '[]', '[]', 'preset', false, false, 'corporate', false, 75, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (79, '', 'entity', '组件服务', '模块、服务、组件、系统', '["检索服务"]', '[]', '[]', 'preset', false, false, 'tech', false, 88, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (71, '', 'entity', '产品', '公司产品或服务', '["知识问答平台"]', '[]', '[]', 'preset', false, false, 'corporate', false, 76, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (80, '', 'entity', '接口API', '接口、方法、端点', '["POST /api/v1/search"]', '[]', '[]', 'preset', false, false, 'tech', false, 89, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (72, '', 'entity', '指标', 'KPI、经营指标、考核项', '["营收", "留存率"]', '[]', '[]', 'preset', false, false, 'corporate', false, 77, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (81, '', 'entity', '配置参数', '参数、配置项、环境变量', '["top_k"]', '[]', '[]', 'preset', false, false, 'tech', false, 90, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (73, '', 'relation', '负责', '员工负责项目或模块', '[]', '["员工"]', '["项目", "产品"]', 'preset', false, false, 'corporate', false, 80, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (82, '', 'entity', '错误码', '错误码与异常', '["401", "500"]', '[]', '[]', 'preset', false, false, 'tech', false, 91, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (74, '', 'relation', '汇报', '汇报关系', '[]', '["员工"]', '["员工", "部门"]', 'preset', false, false, 'corporate', false, 82, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (83, '', 'entity', '概念术语', '术语与领域概念', '["向量召回"]', '[]', '[]', 'preset', false, false, 'tech', false, 92, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (75, '', 'relation', '审批', '岗位或部门审批流程', '[]', '["岗位", "部门"]', '["制度流程"]', 'preset', false, false, 'corporate', false, 83, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (84, '', 'entity', '版本', '软件或接口版本', '["v1.2.0"]', '[]', '[]', 'preset', false, false, 'tech', false, 93, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (76, '', 'relation', '协作', '部门之间的协作', '[]', '["部门"]', '["部门"]', 'preset', false, false, 'corporate', false, 84, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (85, '', 'entity', '依赖库', '第三方库、框架、中间件', '["FastAPI", "Milvus"]', '[]', '[]', 'preset', false, false, 'tech', false, 94, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (77, '', 'relation', '产出', '项目产出报告文档', '[]', '["项目"]', '["报告文档"]', 'preset', false, false, 'corporate', false, 85, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (86, '', 'entity', '数据表', '数据库表或数据结构', '["rag_llm_cache"]', '[]', '[]', 'preset', false, false, 'tech', false, 95, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (78, '', 'relation', '服务', '部门或产品服务客户', '[]', '["部门", "产品"]', '["客户"]', 'preset', false, false, 'corporate', false, 86, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (87, '', 'entity', '部署环境', '运行环境、集群、区域', '["生产环境"]', '[]', '[]', 'preset', false, false, 'tech', false, 96, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (79, '', 'entity', '组件服务', '模块、服务、组件、系统', '["检索服务"]', '[]', '[]', 'preset', false, false, 'tech', false, 88, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (88, '', 'relation', '依赖', '组件依赖组件或依赖库', '[]', '["组件服务"]', '["组件服务", "依赖库"]', 'preset', false, false, 'tech', false, 98, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (80, '', 'entity', '接口API', '接口、方法、端点', '["POST /api/v1/search"]', '[]', '[]', 'preset', false, false, 'tech', false, 89, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (89, '', 'relation', '调用', '组件或接口调用接口', '[]', '["组件服务", "接口API"]', '["接口API"]', 'preset', false, false, 'tech', false, 99, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (81, '', 'entity', '配置参数', '参数、配置项、环境变量', '["top_k"]', '[]', '[]', 'preset', false, false, 'tech', false, 90, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (90, '', 'relation', '配置', '参数配置组件或接口', '[]', '["配置参数"]', '["组件服务", "接口API"]', 'preset', false, false, 'tech', false, 100, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (82, '', 'entity', '错误码', '错误码与异常', '["401", "500"]', '[]', '[]', 'preset', false, false, 'tech', false, 91, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (91, '', 'relation', '兼容', '版本之间的兼容关系', '[]', '["版本"]', '["版本", "组件服务"]', 'preset', false, false, 'tech', false, 101, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (83, '', 'entity', '概念术语', '术语与领域概念', '["向量召回"]', '[]', '[]', 'preset', false, false, 'tech', false, 92, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (92, '', 'relation', '废弃', '版本废弃接口', '[]', '["版本"]', '["接口API", "组件服务"]', 'preset', false, false, 'tech', false, 102, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (84, '', 'entity', '版本', '软件或接口版本', '["v1.2.0"]', '[]', '[]', 'preset', false, false, 'tech', false, 93, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (93, '', 'relation', '实现', '组件实现接口', '[]', '["组件服务"]', '["接口API"]', 'preset', false, false, 'tech', false, 103, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (85, '', 'entity', '依赖库', '第三方库、框架、中间件', '["FastAPI", "Milvus"]', '[]', '[]', 'preset', false, false, 'tech', false, 94, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (94, '', 'relation', '部署', '组件部署到环境', '[]', '["组件服务"]', '["部署环境"]', 'preset', false, false, 'tech', false, 104, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (86, '', 'entity', '数据表', '数据库表或数据结构', '["rag_llm_cache"]', '[]', '[]', 'preset', false, false, 'tech', false, 95, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (95, '', 'relation', '返回', '接口返回错误码', '[]', '["接口API"]', '["错误码"]', 'preset', false, false, 'tech', false, 105, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (87, '', 'entity', '部署环境', '运行环境、集群、区域', '["生产环境"]', '[]', '[]', 'preset', false, false, 'tech', false, 96, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (96, '', 'relation', '继承', '接口继承接口', '[]', '["接口API"]', '["接口API"]', 'preset', false, false, 'tech', false, 106, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (88, '', 'relation', '依赖', '组件依赖组件或依赖库', '[]', '["组件服务"]', '["组件服务", "依赖库"]', 'preset', false, false, 'tech', false, 98, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (97, '', 'relation', '读写', '组件读写数据表', '[]', '["组件服务"]', '["数据表"]', 'preset', false, false, 'tech', false, 107, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (89, '', 'relation', '调用', '组件或接口调用接口', '[]', '["组件服务", "接口API"]', '["接口API"]', 'preset', false, false, 'tech', false, 99, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (98, '', 'entity', '产品服务', '对外提供的产品或服务', '["企业知识中台"]', '[]', '[]', 'preset', false, false, 'intro', false, 108, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (90, '', 'relation', '配置', '参数配置组件或接口', '[]', '["配置参数"]', '["组件服务", "接口API"]', 'preset', false, false, 'tech', false, 100, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (99, '', 'entity', '能力资质', '能力、资质、专利、认证', '["ISO27001"]', '[]', '[]', 'preset', false, false, 'intro', false, 109, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (91, '', 'relation', '兼容', '版本之间的兼容关系', '[]', '["版本"]', '["版本", "组件服务"]', 'preset', false, false, 'tech', false, 101, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (100, '', 'entity', '典型案例', '客户案例、成功案例', '["某银行知识库项目"]', '[]', '[]', 'preset', false, false, 'intro', false, 110, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (92, '', 'relation', '废弃', '版本废弃接口', '[]', '["版本"]', '["接口API", "组件服务"]', 'preset', false, false, 'tech', false, 102, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (101, '', 'entity', '里程碑', '发展历程中的关键节点', '["2023年完成 A 轮融资"]', '[]', '[]', 'preset', false, false, 'intro', false, 111, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (93, '', 'relation', '实现', '组件实现接口', '[]', '["组件服务"]', '["接口API"]', 'preset', false, false, 'tech', false, 103, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (102, '', 'entity', '荣誉奖项', '获得的奖项与荣誉', '["年度最佳创新奖"]', '[]', '[]', 'preset', false, false, 'intro', false, 112, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (94, '', 'relation', '部署', '组件部署到环境', '[]', '["组件服务"]', '["部署环境"]', 'preset', false, false, 'tech', false, 104, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (103, '', 'entity', '合作方', '合作伙伴、生态伙伴', '["某云厂商"]', '[]', '[]', 'preset', false, false, 'intro', false, 113, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (95, '', 'relation', '返回', '接口返回错误码', '[]', '["接口API"]', '["错误码"]', 'preset', false, false, 'tech', false, 105, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (104, '', 'entity', '团队成员', '核心团队与成员', '["首席科学家"]', '[]', '[]', 'preset', false, false, 'intro', false, 114, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (96, '', 'relation', '继承', '接口继承接口', '[]', '["接口API"]', '["接口API"]', 'preset', false, false, 'tech', false, 106, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (105, '', 'relation', '提供', '组织提供产品或服务', '[]', '["组织"]', '["产品服务"]', 'preset', false, false, 'intro', false, 115, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (97, '', 'relation', '读写', '组件读写数据表', '[]', '["组件服务"]', '["数据表"]', 'preset', false, false, 'tech', false, 107, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (106, '', 'relation', '具备', '组织或产品具备能力资质', '[]', '["组织", "产品服务"]', '["能力资质"]', 'preset', false, false, 'intro', false, 116, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (98, '', 'entity', '产品服务', '对外提供的产品或服务', '["企业知识中台"]', '[]', '[]', 'preset', false, false, 'intro', false, 108, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (107, '', 'relation', '获得', '组织或产品获得荣誉', '[]', '["组织", "产品服务"]', '["荣誉奖项"]', 'preset', false, false, 'intro', false, 119, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (99, '', 'entity', '能力资质', '能力、资质、专利、认证', '["ISO27001"]', '[]', '[]', 'preset', false, false, 'intro', false, 109, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (108, '', 'relation', '达成', '组织达成里程碑', '[]', '["组织"]', '["里程碑"]', 'preset', false, false, 'intro', false, 122, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (101, '', 'entity', '里程碑', '发展历程中的关键节点', '["2023年完成 A 轮融资"]', '[]', '[]', 'preset', false, false, 'intro', false, 111, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (32, '', 'entity', '政策工具', '财政、税收、金融等工具手段', '["专项债"]', '[]', '[]', 'preset', false, false, 'policy', false, 32, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (102, '', 'entity', '荣誉奖项', '获得的奖项与荣誉', '["年度最佳创新奖"]', '[]', '[]', 'preset', false, false, 'intro', false, 112, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (33, '', 'relation', '制定', '机关制定政策文件', '[]', '["组织"]', '["政策文件"]', 'preset', false, false, 'policy', false, 33, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (103, '', 'entity', '合作方', '合作伙伴、生态伙伴', '["某云厂商"]', '[]', '[]', 'preset', false, false, 'intro', false, 113, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (34, '', 'relation', '依据', '政策文件的上位依据', '[]', '["政策文件"]', '["政策文件"]', 'preset', false, false, 'policy', false, 34, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (104, '', 'entity', '团队成员', '核心团队与成员', '["首席科学家"]', '[]', '[]', 'preset', false, false, 'intro', false, 114, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (35, '', 'relation', '落实', '组织落实政策措施', '[]', '["组织", "实施主体"]', '["政策措施"]', 'preset', false, false, 'policy', false, 35, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (105, '', 'relation', '提供', '组织提供产品或服务', '[]', '["组织"]', '["产品服务"]', 'preset', false, false, 'intro', false, 115, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (36, '', 'relation', '考核', '对政策目标进行考核', '[]', '["组织", "实施主体"]', '["政策目标"]', 'preset', false, false, 'policy', false, 36, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (106, '', 'relation', '具备', '组织或产品具备能力资质', '[]', '["组织", "产品服务"]', '["能力资质"]', 'preset', false, false, 'intro', false, 116, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (37, '', 'relation', '适用', '政策适用于某类对象', '[]', '["政策文件"]', '["适用对象"]', 'preset', false, false, 'policy', false, 37, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (107, '', 'relation', '获得', '组织或产品获得荣誉', '[]', '["组织", "产品服务"]', '["荣誉奖项"]', 'preset', false, false, 'intro', false, 119, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (38, '', 'relation', '配套', '配套措施与工具', '[]', '["政策文件", "政策措施"]', '["政策工具", "政策措施"]', 'preset', false, false, 'policy', false, 38, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (108, '', 'relation', '达成', '组织达成里程碑', '[]', '["组织"]', '["里程碑"]', 'preset', false, false, 'intro', false, 122, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (39, '', 'relation', '引用', '政策文件之间的引用', '[]', '["政策文件"]', '["政策文件"]', 'preset', false, false, 'policy', false, 39, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (1, '', 'entity', '人物', '自然人、虚构角色、以姓名或角色被提及的人', '["李强", "王毅", "韩立"]', '[]', '[]', 'preset', true, false, 'base', true, 1, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (1, '', 'entity', '人物', '自然人、虚构角色、以姓名或角色被提及的人', '["李强", "王毅", "韩立"]', '[]', '[]', 'preset', true, false, 'base', true, 1, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.930831');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (2, '', 'entity', '组织', '公司、政府机构、部门、团体、势力', '["水利部", "国务院", "七玄门"]', '[]', '[]', 'preset', true, false, 'base', true, 2, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (2, '', 'entity', '组织', '公司、政府机构、部门、团体、势力', '["水利部", "国务院", "七玄门"]', '[]', '[]', 'preset', true, false, 'base', true, 2, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.930831');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (3, '', 'entity', '地点', '地理区域、场所、建筑、行政区', '["北京", "人民大会堂", "乌克兰"]', '[]', '[]', 'preset', true, false, 'base', true, 3, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (3, '', 'entity', '地点', '地理区域、场所、建筑、行政区', '["北京", "人民大会堂", "乌克兰"]', '[]', '[]', 'preset', true, false, 'base', true, 3, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.930831');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (4, '', 'entity', '事件', '会议、活动、事故、交易、沟通、时段', '["国务院常务会议"]', '[]', '[]', 'preset', true, false, 'base', true, 4, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (4, '', 'entity', '事件', '会议、活动、事故、交易、沟通、时段', '["国务院常务会议"]', '[]', '[]', 'preset', true, false, 'base', true, 4, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.930831');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (5, '', 'entity', '物品', '文档、法规、软件、产品、资金、器物（主兜底类）', '["《互联网信息服务管理办法》", "APP"]', '[]', '[]', 'preset', true, false, 'base', true, 5, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (5, '', 'entity', '物品', '文档、法规、软件、产品、资金、器物（主兜底类）', '["《互联网信息服务管理办法》", "APP"]', '[]', '[]', 'preset', true, false, 'base', true, 5, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.930831');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (6, '', 'entity', '概念', '术语、方法、指标、抽象概念', '["同比增长", "跨境结算"]', '[]', '[]', 'preset', true, false, 'base', true, 6, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (6, '', 'entity', '概念', '术语、方法、指标、抽象概念', '["同比增长", "跨境结算"]', '[]', '[]', 'preset', true, false, 'base', true, 6, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.930831');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (7, '', 'entity', '其他', '以上都不属于时的兜底，禁止因无法归类而丢弃', '[]', '[]', '[]', 'preset', true, false, 'base', true, 7, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (7, '', 'entity', '其他', '以上都不属于时的兜底，禁止因无法归类而丢弃', '[]', '[]', '[]', 'preset', true, false, 'base', true, 7, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.930831');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (8, '', 'entity', '时期', '有跨度、可复用的时间段（年份/五年规划/历史时期），仅经关系挂载', '["2023年", "十四五", "抗战时期"]', '[]', '[]', 'preset', true, false, 'base', true, 8, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (8, '', 'entity', '时期', '有跨度、可复用的时间段（年份/五年规划/历史时期），仅经关系挂载', '["2023年", "十四五", "抗战时期"]', '[]', '[]', 'preset', true, false, 'base', true, 8, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.930831');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (9, '', 'relation', '任职', '人物在组织中担任职务', '[]', '["人物"]', '["组织"]', 'preset', true, false, 'base', true, 9, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (9, '', 'relation', '任职', '人物在组织中担任职务', '[]', '["人物"]', '["组织"]', 'preset', true, false, 'base', true, 9, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.930831');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (10, '', 'relation', '位于', '实体所处地点（防孤儿容器关系）', '[]', '["组织", "物品", "事件"]', '["地点"]', 'preset', true, false, 'base', true, 10, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (10, '', 'relation', '位于', '实体所处地点（防孤儿容器关系）', '[]', '["组织", "物品", "事件"]', '["地点"]', 'preset', true, false, 'base', true, 10, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.930831');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (11, '', 'relation', '属于', '从属与包含（核心防孤儿容器关系）', '[]', '["物品", "组织", "事件"]', '["物品", "组织"]', 'preset', true, false, 'base', true, 11, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (11, '', 'relation', '属于', '从属与包含（核心防孤儿容器关系）', '[]', '["物品", "组织", "事件"]', '["物品", "组织"]', 'preset', true, false, 'base', true, 11, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.930831');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (12, '', 'relation', '拥有', '持有或拥有某物', '[]', '["人物", "组织"]', '["物品"]', 'preset', true, false, 'base', true, 12, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (12, '', 'relation', '拥有', '持有或拥有某物', '[]', '["人物", "组织"]', '["物品"]', 'preset', true, false, 'base', true, 12, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.930831');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (13, '', 'relation', '参与', '人物或组织参与某事件', '[]', '["人物", "组织"]', '["事件"]', 'preset', true, false, 'base', true, 13, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (13, '', 'relation', '参与', '人物或组织参与某事件', '[]', '["人物", "组织"]', '["事件"]', 'preset', true, false, 'base', true, 13, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.930831');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (14, '', 'relation', '发布', '发布文件、政策或产品', '[]', '["组织"]', '["物品"]', 'preset', true, false, 'base', true, 14, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (14, '', 'relation', '发布', '发布文件、政策或产品', '[]', '["组织"]', '["物品"]', 'preset', true, false, 'base', true, 14, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.930831');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at)
 OVERRIDING SYSTEM VALUE
-VALUES (15, '', 'relation', '处于', '事件/物品/人物所属时期', '[]', '["事件", "物品", "人物"]', '["时期"]', 'preset', true, false, 'base', true, 15, '2026-09-24 23:38:52.924705', '2026-09-24 23:38:52.924705');
+VALUES (15, '', 'relation', '处于', '事件/物品/人物所属时期', '[]', '["事件", "物品", "人物"]', '["时期"]', 'preset', true, false, 'base', true, 15, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.930831');
 
 -- 对齐 IDENTITY
 SELECT setval(pg_get_serial_sequence('public.cfg_llm_config', 'id'), COALESCE((SELECT MAX(id) FROM public.cfg_llm_config), 1), true);

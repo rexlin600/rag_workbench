@@ -2,7 +2,7 @@
 
 数据来源：``data/providers.json``（厂商定义）与 ``data/models.generated.json``
 （模型目录），初始内容抽取自 Tencent/WeKnora 的同名内置目录（Apache-2.0），
-更新方式见 ``data/README.md`` 与 ``scripts/sync_model_catalog.py``。
+维护方式见 ``data/README.md``。
 
 服务本身只做只读查询与类型归一，不涉及任何厂商协议行为：
 前端据此渲染「服务商 → 模型」级联选择并自动带出 Base URL、

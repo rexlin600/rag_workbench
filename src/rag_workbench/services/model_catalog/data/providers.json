@@ -1,6 +1,6 @@
 {
  "version": 1,
- "source": "Extracted from Tencent/WeKnora internal/models/providers (Apache-2.0); see data/README.md; regenerate via scripts/sync_model_catalog.py from-weknora",
+ "source": "Extracted from Tencent/WeKnora internal/models/providers (Apache-2.0); maintained as a reviewed static snapshot; see data/README.md",
  "providers": {
   "generic": {
    "id": "generic",

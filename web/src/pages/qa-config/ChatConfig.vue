@@ -759,7 +759,7 @@ const RETRIEVAL_DEFAULTS = {
   enable_graph_retrieve: false,
   graph_max_hops: 2,
   graph_result_limit: 20,
-  graph_store: 'neo4j' as 'neo4j',
+  graph_store: 'neo4j' as const,
   sparse_quota_terms: 2,
   sparse_quota_top_k: 3,
   enable_parent_context: false,

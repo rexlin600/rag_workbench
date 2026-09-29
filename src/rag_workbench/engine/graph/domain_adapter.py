@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections import deque
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from rag_workbench.engine.graph.base import BaseGraphStorage, require_graph_id
 from rag_workbench.engine.graph.models import (
@@ -88,6 +88,7 @@ class GraphDomainAdapter:
 
     def upsert_entities(self, graph_id: str, entities: List[Entity]) -> None:
         require_graph_id(graph_id)
+        payload: List[Tuple[str, Dict[str, Any]]] = []
         for ent in entities:
             require_sources(f"Entity({ent.id})", ent.sources)
             props = dict(ent.props or {})
@@ -97,8 +98,7 @@ class GraphDomainAdapter:
                 for k in ("start_time", "end_time", "time_raw", "time_granularity", "is_relative")
                 if props.get(k) is not None
             }
-            self.storage.upsert_node(
-                graph_id,
+            payload.append((
                 ent.id,
                 {
                     "name": ent.name,
@@ -108,14 +108,16 @@ class GraphDomainAdapter:
                     "native": native,
                     "sources": _sources_to_dicts(ent.sources),
                 },
-            )
+            ))
+        # 批量提交：后端无批量实现时由基类默认逐条退化
+        self.storage.upsert_nodes(graph_id, payload)
 
     def upsert_relations(self, graph_id: str, relations: List[Relation]) -> None:
         require_graph_id(graph_id)
+        payload: List[Tuple[str, str, str, Dict[str, Any]]] = []
         for rel in relations:
             require_sources(f"Relation({rel.id})", rel.sources)
-            self.storage.upsert_edge(
-                graph_id,
+            payload.append((
                 rel.id,
                 rel.from_entity_id,
                 rel.to_entity_id,
@@ -125,7 +127,8 @@ class GraphDomainAdapter:
                     "props": dict(rel.props or {}),
                     "sources": _sources_to_dicts(rel.sources),
                 },
-            )
+            ))
+        self.storage.upsert_edges(graph_id, payload)
 
     def merge_entities(
         self, graph_id: str, survivor_id: str, merged_ids: List[str]

@@ -281,7 +281,9 @@ cmd_init_db() {
 
     if [[ -f "$ROOT_DIR/sql/schema.sql" ]]; then
         info "执行 sql/schema.sql ..."
-        docker exec -i "$container_id" psql -U "$DB_USER" -d "$DB_NAME" < "$ROOT_DIR/sql/schema.sql"
+        docker exec -e "PGPASSWORD=${DB_PASSWORD:-}" -i "$container_id" \
+            psql -X -v ON_ERROR_STOP=1 --single-transaction -U "$DB_USER" -d "$DB_NAME" \
+            < "$ROOT_DIR/sql/schema.sql"
         info "schema.sql 执行成功"
     else
         warn "未找到 sql/schema.sql"
@@ -289,7 +291,9 @@ cmd_init_db() {
 
     if [[ -f "$ROOT_DIR/sql/init.sql" ]]; then
         info "执行 sql/init.sql ..."
-        docker exec -i "$container_id" psql -U "$DB_USER" -d "$DB_NAME" < "$ROOT_DIR/sql/init.sql"
+        docker exec -e "PGPASSWORD=${DB_PASSWORD:-}" -i "$container_id" \
+            psql -X -v ON_ERROR_STOP=1 --single-transaction -U "$DB_USER" -d "$DB_NAME" \
+            < "$ROOT_DIR/sql/init.sql"
         info "init.sql 种子数据注入成功"
     else
         warn "未找到 sql/init.sql"

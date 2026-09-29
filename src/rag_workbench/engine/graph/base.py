@@ -81,6 +81,23 @@ class BaseGraphStorage(ABC):
     ) -> None:
         raise NotImplementedError
 
+    def upsert_nodes(
+        self, graph_id: str, nodes: Sequence[Tuple[str, Dict[str, Any]]]
+    ) -> None:
+        """批量写实体：[(node_id, data)]。后端可覆写为单次批量提交；
+        默认逐条退化调用 upsert_node（语义一致，仅慢）。"""
+        for node_id, data in nodes or []:
+            self.upsert_node(graph_id, node_id, data)
+
+    def upsert_edges(
+        self,
+        graph_id: str,
+        edges: Sequence[Tuple[str, str, str, Dict[str, Any]]],
+    ) -> None:
+        """批量写关系：[(edge_id, source_id, target_id, data)]。默认逐条退化。"""
+        for edge_id, source_id, target_id, data in edges or []:
+            self.upsert_edge(graph_id, edge_id, source_id, target_id, data)
+
     @abstractmethod
     def has_node(self, graph_id: str, node_id: str) -> bool:
         raise NotImplementedError

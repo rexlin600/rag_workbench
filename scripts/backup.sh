@@ -6,6 +6,7 @@
 #   sql/init.sql    目录型种子（不含会话、评测运行史或 collection 实例）
 #
 # 可选环境变量 DB_HOST / DB_PORT / DB_USER / DB_PASSWORD / DB_NAME 可覆盖 .env。
+# 宿主机没有 pg_dump 时，自动复用 docker compose 中 PostgreSQL 容器的客户端。
 
 set -euo pipefail
 
@@ -52,6 +53,7 @@ SCHEMA_TABLES=(
     eval_run_items
     rag_llm_cache
     graph_schema_type
+    graph_build_state
 )
 
 # 与 sql/init.sql 种子表一致；不含会话、评测运行史、collection 实例
@@ -109,16 +111,12 @@ DROP_TABLES=(
     cfg_vector_database
     vector_database
     rag_llm_cache
+    graph_build_state
     graph_schema_type
     sys_user
     cfg_users
     users
 )
-
-DB_HOST="${DB_HOST:-localhost}"
-DB_PORT="${DB_PORT:-5432}"
-DB_USER="${DB_USER:-postgres}"
-DB_NAME="${DB_NAME:-rag_workbench}"
 
 load_db_env() {
     local file="$SRC_DIR/.env"
@@ -138,8 +136,10 @@ load_db_env() {
         elif [[ "$value" == \'*\' && "$value" == *\' ]]; then
             value="${value:1:${#value}-2}"
         fi
-        printf -v "$key" '%s' "$value"
-        export "$key"
+        if [[ -z "${!key+x}" ]]; then
+            printf -v "$key" '%s' "$value"
+            export "$key"
+        fi
     done < "$file"
 }
 
@@ -148,11 +148,30 @@ cleanup() {
 }
 trap cleanup EXIT
 
-require_cmd() {
-    if ! command -v "$1" >/dev/null 2>&1; then
-        error "未找到 $1，请安装 PostgreSQL 客户端"
+declare -a PG_DUMP_CMD=()
+
+resolve_pg_dump() {
+    if command -v pg_dump >/dev/null 2>&1; then
+        PG_DUMP_CMD=(pg_dump -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER")
+        info "导出客户端: $(command -v pg_dump)"
+        return
+    fi
+
+    if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+        error "未找到可用的 pg_dump，Docker 也未运行"
         exit 1
     fi
+
+    local container_id
+    container_id=$(docker compose -p rag-workbench --env-file "$SRC_DIR/.env" \
+        -f "$ROOT_DIR/docker-compose.yml" ps -q postgres 2>/dev/null || true)
+    if [[ -z "$container_id" ]]; then
+        error "未找到运行中的 PostgreSQL 容器；请先运行 ./scripts/infra.sh up"
+        exit 1
+    fi
+    PG_DUMP_CMD=(docker exec -e "PGPASSWORD=${DB_PASSWORD:-}" "$container_id" \
+        pg_dump -h 127.0.0.1 -p 5432 -U "$DB_USER")
+    info "导出客户端: PostgreSQL 容器 (${container_id:0:12})"
 }
 
 dump_tables() {
@@ -161,13 +180,10 @@ dump_tables() {
     shift 2
     local -a dump_args tables_args=()
     dump_args=(
-        -h "$DB_HOST"
-        -p "$DB_PORT"
-        -U "$DB_USER"
         --no-owner
         --no-privileges
     )
-    if pg_dump --help 2>/dev/null | grep -q -- '--no-comments'; then
+    if "${PG_DUMP_CMD[@]}" --help 2>/dev/null | grep -q -- '--no-comments'; then
         dump_args+=(--no-comments)
     fi
     if [[ "$mode" == "schema" ]]; then
@@ -179,7 +195,7 @@ dump_tables() {
     for table in "$@"; do
         tables_args+=(-t "${DB_SCHEMA}.${table}")
     done
-    pg_dump "${dump_args[@]}" "${tables_args[@]}" "$DB_NAME" > "$outfile"
+    "${PG_DUMP_CMD[@]}" "${dump_args[@]}" "${tables_args[@]}" "$DB_NAME" > "$outfile"
 }
 
 format_dumps() {
@@ -190,6 +206,7 @@ format_dumps() {
 from __future__ import annotations
 
 import os
+import json
 import re
 import sys
 from collections import defaultdict
@@ -362,71 +379,6 @@ def format_schema(raw: str) -> str:
         leftovers.append(stmt)
 
     drop_sql = ",\n    ".join(f"public.{name}" for name in drop_tables)
-    mem0_rename_sql = """\
--- ---------------------------------------------------------------------------
--- mem0 向量表由运行时创建，不纳入业务 DROP。
--- 旧前缀 graphrag_mem0_* → rag_mem0_*（幂等；覆盖各 embedding 维度及 _entities）。
--- ---------------------------------------------------------------------------
-DO $$
-DECLARE
-    rec RECORD;
-    new_name text;
-    new_cnt bigint;
-BEGIN
-    FOR rec IN
-        SELECT c.relname AS old_name
-        FROM pg_class c
-        JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = 'public'
-          AND c.relkind = 'r'
-          AND c.relname LIKE 'graphrag_mem0_%'
-        ORDER BY CASE WHEN c.relname LIKE '%_entities' THEN 0 ELSE 1 END, c.relname
-    LOOP
-        new_name := replace(rec.old_name, 'graphrag_mem0_', 'rag_mem0_');
-        IF to_regclass(format('public.%I', new_name)) IS NOT NULL THEN
-            EXECUTE format('SELECT count(*) FROM public.%I', new_name) INTO new_cnt;
-            IF new_cnt <> 0 THEN
-                RAISE EXCEPTION
-                    '无法将 public.% 重命名为 %：目标表已存在且非空',
-                    rec.old_name, new_name;
-            END IF;
-            EXECUTE format('DROP TABLE public.%I', new_name);
-        END IF;
-    END LOOP;
-
-    FOR rec IN
-        SELECT c.relname AS old_name
-        FROM pg_class c
-        JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = 'public'
-          AND c.relkind = 'r'
-          AND c.relname LIKE 'graphrag_mem0_%'
-        ORDER BY c.relname
-    LOOP
-        new_name := replace(rec.old_name, 'graphrag_mem0_', 'rag_mem0_');
-        EXECUTE format('ALTER TABLE public.%I RENAME TO %I', rec.old_name, new_name);
-    END LOOP;
-
-    FOR rec IN
-        SELECT c.relname AS old_name, c.relkind
-        FROM pg_class c
-        JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = 'public'
-          AND c.relkind IN ('i', 'S')
-          AND c.relname LIKE '%graphrag_mem0_%'
-        ORDER BY c.relkind, c.relname
-    LOOP
-        new_name := replace(rec.old_name, 'graphrag_mem0_', 'rag_mem0_');
-        IF to_regclass(format('public.%I', new_name)) IS NOT NULL THEN
-            CONTINUE;
-        END IF;
-        IF rec.relkind = 'i' THEN
-            EXECUTE format('ALTER INDEX public.%I RENAME TO %I', rec.old_name, new_name);
-        ELSE
-            EXECUTE format('ALTER SEQUENCE public.%I RENAME TO %I', rec.old_name, new_name);
-        END IF;
-    END LOOP;
-END $$;"""
     out: list[str] = [
         "-- RAG Workbench public DDL",
         "-- 由 scripts/backup.sh 根据当前数据库生成",
@@ -513,6 +465,93 @@ def add_overriding(stmt: str) -> str:
     )
 
 
+def sql_literal_text(value: str) -> str | None:
+    value = value.strip()
+    if value.upper() == "NULL":
+        return None
+    if len(value) >= 2 and value[0] == value[-1] == "'":
+        return value[1:-1].replace("''", "'")
+    return value.lower()
+
+
+def keep_seed_row(table: str, stmt: str) -> bool:
+    """只保留可复用目录数据，排除软删行和知识库实例覆盖。"""
+    match = INSERT_RE.match(stmt)
+    values_match = re.search(r"\bVALUES\s*\((.*)\);?$", stmt, re.S)
+    if not match or not values_match:
+        return False
+    columns = [column.strip() for column in split_columns(match.group(2))]
+    values = split_columns(values_match.group(1))
+    if len(columns) != len(values):
+        raise SystemExit(f"无法解析 {table} 的 INSERT：列数与值数不一致")
+    row = {column: sql_literal_text(value) for column, value in zip(columns, values)}
+
+    if row.get("deleted_flag") == "true":
+        return False
+    if table == "graph_schema_type":
+        return row.get("collection_name") == "" and row.get("origin") == "preset"
+    if table == "rag_qa_config_defaults":
+        return row.get("is_active") == "true"
+    return True
+
+
+SENSITIVE_PARAMETER_NAMES = {
+    "access_key",
+    "api_key",
+    "apikey",
+    "password",
+    "secret",
+    "secret_key",
+    "token",
+}
+
+
+def scrub_json_secrets(value: object) -> object:
+    if isinstance(value, list):
+        return [scrub_json_secrets(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+
+    scrubbed = {key: scrub_json_secrets(item) for key, item in value.items()}
+    parameter_name = str(scrubbed.get("name", "")).lower()
+    if parameter_name in SENSITIVE_PARAMETER_NAMES and "value" in scrubbed:
+        scrubbed["value"] = ""
+    for key in list(scrubbed):
+        if key.lower() in SENSITIVE_PARAMETER_NAMES:
+            scrubbed[key] = ""
+    return scrubbed
+
+
+def quote_sql_text(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def sanitize_seed_row(table: str, stmt: str) -> str:
+    """移除本地实例绑定和凭据，避免把运行态秘密固化到初始化文件。"""
+    match = INSERT_RE.match(stmt)
+    values_match = re.search(r"\bVALUES\s*\((.*)\);?$", stmt, re.S)
+    if not match or not values_match:
+        return stmt
+    columns = [column.strip() for column in split_columns(match.group(2))]
+    values = split_columns(values_match.group(1))
+    positions = {column: index for index, column in enumerate(columns)}
+
+    if table == "cfg_vector_database" and "parameters" in positions:
+        index = positions["parameters"]
+        raw_json = sql_literal_text(values[index])
+        if raw_json:
+            scrubbed = scrub_json_secrets(json.loads(raw_json))
+            values[index] = quote_sql_text(
+                json.dumps(scrubbed, ensure_ascii=False, separators=(",", ":"))
+            )
+
+    if table == "rag_qa_config_defaults" and "knowledge_base" in positions:
+        values[positions["knowledge_base"]] = "NULL"
+
+    prefix = stmt[: values_match.start(1)]
+    return prefix + ", ".join(values) + ");"
+
+
 def format_init(raw: str) -> str:
     stmts = split_statements(strip_dump(raw))
     by_table: dict[str, list[str]] = defaultdict(list)
@@ -522,14 +561,16 @@ def format_init(raw: str) -> str:
         m = INSERT_RE.match(stmt)
         if not m:
             continue
-        by_table[m.group(1)].append(add_overriding(stmt))
+        table = m.group(1)
+        if keep_seed_row(table, stmt):
+            by_table[table].append(add_overriding(sanitize_seed_row(table, stmt)))
 
     out: list[str] = [
         "-- RAG Workbench 目录型种子",
         "-- 由 scripts/backup.sh 根据当前数据库生成",
         "-- 先跑 schema.sql，再跑本文件。",
         "-- 写入 LLM / Embedding / 向量库、loader、切块、prompt、问答默认、rerank、web search、图谱词表。",
-        "-- 不含会话、评测运行史、collection 实例。",
+        "-- 不含会话、评测运行史、collection 实例或运行时凭据。",
         "-- DataGrip 可整文件执行。",
         "",
     ]
@@ -557,8 +598,16 @@ PY
 }
 
 load_db_env
-require_cmd pg_dump
-require_cmd python3
+: "${DB_HOST:=localhost}"
+: "${DB_PORT:=5432}"
+: "${DB_USER:=postgres}"
+: "${DB_NAME:=rag_workbench}"
+export DB_HOST DB_PORT DB_USER DB_NAME
+
+if ! command -v python3 >/dev/null 2>&1; then
+    error "未找到 python3"
+    exit 1
+fi
 
 if [[ -n "${DB_PASSWORD:-}" ]]; then
     export PGPASSWORD="${DB_PASSWORD}"
@@ -577,6 +626,8 @@ info "用户:   ${DB_USER}"
 info "目标:   ${SCHEMA_SQL}"
 info "        ${INIT_SQL}"
 echo ""
+
+resolve_pg_dump
 
 info "1/2 导出业务表 DDL"
 dump_tables schema "$SCHEMA_TMP" "${SCHEMA_TABLES[@]}"
