@@ -7,7 +7,7 @@ import { createLogger } from '@/utils/logger'
 
 const logger = createLogger('pipelineJobApi')
 
-export type PipelineJobType = 'load' | 'chunk' | 'embed' | 'store'
+export type PipelineJobType = 'load' | 'chunk' | 'embed' | 'store' | 'graph'
 export type PipelineJobStatus = 'queued' | 'running' | 'done' | 'error'
 
 export interface PipelineJobInfo {
@@ -58,12 +58,19 @@ export async function getPipelineJob(jobId: string): Promise<PipelineJobInfo | n
   return response.data
 }
 
+const JOB_SUBMIT_PATH: Record<Exclude<PipelineJobType, 'load'>, string> = {
+  chunk: 'chunk',
+  embed: 'embed',
+  store: 'store',
+  graph: 'graph-extract',
+}
+
 export async function submitPipelineJob(
   jobType: Exclude<PipelineJobType, 'load'>,
   formData: FormData
 ): Promise<PipelineJobInfo> {
   const response = await api.post<{ success: boolean; data?: PipelineJobInfo }>(
-    `/api/v1/pipeline-jobs/${jobType}`,
+    `/api/v1/pipeline-jobs/${JOB_SUBMIT_PATH[jobType]}`,
     formData
   )
   if (!response.success || !response.data) {
@@ -160,4 +167,27 @@ export function markJobFinished(jobType: PipelineJobType, status?: string) {
   if (!status || status === 'done' || status === 'error') {
     clearPipelineJobId(jobType)
   }
+}
+
+export interface PipelineJobListQuery {
+  job_type?: PipelineJobType
+  status?: PipelineJobStatus
+  limit?: number
+}
+
+export async function listPipelineJobs(query: PipelineJobListQuery = {}): Promise<PipelineJobInfo[]> {
+  const response = await api.get<{ success: boolean; data?: PipelineJobInfo[] }>(
+    '/api/v1/pipeline-jobs',
+    {
+      params: {
+        job_type: query.job_type,
+        status: query.status,
+        limit: query.limit ?? 50,
+      },
+    },
+  )
+  if (response.success === false || response.data === undefined) {
+    throw new Error('\u67e5\u8be2\u6784\u5efa\u5386\u53f2\u5931\u8d25')
+  }
+  return response.data
 }

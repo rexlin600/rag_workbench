@@ -50,6 +50,7 @@ SCHEMA_TABLES=(
     eval_set_items
     eval_runs
     eval_run_items
+    graph_schema_type
 )
 
 # 与 sql/init.sql 种子表一致；不含会话、评测运行史、collection 实例
@@ -63,6 +64,7 @@ SEED_TABLES=(
     rag_qa_config_defaults
     cfg_rerank_config
     cfg_web_search_config
+    graph_schema_type
 )
 
 # DROP 顺序：子表在前；穿插无前缀旧表名，便于从旧结构重建
@@ -105,6 +107,8 @@ DROP_TABLES=(
     llm_config
     cfg_vector_database
     vector_database
+    rag_llm_cache
+    graph_schema_type
     sys_user
     cfg_users
     users

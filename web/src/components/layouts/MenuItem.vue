@@ -55,6 +55,7 @@ import {
   Brain,
   Globe,
   PlayCircle,
+  Share2,
 } from "lucide-vue-next";
 
 const props = withDefaults(defineProps<{
@@ -97,6 +98,7 @@ const iconMap: Record<string, unknown> = {
   Brain,
   Globe,
   PlayCircle,
+  Share2,
 };
 
 const route = useRoute();

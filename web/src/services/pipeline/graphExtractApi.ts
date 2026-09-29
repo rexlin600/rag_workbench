@@ -1,0 +1,258 @@
+/**
+ * 图谱构建 API：状态底表（切块产物 × 文档级图谱状态）+ 多产物同步构建任务
+ *
+ * 事实源为 Neo4j：构建状态（图内 :BuildState）仅作增量缓存/报告，
+ * 图里有没有该文档贡献以 live_entities / graph_collections / drift 为准。
+ */
+import api from '../axios'
+import { markJobFinished, submitPipelineJob, watchPipelineJob } from './pipelineJobApi'
+
+// ── 状态底表 ────────────────────────────────────────────────
+
+export type GraphDocState =
+  | 'unbuilt'       // 未构建（或无有效台账）
+  | 'unchanged'     // 已构建 · 未变
+  | 'changed'       // 内容已变更 · 待重抽
+  | 'missing'       // 台账说建过但图里没有 → 以图为准，待重建
+  | 'vanished'      // 切块产物已删除 · 待清理
+  | 'vanished_artifact' // 产物文件已不存在且无图谱贡献记录
+  | 'orphan'        // 图里有贡献、产物/台账已无 → 图谱残留（反向对账 P0-13）
+
+/** 图内 :BuildState 节点（增量缓存 / 报告，非事实源） */
+export interface GraphBuildState {
+  valid?: boolean
+  graph_id?: string
+  doc_key?: string
+  doc_id?: string
+  artifact_id?: string
+  file_path?: string
+  content_hash?: string
+  schema_version?: string
+  /** 抽取块数 */
+  windows_total?: number
+  entity_count?: number
+  relation_count?: number
+  prompt_template_id?: number
+  built_at?: string | null
+}
+
+export interface GraphStatusItem {
+  artifact_id: string
+  doc_id: string | null
+  doc_name: string
+  doc_category?: string | null
+  doc_size?: number | null
+  chunk_total: number
+  chunk_code?: string | null
+  chunk_name?: string | null
+  file_path: string | null
+  file_alive: boolean
+  created_at: string | null
+  /** Neo4j 是否可达（不可达时不下漂移结论） */
+  graph_available?: boolean
+  collections: string[]
+  graph: {
+    state: GraphDocState
+    collection_name?: string
+    collections?: string[]
+    build_state_valid?: boolean
+    /** 图内 :BuildState 节点（缓存 / 报告） */
+    build_state?: GraphBuildState
+    /** 图实数（事实源）：该文档在图中的实体数；null=图不可达 */
+    live_entities?: number | null
+    /** 图内出现该文档的知识库（事实源；不依赖 BuildState） */
+    graph_collections?: string[]
+    /** Neo4j 是否可达 */
+    graph_available?: boolean
+    /** BuildState 快照 vs 图实数对账结果（null=一致或无法判定） */
+    drift?: 'missing' | 'mismatch' | null
+    // 兼容字段
+    content_hash?: string
+    schema_version?: string
+    windows_total?: number
+    entities?: number
+    relations?: number
+    built_at?: string | null
+  }
+}
+
+export interface GraphStats {
+  entities: number
+  relations: number
+  chunks: number
+  docs: number
+  available: boolean
+}
+
+export interface GraphStatusResponse {
+  success: boolean
+  data: {
+    items: GraphStatusItem[]
+    total: number
+    page: number
+    page_size: number
+    collections: string[]
+    stats: Record<string, GraphStats>
+    /** 图内 :BuildState 汇总 */
+    build_states: {
+      total: number
+      valid: number
+      by_collection: Record<string, number>
+      by_schema_version: Record<string, number>
+    }
+  }
+}
+
+export interface GraphBuildStatesResponse {
+  success: boolean
+  data: {
+    items: GraphBuildState[]
+    total: number
+    available: boolean
+  }
+}
+
+/** 图内全部 :BuildState 节点明细（可视化） */
+export async function getGraphBuildStates(): Promise<GraphBuildStatesResponse['data']> {
+  const response = await api.get<GraphBuildStatesResponse>(
+    '/api/v1/pipeline-jobs/graph-build-states',
+  )
+  if (!response.success || !response.data) throw new Error('查询 BuildState 明细失败')
+  return response.data
+}
+
+export async function getGraphStatus(
+  page = 1,
+  pageSize = 10,
+  search?: string,
+  collectionName?: string,
+): Promise<GraphStatusResponse['data']> {
+  const response = await api.get<GraphStatusResponse>('/api/v1/pipeline-jobs/graph-status', {
+    params: {
+      page,
+      page_size: pageSize,
+      search: search || undefined,
+      collection_name: collectionName || undefined,
+    },
+  })
+  if (!response.success || !response.data) throw new Error('查询图谱状态失败')
+  return response.data
+}
+
+// ── 抽取类型默认值（无领域预设，仅实体 / 关系两张表）──────────
+
+export interface GraphSchemaDefaults {
+  entity_types: string[]
+  relation_types: string[]
+}
+
+export async function getGraphSchemaDefaults(): Promise<GraphSchemaDefaults> {
+  const response = await api.get<{ success: boolean; data?: GraphSchemaDefaults }>(
+    '/api/v1/pipeline-jobs/graph-schema-defaults',
+  )
+  if (!response.success || !response.data) throw new Error('查询图谱默认类型失败')
+  return response.data
+}
+
+/** 按 doc_id 扣减图内残留贡献（反向对账 orphan，P0-13） */
+export async function cleanupGraphDocument(collectionName: string, docId: string): Promise<void> {
+  const formData = new FormData()
+  formData.append('collection_name', collectionName)
+  formData.append('doc_id', docId)
+  const response = await api.post<{ success: boolean }>(
+    '/api/v1/pipeline-jobs/graph-document-cleanup',
+    formData,
+  )
+  if (!response.success) throw new Error('清理图谱残留失败')
+}
+
+// ── 词表（graph_schema_type，P0-10）──────────────────────────
+
+export interface GraphSchemaTypeItem {
+  id: number
+  collection_name: string
+  kind: 'entity' | 'relation' | string
+  label: string
+  description?: string | null
+  examples?: string[]
+  source_hint?: string[]
+  target_hint?: string[]
+  origin: string
+  enabled: boolean
+  pack: string
+  required: boolean
+  sort_order: number
+}
+
+/** 全局预设 + 指定本库覆盖（解析在前端完成，与后端 resolve_vocabulary 同规则）。 */
+export async function getGraphSchema(collectionName?: string): Promise<GraphSchemaTypeItem[]> {
+  const response = await api.get<{ success: boolean; data?: { items: GraphSchemaTypeItem[] } }>(
+    '/api/v1/pipeline-jobs/graph-schema',
+    { params: { collection_name: collectionName || undefined } },
+  )
+  if (!response.success || !response.data) throw new Error('查询图谱词表失败')
+  return response.data.items
+}
+
+// ── 构建任务 ────────────────────────────────────────────────
+
+export interface GraphBuildRequest {
+  file_ids: string[]
+  collection_name: string
+  entity_types?: string[]
+  relation_types?: string[]
+  dry_run?: boolean
+  dry_run_sample?: 'head' | 'evenly'
+  mode?: 'incremental' | 'rebuild'
+  cache_policy?: 'keep' | 'clear'
+}
+
+export interface GraphBuildDoneEvent {
+  type: 'done'
+  entities?: number
+  relations?: number
+  llm_tokens?: number
+  cache_hits?: number
+  windows_total?: number
+  skipped?: number
+  cleaned?: number
+  failed?: number
+  mode?: string
+  items?: { doc: string; action: string; entities?: number; relations?: number; llm_tokens?: number; error?: string }[]
+  [key: string]: unknown
+}
+
+export type GraphBuildStreamEvent =
+  | { type: 'progress'; value?: number; message?: string }
+  | GraphBuildDoneEvent
+  | { type: 'error'; message: string }
+
+/** 提交图谱同步构建任务并轮询进度（模式同 vectorStoreApi） */
+export async function* startGraphBuildStream(
+  request: GraphBuildRequest,
+  signal?: AbortSignal,
+): AsyncGenerator<GraphBuildStreamEvent, void, unknown> {
+  const formData = new FormData()
+  formData.append('file_ids', JSON.stringify(request.file_ids))
+  formData.append('collection_name', request.collection_name)
+  if (request.entity_types?.length) formData.append('entity_types', JSON.stringify(request.entity_types))
+  if (request.relation_types?.length) formData.append('relation_types', JSON.stringify(request.relation_types))
+  if (request.dry_run) formData.append('dry_run', 'true')
+  if (request.dry_run_sample) formData.append('dry_run_sample', request.dry_run_sample)
+  if (request.mode) formData.append('mode', request.mode)
+  if (request.cache_policy) formData.append('cache_policy', request.cache_policy)
+  try {
+    const job = await submitPipelineJob('graph', formData)
+    for await (const event of watchPipelineJob<GraphBuildStreamEvent>(job.id, signal)) {
+      if ((event as { type?: string }).type === 'snapshot') continue
+      if (event.type === 'done' || event.type === 'error') markJobFinished('graph')
+      yield event
+    }
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return
+    yield {
+      type: 'error',
+      message: error instanceof Error ? error.message : '提交图谱构建任务失败',
+    }
+  }
+}

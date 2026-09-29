@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import JSON, TIMESTAMP, BigInteger, Integer, String, func
+from sqlalchemy import JSON, TIMESTAMP, BigInteger, Index, Integer, String, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, Field, SQLModel
 
@@ -12,6 +12,9 @@ _JSON = JSON().with_variant(JSONB(), "postgresql")
 
 class RagLlmCache(SQLModel, table=True):
     __tablename__ = "rag_llm_cache"
+    __table_args__ = (
+        Index("ix_rag_llm_cache_scene_doc", "scene", "doc_id"),
+    )
 
     id: Optional[int] = Field(
         default=None,
@@ -45,6 +48,18 @@ class RagLlmCache(SQLModel, table=True):
         default_factory=list,
         sa_column=Column(_JSON, nullable=False),
         description="来源引用（doc_id/chunk_id 列表），文档删除时联动失效",
+    )
+    doc_id: Optional[str] = Field(
+        default=None, max_length=64,
+        description="来源文档 id（单块一窗时=该块所属文档）；按文档精确失效走本列索引",
+    )
+    chunk_id: Optional[str] = Field(
+        default=None, max_length=128,
+        description="来源切块 id（单块一窗）；供变更定位与预估",
+    )
+    content_hash: Optional[str] = Field(
+        default=None, max_length=64,
+        description="切块内容哈希（不含 prompt），供变更预估/报表（G1b P0-7）",
     )
     created_at: Optional[datetime] = Field(
         default=None,

@@ -30,6 +30,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '向量嵌入', menu: 'pipeline' },
       },
       {
+        path: '/pipeline/graph-build',
+        name: 'GraphBuild',
+        component: () => import('@/pages/data-hub/pipeline/GraphBuild.vue'),
+        meta: { title: '图谱构建', menu: 'pipeline' },
+      },
+      {
         path: '/pipeline/vector-store',
         redirect: '/pipeline/collection-func',
       },

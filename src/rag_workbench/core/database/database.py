@@ -236,7 +236,7 @@ async def init_db() -> None:
                             ) VALUES (
                                 'graph_extract_v1', '图谱抽取（实体与关系）', 19, 1, 'v1.0',
                                 :system_prompt, :user_prompt, CAST(:variables AS jsonb),
-                                '图谱构建窗口抽取提示词：按 schema 白名单抽取实体与关系，输出严格 JSON（G1 抽取配置化默认模板）',
+                                '图谱构建窗口抽取提示词：按类型词表（含说明/示例）抽取实体与关系，输出严格 JSON（G1 抽取配置化默认模板）',
                                 true
                             ) RETURNING id
                         """),
@@ -245,7 +245,7 @@ async def init_db() -> None:
                             "user_prompt": DEFAULT_EXTRACTION_USER_PROMPT,
                             "variables": json.dumps(
                                 {
-                                    "schema": "图谱类型白名单（实体/关系类型 JSON）",
+                                    "schema": "类型词表（实体/关系类型 JSON，含说明/示例）",
                                     "passage": "待抽取的文本窗口（[C1..] 编号）",
                                 },
                                 ensure_ascii=False,

@@ -159,7 +159,11 @@ def _run_store(manager: PipelineJobManager, job: PipelineJob) -> None:
 
 
 def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
-    """图谱构建任务（G1b）：窗口抽取 → 确定性 ID → 入图 → 产物登记。"""
+    """图谱构建任务（G1b）：窗口抽取 → 确定性 ID → 入图 → 产物登记。
+
+    file_ids（多产物）走文档级同步：未变跳过 / 变更扣旧账重抽 / 消失对账清理；
+    单产物（file_path/file_id，向后兼容）直接构建，不做增量判定。
+    """
     params = job.params
 
     async def _consume() -> None:
@@ -212,8 +216,19 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
                 )
                 llm = scene["llm_record"] or llm
                 template = scene["template"]
-                schema_types = params.get("entity_types") or []
-                relation_types = params.get("relation_types") or []
+                # 词表解析（P0-10）：全局预设 ⊕ 本库覆盖 ∪ 本次请求；表为空/不可用回退 ontology
+                from rag_workbench.rag.services.graph.graph_schema_service import (
+                    resolve_vocabulary,
+                )
+
+                vocab = resolve_vocabulary(
+                    sync_db,
+                    params["collection_name"],
+                    request_entity_types=params.get("entity_types") or [],
+                    request_relation_types=params.get("relation_types") or [],
+                )
+                schema_types = vocab["entity_types"]
+                relation_types = vocab["relation_types"]
                 system_prompt = (template.system_prompt if template else "") or ""
                 user_prompt = (template.user_prompt_template if template else "") or ""
 
@@ -234,11 +249,8 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
                         params.get("graph_store") or "neo4j", {}
                     ),
                     cache=LlmResponseCache(session_factory),
-                    window_size=int(params.get("window_size") or 6),
-                    overlap=int(params.get("overlap") or 1),
-                    max_windows=params.get("max_windows"),
-                    max_tokens=params.get("max_tokens"),
                     dry_run=bool(params.get("dry_run")),
+                    dry_sample=params.get("dry_run_sample") or "head",
                     concurrency=int(
                         params.get("concurrency") or _config.GRAPH_EXTRACT_CONCURRENCY
                     ),
@@ -249,7 +261,12 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
                     llm_parameters=scene.get("llm_parameters") or {},
                     progress=progress,
                 )
-                if params.get("replay_mapping"):
+                if params.get("file_ids"):
+                    result = await _run_graph_sync(
+                        manager, job, params, sync_db, session_factory, service,
+                        template_id=params.get("template_id"),
+                    )
+                elif params.get("replay_mapping"):
                     result = await service.run_replay(
                         file_path=params["file_path"],
                         collection_name=params["collection_name"],
@@ -262,22 +279,24 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
                     )
 
             # 产物登记（stage=graph）：读取产物 JSONL 首行 metadata 幂等登记，
-            # 模式谓词的图可用性探测即查询此登记。dry-run 只是 10 窗样例报价，
+            # 模式谓词的图可用性探测即查询此登记。dry-run 只是抽样报价，
             # 不得登记（否则错误激活图路可用性，甚至覆盖全量构建的登记行）
             if not params.get("dry_run"):
                 try:
-                    meta_line = None
-                    with open(result["artifact_path"], encoding="utf-8") as fh:
-                        meta_line = json.loads(fh.readline())
                     from rag_workbench.studio.services.pipeline.artifact_registry_service import (
                         ArtifactRegistryService,
                     )
 
-                    ArtifactRegistryService(sync_db).register(
-                        stage="graph",
-                        metadata=meta_line,
-                        file_path=Path(result["artifact_path"]),
-                    )
+                    registry = ArtifactRegistryService(sync_db)
+                    paths = result.get("artifact_paths") or [result.get("artifact_path")]
+                    for path in filter(None, paths):
+                        with open(path, encoding="utf-8") as fh:
+                            meta_line = json.loads(fh.readline())
+                        registry.register(
+                            stage="graph",
+                            metadata=meta_line,
+                            file_path=Path(path),
+                        )
                 except Exception as e:
                     logger.warning("[图谱构建] 产物登记失败 collection=%s 错误=%s",
                                    params["collection_name"], e)
@@ -289,7 +308,9 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
                         "graph_code": "neo4j",
                         "graph_name": "图谱构建",
                         "graph_params": {
-                            "mode": "dry_run" if params.get("dry_run") else "full",
+                            "mode": "dry_run" if params.get("dry_run") else (
+                                params.get("mode") or "full"
+                            ),
                             "collection": params["collection_name"],
                         },
                         "graph_total": int(result.get("entities", 0)) + int(result.get("relations", 0)),
@@ -303,3 +324,112 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
             sync_db.close()
 
     asyncio.run(_consume())
+
+
+async def _run_graph_sync(
+    manager: PipelineJobManager,
+    job: PipelineJob,
+    params: dict,
+    sync_db,
+    session_factory,
+    service,
+    template_id=None,
+) -> dict:
+    """多产物文档级同步：plan（skip/build/rebuild/cleanup）→ 执行 → 聚合结果。"""
+    from rag_workbench.engine.graph.factory import GraphStorageFactory
+    from rag_workbench.rag.services.graph.graph_sync_service import (
+        GraphSyncService,
+        load_build_states,
+        plan_sync,
+    )
+    from rag_workbench.studio.services.pipeline.artifact_registry_service import (
+        ArtifactRegistryService,
+    )
+
+    collection = params["collection_name"]
+    mode = params.get("mode") or "incremental"
+    registry = ArtifactRegistryService(sync_db)
+    artifacts = []
+    for fid in params.get("file_ids") or []:
+        row = registry.find_by_artifact_id(fid, stage="chunk")
+        if row is not None and row.file_path:
+            artifacts.append({
+                "artifact_id": row.artifact_id,
+                "doc_name": row.doc_name,
+                "doc_id": row.doc_id,
+                "file_path": row.file_path,
+            })
+
+    storage = GraphStorageFactory.get_storage(params.get("graph_store") or "neo4j", {})
+    cache = service.cache
+    # 构建状态事实源在图：从 :BuildState 读（原 graph_document_state 表已下线）
+    import asyncio as _aio
+    states = await _aio.to_thread(load_build_states, storage, collection)
+
+    # 清空重建：先清图；cache_policy=clear 时按该库历史 doc 精确失效（无参照回退场景全清）
+    if mode == "rebuild" and not params.get("dry_run"):
+        import asyncio as _aio
+
+        await _aio.to_thread(storage.clear_graph, collection)
+        if params.get("cache_policy") == "clear" and cache is not None:
+            doc_ids = [s.doc_id for s in states.values()]
+            if doc_ids:
+                await cache.invalidate_by_docs(doc_ids)
+            else:
+                from sqlalchemy import delete as sa_delete
+
+                from rag_workbench.rag.models.rag_llm_cache import RagLlmCache
+
+                async with session_factory() as session:
+                    await session.execute(
+                        sa_delete(RagLlmCache).where(RagLlmCache.scene == "graph_extract")
+                    )
+                    await session.commit()
+
+    schema_version = f"{service.schema_version()}|t{int(template_id or 0)}"
+    items = plan_sync(states, artifacts, schema_version, mode=mode)
+    active_items = [i for i in items if i.action != "skip"]
+    manager.publish(job.id, {
+        "type": "progress", "value": 0,
+        "message": (
+            f"同步计划：{len(active_items)} 份待处理 / "
+            f"{len(items) - len(active_items)} 份未变跳过"
+        ),
+    })
+
+    # 整体进度 =（已完成文档数 + 当前文档窗口进度）/ 活跃文档数；
+    # 抽取服务的逐窗回调读取该共享状态合成整体百分比
+    sync_state = {
+        "index": 0,
+        "total": max(len(active_items), 1),
+        "doc": active_items[0].doc_key if active_items else "",
+    }
+
+    def window_progress(done: int, total: int, message: str) -> None:
+        overall = (sync_state["index"] + done / max(total, 1)) / sync_state["total"]
+        manager.publish(job.id, {
+            "type": "progress",
+            "value": int(overall * 100),
+            "message": f"{sync_state['doc']} · 窗口 {done}/{total}",
+        })
+
+    service.progress = window_progress
+
+    sync = GraphSyncService(
+        extract_service=service,
+        storage=storage,
+        cache=cache,
+        schema_version=schema_version,
+        template_id=template_id,
+    )
+
+    def item_progress(done: int, total: int, message: str) -> None:
+        sync_state["index"] = done
+        if done < len(active_items):
+            sync_state["doc"] = active_items[done].doc_key
+
+    result = await sync.run(collection, items, progress=item_progress)
+    payload = result.to_dict()
+    payload["mode"] = mode
+    payload["schema_version"] = schema_version
+    return payload

@@ -90,6 +90,13 @@ class GraphDomainAdapter:
         require_graph_id(graph_id)
         for ent in entities:
             require_sources(f"Entity({ent.id})", ent.sources)
+            props = dict(ent.props or {})
+            # 时间字段落原生属性（可索引/范围查询）；同时保留在 props_json
+            native = {
+                k: props[k]
+                for k in ("start_time", "end_time", "time_raw", "time_granularity", "is_relative")
+                if props.get(k) is not None
+            }
             self.storage.upsert_node(
                 graph_id,
                 ent.id,
@@ -97,7 +104,8 @@ class GraphDomainAdapter:
                     "name": ent.name,
                     "type": ent.type,
                     "aliases": list(ent.aliases or []),
-                    "props": dict(ent.props or {}),
+                    "props": props,
+                    "native": native,
                     "sources": _sources_to_dicts(ent.sources),
                 },
             )
@@ -159,6 +167,22 @@ class GraphDomainAdapter:
 
     def delete_by_doc_id(self, graph_id: str, doc_id: str) -> None:
         self.storage.delete_by_doc_id(graph_id, doc_id)
+
+    def doc_presence(self, doc_ids: List[str]) -> Dict[str, Dict[str, Dict[str, int]]]:
+        """按 doc_id 反查图内落点（构建页对账的图事实源）。"""
+        return self.storage.doc_presence(doc_ids)
+
+    def upsert_build_state(self, graph_id: str, doc_id: str, data: Dict[str, Any]) -> None:
+        self.storage.upsert_build_state(graph_id, doc_id, data)
+
+    def get_build_states(self, graph_id: str) -> Dict[str, Dict[str, Any]]:
+        return self.storage.get_build_states(graph_id)
+
+    def get_all_build_states(self) -> Dict[str, Dict[str, Dict[str, Any]]]:
+        return self.storage.get_all_build_states()
+
+    def delete_build_state(self, graph_id: str, doc_id: str) -> None:
+        self.storage.delete_build_state(graph_id, doc_id)
 
     def link_entities(self, graph_id: str, names: List[str]) -> List[Entity]:
         rows = self.storage.find_nodes(graph_id, names)

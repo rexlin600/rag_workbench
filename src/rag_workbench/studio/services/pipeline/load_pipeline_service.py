@@ -22,6 +22,7 @@ from rag_workbench.schemas.pipeline.dto.load_structure_dto import (
 from rag_workbench.studio.services.configuration.load_configuration_service import (
     LoadConfigurationService,
 )
+from rag_workbench.utils.identity_util import content_hash_of_texts, derive_doc_id
 from rag_workbench.utils.parameter_util import extract_default_values
 
 logger = logging.getLogger(__name__)
@@ -134,7 +135,8 @@ class LoadDocumentService:
         loader_instance = LoaderFactory.create(loader_id, loader_config)
         documents = loader_instance.load(file_path, **(loader_params or {}))
 
-        doc_id = str(uuid.uuid4()).replace("-", "")
+        # 稳定文档身份：同源文件跨导入同 doc_id（P0-16；改名=新文档）
+        doc_id = derive_doc_id(file_path)
         metadata_id = str(uuid.uuid4()).replace("-", "")
 
         file_name = Path(file_path).stem
@@ -175,6 +177,9 @@ class LoadDocumentService:
             source_type="loading",
             loading=loading_info,
             original_file_path=str(file_path),
+            content_hash=content_hash_of_texts(
+                (d.content if hasattr(d, "content") else str(d)) for d in documents
+            ),
         )
 
         documents_list = []
@@ -295,7 +300,7 @@ class LoadDocumentService:
             total_docs = len(documents)
             yield yield_progress(50, f"已解析 {total_docs} 个文档，正在处理...")
 
-            doc_id = str(uuid.uuid4()).replace("-", "")
+            doc_id = derive_doc_id(file_path)
             metadata_id = str(uuid.uuid4()).replace("-", "")
 
             file_name = Path(file_path).stem
@@ -328,6 +333,9 @@ class LoadDocumentService:
                 source_type="loading",
                 loading=loading_info,
                 original_file_path=str(file_path),
+                content_hash=content_hash_of_texts(
+                    (d.content if hasattr(d, "content") else str(d)) for d in documents
+                ),
             )
 
             all_documents_list = []

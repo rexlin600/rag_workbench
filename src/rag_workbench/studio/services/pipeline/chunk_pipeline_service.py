@@ -27,6 +27,7 @@ from rag_workbench.schemas.pipeline.dto.load_structure_dto import (
 from rag_workbench.studio.services.configuration.chunk_configuration_service import (
     ChunkConfigurationService,
 )
+from rag_workbench.utils.identity_util import content_hash_of_texts
 from rag_workbench.utils.parameter_util import extract_default_values
 from rag_workbench.utils.tokenizer_util import count_tokens
 
@@ -174,6 +175,10 @@ class ChunkDocumentService:
 
         final_chunk_params = {**(default_chunk_params or {}), **(chunk_strategy_params or {})}
         total_chunks = len(chunks)
+        # 切块内容哈希（与产物 content_hash 同口径）：变更检测 / 增量（P0-16）
+        chunk_content_hash = content_hash_of_texts(
+            (c.content if hasattr(c, "content") else str(c)) for c in chunks
+        )
 
         update_progress(30, f"算法完成，共生成 {total_chunks} 个切块，正在计算数据...")
 
@@ -271,6 +276,7 @@ class ChunkDocumentService:
             timestamp=datetime.now().isoformat(),
             source_type="chunking",
             chunk=chunk_info,
+            content_hash=chunk_content_hash,
         )
 
         write_jsonl_file_streaming(

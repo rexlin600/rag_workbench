@@ -53,6 +53,7 @@ import {
   Globe,
   FileSearch,
   FileText,
+  Share2,
 } from 'lucide-vue-next'
 
 const props = defineProps<{
@@ -84,6 +85,7 @@ const iconMap: Record<string, any> = {
   '/workbench/qna': FileSearch,
   '/pipeline/document-load': Upload,
   '/pipeline/document-chunk': Scissors,
+  '/pipeline/graph-build': Share2,
   '/pipeline/document-embed': Box,
   '/pipeline/vector-store': Database,
   '/pipeline/collection-func': Layers,

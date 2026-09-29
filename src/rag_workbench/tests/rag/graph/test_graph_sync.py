@@ -1,0 +1,489 @@
+"""图谱文档级同步测试（G1b 增量三件套）：哈希 / 计划 / quote 透传 / 来源合并。"""
+
+import json
+from types import SimpleNamespace
+
+import pytest
+from rag_workbench.engine.graph.strategies.neo4j_store import Neo4jGraphStorage
+from rag_workbench.rag.services.graph.graph_extract_service import (
+    GraphExtractService,
+    load_chunk_rows,
+)
+from rag_workbench.rag.services.graph.graph_sync_service import (
+    BuildState,
+    content_hash_of_chunk_artifact,
+    load_build_states,
+    plan_sync,
+)
+from rag_workbench.tests.engine.graph.storage_fake import InMemoryGraphStorage
+
+
+def _write_chunk_jsonl(path, rows, doc_id="docsrc1", artifact_id="artifact1", extra_meta=None):
+    meta = {
+        "type": "metadata",
+        "id": artifact_id,
+        "doc_id": doc_id,
+        "doc_name": path.name,
+        "timestamp": "2026-09-24T10:00:00",
+    }
+    meta.update(extra_meta or {})
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(json.dumps(meta, ensure_ascii=False) + "\n")
+        for i, row in enumerate(rows, 1):
+            f.write(json.dumps({"type": "document", "id": f"{artifact_id}_{i}", **row}, ensure_ascii=False) + "\n")
+
+
+def _rows(n, prefix="内容"):
+    return [{"content": f"{prefix}{i}：韩立在七玄门修炼。"} for i in range(n)]
+
+
+# ── 内容哈希：metadata 变化不触发，内容变化触发 ────────────────
+
+def test_content_hash_ignores_metadata_changes(tmp_path):
+    p1 = tmp_path / "a.jsonl"
+    p2 = tmp_path / "b.jsonl"
+    _write_chunk_jsonl(p1, _rows(3))
+    _write_chunk_jsonl(
+        p2, _rows(3), doc_id="docsrc2", artifact_id="artifact2",
+        extra_meta={"timestamp": "2026-09-24T23:59:59"},
+    )
+    assert content_hash_of_chunk_artifact(p1) == content_hash_of_chunk_artifact(p2)
+
+
+def test_content_hash_changes_with_content(tmp_path):
+    p1 = tmp_path / "a.jsonl"
+    p2 = tmp_path / "a2.jsonl"
+    _write_chunk_jsonl(p1, _rows(3))
+    _write_chunk_jsonl(p1.with_name("a2.jsonl"), _rows(3, prefix="变更"))
+    assert content_hash_of_chunk_artifact(p1) != content_hash_of_chunk_artifact(p2)
+
+
+def test_content_hash_missing_file_returns_empty(tmp_path):
+    assert content_hash_of_chunk_artifact(tmp_path / "nope.jsonl") == ""
+
+
+# ── 同步计划：skip / build / rebuild / cleanup ────────────────
+
+def _state(doc_key, content_hash, doc_id="d1", collection="knowledge_news", file_path=None):
+    return BuildState(
+        graph_id=collection,
+        doc_key=doc_key,
+        doc_id=doc_id,
+        artifact_id="a0",
+        content_hash=content_hash,
+        schema_version="v1",
+        file_path=file_path or "",
+        built_at="2026-01-01T00:00:00",
+    )
+
+
+def test_plan_sync_skip_new_rebuild_cleanup():
+    # 状态以 doc_id 为键（P0-16）
+    states = {
+        "d1": _state("same.jsonl", "h1"),
+        "d2": _state("edited.jsonl", "h-old", doc_id="d2"),
+        "d3": _state("gone.jsonl", "h3", doc_id="d3", file_path="/tmp/gone.jsonl"),
+    }
+    artifacts = [
+        {"artifact_id": "a1", "doc_name": "same.jsonl", "doc_id": "d1", "file_path": "f1"},
+        {"artifact_id": "a2", "doc_name": "edited.jsonl", "doc_id": "d2", "file_path": "f2"},
+        {"artifact_id": "a3", "doc_name": "fresh.jsonl", "doc_id": "d4", "file_path": "f3"},
+    ]
+    items = {i.doc_key: i for i in plan_sync(states, artifacts, schema_version="v1", hash_fn=lambda p: "h1")}
+    assert items["same.jsonl"].action == "skip"
+    assert items["edited.jsonl"].action == "rebuild"
+    assert items["edited.jsonl"].state_doc_id == "d2"
+    assert items["edited.jsonl"].reason == "内容已变更"
+    assert items["fresh.jsonl"].action == "build"
+    assert items["gone.jsonl"].action == "cleanup"
+
+
+def test_plan_sync_schema_version_change_forces_rebuild():
+    states = {"d1": _state("same.jsonl", "h1")}
+    artifacts = [{"artifact_id": "a1", "doc_name": "same.jsonl", "doc_id": "d1", "file_path": "f1"}]
+    items = plan_sync(states, artifacts, schema_version="v2", hash_fn=lambda p: "h1")
+    assert items[0].action == "rebuild"
+    assert items[0].reason == "schema/提示词版本变化"
+
+
+def test_plan_sync_rebuild_mode_marks_all():
+    states = {"d1": _state("same.jsonl", "h1")}
+    artifacts = [{"artifact_id": "a1", "doc_name": "same.jsonl", "doc_id": "d1", "file_path": "f1"}]
+    items = plan_sync(states, artifacts, schema_version="v1", mode="rebuild", hash_fn=lambda p: "h1")
+    assert items[0].action == "rebuild" and items[0].reason == "清空重建"
+
+
+def test_plan_sync_dedupes_same_name_artifacts():
+    # 登记列表按 id 倒序（最新在前），同名产物取第一条
+    artifacts = [
+        {"artifact_id": "a-new", "doc_name": "doc.jsonl", "doc_id": "d1", "file_path": "f2"},
+        {"artifact_id": "a-old", "doc_name": "doc.jsonl", "doc_id": "d1", "file_path": "f1"},
+    ]
+    items = plan_sync({}, artifacts, schema_version="v1", hash_fn=lambda p: "h")
+    assert len(items) == 1 and items[0].artifact_id == "a-new"
+
+
+# ── quote 透传（A1）：缓存命中路径下 sources 携带 quote ──────
+
+class FakeCache:
+    def __init__(self, payload):
+        self.payload = payload
+        self.puts = []
+
+    async def get(self, scene, model_identity, prompt):
+        return self.payload
+
+    async def put(self, scene, model_identity, prompt, response, source_refs=None, **kwargs):
+        self.puts.append({"response": response, "source_refs": source_refs})
+
+
+@pytest.mark.asyncio
+async def test_extract_sources_carry_quote_and_cache_refs(tmp_path):
+    file_path = tmp_path / "chunks.jsonl"
+    _write_chunk_jsonl(file_path, _rows(3))
+    _, rows = load_chunk_rows(str(file_path))
+    windows = [[r] for r in rows]  # 一块一窗
+
+    payload = {
+        "entities": [
+            {"name": "韩立", "type": "人物", "chunk_refs": ["C1"], "quote": "韩立在七玄门修炼", "confidence": 0.9},
+            {"name": "七玄门", "type": "组织", "chunk_refs": ["C1"], "quote": "七玄门位于越国", "confidence": 0.9},
+        ],
+        "relations": [
+            {"source": "韩立", "target": "七玄门", "type": "位于", "chunk_refs": ["C1"], "quote": "韩立在七玄门", "confidence": 0.9},
+        ],
+    }
+    cache = FakeCache(payload)
+    service = GraphExtractService(
+        llm_config=SimpleNamespace(provider="p", model_name="m"),
+        template_system="系统{{schema}}",
+        template_user="用户{{schema}}{{passage}}",
+        entity_types=["人物", "组织"],
+        relation_types=["位于"],
+        adapter=None,
+        cache=cache,
+        dry_run=True,
+    )
+    extracted = await service.extract_window(windows[0], doc_id="docsrc1")
+
+    ent = extracted["entities"][0]
+    assert ent["sources"][0].quote == "韩立在七玄门修炼"
+    assert ent["sources"][0].doc_id == "docsrc1"
+    rel = extracted["relations"][0]
+    assert rel["quote"] == "韩立在七玄门"
+    assert rel["sources"][0].quote == "韩立在七玄门"
+
+    # accumulate 后 quote 进 Entity.props（产物 JSONL 读取路径）
+    from rag_workbench.rag.services.graph.graph_extract_service import ExtractStats
+    acc: dict = {}
+    GraphExtractService.accumulate(acc, extracted, ExtractStats(), doc_fallback="docsrc1")
+    stored = acc["entities"][extracted["entities"][0]["id"]]
+    assert stored.props.get("quote") == "韩立在七玄门修炼"
+
+
+@pytest.mark.asyncio
+async def test_cache_put_source_refs_include_doc_id(tmp_path):
+    """LLM 未命中缓存时写入的 source_refs 必须带 doc_id（N2：精确失效的前提）。"""
+    from unittest.mock import patch
+
+    class FakeLLMResponse:
+        def __init__(self, content):
+            self.content = content
+            self.total_tokens = 10
+
+    class FakeRunnable:
+        def __init__(self, *a, **k):
+            pass
+
+        async def ainvoke(self, messages):
+            return FakeLLMResponse(json.dumps({
+                "entities": [{"name": "韩立", "type": "人物", "chunk_refs": ["C1"], "quote": "原文"}],
+                "relations": [],
+            }, ensure_ascii=False))
+
+    file_path = tmp_path / "chunks.jsonl"
+    _write_chunk_jsonl(file_path, _rows(3))
+    _, rows = load_chunk_rows(str(file_path))
+
+    cache = FakeCache(None)
+    service = GraphExtractService(
+        llm_config=SimpleNamespace(provider="p", model_name="m"),
+        template_system="系统{{schema}}",
+        template_user="用户{{schema}}{{passage}}",
+        entity_types=["人物"],
+        relation_types=[],
+        adapter=None,
+        cache=cache,
+        dry_run=True,
+    )
+    with patch("rag_workbench.engine.llm.runnable.LLMRunnable", FakeRunnable):
+        await service.extract_window(rows, doc_id="docsrc1")
+    assert cache.puts, "缓存未写入"
+    refs = cache.puts[0]["source_refs"]
+    assert refs and all(r.get("doc_id") == "docsrc1" for r in refs)
+
+
+# ── 关系来源合并（N3）：并集去重，quote 取非空 ────────────────
+
+def test_merge_sources_union_keeps_existing():
+    existing = json.dumps([
+        {"doc_id": "docA", "chunk_id": "c1", "quote": None},
+        {"doc_id": "docB", "chunk_id": "c2", "quote": "B 的原文"},
+    ], ensure_ascii=False)
+    incoming = [
+        {"doc_id": "docA", "chunk_id": "c1", "quote": "A 的原文"},  # 补上 A 的 quote
+        {"doc_id": "docC", "chunk_id": "c3", "quote": "C 的原文"},
+    ]
+    merged = Neo4jGraphStorage._merge_sources(existing, incoming)
+    by_key = {f"{s['doc_id']}:{s['chunk_id']}": s for s in merged}
+    assert set(by_key) == {"docA:c1", "docB:c2", "docC:c3"}
+    assert by_key["docA:c1"]["quote"] == "A 的原文"   # 旧空新非空 → 取新
+    assert by_key["docB:c2"]["quote"] == "B 的原文"   # 旧非空 → 保留
+
+
+def test_merge_sources_empty_existing():
+    merged = Neo4jGraphStorage._merge_sources(None, [{"doc_id": "d", "chunk_id": "c", "quote": "q"}])
+    assert merged == [{"doc_id": "d", "chunk_id": "c", "quote": "q"}]
+
+
+def test_merge_sources_skips_invalid_entries():
+    merged = Neo4jGraphStorage._merge_sources(
+        "[]", [{"doc_id": "", "chunk_id": "c"}, {"doc_id": "d", "chunk_id": "c"}]
+    )
+    assert merged == [{"doc_id": "d", "chunk_id": "c"}]
+
+
+# ── 三方对账：台账 vs 图实数 ────────────────────────────────
+
+def test_drift_flag_detection():
+    from rag_workbench.rag.services.graph.graph_status_service import drift_flag
+
+    assert drift_flag(310, 310) is None          # 一致
+    assert drift_flag(310, None) is None          # 图不可达，不误报
+    assert drift_flag(310, 0) == "missing"        # 台账有、图空 → 手动清空
+    assert drift_flag(310, 298) == "mismatch"     # 计数不等 → 手动改动
+    assert drift_flag(0, 0) is None               # 都空（异常但非漂移信号）
+
+
+# ── 图内构建状态 :BuildState（替代 graph_document_state 表）─────
+
+
+def test_build_state_roundtrip_in_graph():
+    st = InMemoryGraphStorage()
+    # 键 = doc_id（P0-16）
+    st.upsert_build_state("kb", "d1", {
+        "doc_id": "d1", "content_hash": "a" * 32,
+        "schema_version": "v1", "entity_count": 7,
+    })
+    got = st.get_build_states("kb")["d1"]
+    assert got["doc_id"] == "d1" and got["graph_id"] == "kb"
+    assert st.get_all_build_states()["d1"]["kb"]["content_hash"] == "a" * 32
+
+    states = load_build_states(st, "kb")
+    assert states["d1"].collection_name == "kb"
+    assert states["d1"].entity_count == 7
+
+    st.delete_build_state("kb", "d1")
+    assert st.get_build_states("kb") == {}
+
+    # clear_graph 一并清掉 :BuildState（collection 删除路径）
+    st.upsert_build_state("kb", "d1", {"doc_id": "d1", "content_hash": "a" * 32})
+    st.clear_graph("kb")
+    assert st.get_build_states("kb") == {}
+
+
+# ── 以图为准：状态弱校验 + missing 态（G1b v2.1）──────────────
+
+
+def _build_state(doc_key="d.jsonl", content_hash="a" * 32, entities=10):
+    return BuildState(
+        graph_id="knowledge_news", doc_key=doc_key, doc_id="d1",
+        artifact_id="a1", content_hash=content_hash, schema_version="v1",
+        entity_count=entities, relation_count=5,
+        built_at="2026-01-01T00:00:00",
+    )
+
+
+def _block(states, current_hash, cols=("kb",), entities=0, reachable=True):
+    from rag_workbench.rag.services.graph.graph_status_service import _graph_block
+
+    return _graph_block(
+        states, current_hash,
+        graph_cols=list(cols), graph_entities=entities, graph_reachable=reachable,
+    )
+
+
+def test_graph_block_graph_is_source_of_truth():
+    valid = "a" * 32
+    # 台账有效 + 图里 0 实体 → missing（以图为准，提示重建）
+    b1 = _block([_build_state(content_hash=valid)], valid, cols=("kb",), entities=0)
+    assert b1["state"] == "missing" and b1["drift"] == "missing"
+    assert b1["build_state"]["valid"] is True and b1["live_entities"] == 0
+    # 图不可达 → 不下漂移结论；内容未变 → unchanged
+    b2 = _block([_build_state(content_hash=valid)], valid, cols=("kb",), entities=3, reachable=False)
+    assert b2["state"] == "unchanged" and b2["drift"] is None
+    # 台账计数与图实数不符 → mismatch，未变也升级为待重抽
+    b3 = _block([_build_state(content_hash=valid, entities=10)], valid, cols=("kb",), entities=7)
+    assert b3["drift"] == "mismatch" and b3["state"] == "changed"
+    # 占位台账（hash 非 32 位 hex）+ 图里无贡献 → 未构建，不声称已构建
+    b4 = _block([_build_state(content_hash="fake")], valid, cols=(), entities=0)
+    assert b4["state"] == "unbuilt" and b4["build_state_valid"] is False
+    # 占位台账但图里有贡献 → 台账不可信，建议重抽（以图为准）
+    b5 = _block([_build_state(content_hash="fake")], valid, cols=("kb",), entities=5)
+    assert b5["state"] == "changed" and b5["build_state_valid"] is False
+    assert b5["live_entities"] == 5 and b5["collections"] == ["kb"]
+    # 无台账但图里有贡献 → 同样建议重抽（知识库归属来自图）
+    b6 = _block([], valid, cols=("kb",), entities=2)
+    assert b6["state"] == "changed" and b6["collections"] == ["kb"]
+
+
+# ── 同步编排端到端（G2 夹具）：skip/build/cleanup + 缓存纪律 ──
+
+class _SyncExtractStub:
+    dry_run = False
+
+    def __init__(self):
+        self.runs = []
+
+    async def run(self, file_path, collection_name):
+        self.runs.append(file_path)
+        return {
+            "entities": 1, "relations": 1, "llm_tokens": 5,
+            "cache_hits": 1, "windows_total": 1, "artifact_path": "",
+        }
+
+
+@pytest.mark.asyncio
+async def test_sync_run_skip_build_cleanup_and_cache_discipline():
+    from rag_workbench.rag.services.graph.graph_sync_service import (
+        GraphSyncService,
+        SyncItem,
+    )
+
+    storage = InMemoryGraphStorage()
+    extract = _SyncExtractStub()
+    cache = _RecordingCache()
+    svc = GraphSyncService(
+        extract_service=extract, storage=storage, cache=cache, schema_version="v1"
+    )
+    storage.upsert_build_state("kb", "dA", {
+        "doc_id": "dA", "doc_key": "a.jsonl", "content_hash": "h" * 32,
+        "schema_version": "v1", "entity_count": 1, "relation_count": 1,
+    })
+    items = [
+        SyncItem(artifact_id="a1", doc_key="a.jsonl", doc_id="dA", file_path="/tmp/none", action="skip"),
+        SyncItem(artifact_id="b1", doc_key="b.jsonl", doc_id="dB", file_path="/tmp/none2", action="build"),
+        SyncItem(artifact_id="c1", doc_key="c.jsonl", doc_id="dC", file_path="/tmp/none3",
+                 action="cleanup", state_doc_id="dC"),
+    ]
+    res = await svc.run("kb", items)
+
+    assert res.skipped == 1 and res.cleaned == 1
+    assert extract.runs == ["/tmp/none2"]  # skip 不重抽、cleanup 不调 LLM
+    assert "dB" in storage.get_build_states("kb")  # build 写 BuildState
+    assert "dA" in storage.get_build_states("kb")  # skip 不动状态
+    # 缓存纪律：只有 cleanup 失效缓存；build 不清（P0-2）
+    assert cache.invalidated == [["dC"]]
+
+
+# ── 反向对账（P0-13）：图内 doc_id 列表 + 图谱残留 ─────────────
+
+def test_graph_doc_ids_and_orphan_detection():
+    from rag_workbench.rag.services.graph.graph_status_service import orphan_doc_items
+
+    st = InMemoryGraphStorage()
+    st.upsert_node("kb", "e1", {"name": "x", "sources": [{"doc_id": "dA", "chunk_id": "c1"}]})
+    st.upsert_node("kb", "e2", {"name": "y", "sources": [{"doc_id": "dB", "chunk_id": "c2"}]})
+    assert st.graph_doc_ids("kb") == ["dA", "dB"]
+    assert orphan_doc_items(st, ["kb"], {"dB"}) == [{"collection_name": "kb", "doc_id": "dA"}]
+    assert orphan_doc_items(st, ["kb"], {"dA", "dB"}) == []
+
+
+# ── build_graph_status 文档级列表（P0-6/P0-13）：真实路径回归 ──
+
+def test_build_graph_status_document_level(monkeypatch, tmp_path):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlmodel import SQLModel
+
+    from rag_workbench.rag.services.graph import graph_status_service as gss
+    from rag_workbench.studio.models.pipeline_artifact import PipelineArtifact
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'status.db'}")
+    SQLModel.metadata.create_all(engine, tables=[PipelineArtifact.__table__])
+    factory = sessionmaker(bind=engine)
+
+    chunk_file1 = tmp_path / "a1.jsonl"
+    chunk_file2 = tmp_path / "a2.jsonl"
+    _write_chunk_jsonl(chunk_file1, _rows(3))
+    _write_chunk_jsonl(chunk_file2, _rows(3))
+
+    st = InMemoryGraphStorage()
+    st.upsert_build_state("kb", "d1", {
+        "doc_id": "d1", "doc_key": "a.jsonl", "content_hash": "a" * 32,
+        "schema_version": "v1", "entity_count": 2, "relation_count": 1,
+    })
+    st.upsert_node("kb", "e1", {"name": "x", "sources": [{"doc_id": "d1", "chunk_id": "c1"}]})
+    monkeypatch.setattr(gss, "_get_storage", lambda: st)
+
+    with factory() as db:
+        # 同一 doc_id 两个产物 → 文档级只 1 行
+        db.add(PipelineArtifact(
+            stage="chunk", artifact_id="a1", doc_id="d1", doc_name="a.jsonl",
+            file_path=str(chunk_file1), item_count=3, metadata_json={}, status="completed",
+        ))
+        db.add(PipelineArtifact(
+            stage="chunk", artifact_id="a2", doc_id="d1", doc_name="a.jsonl",
+            file_path=str(chunk_file2), item_count=3, metadata_json={}, status="completed",
+        ))
+        db.commit()
+        data = gss.build_graph_status(db, page=1, page_size=10)
+
+    assert data["total"] == 1  # 文档级分页：total = 文档数
+    rows = [i for i in data["items"] if i.get("doc_id") == "d1"]
+    assert len(rows) == 1
+    assert rows[0]["graph"]["build_state_valid"] is True
+    assert rows[0]["graph"]["live_entities"] == 1
+    assert "build_states" in data and data["build_states"]["total"] == 1
+    engine.dispose()
+
+
+# ── 更新路径不清缓存（P0-2）：只抽变更块 ─────────────────────
+
+class _RecordingCache:
+    def __init__(self):
+        self.invalidated: list = []
+
+    async def invalidate_by_docs(self, doc_ids):
+        self.invalidated.append(list(doc_ids))
+        return 0
+
+
+class _FakeExtractService:
+    dry_run = False
+
+
+@pytest.mark.asyncio
+async def test_cleanup_keeps_cache_on_update_clears_on_delete():
+    from rag_workbench.rag.services.graph.graph_sync_service import (
+        GraphSyncService,
+        SyncItem,
+    )
+
+    storage = InMemoryGraphStorage()
+    cache = _RecordingCache()
+    svc = GraphSyncService(
+        extract_service=_FakeExtractService(),
+        storage=storage,
+        cache=cache,
+        schema_version="v1",
+    )
+    item = SyncItem(artifact_id="a1", doc_key="d.jsonl", doc_id="d1", state_doc_id="d1")
+
+    # 更新路径（keep_state=True）：保留缓存，未变块继续命中 → 0 token
+    await svc._cleanup("kb", item, keep_state=True)
+    assert cache.invalidated == []
+
+    # 删除/清理路径：失效该文档缓存
+    await svc._cleanup("kb", item, keep_state=False)
+    assert cache.invalidated == [["d1"]]

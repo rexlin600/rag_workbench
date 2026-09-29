@@ -235,6 +235,44 @@ class ArtifactRegistryService:
         ).scalars().all()
         return list(rows), int(total or 0)
 
+    def list_documents_paginated(
+        self, stage: str, page: int = 1, page_size: int = 20, search: Optional[str] = None
+    ) -> Tuple[List[PipelineArtifact], int]:
+        """按 doc_id 去重后的分页（每份文档取最新产物）——构建页「以文档为标准」。
+
+        用 group_by(doc_id)+max(id) 实现，兼容 SQLite/PG（不用 DISTINCT ON）。
+        返回 (rows, total_documents)；rows 按最新 id 倒序。
+        """
+        latest = (
+            select(
+                PipelineArtifact.doc_id.label("doc_id"),
+                func.max(PipelineArtifact.id).label("max_id"),
+            )
+            .where(PipelineArtifact.stage == stage, PipelineArtifact.doc_id.is_not(None))
+        )
+        if search:
+            latest = latest.where(PipelineArtifact.doc_name.ilike(f"%{search}%"))
+        latest = latest.group_by(PipelineArtifact.doc_id).subquery()
+
+        total = int(
+            self.session.execute(
+                select(func.count()).select_from(latest)
+            ).scalar_one() or 0
+        )
+        ids = self.session.execute(
+            select(latest.c.max_id)
+            .order_by(latest.c.max_id.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        ).scalars().all()
+        if not ids:
+            return [], total
+        rows = self.session.execute(
+            select(PipelineArtifact).where(PipelineArtifact.id.in_(ids))
+        ).scalars().all()
+        by_id = {r.id: r for r in rows}
+        return [by_id[i] for i in ids if i in by_id], total
+
     def count_downstream(self, artifact: PipelineArtifact) -> Dict[str, int]:
         """统计同源文档的下游产物数量（引用完整性校验依据）"""
         counts: Dict[str, int] = {}

@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+from pydantic import BaseModel
+from pydantic import Field as PydanticField
 
 from rag_workbench.core.database import get_sync_db
 from rag_workbench.core.logger import setup_logger
@@ -17,6 +19,24 @@ from rag_workbench.studio.services.pipeline.pipeline_job_manager import get_pipe
 logger = setup_logger(__name__)
 
 router = APIRouter(prefix="/pipeline-jobs", tags=["流水线后台任务"])
+
+
+class GraphSchemaTypeUpsert(BaseModel):
+    """词条 upsert 入参（P0-10）。"""
+
+    collection_name: str = PydanticField("", description="作用域；'' = 全局预设")
+    kind: str = PydanticField(..., description="entity | relation")
+    label: str = PydanticField(..., description="词条规范名")
+    description: Optional[str] = None
+    examples: Optional[List[str]] = None
+    source_hint: Optional[List[str]] = None
+    target_hint: Optional[List[str]] = None
+    origin: str = "user"
+    enabled: bool = True
+    pack: str = "base"
+    required: bool = False
+    sort_order: int = 0
+
 
 # 登记表需要占位行的阶段（store 产物去向是向量库，不在登记表）
 _PLACEHOLDER_STAGES = frozenset({"load", "chunk", "embed"})
@@ -41,6 +61,176 @@ async def list_pipeline_jobs(
     manager = get_pipeline_job_manager()
     jobs = await asyncio.to_thread(manager.list_jobs, job_type=job_type, status=status, limit=limit)
     return {"success": True, "data": [job.to_public_dict() for job in jobs]}
+
+
+@router.get("/graph-status", summary="图谱构建状态：切块产物 × 文档级图谱状态")
+async def get_graph_status(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(10, ge=1, le=100),
+    search: Optional[str] = Query(None, description="按文档名过滤"),
+    collection_name: Optional[str] = Query(None, description="知识库过滤（空=全部）"),
+):
+    """图谱构建页底表数据源。
+
+    行 = 切块产物（stage=chunk，最新一份/文档）+ 图内 :BuildState 投影
+    （未构建/未变/内容已变更/图谱缺失/产物已删除），附各知识库图谱规模统计
+    （Neo4j 实查）。事实源为图：文档落点由 doc_presence 反查。
+    """
+    from rag_workbench.rag.services.graph.graph_status_service import (
+        build_graph_status,
+    )
+
+    def _query() -> dict:
+        sync_db = get_sync_db()
+        try:
+            return build_graph_status(
+                sync_db,
+                page=page,
+                page_size=page_size,
+                search=search,
+                collection_name=collection_name,
+            )
+        finally:
+            sync_db.close()
+
+    try:
+        data = await asyncio.to_thread(_query)
+    except Exception as e:
+        logger.error("[图谱状态] 查询失败 错误=%s", e)
+        raise HTTPException(status_code=500, detail=f"查询失败: {e}") from None
+    return {"success": True, "data": data}
+
+
+@router.get("/graph-schema-defaults", summary="图谱抽取默认实体类型 / 关系引导词")
+async def get_graph_schema_defaults():
+    """构建页类型表默认值（去领域预设后只保留实体 / 关系两张表）。"""
+    from rag_workbench.rag.services.graph.ontology_loader import load_ontology_defaults
+
+    return {"success": True, "data": load_ontology_defaults()}
+
+
+@router.get("/graph-schema", summary="图谱词表：全局预设 + 本库覆盖（P0-10）")
+async def list_graph_schema(
+    collection_name: str = Query("", description="知识库；空=只返回全局预设"),
+    kind: Optional[str] = Query(None, description="entity | relation"),
+):
+    def _query():
+        from rag_workbench.rag.services.graph.graph_schema_service import (
+            list_schema_types,
+            to_public,
+        )
+
+        sync_db = get_sync_db()
+        try:
+            items = list_schema_types(sync_db, collection_name="", kind=kind)
+            if collection_name:
+                items = items + list_schema_types(sync_db, collection_name=collection_name, kind=kind)
+            return [to_public(r) for r in items]
+        finally:
+            sync_db.close()
+
+    try:
+        items = await asyncio.to_thread(_query)
+    except Exception as e:
+        logger.error("[图谱词表] 查询失败 错误=%s", e)
+        raise HTTPException(status_code=500, detail=f"词表查询失败: {e}") from None
+    return {"success": True, "data": {"items": items}}
+
+
+@router.post("/graph-schema", summary="新增/更新图谱词条（逻辑删除行 revive）")
+async def upsert_graph_schema(payload: GraphSchemaTypeUpsert):
+    def _query():
+        from rag_workbench.rag.services.graph.graph_schema_service import (
+            to_public,
+            upsert_schema_type,
+        )
+
+        sync_db = get_sync_db()
+        try:
+            return to_public(upsert_schema_type(sync_db, **payload.model_dump()))
+        finally:
+            sync_db.close()
+
+    try:
+        row = await asyncio.to_thread(_query)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
+    except Exception as e:
+        logger.error("[图谱词表] 写入失败 错误=%s", e)
+        raise HTTPException(status_code=500, detail=f"词表写入失败: {e}") from None
+    return {"success": True, "data": row}
+
+
+@router.delete("/graph-schema/{type_id}", summary="逻辑删除图谱词条")
+async def delete_graph_schema(type_id: int):
+    def _query():
+        from rag_workbench.rag.services.graph.graph_schema_service import (
+            soft_delete_schema_type,
+        )
+
+        sync_db = get_sync_db()
+        try:
+            return soft_delete_schema_type(sync_db, type_id)
+        finally:
+            sync_db.close()
+
+    ok = await asyncio.to_thread(_query)
+    if not ok:
+        raise HTTPException(status_code=404, detail="词条不存在")
+    return {"success": True, "data": {"deleted": True}}
+
+
+@router.post("/graph-schema/{type_id}/promote", summary="观测类型提升为启用（observed → promoted）")
+async def promote_graph_schema(type_id: int):
+    def _query():
+        from rag_workbench.rag.services.graph.graph_schema_service import (
+            promote_schema_type,
+            to_public,
+        )
+
+        sync_db = get_sync_db()
+        try:
+            row = promote_schema_type(sync_db, type_id)
+            return to_public(row) if row else None
+        finally:
+            sync_db.close()
+
+    row = await asyncio.to_thread(_query)
+    if row is None:
+        raise HTTPException(status_code=404, detail="词条不存在")
+    return {"success": True, "data": row}
+
+
+@router.get("/graph-build-states", summary="图内 :BuildState 明细（可视化）")
+async def get_graph_build_states():
+    """图内全部 :BuildState 节点明细：内容哈希 / schema 版本 / 计数 / 构建时间。"""
+    from rag_workbench.rag.services.graph.graph_status_service import (
+        list_graph_build_states,
+    )
+
+    data = await asyncio.to_thread(list_graph_build_states)
+    return {"success": True, "data": data}
+
+
+@router.post("/graph-document-cleanup", summary="按 doc_id 扣减图内残留贡献（孤儿）")
+async def cleanup_graph_document(
+    collection_name: str = Form(...),
+    doc_id: str = Form(...),
+):
+    """反向对账的清理动作（P0-13）：删除图中该 doc_id 的贡献与 BuildState。"""
+    def _query():
+        from rag_workbench.engine.graph.factory import GraphStorageFactory
+
+        adapter = GraphStorageFactory.get_adapter("neo4j", {})
+        adapter.delete_by_doc_id(collection_name, doc_id)
+        return True
+
+    try:
+        await asyncio.to_thread(_query)
+    except Exception as e:
+        logger.error("[图谱残留] 清理失败 collection=%s doc=%s 错误=%s", collection_name, doc_id, e)
+        raise HTTPException(status_code=500, detail=f"清理失败: {e}") from None
+    return {"success": True, "data": {"cleaned": True, "doc_id": doc_id}}
 
 
 @router.get("/{job_id}", summary="查询任务状态")
@@ -217,29 +407,57 @@ async def submit_store_job(
 async def submit_graph_extract_job(
     file_id: Optional[str] = Form(None),
     file_path: Optional[str] = Form(None),
+    file_ids: Optional[str] = Form(None, description="多产物同步模式：切块产物 id 的 JSON 数组"),
     collection_name: str = Form(...),
     llm_config_id: Optional[int] = Form(None),
     template_id: Optional[int] = Form(None),
     entity_types: Optional[str] = Form(None),
     relation_types: Optional[str] = Form(None),
-    window_size: int = Form(6),
-    overlap: int = Form(1),
-    max_windows: Optional[int] = Form(None),
-    max_tokens: Optional[int] = Form(None),
     dry_run: bool = Form(False),
+    dry_run_sample: str = Form("head", description="dry-run 抽样：head=前 10 窗 / evenly=等距 10 窗"),
     graph_store: str = Form("neo4j"),
     replay_mapping: Optional[str] = Form(None),
+    mode: str = Form("incremental", description="incremental=增量同步 / rebuild=清空重建"),
+    cache_policy: str = Form("keep", description="rebuild 时 keep=保留抽取缓存 / clear=一并清空"),
 ):
-    """切块产物 → 章节窗口 LLM 抽取 → 确定性 ID → 入图。
+    """切块产物 → 逐块 LLM 抽取 → 确定性 ID → 入图。
 
-    - file_id（产物登记 id）或 file_path 二选一，指向切块产物 JSONL；
-    - dry_run=true 只抽前 10 窗口出样例与报价，不入图不登记；
-    - llm_config_id 缺省使用问答编排的意图/规划 LLM；
+    抽取单位 = 单个切块（切块策略已承担窗口大小/token 预算），构建侧不再定义窗口参数。
+
+    - 多产物同步模式（file_ids）：文档级增量——未变跳过（0 token）、
+      变更扣旧账重抽、产物消失对账清理（图内 :BuildState 判定）；
+    - 单产物模式（file_id/file_path，向后兼容）：不做增量判定，直接构建；
+    - dry_run=true 只抽样出报价，不入图不登记不写状态；
+    - llm_config_id 缺省使用问答编排的「抽取 LLM」场景配置；
     - 任务只入库排队，由独立 worker 进程领取执行（构建耗时长，不占用 API 进程）。
     """
     from rag_workbench.studio.services.pipeline.artifact_registry_service import (
         ArtifactRegistryService,
     )
+
+    multi_ids: list[str] = []
+    if file_ids:
+        try:
+            parsed_ids = json.loads(file_ids)
+        except json.JSONDecodeError as exc:
+            raise HTTPException(status_code=400, detail=f"file_ids 必须是 JSON 数组: {exc}") from exc
+        if not isinstance(parsed_ids, list):
+            raise HTTPException(status_code=400, detail="file_ids 必须是 JSON 数组")
+        # 允许空数组 = 仅对账清理（清理已消失产物的图谱贡献，0 token）
+        multi_ids = [str(t).strip() for t in parsed_ids if str(t).strip()]
+        sync_db = get_sync_db()
+        try:
+            registry = ArtifactRegistryService(sync_db)
+            for aid in multi_ids:
+                row = registry.find_by_artifact_id(aid, stage="chunk")
+                if row is None or not row.file_path:
+                    raise HTTPException(status_code=400, detail=f"切块产物不存在: {aid}")
+        finally:
+            sync_db.close()
+        if mode not in ("incremental", "rebuild"):
+            raise HTTPException(status_code=400, detail="mode 仅支持 incremental / rebuild")
+        if cache_policy not in ("keep", "clear"):
+            raise HTTPException(status_code=400, detail="cache_policy 仅支持 keep / clear")
 
     resolved_path = file_path
     if not resolved_path and file_id:
@@ -249,8 +467,8 @@ async def submit_graph_extract_job(
             resolved_path = row.file_path if row else None
         finally:
             sync_db.close()
-    if not resolved_path:
-        raise HTTPException(status_code=400, detail="file_id 或 file_path 必须提供一个")
+    if not resolved_path and not multi_ids:
+        raise HTTPException(status_code=400, detail="file_id / file_path / file_ids 至少提供一个")
 
     def _parse_types(raw: Optional[str]) -> list[str]:
         if not raw:
@@ -268,17 +486,17 @@ async def submit_graph_extract_job(
         "graph",
         {
             "file_path": resolved_path,
+            "file_ids": multi_ids,
             "collection_name": collection_name,
             "llm_config_id": llm_config_id,
             "template_id": template_id,
             "entity_types": _parse_types(entity_types),
             "relation_types": _parse_types(relation_types),
-            "window_size": window_size,
-            "overlap": overlap,
-            "max_windows": max_windows,
-            "max_tokens": max_tokens,
             "dry_run": dry_run,
+            "dry_run_sample": dry_run_sample if dry_run_sample in ("head", "evenly") else "head",
             "graph_store": graph_store,
+            "mode": mode,
+            "cache_policy": cache_policy,
             "replay_mapping": (
                 json.loads(replay_mapping) if replay_mapping else None
             ),

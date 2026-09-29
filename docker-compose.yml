@@ -1,4 +1,4 @@
-name: rag-workbench-infra
+name: rag-workbench
 
 services:
   # ---------------------------------------------------------------------------
@@ -21,6 +21,7 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./sql/init.sql:/docker-entrypoint-initdb.d/02-init.sql:ro
+      - ./sql/seed_graph_schema_type.sql:/docker-entrypoint-initdb.d/03-graph-schema-seed.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s

@@ -26,12 +26,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from sqlalchemy import select  # noqa: E402
-from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
-from sqlalchemy.pool import NullPool  # noqa: E402
-from sqlalchemy.orm import sessionmaker  # noqa: E402
-from sqlmodel.ext.asyncio.session import AsyncSession  # noqa: E402
-
 from rag_workbench.core.config import config  # noqa: E402  (触发 .env 加载)
 from rag_workbench.engine.graph.factory import GraphStorageFactory  # noqa: E402
 from rag_workbench.rag.services.configuration.qa_config_resolver import (  # noqa: E402
@@ -44,18 +38,18 @@ from rag_workbench.rag.services.graph.graph_extract_service import (  # noqa: E4
 from rag_workbench.services.configuration.llm_config_crud_service import (  # noqa: E402
     LLMConfigCRUDService,
 )
+from rag_workbench.utils.runtime_paths_util import GRAPH_DIR, TEMP_DIR  # noqa: E402
+from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
+from sqlalchemy.orm import sessionmaker  # noqa: E402
+from sqlalchemy.pool import NullPool  # noqa: E402
+from sqlmodel.ext.asyncio.session import AsyncSession  # noqa: E402
 
 COLLECTION = "knowledge_news"
-ENTITY_TYPES = ["人物", "组织", "事件", "地点", "政策"]
-RELATION_TYPES = ["举办", "参与", "任职", "发布", "合作", "出台"]
 CHUNK_ARTIFACT_SQL = (
     "SELECT file_path FROM studio_pipeline_artifacts "
     "WHERE stage='chunk' AND status='completed' "
     "AND doc_name LIKE '新闻知识_V4%' ORDER BY id DESC LIMIT 1"
 )
-GRAPH_DIR = Path.home() / "Library/Caches/RAG Workbench/temp/graph_document"
-
-
 def make_session_factory():
     engine = create_async_engine(config.DATABASE_URL, poolclass=NullPool)
     return engine, sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
@@ -91,17 +85,51 @@ async def load_llm(session, llm_config_id):
     return llm
 
 
-def make_service(llm, adapter=None, cache=None, dry_run=False, max_windows=None, concurrency=None, progress=None):
+def resolve_vocab(collection: str):
+    """解析构建词表：全局预设 ⊕ 本库覆盖（graph_schema_type）；DB 不可用回退 ontology。"""
+    try:
+        from rag_workbench.core.database import get_sync_db
+        from rag_workbench.rag.services.graph.graph_schema_service import (
+            resolve_vocabulary,
+        )
+
+        db = get_sync_db()
+        try:
+            vocab = resolve_vocabulary(db, collection)
+        finally:
+            db.close()
+        return vocab["entity_types"], vocab["relation_types"]
+    except Exception as e:  # pragma: no cover - 兜底路径
+        print(f"[词表] DB 解析失败，回退 ontology: {e}")
+        from rag_workbench.rag.services.graph.ontology_loader import load_ontology_terms
+
+        terms = load_ontology_terms()
+        return terms["entity_types"], terms["relation_types"]
+
+
+def _slice_chunk_artifact(file_path: str, rows, n: int) -> Path:
+    """采样：把前 n 块写成切片产物（服务侧已无 max_windows 参数）。"""
+    src = Path(file_path)
+    dst = TEMP_DIR / f"accept_slice_{n}_{src.stem}{src.suffix}"
+    with open(src, encoding="utf-8") as f:
+        meta_line = f.readline()
+    with open(dst, "w", encoding="utf-8") as out:
+        out.write(meta_line)
+        for r in rows[:n]:
+            out.write(json.dumps(r, ensure_ascii=False) + "\n")
+    return dst
+
+
+def make_service(llm, entity_types, relation_types, adapter=None, cache=None, dry_run=False, concurrency=None, progress=None):
     return GraphExtractService(
         llm_config=llm,
         template_system="",
         template_user="",
-        entity_types=ENTITY_TYPES,
-        relation_types=RELATION_TYPES,
+        entity_types=entity_types,
+        relation_types=relation_types,
         adapter=adapter,
         cache=cache,
         dry_run=dry_run,
-        max_windows=max_windows,
         concurrency=concurrency,
         progress=progress,
     )
@@ -115,7 +143,11 @@ async def run_build(llm, mode, max_windows, concurrency=None, file_path=None):
     """
     file_path = file_path or chunk_file_path_sync()
     _, rows = load_chunk_rows(file_path)
-    print(f"切块产物: {file_path}（{len(rows)} 块）")
+    if max_windows and mode in ("build", "dry") and len(rows) > max_windows:
+        file_path = str(_slice_chunk_artifact(file_path, rows, max_windows))
+        _, rows = load_chunk_rows(file_path)
+    entity_types, relation_types = resolve_vocab(COLLECTION)
+    print(f"切块产物: {file_path}（{len(rows)} 块）；实体 {len(entity_types)} / 关系 {len(relation_types)}")
     engine, factory = make_session_factory()
     adapter = GraphStorageFactory.get_adapter("neo4j", {}) if mode == "build" else None
     cache = None
@@ -123,9 +155,11 @@ async def run_build(llm, mode, max_windows, concurrency=None, file_path=None):
         from rag_workbench.rag.services.graph.llm_response_cache import LlmResponseCache
 
         cache = LlmResponseCache(factory)
-    progress = (lambda done, total, msg: print(f"[{done}/{total}] {msg}", flush=True))
-    service = make_service(llm, adapter=adapter, cache=cache,
-                           dry_run=(mode == "dry"), max_windows=max_windows,
+    def progress(done, total, msg):
+        print(f"[{done}/{total}] {msg}", flush=True)
+
+    service = make_service(llm, entity_types, relation_types, adapter=adapter, cache=cache,
+                           dry_run=(mode == "dry"),
                            concurrency=concurrency or config.GRAPH_EXTRACT_CONCURRENCY,
                            progress=progress)
     result = await service.run(file_path, COLLECTION)
@@ -177,7 +211,8 @@ async def run_sweep(llm, levels, windows_per_level):
 async def run_build_with_replay(llm, mapping):
     file_path = chunk_file_path_sync()
     adapter = GraphStorageFactory.get_adapter("neo4j", {})
-    service = make_service(llm, adapter=adapter)
+    entity_types, relation_types = resolve_vocab(COLLECTION)
+    service = make_service(llm, entity_types, relation_types, adapter=adapter)
     result = await service.run_replay(file_path, COLLECTION, mapping)
     print(json.dumps(result, ensure_ascii=False, indent=1))
 
@@ -191,14 +226,19 @@ async def run_provenance(sample: int):
         raise SystemExit("没有图谱产物文件")
     latest = graph_files[-1]
     print("产物:", latest.name)
-    lines = [json.loads(l) for l in latest.read_text(encoding="utf-8").splitlines() if l.strip()]
-    entries = [l for l in lines[1:] if l.get("type") in ("entity", "relation")]
+    lines = [
+        json.loads(line)
+        for line in latest.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    entries = [line for line in lines[1:] if line.get("type") in ("entity", "relation")]
     file_path = chunk_file_path_sync()
     source_doc_id, rows = load_chunk_rows(file_path)  # 切块产物源 doc_id（溯源应指向它）
     chunk_by_id = {r["id"]: r for r in rows}
     entity_names = {
-        l["id"]: [l["name"]] + [a for a in l.get("aliases", []) if a]
-        for l in lines[1:] if l.get("type") == "entity"
+        line["id"]: [line["name"]] + [alias for alias in line.get("aliases", []) if alias]
+        for line in lines[1:]
+        if line.get("type") == "entity"
     }
     file_path = chunk_file_path_sync()
     _, rows = load_chunk_rows(file_path)

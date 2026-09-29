@@ -29,6 +29,7 @@ class LoadingMetadata(BaseModel):
     source_type: str = Field(default="loading", description="文档类型")
     loading: LoadingInfo = Field(description="加载器数据部分")
     original_file_path: Optional[str] = Field(None, description="原始文件路径")
+    content_hash: Optional[str] = Field(None, description="加载内容哈希（sha256[:32]，变更检测）")
 
 
 class LoadingDocumentItem(BaseModel):
@@ -61,6 +62,7 @@ class ChunkingMetadata(BaseModel):
     timestamp: str = Field(description="文档生成时间戳")
     source_type: str = Field(default="chunking", description="文档类型")
     chunk: ChunkInfo = Field(description="切块器数据部分")
+    content_hash: Optional[str] = Field(None, description="切块内容哈希（sha256[:32]，与产物同口径）")
 
 
 class ChunkingDocumentItem(BaseModel):

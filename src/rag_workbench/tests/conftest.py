@@ -1,3 +1,14 @@
+# 测试运行目录默认落到临时目录，避免写入用户目录（CI/沙箱不可写）：
+# 必须在 import rag_workbench（进而 import runtime_paths_util）之前设置。
+import os as _os
+import tempfile as _tempfile
+from pathlib import Path as _Path
+
+_rt_root = _Path(_tempfile.mkdtemp(prefix="ragwb-test-"))
+_os.environ.setdefault("RAGWB_DATA_DIR", str(_rt_root / "data"))
+_os.environ.setdefault("RAGWB_CACHE_DIR", str(_rt_root / "cache"))
+_os.environ.setdefault("RAGWB_LOG_DIR", str(_rt_root / "logs"))
+
 from unittest.mock import AsyncMock, MagicMock
 
 import fakeredis.aioredis

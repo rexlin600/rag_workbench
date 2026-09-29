@@ -1,11 +1,13 @@
 from rag_workbench.rag.models.eval_run import EvalRun, EvalRunItem
 from rag_workbench.rag.models.eval_set import EvalSet, EvalSetItem
-from rag_workbench.rag.models.rag_llm_cache import RagLlmCache
+from rag_workbench.rag.models.graph_schema_type import GraphSchemaType
 from rag_workbench.rag.models.prompt_template import PromptTemplate, PromptTemplateBase
 from rag_workbench.rag.models.qa_config_defaults import QAConfigDefaults, QAConfigDefaultsBase
+from rag_workbench.rag.models.rag_llm_cache import RagLlmCache
 from rag_workbench.rag.models.rerank_config import RerankConfig, RerankConfigBase
 
 __all__ = [
+    "GraphSchemaType",
     "RagLlmCache",
     "EvalRun",
     "EvalRunItem",

@@ -14,6 +14,7 @@ class InMemoryGraphStorage(BaseGraphStorage):
     def __init__(self, config: Optional[dict] = None):
         super().__init__(config)
         self._graphs: Dict[str, Dict[str, Dict[str, Any]]] = {}
+        self._build_states: Dict[str, Dict[str, Dict[str, Any]]] = {}
 
     def _graph(self, graph_id: str) -> Dict[str, Dict[str, Any]]:
         return self._graphs.setdefault(graph_id, {"nodes": {}, "edges": {}})
@@ -99,3 +100,59 @@ class InMemoryGraphStorage(BaseGraphStorage):
         graph = self._graph(graph_id)
         graph["nodes"].clear()
         graph["edges"].clear()
+        self._build_states.pop(graph_id, None)
+
+    def upsert_build_state(self, graph_id: str, doc_id: str, data: Dict[str, Any]) -> None:
+        props = {k: v for k, v in dict(data or {}).items() if v is not None}
+        props["graph_id"] = graph_id
+        props["doc_id"] = doc_id
+        self._build_states.setdefault(graph_id, {})[doc_id] = props
+
+    def get_build_states(self, graph_id: str) -> Dict[str, Dict[str, Any]]:
+        return {k: dict(v) for k, v in self._build_states.get(graph_id, {}).items()}
+
+    def get_all_build_states(self) -> Dict[str, Dict[str, Dict[str, Any]]]:
+        out: Dict[str, Dict[str, Dict[str, Any]]] = {}
+        for gid, docs in self._build_states.items():
+            for doc_id, props in docs.items():
+                out.setdefault(doc_id, {})[gid] = dict(props)
+        return out
+
+    def delete_build_state(self, graph_id: str, doc_id: str) -> None:
+        self._build_states.get(graph_id, {}).pop(doc_id, None)
+
+    def graph_doc_ids(self, graph_id: str) -> List[str]:
+        graph = self._graphs.get(graph_id)
+        if not graph:
+            return []
+        ids = set()
+        for data in graph["nodes"].values():
+            for s in data.get("sources") or []:
+                did = str(s.get("doc_id") or "")
+                if did:
+                    ids.add(did)
+        return sorted(ids)
+
+    def doc_presence(
+        self, doc_ids: Sequence[str]
+    ) -> Dict[str, Dict[str, Dict[str, int]]]:
+        wanted = {str(d).strip() for d in doc_ids if str(d).strip()}
+        counts: Dict[str, Dict[str, Dict[str, Any]]] = {}
+        for gid, graph in self._graphs.items():
+            for data in graph["nodes"].values():
+                for s in data.get("sources") or []:
+                    did = str(s.get("doc_id") or "")
+                    if did not in wanted:
+                        continue
+                    slot = counts.setdefault(did, {}).setdefault(
+                        gid, {"chunks": set(), "entities": 0}
+                    )
+                    slot["chunks"].add(str(s.get("chunk_id") or ""))
+                    slot["entities"] += 1
+        return {
+            did: {
+                gid: {"chunks": len(v["chunks"]), "entities": int(v["entities"])}
+                for gid, v in gs.items()
+            }
+            for did, gs in counts.items()
+        }

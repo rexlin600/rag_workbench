@@ -14,6 +14,7 @@ import logging
 from typing import Any, Dict, Iterable, List, Optional
 
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 
 from rag_workbench.rag.models.rag_llm_cache import RagLlmCache
 
@@ -53,45 +54,68 @@ class LlmResponseCache:
         prompt: str,
         response: Dict[str, Any],
         source_refs: Optional[List[Dict[str, Any]]] = None,
+        doc_id: Optional[str] = None,
+        chunk_id: Optional[str] = None,
+        content_hash: Optional[str] = None,
     ) -> None:
         key = build_cache_key(scene, model_identity, prompt)
+        refs = source_refs or []
+        # 单块一窗：doc_id/chunk_id 默认取首条 source_ref
+        eff_doc = doc_id or (str(refs[0].get("doc_id")) if refs and refs[0].get("doc_id") else None)
+        eff_chunk = chunk_id or (str(refs[0].get("chunk_id")) if refs and refs[0].get("chunk_id") else None)
         async with self.session_factory() as session:
-            exists = (
-                await session.execute(
-                    select(RagLlmCache.id).where(RagLlmCache.cache_key == key)
-                )
-            ).scalar_one_or_none()
-            if exists:
-                return  # 幂等：同键已存在不覆盖
             session.add(
                 RagLlmCache(
                     cache_key=key,
                     scene=scene,
                     model_identity=model_identity,
                     response=response,
-                    source_refs=source_refs or [],
+                    source_refs=refs,
+                    doc_id=eff_doc,
+                    chunk_id=eff_chunk,
+                    content_hash=content_hash,
                 )
             )
-            await session.commit()
+            try:
+                await session.commit()
+            except IntegrityError:
+                # 并发同键写入：先到者胜，后到者忽略（幂等，替代 ON CONFLICT DO NOTHING）
+                await session.rollback()
 
     async def invalidate_by_docs(self, doc_ids: Iterable[str]) -> int:
-        """按来源文档 id 联动失效；返回删除行数。"""
+        """按来源文档 id 精确失效（走 (scene, doc_id) 索引）；返回删除行数。
+
+        历史行 doc_id 为空时回退扫描 source_refs（仅扫空 doc_id 行，不再是全表）。
+        """
         doc_id_set = {d for d in (doc_ids or []) if d}
         if not doc_id_set:
             return 0
         async with self.session_factory() as session:
-            rows = (
-                await session.execute(
-                    select(RagLlmCache).where(RagLlmCache.scene == "graph_extract")
+            result = await session.execute(
+                delete(RagLlmCache).where(
+                    RagLlmCache.scene == "graph_extract",
+                    RagLlmCache.doc_id.in_(doc_id_set),
                 )
-            ).scalars().all()
-            targets = [
-                row.id
-                for row in rows
-                if any(ref.get("doc_id") in doc_id_set for ref in (row.source_refs or []))
-            ]
-            if not targets:
-                return 0
-            await session.execute(delete(RagLlmCache).where(RagLlmCache.id.in_(targets)))
+            )
+            deleted = int(result.rowcount or 0)
+            if deleted <= 0:
+                legacy = (
+                    await session.execute(
+                        select(RagLlmCache).where(
+                            RagLlmCache.scene == "graph_extract",
+                            RagLlmCache.doc_id.is_(None),
+                        )
+                    )
+                ).scalars().all()
+                targets = [
+                    row.id
+                    for row in legacy
+                    if any(ref.get("doc_id") in doc_id_set for ref in (row.source_refs or []))
+                ]
+                if targets:
+                    res2 = await session.execute(
+                        delete(RagLlmCache).where(RagLlmCache.id.in_(targets))
+                    )
+                    deleted = int(res2.rowcount or 0) or len(targets)
             await session.commit()
-            return len(targets)
+            return deleted

@@ -1,14 +1,14 @@
 """G1b/G1c 图谱构建测试：确定性 ID / 窗口 / 抽取 / 幂等 / 预算 / 回放 / 独立路径契约。"""
 import json
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
 from rag_workbench.engine.graph.models import Entity, Relation, Source
 from rag_workbench.rag.services.graph.graph_extract_service import (
-    DRY_RUN_WINDOWS,
+    DRY_RUN_CHUNKS,
     GraphExtractService,
-    build_windows,
     entity_id,
     load_chunk_rows,
     normalize_name,
@@ -83,16 +83,7 @@ def test_normalize_name():
     assert normalize_name("ＡＢＣ（测试），") == "abc(测试),"
 
 
-# ── 窗口（H7 前置）────────────────────────────────────────────
-
-def test_build_windows_overlap():
-    rows = _rows(6)
-    windows = build_windows(rows, window_size=6, overlap=1)
-    # 6 块单窗口装下
-    assert len(windows) == 1 and len(windows[0]) == 6
-    windows2 = build_windows(_rows(10), window_size=6, overlap=1)
-    assert len(windows2) == 2
-    assert windows2[0][-1] is windows2[1][0]  # 重叠 1 块
+# ── 逐块构建（一块一窗）───────────────────────────────────────
 
 
 def test_load_chunk_rows(tmp_path):
@@ -112,7 +103,7 @@ class FakeCache:
     async def get(self, scene, model_identity, prompt):
         return self.store.get((scene, model_identity, prompt))
 
-    async def put(self, scene, model_identity, prompt, response, source_refs=None):
+    async def put(self, scene, model_identity, prompt, response, source_refs=None, **kwargs):
         self.store[(scene, model_identity, prompt)] = response
 
 
@@ -121,7 +112,7 @@ async def test_extract_and_accumulate_idempotent(tmp_path, fake_llm):
     file_path = tmp_path / "chunks.jsonl"
     _write_chunk_jsonl(file_path, _rows(3))
     _, rows = load_chunk_rows(str(file_path))
-    windows = build_windows(rows, 6, 1)
+    windows = [[r] for r in rows]  # 一块一窗
 
     cache = FakeCache()
     service = GraphExtractService(
@@ -135,8 +126,9 @@ async def test_extract_and_accumulate_idempotent(tmp_path, fake_llm):
         dry_run=True,
     )
     extracted = await service.extract_window(windows[0], doc_id="docsrc1")
-    # 白名单过滤：违规类型实体被丢弃
-    assert {e["name"] for e in extracted["entities"]} == {"韩立", "七玄门"}
+    # 越界类型不再丢弃：归一为兜底「其他」并保留（B3）
+    assert {e["name"] for e in extracted["entities"]} == {"韩立", "七玄门", "违规类型"}
+    assert next(e for e in extracted["entities"] if e["name"] == "违规类型")["type"] == "其他"
     # 溯源：chunk_refs C1 映射到真实切块 id
     ent = extracted["entities"][0]
     assert ent["sources"][0].chunk_id == "artifact1_1"
@@ -150,7 +142,7 @@ async def test_extract_and_accumulate_idempotent(tmp_path, fake_llm):
     count1 = (len(acc["entities"]), len(acc["relations"]))
     # 同样抽取再累积一次 → 确定性 id 幂等，计数不变
     GraphExtractService.accumulate(acc, extracted, stats, doc_fallback="docsrc1")
-    assert (len(acc["entities"]), len(acc["relations"])) == count1 == (2, 1)
+    assert (len(acc["entities"]), len(acc["relations"])) == count1 == (3, 1)
 
     # 缓存：第二次抽取命中，不再计 tokens
     assert len(cache.store) == 1
@@ -177,25 +169,310 @@ async def test_run_dry_run_budget(tmp_path, fake_llm):
     )
     result = await service.run(str(file_path), "kb_test")
     assert result["dry_run"] is True
-    assert result["windows_total"] == 16  # 80 块 / 窗口 6 重叠 1 → 16 窗
-    assert result["executed_windows"] <= DRY_RUN_WINDOWS
+    assert result["windows_total"] == 80  # 一块一窗
+    assert result["executed_windows"] <= DRY_RUN_CHUNKS
     assert result["paused_by_budget"] is True
 
 
 @pytest.mark.anyio
-async def test_max_windows_budget_pause(tmp_path, fake_llm):
+async def test_run_builds_every_chunk(tmp_path, fake_llm):
+    """构建单位 = 单个切块：非 dry-run 逐块全部处理，无窗口/预算裁剪。"""
     file_path = tmp_path / "chunks.jsonl"
     _write_chunk_jsonl(file_path, _rows(40))
     service = GraphExtractService(
         llm_config=MagicLLM(),
         template_system="s", template_user="u",
         entity_types=["人物"], relation_types=["加入"],
-        adapter=None, max_windows=2, dry_run=False,
+        adapter=None, dry_run=False,
     )
     result = await service.run(str(file_path), "kb_test")
-    assert result["paused_by_budget"] is True
-    assert result["executed_windows"] == 2
+    assert result["windows_total"] == 40
+    assert result["executed_windows"] == 40
+    assert result["paused_by_budget"] is False
     assert result["windows_failed"] == 0
+
+
+# ── 实体类型归一化 / 越界保留 / 端点回填（B3）────────────────
+
+
+class _StubCache:
+    def __init__(self, payload):
+        self.payload = payload
+
+    async def get(self, scene, model_identity, prompt):
+        return self.payload
+
+    async def put(self, *args, **kwargs):
+        pass
+
+
+def _raw_service(payload, entity_types, relation_types):
+    return GraphExtractService(
+        llm_config=SimpleNamespace(provider="p", model_name="m"),
+        template_system="s{{schema}}",
+        template_user="u{{schema}}{{passage}}",
+        entity_types=entity_types,
+        relation_types=relation_types,
+        adapter=None,
+        cache=_StubCache(payload),
+        dry_run=True,
+    )
+
+
+@pytest.mark.anyio
+async def test_entity_type_normalized_and_out_of_schema_kept():
+    """越界类型不丢弃：归一化命中白名单，未命中归入兜底「其他」并打标。"""
+    from rag_workbench.rag.services.graph.graph_extract_service import ExtractStats
+
+    payload = {
+        "entities": [
+            {"name": "韩立", "type": " 人物 ", "chunk_refs": ["C1"]},      # 归一化命中
+            {"name": "青竹蜂云剑", "type": "法宝", "chunk_refs": ["C1"]},   # 越界 → 其他
+            {"name": "无名", "type": "", "chunk_refs": ["C1"]},            # 空 → 其他
+        ],
+        "relations": [],
+    }
+    service = _raw_service(payload, ["人物", "组织", "其他"], [])
+    out = await service.extract_window(_rows(1), doc_id="d1")
+    by_name = {e["name"]: e for e in out["entities"]}
+    assert by_name["韩立"]["type"] == "人物"
+    assert by_name["青竹蜂云剑"]["type"] == "其他"
+    assert by_name["青竹蜂云剑"]["type_out_of_schema"] is True
+    assert by_name["青竹蜂云剑"]["type_raw"] == "法宝"
+    assert by_name["无名"]["type"] == "其他"
+
+    acc: dict = {}
+    GraphExtractService.accumulate(acc, out, ExtractStats(), doc_fallback="d1")
+    stored = acc["entities"][by_name["青竹蜂云剑"]["id"]]
+    assert stored.props.get("type_out_of_schema") is True
+    assert stored.props.get("type_raw") == "法宝"
+
+
+@pytest.mark.anyio
+async def test_relation_endpoint_backfill_and_no_gate():
+    """关系端点缺失 → 回填兜底实体（挂关系溯源）；越界谓词不做闸门。"""
+    payload = {
+        "entities": [{"name": "韩立", "type": "人物", "chunk_refs": ["C1"]}],
+        "relations": [
+            {"source": "韩立", "target": "七玄门", "type": "加入",
+             "chunk_refs": ["C1"], "quote": "韩立加入七玄门"},
+        ],
+    }
+    service = _raw_service(payload, ["人物", "组织", "其他"], ["任职"])  # 白名单不含「加入」
+    out = await service.extract_window(_rows(1), doc_id="d1")
+    assert {e["name"] for e in out["entities"]} == {"韩立", "七玄门"}
+    back = next(e for e in out["entities"] if e["name"] == "七玄门")
+    assert back["type"] == "其他" and back["backfilled"] is True
+    assert back["sources"] and back["sources"][0].chunk_id == "artifact1_1"  # 防孤儿
+    assert len(out["relations"]) == 1
+    rel = out["relations"][0]
+    assert rel["type"] == "加入"  # 关系谓词不闸门
+    assert rel["target_eid"] == back["id"]
+
+
+# ── 抽取后处理埋点（P0-14）：只出数、不判定 ──────────────────
+
+@pytest.mark.anyio
+async def test_postprocess_inspection_counters():
+    from rag_workbench.rag.services.graph.graph_extract_service import (
+        ExtractStats,
+        _count_entities_without_relation,
+        _count_reverse_duplicate_pairs,
+    )
+
+    payload = {
+        "entities": [
+            {"name": "韩立", "type": "人物", "chunk_refs": ["C1"]},
+            {"name": "七玄门", "type": "组织", "chunk_refs": ["C1"]},
+            {"name": "青竹蜂云剑", "type": "法宝", "chunk_refs": ["C1"]},  # 越界 → 其他
+        ],
+        "relations": [
+            {"source": "韩立", "target": "七玄门", "type": "加入", "chunk_refs": ["C1"]},
+            {"source": "七玄门", "target": "韩立", "type": "加入", "chunk_refs": ["C1"]},  # 反向同谓词
+            {"source": "韩立", "target": "韩立", "type": "认识", "chunk_refs": ["C1"]},   # 自环
+            {"source": "", "target": "七玄门", "type": "加入", "chunk_refs": ["C1"]},      # 端点为空
+        ],
+    }
+    service = _raw_service(payload, ["人物", "组织", "其他"], [])
+    out = await service.extract_window(_rows(1), doc_id="d1")
+    counts = out["counts"]
+    assert counts["entity_types_out_of_schema"] == 1
+    assert counts["relation_dropped_self_loop"] == 1
+    assert counts["relation_dropped_empty_endpoint"] == 1
+    assert len(out["relations"]) == 2  # 正反两条保留（归一化留给后续）
+
+    acc: dict = {}
+    stats = ExtractStats()
+    GraphExtractService.accumulate(acc, out, stats, doc_fallback="d1")
+    assert stats.entity_types_out_of_schema == 1
+    assert stats.relation_dropped_self_loop == 1
+    assert stats.relation_dropped_empty_endpoint == 1
+    assert stats.inspection()["entity_types_out_of_schema"] == 1
+    # 全量累积后的全局埋点
+    assert _count_reverse_duplicate_pairs(acc["relations"]) == 1
+    assert _count_entities_without_relation(acc) == 1  # 青竹蜂云剑未参与任何关系
+
+
+# ── 词表术语表注入 / schema_version / G3 预留字段（P0-3/4/5/15）──
+
+def test_ontology_loader_flat_terms():
+    from rag_workbench.rag.services.graph.ontology_loader import (
+        load_ontology_defaults,
+        load_ontology_terms,
+    )
+
+    labels = load_ontology_defaults()
+    assert "人物" in labels["entity_types"] and "时期" in labels["entity_types"]
+    assert "位于" in labels["relation_types"]
+    terms = load_ontology_terms()
+    assert any(t.get("description") for t in terms["entity_types"])
+    assert any(t.get("source_hint") for t in terms["relation_types"])
+
+
+def test_schema_text_includes_descriptions_and_version_sensitive():
+    a = _raw_service({}, ["人物"], ["任职"])
+    schema = json.loads(a.schema_text())
+    ent = {e["label"]: e for e in schema["entity_types"]}
+    assert ent["人物"]["description"]  # str 词条按 label 从 ontology 补描述
+    assert schema["relation_types"][0]["source_hint"]
+
+    b = _raw_service({}, ["人物", "组织"], ["任职"])
+    assert a.schema_version() != b.schema_version()  # 词表变 → 版本变
+    a.template_system = "改动后的系统提示{{schema}}"
+    assert a.schema_version() != _raw_service({}, ["人物"], ["任职"]).schema_version()
+
+
+@pytest.mark.anyio
+async def test_g3_reserved_fields_parsed_and_stored():
+    from rag_workbench.rag.services.graph.graph_extract_service import ExtractStats
+
+    payload = {
+        "entities": [
+            {"name": "韩立", "type": "人物", "chunk_refs": ["C1"], "description": "主角"},
+        ],
+        "relations": [
+            {"source": "韩立", "target": "七玄门", "type": "加入", "chunk_refs": ["C1"],
+             "keywords": ["入门"], "strength": 0.8},
+        ],
+    }
+    service = _raw_service(payload, ["人物", "组织"], [])
+    out = await service.extract_window(_rows(1), doc_id="d1")
+    ent = next(e for e in out["entities"] if e["name"] == "韩立")
+    assert ent["description"] == "主角"
+    rel = out["relations"][0]
+    assert rel["keywords"] == ["入门"] and rel["strength"] == 0.8
+
+    acc: dict = {}
+    GraphExtractService.accumulate(acc, out, ExtractStats(), doc_fallback="d1")
+    assert acc["entities"][ent["id"]].props.get("description") == "主角"
+    assert acc["relations"][rel["id"]].props.get("keywords") == ["入门"]
+    assert acc["relations"][rel["id"]].props.get("strength") == 0.8
+
+
+@pytest.mark.anyio
+async def test_graph_artifact_meta_carries_source_identity(tmp_path, fake_llm):
+    """P0-9：graph 产物 meta 带源 doc_id 与 content_hash，而非 collection_name。"""
+    file_path = tmp_path / "chunks.jsonl"
+    _write_chunk_jsonl(file_path, _rows(3))
+    service = GraphExtractService(
+        llm_config=MagicLLM(),
+        template_system="s{{schema}}", template_user="u{{schema}}{{passage}}",
+        entity_types=["人物"], relation_types=["加入"],
+        adapter=None, dry_run=True,
+    )
+    result = await service.run(str(file_path), "kb_test")
+    assert result["doc_id"] == "docsrc1"
+    assert len(result["content_hash"]) == 32
+    with open(result["artifact_path"], encoding="utf-8") as fh:
+        meta = json.loads(fh.readline())
+    assert meta["doc_id"] == "docsrc1"
+    assert meta["source_doc_id"] == "docsrc1"
+    assert meta["content_hash"] == result["content_hash"]
+    assert meta["counts"]["entity_types_out_of_schema"] >= 1
+
+
+# ── 时间属性（P0-11）：解析 / 落库 / 原生属性 ────────────────
+
+def test_normalize_time_fields():
+    from rag_workbench.rag.services.graph.graph_extract_service import normalize_time
+
+    assert normalize_time(None) == {}
+    assert normalize_time({"start": "2023-08-13", "raw": "8月13日", "granularity": "day"}) == {
+        "start_time": "2023-08-13", "time_raw": "8月13日", "time_granularity": "day",
+    }
+    assert normalize_time({"raw": "近日", "is_relative": True}) == {
+        "time_raw": "近日", "is_relative": True,
+    }
+
+
+@pytest.mark.anyio
+async def test_time_fields_parsed_and_stored():
+    from rag_workbench.rag.services.graph.graph_extract_service import ExtractStats
+
+    payload = {
+        "entities": [
+            {"name": "王毅", "type": "人物", "chunk_refs": ["C1"],
+             "time": {"start": "2023-08-13", "raw": "8月13日", "granularity": "day"}},
+            {"name": "北京", "type": "地点", "chunk_refs": ["C1"]},
+        ],
+        "relations": [
+            {"source": "王毅", "target": "北京", "type": "位于", "chunk_refs": ["C1"],
+             "time": {"raw": "8月13日"}},
+        ],
+    }
+    service = _raw_service(payload, ["人物", "地点"], [])
+    out = await service.extract_window(_rows(1), doc_id="d1")
+    ent = next(e for e in out["entities"] if e["name"] == "王毅")
+    assert ent["time"]["start_time"] == "2023-08-13" and ent["time"]["time_raw"] == "8月13日"
+    rel = out["relations"][0]
+    assert rel["time"]["time_raw"] == "8月13日"
+
+    acc: dict = {}
+    GraphExtractService.accumulate(acc, out, ExtractStats(), doc_fallback="d1")
+    assert acc["entities"][ent["id"]].props["start_time"] == "2023-08-13"
+    assert acc["relations"][rel["id"]].props["time_raw"] == "8月13日"
+
+
+def test_adapter_extracts_native_time_props():
+    from rag_workbench.engine.graph.domain_adapter import GraphDomainAdapter
+    from rag_workbench.engine.graph.models import Entity, Source
+    from rag_workbench.tests.engine.graph.storage_fake import InMemoryGraphStorage
+
+    st = InMemoryGraphStorage()
+    GraphDomainAdapter(st).upsert_entities("kb", [
+        Entity(id="e1", name="会议", type="事件",
+               props={"start_time": "2023-08-13", "quote": "q"},
+               sources=[Source(doc_id="d1", chunk_id="c1")]),
+    ])
+    node = st.get_node("kb", "e1")
+    assert node["native"]["start_time"] == "2023-08-13"
+    assert node["props"]["start_time"] == "2023-08-13"
+
+
+@pytest.mark.anyio
+async def test_missing_chunk_refs_fall_back_to_window_sources():
+    """LLM 漏给 chunk_refs 时兜底挂窗口切块，保证 quote/溯源契约成立。"""
+    payload = {
+        "entities": [{"name": "王毅", "type": "人物"}],
+        "relations": [{"source": "王毅", "target": "北京", "type": "位于"}],
+    }
+    service = _raw_service(payload, ["人物", "地点"], [])
+    out = await service.extract_window(_rows(1), doc_id="d1")
+    assert out["entities"] and all(e["sources"] for e in out["entities"])
+    assert out["relations"] and all(r["sources"] for r in out["relations"])
+    assert out["relations"][0]["sources"][0].chunk_id == "artifact1_1"
+
+
+def test_accumulate_skips_items_without_sources():
+    from rag_workbench.rag.services.graph.graph_extract_service import ExtractStats
+
+    extracted = {
+        "entities": [{"id": "e1", "name": "x", "type": "人物", "aliases": [], "quote": "", "confidence": 1.0, "sources": []}],
+        "relations": [],
+    }
+    acc: dict = {}
+    GraphExtractService.accumulate(acc, extracted, ExtractStats(), doc_fallback="")
+    assert acc.get("entities", {}) == {}
 
 
 # ── JSON 回放（G1c）──────────────────────────────────────────
@@ -264,7 +541,7 @@ async def test_rate_limit_retry_recovers(tmp_path, monkeypatch):
         m.setattr(_aio, "sleep", _fast_sleep)
         result = await service.run(str(file_path), "kb_test")
     assert result["windows_failed"] == 0
-    assert result["windows_done"] == 1
+    assert result["windows_done"] == 6  # 一块一窗：6 块 ≤ dry-run 上限
     assert FlakyRateLimitRunnable.calls >= 2  # 至少经历一次限流重试
 
 
@@ -304,7 +581,7 @@ async def test_concurrency_respects_semaphore(tmp_path):
     SlowRunnable.state = {"current": 0, "max": 0, "seq": 0}
     with patch("rag_workbench.engine.llm.runnable.LLMRunnable", SlowRunnable):
         result = await service.run(str(file_path), "kb_test")
-    assert result["windows_done"] == 6
+    assert result["windows_done"] == 10  # dry-run 上限 10 块
     assert SlowRunnable.state["max"] <= 3, f"并发峰值超限: {SlowRunnable.state['max']}"
 
 

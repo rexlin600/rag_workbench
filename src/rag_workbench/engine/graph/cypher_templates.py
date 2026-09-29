@@ -4,8 +4,9 @@ UPSERT_ENTITY = """
 MERGE (e:Entity {graph_id: $graph_id, id: $id})
 SET e.name = $name,
     e.type = $type,
-    e.aliases = $aliases,
-    e.props_json = $props_json
+    e.aliases = apoc.coll.toSet(coalesce(e.aliases, []) + $aliases),
+    e.props_json = $props_json,
+    e += $native
 WITH e
 UNWIND $sources AS s
 MERGE (c:Chunk {graph_id: $graph_id, doc_id: s.doc_id, chunk_id: s.chunk_id})
@@ -75,10 +76,10 @@ RETURN c.doc_id AS doc_id, c.chunk_id AS chunk_id, c.quote AS quote
 DELETE_ENTITY_SOURCES_FOR_DOC = """
 MATCH (e:Entity {graph_id: $graph_id})-[s:SOURCED_FROM]->(c:Chunk {graph_id: $graph_id, doc_id: $doc_id})
 DELETE s
-WITH e
+WITH DISTINCT e
 OPTIONAL MATCH (e)-[:SOURCED_FROM]->(:Chunk)
 WITH e, count(*) AS remain
-WHERE remain = 0
+WHERE remain = 0 AND NOT (e)-[:REL {graph_id: $graph_id}]-()
 DETACH DELETE e
 """
 

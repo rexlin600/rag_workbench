@@ -299,3 +299,25 @@ class TestFindLatestLoadByDocId:
     def test_returns_none_for_unknown_doc(self, session):
         registry = ArtifactRegistryService(session)
         assert registry.find_latest_load_by_doc_id("missing") is None
+
+
+def test_list_documents_paginated_dedupes_by_doc_id(session, tmp_path):
+    """P0-6：构建页按「文档」分页——每 doc_id 取最新产物，total=文档数。"""
+    registry = ArtifactRegistryService(session)
+    for aid, did in [("c1", "dA"), ("c2", "dA"), ("c3", "dB")]:
+        meta = _chunk_metadata(aid, did, doc_name=f"{did}.txt")
+        registry.register("chunk", meta, _write_artifact(tmp_path, meta))
+
+    rows, total = registry.list_documents_paginated("chunk", page=1, page_size=10)
+    assert total == 2
+    assert {r.doc_id for r in rows} == {"dA", "dB"}
+    latest_a = next(r for r in rows if r.doc_id == "dA")
+    assert latest_a.artifact_id == "c2"  # 每文档取最新产物
+
+    page1, total1 = registry.list_documents_paginated("chunk", page=1, page_size=1)
+    page2, _ = registry.list_documents_paginated("chunk", page=2, page_size=1)
+    assert total1 == 2 and len(page1) == 1 and len(page2) == 1
+    assert page1[0].doc_id != page2[0].doc_id
+
+    _, searched = registry.list_documents_paginated("chunk", search="dA")
+    assert searched == 1

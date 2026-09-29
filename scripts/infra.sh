@@ -113,7 +113,8 @@ export_compose_env() {
     if [[ -n "$env_neo4j_auth" ]]; then
         export NEO4J_AUTH="$env_neo4j_auth"
     elif [[ -n "$NEO4J_PASSWORD" ]]; then
-        export NEO4J_AUTH="${NEO4J_USER}:${NEO4J_PASSWORD}"
+        # Neo4j 官方容器要求 NEO4J_AUTH 使用 username/password 格式。
+        export NEO4J_AUTH="${NEO4J_USER}/${NEO4J_PASSWORD}"
     else
         export NEO4J_AUTH="none"
     fi
@@ -182,12 +183,16 @@ cmd_up() {
 
         # 获取当前运行的容器健康状态
         local status_list
-        status_list=$(docker compose -p "$PROJECT_NAME" ps --format '{{.Service}}:{{.Health}}' 2>/dev/null || true)
+        status_list=$(docker compose -p "$PROJECT_NAME" ps --format '{{.Service}}:{{.State}}:{{.Health}}' 2>/dev/null || true)
 
         for item in $status_list; do
             local svc="${item%%:*}"
-            local health="${item##*:}"
-            if [[ "$health" == "starting" ]]; then
+            local state_and_health="${item#*:}"
+            local state="${state_and_health%%:*}"
+            local health="${state_and_health#*:}"
+            if [[ "$state" != "running" ]]; then
+                unhealthy_count=$((unhealthy_count + 1))
+            elif [[ "$health" == "starting" ]]; then
                 ((starting_count++))
             elif [[ "$health" == "unhealthy" ]]; then
                 ((unhealthy_count++))
@@ -288,6 +293,15 @@ cmd_init_db() {
         info "init.sql 种子数据注入成功"
     else
         warn "未找到 sql/init.sql"
+    fi
+
+    # 图谱词表种子（全局预设 8 包；幂等 ON CONFLICT，可重复执行）
+    if [[ -f "$ROOT_DIR/sql/seed_graph_schema_type.sql" ]]; then
+        info "执行 sql/seed_graph_schema_type.sql ..."
+        docker exec -i "$container_id" psql -U "$DB_USER" -d "$DB_NAME" < "$ROOT_DIR/sql/seed_graph_schema_type.sql"
+        info "图谱词表种子注入成功"
+    else
+        warn "未找到 sql/seed_graph_schema_type.sql"
     fi
 
     info "PostgreSQL 初始化完毕！"
