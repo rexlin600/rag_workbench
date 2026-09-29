@@ -6,7 +6,7 @@
 #   relation_types: [{label, description, source_hint, target_hint, pack, required}]
 #
 # 定位：本文件是「DB 词表为空 / 不可用时的代码兜底」；运行时事实源是
-#       graph_schema_type 表（见 sql/seed_graph_schema_type.sql）。
+#       graph_schema_type 表（结构见 sql/schema.sql，种子见 sql/init.sql）。
 #       DB 全局预设（collection_name=''）直接生效，本库以 collection_name=<库> 稀疏覆盖。
 #
 # 原则：

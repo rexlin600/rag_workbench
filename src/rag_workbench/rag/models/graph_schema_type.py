@@ -4,7 +4,7 @@
 - `collection_name=''` = 全局预设，对所有知识库直接生效；
 - `collection_name='<库>'` = 本库稀疏覆盖（按 (kind,label) 覆盖 enabled/deleted/描述，或新增本库独有词条）。
 
-详见 docs/g1-final-closure-plan.md §4.3/§4.4；种子见 sql/seed_graph_schema_type.sql。
+详见 docs/g1-final-closure-plan.md §4.3/§4.4；种子见 sql/init.sql。
 """
 from datetime import datetime
 from typing import List, Optional

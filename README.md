@@ -275,7 +275,7 @@ npm run lint
 ```
 rag_workbench/
 ├── docker-compose.yml       # 基础环境（PostgreSQL / Redis / Neo4j / Milvus / Attu）
-├── scripts/                 # install / infra / backup / graph_build_acceptance
+├── scripts/                 # install / infra / backup
 ├── sql/
 │   ├── schema.sql           # 仅 DDL（业务表统一在 public）
 │   └── init.sql             # 仅目录型种子

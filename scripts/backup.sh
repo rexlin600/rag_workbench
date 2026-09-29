@@ -50,6 +50,7 @@ SCHEMA_TABLES=(
     eval_set_items
     eval_runs
     eval_run_items
+    rag_llm_cache
     graph_schema_type
 )
 
@@ -527,7 +528,7 @@ def format_init(raw: str) -> str:
         "-- RAG Workbench 目录型种子",
         "-- 由 scripts/backup.sh 根据当前数据库生成",
         "-- 先跑 schema.sql，再跑本文件。",
-        "-- 写入 LLM / Embedding / 向量库、loader、切块、prompt、问答默认、rerank、web search。",
+        "-- 写入 LLM / Embedding / 向量库、loader、切块、prompt、问答默认、rerank、web search、图谱词表。",
         "-- 不含会话、评测运行史、collection 实例。",
         "-- DataGrip 可整文件执行。",
         "",

@@ -295,15 +295,6 @@ cmd_init_db() {
         warn "未找到 sql/init.sql"
     fi
 
-    # 图谱词表种子（全局预设 8 包；幂等 ON CONFLICT，可重复执行）
-    if [[ -f "$ROOT_DIR/sql/seed_graph_schema_type.sql" ]]; then
-        info "执行 sql/seed_graph_schema_type.sql ..."
-        docker exec -i "$container_id" psql -U "$DB_USER" -d "$DB_NAME" < "$ROOT_DIR/sql/seed_graph_schema_type.sql"
-        info "图谱词表种子注入成功"
-    else
-        warn "未找到 sql/seed_graph_schema_type.sql"
-    fi
-
     info "PostgreSQL 初始化完毕！"
 }
 
