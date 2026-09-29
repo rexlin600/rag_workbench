@@ -445,10 +445,13 @@ async def submit_graph_extract_job(
     replay_mapping: Optional[str] = Form(None),
     mode: str = Form("incremental", description="incremental=增量同步 / rebuild=清空重建"),
     cache_policy: str = Form("keep", description="rebuild 时 keep=保留抽取缓存 / clear=一并清空"),
+    window_size: int = Form(1, ge=1, le=32, description="窗口合并：N 个连续切块合为一窗抽取（默认 1=一块一窗）"),
+    window_overlap: int = Form(0, ge=0, le=31, description="相邻窗口重叠块数（须小于 window_size）"),
 ):
-    """切块产物 → 逐块 LLM 抽取 → 确定性 ID → 入图。
+    """切块产物 → 窗口化 LLM 抽取 → 确定性 ID → 入图。
 
-    抽取单位 = 单个切块（切块策略已承担窗口大小/token 预算），构建侧不再定义窗口参数。
+    抽取单位 = 窗口。默认一块一窗；window_size>1 时连续 N 块合为一窗
+    （适合小说等切碎语料：调用量降 ~N 倍，跨块共指/关系召回更好）。
 
     - 多产物同步模式（file_ids）：文档级增量——未变跳过（0 token）、
       变更扣旧账重抽、产物消失对账清理（图内 :BuildState 判定）；
@@ -484,6 +487,8 @@ async def submit_graph_extract_job(
             raise HTTPException(status_code=400, detail="mode 仅支持 incremental / rebuild")
         if cache_policy not in ("keep", "clear"):
             raise HTTPException(status_code=400, detail="cache_policy 仅支持 keep / clear")
+        if window_overlap >= window_size:
+            raise HTTPException(status_code=400, detail="window_overlap 必须小于 window_size")
 
     resolved_path = file_path
     if not resolved_path and file_id:
@@ -523,6 +528,8 @@ async def submit_graph_extract_job(
             "graph_store": graph_store,
             "mode": mode,
             "cache_policy": cache_policy,
+            "window_size": window_size,
+            "window_overlap": window_overlap,
             "replay_mapping": (
                 json.loads(replay_mapping) if replay_mapping else None
             ),

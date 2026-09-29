@@ -281,6 +281,8 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
                     ),
                     llm_parameters=scene.get("llm_parameters") or {},
                     progress=progress,
+                    window_size=int(params.get("window_size") or 1),
+                    window_overlap=int(params.get("window_overlap") or 0),
                 )
                 if params.get("file_ids"):
                     result = await _run_graph_sync(

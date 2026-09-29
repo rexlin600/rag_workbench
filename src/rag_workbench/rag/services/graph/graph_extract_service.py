@@ -243,12 +243,19 @@ class GraphExtractService:
         rate_limit_retries: int = 5,
         llm_parameters: Optional[Dict[str, Any]] = None,
         progress: Optional[Any] = None,
+        window_size: int = 1,
+        window_overlap: int = 0,
     ):
         self.llm_config = llm_config
         self.max_output_tokens = max_output_tokens
         self.concurrency = max(1, int(concurrency))
         self.rate_limit_retries = max(1, int(rate_limit_retries))
         self.llm_parameters = dict(llm_parameters or {})
+        # 窗口合并（休眠能力，默认一块一窗）：size>1 时 N 个连续块合为一窗，
+        # stride = size - overlap。适合小说等切碎语料——调用量降 ~N 倍且
+        # 跨块共指/关系召回更好；提示词含整窗文本，缓存键自然隔离。
+        self.window_size = max(1, min(32, int(window_size or 1)))
+        self.window_overlap = max(0, min(self.window_size - 1, int(window_overlap or 0)))
         # dry-run 抽样方式：head=前 10 窗 / evenly=等距 10 窗（头/中/尾，验证新关系产出更可靠）
         self.dry_sample = dry_sample if dry_sample in ("head", "evenly") else "head"
         # 进度回调 progress(done: int, total: int, message: str)，每块完成触发
@@ -412,6 +419,16 @@ class GraphExtractService:
     def chunk_ref_map(window: Sequence[Dict[str, Any]]) -> Dict[int, str]:
         """块内编号 [C1..] → 真实切块 id。"""
         return {i: str(row.get("id") or "") for i, row in enumerate(window, 1)}
+
+    def build_windows(self, rows: List[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
+        """切块 → 抽取窗口。默认一块一窗；window_size>1 时连续 N 块合为一窗
+        （stride = size - overlap，尾窗允许较短）。重叠窗的重复贡献由
+        accumulate 的确定性 ID 合并与 aliases/sources 并集天然去重。
+        """
+        if self.window_size <= 1:
+            return [[row] for row in rows]
+        stride = max(1, self.window_size - self.window_overlap)
+        return [rows[i : i + self.window_size] for i in range(0, len(rows), stride)]
 
     # ── LLM 调用（限流退避重试）────────────────────────────────
 
@@ -725,18 +742,17 @@ class GraphExtractService:
             stats.relations_upserted = len(relations)
 
     async def run(self, file_path: str, collection_name: str) -> Dict[str, Any]:
-        """执行构建：读切块 → 逐块抽取（dry-run 抽样）→ 入图 → 产物 JSONL + 统计。
+        """执行构建：读切块 → 分窗抽取（dry-run 抽样）→ 入图 → 产物 JSONL + 统计。
 
-        抽取单位 = 单个切块。切块策略已承担窗口大小与 token 预算，
-        构建侧不再二次切窗，也不再定义窗口/重叠/预算参数。
+        抽取单位 = 窗口。默认一块一窗（window_size=1）；window_size>1 时
+        N 个连续块合并为一窗（重叠 overlap），适合切碎语料降调用量。
         """
 
         started = time.time()
         stats = ExtractStats(dry_run=self.dry_run)
         doc_id, rows = load_chunk_rows(file_path)
         source_content_hash = content_hash_of_texts(str(r.get("content") or "") for r in rows)
-        # 一块一窗：切块即窗口，不再滑动切窗
-        windows = [[row] for row in rows]
+        windows = self.build_windows(rows)
         stats.windows_total = len(windows)
 
         acc: Dict[str, Any] = {}
@@ -834,16 +850,20 @@ class GraphExtractService:
         return result
 
     def schema_version(self) -> str:
-        """词表结构 + 提示词模板 + 抽取模型 的联合哈希（任一变更即触发重抽）。"""
-        base = json.dumps(
-            {
-                "schema": json.loads(self.schema_text()),
-                "sys": self.template_system,
-                "user": self.template_user,
-                "model": self.model_identity,
-            },
-            ensure_ascii=False, sort_keys=True,
-        )
+        """词表结构 + 提示词模板 + 抽取模型（+非默认窗口口径）的联合哈希。
+
+        window 键仅在 window_size>1 时加入：默认一块一窗的哈希与历史口径
+        字节一致，存量 BuildState 不会因本能力上线而误判变更触发重建。
+        """
+        payload: Dict[str, Any] = {
+            "schema": json.loads(self.schema_text()),
+            "sys": self.template_system,
+            "user": self.template_user,
+            "model": self.model_identity,
+        }
+        if self.window_size > 1:
+            payload["window"] = [self.window_size, self.window_overlap]
+        base = json.dumps(payload, ensure_ascii=False, sort_keys=True)
         return hashlib.sha1(base.encode("utf-8")).hexdigest()[:12]
 
     def _write_artifact(
