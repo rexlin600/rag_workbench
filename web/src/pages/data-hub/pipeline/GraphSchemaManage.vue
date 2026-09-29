@@ -6,7 +6,7 @@
     >
       <template #meta>
         <div class="flex items-center gap-2">
-          <button type="button" class="btn flex items-center gap-1.5" :disabled="loading" @click="reload">
+          <button type="button" class="btn flex items-center gap-1.5" :disabled="loading" @click="loadViews">
             <RefreshCw class="w-4 h-4" :class="{ 'animate-spin': loading }" />
             <span>{{ loading ? '刷新中...' : '刷新' }}</span>
           </button>
@@ -22,6 +22,21 @@
       <div class="flex-1 min-h-0 bg-white rounded-lg border border-gray-200 p-4 overflow-hidden flex flex-col">
         <!-- 工具栏 -->
         <div class="flex items-center gap-3 pb-3 mb-2 border-b border-gray-100 flex-wrap shrink-0">
+          <!-- 类型 Tab：左实体 / 右关系 -->
+          <div class="flex items-center gap-1 p-1 bg-gray-100 rounded-lg shrink-0">
+            <button
+              type="button"
+              class="px-3.5 py-1.5 rounded-md text-sm font-medium transition-colors"
+              :class="activeKind === 'entity' ? 'bg-white text-indigo-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'"
+              @click="activeKind = 'entity'"
+            >实体</button>
+            <button
+              type="button"
+              class="px-3.5 py-1.5 rounded-md text-sm font-medium transition-colors"
+              :class="activeKind === 'relation' ? 'bg-white text-indigo-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'"
+              @click="activeKind = 'relation'"
+            >关系</button>
+          </div>
           <select
             v-model="scope"
             class="px-3 py-1.5 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
@@ -30,19 +45,11 @@
             <option v-for="s in scopeOptions" :key="s" :value="s">{{ s }}</option>
           </select>
           <select
-            v-model="kindFilter"
-            class="px-3 py-1.5 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
-          >
-            <option value="">全部类型</option>
-            <option value="entity">实体</option>
-            <option value="relation">关系</option>
-          </select>
-          <select
             v-model="packFilter"
             class="px-3 py-1.5 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
           >
             <option value="">全部领域包</option>
-            <option v-for="p in packOptions" :key="p.value" :value="p.value">{{ p.label }}</option>
+            <option v-for="p in PACK_OPTIONS" :key="p.value" :value="p.value">{{ p.label }}</option>
           </select>
           <input
             v-model="keyword"
@@ -68,7 +75,6 @@
               <tr>
                 <th class="w-9">#</th>
                 <th class="text-left">词条</th>
-                <th class="w-16">类型</th>
                 <th class="w-24">领域包</th>
                 <th class="text-left">引导提示 / 示例</th>
                 <th class="w-20">来源</th>
@@ -78,8 +84,8 @@
               </tr>
             </thead>
             <tbody>
-              <tr v-for="(v, idx) in views" :key="v.key" class="hover:bg-gray-50 align-top">
-                <td class="text-[11px] text-gray-300 font-mono pt-2.5">{{ idx + 1 }}</td>
+              <tr v-for="(v, idx) in views" :key="v.key ?? v.row.id" class="hover:bg-gray-50 align-top">
+                <td class="text-[11px] text-gray-300 font-mono pt-2.5">{{ (page - 1) * PAGE_SIZE + idx + 1 }}</td>
                 <td>
                   <div class="flex items-center gap-1.5 flex-wrap">
                     <span class="font-medium text-gray-800">{{ v.row.label }}</span>
@@ -90,14 +96,6 @@
                     <span v-if="v.required" class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-600 border border-rose-100">必选</span>
                   </div>
                   <p v-if="v.row.description" class="text-[11px] text-gray-400 leading-4 mt-0.5 max-w-md">{{ v.row.description }}</p>
-                </td>
-                <td>
-                  <span
-                    class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border"
-                    :class="v.row.kind === 'entity' ? 'bg-indigo-50 text-indigo-700 border-indigo-100' : 'bg-sky-50 text-sky-700 border-sky-100'"
-                  >
-                    {{ v.row.kind === 'entity' ? '实体' : '关系' }}
-                  </span>
                 </td>
                 <td><span class="text-xs text-gray-500">{{ packLabel(v.row.pack) }}</span></td>
                 <td>
@@ -113,7 +111,7 @@
                 <td>
                   <div class="flex items-center gap-1.5">
                     <Switch
-                      :model-value="v.effEnabled"
+                      :model-value="v.eff_enabled"
                       :disabled="v.required && scope === ''"
                       @update:model-value="toggleInject(v)"
                     />
@@ -133,7 +131,7 @@
                       @click="openEdit(v)"
                     >编辑</button>
                     <button
-                      v-if="v.row.origin === 'observed' && !v.effEnabled"
+                      v-if="v.row.origin === 'observed' && !v.eff_enabled"
                       type="button"
                       class="text-xs text-emerald-600 hover:text-emerald-800 hover:underline"
                       @click="promote(v)"
@@ -150,6 +148,33 @@
               </tr>
             </tbody>
           </table>
+        </div>
+
+        <!-- 分页 -->
+        <div class="flex items-center justify-between pt-3 mt-1 border-t border-gray-100 shrink-0">
+          <span class="text-xs text-gray-400">共 {{ total }} 条 · 每页 {{ PAGE_SIZE }} 条 · 按来源 / 领域包 / 词条排序</span>
+          <div class="flex items-center gap-1">
+            <button
+              type="button"
+              class="w-8 h-8 text-sm rounded-md border border-gray-200 text-gray-500 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
+              :disabled="page <= 1"
+              @click="goPage(page - 1)"
+            >‹</button>
+            <button
+              v-for="p in pageButtons"
+              :key="p"
+              type="button"
+              class="w-8 h-8 text-sm rounded-md border transition-colors"
+              :class="p === page ? 'bg-indigo-600 text-white border-indigo-600' : 'border-gray-200 text-gray-600 hover:bg-gray-50'"
+              @click="goPage(p)"
+            >{{ p }}</button>
+            <button
+              type="button"
+              class="w-8 h-8 text-sm rounded-md border border-gray-200 text-gray-500 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
+              :disabled="page >= totalPages"
+              @click="goPage(page + 1)"
+            >›</button>
+          </div>
         </div>
       </div>
     </div>
@@ -276,7 +301,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { Plus, RefreshCw } from 'lucide-vue-next'
 import PageHead from '@/components/ui/PageHead.vue'
 import Dialog from '@/components/ui/Dialog.vue'
@@ -285,27 +310,54 @@ import Switch from '@/components/ui/Switch.vue'
 import { useToast } from '@/composables/useToast'
 import {
   deleteGraphSchemaType,
-  getGraphSchema,
+  getGraphSchemaPage,
   promoteGraphSchemaType,
   upsertGraphSchemaType,
-  type GraphSchemaTypeItem,
+  type GraphSchemaPageData,
   type GraphSchemaTypeUpsertPayload,
+  type GraphSchemaViewRow,
 } from '@/services/pipeline/graphExtractApi'
 
 const toast = useToast()
 
-// ── 词表数据（一次拉全量，前端过滤）──────────────────────────
-const loading = ref(false)
-const items = ref<GraphSchemaTypeItem[]>([])
+// ── Tab 与过滤状态 ───────────────────────────────────────────
+const PAGE_SIZE = 20
+const activeKind = ref<'entity' | 'relation'>('entity')
+const scope = ref('')
+const packFilter = ref('')
+const keyword = ref('')
+const page = ref(1)
 
-async function reload() {
+// ── 词表数据（服务端分页：合并视图 + 过滤 + 排序）────────────
+const loading = ref(false)
+const views = ref<GraphSchemaViewRow[]>([])
+const total = ref(0)
+const stats = ref<GraphSchemaPageData['stats'] | null>(null)
+const scopeOptions = ref<string[]>([])
+
+async function loadViews() {
   loading.value = true
   try {
-    items.value = await getGraphSchema(undefined, true)
-    // 当前作用域的行已被删空时回退到全局预设，避免停留在空作用域（下拉框空白、全部只读）
-    if (scope.value && !items.value.some((i) => (i.collection_name || '') === scope.value)) {
+    const data = await getGraphSchemaPage({
+      collection_name: scope.value || undefined,
+      kind: activeKind.value,
+      pack: packFilter.value || undefined,
+      search: keyword.value.trim() || undefined,
+      page: page.value,
+      page_size: PAGE_SIZE,
+    })
+    scopeOptions.value = data.scopes
+    // 作用域已被删空 → 回退全局预设（watcher 会重新加载）
+    if (scope.value && !data.scopes.includes(scope.value)) {
       scope.value = ''
+      return
     }
+    views.value = data.items
+    total.value = data.total
+    stats.value = data.stats
+    // 页码越界收敛（page watcher 会重新加载）
+    const maxPage = Math.max(1, Math.ceil(data.total / PAGE_SIZE))
+    if (page.value > maxPage) page.value = maxPage
   } catch (e) {
     toast.error(errMsg(e, '查询图谱词表失败'))
   } finally {
@@ -313,12 +365,36 @@ async function reload() {
   }
 }
 
-// ── 过滤与视图 ───────────────────────────────────────────────
-const scope = ref('')
-const kindFilter = ref('')
-const packFilter = ref('')
-const keyword = ref('')
+function resetAndLoad() {
+  if (page.value !== 1) page.value = 1
+  else loadViews()
+}
 
+watch([activeKind, scope, packFilter], resetAndLoad)
+
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+watch(keyword, () => {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(resetAndLoad, 350)
+})
+
+watch(page, () => loadViews())
+
+// ── 分页 ─────────────────────────────────────────────────────
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
+const pageButtons = computed(() => {
+  const out: number[] = []
+  const start = Math.max(1, page.value - 2)
+  const end = Math.min(totalPages.value, start + 4)
+  for (let i = start; i <= end; i++) out.push(i)
+  return out
+})
+
+function goPage(p: number) {
+  if (p >= 1 && p <= totalPages.value && p !== page.value) page.value = p
+}
+
+// ── 领域包 / 来源标签 ────────────────────────────────────────
 const PACK_OPTIONS = [
   { value: 'base', label: '基础必选' },
   { value: 'news', label: '新闻' },
@@ -341,107 +417,15 @@ const ORIGIN_BADGE: Record<string, { label: string; cls: string }> = {
   promoted: { label: '已提升', cls: 'bg-emerald-50 text-emerald-700 border-emerald-100' },
 }
 
-const scopeOptions = computed(() =>
-  [...new Set(items.value.map((i) => i.collection_name || '').filter(Boolean))].sort(),
-)
-
-const packOptions = computed(() => {
-  const present = new Set(items.value.map((i) => i.pack))
-  return PACK_OPTIONS.filter((p) => present.has(p.value))
-})
-
-/** 视图行：库作用域下把全局行与本库覆盖行合并，展示生效状态。 */
-interface VocabRowView {
-  key: string
-  global?: GraphSchemaTypeItem
-  override?: GraphSchemaTypeItem
-  row: GraphSchemaTypeItem
-  owned: boolean
-  effEnabled: boolean
-  required: boolean
-  overridden: boolean
-}
-
-const views = computed<VocabRowView[]>(() => {
-  const globals = items.value.filter((i) => (i.collection_name || '') === '')
-  const views_: VocabRowView[] = []
-  if (scope.value === '') {
-    for (const g of globals) {
-      views_.push({
-        key: `g:${g.kind}:${g.label}`,
-        global: g,
-        row: g,
-        owned: true,
-        effEnabled: g.required || g.enabled,
-        required: g.required,
-        overridden: false,
-      })
-    }
-  } else {
-    const lib = items.value.filter((i) => (i.collection_name || '') === scope.value)
-    const byKey = new Map(globals.map((g) => [`${g.kind}:${g.label}`, g] as const))
-    const covered = new Set<string>()
-    for (const o of lib) {
-      const key = `${o.kind}:${o.label}`
-      covered.add(key)
-      const g = byKey.get(key)
-      views_.push({
-        key: `o:${o.id}`,
-        global: g,
-        override: o,
-        row: o,
-        owned: true,
-        effEnabled: o.enabled,
-        required: false,
-        overridden: g != null,
-      })
-    }
-    for (const g of globals) {
-      const key = `${g.kind}:${g.label}`
-      if (covered.has(key)) continue
-      views_.push({
-        key: `g:${g.kind}:${g.label}`,
-        global: g,
-        row: g,
-        owned: false,
-        effEnabled: g.required || g.enabled,
-        required: g.required,
-        overridden: false,
-      })
-    }
-  }
-
-  const kw = keyword.value.trim().toLowerCase()
-  return views_
-    .filter((v) => (kindFilter.value ? v.row.kind === kindFilter.value : true))
-    .filter((v) => (packFilter.value ? v.row.pack === packFilter.value : true))
-    .filter((v) =>
-      kw
-        ? [v.row.label, v.row.description, ...(v.row.examples ?? [])]
-            .join(' ')
-            .toLowerCase()
-            .includes(kw)
-        : true,
-    )
-    .sort((a, b) => {
-      const k = (v: VocabRowView) => `${v.row.kind}:${v.row.pack}:${v.row.sort_order}:${v.row.label}`
-      return k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : 0
-    })
-})
-
 const statsLine = computed(() => {
-  const vs = views.value
-  const on = vs.filter((v) => v.effEnabled).length
-  const req = vs.filter((v) => v.required).length
-  const base = `${vs.length} 词条 · 注入 ${on} · 必选 ${req}`
-  if (scope.value) {
-    const ov = vs.filter((v) => v.overridden).length
-    return `${base} · 本库覆盖 ${ov}`
-  }
+  const s = stats.value
+  if (!s) return ''
+  const base = `${s.total} 词条 · 注入 ${s.enabled} · 必选 ${s.required}`
+  if (scope.value) return `${base} · 本库覆盖 ${s.overrides}`
   return `${base} · 覆盖库 ${scopeOptions.value.length} 个`
 })
 
-function hintBrief(v: VocabRowView): string {
+function hintBrief(v: GraphSchemaViewRow): string {
   if (v.row.kind === 'relation') {
     const s = (v.row.source_hint ?? []).join('/')
     const t = (v.row.target_hint ?? []).join('/')
@@ -450,7 +434,7 @@ function hintBrief(v: VocabRowView): string {
   return (v.row.examples ?? []).slice(0, 3).join('、') || '—'
 }
 
-function hintFull(v: VocabRowView): string {
+function hintFull(v: GraphSchemaViewRow): string {
   if (v.row.kind === 'relation') {
     return `头实体：${(v.row.source_hint ?? []).join('、') || '—'}\n尾实体：${(v.row.target_hint ?? []).join('、') || '—'}`
   }
@@ -458,8 +442,8 @@ function hintFull(v: VocabRowView): string {
 }
 
 // ── 注入开关（全局行直接改；库作用域写覆盖行）────────────────
-async function toggleInject(v: VocabRowView) {
-  const target = !v.effEnabled
+async function toggleInject(v: GraphSchemaViewRow) {
+  const target = !v.eff_enabled
   let payload: GraphSchemaTypeUpsertPayload
   if (scope.value === '') {
     const g = v.global!
@@ -500,17 +484,17 @@ async function toggleInject(v: VocabRowView) {
   } catch (e) {
     toast.error(errMsg(e, '更新词条失败'))
   }
-  reload()
+  loadViews()
 }
 
-async function promote(v: VocabRowView) {
+async function promote(v: GraphSchemaViewRow) {
   try {
     await promoteGraphSchemaType(v.row.id)
     toast.success(`「${v.row.label}」已提升为启用`)
   } catch (e) {
     toast.error(errMsg(e, '提升词条失败'))
   }
-  reload()
+  loadViews()
 }
 
 // ── 新增 / 编辑 ──────────────────────────────────────────────
@@ -539,7 +523,7 @@ function openCreate() {
   editOrigin.value = 'user'
   Object.assign(editForm, {
     scope: scope.value,
-    kind: 'entity',
+    kind: activeKind.value,
     label: '',
     description: '',
     examplesText: '',
@@ -552,7 +536,7 @@ function openCreate() {
   editVisible.value = true
 }
 
-function openEdit(v: VocabRowView) {
+function openEdit(v: GraphSchemaViewRow) {
   editIsNew.value = false
   editingRequired.value = v.required
   editOrigin.value = v.row.origin || 'user'
@@ -565,7 +549,7 @@ function openEdit(v: VocabRowView) {
     sourceText: (v.row.source_hint ?? []).join(', '),
     targetText: (v.row.target_hint ?? []).join(', '),
     pack: v.row.pack || 'base',
-    enabled: v.effEnabled,
+    enabled: v.eff_enabled,
     sortOrder: v.row.sort_order ?? 0,
   })
   editVisible.value = true
@@ -604,18 +588,18 @@ async function saveEdit() {
   } finally {
     saving.value = false
   }
-  reload()
+  loadViews()
 }
 
 // ── 删除 ─────────────────────────────────────────────────────
 const deleteVisible = ref(false)
-const deleteTarget = ref<VocabRowView | null>(null)
+const deleteTarget = ref<GraphSchemaViewRow | null>(null)
 
-function isPromotable(v: VocabRowView): boolean {
-  return v.row.origin === 'observed' && !v.effEnabled
+function isPromotable(v: GraphSchemaViewRow): boolean {
+  return v.row.origin === 'observed' && !v.eff_enabled
 }
 
-function askDelete(v: VocabRowView) {
+function askDelete(v: GraphSchemaViewRow) {
   deleteTarget.value = v
   deleteVisible.value = true
 }
@@ -630,7 +614,7 @@ async function doDelete() {
   } catch (e) {
     toast.error(errMsg(e, '删除词条失败'))
   }
-  reload()
+  loadViews()
 }
 
 // ── 工具 ─────────────────────────────────────────────────────
@@ -648,7 +632,7 @@ function errMsg(e: unknown, fallback: string): string {
   return e instanceof Error ? e.message : fallback
 }
 
-onMounted(reload)
+onMounted(loadViews)
 </script>
 
 <style scoped>

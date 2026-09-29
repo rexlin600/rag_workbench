@@ -230,3 +230,125 @@ def promote_schema_type(db, type_id: int) -> Optional[GraphSchemaType]:
     db.commit()
     db.refresh(row)
     return row
+
+
+# ── 管理页分页视图（合并视图 + 过滤 + 排序）──────────────────
+
+VIEW_ORIGIN_ORDER = {"preset": 0, "user": 1, "promoted": 2, "observed": 3}
+VIEW_PACK_ORDER = ["base", "news", "policy", "legal", "novel", "corporate", "tech", "intro"]
+
+
+def _schema_view(
+    g: Optional[GraphSchemaType],
+    o: Optional[GraphSchemaType],
+    *,
+    owned: bool,
+    eff: bool,
+    overridden: bool,
+    required: bool,
+) -> Dict[str, Any]:
+    row = o if o is not None else g
+    return {
+        "global": to_public(g) if g is not None else None,
+        "override": to_public(o) if o is not None else None,
+        "row": to_public(row),
+        "owned": owned,
+        "eff_enabled": bool(eff),
+        "overridden": bool(overridden),
+        "required": bool(required),
+    }
+
+
+def list_schema_views(
+    db,
+    scope: str = "",
+    *,
+    kind: Optional[str] = None,
+    pack: Optional[str] = None,
+    origin: Optional[str] = None,
+    search: Optional[str] = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> Dict[str, Any]:
+    """管理页分页查询：全局（或 全局⊕本库覆盖）合并视图，按 (来源, 领域包, 词条) 排序。"""
+    globals_ = list_schema_types(db, collection_name="", kind=kind)
+    overrides = list_schema_types(db, collection_name=scope, kind=kind) if scope else []
+
+    views: List[Dict[str, Any]] = []
+    if scope:
+        by_key = {(g.kind, g.label): g for g in globals_}
+        covered = set()
+        for o in overrides:
+            covered.add((o.kind, o.label))
+            g = by_key.get((o.kind, o.label))
+            views.append(
+                _schema_view(g, o, owned=True, eff=o.enabled, overridden=g is not None, required=False)
+            )
+        for g in globals_:
+            if (g.kind, g.label) in covered:
+                continue
+            views.append(
+                _schema_view(
+                    g, None, owned=False, eff=g.required or g.enabled, overridden=False, required=g.required
+                )
+            )
+    else:
+        for g in globals_:
+            views.append(
+                _schema_view(g, None, owned=True, eff=g.required or g.enabled, overridden=False, required=g.required)
+            )
+
+    # 统计口径：当前作用域 + 类型（不含 pack/来源/关键字过滤）
+    stats = {
+        "total": len(views),
+        "enabled": sum(1 for v in views if v["eff_enabled"]),
+        "required": sum(1 for v in views if v["required"]),
+        "overrides": len(overrides),
+    }
+
+    kw = (search or "").strip().lower()
+
+    def _match(v: Dict[str, Any]) -> bool:
+        r = v["row"]
+        if pack and r["pack"] != pack:
+            return False
+        if origin and r["origin"] != origin:
+            return False
+        if kw:
+            hay = " ".join([r["label"] or "", r["description"] or "", *[str(e) for e in r["examples"] or []]])
+            if kw not in hay.lower():
+                return False
+        return True
+
+    filtered = [v for v in views if _match(v)]
+
+    def _sort_key(v: Dict[str, Any]) -> tuple:
+        r = v["row"]
+        origin_rank = VIEW_ORIGIN_ORDER.get(r["origin"], len(VIEW_ORIGIN_ORDER))
+        pack_rank = VIEW_PACK_ORDER.index(r["pack"]) if r["pack"] in VIEW_PACK_ORDER else len(VIEW_PACK_ORDER)
+        return (origin_rank, pack_rank, r["label"] or "")
+
+    filtered.sort(key=_sort_key)
+
+    total = len(filtered)
+    current = max(page, 1)
+    items = filtered[(current - 1) * page_size : current * page_size]
+
+    scope_rows = db.execute(
+        select(GraphSchemaType.collection_name)
+        .where(
+            GraphSchemaType.deleted_flag == False,  # noqa: E712
+            GraphSchemaType.collection_name != "",
+        )
+        .distinct()
+        .order_by(GraphSchemaType.collection_name)
+    ).scalars().all()
+
+    return {
+        "items": items,
+        "total": total,
+        "page": current,
+        "page_size": page_size,
+        "stats": stats,
+        "scopes": list(scope_rows),
+    }

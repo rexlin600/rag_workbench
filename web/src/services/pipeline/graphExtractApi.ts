@@ -199,6 +199,62 @@ export async function getGraphSchema(
   return response.data.items
 }
 
+// ── 词表管理页：分页合并视图 ─────────────────────────────────
+
+/** 管理页合并视图行：库作用域下 = 本库覆盖行 ⊕ 未覆盖的全局行。 */
+export interface GraphSchemaViewRow {
+  global: GraphSchemaTypeItem | null
+  override: GraphSchemaTypeItem | null
+  /** 展示行（override ?? global），排序/过滤/编辑均基于它 */
+  row: GraphSchemaTypeItem
+  /** row 是否归属当前作用域（库作用域下的全局行为 false，仅可切换注入） */
+  owned: boolean
+  /** 生效注入状态（override.enabled ?? (global.required || global.enabled)） */
+  eff_enabled: boolean
+  overridden: boolean
+  required: boolean
+}
+
+export interface GraphSchemaPageData {
+  items: GraphSchemaViewRow[]
+  total: number
+  page: number
+  page_size: number
+  /** 全部存在覆盖行的作用域（含其他类型），供作用域下拉与空作用域回退 */
+  scopes: string[]
+  stats: { total: number; enabled: number; required: number; overrides: number }
+}
+
+export interface GraphSchemaPageQuery {
+  collection_name?: string
+  kind?: 'entity' | 'relation'
+  pack?: string
+  origin?: string
+  search?: string
+  page: number
+  page_size?: number
+}
+
+/** 管理页分页查询：合并视图 + 过滤，按 (来源, 领域包, 词条) 排序。 */
+export async function getGraphSchemaPage(q: GraphSchemaPageQuery): Promise<GraphSchemaPageData> {
+  const response = await api.get<{ success: boolean; data?: GraphSchemaPageData }>(
+    '/api/v1/pipeline-jobs/graph-schema',
+    {
+      params: {
+        collection_name: q.collection_name || undefined,
+        kind: q.kind || undefined,
+        pack: q.pack || undefined,
+        origin: q.origin || undefined,
+        search: q.search || undefined,
+        page: q.page,
+        page_size: q.page_size ?? 20,
+      },
+    },
+  )
+  if (!response.success || !response.data) throw new Error('查询图谱词表失败')
+  return response.data
+}
+
 /** 词条 upsert 入参：命中 (collection_name, kind, label) 即整体覆盖，软删行复活。 */
 export interface GraphSchemaTypeUpsertPayload {
   collection_name?: string

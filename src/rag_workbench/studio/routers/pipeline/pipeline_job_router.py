@@ -113,7 +113,12 @@ async def get_graph_schema_defaults():
 async def list_graph_schema(
     collection_name: str = Query("", description="知识库；空=只返回全局预设"),
     kind: Optional[str] = Query(None, description="entity | relation"),
-    all_scopes: bool = Query(False, description="true=返回全部作用域（词表管理页用）"),
+    all_scopes: bool = Query(False, description="true=返回全部作用域（全量模式）"),
+    page: Optional[int] = Query(None, ge=1, description="页码；传值走管理页分页视图（合并视图 + 排序）"),
+    page_size: int = Query(20, ge=1, le=100, description="每页条数（仅分页模式）"),
+    pack: Optional[str] = Query(None, description="领域包过滤（仅分页模式）"),
+    origin: Optional[str] = Query(None, description="来源过滤（仅分页模式）"),
+    search: Optional[str] = Query(None, description="关键字过滤 label/description/examples（仅分页模式）"),
 ):
     def _query():
         from rag_workbench.rag.services.graph.graph_schema_service import (
@@ -123,22 +128,37 @@ async def list_graph_schema(
 
         sync_db = get_sync_db()
         try:
+            if page is not None:
+                from rag_workbench.rag.services.graph.graph_schema_service import (
+                    list_schema_views,
+                )
+
+                return list_schema_views(
+                    sync_db,
+                    collection_name or "",
+                    kind=kind,
+                    pack=pack,
+                    origin=origin,
+                    search=search,
+                    page=page,
+                    page_size=page_size,
+                )
             if all_scopes:
                 items = list_schema_types(sync_db, kind=kind)
             else:
                 items = list_schema_types(sync_db, collection_name="", kind=kind)
                 if collection_name:
                     items = items + list_schema_types(sync_db, collection_name=collection_name, kind=kind)
-            return [to_public(r) for r in items]
+            return {"items": [to_public(r) for r in items]}
         finally:
             sync_db.close()
 
     try:
-        items = await asyncio.to_thread(_query)
+        data = await asyncio.to_thread(_query)
     except Exception as e:
         logger.error("[图谱词表] 查询失败 错误=%s", e)
         raise HTTPException(status_code=500, detail=f"词表查询失败: {e}") from None
-    return {"success": True, "data": {"items": items}}
+    return {"success": True, "data": data}
 
 
 @router.post("/graph-schema", summary="新增/更新图谱词条（逻辑删除行 revive）")
