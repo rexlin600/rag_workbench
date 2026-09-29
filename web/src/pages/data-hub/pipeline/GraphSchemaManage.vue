@@ -84,7 +84,7 @@
               </tr>
             </thead>
             <tbody>
-              <tr v-for="(v, idx) in views" :key="v.key ?? v.row.id" class="hover:bg-gray-50 align-top">
+              <tr v-for="(v, idx) in views" :key="v.row.id" class="hover:bg-gray-50 align-top">
                 <td class="text-[11px] text-gray-300 font-mono pt-2.5">{{ (page - 1) * PAGE_SIZE + idx + 1 }}</td>
                 <td>
                   <div class="flex items-center gap-1.5 flex-wrap">
