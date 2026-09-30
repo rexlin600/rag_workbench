@@ -22,39 +22,44 @@ def _neo4j_ready() -> bool:
 )
 def test_neo4j_upsert_expand_serialize_roundtrip():
     adapter = GraphStorageFactory.get_adapter("neo4j", {})
-    src = Source(doc_id="d1", chunk_id="c1", quote="师徒")
-    adapter.delete_by_doc_id(GID, "d1")
-    adapter.upsert_entities(
-        GID,
-        [
-            Entity(id="a", name="甲", type="人物", aliases=[], props={}, sources=[src]),
-            Entity(
-                id="b",
-                name="乙",
-                type="人物",
-                aliases=["乙某"],
-                props={},
-                sources=[src],
-            ),
-        ],
-    )
-    adapter.upsert_relations(
-        GID,
-        [
-            Relation(
-                id="r1",
-                type="师承",
-                from_entity_id="a",
-                to_entity_id="b",
-                props={},
-                sources=[src],
-                confidence=0.9,
-            ),
-        ],
-    )
-    linked = adapter.link_entities(GID, ["乙某"])
-    assert linked and linked[0].id == "b"
-    sub = adapter.expand(GID, ["a"], hops=1)
-    blocks = adapter.serialize_subgraph(GID, sub)
-    assert blocks
-    adapter.delete_by_doc_id(GID, "d1")
+    storage = GraphStorageFactory.get_storage("neo4j", {})
+    # 前后置均按 graph_id 整体清：delete_by_doc_id 只回收无源且无边的实体，
+    # 断言失败或中断会留残渣（clear_graph 严格限定作用域，不伤其他库数据）
+    storage.clear_graph(GID)
+    try:
+        src = Source(doc_id="d1", chunk_id="c1", quote="师徒")
+        adapter.upsert_entities(
+            GID,
+            [
+                Entity(id="a", name="甲", type="人物", aliases=[], props={}, sources=[src]),
+                Entity(
+                    id="b",
+                    name="乙",
+                    type="人物",
+                    aliases=["乙某"],
+                    props={},
+                    sources=[src],
+                ),
+            ],
+        )
+        adapter.upsert_relations(
+            GID,
+            [
+                Relation(
+                    id="r1",
+                    type="师承",
+                    from_entity_id="a",
+                    to_entity_id="b",
+                    props={},
+                    sources=[src],
+                    confidence=0.9,
+                ),
+            ],
+        )
+        linked = adapter.link_entities(GID, ["乙某"])
+        assert linked and linked[0].id == "b"
+        sub = adapter.expand(GID, ["a"], hops=1)
+        blocks = adapter.serialize_subgraph(GID, sub)
+        assert blocks
+    finally:
+        storage.clear_graph(GID)
