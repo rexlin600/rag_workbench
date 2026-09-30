@@ -39,9 +39,11 @@ def _graph_state(retrieval: dict[str, Any], fast_llm: dict[str, Any]) -> tuple[d
     if mode_paths is not None:
         hybrid = "sparse" in mode_paths
         graph_retrieve = "graph_local" in mode_paths
+        graph_global = "graph_global" in mode_paths
     else:
         hybrid = _enabled(retrieval.get("enable_hybrid_search"))
         graph_retrieve = _enabled(retrieval.get("enable_graph_retrieve"))
+        graph_global = False
     parent = _enabled(retrieval.get("enable_parent_context"))
     web = _enabled((retrieval.get("web_search_fallback") or {}).get("enabled"))
     rewrite = _enabled((retrieval.get("rewrite_scene") or {}).get("enabled"))
@@ -57,6 +59,7 @@ def _graph_state(retrieval: dict[str, Any], fast_llm: dict[str, Any]) -> tuple[d
         "vector_retrieve": True,
         "bm25_retrieve": hybrid,
         "graph_retrieve": graph_retrieve,
+        "graph_global": graph_global,
         "merge_results": True,
         "rerank": rerank,
         "top_k_filter": True,

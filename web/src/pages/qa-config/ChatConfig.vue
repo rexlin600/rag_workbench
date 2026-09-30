@@ -809,13 +809,13 @@ const availableRerankModels = ref<any[]>([])
 const availableEmbeddings = ref<EmbeddingModel[]>([])
 const availableVectorDbs = ref<VectorDatabase[]>([])
 // 检索模式可用性：后端注册表派生（可见但不可点击，放开时只改数据不发版）
-// 内置兜底：接口不可用时 vector/hybrid/local 可选（与后端 G2 里程碑一致）
+// 内置兜底：接口不可用时 vector/hybrid/local/global/graph 可选（与后端 G3 里程碑一致）
 const retrievalModeOptions = ref<RetrievalModeOption[]>([
   { value: 'vector', label: '向量检索', enabled: true, milestone: null, paths: ['dense'] },
   { value: 'hybrid', label: '混合检索', enabled: true, milestone: null, paths: ['dense', 'sparse'] },
   { value: 'local', label: '图局部检索', enabled: true, milestone: null, paths: ['graph_local'] },
-  { value: 'global', label: '图全局检索', enabled: false, milestone: 'G3', paths: ['graph_global'] },
-  { value: 'graph', label: '图谱检索', enabled: false, milestone: 'G3', paths: ['graph_local', 'graph_global'] },
+  { value: 'global', label: '图全局检索', enabled: true, milestone: null, paths: ['graph_global'] },
+  { value: 'graph', label: '图谱检索', enabled: true, milestone: null, paths: ['graph_local', 'graph_global'] },
   { value: 'mix', label: '综合检索', enabled: false, milestone: 'G4', paths: ['dense', 'sparse', 'graph_local', 'graph_global'] },
 ])
 const optionLabel = (o: RetrievalModeOption) => `${o.label}（${o.value}）`

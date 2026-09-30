@@ -44,6 +44,7 @@ REDUNDANT_EDGE_LABELS = {
     ("rewrite_query", "bm25_retrieve"),
     ("rewrite_query", "vector_retrieve"),
     ("rewrite_query", "graph_retrieve"),
+    ("rewrite_query", "graph_global"),
 }
 
 RECALL_PATH_NODES = ("vector_retrieve", "bm25_retrieve", "graph_retrieve", "graph_global")
@@ -109,9 +110,11 @@ EDGE_DEFS: List[Tuple[str, str, Optional[str], bool]] = [
     ("rewrite_query",    "vector_retrieve",  None,         False),
     ("rewrite_query",    "bm25_retrieve",    None,         True),
     ("rewrite_query",    "graph_retrieve",   None,         True),
+    ("rewrite_query",    "graph_global",     None,         True),
     ("vector_retrieve",  "merge_results",    "稠密",       False),
     ("bm25_retrieve",    "merge_results",    "稀疏",       True),
     ("graph_retrieve",   "merge_results",    "图",         True),
+    ("graph_global",     "merge_results",    "图全局",     True),
     ("merge_results",    "rerank",           None,         False),
     ("rerank",           "top_k_filter",     None,         False),
     ("top_k_filter",     "inject_parent",    None,         False),

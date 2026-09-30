@@ -27,6 +27,7 @@ def run_pipeline_job(manager: PipelineJobManager, job: PipelineJob) -> None:
         "embed": _run_embed,
         "store": _run_store,
         "graph": _run_graph_extract,
+        "graph_community": _run_graph_community_build,
     }
     runner = runners.get(job.job_type)
     if runner is None:
@@ -342,6 +343,244 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
                 },
                 "result": result,
                 "total": int(result.get("entities", 0)) + int(result.get("relations", 0)),
+            })
+        finally:
+            sync_db.close()
+            sync_engine.dispose()
+
+    asyncio.run(_consume())
+
+
+def _run_graph_community_build(manager: PipelineJobManager, job: PipelineJob) -> None:
+    """社区构建任务（G3）：描述合并 → Leiden 检测 → 摘要 → 双向量化 → 产物登记。
+
+    输入是既有图谱（G1 产物），不重抽实体；上游抽取产物 JSONL 用于 P3.5
+    多源描述合并。完成后登记 stage=graph_community 产物——graph_global
+    路径的可用性探测即查询此登记。
+    """
+    params = job.params
+
+    async def _consume() -> None:
+        from sqlalchemy import create_engine as _create_sync_engine
+        from sqlalchemy import select as _select
+        from sqlalchemy.ext.asyncio import create_async_engine
+        from sqlalchemy.orm import sessionmaker
+        from sqlalchemy.pool import NullPool
+        from sqlmodel.ext.asyncio.session import AsyncSession as _AsyncSession
+
+        from rag_workbench.core.config import config as _config
+        from rag_workbench.engine.graph.factory import GraphStorageFactory
+        from rag_workbench.rag.services.configuration.qa_config_resolver import (
+            QAConfigResolver,
+        )
+        from rag_workbench.rag.services.graph.community_summary_service import (
+            CommunitySummaryService,
+            resolve_graph_summary_config,
+        )
+        from rag_workbench.rag.services.graph.description_merge import DescriptionMerger
+        from rag_workbench.rag.services.graph.graph_community_build_service import (
+            GraphCommunityBuildService,
+        )
+        from rag_workbench.rag.services.graph.graph_vector_index import GraphVectorIndex
+        from rag_workbench.rag.services.graph.llm_response_cache import LlmResponseCache
+        from rag_workbench.rag.services.retrieval.search_service import create_embed_fn
+        from rag_workbench.studio.models.pipeline_artifact import PipelineArtifact
+        from rag_workbench.studio.services.pipeline.artifact_registry_service import (
+            ArtifactRegistryService,
+        )
+        from rag_workbench.utils.runtime_paths_util import GRAPH_DIR
+
+        collection_name = params["collection_name"]
+        graph_id = (params.get("graph_id") or collection_name).strip()
+
+        sync_engine = _create_sync_engine(
+            _config.DATABASE_URL.replace("+asyncpg", ""),
+            isolation_level="AUTOCOMMIT",
+        )
+        sync_db = sessionmaker(bind=sync_engine)()
+        try:
+            engine = create_async_engine(
+                _config.DATABASE_URL,
+                poolclass=NullPool,
+                isolation_level="AUTOCOMMIT",
+            )
+            session_factory = sessionmaker(
+                engine, class_=_AsyncSession, expire_on_commit=False
+            )
+            async with session_factory() as session:
+                resolved = await QAConfigResolver(session).resolve_active()
+                scene = await resolve_graph_summary_config(
+                    session,
+                    llm_config_id=params.get("llm_config_id"),
+                    template_id=params.get("template_id"),
+                )
+                llm = scene["llm_record"] or (
+                    resolved.intent_llm or resolved.rewrite_llm or resolved.answer_llm
+                )
+                if llm is None:
+                    raise ValueError("社区摘要 LLM 不可用：未指定 llm_config_id 且编排未配置 LLM")
+                template = scene["template"]
+                template_system = getattr(template, "system_prompt", None) if template else None
+                template_user = getattr(template, "user_prompt_template", None) if template else None
+                cache = LlmResponseCache(session_factory)
+
+                # P3.5 输入：该集合的全部图谱抽取产物
+                artifact_rows = (
+                    await session.execute(
+                        _select(PipelineArtifact.file_path).where(
+                            PipelineArtifact.stage == "graph",
+                            PipelineArtifact.status == "completed",
+                        )
+                    )
+                ).scalars().all()
+                artifact_paths = [
+                    p for p in artifact_rows
+                    if p and f"{collection_name}_graph" in str(p)
+                ]
+
+                # 嵌入通道：任务参数 > 集合元数据，最后硬兜底知识库惯用配置
+                from rag_workbench.studio.models.collection_metadata import (
+                    CollectionMetadata,
+                )
+                emb_provider = params.get("embedding_provider")
+                emb_model = params.get("embedding_model")
+                emb_dim = params.get("dimension")
+                try:
+                    meta_row = (
+                        await session.execute(
+                            _select(CollectionMetadata)
+                            .where(
+                                CollectionMetadata.collection_name == collection_name,
+                                CollectionMetadata.deleted_flag == False,  # noqa: E712
+                            )
+                            .order_by(CollectionMetadata.id.desc())
+                            .limit(1)
+                        )
+                    ).scalar_one_or_none()
+                    if meta_row is not None:
+                        emb_provider = emb_provider or meta_row.embedding_provider
+                        emb_model = emb_model or (
+                            meta_row.embedding_model or meta_row.embedding_model_name
+                        )
+                        emb_dim = emb_dim or meta_row.dimension
+                except Exception:
+                    pass
+                emb_provider = emb_provider or "Alibaba"
+                emb_model = emb_model or "text-embedding-v4"
+                emb_dim = int(emb_dim or 1024)
+                embed_fn = await create_embed_fn(
+                    emb_provider, emb_model, emb_dim, session
+                )
+
+                vector_index = GraphVectorIndex(
+                    vector_db_name=params.get("vector_db_name") or "Milvus",
+                    embed_fn=embed_fn,
+                    dimension=emb_dim,
+                )
+                adapter = GraphStorageFactory.get_adapter(
+                    params.get("graph_store") or "neo4j", {}
+                )
+                summarize_levels = params.get("summarize_levels")
+                if isinstance(summarize_levels, str):
+                    summarize_levels = {
+                        "top": [0], "top2": [0, 1], "all": None,
+                    }.get(summarize_levels, [0])
+                if summarize_levels is None:  # all = 检测到的全部层级
+                    summarize_levels = None
+                build_service = GraphCommunityBuildService(
+                    adapter=adapter,
+                    summary_service=CommunitySummaryService(
+                        llm_config=llm,
+                        llm_parameters=scene["llm_parameters"],
+                        template_system=template_system,
+                        template_user=template_user,
+                        cache=cache,
+                    ),
+                    merger=DescriptionMerger(
+                        llm_config=llm,
+                        llm_parameters=scene["llm_parameters"],
+                        cache=cache,
+                    ),
+                    vector_index=vector_index,
+                    concurrency=int(params.get("concurrency") or 8),
+                )
+
+                def _progress(pct: int, message: str) -> None:
+                    manager.publish(job.id, {
+                        "type": "progress",
+                        "metadata": {"graph_community": {
+                            "graph_community_name": "社区构建",
+                            "graph_community_params": {
+                                "collection": collection_name,
+                                "max_cluster_size": params.get("max_cluster_size"),
+                            },
+                            "graph_community_duration": 0.0,
+                        }},
+                        "percent": pct,
+                        "message": message,
+                    })
+
+                result = await build_service.build(
+                    graph_id,
+                    max_cluster_size=int(params.get("max_cluster_size") or 100),
+                    min_community_size=int(params.get("min_community_size") or 5),
+                    summarize_levels=summarize_levels or [0],
+                    description_artifact_paths=artifact_paths,
+                    progress=_progress,
+                )
+
+                # 产物落盘 + 登记（stage=graph_community；graph_global 可用性探测数据源）
+                import hashlib as _hashlib
+                import json as _json
+
+                artifact_id = _hashlib.sha1(
+                    f"{graph_id}|{result['communities']}|{result['summarized']}".encode("utf-8")
+                ).hexdigest()
+                GRAPH_DIR.mkdir(parents=True, exist_ok=True)
+                artifact_path = GRAPH_DIR / f"{collection_name}_graphrag_community_{artifact_id[:12]}.jsonl"
+                meta_line = {
+                    "type": "metadata",
+                    "id": str(artifact_path.stem),
+                    "collection_name": collection_name,
+                    "doc_id": f"{collection_name}_graphrag_community",
+                    "doc_name": f"{collection_name}_graphrag_community",
+                    "graph_id": graph_id,
+                    "source_type": "graph_community",
+                    "graph_community": {
+                        "graph_community_code": adapter.get_capabilities().community,
+                        "graph_community_name": "社区构建",
+                        "graph_community_params": {
+                            "collection": collection_name,
+                            "max_cluster_size": result["max_cluster_size"],
+                            "min_community_size": result["min_community_size"],
+                            "summarize_levels": result["summarize_levels"],
+                            "vector_db_name": params.get("vector_db_name") or "Milvus",
+                        },
+                        "graph_community_total": result["communities"],
+                        "graph_community_summarized": result["summarized"],
+                        "graph_community_duration": result["duration_seconds"],
+                    },
+                    "result": result,
+                }
+                with open(artifact_path, "w", encoding="utf-8") as fh:
+                    fh.write(_json.dumps(meta_line, ensure_ascii=False) + "\n")
+                try:
+                    registry = ArtifactRegistryService(sync_db)
+                    registry.register(
+                        stage="graph_community",
+                        metadata=meta_line,
+                        file_path=Path(artifact_path),
+                    )
+                except Exception as e:
+                    logger.warning(
+                        "[社区构建] 产物登记失败 collection=%s 错误=%s", collection_name, e
+                    )
+
+            manager.publish(job.id, {
+                "type": "done",
+                "metadata": {"graph_community": meta_line["graph_community"]},
+                "result": result,
+                "total": result["communities"],
             })
         finally:
             sync_db.close()

@@ -34,7 +34,11 @@ from rag_workbench.rag.services.configuration.required_prompt_template_service i
     render_required_template,
 )
 from rag_workbench.rag.services.retrieval import search_service as _search_service
+from rag_workbench.rag.services.retrieval.graph_global_retrieve import (
+    retrieve_global_evidence,
+)
 from rag_workbench.rag.services.retrieval.graph_retrieve import retrieve_graph_evidence
+from rag_workbench.rag.services.retrieval.search_service import create_embed_fn
 from rag_workbench.rag.graph.pipeline_steps import (
     DEFAULT_RETRIEVAL_MODE,
     build_mode_context,
@@ -222,34 +226,38 @@ class _QAContext:
             self.parent_stats = {}
 
 
-async def _graph_paths_available(session: AsyncSession, kb_snapshot: Optional[Dict[str, Any]]) -> bool:
-    """图路径可用性：当前知识库作用域是否存在已完成的图谱构建产物。
+async def _graph_paths_available(
+    session: AsyncSession, kb_snapshot: Optional[Dict[str, Any]]
+) -> set:
+    """图路径可用性（按路径）：当前知识库作用域各图路径是否有已完成产物。
 
-    数据源 = 流水线产物登记表（stage="graph"，G1b 的 graph_extract 任务写入，
-    metadata_json.collection_name 标识作用域）。登记为准、不运行时查图——
-    登记存在但图被清的极端情况由检索空结果按 no_link 兜底，不算错误。
-    G1b 落地前该查询恒为空 → 图路径恒不可用（模式按治理规则收缩）。
+    - graph_local ← stage="graph"（G1 图谱构建登记）；
+    - graph_global ← stage="graph_community"（G3 社区构建登记）。
+
+    登记为准、不运行时查图——登记存在但产物被清的极端情况由检索空结果
+    按 no_link / fail-open 兜底，不算错误。登记表异常返回空集（不阻塞主链）。
     """
     from rag_workbench.studio.models.pipeline_artifact import PipelineArtifact
 
     collection = str((kb_snapshot or {}).get("collection_name") or "").strip()
     if not collection:
-        return False
+        return set()
     try:
+        stage_by_path = {"graph": "graph_local", "graph_community": "graph_global"}
         stmt = (
-            select(PipelineArtifact.id)
+            select(PipelineArtifact.stage)
             .where(
-                PipelineArtifact.stage == "graph",
+                PipelineArtifact.stage.in_(list(stage_by_path)),
                 PipelineArtifact.status == "completed",
                 PipelineArtifact.metadata_json["collection_name"].as_string() == collection,
             )
-            .limit(1)
+            .distinct()
         )
-        row = (await session.execute(stmt)).scalar_one_or_none()
-        return row is not None
+        rows = (await session.execute(stmt)).scalars().all()
+        return {stage_by_path[s] for s in rows if s in stage_by_path}
     except Exception:
         # 登记表异常不阻塞问答主链（fail-open 到无图路径）
-        return False
+        return set()
 
 
 class DocumentQAService:
@@ -676,19 +684,25 @@ class DocumentQAService:
         await recorder.start("resolve_config", "正在加载问答编排")
         resolved = await QAConfigResolver(self.session).resolve_active()
         retrieval_config = resolved.retrieval_config
-        # 模式解析：请求级覆盖 > 编排默认；可用性 = 产物登记表（G1b 前图路径恒不可用）
-        graph_available = await _graph_paths_available(self.session, graph_scope)
+        # 模式解析：请求级覆盖 > 编排默认；可用性按路径 = 产物登记表
+        # （graph_local ← stage=graph；graph_global ← stage=graph_community）
+        graph_paths_available = await _graph_paths_available(self.session, graph_scope)
+        if not isinstance(graph_paths_available, set):
+            # 兼容测试桩/旧口径（布尔）→ 集合
+            graph_paths_available = (
+                {"graph_local", "graph_global"} if graph_paths_available else set()
+            )
         mode_ctx = build_mode_context(
             request.retrieval_mode or getattr(retrieval_config, "retrieval_mode", None),
             retrieval_config,
-            graph_available=graph_available,
+            graph_paths_available=graph_paths_available,
         )
         # 模式判定入文本日志：requested/effective/路径/图可用性/收缩原因
         # （此前只在 trace.data 里，运维从日志无法确认实际走的检索模式）
         logger.info(
             "[检索模式] 请求=%s 生效=%s 路径=%s 图可用=%s 收缩=%s",
             mode_ctx["requested_mode"], mode_ctx["effective_mode"],
-            sorted(mode_ctx["mode_paths"]), graph_available,
+            sorted(mode_ctx["mode_paths"]), sorted(graph_paths_available),
             mode_ctx["shrink_reasons"] or "无",
         )
         await recorder.end(
@@ -813,43 +827,28 @@ class DocumentQAService:
             )
 
         # Step 3: 执行检索
-        # Step 3a（可选，默认关闭）：图检索 — link → expand → serialize，
-        # 图块经 must-recall 保送进精排候选池；失败 fail-open 不阻塞主链。
-        # G1a 起开路由模式路径成员判定（enable_graph_retrieve 语义被模式吸收）
+        # Step 3a（可选，默认关闭）：图检索双路 —
+        #   graph_local：实体链接 → 受限展开 → 证据块（G2）
+        #   graph_global：社区摘要向量检索 → 自顶向下下钻（G3）
+        # 图块经 must-recall 保送进候选池；失败 fail-open 不阻塞主链。
+        # graph 模式（纯图双路）两路并跑、证据块合并入池。
         graph_must_recall: List[Any] = []
+        graph_fail_reasons: List[str] = []
         if "graph_local" in mode_ctx["mode_paths"]:
             await recorder.start("graph_retrieve", "正在执行图检索")
             graph_items, graph_trace = await retrieve_graph_evidence(
                 query_text, retrieval_config, graph_scope
             )
-            graph_must_recall = graph_items
+            graph_must_recall.extend(graph_items)
             graph_status = graph_trace.get("status")
-            # 纯图模式图路未产出证据（链接失败/异常/开关关闭）→ fail-open 回退
-            # hybrid（计划契约：图路径无数据或链接失败不阻塞）。否则实体稀疏的
-            # 问句在 local 下只能得到「未命中知识库」假阴性，答案可得性劣于
-            # hybrid；混合路径模式（mix 系）本就有向量路兜底，不触发回退
-            if not graph_items and not (mode_ctx["mode_paths"] & {"dense", "sparse"}):
-                requested = mode_ctx["requested_mode"]
-                mode_ctx = build_mode_context(
-                    DEFAULT_RETRIEVAL_MODE, retrieval_config, graph_available=True
-                )
-                mode_ctx["requested_mode"] = requested
-                mode_ctx["shrink_reasons"] = mode_ctx["shrink_reasons"] + [
-                    f"纯图模式图路未产出证据（{graph_status}），fail-open 回退 hybrid"
-                ]
-                graph_trace["fallback_mode"] = DEFAULT_RETRIEVAL_MODE
-                logger.info(
-                    "[检索模式] 生效=%s 原因=纯图模式图路未产出证据(%s) 请求=%s",
-                    DEFAULT_RETRIEVAL_MODE, graph_status, requested,
-                )
+            if not graph_items:
+                graph_fail_reasons.append(f"graph_local:{graph_status}")
             graph_detail = {
                 "skipped": "图检索未启用",
                 "no_link": "未链接到图中实体",
                 "ok": f"图检索命中 {len(graph_items)} 块证据",
                 "error": "图检索失败，已跳过（fail-open）",
             }.get(graph_status, "图检索完成")
-            if graph_trace.get("fallback_mode"):
-                graph_detail = f"{graph_detail}，已回退混合检索"
             await recorder.end(
                 "graph_retrieve",
                 status="error" if graph_status == "error" else "ok",
@@ -862,6 +861,64 @@ class DocumentQAService:
                 graph_trace.get("graph_id", "-"),
                 len(graph_items),
                 graph_trace.get("elapsed_ms", "-"),
+            )
+        if "graph_global" in mode_ctx["mode_paths"]:
+            await recorder.start("graph_global", "正在执行全局图检索")
+            global_embed_fn = await create_embed_fn(
+                request.embedding_provider,
+                request.embedding_model,
+                request.dimension,
+                self.session,
+            )
+            global_items, global_trace = await retrieve_global_evidence(
+                query_text,
+                retrieval_config,
+                graph_scope,
+                embed_fn=global_embed_fn,
+                vector_db_name=request.vector_db_name,
+            )
+            graph_must_recall.extend(global_items)
+            global_status = global_trace.get("status")
+            if not global_items:
+                graph_fail_reasons.append(f"graph_global:{global_status}")
+            global_detail = {
+                "skipped": "全局图检索未启用",
+                "no_link": "社区摘要检索无命中",
+                "ok": f"全局图检索命中 {len(global_items)} 块证据",
+                "error": "全局图检索失败，已跳过（fail-open）",
+            }.get(global_status, "全局图检索完成")
+            await recorder.end(
+                "graph_global",
+                status="error" if global_status == "error" else "ok",
+                detail=global_detail,
+                data=global_trace,
+            )
+            logger.info(
+                "[global图检索] 状态=%s 集合=%s 块数=%d 耗时毫秒=%s",
+                global_status,
+                global_trace.get("collection", "-"),
+                len(global_items),
+                global_trace.get("elapsed_ms", "-"),
+            )
+        # 纯图模式（local/global/graph）全部图路未产出证据（链接失败/检索无
+        # 命中/异常/开关关闭）→ fail-open 回退 hybrid（计划契约：图路径无数据
+        # 或链接失败不阻塞）。否则实体稀疏问句只能得到「未命中知识库」假阴性；
+        # 混合路径模式（mix 系）本就有向量路兜底，不触发回退
+        if graph_fail_reasons and not graph_must_recall and not (
+            mode_ctx["mode_paths"] & {"dense", "sparse"}
+        ):
+            requested = mode_ctx["requested_mode"]
+            mode_ctx = build_mode_context(
+                DEFAULT_RETRIEVAL_MODE, retrieval_config, graph_available=True
+            )
+            mode_ctx["requested_mode"] = requested
+            mode_ctx["shrink_reasons"] = mode_ctx["shrink_reasons"] + [
+                "纯图模式图路未产出证据（%s），fail-open 回退 hybrid"
+                % "、".join(graph_fail_reasons)
+            ]
+            logger.info(
+                "[检索模式] 生效=%s 原因=纯图模式图路未产出证据(%s) 请求=%s",
+                DEFAULT_RETRIEVAL_MODE, "、".join(graph_fail_reasons), requested,
             )
 
         search_start = time.time()

@@ -84,11 +84,7 @@ def test_plan_matrix_without_graph(mode):
 
 
 def test_plan_matrix_local_with_graph():
-    """图可用 + local：仅图路径（该模式按 MODE_PATH_SETS 定义）。
-
-    注：G1 内里程碑门控使 local 仍收缩为 hybrid；本用例锁定「里程碑放开后」
-    的目标行为——清除 local 的里程碑即可让本用例转绿，作为 G2 的开关。
-    """
+    """图可用 + local：仅图局部路径（G2 上线后语义）。"""
     if MODE_MILESTONES.get("local"):
         pytest.skip("local 模式未上线（G2），由里程碑门控用例覆盖")
     ctx, ids = _plan_ids("local", graph_available=True)
@@ -96,22 +92,54 @@ def test_plan_matrix_local_with_graph():
     assert "bm25_retrieve" not in ids
 
 
+def test_plan_matrix_global_with_community():
+    """社区产物可用 + global：仅图全局路径（G3 上线后语义）。"""
+    if MODE_MILESTONES.get("global"):
+        pytest.skip("global 模式未上线（G3），由里程碑门控用例覆盖")
+    ctx, ids = _plan_ids("global", graph_available=True)
+    assert "graph_global" in ids
+    assert "graph_retrieve" not in ids
+    assert "bm25_retrieve" not in ids
+
+
+def test_plan_matrix_graph_mode_dual_path():
+    """graph 模式（纯图双路）：graph_local + graph_global 同时开路。"""
+    if MODE_MILESTONES.get("graph") or MODE_MILESTONES.get("global"):
+        pytest.skip("graph 模式未上线（G3），由里程碑门控用例覆盖")
+    ctx, ids = _plan_ids("graph", graph_available=True)
+    assert ctx["effective_mode"] == "graph"
+    assert "graph_retrieve" in ids and "graph_global" in ids
+    assert "vector_retrieve" not in ids
+
+
+def test_graph_availability_per_path():
+    """可用性按路径细分：仅图谱产物（无社区产物）时 graph 收缩到 local 半边。"""
+    ctx = build_mode_context(
+        "graph", _resolved().retrieval_config, graph_paths_available={"graph_local"}
+    )
+    assert ctx["effective_mode"] == "local"
+    assert ctx["mode_paths"] == {"graph_local"}
+    # 反向：仅社区产物时 global 可用、local 不可用（graph 收缩为 global）
+    ctx2 = build_mode_context(
+        "graph", _resolved().retrieval_config, graph_paths_available={"graph_global"}
+    )
+    assert ctx2["mode_paths"] == {"graph_global"}
+    assert ctx2["effective_mode"] == "global"
+
+
 def test_milestone_gating_blocks_unlaunched_modes():
-    """未上线模式按可用集收缩（G2 起 local 已毕业，graph 收缩到 local 半边）。"""
-    expected = {
-        # graph_global 全门控 → 空 → fail-open hybrid
-        "global": ("hybrid", {"dense", "sparse"}),
-        # graph_local 已上线：graph 剔除 graph_global 后命中 local 预设
-        "graph": ("local", {"graph_local"}),
-        # mix 剔除 graph_global 后剩三路径无同名预设 → 按 hybrid 口径收敛
-        "mix": ("hybrid", {"dense", "sparse"}),
-    }
-    for mode, (eff, paths) in expected.items():
-        assert MODE_MILESTONES.get(mode), f"{mode} 应仍在门控中"
+    """G3 后全部路径已上线：路径级门控不再收缩任何模式（mix 四路径全通自动毕业）。
+
+    治理语义：里程碑门控是路径级的——模式在其全部路径上线后自然可达
+    （G3 前 graph→local 收缩的同一先例）。UI 侧仍按 mode_availability()
+    把 mix 标为「开发中·G4」（enabled=false），仅 API 请求级可提前使用；
+    G4 的实际交付转为规划器路由 + mix Golden 门禁基线。
+    """
+    assert MODE_MILESTONES.get("mix") == "G4", "mix 里程碑标记应保留（UI 门控）"
+    for mode in RETRIEVAL_MODES:
         ctx, _ = _plan_ids(mode, graph_available=True)
-        assert ctx["effective_mode"] == eff, mode
-        assert ctx["mode_paths"] == paths, mode
-        assert any("开发中" in r or "未上线" in r for r in ctx["shrink_reasons"]), mode
+        assert ctx["effective_mode"] == mode, mode
+        assert ctx["mode_paths"] == set(MODE_PATH_SETS[mode]), mode
 
 
 def test_launched_modes_unaffected_by_gating():

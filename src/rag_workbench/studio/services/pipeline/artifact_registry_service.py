@@ -29,12 +29,19 @@ logger = logging.getLogger(__name__)
 current_job_id: ContextVar[Optional[str]] = ContextVar("pipeline_job_id", default=None)
 
 # 阶段 → metadata 行内阶段信息键 / 下游阶段
-STAGE_INFO_KEY = {"load": "loading", "chunk": "chunk", "embed": "embedding", "graph": "graph"}
+STAGE_INFO_KEY = {
+    "load": "loading",
+    "chunk": "chunk",
+    "embed": "embedding",
+    "graph": "graph",
+    "graph_community": "graph_community",
+}
 DOWNSTREAM_STAGES: Dict[str, Tuple[str, ...]] = {
     "load": ("chunk", "embed"),
     "chunk": ("embed",),
     "embed": (),
-    "graph": (),
+    "graph": ("graph_community",),
+    "graph_community": (),
 }
 
 
@@ -51,22 +58,29 @@ def _extract_stage_fields(stage: str, metadata: Dict) -> Dict:
     if not isinstance(info, dict):
         info = {}
     return {
-        "item_count": int(info.get("total") or info.get("graph_total") or 0),
+        "item_count": int(
+            info.get("total") or info.get("graph_total")
+            or info.get("graph_community_total") or 0
+        ),
         "stage_code": (
             info.get("loading_code") or info.get("chunk_code")
             or info.get("provider_code") or info.get("graph_code")
+            or info.get("graph_community_code")
         ),
         "stage_name": (
             info.get("loading_name") or info.get("chunk_name")
             or info.get("embedding_model_name") or info.get("graph_name")
+            or info.get("graph_community_name")
         ),
         "stage_params": (
             info.get("loading_params") or info.get("chunk_params")
             or info.get("embedding_params") or info.get("graph_params")
+            or info.get("graph_community_params")
         ),
         "duration_seconds": (
             info.get("loading_duration") or info.get("chunk_duration")
             or info.get("embedding_duration") or info.get("graph_duration")
+            or info.get("graph_community_duration")
         ),
     }
 

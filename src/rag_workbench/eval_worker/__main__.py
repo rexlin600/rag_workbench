@@ -157,8 +157,9 @@ def main() -> None:
             # 图谱构建与评测互不占额度：每轮都尝试领取（manager 内部保证单构建串行）
             try:
                 job_manager.try_claim_graph_job()
+                job_manager.try_claim_graph_community_job()
             except Exception:
-                logger.warning("[Worker] 领取图谱构建任务失败", exc_info=True)
+                logger.warning("[Worker] 领取图谱任务失败", exc_info=True)
     finally:
         executor.shutdown(wait=True)
         job_manager.shutdown()

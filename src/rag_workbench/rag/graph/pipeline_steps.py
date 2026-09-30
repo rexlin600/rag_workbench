@@ -86,8 +86,7 @@ STEPS: List[StepSpec] = [
     StepSpec(
         id="graph_global", label="图全局检索", kind="graph", group="S4",
         optional=True, lane="recall", path="graph_global",
-        # G3 上线（社区摘要检索）；topology_only = 仅拓扑展示，不产生执行事件
-        topology_only=True,
+        enabled_when=lambda c: flag(c, "enable_graph_retrieve"),
     ),
     StepSpec(id="vector_retrieve", label="稠密检索", kind="vector", group="S4", lane="recall", path="dense"),
     StepSpec(
@@ -163,8 +162,8 @@ MODE_MILESTONES: Dict[str, str] = {
     "vector": "",
     "hybrid": "",
     "local": "",  # G2 上线：图局部检索（实体链接 → 受限展开 → 证据块）
-    "global": "G3",
-    "graph": "G3",
+    "global": "",  # G3 上线：社区摘要向量检索 + 自顶向下下钻
+    "graph": "",  # G3 上线：graph_local + graph_global 纯图双路
     "mix": "G4",
 }
 
@@ -181,12 +180,14 @@ def build_mode_context(
     requested_mode: Any,
     retrieval: Any = None,
     graph_available: bool = False,
+    graph_paths_available: Optional[set] = None,
 ) -> Dict[str, Any]:
     """解析请求/编排的模式 → 可执行路径集合。
 
     规则（功能迭代计划「组合与去重治理」）：
-    - 实际执行路径 = 定义集合 ∩ 可用集合；graph 路径可用性由调用方按
-      产物登记表判定（G1b 前恒 False）；
+    - 实际执行路径 = 定义集合 ∩ 可用集合；图路径可用性由调用方按
+      产物登记表判定（graph_local 查 stage=graph，graph_global 查
+      stage=graph_community；布尔 graph_available 为兼容口径 = 两路全可用）；
     - 不可用路径剔除后若集合为空，fail-open 回退 hybrid；
     - requested / effective 双口径返回，收缩原因随行（trace 与评测档案用）。
     """
@@ -194,6 +195,14 @@ def build_mode_context(
     paths = set(MODE_PATH_SETS[requested])
     reasons: List[str] = []
     graph_paths = {"graph_local", "graph_global"}
+    if isinstance(graph_paths_available, bool):
+        # 兼容旧调用方/测试桩：布尔口径 = 两路同开同关
+        graph_paths_available = set(graph_paths) if graph_paths_available else set()
+    available_graph_paths = (
+        set(graph_paths_available)
+        if graph_paths_available is not None
+        else (set(graph_paths) if graph_available else set())
+    )
     # 里程碑门控：未上线模式（MODE_MILESTONES 非空）的路径一律不可执行——
     # 「开发中」可见不可用；上线时清空对应里程碑即放开（改数据不是发版）
     launched_paths: set = set()
@@ -204,9 +213,11 @@ def build_mode_context(
     if unlaunched:
         paths &= launched_paths
         reasons.append("部分路径尚在开发中，已按可用集收缩")
-    if paths & graph_paths and not graph_available:
-        paths -= graph_paths
-        reasons.append("图谱产物不可用，图路径已剔除")
+    unavailable_graph = paths & graph_paths - available_graph_paths
+    if unavailable_graph:
+        paths -= unavailable_graph
+        missing = "、".join(sorted(unavailable_graph))
+        reasons.append(f"图路径产物不可用已剔除（{missing}）")
     if not paths:
         reasons.append("请求模式无可用路径，fail-open 回退 hybrid")
         paths = set(MODE_PATH_SETS[DEFAULT_RETRIEVAL_MODE])
@@ -226,7 +237,7 @@ def build_mode_context(
         "requested_mode": requested,
         "effective_mode": effective,
         "mode_paths": paths,
-        "graph_available": graph_available,
+        "graph_available": bool(available_graph_paths & graph_paths),
         "shrink_reasons": reasons,
     }
 
