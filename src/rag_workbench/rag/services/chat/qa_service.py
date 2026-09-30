@@ -35,7 +35,10 @@ from rag_workbench.rag.services.configuration.required_prompt_template_service i
 )
 from rag_workbench.rag.services.retrieval import search_service as _search_service
 from rag_workbench.rag.services.retrieval.graph_retrieve import retrieve_graph_evidence
-from rag_workbench.rag.graph.pipeline_steps import build_mode_context
+from rag_workbench.rag.graph.pipeline_steps import (
+    DEFAULT_RETRIEVAL_MODE,
+    build_mode_context,
+)
 from rag_workbench.rag.services.retrieval.search_types import (
     RerankSearchResponseData,
     SimilaritySearchRequest,
@@ -821,12 +824,32 @@ class DocumentQAService:
             )
             graph_must_recall = graph_items
             graph_status = graph_trace.get("status")
+            # 纯图模式图路未产出证据（链接失败/异常/开关关闭）→ fail-open 回退
+            # hybrid（计划契约：图路径无数据或链接失败不阻塞）。否则实体稀疏的
+            # 问句在 local 下只能得到「未命中知识库」假阴性，答案可得性劣于
+            # hybrid；混合路径模式（mix 系）本就有向量路兜底，不触发回退
+            if not graph_items and not (mode_ctx["mode_paths"] & {"dense", "sparse"}):
+                requested = mode_ctx["requested_mode"]
+                mode_ctx = build_mode_context(
+                    DEFAULT_RETRIEVAL_MODE, retrieval_config, graph_available=True
+                )
+                mode_ctx["requested_mode"] = requested
+                mode_ctx["shrink_reasons"] = mode_ctx["shrink_reasons"] + [
+                    f"纯图模式图路未产出证据（{graph_status}），fail-open 回退 hybrid"
+                ]
+                graph_trace["fallback_mode"] = DEFAULT_RETRIEVAL_MODE
+                logger.info(
+                    "[检索模式] 生效=%s 原因=纯图模式图路未产出证据(%s) 请求=%s",
+                    DEFAULT_RETRIEVAL_MODE, graph_status, requested,
+                )
             graph_detail = {
                 "skipped": "图检索未启用",
                 "no_link": "未链接到图中实体",
                 "ok": f"图检索命中 {len(graph_items)} 块证据",
                 "error": "图检索失败，已跳过（fail-open）",
             }.get(graph_status, "图检索完成")
+            if graph_trace.get("fallback_mode"):
+                graph_detail = f"{graph_detail}，已回退混合检索"
             await recorder.end(
                 "graph_retrieve",
                 status="error" if graph_status == "error" else "ok",
@@ -834,10 +857,11 @@ class DocumentQAService:
                 data=graph_trace,
             )
             logger.info(
-                "[图检索] 状态=%s 作用域=%s 块数=%d",
+                "[图检索] 状态=%s 作用域=%s 块数=%d 耗时毫秒=%s",
                 graph_status,
                 graph_trace.get("graph_id", "-"),
                 len(graph_items),
+                graph_trace.get("elapsed_ms", "-"),
             )
 
         search_start = time.time()

@@ -1,14 +1,16 @@
-"""图检索前置步骤（G0）：实体链接 → 受限展开 → 序列化为证据块。
+"""图检索前置步骤：实体链接 → 受限展开 → 序列化为证据块（G2 上线）。
 
 默认关闭（``enable_graph_retrieve=false``）；开启时图块经 must-recall
 保送进精排候选池，不做与稠密/稀疏的等权 RRF 第三路。任何失败 fail-open，
-图路缺席不影响主链。
+图路缺席不影响主链；纯图模式（local/graph）下的失败回退由 qa_service
+统一处理（fail-open 到 hybrid）。
 """
 from __future__ import annotations
 
 import asyncio
 import logging
 import re
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from rag_workbench.engine.graph.domain_adapter import GraphDomainAdapter
@@ -19,10 +21,10 @@ from rag_workbench.rag.services.retrieval.search_types import (
 
 logger = logging.getLogger(__name__)
 
-# G0 无实体链接 LLM：抽取中文连续段（2~8 字）；整段匹配对无分隔的中文
-# 问句几乎链接不到实体，故对每段生成 2~8 字子串，由图存储按 name/aliases
-# 精确匹配过滤。子串按（出现位置，长度降序）排序——越早出现、越具体的
-# 候选越靠前。G2 将替换为问句实体链接。
+# 候选生成（G0 形态保留）：无分隔中文问句整段匹配几乎链接不到实体，故抽取
+# 中文连续段（2~8 字）并对每段生成 2~8 字子串作候选名。G2 的链接层
+# link_query_entities 在此之上做 name/aliases 精确匹配 + 跨度去重叠选优
+# ——候选生成只是候选来源，链接判定由链接层负责。
 _NAME_PATTERN = re.compile(r"[\u4e00-\u9fff]{2,}")
 _MAX_NAME_SPAN = 8
 _MAX_CANDIDATE_NAMES = 96
@@ -138,11 +140,19 @@ def _collect_sync(
     limit: int,
     edge_types: Optional[List[str]],
 ) -> Tuple[List[VectorSearchResultItem], Dict[str, Any]]:
-    """同步链路：link（去重叠选优）→ expand → serialize → 证据块 + 链接 trace。"""
-    linked, link_trace = link_query_entities(adapter, graph_id, query_text)
-    if not linked:
-        return [], link_trace
+    """同步链路：link（去重叠选优）→ expand → serialize → 证据块 + 链接 trace。
 
+    trace 携带分相耗时 timings（毫秒）：link / expand / serialize，
+    供「局部图检索额外延迟 ≤ 1.5s」门槛观测（G2 收尾埋点）。
+    """
+    t0 = time.perf_counter()
+    linked, link_trace = link_query_entities(adapter, graph_id, query_text)
+    t_link = time.perf_counter() - t0
+    timings: Dict[str, float] = {"link_ms": round(t_link * 1000, 1)}
+    if not linked:
+        return [], {**link_trace, "timings": timings}
+
+    t1 = time.perf_counter()
     subgraph = adapter.expand(
         graph_id,
         [e.id for e in linked],
@@ -150,7 +160,11 @@ def _collect_sync(
         edge_types=edge_types,
         limit=max(limit * 5, 50),
     )
+    timings["expand_ms"] = round((time.perf_counter() - t1) * 1000, 1)
+
+    t2 = time.perf_counter()
     blocks = adapter.serialize_subgraph(graph_id, subgraph)[:limit]
+    timings["serialize_ms"] = round((time.perf_counter() - t2) * 1000, 1)
 
     items: List[VectorSearchResultItem] = []
     for rank, block in enumerate(blocks, start=1):
@@ -171,7 +185,7 @@ def _collect_sync(
                 },
             )
         )
-    return items, link_trace
+    return items, {**link_trace, "timings": timings}
 
 
 async def retrieve_graph_evidence(
@@ -195,6 +209,7 @@ async def retrieve_graph_evidence(
     if not getattr(retrieval_config, "enable_graph_retrieve", False):
         return [], {"status": "skipped"}
 
+    t_start = time.perf_counter()
     try:
         if adapter is None:
             store_name = getattr(retrieval_config, "graph_store", None) or "neo4j"
@@ -209,11 +224,13 @@ async def retrieve_graph_evidence(
         items, link_trace = await asyncio.to_thread(
             _collect_sync, adapter, graph_id, query_text, hops, limit, edge_types or None
         )
+        elapsed_ms = round((time.perf_counter() - t_start) * 1000, 1)
         return items, {
             "status": "ok" if items else "no_link",
             "graph_id": graph_id,
             "hops": hops,
             "block_count": len(items),
+            "elapsed_ms": elapsed_ms,
             "link": link_trace,
         }
     except Exception as e:  # fail-open：图路缺席不阻塞主链

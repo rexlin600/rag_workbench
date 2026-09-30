@@ -1,4 +1,4 @@
-"""图检索前置步骤单测：默认关闭 / 实体链接 / fail-open / trace。"""
+"""图检索前置步骤单测：默认关闭 / 实体链接 / fail-open / trace / 延迟埋点。"""
 import asyncio
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -9,6 +9,7 @@ from rag_workbench.engine.graph.domain_adapter import GraphDomainAdapter
 from rag_workbench.engine.graph.models import Entity, Relation, Source
 from rag_workbench.rag.services.retrieval.graph_retrieve import (
     extract_entity_candidates,
+    link_query_entities,
     resolve_graph_id,
     retrieve_graph_evidence,
 )
@@ -154,3 +155,66 @@ def test_result_limit_caps_blocks():
     )
     assert len(items) == 2
     assert trace["block_count"] == 2
+
+
+def _adapter_with_entities(graph_id: str, names: list[tuple[str, str, list[str]]]) -> GraphDomainAdapter:
+    """按 (id, name, aliases) 批量建实体。"""
+    adapter = GraphDomainAdapter(InMemoryGraphStorage())
+    adapter.upsert_entities(
+        graph_id,
+        [Entity(id=eid, name=name, type="人物", aliases=aliases, sources=[SRC]) for eid, name, aliases in names],
+    )
+    return adapter
+
+
+def test_link_deoverlap_prefers_longer_span():
+    # 「张三」与「张三丰」都在图中且都能命中：同一起点的重叠跨度只留长者
+    adapter = _adapter_with_entities(
+        "kb1", [("zs", "张三", []), ("zsf", "张三丰", [])]
+    )
+    selected, trace = link_query_entities(adapter, "kb1", "张三丰的徒弟是谁")
+    assert [e.name for e in selected] == ["张三丰"]
+    assert trace["linked"] == 2 and trace["selected"][0]["id"] == "zsf"
+
+
+def test_link_keeps_non_overlapping_entities():
+    adapter = _adapter_with_entities(
+        "kb1", [("zsf", "张三丰", []), ("ls", "李四", [])]
+    )
+    selected, _ = link_query_entities(adapter, "kb1", "张三丰和李四是什么关系")
+    assert {e.name for e in selected} == {"张三丰", "李四"}
+
+
+def test_link_early_position_preferred_under_cap():
+    # 配额 2：位置靠前的实体优先占据名额，靠后的被挤出
+    names = [("e1", "武当派", []), ("e2", "少林派", []), ("e3", "峨眉派", [])]
+    adapter = _adapter_with_entities("kb1", names)
+    selected, _ = link_query_entities(
+        adapter, "kb1", "武当派少林派峨眉派谁更早成立", max_entities=2
+    )
+    assert [e.name for e in selected] == ["武当派", "少林派"]
+
+
+def test_link_matches_via_alias():
+    # name 不在问句中，但别名「康熙」在——按别名命中并取别名跨度
+    adapter = _adapter_with_entities("kb1", [("xy", "玄烨", ["康熙", "清圣祖"])])
+    selected, trace = link_query_entities(adapter, "kb1", "康熙做了什么事")
+    assert [e.name for e in selected] == ["玄烨"]
+    assert trace["selected"][0]["id"] == "xy"
+
+
+def test_trace_carries_latency_timings():
+    # G2 收尾埋点：总耗时 + link/expand/serialize 分相耗时（毫秒）
+    items, trace = asyncio.run(
+        retrieve_graph_evidence(
+            "张三丰的徒弟是谁",
+            _retrieval_config(graph_id="kb1"),
+            adapter=_adapter_with_triangle(),
+        )
+    )
+    assert trace["status"] == "ok"
+    assert trace["elapsed_ms"] >= 0
+    timings = trace["link"]["timings"]
+    assert timings["link_ms"] >= 0
+    assert timings["expand_ms"] >= 0
+    assert timings["serialize_ms"] >= 0
