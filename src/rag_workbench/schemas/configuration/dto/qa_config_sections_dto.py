@@ -158,6 +158,28 @@ class GraphExtractLLMConfig(BaseModel):
     )
 
 
+class GraphSummaryLLMConfig(BaseModel):
+    """社区摘要场景配置（挂在 fast_llm_config.graph_summary 下，G3）
+
+    模型缺省回退 graph_extract 场景（同一构建链路共用抽取 LLM）；
+    提示词模板类型 21，缺省使用内置默认社区摘要提示词。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    llm_config_id: Optional[int] = Field(
+        None, description="社区摘要 LLM 配置 ID；缺省回退 graph_extract 场景 LLM"
+    )
+    llm_parameters: Dict[str, Any] = Field(
+        default_factory=dict,
+        description="摘要 LLM 参数覆盖（合并进模型 default_parameters；如 temperature）",
+    )
+    prompt_template_id: Optional[int] = Field(
+        None,
+        description="社区摘要提示词模板 ID（类型 21）；缺省使用内置默认摘要提示词",
+    )
+
+
 # ── 旧格式兼容（迁移用）──────────────────────────────────────────────────────
 
 

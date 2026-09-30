@@ -374,6 +374,24 @@ VALUES (72, 'graph_extract_v1', '图谱抽取（实体与关系）', 19, 1, 'v1.
 文本窗口（每块以 [C编号] 开头，chunk_refs 引用该编号）：
 {{passage}}', '{"schema": "图谱类型白名单（实体/关系类型 JSON）", "passage": "待抽取的文本窗口（[C1..] 编号）"}', NULL, NULL, '图谱构建窗口抽取提示词：按 schema 白名单抽取实体与关系，输出严格 JSON（G1 抽取配置化默认模板）', true, '2026-09-24 17:48:51.797372', '2026-09-24 17:55:13.219164', false);
 
+INSERT INTO public.cfg_prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, description, is_enabled, created_at, updated_at, deleted_flag)
+OVERRIDING SYSTEM VALUE
+VALUES (73, 'graph_community_summary_v1', '社区摘要（G3）', 21, 1, 'v1.0', '你是知识图谱社区分析师。给定一个社区（一组紧密关联的实体及其内部关系），请生成该社区的标题与综合摘要，供宏观/全局性问题检索使用。
+
+## 要求
+
+1. 标题：一句话概括社区主题（不超过 20 字，不含引号）。
+2. 摘要：150~300 字中文；概述社区主题、关键实体（点名最重要 3~8 个）、它们之间的相互作用与整体意义；只依据给定清单，不推测、不引入外部知识。
+3. 输出且仅输出一个合法 JSON 对象：{"title": "...", "summary": "..."}，不附加任何解释、前言或代码块标记。', '社区 ID：{{community_id}}（第 {{community_level}} 层，成员 {{community_size}} 个实体）
+
+社区成员实体：
+{{community_entities}}
+
+社区内部关系：
+{{community_relations}}
+
+生成该社区的标题与综合摘要。', '{"community_id": "社区稳定 ID", "community_level": "社区层级（0 为最粗）", "community_size": "成员实体数", "community_entities": "成员实体清单（名称（类型）：描述）", "community_relations": "内部关系清单（主体 -[关系]-> 客体）"}', NULL, NULL, 'G3 社区多级摘要提示词：Leiden 社区成员/关系统计 → 标题+综合摘要，输出严格 JSON', true, '2026-09-30 12:00:00.000000', '2026-09-30 12:00:00.000000', false);
+
 INSERT INTO public.rag_qa_config_defaults (id, name, description, answer_llm_config, fast_llm_config, retrieval_config, rewrite_scene, is_active, created_at, updated_at, deleted_flag, knowledge_base)
 OVERRIDING SYSTEM VALUE
 VALUES (3, '默认配置', NULL, '{"llm_config_id": 15, "llm_parameters": {}, "prompt_template_id": 5, "prompt_template_mode": "system"}', '{"eval": {"llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {"temperature": 0}}, "prompt_template_id": 71}, "intent": {"llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "prompt_template_id": 64}, "graph_extract": {"llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {"enable_thinking": true, "thinking_budget": 8192, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 128000, "temperature": 0}}, "prompt_template_id": 72}, "prompt_optimize": {"llm_config_id": 15, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "prompt_template_id": 68}}', '{"top_k": 15, "graph_id": null, "retrieve_n": 50, "graph_store": "neo4j", "rerank_top_n": 15, "enable_rerank": true, "rewrite_scene": {"enabled": true, "llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "max_query_chars": 1000, "prompt_template_id": 65, "prompt_template_mode": "system"}, "graph_max_hops": 2, "retrieval_mode": "hybrid", "rerank_model_id": 1, "adaptive_routing": null, "rerank_threshold": 0.5, "parent_max_tokens": 8000, "graph_result_limit": 20, "parent_inject_mode": "full", "sparse_quota_terms": 3, "sparse_quota_top_k": 3, "web_search_fallback": null, "enable_hybrid_search": true, "parent_window_tokens": 600, "similarity_threshold": 0.3, "enable_graph_retrieve": false, "enable_parent_context": false, "inject_parent_content": true, "hybrid_fallback_strategy": "dense_only", "graph_edge_type_allowlist": []}', '{"enabled": true, "llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "max_query_chars": 1000, "prompt_template_id": 65, "prompt_template_mode": "system"}', true, '2026-06-10 17:10:56.348406', '2026-09-30 02:33:16.002165', false, NULL);
