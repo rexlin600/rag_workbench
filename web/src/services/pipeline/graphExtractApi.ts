@@ -84,6 +84,32 @@ export interface GraphStats {
   available: boolean
 }
 
+export type GraphStageStatus = 'none' | 'building' | 'fresh' | 'stale' | 'broken' | 'error'
+
+export interface GraphStageInfo {
+  status: GraphStageStatus
+  reasons: string[]
+}
+
+export interface GraphCommunityStageInfo extends GraphStageInfo {
+  stats?: {
+    communities?: number
+    summarized?: number
+    levels?: Record<string, number>
+    vector_collection?: string
+    vector_rows?: number
+    entity_count?: number
+    relation_count?: number
+    built_at?: string
+    content_hash?: string
+  }
+}
+
+export interface GraphStageStatusMap {
+  standard: Record<string, string>
+  collections: Record<string, { graph: GraphStageInfo; community: GraphCommunityStageInfo }>
+}
+
 export interface GraphStatusResponse {
   success: boolean
   data: {
@@ -100,6 +126,8 @@ export interface GraphStatusResponse {
       by_collection: Record<string, number>
       by_schema_version: Record<string, number>
     }
+    /** 阶段标准状态（图谱/社区统一枚举，G3） */
+    stage_status?: GraphStageStatusMap
   }
 }
 

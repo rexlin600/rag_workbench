@@ -116,6 +116,7 @@
               BuildState 明细{{ buildStatesSummary?.total ? ` (${buildStatesSummary.total})` : '' }}
             </button>
             <span v-if="statsLine" class="text-sm text-gray-500 whitespace-nowrap" v-html="statsLine"></span>
+            <span v-if="selectedStagesLine" class="text-sm text-gray-500 whitespace-nowrap" v-html="selectedStagesLine"></span>
           </div>
         </div>
 
@@ -633,6 +634,18 @@
     <!-- 社区构建（G3）：既有图谱 → Leiden 层次化社区 → 多级摘要 → 双向量化 -->
     <Dialog v-model:visible="communityOpen" title="构建社区（G3）" width="max-w-xl">
       <div class="space-y-4">
+        <div
+          v-if="communityStage"
+          class="flex items-center gap-2 flex-wrap rounded-lg border px-3 py-2"
+          :class="stageBadge(communityStage.status).cls"
+        >
+          <span class="text-xs font-semibold">社区：{{ stageBadge(communityStage.status).label }}</span>
+          <span v-if="communityStageText" class="text-xs opacity-80">{{ communityStageText }}</span>
+          <span v-for="r in communityStage.reasons" :key="r" class="text-xs opacity-70">· {{ r }}</span>
+        </div>
+        <div v-else-if="communityForm.collection" class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-500">
+          社区：未构建
+        </div>
         <div>
           <label class="block text-sm font-medium text-gray-700 mb-1">目标知识库</label>
           <select v-model="communityForm.collection" class="input w-full">
@@ -704,6 +717,8 @@ import {
   upsertGraphSchemaType,
   type GraphBuildState,
   type GraphBuildStreamEvent,
+  type GraphCommunityStageInfo,
+  type GraphStageStatusMap,
   type GraphSchemaTypeItem,
   type GraphStatusItem,
 } from '@/services/pipeline/graphExtractApi'
@@ -738,6 +753,64 @@ const filteredItems = computed(() =>
 const allVisibleSelected = computed(
   () => filteredItems.value.length > 0 && filteredItems.value.every((i) => selectedIds.value.includes(i.artifact_id)),
 )
+
+// ── 阶段标准状态（图谱 / 社区统一枚举，G3）──────────────────
+const stageStatus = ref<GraphStageStatusMap | null>(null)
+const STAGE_BADGE: Record<string, { label: string; cls: string }> = {
+  none: { label: '未构建', cls: 'bg-gray-100 text-gray-500 border-gray-200' },
+  building: { label: '构建中', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  fresh: { label: '已构建·最新', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  stale: { label: '已过期', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+  broken: { label: '产物缺失', cls: 'bg-orange-50 text-orange-700 border-orange-200' },
+  error: { label: '构建失败', cls: 'bg-red-50 text-red-700 border-red-200' },
+}
+
+function stageBadge(status: string | undefined) {
+  return STAGE_BADGE[status || 'none'] || STAGE_BADGE.none
+}
+
+const communityStage = computed<GraphCommunityStageInfo | null>(() => {
+  const name = communityForm.collection || collectionFilter.value
+  if (!name || !stageStatus.value) return null
+  return stageStatus.value.collections[name]?.community ?? null
+})
+
+const communityStageText = computed(() => {
+  const stage = communityStage.value
+  if (!stage) return ''
+  const parts: string[] = []
+  const s = stage.stats
+  if (s) {
+    if (s.communities != null) parts.push(`${s.communities} 社区`)
+    if (s.summarized != null) parts.push(`${s.summarized} 摘要`)
+    if (s.vector_rows != null) parts.push(`${s.vector_rows} 向量行`)
+    if (s.built_at) parts.push(`构建于 ${s.built_at.replace('T', ' ')}`)
+  }
+  return parts.join(' · ')
+})
+
+const selectedStagesLine = computed(() => {
+  if (!stageStatus.value) return ''
+  const name = collectionFilter.value
+  if (name) {
+    const entry = stageStatus.value.collections[name]
+    if (!entry) return ''
+    const g = stageBadge(entry.graph.status).label
+    const c = stageBadge(entry.community.status).label
+    return `图谱：<b>${g}</b> · 社区：<b>${c}</b>`
+  }
+  const entries = Object.values(stageStatus.value.collections)
+  if (!entries.length) return ''
+  const count = (s: string) => entries.filter((e) => e.community.status === s).length
+  const parts: string[] = []
+  const fresh = count('fresh')
+  const stale = count('stale')
+  const noneCount = count('none')
+  if (fresh) parts.push(`${fresh} 库社区最新`)
+  if (stale) parts.push(`${stale} 库社区已过期`)
+  if (noneCount) parts.push(`${noneCount} 库未建社区`)
+  return `社区构建：${parts.join(' · ') || '—'}`
+})
 
 const statsLine = computed(() => {
   const name = collectionFilter.value
@@ -833,6 +906,7 @@ async function loadStatus() {
     collections.value = data.collections
     statsMap.value = data.stats
     buildStatesSummary.value = data.build_states ?? null
+    stageStatus.value = data.stage_status ?? null
     const live = new Set(data.items.map((i) => i.artifact_id))
     selectedIds.value = selectedIds.value.filter((id) => live.has(id))
   } catch (e) {
