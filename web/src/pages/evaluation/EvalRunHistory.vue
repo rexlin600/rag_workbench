@@ -34,11 +34,24 @@
         暂无运行记录，点击右上角「发起评测」开始
       </div>
       <div v-else class="bg-white border border-gray-200 rounded-lg overflow-hidden shadow-sm mb-6">
+        <div class="flex items-center gap-2 px-4 py-2.5 border-b border-gray-100">
+          <label class="text-xs text-gray-500">检索模式</label>
+          <select
+            v-model="modeFilter"
+            class="px-3 py-1.5 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
+          >
+            <option value="">全部模式</option>
+            <option v-for="m in modeOptions" :key="m" :value="m">{{ m }}</option>
+            <option value="__none__">未标注（旧运行）</option>
+          </select>
+          <span class="text-xs text-gray-400">不同检索模式的指标不可直接对比（证据形态不同），趋势对照请按模式分组</span>
+        </div>
         <div class="overflow-x-auto">
           <table class="w-full border-collapse">
             <thead>
               <tr class="border-b border-gray-200 bg-gray-50/50 hover:bg-gray-50/80">
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">名称</th>
+                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">模式</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">数据集</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">状态</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">进度</th>
@@ -71,11 +84,14 @@
               </tr>
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
-              <tr v-for="run in runs" :key="run.id" class="border-b border-gray-200 transition-colors hover:bg-gray-50/50">
-                <td class="h-12 px-4 align-middle text-sm font-semibold text-gray-900 max-w-[180px] truncate" :title="run.name || `运行 #${run.id}`">
+              <tr v-for="run in filteredRuns" :key="run.id" class="border-b border-gray-200 transition-colors hover:bg-gray-50/50">
+                <td class="h-12 px-4 align-middle text-sm max-w-[180px] truncate" :title="run.name || `运行 #${run.id}`">
                   {{ run.name || `运行 #${run.id}` }}
                 </td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-600 max-w-[140px] truncate" :title="setName(run.eval_set_id)">
+                <td class="h-12 px-4 align-middle text-sm">
+                  <span v-if="runMode(run)" class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold border" :class="runModeClass(runMode(run))">{{ runMode(run) }}</span>
+                  <span v-else class="text-xs text-gray-300" title="G1a 前的旧运行，未归档模式（实际为编排默认）">—</span>
+                </td><td class="h-12 px-4 align-middle text-sm text-gray-600 max-w-[140px] truncate" :title="setName(run.eval_set_id)">
                   {{ setName(run.eval_set_id) }}
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
@@ -383,6 +399,35 @@ import { getQAConfigDefaults } from '@/services/qa-config/chatConfigApi'
 
 const loading = ref(false)
 const runs = ref<EvalRunRead[]>([])
+
+// ── 检索模式维度（跨模式对比防误读：不同模式不可直接比指标）─────────
+const runMode = (run: { collection_config?: { retrieval_mode?: string | null } | null }) =>
+  (run.collection_config?.retrieval_mode || '').trim()
+
+const RUN_MODE_CLASSES: Record<string, string> = {
+  vector: 'bg-gray-100 text-gray-600 border-gray-200',
+  hybrid: 'bg-blue-50 text-blue-700 border-blue-200',
+  local: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  global: 'bg-violet-50 text-violet-700 border-violet-200',
+  graph: 'bg-teal-50 text-teal-700 border-teal-200',
+  mix: 'bg-amber-50 text-amber-700 border-amber-200',
+}
+const runModeClass = (mode: string) => RUN_MODE_CLASSES[mode] || 'bg-gray-100 text-gray-500 border-gray-200'
+
+const modeFilter = ref('')
+const modeOptions = computed(() => {
+  const set = new Set<string>()
+  for (const r of runs.value) {
+    const m = runMode(r)
+    if (m) set.add(m)
+  }
+  return Array.from(set).sort()
+})
+const filteredRuns = computed(() => {
+  if (!modeFilter.value) return runs.value
+  if (modeFilter.value === '__none__') return runs.value.filter(r => !runMode(r))
+  return runs.value.filter(r => runMode(r) === modeFilter.value)
+})
 const evalSets = ref<EvalSetRead[]>([])
 const detailOpen = ref(false)
 const selectedRun = ref<EvalRunRead | null>(null)

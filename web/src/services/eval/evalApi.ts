@@ -142,6 +142,8 @@ export interface EvalRunCollectionConfig {
   embedding_provider: string
   embedding_model: string
   dimension: number
+  /** 检索模式（H10 归档；G1a 前的旧 run 为空 = 未标注，实际口径为编排默认 hybrid） */
+  retrieval_mode?: string | null
 }
 
 export interface EvalRunCreate {
