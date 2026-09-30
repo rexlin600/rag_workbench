@@ -661,13 +661,20 @@ class DocumentQAService:
         # trace_id 与中间件注入的 request_id 对齐，避免两套 ID 并存
         trace_id = request_id_var.get()
         kb_snapshot = await self._apply_session_kb_snapshot(request)
+        # 图作用域：会话知识库快照优先；无状态化后快照恒为 None，回退请求级
+        # collection_name——否则图可用性恒判 False、graph_id 落 default 作用域
+        graph_scope = kb_snapshot or (
+            {"collection_name": request.collection_name}
+            if getattr(request, "collection_name", None)
+            else None
+        )
 
         # Step 0: 解析默认配置（JSONB）。检索策略始终用编排实时值，快照只锁库身份。
         await recorder.start("resolve_config", "正在加载问答编排")
         resolved = await QAConfigResolver(self.session).resolve_active()
         retrieval_config = resolved.retrieval_config
         # 模式解析：请求级覆盖 > 编排默认；可用性 = 产物登记表（G1b 前图路径恒不可用）
-        graph_available = await _graph_paths_available(self.session, kb_snapshot)
+        graph_available = await _graph_paths_available(self.session, graph_scope)
         mode_ctx = build_mode_context(
             request.retrieval_mode or getattr(retrieval_config, "retrieval_mode", None),
             retrieval_config,
@@ -810,7 +817,7 @@ class DocumentQAService:
         if "graph_local" in mode_ctx["mode_paths"]:
             await recorder.start("graph_retrieve", "正在执行图检索")
             graph_items, graph_trace = await retrieve_graph_evidence(
-                query_text, retrieval_config, kb_snapshot
+                query_text, retrieval_config, graph_scope
             )
             graph_must_recall = graph_items
             graph_status = graph_trace.get("status")
