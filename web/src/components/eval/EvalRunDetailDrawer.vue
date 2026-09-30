@@ -31,23 +31,23 @@
               <span class="t-body">{{ run.scored_items }} / {{ run.total_items }}</span>
             </div>
             <div class="summary-row">
-              <span class="t-eyebrow">Faithfulness</span>
+              <span class="t-eyebrow">忠实度</span>
               <MetricScoreCell :value="run.avg_faithfulness" />
             </div>
             <div class="summary-row">
-              <span class="t-eyebrow">Ans Relevancy</span>
+              <span class="t-eyebrow">答案相关性</span>
               <MetricScoreCell :value="run.avg_answer_relevancy" />
             </div>
             <div class="summary-row">
-              <span class="t-eyebrow">Ctx Precision</span>
+              <span class="t-eyebrow">上下文精确率</span>
               <MetricScoreCell :value="run.avg_context_precision" />
             </div>
             <div class="summary-row">
-              <span class="t-eyebrow">Ctx Recall</span>
+              <span class="t-eyebrow">上下文召回率</span>
               <MetricScoreCell :value="run.avg_context_recall" />
             </div>
             <div class="summary-row">
-              <span class="t-eyebrow">RAGAS Score</span>
+              <span class="t-eyebrow">RAGAS 综合分</span>
               <MetricScoreCell :value="run.avg_ragas_score" />
             </div>
             <div class="summary-row">
@@ -64,29 +64,14 @@
             </div>
           </div>
 
-          <!-- 任务配置摘要 -->
-          <div v-if="run && (run.llm_config_id || run.collection_config)" class="run-summary" style="margin-top:12px">
-            <div v-if="run.llm_config_id" class="summary-row" style="grid-column:1/-1">
-              <span class="t-eyebrow">评估 LLM</span>
-              <span class="t-body">{{ llmName(run.llm_config_id) }}</span>
-            </div>
-            <template v-if="run.collection_config">
-              <div class="summary-row" style="grid-column:1/-1">
-                <span class="t-eyebrow">知识库集合</span>
-                <span class="t-body">{{ run.collection_config.collection_name }}
-                  <span class="t-caption" style="color:#9ca3af;margin-left:6px">
-                    {{ run.collection_config.vector_db_name }} · {{ run.collection_config.provider }}
-                  </span>
-                </span>
-              </div>
-              <div class="summary-row" style="grid-column:1/-1">
-                <span class="t-eyebrow">Embedding 模型</span>
-                <span class="t-body">{{ run.collection_config.embedding_model }}
-                  <span class="t-caption" style="color:#9ca3af;margin-left:6px">
-                    {{ run.collection_config.embedding_provider }} · dim={{ run.collection_config.dimension }}
-                  </span>
-                </span>
-              </div>
+          <!-- 发起参数（创建时归档：知识库 / 抽样 / Judge / 检索快照） -->
+          <div v-if="run" class="items-header" style="margin-top:12px">
+            <span class="t-eyebrow">发起参数</span>
+          </div>
+          <div v-if="run" class="param-table">
+            <template v-for="row in launchParamRows" :key="row.label">
+              <span class="p-label">{{ row.label }}</span>
+              <span class="p-value" :class="{ wide: row.wide }">{{ row.value }}</span>
             </template>
           </div>
 
@@ -204,12 +189,14 @@ import MetricScoreCell from './MetricScoreCell.vue'
 import { listEvalRunItems } from '@/services/eval/evalApi'
 import type { EvalRunRead, EvalRunItemRead } from '@/services/eval/evalApi'
 import type { LLMConfig } from '@/services/ai-config/llmConfigApi'
+import type { PromptTemplate } from '@/services/ai-config/promptTemplateApi'
 import { statusLabel } from '@/utils/evalUtils'
 
 const props = defineProps<{
   open: boolean
   run: EvalRunRead | null
   llmList?: LLMConfig[]
+  templateList?: PromptTemplate[]
   retrying?: boolean
 }>()
 
@@ -218,6 +205,126 @@ const llmName = (id: number | null | undefined): string => {
   const m = props.llmList.find(l => l.id === id)
   return m ? (m.model_display_name || m.model_name) : `#${id}`
 }
+
+const templateName = (id: number | null | undefined): string => {
+  if (!id) return '—'
+  const t = props.templateList?.find(x => x.id === id)
+  return t ? `${t.template_name}（#${id}）` : `#${id}`
+}
+
+// Judge 参数展示：扁平化一层（provider_extra.enable_thinking=…），跳过空值，
+// 更深层对象用紧凑 JSON，避免出现 [object Object] / 原始 null
+const formatJudgeParams = (params: Record<string, unknown>): string => {
+  const parts: string[] = []
+  for (const [k, v] of Object.entries(params)) {
+    if (v === null || v === undefined || v === '') continue
+    if (typeof v === 'object') {
+      for (const [k2, v2] of Object.entries(v as Record<string, unknown>)) {
+        if (v2 === null || v2 === undefined || v2 === '') continue
+        parts.push(`${k}.${k2}=${typeof v2 === 'object' ? JSON.stringify(v2) : String(v2)}`)
+      }
+    } else {
+      parts.push(`${k}=${String(v)}`)
+    }
+  }
+  return parts.join(' · ')
+}
+
+// ── 发起参数表：创建时归档的完整运行参数（紧凑 label/value 两对一行） ──
+const MODE_LABELS: Record<string, string> = {
+  vector: '向量检索', hybrid: '混合检索', local: '图局部检索',
+  global: '图全局检索', graph: '图谱检索', mix: '综合检索',
+}
+const SAMPLE_METHOD_LABELS: Record<string, string> = { random: '随机抽样' }
+
+const fmtVal = (v: unknown): string => (v === null || v === undefined || v === '' ? '—' : String(v))
+const fmtBool = (v: unknown): string => (v === true ? '开' : v === false ? '关' : '—')
+
+interface ParamRow { label: string; value: string; wide?: boolean }
+
+const launchParamRows = computed<ParamRow[]>(() => {
+  const run = props.run
+  if (!run) return []
+  const rows: ParamRow[] = []
+  const cc: any = run.collection_config || {}
+
+  const mode = (cc.retrieval_mode || '').trim()
+  rows.push({
+    label: '检索模式',
+    value: mode ? `${MODE_LABELS[mode] || mode}（${mode}）` : '—',
+  })
+  const sc: any = run.sample_config || {}
+  rows.push({
+    label: '抽样',
+    value: sc.method ? `${SAMPLE_METHOD_LABELS[sc.method] || sc.method} ${fmtVal(sc.size)} 条` : '—',
+  })
+  rows.push({
+    label: '知识库集合',
+    value: cc.collection_name
+      ? `${cc.collection_name}（${cc.provider} · ${cc.vector_db_name}）`
+      : '—',
+    wide: true,
+  })
+  rows.push({
+    label: 'Embedding',
+    value: cc.embedding_model
+      ? `${cc.embedding_model}（${cc.embedding_provider} · dim=${fmtVal(cc.dimension)}）`
+      : '—',
+    wide: true,
+  })
+  rows.push({ label: '评估 LLM', value: llmName(run.llm_config_id), wide: true })
+  const judgeParams = run.judge_llm_parameters
+  const judgeParamsText = judgeParams && typeof judgeParams === 'object'
+    ? formatJudgeParams(judgeParams as Record<string, unknown>)
+    : ''
+  if (judgeParamsText) {
+    rows.push({ label: 'Judge 参数', value: judgeParamsText, wide: true })
+  }
+  if (run.judge_prompt_template_id) {
+    rows.push({ label: '评测提示词模板', value: templateName(run.judge_prompt_template_id), wide: true })
+  }
+
+  // 检索参数快照（执行期按此覆盖实时编排；NULL = 旧 run 跟随编排）
+  const snap: any = run.retrieval_snapshot
+  if (!snap || typeof snap !== 'object' || !Object.keys(snap).length) {
+    rows.push({ label: '检索参数', value: '跟随问答编排（创建时未快照）', wide: true })
+    return rows
+  }
+  const rerankOn = snap.enable_rerank === true
+  const parentOn = snap.enable_parent_context === true
+  rows.push({ label: '召回窗口', value: fmtVal(snap.retrieve_n) })
+  rows.push({ label: '进模型条数', value: fmtVal(snap.top_k) })
+  if (snap.similarity_threshold !== null && snap.similarity_threshold !== undefined) {
+    rows.push({ label: '相似度阈值', value: fmtVal(snap.similarity_threshold) })
+  }
+  rows.push({
+    label: '精排',
+    value: rerankOn && snap.rerank_model_id
+      ? `开 · 模型 #${snap.rerank_model_id}`
+      : fmtBool(snap.enable_rerank),
+  })
+  if (rerankOn) {
+    rows.push({ label: '精排保留数', value: fmtVal(snap.rerank_top_n) })
+    if (snap.rerank_threshold !== null && snap.rerank_threshold !== undefined) {
+      rows.push({ label: '精排阈值', value: fmtVal(snap.rerank_threshold) })
+    }
+  }
+  rows.push({ label: '稀疏锚点数', value: fmtVal(snap.sparse_quota_terms) })
+  rows.push({ label: '锚点保底条数', value: fmtVal(snap.sparse_quota_top_k) })
+  rows.push({ label: '图展开跳数', value: fmtVal(snap.graph_max_hops) })
+  rows.push({ label: '图证据块上限', value: fmtVal(snap.graph_result_limit) })
+  rows.push({ label: '父子块注入', value: fmtBool(snap.enable_parent_context) })
+  if (parentOn) {
+    rows.push({ label: '父块注入模式', value: snap.parent_inject_mode === 'full' ? '全文' : '窗口' })
+    if (snap.parent_window_tokens !== null && snap.parent_window_tokens !== undefined) {
+      rows.push({ label: '父块窗口', value: `${snap.parent_window_tokens} tokens` })
+    }
+    if (snap.parent_max_tokens !== null && snap.parent_max_tokens !== undefined) {
+      rows.push({ label: '父块全文上限', value: `${snap.parent_max_tokens} tokens` })
+    }
+  }
+  return rows
+})
 const emit = defineEmits<{ close: []; retry: [run: EvalRunRead] }>()
 
 const items = ref<EvalRunItemRead[]>([])
@@ -321,6 +428,33 @@ onBeforeUnmount(stopItemPoll)
 
 .run-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; padding: 12px; background: var(--c-surface-2, #f8f9fa); border-radius: 8px; }
 .summary-row { display: flex; flex-direction: column; gap: 4px; }
+
+/* 发起参数表：label/value 两对一行，wide 行独占整行；紧凑行高与字号 */
+.param-table {
+  display: grid;
+  grid-template-columns: max-content 1fr max-content 1fr;
+  border: 1px solid var(--c-border, #e5e7eb);
+  border-radius: 8px;
+  overflow: hidden;
+  font-size: var(--text-xs);
+  background: #fff;
+}
+.param-table > :nth-child(-n+2) { border-top: none; }
+.p-label {
+  padding: 5px 10px;
+  color: var(--c-text-2, #6b7280);
+  background: var(--c-surface-2, #f8f9fa);
+  border-top: 1px solid var(--c-border, #e5e7eb);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.p-value {
+  padding: 5px 10px;
+  border-top: 1px solid var(--c-border, #e5e7eb);
+  word-break: break-all;
+  color: var(--c-text-1, #111827);
+}
+.p-value.wide { grid-column: span 3; }
 
 .items-header { display: flex; align-items: baseline; gap: 8px; margin-top: 16px; margin-bottom: 8px; }
 

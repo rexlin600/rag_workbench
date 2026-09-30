@@ -86,6 +86,105 @@ class TestEvalQaRequest:
         assert request.force_rag is True
         assert request.eval_mode is False
 
+    def test_retrieval_mode_archived_in_collection_config_passes_through(self):
+        """发起页按次选模式（H10 归档）：collection_config 里的 retrieval_mode
+        必须透传为请求级覆盖，QA 侧优先于问答编排默认。"""
+        request = build_eval_qa_request(
+            "韩立是谁？",
+            {
+                "provider": "milvus",
+                "vector_db_name": "kb",
+                "collection_name": "novel",
+                "embedding_provider": "openai",
+                "embedding_model": "text-embedding-3-small",
+                "retrieval_mode": "global",
+            },
+        )
+        assert request.retrieval_mode == "global"
+
+    def test_missing_retrieval_mode_falls_back_to_orchestration(self):
+        request = build_eval_qa_request(
+            "韩立是谁？",
+            {
+                "provider": "milvus",
+                "vector_db_name": "kb",
+                "collection_name": "novel",
+                "embedding_provider": "openai",
+                "embedding_model": "text-embedding-3-small",
+            },
+        )
+        assert request.retrieval_mode is None
+
+    def test_retrieval_snapshot_passed_as_request_overrides(self):
+        """评测与编排解耦：run 冻结的检索快照整体透传为请求级覆盖。"""
+        request = build_eval_qa_request(
+            "韩立是谁？",
+            {
+                "provider": "milvus",
+                "vector_db_name": "kb",
+                "collection_name": "novel",
+                "embedding_provider": "openai",
+                "embedding_model": "text-embedding-3-small",
+                "retrieval_mode": "local",
+            },
+            {"top_k": 3, "graph_max_hops": 1, "retrieval_mode": "local"},
+        )
+        assert request.retrieval_overrides == {"top_k": 3, "graph_max_hops": 1, "retrieval_mode": "local"}
+        assert request.retrieval_mode == "local"
+
+    def test_missing_snapshot_keeps_live_orchestration(self):
+        """旧 run（无快照）：retrieval_overrides 为 None，检索参数跟随实时编排。"""
+        request = build_eval_qa_request(
+            "韩立是谁？",
+            {
+                "provider": "milvus",
+                "vector_db_name": "kb",
+                "collection_name": "novel",
+                "embedding_provider": "openai",
+                "embedding_model": "text-embedding-3-small",
+            },
+            None,
+        )
+        assert request.retrieval_overrides is None
+
+
+class TestRetrievalSnapshotValidation:
+    def _payload(self, **extra):
+        base = {
+            "eval_set_id": 1,
+            "collection_config": {
+                "provider": "milvus",
+                "vector_db_name": "kb",
+                "collection_name": "novel",
+                "embedding_provider": "openai",
+                "embedding_model": "text-embedding-3-small",
+            },
+        }
+        base.update(extra)
+        return base
+
+    def test_snapshot_normalized_to_full_retrieval_config(self):
+        from rag_workbench.schemas.eval.eval_run_schema import EvalRunCreateReq
+
+        req = EvalRunCreateReq.model_validate(
+            self._payload(retrieval_snapshot={"top_k": 3})
+        )
+        assert req.retrieval_snapshot["top_k"] == 3
+        # 归一化为 RetrievalConfig 全量字段（缺省补齐），未知字段被剔除路径不存在——
+        # 而是直接拒绝（见下）
+        assert "retrieve_n" in req.retrieval_snapshot
+        assert "retrieval_mode" in req.retrieval_snapshot
+
+    def test_snapshot_with_unknown_field_rejected(self):
+        import pytest as _pytest
+
+        from rag_workbench.schemas.eval.eval_run_schema import EvalRunCreateReq
+
+        with _pytest.raises(Exception):
+            EvalRunCreateReq.model_validate(
+                self._payload(retrieval_snapshot={"bogus_field": 1})
+            )
+
 
 class TestOfflineMetricSelection:
     def test_answer_only_evaluation_excludes_context_metrics(self, monkeypatch):

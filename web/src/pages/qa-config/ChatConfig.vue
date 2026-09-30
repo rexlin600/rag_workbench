@@ -948,7 +948,7 @@ const loadKbCollections = async () => {
   }
   loadingKbCollections.value = true
   try {
-    const res = await listCollections(kb.provider, kb.vector_db_name, 1, 100)
+    const res = await listCollections(kb.provider, kb.vector_db_name, 1, 100, false, true)
     kbCollections.value = res.success && res.data ? (res.data.items || []) : []
   } catch {
     kbCollections.value = []

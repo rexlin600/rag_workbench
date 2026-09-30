@@ -36,14 +36,27 @@ GRAPH_SCHEMA_FIELDS: List[Dict[str, Any]] = [
 
 _NAME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
 
+# 图谱摘要向量集合命名后缀（{graph_id}_graphrag）：知识库选择场景按此排除
+GRAPHRAG_COLLECTION_SUFFIX = "_graphrag"
+
 
 def graph_vector_collection_name(graph_id: str) -> str:
     """图谱摘要向量集合名：``{graph_id}_graphrag``（受集合名 3~32 位约束）。"""
     gid = (graph_id or "").strip()
-    name = f"{gid}_graphrag"
+    name = f"{gid}{GRAPHRAG_COLLECTION_SUFFIX}"
     if not (3 <= len(name) <= 32) or not _NAME_RE.match(name):
         raise ValueError(f"非法图谱摘要集合名: {name!r}（graph_id 需为 3~25 位字母数字_-）")
     return name
+
+
+def is_graph_derived_collection(name: str) -> bool:
+    """判定是否图谱流程自动创建的摘要向量集合（graph_vector_collection_name 的逆判断）。
+
+    这类集合只存实体描述与社区摘要（供图路径检索），不是文档知识库；
+    知识库选择场景（问答编排 / 评测发起）应排除，避免用户把摘要集合
+    当普通知识库选入。
+    """
+    return (name or "").strip().lower().endswith(GRAPHRAG_COLLECTION_SUFFIX)
 
 
 def entity_vector_content(entity: Entity) -> str:

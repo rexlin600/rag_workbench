@@ -25,6 +25,10 @@ async def list_collections(
     page: int = Query(1, ge=1, description="页码"),
     page_size: int = Query(20, ge=1, le=1000, description="每页数量"),
     include_stats: bool = Query(False, description="是否拉取每个集合的文档数，管理页才需要"),
+    exclude_graph_derived: bool = Query(
+        False,
+        description="排除图谱流程自动创建的 {graph_id}_graphrag 摘要集合（知识库选择场景用；管理页保持全量）",
+    ),
     session: AsyncSession = Depends(get_session)
 ):
     """
@@ -36,12 +40,15 @@ async def list_collections(
         page: 页码
         page_size: 每页数量
         include_stats: 是否拉取每个集合的文档数
+        exclude_graph_derived: 是否排除图谱摘要集合
         session: 数据库会话（依赖注入）
     """
     try:
         service = CollectionService(session)
         result = await service.list_collections(
-            provider, vector_db_name, page, page_size, include_stats=include_stats
+            provider, vector_db_name, page, page_size,
+            include_stats=include_stats,
+            exclude_graph_derived=exclude_graph_derived,
         )
         return {"success": True, "data": result}
     except ValueError as e:

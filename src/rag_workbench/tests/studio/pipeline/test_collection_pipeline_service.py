@@ -392,3 +392,70 @@ class TestCreateCollectionRollbackFailure:
                 await svc.create_collection("Milvus", "Milvus", req)
 
         mock_strategy.delete_collection.assert_called_once_with("rollback_fail_col")
+
+
+class TestListCollectionsGraphDerivedFilter:
+    """知识库选择场景：exclude_graph_derived 剔除 {graph_id}_graphrag 摘要集合。
+
+    管理页默认不开启该参数（保持全量）；开启时 total 按本页剔除数扣减。
+    """
+
+    def _make_strategy(self, items, total):
+        resp = _make_collection_list_response(items)
+        resp.pagination.total = total
+        strategy = MagicMock()
+        strategy.list_collections = MagicMock(return_value=resp)
+        return strategy
+
+    @pytest.mark.asyncio
+    async def test_excludes_graphrag_collections_and_adjusts_total(self):
+        from rag_workbench.studio.services.pipeline.collection_pipeline_service import (
+            CollectionService,
+        )
+
+        items = [
+            _make_collection_info("knowledge_news"),
+            _make_collection_info("knowledge_news_graphrag"),
+            _make_collection_info("story_fanren"),
+        ]
+        strategy = self._make_strategy(items, total=3)
+        metadata_svc = AsyncMock()
+
+        with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=strategy)), \
+             patch(
+                 "rag_workbench.studio.services.pipeline.collection_pipeline_service"
+                 ".CollectionMetadataService",
+                 return_value=metadata_svc,
+             ):
+            result = await CollectionService(session=AsyncMock()).list_collections(
+                "Milvus", "Milvus", exclude_graph_derived=True
+            )
+
+        assert [c.name for c in result.items] == ["knowledge_news", "story_fanren"]
+        assert result.pagination.total == 2
+
+    @pytest.mark.asyncio
+    async def test_default_keeps_all_collections(self):
+        from rag_workbench.studio.services.pipeline.collection_pipeline_service import (
+            CollectionService,
+        )
+
+        items = [
+            _make_collection_info("knowledge_news"),
+            _make_collection_info("knowledge_news_graphrag"),
+        ]
+        strategy = self._make_strategy(items, total=2)
+        metadata_svc = AsyncMock()
+
+        with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=strategy)), \
+             patch(
+                 "rag_workbench.studio.services.pipeline.collection_pipeline_service"
+                 ".CollectionMetadataService",
+                 return_value=metadata_svc,
+             ):
+            result = await CollectionService(session=AsyncMock()).list_collections(
+                "Milvus", "Milvus"
+            )
+
+        assert [c.name for c in result.items] == ["knowledge_news", "knowledge_news_graphrag"]
+        assert result.pagination.total == 2

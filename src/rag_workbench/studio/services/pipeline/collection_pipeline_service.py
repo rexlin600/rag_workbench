@@ -139,10 +139,29 @@ class CollectionService:
         page: int = 1,
         page_size: int = 20,
         include_stats: bool = False,
+        exclude_graph_derived: bool = False,
     ) -> CollectionListResponse:
-        """分页查询集合。下拉框传 include_stats=False，避免远端逐集合 stats。"""
+        """分页查询集合。下拉框传 include_stats=False，避免远端逐集合 stats。
+
+        exclude_graph_derived=True 时剔除图谱流程自动创建的 ``{graph_id}_graphrag``
+        摘要集合（知识库选择场景用）；过滤发生在分页之后，total 按本页剔除数扣减
+        （单页选择场景精确，多页管理场景不开启本参数）。
+        """
         strategy = await self._get_strategy(provider, vector_db_name)
         result = strategy.list_collections(page, page_size, include_stats=include_stats)
+
+        if exclude_graph_derived:
+            from rag_workbench.rag.services.graph.graph_vector_index import (
+                is_graph_derived_collection,
+            )
+
+            before = len(result.items)
+            result.items = [
+                c for c in result.items if not is_graph_derived_collection(c.name)
+            ]
+            removed = before - len(result.items)
+            if removed:
+                result.pagination.total = max(0, result.pagination.total - removed)
 
         metadata_service = CollectionMetadataService(self.session)
         await metadata_service.attach_metadata_to_collections(result.items, provider, vector_db_name)

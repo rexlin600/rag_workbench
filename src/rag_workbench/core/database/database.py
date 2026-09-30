@@ -210,6 +210,8 @@ async def _init_schema(is_pg: bool) -> None:
                                          "ALTER TABLE public.eval_run_items ADD COLUMN IF NOT EXISTS pipeline_trace jsonb")
                     await _ensure_column(conn, column_guard, "public.eval_runs", "judge_llm_parameters",
                                          "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS judge_llm_parameters jsonb")
+                    await _ensure_column(conn, column_guard, "public.eval_runs", "retrieval_snapshot",
+                                         "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS retrieval_snapshot jsonb")
                 except Exception as e:
                     logger.warning("[数据库] 补齐评测表增量列失败 错误=%s", e)
                 # eval worker 领取/心跳列：评测执行已拆至独立 worker 进程

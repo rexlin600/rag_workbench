@@ -13,6 +13,7 @@ class EvalRunResp(BaseModel):
     judge_prompt_template_id: Optional[int] = None
     collection_config: Optional[Dict[str, Any]] = None
     sample_config: Optional[Dict[str, Any]] = None
+    retrieval_snapshot: Optional[Dict[str, Any]] = None
     status: str
     total_items: int
     scored_items: int
@@ -57,6 +58,13 @@ class EvalRunCreateReq(BaseModel):
         None,
         description="检索模式覆盖（路径预设）；缺省跟随当前问答编排的 retrieval_mode。归档进 run 的 collection_config",
     )
+    retrieval_snapshot: Optional[Dict[str, Any]] = Field(
+        None,
+        description=(
+            "检索编排参数快照（字段同 RetrievalConfig；发起页预填问答编排值可按 run 调整）。"
+            "执行期按此整体覆盖实时编排，实现评测与问答编排解耦；缺省 NULL = 跟随实时编排（旧行为）"
+        ),
+    )
     sample_size: int = Field(
         default=10,
         ge=1,
@@ -86,6 +94,23 @@ class EvalRunCreateReq(BaseModel):
         if method != "random":
             raise ValueError("sample_method 仅支持 random")
         return method
+
+    @field_validator("retrieval_snapshot")
+    @classmethod
+    def normalize_retrieval_snapshot(cls, v: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        """经 RetrievalConfig 校验并归一化后落库：未知字段直接拒绝（extra=forbid），
+        保证快照与执行期合并用的是同一套字段语义与迁移规则。"""
+        if v is None:
+            return None
+        if not isinstance(v, dict):
+            raise ValueError("retrieval_snapshot 必须是对象")
+        from rag_workbench.schemas.configuration.dto.qa_config_sections_dto import RetrievalConfig
+
+        try:
+            normalized = RetrievalConfig.model_validate(dict(v))
+        except Exception as exc:
+            raise ValueError(f"retrieval_snapshot 字段非法: {exc}") from exc
+        return normalized.model_dump(mode="json")
 
 
 class EvalRunItemResp(BaseModel):

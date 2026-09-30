@@ -476,6 +476,7 @@ class EvalRunService(BaseService):
         sample_config: Optional[Dict[str, Any]] = None,
         judge_llm_parameters: Optional[Dict[str, Any]] = None,
         judge_prompt_template_id: Optional[int] = None,
+        retrieval_snapshot: Optional[Dict[str, Any]] = None,
     ) -> EvalRun:
         run = EvalRun(
             eval_set_id=eval_set_id,
@@ -485,6 +486,7 @@ class EvalRunService(BaseService):
             sample_config=sample_config,
             judge_llm_parameters=judge_llm_parameters,
             judge_prompt_template_id=judge_prompt_template_id,
+            retrieval_snapshot=retrieval_snapshot,
         )
         self.session.add(run)
         await self.session.commit()
@@ -727,6 +729,11 @@ async def _inner_do_execute_run(
     if not collection_config:
         await _mark_run_failed(run_id, "未配置评测知识库，请在发起评测时选择知识库集合")
         return
+
+    # 检索快照（评测与编排解耦）：NULL = 旧 run 跟随实时编排
+    retrieval_snapshot: Optional[Dict[str, Any]] = (
+        dict(run.retrieval_snapshot) if isinstance(run.retrieval_snapshot, dict) else None
+    )
 
     if not run.llm_config_id:
         await _mark_run_failed(run_id, "未配置评估 LLM，请在发起评测时选择 Judge LLM")
@@ -979,7 +986,7 @@ async def _inner_do_execute_run(
             try:
                 answer, contexts, tokens_used, pipeline_trace, latency_ms = (
                     await asyncio.wait_for(
-                        _ask_question(item.question, collection_config),
+                        _ask_question(item.question, collection_config, retrieval_snapshot),
                         timeout=_QA_ITEM_TIMEOUT,
                     )
                 )
@@ -1103,16 +1110,19 @@ async def _inner_do_execute_run(
 
 
 async def _ask_question(
-    question: str, collection_config: Dict[str, Any]
+    question: str,
+    collection_config: Dict[str, Any],
+    retrieval_snapshot: Optional[Dict[str, Any]] = None,
 ) -> Tuple[str, List[str], int, List[Dict[str, Any]], int]:
     """调用 QA 服务获取答案、检索上下文、token 用量与执行链路追踪。
 
     返回 (answer, contexts, tokens_used, pipeline_trace, latency_ms)。
     latency_ms 为单题 QA 墙钟耗时（含检索与生成），供 P95 统计。
+    retrieval_snapshot 为创建时冻结的检索编排快照，优先于实时编排。
     """
     from rag_workbench.rag.services.chat.qa_service import DocumentQAService
 
-    request = build_eval_qa_request(question, collection_config)
+    request = build_eval_qa_request(question, collection_config, retrieval_snapshot)
 
     qa_start = time.perf_counter()
     async with get_async_session_local()() as session:
@@ -1138,11 +1148,17 @@ async def _ask_question(
 def build_eval_qa_request(
     question: str,
     collection_config: Dict[str, Any],
+    retrieval_snapshot: Optional[Dict[str, Any]] = None,
 ) -> Any:
-    """构造与正常问答一致的评测请求，仅禁用自适应直答路由。"""
+    """构造与正常问答一致的评测请求：禁用自适应直答路由，检索编排按 run 快照覆盖。"""
     from rag_workbench.schemas.chat.req.document_qa_req import DocumentQARequest
 
-    return DocumentQARequest(question=question, force_rag=True, **collection_config)
+    return DocumentQARequest(
+        question=question,
+        force_rag=True,
+        retrieval_overrides=dict(retrieval_snapshot) if isinstance(retrieval_snapshot, dict) else None,
+        **collection_config,
+    )
 
 
 def get_async_session_local():

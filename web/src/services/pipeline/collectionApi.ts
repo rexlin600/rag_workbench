@@ -79,13 +79,15 @@ export interface CollectionDetailResponse {
 
 /**
  * 分页查询集合列表
+ * @param excludeGraphDerived 排除图谱流程自动创建的 {graph_id}_graphrag 摘要集合（知识库选择场景）
  */
 export async function listCollections(
   provider: string,
   vectorDbName: string,
   page: number = 1,
   pageSize: number = 20,
-  includeStats: boolean = false
+  includeStats: boolean = false,
+  excludeGraphDerived: boolean = false
 ): Promise<CollectionListResponse> {
   const response = await api.get<CollectionListResponse>(
     `/api/v1/collections/${provider}/${vectorDbName}`,
@@ -94,6 +96,7 @@ export async function listCollections(
         page,
         page_size: pageSize,
         include_stats: includeStats,
+        exclude_graph_derived: excludeGraphDerived,
       },
     }
   )

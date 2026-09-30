@@ -45,6 +45,14 @@ class EvalRun(SQLModel, table=True):
         sa_column=Column(Integer, nullable=True),
         description="创建时快照的 RAGAS 评测提示词模板 ID（来自问答编排/工具配置的评测 LLM 分区），保证 run 可复现",
     )
+    retrieval_snapshot: Optional[Dict[str, Any]] = Field(
+        default=None,
+        sa_column=Column(_JSONB, nullable=True),
+        description=(
+            "创建时快照的检索编排参数（字段同 RetrievalConfig，预填问答编排值可按 run 调整）；"
+            "执行期按此覆盖实时编排，保证 run 可复现且与编排解耦。NULL = 旧 run 跟随实时编排"
+        ),
+    )
     status: str = Field(
         default="pending",
         max_length=32,

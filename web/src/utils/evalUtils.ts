@@ -3,10 +3,6 @@ export const METRIC_KEYS = [
   'avg_context_precision', 'avg_context_recall', 'avg_ragas_score',
 ] as const
 
-export const METRIC_LABELS = [
-  'Faithfulness', 'Answer Relevancy', 'Context Precision', 'Context Recall', 'RAGAS Score',
-]
-
 export const METRIC_LABELS_CN = ['忠实度', '答案相关性', '上下文精确率', '上下文召回率', 'RAGAS 综合分']
 
 export const METRIC_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#3b82f6']

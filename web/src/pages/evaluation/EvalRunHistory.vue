@@ -42,19 +42,8 @@
           </span>
         </button>
       </div>
-      <div class="bg-white border border-gray-200 rounded-lg rounded-tl-none p-3 mb-3 text-xs text-gray-400">
-        不同检索模式的指标不可直接对比（证据形态不同），趋势对照请按 Tab 分组；历史未标注运行已按混合检索归档。
-      </div>
-      <div v-if="loading" class="bg-white border border-gray-200 rounded-lg p-8 flex items-center justify-center text-gray-500 text-sm shadow-sm">
-        <div class="flex items-center justify-center gap-2">
-          <div class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"></div>
-          <span>加载中...</span>
-        </div>
-      </div>
-      <div v-else-if="!runs.length" class="bg-white border border-gray-200 rounded-lg p-8 text-center text-gray-500 text-sm shadow-sm">
-        暂无运行记录，点击右上角「发起评测」开始
-      </div>
-      <div v-else class="bg-white border border-gray-200 rounded-lg overflow-hidden shadow-sm mb-6">
+      <!-- 表头常驻：无数据/加载中也保留表头 -->
+      <div class="bg-white border border-gray-200 rounded-lg overflow-hidden shadow-sm mb-6">
         <div class="overflow-x-auto">
           <table class="w-full border-collapse">
             <thead>
@@ -64,35 +53,30 @@
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">模式</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">状态</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">进度</th>
-                <th class="px-4 text-left align-middle font-medium text-gray-700" style="height:52px">
-                  <span class="block text-sm leading-tight">忠实度</span>
-                  <span class="block text-xs text-gray-400 leading-tight">Faithfulness</span>
-                </th>
-                <th class="px-4 text-left align-middle font-medium text-gray-700" style="height:52px">
-                  <span class="block text-sm leading-tight">答案相关性</span>
-                  <span class="block text-xs text-gray-400 leading-tight">Answer Relevancy</span>
-                </th>
-                <th class="px-4 text-left align-middle font-medium text-gray-700" style="height:52px">
-                  <span class="block text-sm leading-tight">上下文精确率</span>
-                  <span class="block text-xs text-gray-400 leading-tight">Ctx Precision</span>
-                </th>
-                <th class="px-4 text-left align-middle font-medium text-gray-700" style="height:52px">
-                  <span class="block text-sm leading-tight">上下文召回率</span>
-                  <span class="block text-xs text-gray-400 leading-tight">Ctx Recall</span>
-                </th>
-                <th class="px-4 text-left align-middle font-medium text-gray-700" style="height:52px">
-                  <span class="block text-sm leading-tight">RAGAS 综合分</span>
-                  <span class="block text-xs text-gray-400 leading-tight">RAGAS Score</span>
-                </th>
-                <th class="px-4 text-left align-middle font-medium text-gray-700" style="height:52px">
-                  <span class="block text-sm leading-tight">Token 用量</span>
-                  <span class="block text-xs text-gray-400 leading-tight">单位：K</span>
-                </th>
-                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">完成时间</th>
+                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">忠实度</th>
+                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">答案相关性</th>
+                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">上下文精确率</th>
+                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">上下文召回率</th>
+                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">RAGAS 综合分</th>
+                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">Token 用量<span class="ml-1 font-normal text-gray-400 text-xs">（K）</span></th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm min-w-[200px]">操作</th>
               </tr>
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
+              <tr v-if="loading">
+                <td colspan="12" class="px-4 py-10 text-center text-sm text-gray-500">
+                  <div class="flex items-center justify-center gap-2">
+                    <div class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"></div>
+                    <span>加载中...</span>
+                  </div>
+                </td>
+              </tr>
+              <tr v-else-if="!runs.length">
+                <td colspan="12" class="px-4 py-10 text-center text-sm text-gray-500">
+                  暂无运行记录，点击右上角「发起评测」开始
+                </td>
+              </tr>
+              <template v-else>
               <tr v-for="run in runs" :key="run.id" class="border-b border-gray-200 transition-colors hover:bg-gray-50/50">
                 <td class="h-12 px-4 align-middle text-sm text-gray-600 max-w-[140px] truncate" :title="setName(run.eval_set_id)">
                   {{ setName(run.eval_set_id) }}
@@ -120,9 +104,6 @@
                 <td class="h-12 px-4 align-middle text-sm text-gray-600">
                   {{ (run.eval_tokens_used / 1000).toFixed(1) }}K
                 </td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-500">
-                  {{ run.finished_at ? fmtTime(run.finished_at) : '—' }}
-                </td>
                 <td class="h-12 px-4 align-middle text-sm text-left">
                   <div class="flex items-center gap-2">
                     <button
@@ -148,6 +129,7 @@
                   </div>
                 </td>
               </tr>
+              </template>
             </tbody>
           </table>
         </div>
@@ -176,6 +158,7 @@
       :open="detailOpen"
       :run="selectedRun"
       :llm-list="llmList"
+      :template-list="templateList"
       :retrying="selectedRun ? retryingId === selectedRun.id : false"
       @close="detailOpen = false"
       @retry="openRetry"
@@ -281,7 +264,31 @@
               </div>
             </div>
 
-            <!-- Row 2: 知识库（3 列） -->
+            <!-- Row 2: 检索模式（按次覆盖编排默认，归档进运行档案） -->
+            <div class="flex flex-col gap-2">
+              <label class="text-sm font-medium text-gray-700">检索模式</label>
+              <div class="flex flex-wrap gap-2">
+                <button
+                  v-for="option in modeOptions"
+                  :key="option.value"
+                  type="button"
+                  :disabled="!option.enabled"
+                  :title="option.enabled ? `${option.label}（${option.value}）` : `${option.label}（${option.value}）开发中·${option.milestone}`"
+                  :class="['px-3.5 py-2 text-sm font-medium rounded-lg border transition-colors',
+                    createForm.retrieval_mode === option.value
+                      ? 'bg-gray-900 text-white border-gray-900'
+                      : option.enabled
+                        ? 'bg-white text-gray-700 border-gray-300 hover:border-gray-400'
+                        : 'bg-gray-50 text-gray-300 border-gray-200 cursor-not-allowed']"
+                  @click="option.enabled && (createForm.retrieval_mode = option.value)"
+                >
+                  {{ option.label }}<template v-if="!option.enabled">（开发中·{{ option.milestone }}）</template>
+                </button>
+              </div>
+              <p class="text-xs text-gray-400">{{ selectedModeHint }}</p>
+            </div>
+
+            <!-- Row 3: 知识库（3 列） -->
             <div class="flex flex-col gap-2.5 px-4 py-3.5 border border-gray-200 rounded-xl bg-gray-50/50">
               <p class="text-sm font-medium text-gray-700">知识库 <span class="text-red-500">*</span></p>
               <div class="grid grid-cols-3 gap-3">
@@ -319,7 +326,7 @@
               </div>
             </div>
 
-            <!-- Row 3: 抽样方式 + 抽样条数（自然宽度并排） -->
+            <!-- Row 4: 抽样方式 + 抽样条数（自然宽度并排） -->
             <div class="flex items-start gap-6">
               <!-- 抽样方式 -->
               <div class="flex flex-col gap-1.5 shrink-0">
@@ -350,27 +357,134 @@
               </div>
             </div>
 
+            <!-- Row 5: 检索参数快照（默认继承问答编排，按本次运行调整） -->
+            <div class="border border-gray-200 rounded-xl overflow-hidden">
+              <button
+                type="button"
+                class="w-full flex items-center justify-between px-4 py-3 bg-gray-50/50 hover:bg-gray-100/70 transition-colors"
+                @click="advancedOpen = !advancedOpen"
+              >
+                <span class="flex items-center gap-2 min-w-0">
+                  <span class="text-sm font-medium text-gray-700 shrink-0">检索参数（高级）</span>
+                  <span v-if="retrievalDeviations.length"
+                    class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-700 border border-amber-200 shrink-0">
+                    与编排不一致 ×{{ retrievalDeviations.length }}
+                  </span>
+                  <span v-else class="text-[11px] text-gray-400 truncate">与问答编排一致</span>
+                </span>
+                <ChevronDown :class="['h-4 w-4 text-gray-400 transition-transform shrink-0', advancedOpen ? 'rotate-180' : '']" />
+              </button>
+              <div v-if="advancedOpen" class="px-4 py-4 space-y-4">
+                <p class="text-xs text-gray-400 leading-relaxed">
+                  以下参数预填当前问答编排值，仅影响本次运行；发起后整体快照归档，运行期间修改问答编排不影响本次评测。
+                  <span class="text-amber-600">琥珀色标记</span>表示与编排不一致。
+                </p>
+                <p v-if="retrievalDeviations.length"
+                  class="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2 leading-relaxed">
+                  与问答编排不一致：{{ retrievalDeviations.map(d => `${d.label} ${d.from}→${d.to}`).join(' · ') }}
+                </p>
+
+                <!-- 通用检索参数 -->
+                <div class="grid grid-cols-4 gap-3">
+                  <div class="flex flex-col gap-1">
+                    <label class="text-xs text-gray-500">召回窗口 N</label>
+                    <input type="number" min="1" v-model.number="retrievalForm.retrieve_n" :class="numInputClass('retrieve_n')" />
+                    <p v-if="deviates('retrieve_n')" class="text-[10px] text-amber-600">编排：{{ formatDevValue(orchestrationBaseline?.retrieve_n) }}</p>
+                  </div>
+                  <div class="flex flex-col gap-1">
+                    <label class="text-xs text-gray-500">进模型条数 K</label>
+                    <input type="number" min="1" v-model.number="retrievalForm.top_k" :class="numInputClass('top_k')" />
+                    <p v-if="deviates('top_k')" class="text-[10px] text-amber-600">编排：{{ formatDevValue(orchestrationBaseline?.top_k) }}</p>
+                  </div>
+                  <div class="flex flex-col gap-1">
+                    <label class="text-xs text-gray-500">相似度阈值</label>
+                    <input type="number" min="0" max="1" step="0.05" v-model.number="retrievalForm.similarity_threshold" :class="numInputClass('similarity_threshold')" />
+                    <p v-if="deviates('similarity_threshold')" class="text-[10px] text-amber-600">编排：{{ formatDevValue(orchestrationBaseline?.similarity_threshold) }}</p>
+                  </div>
+                  <div class="flex flex-col gap-1">
+                    <label class="text-xs text-gray-500">精排 Rerank</label>
+                    <div class="flex gap-1.5" :class="deviates('enable_rerank') ? 'ring-2 ring-amber-300 rounded-lg p-0.5' : ''">
+                      <button type="button" :class="toggleClass(retrievalForm.enable_rerank === true)" @click="retrievalForm.enable_rerank = true">开</button>
+                      <button type="button" :class="toggleClass(retrievalForm.enable_rerank === false)" @click="retrievalForm.enable_rerank = false">关</button>
+                    </div>
+                    <p v-if="deviates('enable_rerank')" class="text-[10px] text-amber-600">编排：{{ formatDevValue(orchestrationBaseline?.enable_rerank) }}</p>
+                  </div>
+                </div>
+
+                <!-- 精排参数（开启时展示；精排模型沿用编排配置） -->
+                <div v-if="retrievalForm.enable_rerank === true" class="grid grid-cols-2 gap-3">
+                  <div class="flex flex-col gap-1">
+                    <label class="text-xs text-gray-500">精排保留数</label>
+                    <input type="number" min="1" v-model.number="retrievalForm.rerank_top_n" :class="numInputClass('rerank_top_n')" />
+                    <p v-if="deviates('rerank_top_n')" class="text-[10px] text-amber-600">编排：{{ formatDevValue(orchestrationBaseline?.rerank_top_n) }}</p>
+                  </div>
+                  <div class="flex flex-col gap-1">
+                    <label class="text-xs text-gray-500">精排阈值</label>
+                    <input type="number" min="0" step="0.05" v-model.number="retrievalForm.rerank_threshold" :class="numInputClass('rerank_threshold')" />
+                    <p v-if="deviates('rerank_threshold')" class="text-[10px] text-amber-600">编排：{{ formatDevValue(orchestrationBaseline?.rerank_threshold) }}</p>
+                  </div>
+                </div>
+
+                <!-- 稀疏锚点（hybrid / mix） -->
+                <div v-if="isHybridMode" class="grid grid-cols-2 gap-3">
+                  <div class="flex flex-col gap-1">
+                    <label class="text-xs text-gray-500">稀疏锚点数（0=关闭）</label>
+                    <input type="number" min="0" max="10" v-model.number="retrievalForm.sparse_quota_terms" :class="numInputClass('sparse_quota_terms')" />
+                    <p v-if="deviates('sparse_quota_terms')" class="text-[10px] text-amber-600">编排：{{ formatDevValue(orchestrationBaseline?.sparse_quota_terms) }}</p>
+                  </div>
+                  <div class="flex flex-col gap-1">
+                    <label class="text-xs text-gray-500">锚点保底条数</label>
+                    <input type="number" min="1" max="20" v-model.number="retrievalForm.sparse_quota_top_k" :class="numInputClass('sparse_quota_top_k')" />
+                    <p v-if="deviates('sparse_quota_top_k')" class="text-[10px] text-amber-600">编排：{{ formatDevValue(orchestrationBaseline?.sparse_quota_top_k) }}</p>
+                  </div>
+                </div>
+
+                <!-- 图路径参数（local / global / graph / mix） -->
+                <div v-if="isGraphMode" class="grid grid-cols-2 gap-3">
+                  <div class="flex flex-col gap-1">
+                    <label class="text-xs text-gray-500">图展开跳数</label>
+                    <input type="number" min="1" max="2" v-model.number="retrievalForm.graph_max_hops" :class="numInputClass('graph_max_hops')" />
+                    <p v-if="deviates('graph_max_hops')" class="text-[10px] text-amber-600">编排：{{ formatDevValue(orchestrationBaseline?.graph_max_hops) }}</p>
+                  </div>
+                  <div class="flex flex-col gap-1">
+                    <label class="text-xs text-gray-500">图证据块上限</label>
+                    <input type="number" min="1" max="100" v-model.number="retrievalForm.graph_result_limit" :class="numInputClass('graph_result_limit')" />
+                    <p v-if="deviates('graph_result_limit')" class="text-[10px] text-amber-600">编排：{{ formatDevValue(orchestrationBaseline?.graph_result_limit) }}</p>
+                  </div>
+                </div>
+
+                <!-- 父子块注入 -->
+                <div class="grid grid-cols-4 gap-3 items-start">
+                  <div class="flex flex-col gap-1">
+                    <label class="text-xs text-gray-500">父子块注入</label>
+                    <div class="flex gap-1.5" :class="deviates('enable_parent_context') ? 'ring-2 ring-amber-300 rounded-lg p-0.5' : ''">
+                      <button type="button" :class="toggleClass(retrievalForm.enable_parent_context === true)" @click="retrievalForm.enable_parent_context = true">开</button>
+                      <button type="button" :class="toggleClass(retrievalForm.enable_parent_context === false)" @click="retrievalForm.enable_parent_context = false">关</button>
+                    </div>
+                    <p v-if="deviates('enable_parent_context')" class="text-[10px] text-amber-600">编排：{{ formatDevValue(orchestrationBaseline?.enable_parent_context) }}</p>
+                  </div>
+                  <div v-if="retrievalForm.enable_parent_context === true" class="flex flex-col gap-1">
+                    <label class="text-xs text-gray-500">父块窗口（tokens）</label>
+                    <input type="number" min="100" max="4000" step="100" v-model.number="retrievalForm.parent_window_tokens" :class="numInputClass('parent_window_tokens')" />
+                    <p v-if="deviates('parent_window_tokens')" class="text-[10px] text-amber-600">编排：{{ formatDevValue(orchestrationBaseline?.parent_window_tokens) }}</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <!-- 评测 Pipeline 说明 -->
             <div class="px-4 py-3 bg-blue-50 border border-blue-100 rounded-xl text-xs text-blue-700 space-y-1.5">
               <div class="flex items-center gap-1.5 font-semibold text-blue-800">
                 <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
                 </svg>
-                评测 Pipeline 说明（轻量模式）
+                评测 Pipeline 说明
               </div>
-              <div class="flex flex-wrap gap-x-4 gap-y-1">
-                <div class="flex items-center gap-1">
-                  <span class="w-1.5 h-1.5 rounded-full bg-green-500 shrink-0"></span>
-                  <span class="text-green-700 font-medium">执行：</span>
-                  <span>向量检索 · 精排 · LLM 生成答案</span>
-                </div>
-                <div class="flex items-center gap-1">
-                  <span class="w-1.5 h-1.5 rounded-full bg-gray-400 shrink-0"></span>
-                  <span class="text-gray-500 font-medium">跳过：</span>
-                  <span class="text-gray-500">规划检索 · 查询扩展 · 生成自检</span>
-                </div>
-              </div>
-              <p class="text-blue-600 leading-relaxed">跳过的节点在评测中意义有限，减少每题约 2–4 次 LLM 调用，提升吞吐并降低限流风险。</p>
+              <ul class="space-y-1 leading-relaxed">
+                <li>· 检索按所选模式执行；检索参数在发起时快照归档，运行期间修改问答编排不影响本次运行</li>
+                <li>· 评测题为单轮提问（无会话历史），规划检索按「首轮免改写」规则跳过，每题节省一次 LLM 调用</li>
+                <li>· 应答 LLM 仍取问答编排实时配置；评测 LLM（Judge）在创建时已快照归档</li>
+              </ul>
             </div>
 
             <div v-if="createError" class="p-3 text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg">
@@ -405,7 +519,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import PageHead from '@/components/ui/PageHead.vue'
 import Dialog from '@/components/ui/Dialog.vue'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
-import { X, Plus, RefreshCw } from 'lucide-vue-next'
+import { X, Plus, RefreshCw, ChevronDown } from 'lucide-vue-next'
 import MetricScoreCell from '@/components/eval/MetricScoreCell.vue'
 import EvalRunDetailDrawer from '@/components/eval/EvalRunDetailDrawer.vue'
 import {
@@ -413,8 +527,10 @@ import {
   listEvalSets,
 } from '@/services/eval/evalApi'
 import type { EvalRunRead, EvalSetRead } from '@/services/eval/evalApi'
-import { fmtTime, statusLabel } from '@/utils/evalUtils'
+import { statusLabel } from '@/utils/evalUtils'
 import { getLLMConfigs } from '@/services/ai-config/llmConfigApi'
+import { getPromptTemplates } from '@/services/ai-config/promptTemplateApi'
+import type { PromptTemplate } from '@/services/ai-config/promptTemplateApi'
 import { getEmbeddingModels } from '@/services/ai-config/embeddingModelApi'
 import type { LLMConfig } from '@/services/ai-config/llmConfigApi'
 import type { EmbeddingModel } from '@/services/ai-config/embeddingModelApi'
@@ -422,7 +538,8 @@ import { getVectorDatabases } from '@/services/ai-config/vectorDatabaseApi'
 import type { VectorDatabase } from '@/services/ai-config/vectorDatabaseApi'
 import { listCollections } from '@/services/pipeline/collectionApi'
 import type { CollectionInfo } from '@/services/pipeline/collectionApi'
-import { getQAConfigDefaults } from '@/services/qa-config/chatConfigApi'
+import { getQAConfigDefaults, getRetrievalModes } from '@/services/qa-config/chatConfigApi'
+import type { RetrievalMode, RetrievalModeOption } from '@/services/qa-config/chatConfigApi'
 
 const loading = ref(false)
 const runs = ref<EvalRunRead[]>([])
@@ -446,6 +563,7 @@ const evalSets = ref<EvalSetRead[]>([])
 const detailOpen = ref(false)
 const selectedRun = ref<EvalRunRead | null>(null)
 const llmList = ref<LLMConfig[]>([])
+const templateList = ref<PromptTemplate[]>([])
 const embList = ref<EmbeddingModel[]>([])
 const vectorDbs = ref<VectorDatabase[]>([])
 let pollTimer: ReturnType<typeof setInterval> | null = null
@@ -608,12 +726,87 @@ const confirmDelete = async () => {
 const createOpen = ref(false)
 const creating = ref(false)
 const createError = ref('')
+
+// 检索模式选项：后端注册表派生（一次定义、全量可见、分期可用），与问答编排页同源；
+// 注册表接口不可用时退回六模式全可选兜底（mix 收缩语义由后端 fail-open 兜底）
+const modeOptions = ref<RetrievalModeOption[]>(
+  MODE_TABS.map(t => ({ value: t.value, label: t.label, enabled: true, milestone: null, paths: [] }))
+)
+
 const createForm = ref({
   name: '',
   eval_set_id: 0,
   sample_method: 'random' as const,
   sample_size: 10,
+  retrieval_mode: 'hybrid' as RetrievalMode,
 })
+
+const MODE_PATH_LABELS: Record<string, string> = {
+  dense: '向量',
+  sparse: '稀疏',
+  graph_local: '图局部',
+  graph_global: '图全局',
+}
+const selectedModeHint = computed(() => {
+  const opt = modeOptions.value.find(o => o.value === createForm.value.retrieval_mode)
+  const parts = (opt?.paths || []).map(p => MODE_PATH_LABELS[p] ?? p)
+  const paths = parts.length ? `检索路径：${parts.join(' + ')}。` : ''
+  return `${paths}本次运行按所选模式执行并归档，不改动问答编排；图路径在所选集合无图谱产物时自动收缩回混合检索（原因见运行 trace）。`
+})
+
+// ── 检索参数快照：预填问答编排值，可按本次运行调整；发起时整体归档进 run，
+//    执行期不再读实时编排（与问答编排解耦；应答 LLM 仍跟随编排）
+const orchestrationBaseline = ref<Record<string, any> | null>(null)
+const retrievalForm = ref<Record<string, any>>({})
+const advancedOpen = ref(false)
+
+const isHybridMode = computed(() => ['hybrid', 'mix'].includes(createForm.value.retrieval_mode))
+const isGraphMode = computed(() => ['local', 'global', 'graph', 'mix'].includes(createForm.value.retrieval_mode))
+
+const DEVIATION_LABELS: Record<string, string> = {
+  retrieval_mode: '检索模式',
+  retrieve_n: '召回窗口',
+  top_k: '进模型条数',
+  similarity_threshold: '相似度阈值',
+  enable_rerank: '精排',
+  rerank_top_n: '精排保留数',
+  rerank_threshold: '精排阈值',
+  sparse_quota_terms: '稀疏锚点数',
+  sparse_quota_top_k: '锚点保底条数',
+  graph_max_hops: '图展开跳数',
+  graph_result_limit: '图证据块上限',
+  enable_parent_context: '父子块注入',
+  parent_window_tokens: '父块窗口',
+}
+const formatDevValue = (v: unknown): string => {
+  if (v === true) return '开'
+  if (v === false) return '关'
+  if (v === null || v === undefined || v === '') return '未设置'
+  return String(v)
+}
+const retrievalDeviations = computed(() => {
+  const base: Record<string, any> = orchestrationBaseline.value || {}
+  const diffs: Array<{ label: string; from: string; to: string }> = []
+  const baseMode = base.retrieval_mode
+  if (baseMode && createForm.value.retrieval_mode && baseMode !== createForm.value.retrieval_mode) {
+    diffs.push({ label: DEVIATION_LABELS.retrieval_mode, from: formatDevValue(baseMode), to: formatDevValue(createForm.value.retrieval_mode) })
+  }
+  for (const key of Object.keys(DEVIATION_LABELS)) {
+    if (key === 'retrieval_mode') continue
+    if (formatDevValue(base[key]) !== formatDevValue(retrievalForm.value[key])) {
+      diffs.push({ label: DEVIATION_LABELS[key], from: formatDevValue(base[key]), to: formatDevValue(retrievalForm.value[key]) })
+    }
+  }
+  return diffs
+})
+const deviates = (key: string) =>
+  formatDevValue((orchestrationBaseline.value || {})[key]) !== formatDevValue(retrievalForm.value[key])
+const numInputClass = (key: string) => ['w-full px-2.5 py-1.5 border rounded-lg text-sm transition-colors bg-white',
+  deviates(key)
+    ? 'border-amber-300 focus:ring-2 focus:ring-amber-400 focus:border-amber-400'
+    : 'border-gray-300 hover:border-gray-400 focus:ring-2 focus:ring-blue-500 focus:border-blue-400']
+const toggleClass = (on: boolean) => ['px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap',
+  on ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-700 border-gray-300 hover:border-gray-400']
 
 // 评测 LLM：来自问答编排/工具配置，发起页只读展示
 const evalLlmId = ref<number | null>(null)
@@ -641,7 +834,7 @@ const loadRunCollections = async (dbId: number | '') => {
   if (!db) return
   loadingRunCollections.value = true
   try {
-    const res = await listCollections(db.provider, db.vector_db_name, 1, 100)
+    const res = await listCollections(db.provider, db.vector_db_name, 1, 100, false, true)
     if (res.success && res.data) runCollections.value = res.data.items || []
   } catch { /* ignore */ } finally {
     loadingRunCollections.value = false
@@ -667,12 +860,18 @@ const autoMatchEmbedding = (collectionName: string) => {
 const SAMPLE_SIZES = [1, 5, 10, 25, 50, 100, 200]
 
 const openCreate = () => {
+  // 默认跟随当前 Tab 的模式；Tab 指向未上线模式（如 mix·G4）时回落 hybrid
+  const tabMode = modeOptions.value.find(o => o.value === activeTab.value)
   createForm.value = {
     name: '',
     eval_set_id: evalSets.value[0]?.id ?? 0,
     sample_method: 'random',
     sample_size: 10,
+    retrieval_mode: tabMode?.enabled ? tabMode.value : 'hybrid',
   }
+  // 检索参数每次打开发起弹窗都重新预填当前问答编排值（快照基线 = 编排现状）
+  retrievalForm.value = { ...(orchestrationBaseline.value || {}) }
+  advancedOpen.value = false
   runVectorDbId.value = 0
   runCollectionName.value = ''
   runCollections.value = []
@@ -712,10 +911,25 @@ const doCreate = async () => {
       },
       sample_method: createForm.value.sample_method,
       sample_size: createForm.value.sample_size,
+      retrieval_mode: createForm.value.retrieval_mode,
+      // 检索参数整体快照：编排基线 + 本次调整 + 所选模式（后端按 RetrievalConfig 归一化归档）
+      retrieval_snapshot: {
+        ...(orchestrationBaseline.value || {}),
+        ...retrievalForm.value,
+        retrieval_mode: createForm.value.retrieval_mode,
+      },
     })
-    runs.value.unshift(run)
     createOpen.value = false
-    schedulePolling()
+    // run 归档了本次模式；与当前 Tab 不一致时切过去，保证新任务立即可见
+    const runModeValue = (run.collection_config?.retrieval_mode || '').trim()
+    if (runModeValue && runModeValue !== activeTab.value) {
+      activeTab.value = runModeValue
+      page.value = 1
+      await loadPage()
+    } else {
+      runs.value.unshift(run)
+      schedulePolling()
+    }
   } catch (e: any) {
     createError.value = e?.response?.data?.detail || '创建失败'
   } finally {
@@ -734,17 +948,24 @@ const getStatusBadgeClass = (status: string) => {
 }
 
 onMounted(async () => {
-  const [sets, llmResp, embResp, dbResp, qaCfgResp] = await Promise.all([
+  const [sets, llmResp, embResp, dbResp, qaCfgResp, modeResp, tplResp] = await Promise.all([
     listEvalSets(),
     getLLMConfigs(1, 200),
     getEmbeddingModels(1, 200),
     getVectorDatabases(1, 100),
     getQAConfigDefaults().catch(() => null),
+    getRetrievalModes().catch(() => null),
+    getPromptTemplates(1, 200).catch(() => null),
   ])
   evalSets.value = sets
   llmList.value = llmResp.data.items
+  templateList.value = tplResp?.data?.items || []
   embList.value = embResp.data.items
   vectorDbs.value = dbResp.data.items.filter((db: any) => db.enable)
+  if (modeResp?.length) modeOptions.value = modeResp
+  // 检索参数快照基线：当前问答编排的检索配置（发起页预填 + 偏离对比用）
+  const retrievalCfg = qaCfgResp?.data?.retrieval_config
+  orchestrationBaseline.value = retrievalCfg ? ({ ...retrievalCfg } as Record<string, any>) : null
   // 评测 LLM 只读引用：问答编排 → 工具配置 → 评测 LLM
   const evalCfg = (qaCfgResp as any)?.data?.fast_llm_config?.eval
   evalLlmId.value = typeof evalCfg?.llm_config_id === 'number' ? evalCfg.llm_config_id : null

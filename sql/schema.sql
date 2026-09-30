@@ -402,7 +402,8 @@ CREATE TABLE public.eval_runs (
     claimed_at timestamp without time zone,
     heartbeat_at timestamp without time zone,
     judge_llm_parameters jsonb,
-    judge_prompt_template_id integer
+    judge_prompt_template_id integer,
+    retrieval_snapshot jsonb
 );
 
 CREATE INDEX idx_eval_runs_set_id ON public.eval_runs USING btree (eval_set_id);

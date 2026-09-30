@@ -8,6 +8,7 @@ from rag_workbench.rag.services.graph.graph_vector_index import (
     GraphVectorIndex,
     build_index_rows,
     graph_vector_collection_name,
+    is_graph_derived_collection,
 )
 
 
@@ -18,6 +19,19 @@ def test_collection_name_validation():
         graph_vector_collection_name("a" * 40)  # 超长
     with pytest.raises(ValueError):
         graph_vector_collection_name("中文作用域")  # 非法字符
+
+
+def test_is_graph_derived_collection():
+    """命名判定与 graph_vector_collection_name 互逆；知识库选择场景靠它排除摘要集合。"""
+    for gid in ("knowledge_news", "kb", "story_fanren"):
+        name = graph_vector_collection_name(gid)
+        assert is_graph_derived_collection(name)
+        # 逆误判检查：去掉后缀的原知识库名不能被排除
+        assert not is_graph_derived_collection(gid)
+    assert not is_graph_derived_collection("knowledge_news_v2")
+    assert not is_graph_derived_collection("")
+    assert not is_graph_derived_collection("graphrag")  # 仅后缀本身，非 {graph_id}_graphrag
+    assert is_graph_derived_collection("  Knowledge_News_GraphRag  ")  # 大小写与空白容错
 
 
 def test_build_rows_entity_and_community():

@@ -73,6 +73,11 @@ async def create_run(
     collection_config = dict(data.collection_config)
     if data.retrieval_mode:
         collection_config["retrieval_mode"] = data.retrieval_mode
+    # 检索快照（评测与编排解耦）：已由 DTO validator 按 RetrievalConfig 归一化，
+    # 执行期整体覆盖实时编排；retrieval_mode 双写进快照保持自洽
+    retrieval_snapshot = dict(data.retrieval_snapshot) if data.retrieval_snapshot else None
+    if retrieval_snapshot is not None and data.retrieval_mode:
+        retrieval_snapshot["retrieval_mode"] = data.retrieval_mode
     # 只落库 pending：执行由独立 eval worker 进程领取（API 进程不再承载评测负载）
     return await svc.create_run(
         eval_set_id=data.eval_set_id,
@@ -82,6 +87,7 @@ async def create_run(
         sample_config=build_sample_config(data.sample_method, data.sample_size),
         judge_llm_parameters=judge_llm_parameters,
         judge_prompt_template_id=judge_prompt_template_id,
+        retrieval_snapshot=retrieval_snapshot,
     )
 
 

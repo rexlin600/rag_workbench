@@ -1,4 +1,5 @@
 import api from '../axios'
+import type { RetrievalMode } from '../qa-config/chatConfigApi'
 
 // ─── Eval Sets ─────────────────────────────────────────────────────────────
 
@@ -109,8 +110,12 @@ export interface EvalRunRead {
   name: string | null
   llm_config_id: number | null
   judge_prompt_template_id?: number | null
+  /** 创建时快照的 Judge LLM 参数覆盖（如 temperature） */
+  judge_llm_parameters?: Record<string, unknown> | null
   collection_config: EvalRunCollectionConfig | null
   sample_config?: EvalRunSampleConfig | null
+  /** 创建时冻结的检索编排快照；null = 旧 run 跟随实时编排 */
+  retrieval_snapshot?: Record<string, unknown> | null
   status: 'pending' | 'running' | 'done' | 'failed'
   total_items: number
   scored_items: number
@@ -154,6 +159,13 @@ export interface EvalRunCreate {
   collection_config: EvalRunCollectionConfig
   sample_method?: 'random'
   sample_size?: number
+  /** 检索模式覆盖（路径预设）；缺省跟随当前问答编排，归档进 run 的 collection_config */
+  retrieval_mode?: RetrievalMode
+  /**
+   * 检索编排参数快照（字段同问答编排 RetrievalConfig；发起页预填编排值可按 run 调整）。
+   * 归档进 run，执行期整体覆盖实时编排，实现评测与问答编排解耦；缺省 = 跟随实时编排
+   */
+  retrieval_snapshot?: Record<string, unknown>
 }
 
 export interface EvalRunItemRead {

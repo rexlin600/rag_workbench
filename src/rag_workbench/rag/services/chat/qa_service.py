@@ -4,6 +4,7 @@
 """
 
 import asyncio
+import copy
 import difflib
 import json
 import logging
@@ -38,6 +39,7 @@ from rag_workbench.rag.services.retrieval.graph_global_retrieve import (
     retrieve_global_evidence,
 )
 from rag_workbench.rag.services.retrieval.graph_retrieve import retrieve_graph_evidence
+from rag_workbench.rag.services.retrieval.graph_source_enrich import build_source_store
 from rag_workbench.rag.services.retrieval.search_service import create_embed_fn
 from rag_workbench.rag.graph.pipeline_steps import (
     DEFAULT_RETRIEVAL_MODE,
@@ -73,6 +75,26 @@ MAX_CONTEXT_DOCS = int(os.getenv("MAX_CONTEXT_DOCS", "50"))
 REWRITE_SKIP_NO_HISTORY = os.getenv("REWRITE_SKIP_NO_HISTORY", "1").strip().lower() not in {
     "0", "false", "no", "off",
 }
+
+
+def _merge_retrieval_overrides(retrieval_config: Any, overrides: Any) -> Any:
+    """把请求级检索覆盖合并进编排 RetrievalConfig，返回新实例。
+
+    评测按 run 快照传入（retrieval_overrides），字段语义与 RetrievalConfig
+    一致（extra=forbid，未知字段直接抛错）。不修改传入对象——resolve_active
+    的结果来自模块级 TTL 缓存且被并发请求共享，原地改动会串味。无覆盖时
+    原样返回（零开销，兼容 SimpleNamespace 测试桩）。
+    """
+    if not isinstance(overrides, dict) or not overrides:
+        return retrieval_config
+    from rag_workbench.schemas.configuration.dto.qa_config_sections_dto import RetrievalConfig
+
+    base = (
+        retrieval_config.model_dump()
+        if hasattr(retrieval_config, "model_dump")
+        else dict(vars(retrieval_config))
+    )
+    return RetrievalConfig.model_validate({**base, **overrides})
 
 # 应答侧短期记忆（{{history}}）安全上限：调用方负责裁剪，服务端只做兜底，
 # 防止超大 conversation_history 挤占检索证据的 token 预算。
@@ -680,10 +702,33 @@ class DocumentQAService:
             else None
         )
 
-        # Step 0: 解析默认配置（JSONB）。检索策略始终用编排实时值，快照只锁库身份。
+        # Step 0: 解析默认配置（JSONB）。检索策略默认取编排实时值；请求级
+        # retrieval_overrides（评测按 run 快照）按字段覆盖，快照另锁库身份。
         await recorder.start("resolve_config", "正在加载问答编排")
         resolved = await QAConfigResolver(self.session).resolve_active()
         retrieval_config = resolved.retrieval_config
+        # 合并发生在 TTL 缓存之后：浅拷贝 resolved 再替换顶层字段，
+        # 缓存中的共享实例不受影响；rerank 开关/模型被覆盖时按快照重解析
+        merged_config = _merge_retrieval_overrides(
+            retrieval_config, getattr(request, "retrieval_overrides", None)
+        )
+        if merged_config is not retrieval_config:
+            resolved = copy.copy(resolved)
+            retrieval_config = resolved.retrieval_config = merged_config
+            if merged_config.enable_rerank and merged_config.rerank_model_id:
+                current_rerank_id = (
+                    resolved.rerank_model.id if resolved.rerank_model is not None else None
+                )
+                if current_rerank_id != merged_config.rerank_model_id:
+                    from rag_workbench.rag.services.configuration.rerank_config_service import (
+                        RerankConfigService,
+                    )
+
+                    resolved.rerank_model = await RerankConfigService(self.session).get_by_id(
+                        merged_config.rerank_model_id
+                    )
+            else:
+                resolved.rerank_model = None
         # 模式解析：请求级覆盖 > 编排默认；可用性按路径 = 产物登记表
         # （graph_local ← stage=graph；graph_global ← stage=graph_community）
         graph_paths_available = await _graph_paths_available(self.session, graph_scope)
@@ -720,8 +765,14 @@ class DocumentQAService:
         await recorder.emit_plan(build_pipeline_plan(resolved, mode_ctx))
 
         # Step 0.5/Step 1a/Step 2 意图分类 + 规划检索（首 Token 优化后的一体编排）
+        # force_rag（评测请求）落地 schema 契约：跳过意图分类与自适应早退，
+        # 防止 no_retrieval 意图导致 contexts 为空污染 RAGAS 统计
         adaptive_routing = getattr(retrieval_config, "adaptive_routing", None)
-        adaptive_enabled = adaptive_routing is not None and getattr(adaptive_routing, "enabled", False)
+        adaptive_enabled = (
+            adaptive_routing is not None
+            and getattr(adaptive_routing, "enabled", False)
+            and not getattr(request, "force_rag", False)
+        )
 
         # 重写上下文（纯本地计算，先备好，供并行分支共用）
         memory_context = request.memory_context or ""
@@ -836,8 +887,19 @@ class DocumentQAService:
         graph_fail_reasons: List[str] = []
         if "graph_local" in mode_ctx["mode_paths"]:
             await recorder.start("graph_retrieve", "正在执行图检索")
+            # G4 P0-A：源文回捞用的向量库策略（按 embedding_id 反查文档集合；
+            # 装配失败返回 None → 富化跳过，不影响图检索本身）
+            graph_source_store = (
+                await build_source_store(
+                    request.provider, request.vector_db_name, self.session
+                )
+                if getattr(retrieval_config, "graph_source_enrich", True)
+                else None
+            )
             graph_items, graph_trace = await retrieve_graph_evidence(
-                query_text, retrieval_config, graph_scope
+                query_text, retrieval_config, graph_scope,
+                source_store=graph_source_store,
+                source_collection=request.collection_name,
             )
             graph_must_recall.extend(graph_items)
             graph_status = graph_trace.get("status")
