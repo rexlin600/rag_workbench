@@ -78,7 +78,10 @@ class InMemoryGraphStorage(BaseGraphStorage):
             candidates = [str(data.get("name") or "")] + [
                 str(a) for a in (data.get("aliases") or [])
             ]
-            if any(c.strip().lower() in wanted for c in candidates):
+            lowered = [c.strip().lower() for c in candidates if c]
+            if any(c in wanted for c in lowered) or any(
+                c and any(c in alias for alias in lowered[1:]) for c in wanted
+            ):
                 hits.append((nid, dict(data)))
         return hits
 

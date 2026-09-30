@@ -82,6 +82,9 @@ LINK_BY_NAME = """
 MATCH (e:Entity {graph_id: $graph_id})
 WHERE toLower(e.name) IN $names
    OR ANY(a IN coalesce(e.aliases, []) WHERE toLower(a) IN $names)
+   // 别名包含匹配（兜底）：问句常用简称/敬称——如问「天哭」而别名为
+   // 「天哭先生」，精确匹配命不中；别名 ⊇ 候选即命中（name 精确仍是主路径）
+   OR ANY(a IN coalesce(e.aliases, []) WHERE ANY(n IN $names WHERE toLower(a) CONTAINS n))
 RETURN e.id AS id, e.name AS name, e.type AS type,
        coalesce(e.aliases, []) AS aliases, properties(e) AS props
 """

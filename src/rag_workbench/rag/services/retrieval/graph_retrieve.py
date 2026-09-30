@@ -93,11 +93,17 @@ def link_query_entities(
         }
 
     lowered = (query_text or "").lower()
-    # 每个实体取其在问句中的最佳命中跨度（位置最早、名字最长）
+    # 每个实体取其在问句中的最佳命中跨度（位置最早、名字最长）。
+    # 别名包含匹配的跨度回退：实体经「别名 ⊇ 候选」命中时（如问「天哭」
+    # 命中别名「天哭先生」），完整别名不在问句中——改用被包含的候选子串
+    # 在问句中的位置作跨度，保证该实体不被丢弃且参与去重叠
+    candidate_pool = sorted({n.lower() for n in names if n}, key=len, reverse=True)
     spans: List[Tuple[int, int, Any]] = []  # (start, -length, entity)
+    matched_variant: Dict[str, str] = {}  # entity_id -> 问句命中的变体/子串
     for ent in linked:
         variants = [str(ent.name or "")] + [str(a) for a in (ent.aliases or []) if a]
         best: Optional[Tuple[int, int]] = None  # (start, length)
+        best_variant = ""
         for v in variants:
             if not v:
                 continue
@@ -107,8 +113,23 @@ def link_query_entities(
             length = len(v)
             if best is None or idx < best[0] or (idx == best[0] and length > best[1]):
                 best = (idx, length)
+                best_variant = v
+        if best is None:
+            variant_lows = [v.lower() for v in variants if v]
+            for cand in candidate_pool:
+                if not any(cand in v for v in variant_lows):
+                    continue
+                idx = lowered.find(cand)
+                if idx >= 0:
+                    best = (idx, len(cand))
+                    # 包含回退：以包含该候选的最短变体作指代注（更贴近问句称呼）
+                    best_variant = min(
+                        (v for v in variants if cand in v.lower()), key=len, default=cand,
+                    )
+                    break
         if best is not None:
             spans.append((best[0], -best[1], ent))
+            matched_variant[ent.id] = best_variant
 
     # 贪心去重叠：位置早者优先，同位置长跨度优先
     spans.sort(key=lambda s: (s[0], s[1]))
@@ -126,8 +147,14 @@ def link_query_entities(
         "strategy": "exact+deoverlap",
         "candidates": len(names),
         "linked": len(linked),
+        "matched_variants": matched_variant,
         "selected": [
-            {"name": e.name, "type": getattr(e, "type", ""), "id": e.id}
+            {
+                "name": e.name,
+                "type": getattr(e, "type", ""),
+                "id": e.id,
+                "matched": matched_variant.get(e.id, e.name),
+            }
             for e in selected
         ],
     }
@@ -219,6 +246,23 @@ def _collect_sync(
     blocks = adapter.serialize_subgraph(
         graph_id, Subgraph(entities=list(ent_map.values()), relations=selected)
     )[:limit]
+    # 指代注：问句用别名/简称命中而证据块用规范名时（问「天哭」、块写
+    # 「黑袍人」），模型无从建立同一性——在规范名首次出现处标注问句称呼
+    for ent in linked:
+        matched = (link_trace.get("matched_variants") or {}).get(ent.id, "")
+        name = ent.name or ""
+        if (
+            matched
+            and matched != name
+            and matched.lower() not in name.lower()
+            and name.lower() not in matched.lower()
+        ):
+            for block in blocks:
+                if name in block.content:
+                    block.content = block.content.replace(
+                        name, f"{name}（即问句中的「{matched}」）", 1
+                    )
+                    break
     timings["serialize_ms"] = round((time.perf_counter() - t2) * 1000, 1)
 
     items: List[VectorSearchResultItem] = []

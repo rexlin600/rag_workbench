@@ -278,3 +278,42 @@ async def test_pair_edges_not_duplicated_in_pool():
     kill_like = [i for i in items if "师承" in i.content]
     assert len(kill_like) == 1  # r1 只出现一次（直达边与展开边按 id 去重）
     assert trace["link"]["pair_edges"] == 1  # 双实体链接 → 直达边专查命中 1 条
+
+
+async def test_alias_contains_match_links_short_reference():
+    """别名包含匹配：问句用简称（天哭），别名为全称（天哭先生）也能链接。"""
+    adapter = GraphDomainAdapter(InMemoryGraphStorage())
+    adapter.upsert_entities("kb1", [
+        Entity(id="a", name="韩立", type="人物", sources=[SRC]),
+        Entity(id="b", name="黑袍人", type="人物", aliases=["天哭先生"], sources=[SRC]),
+    ])
+    adapter.upsert_relations("kb1", [
+        Relation(id="rk", type="击杀", from_entity_id="a", to_entity_id="b", sources=[SRC]),
+    ])
+    items, trace = await retrieve_graph_evidence(
+        "韩立如何击杀天哭", _retrieval_config(graph_id="kb1"), adapter=adapter
+    )
+    link_trace = trace["link"]
+    linked_names = {s["name"] for s in link_trace["selected"]}
+    assert linked_names == {"韩立", "黑袍人"}, f"简称应经别名包含命中: {linked_names}"
+    assert link_trace["pair_edges"] == 1
+    assert any("击杀" in i.content for i in items)
+
+
+async def test_coreference_annotation_for_alias_linked_entity():
+    """指代注：别名包含命中的实体，证据块规范名处标注问句称呼（模型可建立同一性）。"""
+    adapter = GraphDomainAdapter(InMemoryGraphStorage())
+    adapter.upsert_entities("kb1", [
+        Entity(id="a", name="韩立", type="人物", sources=[SRC]),
+        Entity(id="b", name="黑袍人", type="人物", aliases=["天哭先生"], sources=[SRC]),
+    ])
+    adapter.upsert_relations("kb1", [
+        Relation(id="rk", type="击杀", from_entity_id="a", to_entity_id="b", sources=[SRC]),
+    ])
+    items, trace = await retrieve_graph_evidence(
+        "韩立如何击杀天哭", _retrieval_config(graph_id="kb1"), adapter=adapter
+    )
+    top = items[0].content.replace("\n", " ")
+    assert "黑袍人（即问句中的「天哭先生" in top or "黑袍人（即问句中的「天哭」" in top
+    # 规范名与问句称呼一致的实体（韩立）不加注
+    assert "韩立（即问句" not in top
