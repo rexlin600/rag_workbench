@@ -59,9 +59,9 @@
           <table class="w-full border-collapse">
             <thead>
               <tr class="border-b border-gray-200 bg-gray-50/50 hover:bg-gray-50/80">
-                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">名称</th>
-                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">模式</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">数据集</th>
+                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">任务名称</th>
+                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">模式</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">状态</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">进度</th>
                 <th class="px-4 text-left align-middle font-medium text-gray-700" style="height:52px">
@@ -94,14 +94,15 @@
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
               <tr v-for="run in runs" :key="run.id" class="border-b border-gray-200 transition-colors hover:bg-gray-50/50">
+                <td class="h-12 px-4 align-middle text-sm text-gray-600 max-w-[140px] truncate" :title="setName(run.eval_set_id)">
+                  {{ setName(run.eval_set_id) }}
+                </td>
                 <td class="h-12 px-4 align-middle text-sm max-w-[180px] truncate" :title="run.name || `运行 #${run.id}`">
                   {{ run.name || `运行 #${run.id}` }}
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
                   <span v-if="runMode(run)" class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold border" :class="runModeClass(runMode(run))">{{ runMode(run) }}</span>
                   <span v-else class="text-xs text-gray-300" title="G1a 前的旧运行，未归档模式（实际为编排默认）">—</span>
-                </td><td class="h-12 px-4 align-middle text-sm text-gray-600 max-w-[140px] truncate" :title="setName(run.eval_set_id)">
-                  {{ setName(run.eval_set_id) }}
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
                   <span :class="getStatusBadgeClass(run.status)" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border">
