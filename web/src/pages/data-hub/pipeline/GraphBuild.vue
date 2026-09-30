@@ -91,26 +91,6 @@
             <option value="vanished">已缺失</option>
             <option value="orphan">已残留</option>
           </select>
-          <div class="flex items-center gap-1.5 pl-3 ml-1 border-l border-gray-200">
-            <button
-              class="px-3 py-1.5 text-sm font-semibold text-white bg-indigo-600 border border-indigo-600 rounded-md hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1"
-              :disabled="jobRunning"
-              @click="openBuild()"
-            >
-              <span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-white/25 text-[10px]">1</span>
-              构建图谱
-            </button>
-            <span class="text-gray-300" title="先有图谱，再建社区（社区构建以整库图谱为输入）">→</span>
-            <button
-              class="px-3 py-1.5 text-sm font-semibold text-indigo-700 bg-white border border-indigo-300 rounded-md hover:bg-indigo-50 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1"
-              :disabled="jobRunning || !communityReady"
-              :title="communityReady ? '基于已构建图谱做 Leiden 社区划分与摘要，供 global/graph 检索' : '先完成①图谱构建，社区构建以图谱为输入'"
-              @click="openCommunity()"
-            >
-              <span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-indigo-100 text-[10px] font-bold">2</span>
-              构建社区
-            </button>
-          </div>
           <div class="ml-auto flex items-center gap-3">
             <span v-if="buildStateLine" class="text-xs text-gray-400 whitespace-nowrap" v-html="buildStateLine"></span>
             <button
@@ -121,6 +101,26 @@
             </button>
             <span v-if="statsLine" class="text-sm text-gray-500 whitespace-nowrap" v-html="statsLine"></span>
             <span v-if="selectedStagesLine" class="text-sm text-gray-500 whitespace-nowrap" v-html="selectedStagesLine"></span>
+            <div class="flex items-center gap-1.5 pl-3 border-l border-gray-200">
+              <button
+                class="px-3 py-1.5 text-sm font-semibold text-white bg-indigo-600 border border-indigo-600 rounded-md hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1"
+                :disabled="jobRunning"
+                @click="openBuild()"
+              >
+                <span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-white/25 text-[10px]">1</span>
+                构建图谱
+              </button>
+              <span class="text-gray-300" title="先有图谱，再建社区（社区构建以整库图谱为输入）">→</span>
+              <button
+                class="px-3 py-1.5 text-sm font-semibold text-indigo-700 bg-white border border-indigo-300 rounded-md hover:bg-indigo-50 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1"
+                :disabled="jobRunning || !communityReady"
+                :title="communityReady ? '基于已构建图谱做 Leiden 社区划分与摘要，供 global/graph 检索' : '先完成①图谱构建，社区构建以图谱为输入'"
+                @click="openCommunity()"
+              >
+                <span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-indigo-100 text-[10px] font-bold">2</span>
+                构建社区
+              </button>
+            </div>
           </div>
         </div>
 
