@@ -324,6 +324,12 @@ export interface GraphBuildDoneEvent {
   cleaned?: number
   failed?: number
   mode?: string
+  /** 社区构建（graph_community）done 载荷字段 */
+  communities?: number
+  summarized?: number
+  merged_descriptions?: number
+  duration_seconds?: number
+  vector?: { collection?: string; rows?: number; entities?: number; communities_with_summary?: number }
   items?: { doc: string; action: string; entities?: number; relations?: number; llm_tokens?: number; error?: string }[]
   [key: string]: unknown
 }
@@ -363,6 +369,47 @@ export async function* startGraphBuildStream(
     yield {
       type: 'error',
       message: error instanceof Error ? error.message : '提交图谱构建任务失败',
+    }
+  }
+}
+
+
+// ── 社区构建（G3：Leiden 社区 + 多级摘要 + 双向量化）─────────────
+
+export interface GraphCommunityRequest {
+  collection_name: string
+  /** 摘要层级：top=顶层 / top2=前两层 / all=全部层级 */
+  summarize_levels?: 'top' | 'top2' | 'all'
+  /** Leiden 细分阈值：≥该成员数的社区递归细分 */
+  max_cluster_size?: number
+  /** 摘要门槛：<该成员数的社区不生成摘要（向量由实体描述覆盖） */
+  min_community_size?: number
+  concurrency?: number
+}
+
+/** 提交社区构建任务并轮询进度（图谱构建同款模式；仅任务提交，执行在 worker） */
+export async function* startGraphCommunityStream(
+  request: GraphCommunityRequest,
+  signal?: AbortSignal,
+): AsyncGenerator<GraphBuildStreamEvent, void, unknown> {
+  const formData = new FormData()
+  formData.append('collection_name', request.collection_name)
+  if (request.summarize_levels) formData.append('summarize_levels', request.summarize_levels)
+  if (request.max_cluster_size) formData.append('max_cluster_size', String(request.max_cluster_size))
+  if (request.min_community_size) formData.append('min_community_size', String(request.min_community_size))
+  if (request.concurrency) formData.append('concurrency', String(request.concurrency))
+  try {
+    const job = await submitPipelineJob('graph_community', formData)
+    for await (const event of watchPipelineJob<GraphBuildStreamEvent>(job.id, signal)) {
+      if ((event as { type?: string }).type === 'snapshot') continue
+      if (event.type === 'done' || event.type === 'error') markJobFinished('graph_community')
+      yield event
+    }
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return
+    yield {
+      type: 'error',
+      message: error instanceof Error ? error.message : '提交社区构建任务失败',
     }
   }
 }

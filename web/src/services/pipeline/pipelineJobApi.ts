@@ -7,7 +7,7 @@ import { createLogger } from '@/utils/logger'
 
 const logger = createLogger('pipelineJobApi')
 
-export type PipelineJobType = 'load' | 'chunk' | 'embed' | 'store' | 'graph'
+export type PipelineJobType = 'load' | 'chunk' | 'embed' | 'store' | 'graph' | 'graph_community'
 export type PipelineJobStatus = 'queued' | 'running' | 'done' | 'error'
 
 export interface PipelineJobInfo {
@@ -63,6 +63,7 @@ const JOB_SUBMIT_PATH: Record<Exclude<PipelineJobType, 'load'>, string> = {
   embed: 'embed',
   store: 'store',
   graph: 'graph-extract',
+  graph_community: 'graph-community',
 }
 
 export async function submitPipelineJob(

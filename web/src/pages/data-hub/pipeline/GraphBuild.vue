@@ -31,6 +31,15 @@
             <Share2 class="w-4 h-4" />
             <span>构建图谱</span>
           </button>
+          <button
+            type="button"
+            class="btn flex items-center gap-1.5"
+            :disabled="jobRunning"
+            @click="openCommunity()"
+          >
+            <Network class="w-4 h-4" />
+            <span>构建社区</span>
+          </button>
         </div>
       </template>
     </PageHead>
@@ -64,7 +73,7 @@
       >
         <div class="min-w-0">
           <div>
-            <span class="text-sm font-semibold text-emerald-800">{{ doneSummaryPayload.dry_run ? '试运行完成' : '构建完成' }}</span>
+            <span class="text-sm font-semibold text-emerald-800">{{ doneSummaryPayload.community ? '社区构建完成' : doneSummaryPayload.dry_run ? '试运行完成' : '构建完成' }}</span>
             <span class="text-sm text-emerald-700"> · {{ doneSummaryText }}</span>
           </div>
           <div v-if="dryRunArtifact" class="mt-1 text-xs text-emerald-600 break-all">
@@ -621,6 +630,52 @@
       </template>
     </Dialog>
 
+    <!-- 社区构建（G3）：既有图谱 → Leiden 层次化社区 → 多级摘要 → 双向量化 -->
+    <Dialog v-model:visible="communityOpen" title="构建社区（G3）" width="max-w-xl">
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">目标知识库</label>
+          <select v-model="communityForm.collection" class="input w-full">
+            <option value="" disabled>选择知识库（须已完成图谱构建）</option>
+            <option v-for="c in communityCollections" :key="c" :value="c">{{ c }}</option>
+          </select>
+          <p class="mt-1 text-xs text-gray-400">社区构建作用于整库图谱（graph_id = 知识库），不选产物；构建后 global / graph 检索模式的 graph_global 路径可用。</p>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">摘要层级</label>
+            <select v-model="communityForm.summarize_levels" class="input w-full">
+              <option value="top">仅顶层（最快）</option>
+              <option value="top2">前两层（推荐）</option>
+              <option value="all">全部层级</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">LLM 并发</label>
+            <input v-model.number="communityForm.concurrency" type="number" min="1" max="32" class="input w-full" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">细分阈值（≥成员数递归细分）</label>
+            <input v-model.number="communityForm.max_cluster_size" type="number" min="10" max="5000" class="input w-full" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">摘要门槛（≥成员数才摘要）</label>
+            <input v-model.number="communityForm.min_community_size" type="number" min="1" max="1000" class="input w-full" />
+          </div>
+        </div>
+        <p class="text-xs text-gray-500 bg-gray-50 rounded-lg p-3">
+          流程：P3.5 实体描述合并 → Leiden 层次化社区 → 社区摘要（模板 21）→ 实体描述与社区摘要向量化入独立集合。
+          重跑幂等：社区 ID 与缓存键为内容哈希，同图重跑摘要零 token。
+        </p>
+      </div>
+      <template #footer>
+        <button type="button" class="btn" @click="communityOpen = false">取消</button>
+        <button type="button" class="btn btn-primary" :disabled="!communityForm.collection" @click="submitCommunity">
+          提交社区构建
+        </button>
+      </template>
+    </Dialog>
+
     <DeleteConfirmDialog
       v-model:visible="cleanupVisible"
       title="清理图谱贡献"
@@ -632,7 +687,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { History, RefreshCw, Share2 } from 'lucide-vue-next'
+import { History, Network, RefreshCw, Share2 } from 'lucide-vue-next'
 import PageHead from '@/components/ui/PageHead.vue'
 import Dialog from '@/components/ui/Dialog.vue'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
@@ -645,6 +700,7 @@ import {
   getGraphSchemaDefaults,
   getGraphStatus,
   startGraphBuildStream,
+  startGraphCommunityStream,
   upsertGraphSchemaType,
   type GraphBuildState,
   type GraphBuildStreamEvent,
@@ -731,7 +787,13 @@ function historyStatusClass(status: PipelineJobStatus) {
 async function loadHistory() {
   historyLoading.value = true
   try {
-    historyJobs.value = await listPipelineJobs({ job_type: 'graph', limit: 100 })
+    const [graphJobs, communityJobs] = await Promise.all([
+      listPipelineJobs({ job_type: 'graph', limit: 100 }),
+      listPipelineJobs({ job_type: 'graph_community', limit: 100 }),
+    ])
+    historyJobs.value = [...graphJobs, ...communityJobs].sort(
+      (a, b) => (b.created_at || '').localeCompare(a.created_at || ''),
+    )
   } catch (e) {
     const msg = e instanceof Error ? e.message : String.fromCharCode(0x52a0, 0x8f7d, 0x6784, 0x5efa, 0x5386, 0x53f2, 0x5931, 0x8d25)
     toast.error(msg)
@@ -1226,6 +1288,63 @@ async function submitBuild(dryRun: boolean) {
   }
 }
 
+// ── 社区构建（G3：整库图谱 → 社区/摘要/量化）────────────────
+const communityOpen = ref(false)
+const communityForm = reactive({
+  collection: '',
+  summarize_levels: 'top2' as 'top' | 'top2' | 'all',
+  max_cluster_size: 100,
+  min_community_size: 5,
+  concurrency: 8,
+})
+const communityCollections = computed(() => {
+  // 有图谱产物/状态的知识库即社区构建候选（collections 来自图谱状态聚合）
+  const set = new Set<string>(collections.value || [])
+  for (const s of buildStates.value) if (s.graph_id) set.add(s.graph_id)
+  return Array.from(set).sort()
+})
+
+function openCommunity() {
+  if (collectionFilter.value) communityForm.collection = collectionFilter.value
+  communityOpen.value = true
+}
+
+async function submitCommunity() {
+  const collection = (communityForm.collection || '').trim()
+  if (!collection) {
+    toast.warning('请选择目标知识库')
+    return
+  }
+  communityOpen.value = false
+  for await (const event of startGraphCommunityStream({
+    collection_name: collection,
+    summarize_levels: communityForm.summarize_levels,
+    max_cluster_size: communityForm.max_cluster_size,
+    min_community_size: communityForm.min_community_size,
+    concurrency: communityForm.concurrency,
+  })) {
+    applyCommunityEvent(event)
+  }
+}
+
+function applyCommunityEvent(event: GraphBuildStreamEvent) {
+  if (event.type === 'progress') {
+    jobRunning.value = true
+    progressValue.value = event.value ?? 0
+    progressMessage.value = event.message ?? ''
+  } else if (event.type === 'done') {
+    jobRunning.value = false
+    progressValue.value = 100
+    doneSummary.value = { ...(event as Record<string, unknown>), community: true }
+    toast.success('社区构建任务完成')
+    loadStatus()
+  } else if (event.type === 'error') {
+    jobRunning.value = false
+    toast.error(event.message || '社区构建任务失败')
+    loadStatus()
+  }
+}
+
 // ── 清理（产物已消失 → 对账扣减，0 token）──────────────────
 const cleanupVisible = ref(false)
 const cleanupTarget = ref<GraphStatusItem | null>(null)
@@ -1321,6 +1440,15 @@ function applyStreamEvent(event: GraphBuildStreamEvent) {
 const doneSummaryText = computed(() => {
   if (doneSummary.value === null) return ''
   const d = doneSummaryPayload.value
+  if (d.community) {
+    const parts: string[] = []
+    if (d.communities != null) parts.push(`${d.communities} 个社区`)
+    if (d.summarized != null) parts.push(`${d.summarized} 份摘要`)
+    const vector = d.vector as { rows?: number } | undefined
+    if (vector?.rows != null) parts.push(`${vector.rows} 行向量`)
+    if (d.duration_seconds != null) parts.push(`耗时 ${d.duration_seconds}s`)
+    return parts.join(' · ')
+  }
   const parts: string[] = []
   const items = (d.items as { doc: string; action: string; entities?: number; relations?: number; llm_tokens?: number; error?: string }[] | undefined) ?? []
   const built = items.filter((i) => i.action === 'build' || i.action === 'rebuild')
@@ -1348,11 +1476,17 @@ function applySnapshot(job: PipelineJobInfo) {
 }
 
 const { resume } = useResumePipelineJob<GraphBuildStreamEvent>('graph', applyStreamEvent, applySnapshot)
+const { resume: resumeCommunity } = useResumePipelineJob<GraphBuildStreamEvent>(
+  'graph_community',
+  applyCommunityEvent,
+  applySnapshot,
+)
 
 onMounted(() => {
   loadStatus()
   loadDefaults()
   resume()
+  resumeCommunity()
 })
 </script>
 
