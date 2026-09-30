@@ -129,3 +129,78 @@ DELETE_CHUNK_NODES = """
 MATCH (c:Chunk {graph_id: $graph_id, doc_id: $doc_id})
 DETACH DELETE c
 """
+
+# ── 社区（G3）：Community 节点 + IN_COMMUNITY 成员边 ──────────────────────
+
+UPSERT_COMMUNITY_BATCH = """
+UNWIND $rows AS row
+MERGE (c:Community {graph_id: $graph_id, id: row.id})
+SET c.level = row.level,
+    c.parent_id = row.parent_id,
+    c.title = row.title,
+    c.summary = row.summary,
+    c.size = size(row.entity_ids)
+WITH c, row
+UNWIND row.entity_ids AS eid
+MATCH (e:Entity {graph_id: $graph_id, id: eid})
+MERGE (e)-[m:IN_COMMUNITY]->(c)
+SET m.level = row.level
+"""
+
+# 社区摘要回填（检测先行落社区，摘要生成后按 id 补写）
+UPDATE_COMMUNITY_SUMMARY = """
+MATCH (c:Community {graph_id: $graph_id, id: $id})
+SET c.title = $title, c.summary = $summary
+"""
+
+DELETE_COMMUNITIES = """
+MATCH (c:Community {graph_id: $graph_id})
+DETACH DELETE c
+"""
+
+GET_COMMUNITIES = """
+MATCH (c:Community {graph_id: $graph_id})
+WHERE $level IS NULL OR c.level = $level
+RETURN c.id AS id, c.level AS level, c.parent_id AS parent_id,
+       c.title AS title, c.summary AS summary, c.size AS size
+ORDER BY c.level ASC, c.size DESC, c.id ASC
+LIMIT $limit
+"""
+
+GET_COMMUNITY_CHILDREN = """
+MATCH (c:Community {graph_id: $graph_id, parent_id: $parent_id})
+RETURN c.id AS id, c.level AS level, c.parent_id AS parent_id,
+       c.title AS title, c.summary AS summary, c.size AS size
+ORDER BY c.size DESC, c.id ASC
+"""
+
+GET_COMMUNITY_ENTITIES = """
+MATCH (e:Entity {graph_id: $graph_id})-[:IN_COMMUNITY]->(c:Community {graph_id: $graph_id, id: $id})
+RETURN e.id AS id, properties(e) AS data
+LIMIT $limit
+"""
+
+COMMUNITY_STATS = """
+MATCH (c:Community {graph_id: $graph_id})
+RETURN c.level AS level, count(c) AS communities
+ORDER BY c.level ASC
+"""
+
+# P3.5 描述合并回写：按实体 id 批量覆盖单一 description
+UPDATE_ENTITY_DESCRIPTIONS = """
+UNWIND $rows AS row
+MATCH (e:Entity {graph_id: $graph_id, id: row.id})
+SET e.description = row.description
+"""
+
+# 全量快照（社区检测输入）：实体 + 带作用域的关系（SOURCED_FROM 无 graph_id 自然排除）
+SNAPSHOT_ENTITIES = """
+MATCH (e:Entity {graph_id: $graph_id})
+RETURN e.id AS id, properties(e) AS data
+"""
+
+SNAPSHOT_RELATIONS = """
+MATCH (a:Entity {graph_id: $graph_id})-[r]->(b:Entity {graph_id: $graph_id})
+WHERE r.graph_id = $graph_id
+RETURN r.id AS id, a.id AS from_id, b.id AS to_id, properties(r) AS data
+"""

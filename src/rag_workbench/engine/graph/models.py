@@ -53,3 +53,21 @@ class GraphContextBlock:
 class Subgraph:
     entities: List[Entity] = field(default_factory=list)
     relations: List[Relation] = field(default_factory=list)
+
+
+@dataclass
+class Community:
+    """Leiden 层次化社区（G3）。
+
+    层次口径对齐 graspologic hierarchical_leiden：level 0 为全图首划分
+    （最粗），成员数 ≥ max_cluster_size 的社区在 level+1 递归细分，
+    parent_id 指向上层社区。id 取成员排序哈希（确定性 ID 风格与实体一致），
+    图谱与摘要向量集合按 id 幂等重建。
+    """
+
+    id: str
+    level: int
+    parent_id: Optional[str] = None
+    title: str = ""
+    summary: str = ""
+    entity_ids: List[str] = field(default_factory=list)

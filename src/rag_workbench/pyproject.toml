@@ -109,6 +109,8 @@ dependencies = [
     # Eval
     "ragas>=0.3,<0.4",
     "dashtext>=0.0.7",
+    "igraph>=1.0.0",
+    "leidenalg>=0.12.0",
 ]
 
 [project.optional-dependencies]
