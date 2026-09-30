@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -33,6 +34,46 @@ logger = logging.getLogger(__name__)
 ProgressFn = Callable[[int, str], None]
 DEFAULT_MAX_CLUSTER_SIZE = 100
 DEFAULT_MIN_COMMUNITY_SIZE = 5
+
+
+def graph_content_fingerprint(
+    entities: Sequence[Entity], relations: Sequence[Relation]
+) -> str:
+    """上游图谱内容指纹：实体/关系 ID 排序聚合哈希。
+
+    图谱任何重建/增量（含 GraphSync 与 clear_graph 重抽）都会改变 ID 集——
+    社区状态行存此指纹作过期判定的事实依据（构建期算一次，状态页用快速
+    口径比对 built_at/规模，不热路径重算）。
+    """
+    h = hashlib.sha256()
+    h.update(b"E\x00")
+    for eid in sorted(e.id for e in entities):
+        h.update(eid.encode("utf-8"))
+        h.update(b"\x1f")
+    h.update(b"R\x00")
+    for rid in sorted(r.id for r in relations):
+        h.update(rid.encode("utf-8"))
+        h.update(b"\x1e")
+    return h.hexdigest()[:32]
+
+
+def community_schema_version(
+    *,
+    max_cluster_size: int,
+    min_community_size: int,
+    summarize_levels: Sequence[int],
+    template_id: Any = None,
+    model_identity: str = "",
+) -> str:
+    """社区构建参数指纹：参数变化属重算口径（不构成上游过期）。"""
+    base = "|".join([
+        f"mcs{int(max_cluster_size)}",
+        f"min{int(min_community_size)}",
+        "lv" + ",".join(str(int(l)) for l in summarize_levels),
+        f"t{template_id or 0}",
+        str(model_identity or ""),
+    ])
+    return "c" + hashlib.sha1(base.encode("utf-8")).hexdigest()[:24]
 
 
 class GraphCommunityBuildService:
@@ -110,6 +151,7 @@ class GraphCommunityBuildService:
 
         # ── 3. Leiden 层次化检测 + 社区入图 ────────────────────────
         _report(30, "Leiden 层次化社区检测")
+        content_hash = graph_content_fingerprint(entities, relations)
         communities = await asyncio.to_thread(
             hierarchical_leiden,
             entities,
@@ -191,6 +233,7 @@ class GraphCommunityBuildService:
             "min_community_size": min_community_size,
             "summarize_levels": list(summarize_levels),
             "vector": vector_stats,
+            "content_hash": content_hash,
             "duration_seconds": round(time.time() - started, 1),
         }
         _report(100, "社区构建完成")

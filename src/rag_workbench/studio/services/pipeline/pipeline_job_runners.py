@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from datetime import datetime
 from pathlib import Path
 
 from rag_workbench.core.database import get_sync_db
@@ -574,6 +575,49 @@ def _run_graph_community_build(manager: PipelineJobManager, job: PipelineJob) ->
                 except Exception as e:
                     logger.warning(
                         "[社区构建] 产物登记失败 collection=%s 错误=%s", collection_name, e
+                    )
+
+                # 构建状态入库（graph_community_state，一图一行事实快照）：
+                # 状态（fresh/stale）由状态页运行时对比合成，不落库
+                try:
+                    from rag_workbench.rag.services.graph.community_state_store import (
+                        GraphCommunityStateService,
+                    )
+                    from rag_workbench.rag.services.graph.graph_community_build_service import (
+                        community_schema_version,
+                    )
+
+                    GraphCommunityStateService(sync_db).upsert(
+                        graph_id,
+                        {
+                            "artifact_id": str(artifact_path.stem),
+                            "file_path": str(artifact_path),
+                            "content_hash": result.get("content_hash"),
+                            "schema_version": community_schema_version(
+                                max_cluster_size=int(params.get("max_cluster_size") or 100),
+                                min_community_size=int(params.get("min_community_size") or 5),
+                                summarize_levels=result.get("summarize_levels") or [0],
+                                template_id=params.get("template_id"),
+                                model_identity=(
+                                    f"{getattr(llm, 'provider', '')}/{getattr(llm, 'model_name', '')}"
+                                ),
+                            ),
+                            "entity_count": int(result.get("entities") or 0),
+                            "relation_count": int(result.get("relations") or 0),
+                            "communities": int(result.get("communities") or 0),
+                            "summarized": int(result.get("summarized") or 0),
+                            "merged_descriptions": int(result.get("merged_descriptions") or 0),
+                            "levels": result.get("levels") or {},
+                            "vector_collection": (result.get("vector") or {}).get("collection"),
+                            "vector_rows": int((result.get("vector") or {}).get("rows") or 0),
+                            "prompt_template_id": int(params.get("template_id") or 0),
+                            "built_at": datetime.now().isoformat(timespec="seconds"),
+                            "duration_seconds": float(result.get("duration_seconds") or 0.0),
+                        },
+                    )
+                except Exception as e:
+                    logger.warning(
+                        "[社区构建] 状态写入失败 collection=%s 错误=%s", collection_name, e
                     )
 
             manager.publish(job.id, {

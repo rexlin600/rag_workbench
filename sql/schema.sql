@@ -506,6 +506,37 @@ CREATE TABLE public.graph_build_state (
 
 CREATE INDEX ix_graph_build_state_graph_id ON public.graph_build_state USING btree (graph_id);
 
+CREATE TABLE public.graph_community_state (
+    id bigint NOT NULL,
+    graph_id character varying(256) NOT NULL,
+    artifact_id character varying(64),
+    file_path text,
+    content_hash character varying(64),
+    schema_version character varying(128),
+    entity_count integer NOT NULL,
+    relation_count integer NOT NULL,
+    communities integer NOT NULL,
+    summarized integer NOT NULL,
+    merged_descriptions integer NOT NULL,
+    levels jsonb,
+    vector_collection character varying(64),
+    vector_rows integer NOT NULL,
+    prompt_template_id integer NOT NULL,
+    built_at character varying(64),
+    duration_seconds double precision NOT NULL,
+    extra jsonb,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT uq_graph_community_state_gid UNIQUE (graph_id)
+);
+
+CREATE INDEX ix_graph_community_state_graph_id ON public.graph_community_state USING btree (graph_id);
+
+CREATE SEQUENCE public.graph_community_state_id_seq
+    AS bigint START WITH 1 INCREMENT BY 1 NO MINVALUE NO MAXVALUE CACHE 1;
+ALTER TABLE public.graph_community_state ALTER COLUMN id SET DEFAULT nextval('public.graph_community_state_id_seq');
+ALTER SEQUENCE public.graph_community_state_id_seq OWNED BY public.graph_community_state.id;
+
 -- 未内联的其它 DDL
 CREATE SEQUENCE public.graph_build_state_id_seq
     START WITH 1
