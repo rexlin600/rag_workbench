@@ -55,7 +55,7 @@
 - 🟢 **原生稀疏**：Milvus 走服务端 BM25 Function，DashVector 走 DashText 分侧编码
 - 🟢 **无统计锚点保底**：确定性选词 + 正文精确 token 校验，经 must-recall 通道进入精排池参与打分
 - 🟢 **上下文预算治理**：hash 预筛 + 长度比剪枝 + hard/soft 双预算 + 字符级二分截断
-- 🟣 **六模式检索族**：`vector` / `hybrid` 已上线，`local` / `global` / `graph` / `mix` 已定义并可见、按里程碑分期放开
+- 🟣 **六模式检索族**：`vector` / `hybrid` / `local` 已上线（local = 纯图局部检索，G2），`global` / `graph` / `mix` 已定义并可见、按里程碑分期放开
 
 **GraphRAG**
 
@@ -334,6 +334,8 @@ rag_workbench/
 
 指标取自运行库 `eval_runs`，完整 12 次运行趋势与归因见[工程介绍 §6.5](./INTRODUCE.html#s6-5)。
 
+**local 模式独立基线（Golden_News_local_G2，run 26/27 双跑，2026-09-30）**：F 0.644 / 0.695 · AR 0.190 / 0.171 · CP 0.142 / 0.150 · CR 0.154 / 0.147 · 引用有效率 40% · P95 19.7s / 14.9s。纯图路单跳画像：实体链接准确但 1~2hop 三元组不含细节事实（77% 拒答），单跳质量门禁归 G4 `mix` 对照 `hybrid`；4 个 no_link 题 fail-open 回退 hybrid 后 F=1.0。图检索额外延迟 mean 265ms / P95 522ms（门槛 ≤ 1.5s），复测脚本 `scripts/measure_graph_latency.py`。
+
 ---
 
 ## 运行时目录
@@ -361,7 +363,7 @@ Linux 对应 `~/.local/share/rag-workbench`、`~/.cache/rag-workbench`、`~/.loc
 
 其它已知限制：
 
-- **GraphRAG 图检索默认关闭**，且 G1b 构建流水线存在集成断点（端到端尚不可用）；`local` / `global` / `graph` / `mix` 四种模式已可见但不可执行
+- **`global` / `graph` / `mix` 检索模式未上线**（G3/G4 里程碑放开）；`local` 纯图检索已上线，图作用域内无图谱产物或实体链接失败时 fail-open 回退 `hybrid`
 - **Milvus 写入非幂等**：集合主键 `auto_id=True` + `insert`，重跑「嵌入 + 写入」会重复写入，需要先清空集合
 - **加工任务没有 pause / cancel / resume**：中断即丢失任务，无 single-job 去重
 - **切块策略 UI 只暴露 4 种**：`layered` 与 `no_chunk` 已实现但未种子化到 `init.sql`
