@@ -218,3 +218,63 @@ def test_trace_carries_latency_timings():
     assert timings["link_ms"] >= 0
     assert timings["expand_ms"] >= 0
     assert timings["serialize_ms"] >= 0
+
+
+def _hub_adapter() -> GraphDomainAdapter:
+    """hub 场景：主角 e0 连 12 个泛化邻居（任职），与 e1 有 击杀/师徒 直达边。"""
+    adapter = GraphDomainAdapter(InMemoryGraphStorage())
+    entities = [Entity(id="e0", name="主角", type="人物", sources=[SRC]),
+                Entity(id="e1", name="对手", type="人物", sources=[SRC])]
+    entities += [Entity(id=f"n{i}", name=f"邻居{i}", type="人物", sources=[SRC]) for i in range(12)]
+    relations = [
+        Relation(id="rk", type="击杀", from_entity_id="e0", to_entity_id="e1", sources=[SRC]),
+        Relation(id="rs", type="师徒", from_entity_id="e0", to_entity_id="e1", sources=[SRC]),
+    ] + [
+        Relation(id=f"rn{i}", type="任职", from_entity_id="e0", to_entity_id=f"n{i}", sources=[SRC])
+        for i in range(12)
+    ]
+    adapter.upsert_entities("kb1", entities)
+    adapter.upsert_relations("kb1", relations)
+    return adapter
+
+
+async def test_direct_pair_edges_pinned_over_hub_noise():
+    """hub 缺陷修复：实体对直达边保送——即使 hub 邻边占满候选，直达边稳居前列。"""
+    items, trace = await retrieve_graph_evidence(
+        "主角如何击杀对手", _retrieval_config(graph_id="kb1", graph_result_limit=5),
+        adapter=_hub_adapter(),
+    )
+    contents = [i.content.split("\n")[0] for i in items]
+    # 直达边（击杀/师徒）应占据前两位；击杀因谓词命中问句排第一
+    assert contents[0] == "主角 -[击杀]-> 对手"
+    assert contents[1] == "主角 -[师徒]-> 对手"
+    assert trace["link"]["pair_edges"] == 2
+    # 12 条泛化任职边只能竞争剩余名额
+    assert sum(1 for c in contents if "任职" in c) <= 3
+
+
+async def test_type_predicate_match_ranks_first():
+    """谓词命中问句加分：同为直达边时，问句提到的关系类型排最前。"""
+    adapter = GraphDomainAdapter(InMemoryGraphStorage())
+    adapter.upsert_entities("kb1", [
+        Entity(id="a", name="张三", type="人物", sources=[SRC]),
+        Entity(id="b", name="李四", type="人物", sources=[SRC]),
+    ])
+    adapter.upsert_relations("kb1", [
+        Relation(id="r1", type="结盟", from_entity_id="a", to_entity_id="b", sources=[SRC]),
+        Relation(id="r2", type="敌对", from_entity_id="a", to_entity_id="b", sources=[SRC]),
+    ])
+    items, _ = await retrieve_graph_evidence(
+        "张三和李四的敌对关系", _retrieval_config(graph_id="kb1"), adapter=adapter
+    )
+    assert items[0].content.startswith("张三 -[敌对]-> 李四")
+
+
+async def test_pair_edges_not_duplicated_in_pool():
+    """直达边与展开边同 id 去重（池按 id 合并且直达边优先）。"""
+    items, trace = await retrieve_graph_evidence(
+        "张三丰和徒弟张翠山是什么关系", _retrieval_config(graph_id="kb1"), adapter=_adapter_with_triangle()
+    )
+    kill_like = [i for i in items if "师承" in i.content]
+    assert len(kill_like) == 1  # r1 只出现一次（直达边与展开边按 id 去重）
+    assert trace["link"]["pair_edges"] == 1  # 双实体链接 → 直达边专查命中 1 条

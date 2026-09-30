@@ -85,3 +85,23 @@ def test_update_entity_descriptions_writeback():
 def test_capability_community_native():
     adapter = _adapter_with_graph()
     assert adapter.get_capabilities().community == "native"
+
+
+def test_pair_edges_dedicated_query():
+    """直达边专查：只返回集合内实体两两之间的边，跨集合边不返回。"""
+    adapter = GraphDomainAdapter(InMemoryGraphStorage())
+    adapter.upsert_entities(GID, [
+        Entity(id="a", name="韩立", type="人物", sources=[SRC]),
+        Entity(id="b", name="墨大夫", type="人物", sources=[SRC]),
+        Entity(id="c", name="第三者", type="人物", sources=[SRC]),
+    ])
+    adapter.upsert_relations(GID, [
+        Relation(id="r1", type="击杀", from_entity_id="a", to_entity_id="b", sources=[SRC]),
+        Relation(id="r2", type="师徒", from_entity_id="a", to_entity_id="b", sources=[SRC]),
+        Relation(id="r3", type="同盟", from_entity_id="a", to_entity_id="c", sources=[SRC]),  # 跨集合
+    ])
+    rels = adapter.pair_relations(GID, ["a", "b"])
+    assert sorted(r.type for r in rels) == ["击杀", "师徒"]
+    assert all(r.sources and r.sources[0].doc_id == "d1" for r in rels)
+    # 单实体入参：无对可查
+    assert adapter.pair_relations(GID, ["a"]) == []

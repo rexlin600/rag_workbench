@@ -14,6 +14,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from rag_workbench.engine.graph.domain_adapter import GraphDomainAdapter
+from rag_workbench.engine.graph.models import Subgraph
 from rag_workbench.engine.graph.factory import GraphStorageFactory
 from rag_workbench.rag.services.retrieval.search_types import (
     VectorSearchResultItem,
@@ -132,6 +133,30 @@ def link_query_entities(
     }
 
 
+def _relation_score(
+    rel: Any, linked_ids: set, query_text: str
+) -> int:
+    """查询感知的关系选择打分（hub 实体 BFS 任意序截断的修复）。
+
+    - 双端都是问句链接实体（实体对直达边）：保送级 +40；
+    - 关系谓词命中问句（如问「击杀」、边类型=击杀）：+30；
+    - 单端为链接实体（1-hop）：+20；
+    - 其余（2-hop 上下文）：0。
+    对齐 MS local search「只取链接实体直接相关关系 + 相关性排序」口径。
+    """
+    score = 0
+    frm_in = rel.from_entity_id in linked_ids
+    to_in = rel.to_entity_id in linked_ids
+    if frm_in and to_in:
+        score += 40
+    elif frm_in or to_in:
+        score += 20
+    rel_type = str(rel.type or "")
+    if rel_type and rel_type in (query_text or ""):
+        score += 30
+    return score
+
+
 def _collect_sync(
     adapter: GraphDomainAdapter,
     graph_id: str,
@@ -140,10 +165,14 @@ def _collect_sync(
     limit: int,
     edge_types: Optional[List[str]],
 ) -> Tuple[List[VectorSearchResultItem], Dict[str, Any]]:
-    """同步链路：link（去重叠选优）→ expand → serialize → 证据块 + 链接 trace。
+    """同步链路：link（去重叠选优）→ 直达边专查 + expand → 查询感知排序 → serialize。
 
-    trace 携带分相耗时 timings（毫秒）：link / expand / serialize，
-    供「局部图检索额外延迟 ≤ 1.5s」门槛观测（G2 收尾埋点）。
+    trace 携带分相耗时 timings（毫秒）：link / expand / serialize。
+
+    直达边保送（hub 实体缺陷修复）：问句链接出的实体对之间的全部边由
+    ``pair_edges`` 专查兜底——主角类实体边数上千，BFS 展开按任意序截断
+    在 limit 内，问句最想要的「实体对直接关系」反而进不了子图（实测
+    韩立 7512 度，「韩立-击杀->墨大夫」在 limit=100 的子图中缺席）。
     """
     t0 = time.perf_counter()
     linked, link_trace = link_query_entities(adapter, graph_id, query_text)
@@ -152,18 +181,44 @@ def _collect_sync(
     if not linked:
         return [], {**link_trace, "timings": timings}
 
+    linked_ids = [e.id for e in linked]
+    linked_id_set = set(linked_ids)
+
+    # 直达边专查（能力缺失的后端跳过保送，退回纯展开）
+    try:
+        pair_rels = adapter.pair_relations(graph_id, linked_ids)
+    except NotImplementedError:
+        pair_rels = []
+
     t1 = time.perf_counter()
     subgraph = adapter.expand(
         graph_id,
-        [e.id for e in linked],
+        linked_ids,
         hops=hops,
         edge_types=edge_types,
         limit=max(limit * 5, 50),
     )
     timings["expand_ms"] = round((time.perf_counter() - t1) * 1000, 1)
 
+    # 候选池 = 直达边 ∪ 展开边（按 id 去重，直达边优先入池）
+    pool: Dict[str, Any] = {}
+    for rel in pair_rels:
+        pool[rel.id] = rel
+    for rel in subgraph.relations:
+        pool.setdefault(rel.id, rel)
+    selected = sorted(
+        pool.values(),
+        key=lambda r: (-_relation_score(r, linked_id_set, query_text), r.id),
+    )[:limit]
+
+    # 序列化需要的实体：链接实体 + 展开子图实体（直达边端点必在链接集内）
+    ent_map = {e.id: e for e in linked}
+    for e in subgraph.entities:
+        ent_map.setdefault(e.id, e)
     t2 = time.perf_counter()
-    blocks = adapter.serialize_subgraph(graph_id, subgraph)[:limit]
+    blocks = adapter.serialize_subgraph(
+        graph_id, Subgraph(entities=list(ent_map.values()), relations=selected)
+    )[:limit]
     timings["serialize_ms"] = round((time.perf_counter() - t2) * 1000, 1)
 
     items: List[VectorSearchResultItem] = []
@@ -185,7 +240,12 @@ def _collect_sync(
                 },
             )
         )
-    return items, {**link_trace, "timings": timings}
+    return items, {
+        **link_trace,
+        "pair_edges": len(pair_rels),
+        "candidate_edges": len(pool),
+        "timings": timings,
+    }
 
 
 async def retrieve_graph_evidence(

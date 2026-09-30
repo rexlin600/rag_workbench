@@ -756,6 +756,32 @@ class Neo4jGraphStorage(BaseGraphStorage):
                     rows=payload[i : i + _BATCH_SIZE],
                 )
 
+    def pair_edges(self, graph_id: str, entity_ids: Sequence[str]):
+        """问题实体对直达边专查（详见 BaseGraphStorage.pair_edges）。"""
+        gid = require_graph_id(graph_id)
+        ids = sorted({str(i).strip() for i in entity_ids or [] if str(i).strip()})
+        if len(ids) < 2:
+            return []
+        with self._session() as session:
+            _ensure_indexes(session)
+            rows = session.run(
+                T.PAIR_EDGES, graph_id=gid, ids=ids
+            ).data()
+        return [
+            (
+                rec["id"],
+                rec["from_id"],
+                rec["to_id"],
+                {
+                    "type": rec["data"].get("type") or "",
+                    "confidence": float(rec["data"].get("confidence") or 1.0),
+                    "props": _strip_keys(rec.get("data"), _EDGE_SYSTEM_KEYS),
+                    "sources": _parse_sources_field(rec["data"].get("sources_json")),
+                },
+            )
+            for rec in rows
+        ]
+
 
 # 兼容旧名
 Neo4jGraphStore = Neo4jGraphStorage

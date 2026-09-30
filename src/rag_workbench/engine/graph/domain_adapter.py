@@ -369,3 +369,23 @@ class GraphDomainAdapter:
         """P3.5 描述合并回写（详见 BaseGraphStorage.update_entity_descriptions）。"""
         require_graph_id(graph_id)
         self.storage.update_entity_descriptions(graph_id, descriptions)
+
+    def pair_relations(self, graph_id: str, entity_ids: List[str]) -> List[Relation]:
+        """问题实体对直达边专查：集合内实体两两之间的全部关系（保送证据源）。
+
+        能力缺失的后端抛 NotImplementedError，调用方按能力降级（跳过保送）。
+        """
+        require_graph_id(graph_id)
+        edges = self.storage.pair_edges(graph_id, entity_ids)
+        relations: List[Relation] = []
+        for eid, source_id, target_id, data in edges:
+            relations.append(Relation(
+                id=eid,
+                type=str(data.get("type") or ""),
+                from_entity_id=source_id,
+                to_entity_id=target_id,
+                props=dict(data.get("props") or {}),
+                sources=_parse_sources(data.get("sources")),
+                confidence=float(data.get("confidence") or 1.0),
+            ))
+        return relations

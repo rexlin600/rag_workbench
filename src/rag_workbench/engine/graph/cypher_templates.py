@@ -193,6 +193,16 @@ MATCH (e:Entity {graph_id: $graph_id, id: row.id})
 SET e.description = row.description
 """
 
+# 问题实体对直达边专查（G2 缺陷修复）：链接实体两两之间的全部边。
+# hub 实体（如主角 7512 度）的无界 BFS 会被任意序截断，问句最想要的
+# 「实体对直接关系」反而进不了子图——直达边专查 + 保送是关系型问题的
+# 确定性答案来源（对齐 MS local search「只取链接实体直接相关关系」口径）
+PAIR_EDGES = """
+MATCH (a:Entity {graph_id: $graph_id})-[r]->(b:Entity {graph_id: $graph_id})
+WHERE r.graph_id = $graph_id AND a.id IN $ids AND b.id IN $ids
+RETURN r.id AS id, a.id AS from_id, b.id AS to_id, properties(r) AS data
+"""
+
 # 全量快照（社区检测输入）：实体 + 带作用域的关系（SOURCED_FROM 无 graph_id 自然排除）
 SNAPSHOT_ENTITIES = """
 MATCH (e:Entity {graph_id: $graph_id})

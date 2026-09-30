@@ -216,6 +216,15 @@ class BaseGraphStorage(ABC):
         """P3.5 描述合并回写：``[(entity_id, merged_description)]``。默认未实现。"""
         raise NotImplementedError(f"{type(self).__name__} 未实现 update_entity_descriptions")
 
+    def pair_edges(self, graph_id: str, entity_ids: Sequence[str]):
+        """问题实体对直达边专查：集合内实体两两之间的全部边。
+
+        返回 ``[(edge_id, source_id, target_id, data)]``（与 snapshot 边同形状）。
+        供检索层「直达边保送」——hub 实体的 BFS 展开会被任意序截断，
+        问句实体对的直接关系必须专查兜底。默认未实现——后端按能力提供。
+        """
+        raise NotImplementedError(f"{type(self).__name__} 未实现 pair_edges")
+
 
 # 兼容旧名
 GraphStoreCapability = GraphStorageCapability

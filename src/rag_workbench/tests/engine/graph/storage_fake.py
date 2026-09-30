@@ -226,6 +226,24 @@ class InMemoryGraphStorage(BaseGraphStorage):
                 props["description"] = str(desc or "")
                 data["props"] = props
 
+    def pair_edges(self, graph_id: str, entity_ids):
+        ids = {str(i).strip() for i in entity_ids or [] if str(i).strip()}
+        out = []
+        for eid, edge in self._graph(graph_id)["edges"].items():
+            if edge["source_id"] in ids and edge["target_id"] in ids:
+                out.append((
+                    eid,
+                    edge["source_id"],
+                    edge["target_id"],
+                    {
+                        "type": edge.get("type"),
+                        "confidence": edge.get("confidence") or 1.0,
+                        "props": dict(edge.get("props") or {}),
+                        "sources": list(edge.get("sources") or []),
+                    },
+                ))
+        return out
+
     def graph_doc_ids(self, graph_id: str) -> List[str]:
         graph = self._graphs.get(graph_id)
         if not graph:
