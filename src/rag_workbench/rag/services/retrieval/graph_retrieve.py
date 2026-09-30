@@ -98,12 +98,13 @@ def link_query_entities(
     # 命中别名「天哭先生」），完整别名不在问句中——改用被包含的候选子串
     # 在问句中的位置作跨度，保证该实体不被丢弃且参与去重叠
     candidate_pool = sorted({n.lower() for n in names if n}, key=len, reverse=True)
-    spans: List[Tuple[int, int, Any]] = []  # (start, -length, entity)
+    spans: List[Tuple[int, int, int, Any]] = []  # (start, -length, 匹配类, entity)
     matched_variant: Dict[str, str] = {}  # entity_id -> 问句命中的变体/子串
     for ent in linked:
         variants = [str(ent.name or "")] + [str(a) for a in (ent.aliases or []) if a]
         best: Optional[Tuple[int, int]] = None  # (start, length)
         best_variant = ""
+        exact_match = False
         for v in variants:
             if not v:
                 continue
@@ -114,6 +115,7 @@ def link_query_entities(
             if best is None or idx < best[0] or (idx == best[0] and length > best[1]):
                 best = (idx, length)
                 best_variant = v
+                exact_match = True
         if best is None:
             variant_lows = [v.lower() for v in variants if v]
             for cand in candidate_pool:
@@ -128,14 +130,16 @@ def link_query_entities(
                     )
                     break
         if best is not None:
-            spans.append((best[0], -best[1], ent))
+            # 精确（变体原文出现）优先于包含回退：问「印度」时，别名
+            # 「印度尼西亚」⊇「印度」的包含命中不得抢占同名精确实体的跨度
+            spans.append((best[0], -best[1], 0 if exact_match else 1, ent))
             matched_variant[ent.id] = best_variant
 
-    # 贪心去重叠：位置早者优先，同位置长跨度优先
-    spans.sort(key=lambda s: (s[0], s[1]))
+    # 贪心去重叠：位置早者优先，同位置长跨度优先，再按精确 > 包含
+    spans.sort(key=lambda s: (s[0], s[1], s[2]))
     selected: List[Any] = []
     occupied_until = -1
-    for start, neg_len, ent in spans:
+    for start, neg_len, _cls, ent in spans:
         if start < occupied_until:
             continue  # 与已选跨度重叠，丢弃
         occupied_until = start - neg_len
@@ -210,6 +214,20 @@ def _collect_sync(
 
     linked_ids = [e.id for e in linked]
     linked_id_set = set(linked_ids)
+    # 链接实体的关联切块（MS local search 的 text units 候选池来源）：
+    # 新闻事实型问题的答案不在关系边上，而在实体出现的原文切块里。
+    # 不做每实体截断（hub 实体上百源、答案块位置随机，任意截断即丢证据），
+    # 总量上限 300 平衡 Milvus expr 长度与检索开销
+    entity_chunk_ids: List[str] = []
+    seen_cid: set[str] = set()
+    for ent in linked:
+        for s in ent.sources or []:
+            cid = str(s.chunk_id or "")
+            if cid and cid not in seen_cid:
+                seen_cid.add(cid)
+                entity_chunk_ids.append(cid)
+        if len(entity_chunk_ids) >= 300:
+            break
 
     # 直达边专查（能力缺失的后端跳过保送，退回纯展开）
     try:
@@ -278,6 +296,9 @@ def _collect_sync(
                     "source": "graph",
                     "doc_id": block.doc_id,
                     "chunk_id": block.chunk_id,
+                    # 多源证据（G4）：块内全部源切块与引文，供富化按源开窗
+                    "chunk_ids": list(block.chunk_ids or [block.chunk_id]),
+                    "quotes": list(block.quotes or []),
                     "must_recall": True,
                     "entity_ids": block.entity_ids,
                     "relation_ids": block.relation_ids,
@@ -288,6 +309,7 @@ def _collect_sync(
         **link_trace,
         "pair_edges": len(pair_rels),
         "candidate_edges": len(pool),
+        "entity_chunk_ids": entity_chunk_ids,
         "timings": timings,
     }
 
@@ -300,6 +322,7 @@ async def retrieve_graph_evidence(
     *,
     source_store: Any = None,
     source_collection: Optional[str] = None,
+    embed_fn: Any = None,
 ) -> Tuple[List[VectorSearchResultItem], Dict[str, Any]]:
     """执行图检索并返回 (证据块列表, trace)。
 
@@ -308,8 +331,9 @@ async def retrieve_graph_evidence(
         retrieval_config: 已解析的 RetrievalConfig（读 enable_graph_retrieve 等开关）。
         kb_snapshot: 会话知识库快照（graph_id 兜底解析用）。
         adapter: 可注入的图适配器（测试用）；缺省按 graph_store 配置创建。
-        source_store: 可注入的向量库策略（G4 P0-A 源文回捞用；None 跳过富化）。
+        source_store: 可注入的向量库策略（G4 源文回捞/text units 用；None 跳过）。
         source_collection: 源 chunk 所在集合（文档集合名；缺省回退 graph_id）。
+        embed_fn: 问句嵌入通道（text units 语义选取用；None 跳过补充）。
 
     Returns:
         (items, trace)。开关关闭返回 ``([], {"status": "skipped"})``；
@@ -344,6 +368,37 @@ async def retrieve_graph_evidence(
             items, enrich_trace = await enrich_with_source_text(
                 items, retrieval_config, store=source_store, collection=collection
             )
+        # G4：text units 补充（MS local search 口径）——链接实体关联切块按
+        # 问句语义相似度选入；已富化切块排除防同文重复
+        text_trace: Dict[str, Any] = {}
+        text_k = int(getattr(retrieval_config, "graph_text_unit_top_k", 0) or 0)
+        entity_cids = list(link_trace.get("entity_chunk_ids") or [])
+        if items and text_k > 0 and entity_cids:
+            from rag_workbench.rag.services.retrieval.graph_source_enrich import (
+                text_unit_supplement,
+            )
+
+            enriched = {
+                str(cid)
+                for it in items
+                for cid in ((it.custom_fields or {}).get("chunk_ids") or [])
+            } | {
+                str((it.custom_fields or {}).get("chunk_id") or "")
+                for it in items
+                if (it.custom_fields or {}).get("chunk_id")
+            }
+            candidates = [c for c in entity_cids if c not in enriched]
+            text_items, text_trace = await text_unit_supplement(
+                query_text, embed_fn, source_store,
+                (source_collection or "").strip() or graph_id,
+                candidates,
+                top_k=text_k,
+                max_chars=int(
+                    getattr(retrieval_config, "graph_source_enrich_max_chars", 0)
+                    or 800
+                ),
+            )
+            items = [*items, *text_items]
         elapsed_ms = round((time.perf_counter() - t_start) * 1000, 1)
         return items, {
             "status": "ok" if items else "no_link",
@@ -353,6 +408,7 @@ async def retrieve_graph_evidence(
             "elapsed_ms": elapsed_ms,
             "link": link_trace,
             "source_enrich": enrich_trace,
+            "text_units": text_trace,
         }
     except Exception as e:  # fail-open：图路缺席不阻塞主链
         logger.exception("[图检索] fail-open 错误=%s", e)

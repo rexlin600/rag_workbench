@@ -185,6 +185,49 @@ def _estimate_tokens_from_chars(text: str) -> int:
     return max(len(text) // 3, 1) if text else 0
 
 
+def _split_local_pool(pool: List[Any]) -> Tuple[List[Any], List[Any]]:
+    """local 池拆分为 (关系块, 文本单元块)——配比预留需要分别计数。"""
+    rel, text = [], []
+    for item in pool:
+        if str((item.custom_fields or {}).get("ref_type") or "") == "text_unit":
+            text.append(item)
+        else:
+            rel.append(item)
+    return rel, text
+
+
+def _merge_graph_dual_path(
+    local_pool: List[Any], global_pool: List[Any], retrieval_config: Any
+) -> List[Any]:
+    """图路证据配比合并（G4 P1）。
+
+    local 池 = 关系块（含富化原文）+ text units（实体关联切块语义补充），
+    global 池 = 社区摘要块。下游 top_k 截断按池序裁剪，不作配比时数量
+    占优的关系块会把 text units / global 挤到 0-1 席。配比规则：
+    - global 保底 ``graph_global_inject_quota`` 席（0=关闭）；
+    - text units 保底 ``graph_text_unit_top_k`` 席（其实际产出数）；
+    - 其余席位归关系块（实体对直达边是单跳问题的答案主载体，居首）。
+    """
+    rel_pool, text_pool = _split_local_pool(local_pool)
+    top_k = int(getattr(retrieval_config, "top_k", 0) or 0)
+    text_quota = min(len(text_pool), int(getattr(retrieval_config, "graph_text_unit_top_k", 0) or 0))
+    global_quota = (
+        min(len(global_pool), int(getattr(retrieval_config, "graph_global_inject_quota", 0) or 0))
+        if global_pool
+        else 0
+    )
+    if text_quota <= 0 and global_quota <= 0:
+        return [*rel_pool, *text_pool, *global_pool]
+    if top_k <= 0:
+        return [*rel_pool, *text_pool[:text_quota], *global_pool[:global_quota]]
+    rel_keep = max(top_k - text_quota - global_quota, 1)
+    return [
+        *rel_pool[:rel_keep],
+        *text_pool[:text_quota],
+        *global_pool[:global_quota],
+    ]
+
+
 async def _count_tokens_safe(text: str, llm: Any) -> int:
     """超长文本跳过精确 tokenizer，避免 done 事件被卡住数分钟。"""
     if not text:
@@ -879,29 +922,56 @@ class DocumentQAService:
 
         # Step 3: 执行检索
         # Step 3a（可选，默认关闭）：图检索双路 —
-        #   graph_local：实体链接 → 受限展开 → 证据块（G2）
+        #   graph_local：实体链接 → 受限展开 → 证据块（G2；G4 起回捞源
+        #   chunk 原文 + text units 语义补充）
         #   graph_global：社区摘要向量检索 → 自顶向下下钻（G3）
         # 图块经 must-recall 保送进候选池；失败 fail-open 不阻塞主链。
-        # graph 模式（纯图双路）两路并跑、证据块合并入池。
+        # graph 模式（纯图双路）两路并跑，按 P1 配比合并入池。
         graph_must_recall: List[Any] = []
         graph_fail_reasons: List[str] = []
+        graph_local_pool: List[Any] = []
+        graph_global_pool: List[Any] = []
+        graph_embed_fn = None
+
+        async def _ensure_graph_embed_fn():
+            # local 文本单元补充 / global 社区检索共用一条问句嵌入通道
+            nonlocal graph_embed_fn
+            if graph_embed_fn is None:
+                graph_embed_fn = await create_embed_fn(
+                    request.embedding_provider,
+                    request.embedding_model,
+                    request.dimension,
+                    self.session,
+                )
+            return graph_embed_fn
+
         if "graph_local" in mode_ctx["mode_paths"]:
             await recorder.start("graph_retrieve", "正在执行图检索")
             # G4 P0-A：源文回捞用的向量库策略（按 embedding_id 反查文档集合；
             # 装配失败返回 None → 富化跳过，不影响图检索本身）
+            need_store = (
+                getattr(retrieval_config, "graph_source_enrich", True)
+                or int(getattr(retrieval_config, "graph_text_unit_top_k", 0) or 0) > 0
+            )
             graph_source_store = (
                 await build_source_store(
                     request.provider, request.vector_db_name, self.session
                 )
-                if getattr(retrieval_config, "graph_source_enrich", True)
+                if need_store
+                else None
+            )
+            graph_embed_for_local = (
+                await _ensure_graph_embed_fn()
+                if int(getattr(retrieval_config, "graph_text_unit_top_k", 0) or 0) > 0
                 else None
             )
             graph_items, graph_trace = await retrieve_graph_evidence(
                 query_text, retrieval_config, graph_scope,
                 source_store=graph_source_store,
                 source_collection=request.collection_name,
+                embed_fn=graph_embed_for_local,
             )
-            graph_must_recall.extend(graph_items)
+            graph_local_pool = graph_items
             graph_status = graph_trace.get("status")
             if not graph_items:
                 graph_fail_reasons.append(f"graph_local:{graph_status}")
@@ -926,12 +996,7 @@ class DocumentQAService:
             )
         if "graph_global" in mode_ctx["mode_paths"]:
             await recorder.start("graph_global", "正在执行全局图检索")
-            global_embed_fn = await create_embed_fn(
-                request.embedding_provider,
-                request.embedding_model,
-                request.dimension,
-                self.session,
-            )
+            global_embed_fn = await _ensure_graph_embed_fn()
             global_items, global_trace = await retrieve_global_evidence(
                 query_text,
                 retrieval_config,
@@ -939,7 +1004,7 @@ class DocumentQAService:
                 embed_fn=global_embed_fn,
                 vector_db_name=request.vector_db_name,
             )
-            graph_must_recall.extend(global_items)
+            graph_global_pool = global_items
             global_status = global_trace.get("status")
             if not global_items:
                 graph_fail_reasons.append(f"graph_global:{global_status}")
@@ -962,6 +1027,11 @@ class DocumentQAService:
                 len(global_items),
                 global_trace.get("elapsed_ms", "-"),
             )
+        # P1 双路证据配比（G4）：关系块 / text units / global 摘要各自
+        # 保底席位，防数量占优的关系块把其余证据挤到截断线外
+        graph_must_recall = _merge_graph_dual_path(
+            graph_local_pool, graph_global_pool, retrieval_config
+        )
         # 纯图模式（local/global/graph）全部图路未产出证据（链接失败/检索无
         # 命中/异常/开关关闭）→ fail-open 回退 hybrid（计划契约：图路径无数据
         # 或链接失败不阻塞）。否则实体稀疏问句只能得到「未命中知识库」假阴性；

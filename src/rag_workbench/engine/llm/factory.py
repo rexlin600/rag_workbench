@@ -245,6 +245,9 @@ def _get_or_build_chat_model(llm_config: LLMConfigLike, fresh: bool = False) -> 
             default_headers=extra_headers,
             **init_kw,
         )
+        # 请求超时兜底：openai 客户端默认 600s，上游网络劣化时挂起调用会
+        # 拖死评测/构建槽位十分钟级；未显式配置时收紧到 120s（失败走重试）
+        ctor_kwargs.setdefault("timeout", 120)
         normalized_base_url = _normalize_base_url(llm_config.base_url)
         if normalized_base_url:
             ctor_kwargs["base_url"] = normalized_base_url

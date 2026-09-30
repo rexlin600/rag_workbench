@@ -257,6 +257,14 @@ class RetrievalConfig(BaseModel):
         800, ge=100, le=4000,
         description="每块回捞源原文的字符上限（截断防提示膨胀）",
     )
+    graph_global_inject_quota: int = Field(
+        6, ge=0, le=50,
+        description="graph 双路并跑时 global 摘要块保底注入席位数（自 top_k 预留）；top_k 截断按池序裁剪，无配比时 local 三元组块会把 global 挤占殆尽。0=关闭配比（local 全量优先）",
+    )
+    graph_text_unit_top_k: int = Field(
+        6, ge=0, le=20,
+        description="local 路文本单元补充数（MS GraphRAG local search 的 text units 口径）：链接实体关联切块按问句语义相似度选入 top-K，补足关系边外的事实型证据。0=关闭",
+    )
     graph_edge_type_allowlist: List[str] = Field(
         default_factory=list,
         description="可展开的关系 type 白名单；空=不按 type 过滤",

@@ -47,6 +47,11 @@ class GraphContextBlock:
     entity_ids: List[str] = field(default_factory=list)
     relation_ids: List[str] = field(default_factory=list)
     stable_key: str = ""
+    # G4：多源证据完整性——关系可由多个切块支撑（同一事件跨块叙述），
+    # 仅取 sources[0] 会丢后继源（实测击杀结果的叙述块被丢）。全部源
+    # 随行（上限 3），富化按块内预算对每源开窗注入。
+    chunk_ids: List[str] = field(default_factory=list)
+    quotes: List[str] = field(default_factory=list)
 
 
 @dataclass

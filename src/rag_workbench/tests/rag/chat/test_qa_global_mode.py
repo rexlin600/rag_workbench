@@ -15,7 +15,10 @@ from rag_workbench.tests.rag.chat.test_qa_local_mode import (
 )
 
 
-def _install(monkeypatch, graph_paths, search_results, global_items=None, global_error=False):
+def _install(
+    monkeypatch, graph_paths, search_results, global_items=None, global_error=False,
+    retrieval_config=None,
+):
     """依赖桩：可用路径集合 / 检索执行 / global 检索 / 嵌入通道。"""
     service = DocumentQAService(AsyncMock())
 
@@ -27,7 +30,7 @@ def _install(monkeypatch, graph_paths, search_results, global_items=None, global
     resolver = MagicMock()
     resolver.resolve_active = AsyncMock(
         return_value=SimpleNamespace(
-            retrieval_config=_retrieval_config(),
+            retrieval_config=retrieval_config or _retrieval_config(),
             rewrite_llm=None,
             rewrite_scene=None,
             rewrite_prompt_template=None,
@@ -167,3 +170,118 @@ async def test_graph_mode_local_only_path_partial(monkeypatch):
     )
     assert ctx.requested_mode == "graph" and ctx.effective_mode == "local"
     global_mock.assert_not_awaited()
+
+
+async def test_graph_mode_dual_path_quota_merge(monkeypatch):
+    """G4 P1：双路并跑时 global 摘要块保底注入配额（防被 local 挤占）。"""
+    local_items = [
+        _vector_item(f"graph:r{i}") for i in range(20)
+    ]
+
+    async def _local_hit(query_text, retrieval_config, kb_snapshot, adapter=None, **kwargs):
+        return local_items, {"status": "ok", "graph_id": "kb1", "block_count": 20}
+
+    monkeypatch.setattr(qa_module, "retrieve_graph_evidence", _local_hit)
+    global_items = [_community_item() for _ in range(11)]
+    service, search_mock, _ = _install(
+        monkeypatch, ["graph_local", "graph_global"], [_vector_item("v1")],
+        global_items=global_items,
+        retrieval_config=_retrieval_config(graph_global_inject_quota=6),
+    )
+    ctx = await service._prepare_qa_context(
+        _request("中美经贸与相关人物", retrieval_mode="graph")
+    )
+    assert ctx.effective_mode == "graph"
+    pool = search_mock.await_args.kwargs["must_recall_items"]
+    # top_k=15、配额 6：local 保 9 席 + global 保 6 席，总长不超 top_k
+    assert len(pool) == 15
+    assert sum(1 for i in pool if str(i.id).startswith("graph:gcom:")) == 6
+    assert sum(1 for i in pool if not str(i.id).startswith("graph:gcom:")) == 9
+    # local（直达证据）在前，global 摘要在后
+    assert str(pool[0].id).startswith("graph:r")
+    assert str(pool[-1].id).startswith("graph:gcom:")
+
+
+async def test_graph_mode_quota_disabled_keeps_legacy_merge(monkeypatch):
+    """配额 0 = 关闭配比：local 全量优先截断（旧行为）。"""
+    local_items = [_vector_item(f"graph:r{i}") for i in range(20)]
+
+    async def _local_hit(query_text, retrieval_config, kb_snapshot, adapter=None, **kwargs):
+        return local_items, {"status": "ok", "graph_id": "kb1", "block_count": 20}
+
+    monkeypatch.setattr(qa_module, "retrieve_graph_evidence", _local_hit)
+    service, search_mock, _ = _install(
+        monkeypatch, ["graph_local", "graph_global"], [_vector_item("v1")],
+        global_items=[_community_item() for _ in range(11)],
+        retrieval_config=_retrieval_config(graph_global_inject_quota=0),
+    )
+    ctx = await service._prepare_qa_context(
+        _request("中美经贸与相关人物", retrieval_mode="graph")
+    )
+    pool = search_mock.await_args.kwargs["must_recall_items"]
+    assert len(pool) == 31  # 不做配比，全量拼接（下游截断决定）
+
+
+async def test_graph_mode_three_pool_quota_merge(monkeypatch):
+    """G4：三池配比——关系块 / text units / global 各自保底席位。"""
+    rel_items = [_vector_item(f"graph:r{i}") for i in range(20)]
+    text_items = [
+        VectorSearchResultItem(
+            id=f"graph:text:t{i}", content="文本单元", score=0.8, rank=0,
+            custom_fields={"source": "graph", "ref_type": "text_unit", "must_recall": True},
+        )
+        for i in range(6)
+    ]
+
+    async def _local_hit(query_text, retrieval_config, kb_snapshot, adapter=None, **kwargs):
+        return [*rel_items, *text_items], {
+            "status": "ok", "graph_id": "kb1", "block_count": 26,
+        }
+
+    monkeypatch.setattr(qa_module, "retrieve_graph_evidence", _local_hit)
+    global_items = [_community_item() for _ in range(11)]
+    service, search_mock, _ = _install(
+        monkeypatch, ["graph_local", "graph_global"], [_vector_item("v1")],
+        global_items=global_items,
+        retrieval_config=_retrieval_config(
+            graph_global_inject_quota=6, graph_text_unit_top_k=6,
+        ),
+    )
+    await service._prepare_qa_context(_request("中美经贸", retrieval_mode="graph"))
+    pool = search_mock.await_args.kwargs["must_recall_items"]
+    # top_k=15：关系块保 3（15-6-6）+ text 6 + global 6
+    assert len(pool) == 15
+    kinds = [
+        "text" if str(i.id).startswith("graph:text:") else
+        ("gcom" if str(i.id).startswith("graph:gcom:") else "rel")
+        for i in pool
+    ]
+    assert kinds.count("rel") == 3 and kinds.count("text") == 6 and kinds.count("gcom") == 6
+    # 关系块在前、text 居中、global 殿后
+    assert kinds[0] == "rel" and kinds[-1] == "gcom"
+
+
+async def test_local_mode_text_units_get_reserved_slots(monkeypatch):
+    """local 模式：text units 保底席位不被关系块挤占（top_k 截断线外）。"""
+    rel_items = [_vector_item(f"graph:r{i}") for i in range(20)]
+    text_items = [
+        VectorSearchResultItem(
+            id=f"graph:text:t{i}", content="文本单元", score=0.8, rank=0,
+            custom_fields={"source": "graph", "ref_type": "text_unit", "must_recall": True},
+        )
+        for i in range(6)
+    ]
+
+    async def _local_hit(query_text, retrieval_config, kb_snapshot, adapter=None, **kwargs):
+        return [*rel_items, *text_items], {"status": "ok", "block_count": 26}
+
+    monkeypatch.setattr(qa_module, "retrieve_graph_evidence", _local_hit)
+    service, search_mock, _ = _install(
+        monkeypatch, ["graph_local"], [_vector_item("v1")],
+        retrieval_config=_retrieval_config(graph_text_unit_top_k=6),
+    )
+    await service._prepare_qa_context(_request("某问题", retrieval_mode="local"))
+    pool = search_mock.await_args.kwargs["must_recall_items"]
+    # top_k=15：关系 9 + text 6
+    assert len(pool) == 15
+    assert sum(1 for i in pool if str(i.id).startswith("graph:text:")) == 6

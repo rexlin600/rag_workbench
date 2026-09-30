@@ -352,6 +352,20 @@ class BaseVectorStoreStrategy(ABC):
                 results[doc_id] = item
         return results
 
+    def get_vectors_by_ref_chunk_ids(
+        self,
+        collection_name: str,
+        ref_chunk_ids: List[str],
+    ) -> Dict[str, VectorDataQueryResult]:
+        """
+        按来源切块 ID（ref_chunk_id）批量反查记录，返回 {ref_chunk_id: 记录}
+
+        图检索溯源键 = 切块产物行 ID（GraphRAG 抽取消费的 JSONL id），与
+        嵌入产物行 ID（embedding_id）分属两个产物——跨产物连接必须走本接口。
+        默认实现退回 embedding_id 反查（适用于两 ID 同源的后端/旧集合）。
+        """
+        return self.get_vectors_by_doc_ids(collection_name, ref_chunk_ids)
+
     def hybrid_search(
         self,
         collection_name: str,

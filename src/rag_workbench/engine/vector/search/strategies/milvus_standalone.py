@@ -845,6 +845,55 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             logger.error("按 embedding_id 批量反查失败 错误=%s", e, exc_info=True)
             raise RuntimeError(f"按 embedding_id 批量反查失败: {str(e)}")
 
+    def get_vectors_by_ref_chunk_ids(
+        self,
+        collection_name: str,
+        ref_chunk_ids: List[str],
+    ) -> Dict[str, VectorDataQueryResult]:
+        """
+        按来源切块 ID（ref_chunk_id）批量反查记录
+
+        图检索的溯源键是切块产物行 ID，与嵌入产物行 ID（embedding_id）不同源
+        （同一文档两次产物 md5 前缀不同）；嵌入入库时把原始切块 ID 保留在
+        ref_chunk_id 字段，跨产物连接走本接口。集合未声明该字段时返回空映射
+        （调用方按 fail-open 跳过富化）。
+        """
+        if not ref_chunk_ids:
+            return {}
+        try:
+            from pymilvus import Collection
+        except ImportError:
+            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
+
+        try:
+            collection = Collection(collection_name, using=self.connection_alias)
+            if not any(f.name == "ref_chunk_id" for f in collection.schema.fields):
+                return {}
+            collection.load()
+
+            id_list = ", ".join(f'"{cid}"' for cid in ref_chunk_ids)
+            results = collection.query(
+                expr=f"ref_chunk_id in [{id_list}]",
+                output_fields=["ref_chunk_id", "content", "embedding_id"],
+            )
+            mapping: Dict[str, VectorDataQueryResult] = {}
+            for result in results:
+                ref = str(result.get("ref_chunk_id", ""))
+                content = str(result.get("content", ""))
+                if not ref or not content:
+                    continue
+                mapping[ref] = VectorDataQueryResult(
+                    id=ref,
+                    content=content,
+                    vector=[],
+                    metadata={},
+                    custom_fields={"embedding_id": str(result.get("embedding_id", ""))},
+                )
+            return mapping
+        except Exception as e:
+            logger.error("按 ref_chunk_id 批量反查失败 错误=%s", e, exc_info=True)
+            raise RuntimeError(f"按 ref_chunk_id 批量反查失败: {str(e)}")
+
     def delete_vectors(
         self,
         collection_name: str,

@@ -512,10 +512,31 @@ class GraphExtractService:
                 fresh_model=True,
                 runtime_params=runtime_overrides,
             )
-            response, _ = await self._ainvoke_with_retry(runnable, [
+            messages = [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
-            ])
+            ]
+            try:
+                response, _ = await self._ainvoke_with_retry(runnable, messages)
+            except Exception as exc:
+                # 输出截断（max_tokens 不足）自动升档重试一次：显式配置的小
+                # max_tokens 曾致 36% 窗口解析失败、图覆盖缺口（2026-09-30
+                # knowledge_news 复盘）。升档不进缓存键，不影响幂等
+                if "length limit" not in str(exc):
+                    raise
+                params = dict(runtime_overrides.get("default_parameters") or {})
+                old = int(params.get("max_tokens") or 0)
+                params["max_tokens"] = max(old * 2, 4096)
+                bumped = {**runtime_overrides, "default_parameters": params}
+                logger.warning(
+                    "[图谱抽取] 输出截断（max_tokens=%d）升至 %d 重试", old, params["max_tokens"],
+                )
+                runnable = LLMRunnable(
+                    self.llm_config,
+                    fresh_model=True,
+                    runtime_params=bumped,
+                )
+                response, _ = await self._ainvoke_with_retry(runnable, messages)
             self._last_tokens = int(getattr(response, "total_tokens", 0) or 0)
             try:
                 data = parse_llm_json(response.content)

@@ -232,26 +232,39 @@ class GraphDomainAdapter:
         require_graph_id(graph_id)
         ent_map = {e.id: e for e in subgraph.entities}
         blocks: List[GraphContextBlock] = []
+        # 每关系渲染的源上限：default_sources 兜底时窗口内全部切块都会进
+        # sources，无上限会把整窗塞进依据段
+        _MAX_SOURCES_PER_REL = 3
         for rel in subgraph.relations:
             frm = ent_map.get(rel.from_entity_id)
             to = ent_map.get(rel.to_entity_id)
             if not frm or not to:
                 continue
-            src = rel.sources[0] if rel.sources else None
-            if src is None:
+            src_list = [
+                s for s in rel.sources if s.doc_id and s.chunk_id
+            ][:_MAX_SOURCES_PER_REL]
+            if not src_list:
                 continue
-            quote = src.quote or ""
+            # 多源引文全部渲染（去重保序）：仅取首个源会丢后继源——同一
+            # 事件常跨块叙述（袭击经过与结果分属两块），丢源即丢证据
+            quotes: List[str] = []
+            for src in src_list:
+                q = (src.quote or "").strip()
+                if q and q not in quotes:
+                    quotes.append(q)
             content = f"{frm.name} -[{rel.type}]-> {to.name}"
-            if quote:
-                content = f"{content}\n依据：{quote}"
+            if quotes:
+                content = f"{content}\n依据：{'；'.join(quotes)}"
             blocks.append(
                 GraphContextBlock(
                     content=content,
-                    doc_id=src.doc_id,
-                    chunk_id=src.chunk_id,
+                    doc_id=src_list[0].doc_id,
+                    chunk_id=src_list[0].chunk_id,
                     entity_ids=[frm.id, to.id],
                     relation_ids=[rel.id],
                     stable_key=rel.id,
+                    chunk_ids=[s.chunk_id for s in src_list],
+                    quotes=quotes,
                 )
             )
         return blocks

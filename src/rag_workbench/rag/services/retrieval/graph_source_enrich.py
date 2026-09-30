@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from rag_workbench.rag.services.retrieval.search_types import VectorSearchResultItem
@@ -23,19 +24,67 @@ DEFAULT_ENRICH_TOP_K = 8
 DEFAULT_ENRICH_MAX_CHARS = 800
 
 _SOURCE_MARKER = "\n原文："
+_QUOTE_MARKER = "\n依据："
+# 抽取引文的省略号切分（LLM 压缩引用时以 … / ... 断开）
+_ELLIPSIS_RE = re.compile(r"(?:\.\.\.|…|⋯)+")
+
+# 窗口分配：锚点前 1/4、锚点及后文 3/4（叙事文本中答案多在证据区之后），
+# 与父块注入 _extract_window 的分配口径一致
+_WINDOW_LEAD_RATIO = 0.25
+
+
+def _quote_fragments(quote: str) -> List[str]:
+    """把省略号压缩的抽取引句切成原文片段（取长者优先做锚点）。"""
+    frags = [f.strip() for f in _ELLIPSIS_RE.split(quote or "")]
+    return sorted(
+        (f for f in frags if len(f) >= 4), key=len, reverse=True,
+    )
+
+
+def _item_quote(item: VectorSearchResultItem) -> str:
+    """从证据块内容解析「依据：」引文段（无引文返回空）。"""
+    content = item.content or ""
+    if _QUOTE_MARKER not in content:
+        return ""
+    return content.split(_QUOTE_MARKER, 1)[1].strip()
+
+
+def _window_around(text: str, anchor: str, max_chars: int) -> str:
+    """引文锚点开窗截取；锚点未命中退回头部截断。
+
+    图源块可能是 parent 全文（~2000 字），答案句常落在头部 800 字之外
+    （实测击杀句在 1270 字处被头部截断丢弃）——按引文锚点开窗保证
+    富化窗口覆盖证据区及其后文。
+    """
+    if not anchor:
+        return text[:max_chars]
+    pos = text.find(anchor)
+    if pos < 0:
+        return text[:max_chars]
+    lead = int(max_chars * _WINDOW_LEAD_RATIO)
+    start = max(0, pos - lead)
+    end = min(len(text), start + max_chars)
+    if end - start < max_chars:  # 尾部不足回补头部
+        start = max(0, end - max_chars)
+    return text[start:end]
 
 
 def collect_source_refs(
     items: List[VectorSearchResultItem], top_k: int
 ) -> List[str]:
-    """按块序取前 top_k 块的 chunk_id（去重、跳过空值，保持首现序）。"""
+    """按块序取前 top_k 块的全部源 chunk（去重、跳过空值，保持首现序）。"""
     seen: set[str] = set()
     refs: List[str] = []
     for item in items[: max(top_k, 0)]:
-        cid = str((item.custom_fields or {}).get("chunk_id") or "")
-        if cid and cid not in seen:
-            seen.add(cid)
-            refs.append(cid)
+        fields = item.custom_fields or {}
+        cids = list(fields.get("chunk_ids") or [])
+        if not cids and fields.get("chunk_id"):
+            cids = [fields["chunk_id"]]
+        for cid in cids:
+            cid = str(cid or "")
+            if cid and cid not in seen:
+                seen.add(cid)
+                refs.append(cid)
     return refs
 
 
@@ -78,10 +127,12 @@ def enrich_graph_items(
     top_k: int,
     max_chars: int,
 ) -> Tuple[List[VectorSearchResultItem], Dict[str, Any]]:
-    """把源 chunk 原文拼入图证据块（同 chunk 只随首个引用块注入）。
+    """把源 chunk 原文拼入图证据块（同 chunk 全局只随首个引用块注入）。
 
-    块内容形态：``韩立 -[击杀]-> 墨大夫\n依据：……\n原文：……``。
-    截断到 max_chars；块未携带 chunk_id 或原文缺失时保持原样。
+    块内容形态：``韩立 -[击杀]-> 墨大夫\n依据：……；……\n原文：……``。
+    多源块（同一事件跨块叙述）按块内预算对每源开窗拼接——每源锚定
+    各自命中的引文片段，保证「经过」与「结果」两类源都有原文随行。
+    截断到 max_chars（块级总预算）；块未携带源或原文缺失时保持原样。
     返回 (items, stats)；items 原地富化后返回同一列表。
     """
     stats = {
@@ -89,25 +140,46 @@ def enrich_graph_items(
         "dup_skipped": 0,
         "missing": 0,
         "chars_appended": 0,
+        "anchor_hit": 0,
     }
     if top_k <= 0 or not texts:
         return items, stats
     injected: set[str] = set()
-    for item in items[:top_k]:
-        cid = str((item.custom_fields or {}).get("chunk_id") or "")
-        if not cid:
+    frags = [_quote_fragments(_item_quote(item)) for item in items]
+    for idx, item in enumerate(items[:top_k]):
+        fields = item.custom_fields or {}
+        cids = [
+            str(c or "") for c in (fields.get("chunk_ids") or [])
+            if str(c or "")
+        ] or ([str(fields.get("chunk_id") or "")] if fields.get("chunk_id") else [])
+        if not cids:
             continue
-        text = texts.get(cid)
-        if not text:
-            stats["missing"] += 1
+        pending = [c for c in cids if c not in injected]
+        stats["dup_skipped"] += len(cids) - len(pending)
+        if not pending:
             continue
-        if cid in injected:
-            stats["dup_skipped"] += 1
+        missing = [c for c in pending if not texts.get(c)]
+        stats["missing"] += len(missing)
+        live = [c for c in pending if texts.get(c)]
+        if not live:
             continue
-        appended = text[:max_chars]
+        # 块级预算按存活源均分；单源退化为整额窗口
+        budget = max(max_chars // len(live), 100)
+        windows: List[str] = []
+        for cid in live:
+            text = texts[cid]
+            anchor = ""
+            for frag in frags[idx]:
+                if frag in text:
+                    anchor = frag
+                    break
+            if anchor:
+                stats["anchor_hit"] += 1
+            windows.append(_window_around(text, anchor, budget))
+            injected.add(cid)
+        appended = "\n".join(windows)
         item.content = f"{item.content}{_SOURCE_MARKER}{appended}"
-        item.custom_fields = {**(item.custom_fields or {}), "source_enriched": True}
-        injected.add(cid)
+        item.custom_fields = {**fields, "source_enriched": True}
         stats["enriched"] += 1
         stats["chars_appended"] += len(appended)
     return items, stats
@@ -146,8 +218,80 @@ async def enrich_with_source_text(
         return items, {"status": "error", "error": str(e)}
 
 
-async def build_source_store(
-    provider: Optional[str], vector_db_name: str, session: Any
+async def text_unit_supplement(
+    query_text: str,
+    embed_fn: Any,
+    store: Any,
+    collection: str,
+    chunk_ids: List[str],
+    *,
+    top_k: int,
+    max_chars: int,
+) -> Tuple[List[VectorSearchResultItem], Dict[str, Any]]:
+    """MS GraphRAG local search 的 text units 组件：链接实体关联切块按
+    问句语义相似度选入。
+
+    关系边只承载图已确认的事实，新闻事实型问题（「出台了哪项禁令」）的
+    答案不在任何边上——把链接实体的关联切块作为文本单元池，问句嵌入后
+    在其中做稠密检索（expr 限定 ref_chunk_id 集合），top-K 选入补充证据。
+    已富化的切块（关系块已带原文）排除，防同文重复注入。fail-open。
+    """
+    if (
+        top_k <= 0 or not chunk_ids
+        or store is None or embed_fn is None
+        or not (collection or "").strip()
+    ):
+        return [], {"status": "skipped"}
+    try:
+        vectors = await embed_fn([query_text])
+        query_vector = vectors[0]
+        uniq = list(dict.fromkeys(chunk_ids))[:300]
+        id_list = ", ".join(f'"{c}"' for c in uniq)
+        resp = await asyncio.to_thread(
+            store.similarity_search,
+            collection,
+            query_vector,
+            top_k=max(top_k * 2, 8),
+            expr=f"ref_chunk_id in [{id_list}]",
+        )
+        hits = list(getattr(resp, "results", []) or [])
+        items: List[VectorSearchResultItem] = []
+        seen: set[str] = set()
+        for hit in hits:
+            cid = str(
+                (getattr(hit, "custom_fields", None) or {}).get("ref_chunk_id") or ""
+            )
+            if not cid or cid in seen:
+                continue
+            seen.add(cid)
+            items.append(
+                VectorSearchResultItem(
+                    id=f"graph:text:{cid}",
+                    content=str(getattr(hit, "content", "") or "")[:max_chars],
+                    score=float(getattr(hit, "score", 0.0) or 0.0),
+                    rank=0,
+                    custom_fields={
+                        "source": "graph",
+                        "ref_type": "text_unit",
+                        "chunk_id": cid,
+                        "must_recall": True,
+                    },
+                )
+            )
+            if len(items) >= top_k:
+                break
+        return items, {
+            "status": "ok" if items else "no_hit",
+            "candidates": len(uniq),
+            "hits": len(hits),
+            "selected": len(items),
+        }
+    except Exception as e:  # fail-open：补充证据缺席不阻塞图检索
+        logger.warning("[图文本单元] fail-open 错误=%s", e)
+        return [], {"status": "error", "error": str(e)}
+
+
+async def build_source_store(    provider: Optional[str], vector_db_name: str, session: Any
 ) -> Optional[Any]:
     """装配按 embedding_id 反查的向量库策略（search 侧能力）。
 
@@ -155,14 +299,33 @@ async def build_source_store(
     """
     try:
         provider_config: Dict[str, Any] = {}
-        if session is not None and provider:
+        if session is not None:
             from rag_workbench.services.configuration.vector_database_crud_service import (
                 VectorDatabaseCRUDService,
             )
             from rag_workbench.utils.parameter_util import parameters_to_dict
 
             svc = VectorDatabaseCRUDService(session)
-            db_config = await svc.get_by_provider_and_name(provider, vector_db_name)
+            db_config = None
+            if provider:
+                db_config = await svc.get_by_provider_and_name(provider, vector_db_name)
+            if db_config is None:
+                # 请求级 provider（如历史评测行里的 Zilliz）与配置行的 provider
+                # （milvus）可能不一致——策略选择只看 vector_db_name，按名兜底
+                from sqlalchemy import select
+
+                from rag_workbench.models.vector_database import VectorDatabase
+
+                db_config = (
+                    await session.execute(
+                        select(VectorDatabase)
+                        .where(
+                            VectorDatabase.vector_db_name == vector_db_name,
+                            VectorDatabase.deleted_flag.is_(False),
+                        )
+                        .limit(1)
+                    )
+                ).scalar_one_or_none()
             if db_config:
                 provider_config = parameters_to_dict(db_config.parameters)
                 provider_config["hybrid_support"] = db_config.hybrid_support
