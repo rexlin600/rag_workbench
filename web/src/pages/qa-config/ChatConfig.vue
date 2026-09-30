@@ -313,7 +313,7 @@
                             ? 'bg-white text-gray-700 border-gray-300 hover:border-gray-400'
                             : 'bg-gray-50 text-gray-300 border-gray-200 cursor-not-allowed']"
                       @click="option.enabled && (config.retrieval_config.retrieval_mode = option.value)">
-                      {{ option.label }}<template v-if="!option.enabled">（开发中·{{ option.milestone }}）</template>
+                      {{ option.label }}<span class="ml-1 font-mono opacity-60">{{ option.value }}</span><template v-if="!option.enabled">（开发中·{{ option.milestone }}）</template>
                     </button>
                   </div>
                   <p class="w-full text-xs text-gray-400 mt-2">
@@ -818,7 +818,7 @@ const retrievalModeOptions = ref<RetrievalModeOption[]>([
   { value: 'graph', label: '图谱检索', enabled: false, milestone: 'G3', paths: ['graph_local', 'graph_global'] },
   { value: 'mix', label: '综合检索', enabled: false, milestone: 'G4', paths: ['dense', 'sparse', 'graph_local', 'graph_global'] },
 ])
-const optionLabel = (o: RetrievalModeOption) => o.label
+const optionLabel = (o: RetrievalModeOption) => `${o.label}（${o.value}）`
 const modePathsHint = computed(() => {
   const hints: Record<string, string> = {
     vector: '仅稠密向量一路全库召回',
