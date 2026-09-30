@@ -54,11 +54,31 @@ def _insert_placeholder(stage: str, job, stage_params: Optional[dict]) -> None:
 
 @router.get("", summary="列出流水线任务")
 async def list_pipeline_jobs(
-    job_type: Optional[str] = Query(None),
+    job_type: Optional[str] = Query(None, description="任务类型；分页模式支持逗号分隔多类型，如 graph,graph_community"),
     status: Optional[str] = Query(None),
     limit: int = Query(50, ge=1, le=200),
+    page: Optional[int] = Query(None, ge=1, description="页码；传值走分页视图（data 为 {items,total,page,page_size}）"),
+    page_size: int = Query(10, ge=1, le=100, description="每页条数（仅分页模式）"),
 ):
     manager = get_pipeline_job_manager()
+    if page is not None:
+        types = [t.strip() for t in job_type.split(",") if t.strip()] if job_type else None
+        data = await asyncio.to_thread(
+            manager.list_jobs_paged,
+            job_types=types,
+            status=status,
+            page=page,
+            page_size=page_size,
+        )
+        return {
+            "success": True,
+            "data": {
+                "items": [job.to_public_dict() for job in data["items"]],
+                "total": data["total"],
+                "page": data["page"],
+                "page_size": data["page_size"],
+            },
+        }
     jobs = await asyncio.to_thread(manager.list_jobs, job_type=job_type, status=status, limit=limit)
     return {"success": True, "data": [job.to_public_dict() for job in jobs]}
 

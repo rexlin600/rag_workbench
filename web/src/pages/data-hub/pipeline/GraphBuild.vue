@@ -563,23 +563,23 @@
       </template>
     </Dialog>
 
-    <Dialog v-model:visible="historyDialogVisible" title="&#x6784;&#x5EFA;&#x5386;&#x53F2;" width="max-w-6xl">
+    <Dialog v-model:visible="historyDialogVisible" title="构建历史" width="max-w-7xl">
       <div class="flex items-center justify-between mb-3">
-        <p class="text-xs text-gray-500">&#x4EC5;&#x663E;&#x793A;&#x56FE;&#x8C31;&#x6784;&#x5EFA;&#x4EFB;&#x52A1;&#xFF08;&#x6700;&#x65B0; 100 &#x6761;&#xFF09;</p>
-        <button type="button" class="text-xs text-indigo-600 hover:underline" @click="loadHistory">&#x5237;&#x65B0;</button>
+        <p class="text-xs text-gray-500">仅显示图谱构建 / 社区构建任务</p>
+        <button type="button" class="text-xs text-indigo-600 hover:underline" @click="loadHistory">刷新</button>
       </div>
-      <div v-if="historyLoading && historyJobs.length === 0" class="text-sm text-gray-400 py-8 text-center">&#x52A0;&#x8F7D;&#x4E2D;...</div>
-      <div v-else-if="historyJobs.length === 0" class="text-sm text-gray-400 py-8 text-center">&#x6682;&#x65E0;&#x6784;&#x5EFA;&#x5386;&#x53F2;</div>
+      <div v-if="historyLoading && historyJobs.length === 0" class="text-sm text-gray-400 py-8 text-center">加载中...</div>
+      <div v-else-if="historyTotal === 0" class="text-sm text-gray-400 py-8 text-center">暂无构建历史</div>
       <div v-else class="max-h-[60vh] overflow-auto">
         <table class="w-full border-collapse text-sm">
           <thead class="sticky top-0 bg-white z-[1]">
             <tr class="text-xs text-gray-500">
-              <th class="text-left py-2 px-2 border-b border-gray-100 font-semibold whitespace-nowrap">&#x4EFB;&#x52A1; ID</th>
-              <th class="text-left py-2 px-2 border-b border-gray-100 font-semibold">&#x72B6;&#x6001;</th>
-              <th class="text-left py-2 px-2 border-b border-gray-100 font-semibold">&#x77E5;&#x8BC6;&#x5E93; / &#x6807;&#x7B7E;</th>
-              <th class="text-left py-2 px-2 border-b border-gray-100 font-semibold">&#x8FDB;&#x5EA6;</th>
-              <th class="text-left py-2 px-2 border-b border-gray-100 font-semibold whitespace-nowrap">&#x521B;&#x5EFA;&#x65F6;&#x95F4;</th>
-              <th class="text-left py-2 px-2 border-b border-gray-100 font-semibold">&#x9519;&#x8BEF;&#x4FE1;&#x606F;</th>
+              <th class="text-left py-2 px-2 border-b border-gray-100 font-semibold whitespace-nowrap">任务 ID</th>
+              <th class="text-left py-2 px-2 border-b border-gray-100 font-semibold">状态</th>
+              <th class="text-left py-2 px-2 border-b border-gray-100 font-semibold">知识库 / 标签</th>
+              <th class="text-left py-2 px-2 border-b border-gray-100 font-semibold">进度</th>
+              <th class="text-left py-2 px-2 border-b border-gray-100 font-semibold whitespace-nowrap">创建时间</th>
+              <th class="text-left py-2 px-2 border-b border-gray-100 font-semibold">错误信息</th>
             </tr>
           </thead>
           <tbody>
@@ -596,14 +596,46 @@
                 <span v-if="typeof job.progress?.value === 'number'" class="text-gray-400">({{ job.progress.value }}%)</span>
               </td>
               <td class="py-2 px-2 border-b border-gray-100 text-xs whitespace-nowrap">{{ formatTime(job.created_at) }}</td>
-              <td class="py-2 px-2 border-b border-gray-100 text-xs text-red-600 max-w-[260px] break-all">{{ job.error || "-" }}</td>
+              <td class="py-2 px-2 border-b border-gray-100 text-xs text-red-600 max-w-[380px]">
+                <div
+                  class="truncate cursor-help"
+                  @mouseenter="showErrorTip($event, job.error || '')"
+                  @mouseleave="hideErrorTip"
+                >{{ job.error || "-" }}</div>
+              </td>
             </tr>
           </tbody>
         </table>
       </div>
+      <!-- 分页（服务端分页查询） -->
+      <div v-if="historyTotal > 0" class="flex items-center justify-between pt-3 mt-1 border-t border-gray-100">
+        <span class="text-xs text-gray-400">共 {{ historyTotal }} 条任务 · 每页 {{ historyPageSize }} 条</span>
+        <span class="flex gap-1">
+          <button class="min-w-[28px] h-7 inline-flex items-center justify-center border border-gray-200 rounded-md bg-white text-sm text-gray-500 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed" :disabled="historyPage <= 1 || historyLoading" @click="historyGo(historyPage - 1)">‹</button>
+          <button
+            v-for="p in historyPageButtons"
+            :key="p"
+            class="min-w-[28px] h-7 inline-flex items-center justify-center border rounded-md text-sm"
+            :class="p === historyPage ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-gray-200 text-gray-500 hover:bg-gray-50'"
+            :disabled="historyLoading"
+            @click="historyGo(p)"
+          >
+            {{ p }}
+          </button>
+          <button class="min-w-[28px] h-7 inline-flex items-center justify-center border border-gray-200 rounded-md bg-white text-sm text-gray-500 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed" :disabled="historyPage >= historyTotalPages || historyLoading" @click="historyGo(historyPage + 1)">›</button>
+        </span>
+      </div>
+      <!-- 错误信息完整内容悬浮：fixed 定位贴单元格上方，不受弹窗滚动容器裁剪 -->
+      <div
+        v-if="errorTip.show && errorTip.text"
+        class="fixed z-[300] w-[420px] max-w-[60vw] overflow-y-auto rounded-md bg-gray-900 px-3 py-2 text-left text-xs leading-5 text-gray-50 shadow-lg whitespace-pre-wrap break-all"
+        :style="{ right: errorTip.right + 'px', bottom: errorTip.bottom + 'px', maxHeight: errorTip.maxHeight + 'px' }"
+      >
+        {{ errorTip.text }}
+      </div>
       <template #footer>
         <div class="flex items-center justify-end w-full">
-          <button class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors" @click="historyDialogVisible = false">&#x5173;&#x95ED;</button>
+          <button class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors" @click="historyDialogVisible = false">关闭</button>
         </div>
       </template>
     </Dialog>
@@ -653,7 +685,7 @@
     </Dialog>
 
     <!-- 社区构建（G3）：既有图谱 → Leiden 层次化社区 → 多级摘要 → 双向量化 -->
-    <Dialog v-model:visible="communityOpen" title="构建社区（G3）" width="max-w-xl">
+    <Dialog v-model:visible="communityOpen" title="构建社区" width="max-w-xl">
       <div class="space-y-4">
         <div
           v-if="communityStage"
@@ -675,9 +707,25 @@
           </select>
           <p class="mt-1 text-xs text-gray-400">社区构建作用于整库图谱（graph_id = 知识库），不选产物；构建后 global / graph 检索模式的 graph_global 路径可用。</p>
         </div>
+        <!-- 醒目提示：本操作会在向量库自动生成 {collection}_graphrag 独立集合 -->
+        <div class="flex items-start gap-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2.5">
+          <AlertTriangle class="w-4 h-4 text-orange-500 shrink-0 mt-0.5" />
+          <div class="text-xs leading-5">
+            <p class="font-semibold text-orange-800">提交后将在向量库自动创建独立集合「{{ communityForm.collection || '{知识库}' }}_graphrag」</p>
+            <p class="mt-0.5 text-orange-700">该集合存放实体描述与社区摘要（供 global 检索），每次构建会删除旧集合并全量重建；与原知识库的文档向量互不影响。</p>
+          </div>
+        </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">摘要层级</label>
+            <label class="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
+              摘要层级
+              <span class="relative inline-flex cursor-help group/hint">
+                <AlertCircle class="w-3.5 h-3.5 text-gray-400" />
+                <span class="pointer-events-none absolute left-0 top-full z-50 mt-1.5 hidden w-60 rounded-md bg-gray-900 px-2.5 py-2 text-left text-xs font-normal leading-5 text-gray-50 shadow-lg group-hover/hint:block">
+                  {{ COMMUNITY_PARAM_HINTS.levels }}
+                </span>
+              </span>
+            </label>
             <select v-model="communityForm.summarize_levels" class="input w-full">
               <option value="top">仅顶层（最快）</option>
               <option value="top2">前两层（推荐）</option>
@@ -685,21 +733,44 @@
             </select>
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">LLM 并发</label>
+            <label class="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
+              LLM 并发
+              <span class="relative inline-flex cursor-help group/hint">
+                <AlertCircle class="w-3.5 h-3.5 text-gray-400" />
+                <span class="pointer-events-none absolute right-0 top-full z-50 mt-1.5 hidden w-60 rounded-md bg-gray-900 px-2.5 py-2 text-left text-xs font-normal leading-5 text-gray-50 shadow-lg group-hover/hint:block">
+                  {{ COMMUNITY_PARAM_HINTS.concurrency }}
+                </span>
+              </span>
+            </label>
             <input v-model.number="communityForm.concurrency" type="number" min="1" max="32" class="input w-full" />
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">细分阈值（≥成员数递归细分）</label>
+            <label class="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
+              细分阈值
+              <span class="relative inline-flex cursor-help group/hint">
+                <AlertCircle class="w-3.5 h-3.5 text-gray-400" />
+                <span class="pointer-events-none absolute left-0 top-full z-50 mt-1.5 hidden w-60 rounded-md bg-gray-900 px-2.5 py-2 text-left text-xs font-normal leading-5 text-gray-50 shadow-lg group-hover/hint:block">
+                  {{ COMMUNITY_PARAM_HINTS.maxCluster }}
+                </span>
+              </span>
+            </label>
             <input v-model.number="communityForm.max_cluster_size" type="number" min="10" max="5000" class="input w-full" />
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">摘要门槛（≥成员数才摘要）</label>
+            <label class="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
+              摘要门槛
+              <span class="relative inline-flex cursor-help group/hint">
+                <AlertCircle class="w-3.5 h-3.5 text-gray-400" />
+                <span class="pointer-events-none absolute right-0 top-full z-50 mt-1.5 hidden w-60 rounded-md bg-gray-900 px-2.5 py-2 text-left text-xs font-normal leading-5 text-gray-50 shadow-lg group-hover/hint:block">
+                  {{ COMMUNITY_PARAM_HINTS.minSize }}
+                </span>
+              </span>
+            </label>
             <input v-model.number="communityForm.min_community_size" type="number" min="1" max="1000" class="input w-full" />
           </div>
         </div>
-        <p class="text-xs text-gray-500 bg-gray-50 rounded-lg p-3">
-          流程：P3.5 实体描述合并 → Leiden 层次化社区 → 社区摘要（模板 21）→ 实体描述与社区摘要向量化入独立集合。
-          重跑幂等：社区 ID 与缓存键为内容哈希，同图重跑摘要零 token。
+        <p class="text-xs text-gray-400">
+          重跑幂等：同图重跑只对内容变化的社区重新摘要，未变部分直接复用缓存、0 token。
         </p>
       </div>
       <template #footer>
@@ -721,7 +792,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { History, RefreshCw } from 'lucide-vue-next'
+import { AlertCircle, AlertTriangle, History, RefreshCw } from 'lucide-vue-next'
 import PageHead from '@/components/ui/PageHead.vue'
 import Dialog from '@/components/ui/Dialog.vue'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
@@ -743,7 +814,7 @@ import {
   type GraphSchemaTypeItem,
   type GraphStatusItem,
 } from '@/services/pipeline/graphExtractApi'
-import { listPipelineJobs, type PipelineJobInfo, type PipelineJobStatus } from '@/services/pipeline/pipelineJobApi'
+import { listPipelineJobsPaged, type PipelineJobInfo, type PipelineJobStatus } from '@/services/pipeline/pipelineJobApi'
 
 const toast = useToast()
 
@@ -903,6 +974,35 @@ const buildStateDialogVisible = ref(false)
 const historyDialogVisible = ref(false)
 const historyLoading = ref(false)
 const historyJobs = ref<PipelineJobInfo[]>([])
+const historyPage = ref(1)
+const historyPageSize = 10
+const historyTotal = ref(0)
+const historyTotalPages = computed(() => Math.max(1, Math.ceil(historyTotal.value / historyPageSize)))
+const historyPageButtons = computed(() => {
+  const out: number[] = []
+  const start = Math.max(1, historyPage.value - 2)
+  const end = Math.min(historyTotalPages.value, start + 4)
+  for (let i = start; i <= end; i++) out.push(i)
+  return out
+})
+
+// 错误信息完整内容悬浮：fixed 定位 + 贴单元格上方（上方空间必大于下方），
+// 不受弹窗滚动容器 overflow 裁剪；高度上限取悬浮行上方的可用空间
+const errorTip = reactive({ show: false, text: '', right: 0, bottom: 0, maxHeight: 0 })
+
+function showErrorTip(e: MouseEvent, text: string) {
+  if (!text) return
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  errorTip.text = text
+  errorTip.right = Math.max(8, window.innerWidth - r.right)
+  errorTip.bottom = window.innerHeight - r.top + 6
+  errorTip.maxHeight = Math.max(120, r.top - 14)
+  errorTip.show = true
+}
+
+function hideErrorTip() {
+  errorTip.show = false
+}
 
 const HISTORY_STATUS_MAP: Record<PipelineJobStatus, { label: string; cls: string }> = {
   queued: { label: String.fromCharCode(0x6392, 0x961f, 0x4e2d), cls: 'bg-gray-100 text-gray-600 border-gray-200' },
@@ -921,24 +1021,33 @@ function historyStatusClass(status: PipelineJobStatus) {
 
 async function loadHistory() {
   historyLoading.value = true
+  errorTip.show = false
   try {
-    const [graphJobs, communityJobs] = await Promise.all([
-      listPipelineJobs({ job_type: 'graph', limit: 100 }),
-      listPipelineJobs({ job_type: 'graph_community', limit: 100 }),
-    ])
-    historyJobs.value = [...graphJobs, ...communityJobs].sort(
-      (a, b) => (b.created_at || '').localeCompare(a.created_at || ''),
-    )
+    const data = await listPipelineJobsPaged({
+      job_types: ['graph', 'graph_community'],
+      page: historyPage.value,
+      page_size: historyPageSize,
+    })
+    historyJobs.value = data.items
+    historyTotal.value = data.total
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String.fromCharCode(0x52a0, 0x8f7d, 0x6784, 0x5efa, 0x5386, 0x53f2, 0x5931, 0x8d25)
+    const msg = e instanceof Error ? e.message : '加载构建历史失败'
     toast.error(msg)
   } finally {
     historyLoading.value = false
   }
 }
 
+function historyGo(p: number) {
+  const target = Math.min(Math.max(1, p), historyTotalPages.value)
+  if (target === historyPage.value) return
+  historyPage.value = target
+  loadHistory()
+}
+
 async function openHistory() {
   historyDialogVisible.value = true
+  historyPage.value = 1
   await loadHistory()
 }
 
@@ -1446,6 +1555,13 @@ const communityForm = reactive({
   min_community_size: 5,
   concurrency: 8,
 })
+// 参数悬浮说明（感叹号图标）
+const COMMUNITY_PARAM_HINTS = {
+  levels: '社区按层级组织：顶层是大主题，下层是细分主题。决定摘要覆盖到第几层，层数越多覆盖越全，耗时与 token 越多。',
+  concurrency: '同时请求 LLM 生成社区摘要的数量；调大更快，但更容易触发供应商限流。',
+  maxCluster: '社区成员数超过该值时递归细分为子社区，控制社区粒度。',
+  minSize: '成员数达到该值的社区才生成摘要，低于该值的社区跳过。',
+}
 const communityCollections = computed(() => {
   // 有图谱产物/状态的知识库即社区构建候选（collections 来自图谱状态聚合）
   const set = new Set<string>(collections.value || [])

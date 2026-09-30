@@ -106,7 +106,7 @@ def _install(monkeypatch, graph_evidence, search_results):
 
 
 async def test_local_hit_builds_pure_graph_request(monkeypatch):
-    async def _graph_hit(query_text, retrieval_config, kb_snapshot, adapter=None):
+    async def _graph_hit(query_text, retrieval_config, kb_snapshot, adapter=None, **kwargs):
         return [_graph_item()], {
             "status": "ok",
             "graph_id": "kb1",
@@ -128,7 +128,7 @@ async def test_local_hit_builds_pure_graph_request(monkeypatch):
 
 
 async def test_local_no_link_falls_back_to_hybrid(monkeypatch):
-    async def _graph_no_link(query_text, retrieval_config, kb_snapshot, adapter=None):
+    async def _graph_no_link(query_text, retrieval_config, kb_snapshot, adapter=None, **kwargs):
         return [], {"status": "no_link", "graph_id": "kb1", "block_count": 0}
 
     service, search_mock = _install(monkeypatch, _graph_no_link, [_vector_item("v1")])
@@ -143,7 +143,7 @@ async def test_local_no_link_falls_back_to_hybrid(monkeypatch):
 
 
 async def test_local_graph_error_falls_back_to_hybrid(monkeypatch):
-    async def _graph_error(query_text, retrieval_config, kb_snapshot, adapter=None):
+    async def _graph_error(query_text, retrieval_config, kb_snapshot, adapter=None, **kwargs):
         return [], {"status": "error", "error": "neo4j down"}
 
     service, search_mock = _install(monkeypatch, _graph_error, [_vector_item("v1")])
@@ -156,7 +156,7 @@ async def test_local_graph_error_falls_back_to_hybrid(monkeypatch):
 async def test_local_all_empty_returns_no_hit(monkeypatch):
     """回退 hybrid 后仍空池：如实走「未命中知识库」提前返回，不伪造答案。"""
 
-    async def _graph_no_link(query_text, retrieval_config, kb_snapshot, adapter=None):
+    async def _graph_no_link(query_text, retrieval_config, kb_snapshot, adapter=None, **kwargs):
         return [], {"status": "no_link", "graph_id": "kb1", "block_count": 0}
 
     service, search_mock = _install(monkeypatch, _graph_no_link, [])

@@ -317,3 +317,39 @@ async def test_coreference_annotation_for_alias_linked_entity():
     assert "黑袍人（即问句中的「天哭先生" in top or "黑袍人（即问句中的「天哭」" in top
     # 规范名与问句称呼一致的实体（韩立）不加注
     assert "韩立（即问句" not in top
+
+
+async def test_source_enrichment_appends_chunk_text():
+    """G4 P0-A：注入 source_store 时 top-K 图证据块拼入源 chunk 原文。"""
+
+    class _FakeSourceStore:
+        def get_capabilities(self):
+            return SimpleNamespace(fetch_by_doc_id=True)
+
+        def get_vectors_by_doc_ids(self, collection, doc_ids):
+            assert collection == "docs_kb1"
+            return {
+                cid: SimpleNamespace(content=f"源文[{cid}]")
+                for cid in doc_ids
+                if cid == "c1"
+            }
+
+    items, trace = await retrieve_graph_evidence(
+        "张三丰的徒弟是谁",
+        _retrieval_config(graph_id="kb1", graph_source_enrich=True),
+        adapter=_adapter_with_triangle(),
+        source_store=_FakeSourceStore(),
+        source_collection="docs_kb1",
+    )
+    assert trace["status"] == "ok"
+    assert "源文[c1]" in items[0].content
+    assert "原文：" in items[0].content
+    assert trace["source_enrich"]["enriched"] == 1
+    # 未注入 store → 富化跳过，块保持三元组形态
+    items2, trace2 = await retrieve_graph_evidence(
+        "张三丰的徒弟是谁",
+        _retrieval_config(graph_id="kb1"),
+        adapter=_adapter_with_triangle(),
+    )
+    assert "原文：" not in items2[0].content
+    assert trace2["source_enrich"]["status"] == "skipped"

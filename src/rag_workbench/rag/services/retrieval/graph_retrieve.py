@@ -297,6 +297,9 @@ async def retrieve_graph_evidence(
     retrieval_config: Any,
     kb_snapshot: Optional[Dict[str, Any]] = None,
     adapter: Optional[GraphDomainAdapter] = None,
+    *,
+    source_store: Any = None,
+    source_collection: Optional[str] = None,
 ) -> Tuple[List[VectorSearchResultItem], Dict[str, Any]]:
     """执行图检索并返回 (证据块列表, trace)。
 
@@ -305,6 +308,8 @@ async def retrieve_graph_evidence(
         retrieval_config: 已解析的 RetrievalConfig（读 enable_graph_retrieve 等开关）。
         kb_snapshot: 会话知识库快照（graph_id 兜底解析用）。
         adapter: 可注入的图适配器（测试用）；缺省按 graph_store 配置创建。
+        source_store: 可注入的向量库策略（G4 P0-A 源文回捞用；None 跳过富化）。
+        source_collection: 源 chunk 所在集合（文档集合名；缺省回退 graph_id）。
 
     Returns:
         (items, trace)。开关关闭返回 ``([], {"status": "skipped"})``；
@@ -328,6 +333,17 @@ async def retrieve_graph_evidence(
         items, link_trace = await asyncio.to_thread(
             _collect_sync, adapter, graph_id, query_text, hops, limit, edge_types or None
         )
+        # G4 P0-A：top-K 图证据块回捞源 chunk 原文拼入（fail-open）
+        enrich_trace: Dict[str, Any] = {}
+        if items:
+            from rag_workbench.rag.services.retrieval.graph_source_enrich import (
+                enrich_with_source_text,
+            )
+
+            collection = (source_collection or "").strip() or graph_id
+            items, enrich_trace = await enrich_with_source_text(
+                items, retrieval_config, store=source_store, collection=collection
+            )
         elapsed_ms = round((time.perf_counter() - t_start) * 1000, 1)
         return items, {
             "status": "ok" if items else "no_link",
@@ -336,6 +352,7 @@ async def retrieve_graph_evidence(
             "block_count": len(items),
             "elapsed_ms": elapsed_ms,
             "link": link_trace,
+            "source_enrich": enrich_trace,
         }
     except Exception as e:  # fail-open：图路缺席不阻塞主链
         logger.exception("[图检索] fail-open 错误=%s", e)

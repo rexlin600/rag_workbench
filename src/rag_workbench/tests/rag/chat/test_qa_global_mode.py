@@ -121,7 +121,7 @@ async def test_graph_mode_runs_both_paths_and_merges(monkeypatch):
         custom_fields={"source": "graph", "must_recall": True},
     )
 
-    async def _local_hit(query_text, retrieval_config, kb_snapshot, adapter=None):
+    async def _local_hit(query_text, retrieval_config, kb_snapshot, adapter=None, **kwargs):
         return [local_item], {"status": "ok", "graph_id": "kb1", "block_count": 1, "elapsed_ms": 5.0}
 
     monkeypatch.setattr(qa_module, "retrieve_graph_evidence", _local_hit)
@@ -140,7 +140,7 @@ async def test_graph_mode_runs_both_paths_and_merges(monkeypatch):
 
 
 async def test_graph_mode_both_empty_falls_back(monkeypatch):
-    async def _local_no(query_text, retrieval_config, kb_snapshot, adapter=None):
+    async def _local_no(query_text, retrieval_config, kb_snapshot, adapter=None, **kwargs):
         return [], {"status": "no_link", "graph_id": "kb1", "block_count": 0}
 
     monkeypatch.setattr(qa_module, "retrieve_graph_evidence", _local_no)
@@ -155,7 +155,7 @@ async def test_graph_mode_both_empty_falls_back(monkeypatch):
 
 async def test_graph_mode_local_only_path_partial(monkeypatch):
     """仅图谱产物（无社区产物）：graph 收缩为 local 半边执行。"""
-    async def _local_hit(query_text, retrieval_config, kb_snapshot, adapter=None):
+    async def _local_hit(query_text, retrieval_config, kb_snapshot, adapter=None, **kwargs):
         return [_vector_item("graph:r1")], {"status": "ok", "block_count": 1}
 
     monkeypatch.setattr(qa_module, "retrieve_graph_evidence", _local_hit)

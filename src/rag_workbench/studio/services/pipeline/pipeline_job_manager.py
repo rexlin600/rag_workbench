@@ -363,6 +363,48 @@ class PipelineJobManager:
         finally:
             session.close()
 
+    def list_jobs_paged(
+        self,
+        job_types: Optional[List[str]] = None,
+        status: Optional[str] = None,
+        page: int = 1,
+        page_size: int = 10,
+    ) -> Dict[str, Any]:
+        """分页列出任务（created_at 倒序），返回 {items, total, page, page_size}。
+
+        job_types 传多个类型时合并为一个时间线（构建历史 = 图谱构建 + 社区构建）。
+        """
+        from sqlalchemy import func, select
+
+        from rag_workbench.studio.models.pipeline_job import PipelineJob as JobRow
+
+        filters = []
+        if job_types:
+            filters.append(JobRow.job_type.in_(job_types))
+        if status:
+            filters.append(JobRow.status == status)
+        session = self._session()
+        try:
+            total = session.execute(
+                select(func.count()).select_from(JobRow).where(*filters)
+            ).scalar_one()
+            stmt = (
+                select(JobRow)
+                .where(*filters)
+                .order_by(JobRow.created_at.desc(), JobRow.id.desc())
+                .offset((page - 1) * page_size)
+                .limit(page_size)
+            )
+            rows = session.execute(stmt).scalars().all()
+            return {
+                "items": [_row_to_job(row) for row in rows],
+                "total": int(total),
+                "page": page,
+                "page_size": page_size,
+            }
+        finally:
+            session.close()
+
     def submit(self, job_type: str, params: Dict[str, Any], label: str = "") -> PipelineJob:
         if job_type not in JOB_TYPES:
             raise ValueError(f"不支持的任务类型: {job_type}")

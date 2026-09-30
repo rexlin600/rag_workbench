@@ -192,3 +192,39 @@ export async function listPipelineJobs(query: PipelineJobListQuery = {}): Promis
   }
   return response.data
 }
+
+export interface PipelineJobListPagedQuery {
+  /** 多类型合并为一条时间线（如构建历史 = graph + graph_community） */
+  job_types?: PipelineJobType[]
+  status?: PipelineJobStatus
+  page?: number
+  page_size?: number
+}
+
+export interface PipelineJobPage {
+  items: PipelineJobInfo[]
+  total: number
+  page: number
+  page_size: number
+}
+
+/** 分页列出流水线任务（服务端 created_at 倒序 + total 计数） */
+export async function listPipelineJobsPaged(
+  query: PipelineJobListPagedQuery = {}
+): Promise<PipelineJobPage> {
+  const response = await api.get<{ success: boolean; data?: PipelineJobPage }>(
+    '/api/v1/pipeline-jobs',
+    {
+      params: {
+        job_type: query.job_types?.length ? query.job_types.join(',') : undefined,
+        status: query.status,
+        page: query.page ?? 1,
+        page_size: query.page_size ?? 10,
+      },
+    },
+  )
+  if (response.success === false || response.data === undefined) {
+    throw new Error('查询构建历史失败')
+  }
+  return response.data
+}

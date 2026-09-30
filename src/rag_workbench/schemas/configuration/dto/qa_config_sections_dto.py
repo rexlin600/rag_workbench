@@ -245,6 +245,18 @@ class RetrievalConfig(BaseModel):
     )
     graph_max_hops: int = Field(2, ge=1, le=2, description="图局部展开最大跳数")
     graph_result_limit: int = Field(20, ge=1, le=100, description="图序列化块数上限")
+    graph_source_enrich: bool = Field(
+        True,
+        description="图证据块回捞源 chunk 原文拼入块尾（对齐 MS GraphRAG local search 的 text units 双形态证据；local/graph 纯图模式主要受益）",
+    )
+    graph_source_enrich_top_k: int = Field(
+        8, ge=0, le=50,
+        description="回捞原文的图证据块数（按排序取前 N；同一 chunk 只随首个引用块注入）",
+    )
+    graph_source_enrich_max_chars: int = Field(
+        800, ge=100, le=4000,
+        description="每块回捞源原文的字符上限（截断防提示膨胀）",
+    )
     graph_edge_type_allowlist: List[str] = Field(
         default_factory=list,
         description="可展开的关系 type 白名单；空=不按 type 过滤",
