@@ -389,6 +389,57 @@ class EvalRunService(BaseService):
         stmt = stmt.order_by(EvalRun.created_at.desc())
         return list((await self.session.execute(stmt)).scalars().all())
 
+    async def list_runs_paged(
+        self,
+        *,
+        page: int = 1,
+        page_size: int = 20,
+        retrieval_mode: Optional[str] = None,
+        eval_set_id: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """分页列表 + 各模式计数（评测任务页 Tab 数据源）。
+
+        mode_counts 为**全量**分布（不受当前模式筛选影响），供 Tab 徽标
+        展示；历史运行在 G1a 前无 retrieval_mode 归档，口径按 hybrid 回填。
+        """
+        mode_expr = func.coalesce(
+            EvalRun.collection_config["retrieval_mode"].as_string(), "hybrid"
+        )
+        base = select(EvalRun).where(EvalRun.deleted_flag == False)  # noqa: E712
+        if eval_set_id is not None:
+            base = base.where(EvalRun.eval_set_id == eval_set_id)
+        if retrieval_mode:
+            base = base.where(mode_expr == retrieval_mode)
+
+        total = (
+            await self.session.execute(select(func.count()).select_from(base.subquery()))
+        ).scalar_one()
+        rows = (
+            await self.session.execute(
+                base.order_by(EvalRun.created_at.desc(), EvalRun.id.desc())
+                .offset(max(page - 1, 0) * page_size)
+                .limit(page_size)
+            )
+        ).scalars().all()
+
+        count_stmt = (
+            select(mode_expr, func.count())
+            .where(EvalRun.deleted_flag == False)  # noqa: E712
+            .group_by(mode_expr)
+        )
+        if eval_set_id is not None:
+            count_stmt = count_stmt.where(EvalRun.eval_set_id == eval_set_id)
+        mode_counts = dict(
+            (await self.session.execute(count_stmt)).all()
+        )
+        return {
+            "items": list(rows),
+            "total": int(total or 0),
+            "page": page,
+            "page_size": page_size,
+            "mode_counts": mode_counts,
+        }
+
     async def get_run(self, run_id: int) -> Optional[EvalRun]:
         stmt = select(EvalRun).where(EvalRun.id == run_id, EvalRun.deleted_flag == False)
         return (await self.session.execute(stmt)).scalar_one_or_none()

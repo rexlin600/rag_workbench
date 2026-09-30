@@ -187,6 +187,22 @@ export interface EvalRunItemListResponse {
   page_size: number
 }
 
+export interface PagedEvalRuns {
+  items: EvalRunRead[]
+  total: number
+  page: number
+  page_size: number
+  mode_counts: Record<string, number>
+}
+
+export const listEvalRunsPaged = (params: {
+  page?: number
+  page_size?: number
+  retrieval_mode?: string
+  eval_set_id?: number
+} = {}): Promise<PagedEvalRuns> =>
+  api.get('/api/v1/eval/runs/paged', { params }).then((res) => res.data)
+
 export const listEvalRuns = (params: { eval_set_id?: number } = {}): Promise<EvalRunRead[]> =>
   api.get('/api/v1/eval/runs', { params })
 

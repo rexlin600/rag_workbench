@@ -24,6 +24,27 @@
     </PageHead>
 
     <div class="flex-1 overflow-y-auto p-6">
+      <!-- 模式 Tab：六模式分区（跨模式指标不可直接对比），服务端分页 -->
+      <div class="flex items-center gap-1 mb-3 flex-wrap">
+        <button
+          v-for="t in MODE_TABS"
+          :key="t.value"
+          class="px-3.5 py-1.5 rounded-t-lg text-sm font-medium border border-b-0 transition-colors"
+          :class="activeTab === t.value
+            ? 'bg-white text-indigo-700 border-indigo-200 shadow-sm'
+            : 'bg-gray-50 text-gray-500 border-transparent hover:text-gray-700 hover:bg-gray-100'"
+          @click="switchTab(t.value)"
+        >
+          {{ t.label }}
+          <span class="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold"
+            :class="activeTab === t.value ? 'bg-indigo-100 text-indigo-700' : 'bg-gray-200 text-gray-500'">
+            {{ modeCounts[t.value] ?? 0 }}
+          </span>
+        </button>
+      </div>
+      <div class="bg-white border border-gray-200 rounded-lg rounded-tl-none p-3 mb-3 text-xs text-gray-400">
+        不同检索模式的指标不可直接对比（证据形态不同），趋势对照请按 Tab 分组；历史未标注运行已按混合检索归档。
+      </div>
       <div v-if="loading" class="bg-white border border-gray-200 rounded-lg p-8 flex items-center justify-center text-gray-500 text-sm shadow-sm">
         <div class="flex items-center justify-center gap-2">
           <div class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"></div>
@@ -34,18 +55,6 @@
         暂无运行记录，点击右上角「发起评测」开始
       </div>
       <div v-else class="bg-white border border-gray-200 rounded-lg overflow-hidden shadow-sm mb-6">
-        <div class="flex items-center gap-2 px-4 py-2.5 border-b border-gray-100">
-          <label class="text-xs text-gray-500">检索模式</label>
-          <select
-            v-model="modeFilter"
-            class="px-3 py-1.5 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
-          >
-            <option value="">全部模式</option>
-            <option v-for="m in modeOptions" :key="m" :value="m">{{ m }}</option>
-            <option value="__none__">未标注（旧运行）</option>
-          </select>
-          <span class="text-xs text-gray-400">不同检索模式的指标不可直接对比（证据形态不同），趋势对照请按模式分组</span>
-        </div>
         <div class="overflow-x-auto">
           <table class="w-full border-collapse">
             <thead>
@@ -84,7 +93,7 @@
               </tr>
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
-              <tr v-for="run in filteredRuns" :key="run.id" class="border-b border-gray-200 transition-colors hover:bg-gray-50/50">
+              <tr v-for="run in runs" :key="run.id" class="border-b border-gray-200 transition-colors hover:bg-gray-50/50">
                 <td class="h-12 px-4 align-middle text-sm max-w-[180px] truncate" :title="run.name || `运行 #${run.id}`">
                   {{ run.name || `运行 #${run.id}` }}
                 </td>
@@ -140,6 +149,23 @@
               </tr>
             </tbody>
           </table>
+        </div>
+        <!-- 分页 -->
+        <div class="flex items-center justify-between px-4 py-2.5 border-t border-gray-100">
+          <span class="text-xs text-gray-400">共 {{ total }} 条 · 第 {{ page }} / {{ totalPages || 1 }} 页 · 每页 {{ pageSize }} 条</span>
+          <span class="flex gap-1">
+            <button class="min-w-[28px] h-7 inline-flex items-center justify-center border border-gray-200 rounded-md bg-white text-sm text-gray-500 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed" :disabled="page <= 1" @click="page--; loadPage()">‹</button>
+            <button
+              v-for="p in pageButtons"
+              :key="p"
+              class="min-w-[28px] h-7 inline-flex items-center justify-center border rounded-md text-sm"
+              :class="p === page ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-gray-200 text-gray-500 hover:bg-gray-50'"
+              @click="page = p; loadPage()"
+            >
+              {{ p }}
+            </button>
+            <button class="min-w-[28px] h-7 inline-flex items-center justify-center border border-gray-200 rounded-md bg-white text-sm text-gray-500 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed" :disabled="page >= totalPages" @click="page++; loadPage()">›</button>
+          </span>
         </div>
       </div>
     </div>
@@ -382,7 +408,7 @@ import { X, Plus, RefreshCw } from 'lucide-vue-next'
 import MetricScoreCell from '@/components/eval/MetricScoreCell.vue'
 import EvalRunDetailDrawer from '@/components/eval/EvalRunDetailDrawer.vue'
 import {
-  listEvalRuns, createEvalRun, deleteEvalRun, retryEvalRun, getEvalRun,
+  listEvalRunsPaged, createEvalRun, deleteEvalRun, retryEvalRun, getEvalRun,
   listEvalSets,
 } from '@/services/eval/evalApi'
 import type { EvalRunRead, EvalSetRead } from '@/services/eval/evalApi'
@@ -414,20 +440,7 @@ const RUN_MODE_CLASSES: Record<string, string> = {
 }
 const runModeClass = (mode: string) => RUN_MODE_CLASSES[mode] || 'bg-gray-100 text-gray-500 border-gray-200'
 
-const modeFilter = ref('')
-const modeOptions = computed(() => {
-  const set = new Set<string>()
-  for (const r of runs.value) {
-    const m = runMode(r)
-    if (m) set.add(m)
-  }
-  return Array.from(set).sort()
-})
-const filteredRuns = computed(() => {
-  if (!modeFilter.value) return runs.value
-  if (modeFilter.value === '__none__') return runs.value.filter(r => !runMode(r))
-  return runs.value.filter(r => runMode(r) === modeFilter.value)
-})
+
 const evalSets = ref<EvalSetRead[]>([])
 const detailOpen = ref(false)
 const selectedRun = ref<EvalRunRead | null>(null)
@@ -442,10 +455,55 @@ const setName = (setId: number) => {
 }
 
 // ─── Load & Poll ──────────────────────────────────────────────────────────
-const loadRuns = async () => {
+const MODE_TABS = [
+  { value: 'vector', label: '向量检索' },
+  { value: 'hybrid', label: '混合检索' },
+  { value: 'local', label: '图局部检索' },
+  { value: 'global', label: '图全局检索' },
+  { value: 'graph', label: '图谱检索' },
+  { value: 'mix', label: '综合检索' },
+] as const
+const activeTab = ref<string>('hybrid')
+const page = ref(1)
+const pageSize = 20
+const total = ref(0)
+const modeCounts = ref<Record<string, number>>({})
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
+const pageButtons = computed(() => {
+  const out: number[] = []
+  const start = Math.max(1, page.value - 2)
+  const end = Math.min(totalPages.value, start + 4)
+  for (let p = start; p <= end; p++) out.push(p)
+  return out
+})
+
+function switchTab(mode: string) {
+  if (activeTab.value === mode) return
+  activeTab.value = mode
+  page.value = 1
+  loadPage()
+}
+
+const loadPage = async () => {
   loading.value = true
-  try { runs.value = await listEvalRuns() } finally { loading.value = false }
+  try {
+    const data = await listEvalRunsPaged({
+      page: page.value,
+      page_size: pageSize,
+      retrieval_mode: activeTab.value,
+    })
+    runs.value = data.items
+    total.value = data.total
+    modeCounts.value = data.mode_counts ?? {}
+  } finally {
+    loading.value = false
+  }
   schedulePolling()
+}
+
+const loadRuns = async () => {
+  page.value = 1
+  await loadPage()
 }
 
 const schedulePolling = () => {

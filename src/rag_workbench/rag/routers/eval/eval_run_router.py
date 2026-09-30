@@ -31,6 +31,31 @@ async def list_runs(
     return await svc.list_runs(eval_set_id=eval_set_id)
 
 
+@router.get("/paged", summary="评估运行分页列表（评测任务页 Tab 数据源）")
+async def list_runs_paged(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    retrieval_mode: Optional[str] = Query(None, description="检索模式筛选（vector/hybrid/local/global/graph/mix）"),
+    eval_set_id: Optional[int] = Query(default=None),
+    session: AsyncSession = Depends(get_session),
+):
+    svc = EvalRunService(session)
+    data = await svc.list_runs_paged(
+        page=page, page_size=page_size,
+        retrieval_mode=retrieval_mode, eval_set_id=eval_set_id,
+    )
+    return {
+        "success": True,
+        "data": {
+            "items": [EvalRunResp.model_validate(r, from_attributes=True) for r in data["items"]],
+            "total": data["total"],
+            "page": data["page"],
+            "page_size": data["page_size"],
+            "mode_counts": data["mode_counts"],
+        },
+    }
+
+
 @router.post("", summary="创建并触发评估运行", status_code=201, response_model=EvalRunResp)
 async def create_run(
     data: EvalRunCreateReq,
