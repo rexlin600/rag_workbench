@@ -673,6 +673,14 @@ class DocumentQAService:
             retrieval_config,
             graph_available=graph_available,
         )
+        # 模式判定入文本日志：requested/effective/路径/图可用性/收缩原因
+        # （此前只在 trace.data 里，运维从日志无法确认实际走的检索模式）
+        logger.info(
+            "[检索模式] 请求=%s 生效=%s 路径=%s 图可用=%s 收缩=%s",
+            mode_ctx["requested_mode"], mode_ctx["effective_mode"],
+            sorted(mode_ctx["mode_paths"]), graph_available,
+            mode_ctx["shrink_reasons"] or "无",
+        )
         await recorder.end(
             "resolve_config",
             "已加载当前问答编排",
