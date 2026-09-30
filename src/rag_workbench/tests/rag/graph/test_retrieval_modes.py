@@ -152,3 +152,56 @@ def test_mode_context_records_requested_and_effective():
     ctx = build_mode_context("mix", None, graph_available=False)
     assert ctx["requested_mode"] == "mix"
     assert ctx["effective_mode"] == "hybrid"
+
+
+# ── 纯图路请求构建（G2：local 模式跳过精排与向量路）──────────────────────
+
+
+def _req_ns():
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        provider="milvus", vector_db_name="Milvus", collection_name="kb",
+        query_text="q", embedding_provider="p", embedding_model="m", dimension=8,
+        filter_expression=None, metric_type=None, search_params=None,
+        output_fields=None, partition_names=None, consistency_level=None,
+        timeout=None, offset=None, strict_config_load=False,
+    )
+
+
+def _cfg_ns():
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        enable_rerank=True, similarity_threshold=None, enable_parent_context=False,
+        enable_hybrid_search=True, top_k=15, hybrid_fallback_strategy="dense_only",
+        sparse_quota_terms=2, sparse_quota_top_k=3, retrieve_n=50,
+        rerank_top_n=15, rerank_threshold=0.5,
+    )
+
+
+def _build(mode_paths):
+    from rag_workbench.rag.services.chat.qa_service import DocumentQAService
+
+    rerank_model = SimpleNamespace(provider="Alibaba", model_name="qwen3-rerank") if False else None
+    from types import SimpleNamespace as NS
+    rerank_model = NS(provider="Alibaba", model_name="qwen3-rerank")
+    return DocumentQAService._build_search_request(
+        None, _req_ns(), _cfg_ns(), "q", rerank_model, mode_paths=mode_paths
+    )
+
+
+def test_graph_only_request_skips_rerank_and_vector_paths():
+    req = _build({"graph_local"})
+    assert req.graph_only is True
+    assert req.enable_hybrid_search is False
+    # 纯图路不做精排：图证据块三元组短文本会被 rerank 阈值整池滤空
+    assert req.rerank_provider is None and req.rerank_model is None
+
+
+def test_dense_and_hybrid_still_rerank():
+    req_d = _build({"dense"})
+    assert req_d.graph_only is False and req_d.rerank_provider == "Alibaba"
+    req_h = _build({"dense", "sparse"})
+    assert req_h.graph_only is False and req_h.enable_hybrid_search is True
+    assert req_h.rerank_provider == "Alibaba"

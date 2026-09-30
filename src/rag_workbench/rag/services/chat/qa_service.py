@@ -1386,7 +1386,6 @@ class DocumentQAService:
         enable_hybrid_search 迁移（兼容旧调用方/测试）。sparse 路径在集合中
         才启用稠密+稀疏 RRF 融合。
         """
-        enable_rerank = bool(retrieval_config.enable_rerank and rerank_model)
         similarity_threshold = retrieval_config.similarity_threshold or None
         enable_parent_context = bool(getattr(retrieval_config, "enable_parent_context", False))
         if mode_paths is None:
@@ -1395,6 +1394,10 @@ class DocumentQAService:
         # 纯图路（local 模式）：路径集合不含 dense/sparse，候选池完全由
         # 图证据块构成，检索层跳过嵌入与向量库访问
         graph_only = not (mode_paths & {"dense", "sparse"})
+        # 纯图路不做精排：图证据块是三元组短文本，rerank 相关性打分普遍
+        # 低于 rerank_threshold 会被整池滤空（实测 20 块全灭）；其排序信号
+        # 本就是结构邻近度（链接→展开 BFS 序），对齐 MS GraphRAG local 按图邻近排序的口径
+        enable_rerank = bool(retrieval_config.enable_rerank and rerank_model and not graph_only)
         # 开启混合检索 / Rerank / 父块注入时均需要更宽的候选窗口
         # （父块注入会按 parent_id 去重收缩条数，需候选池回补）
         need_wider_recall = enable_rerank or enable_hybrid or enable_parent_context

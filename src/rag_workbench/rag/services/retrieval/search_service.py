@@ -651,7 +651,7 @@ async def search(
         logger.info(
             "[检索] 重排完成 提供方=%s 模型=%s 输入=%d 保留=%d 阈值=%s 耗时=%.2fs",
             request.rerank_provider, request.rerank_model,
-            len(results), len(rerank_items), request.rerank_threshold,
+            len(rerank_pool), len(rerank_items), request.rerank_threshold,
             time.time() - rerank_start,
         )
         await recorder.start("top_k_filter", "正在筛选最终证据")
