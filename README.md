@@ -55,7 +55,7 @@
 - 🟢 **原生稀疏**：Milvus 走服务端 BM25 Function，DashVector 走 DashText 分侧编码
 - 🟢 **无统计锚点保底**：确定性选词 + 正文精确 token 校验，经 must-recall 通道进入精排池参与打分
 - 🟢 **上下文预算治理**：hash 预筛 + 长度比剪枝 + hard/soft 双预算 + 字符级二分截断
-- 🟣 **六模式检索族**：`vector` / `hybrid` / `local` 已上线（local = 纯图局部检索，G2），`global` / `graph` / `mix` 已定义并可见、按里程碑分期放开
+- 🟣 **六模式检索族**：`vector` / `hybrid` / `local` / `global` / `graph` 已上线（local = 纯图局部检索 G2；global = 社区摘要向量检索+下钻 G3；graph = 纯图双路），`mix` 已定义可见、G4 门控
 
 **GraphRAG**
 
@@ -336,6 +336,8 @@ rag_workbench/
 
 **local 模式独立基线（Golden_News_local_G2，run 26/27 双跑，2026-09-30）**：F 0.644 / 0.695 · AR 0.190 / 0.171 · CP 0.142 / 0.150 · CR 0.154 / 0.147 · 引用有效率 40% · P95 19.7s / 14.9s。纯图路单跳画像：实体链接准确但 1~2hop 三元组不含细节事实（77% 拒答），单跳质量门禁归 G4 `mix` 对照 `hybrid`；4 个 no_link 题 fail-open 回退 hybrid 后 F=1.0。图检索额外延迟 mean 265ms / P95 522ms（门槛 ≤ 1.5s），复测脚本 `scripts/measure_graph_latency.py`。
 
+**global / graph 模式独立基线（G3，run 28/29，2026-09-30）**：global F 0.792 · AR 0.250 · CP 0.225 · CR 0.139 · P95 19.8s（F/CP 显著高于 local——社区宏观摘要降低错误断言）；graph（纯图双路）F 0.690 · AR 0.196 · CP 0.137 · CR 0.120 · P95 18.1s。社区构建产物：1548 社区/3 层、772 摘要、`knowledge_news_graphrag` 向量集合 31528 行（实体描述全量 + 社区摘要），`POST /pipeline-jobs/graph-community` 触发，重跑摘要零成本（缓存幂等）。
+
 ---
 
 ## 运行时目录
@@ -363,7 +365,7 @@ Linux 对应 `~/.local/share/rag-workbench`、`~/.cache/rag-workbench`、`~/.loc
 
 其它已知限制：
 
-- **`global` / `graph` / `mix` 检索模式未上线**（G3/G4 里程碑放开）；`local` 纯图检索已上线，图作用域内无图谱产物或实体链接失败时 fail-open 回退 `hybrid`
+- **`mix` 检索模式未上线**（G4 门控：规划器路由 + Golden 门禁基线）；`local` / `global` / `graph` 纯图模式已上线，图作用域内无图谱/社区产物或图路未产出证据时 fail-open 回退 `hybrid`
 - **Milvus 写入非幂等**：集合主键 `auto_id=True` + `insert`，重跑「嵌入 + 写入」会重复写入，需要先清空集合
 - **加工任务没有 pause / cancel / resume**：中断即丢失任务，无 single-job 去重
 - **切块策略 UI 只暴露 4 种**：`layered` 与 `no_chunk` 已实现但未种子化到 `init.sql`
