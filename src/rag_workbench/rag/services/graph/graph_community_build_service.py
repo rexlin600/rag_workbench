@@ -91,6 +91,31 @@ class GraphCommunityBuildService:
         self.vector_index = vector_index
         self.concurrency = max(1, int(concurrency))
 
+    async def _summarize_with_retry(
+        self, community: Community,
+        member_entities: Sequence[Entity], internal: Sequence[Relation],
+    ) -> Optional[Dict[str, str]]:
+        """单社区摘要：失败重试一次（LLM 随机性/瞬时错误），仍失败返回 None。"""
+        for attempt in range(2):
+            try:
+                result = await self.summary_service.summarize(
+                    community, member_entities, internal
+                )
+                if result.get("summary"):
+                    return result
+                if attempt == 0:
+                    continue
+                return None
+            except Exception as e:
+                if attempt == 1:
+                    logger.warning(
+                        "[社区构建] 摘要失败跳过 community=%s level=%d size=%d 错误=%s",
+                        community.id, community.level, len(community.entity_ids),
+                        str(e)[:160],
+                    )
+                    return None
+        return None
+
     async def build(
         self,
         graph_id: str,
@@ -129,9 +154,16 @@ class GraphCommunityBuildService:
 
             async def _merge_one(eid: str, info: Dict[str, Any]) -> None:
                 async with sem:
-                    merged = await self.merger.merge(
-                        eid, info["name"], info["descriptions"]
-                    )
+                    try:
+                        merged = await self.merger.merge(
+                            eid, info["name"], info["descriptions"]
+                        )
+                    except Exception as e:
+                        # 内容审查拒绝/瞬时错误：降级为截断拼接（描述合并非关键路径）
+                        logger.warning(
+                            "[社区构建] 描述合并降级 entity=%s 错误=%s", eid, str(e)[:120]
+                        )
+                        merged = "；".join(info["descriptions"])[:4800]
                 if merged:
                     writebacks.append((eid, merged))
                     ent_map[eid].props["description"] = merged
@@ -164,6 +196,7 @@ class GraphCommunityBuildService:
 
         # ── 4. 社区摘要（默认顶层；≥ min_community_size）──────────
         summarized: List[Community] = []
+        summary_failed: List[str] = []
         if self.summary_service is not None:
             targets = [
                 c for c in communities
@@ -183,7 +216,7 @@ class GraphCommunityBuildService:
                         r for r in rel_list
                         if r.from_entity_id in member_set and r.to_entity_id in member_set
                     ]
-                    result = await self.summary_service.summarize(
+                    result = await self._summarize_with_retry(
                         community, member_entities, internal
                     )
                 done += 1
@@ -192,20 +225,25 @@ class GraphCommunityBuildService:
                         45 + int(35 * done / max(total, 1)),
                         f"社区摘要 {done}/{total}",
                     )
-                if result.get("summary"):
-                    community.title = result["title"]
-                    community.summary = result["summary"]
-                    summarized.append(community)
-                    await asyncio.to_thread(
-                        self.adapter.update_community_summary,
-                        graph_id, community.id, community.title, community.summary,
-                    )
+                if result is None:
+                    # 单社区失败不炸构建（内容审查拒绝/瞬时错误）：该社区无摘要，
+                    # 不进向量集合；其成员仍由实体描述向量覆盖
+                    summary_failed.append(community.id)
+                    return
+                community.title = result["title"]
+                community.summary = result["summary"]
+                summarized.append(community)
+                await asyncio.to_thread(
+                    self.adapter.update_community_summary,
+                    graph_id, community.id, community.title, community.summary,
+                )
 
             if targets:
                 await asyncio.gather(*(_summarize_one(c) for c in targets))
             logger.info(
-                "[社区构建] 摘要: 目标 %d, 成功 %d (levels=%s, min_size=%d)",
-                total, len(summarized), list(summarize_levels), min_community_size,
+                "[社区构建] 摘要: 目标 %d, 成功 %d, 失败 %d (levels=%s, min_size=%d)",
+                total, len(summarized), len(summary_failed),
+                list(summarize_levels), min_community_size,
             )
         _report(82, f"社区摘要完成 {len(summarized)} 个")
 
@@ -228,6 +266,7 @@ class GraphCommunityBuildService:
             "communities": stats.get("communities", len(communities)),
             "levels": stats.get("levels") or {},
             "summarized": len(summarized),
+            "summary_failed": len(summary_failed),
             "merged_descriptions": merged_desc_count,
             "max_cluster_size": max_cluster_size,
             "min_community_size": min_community_size,
