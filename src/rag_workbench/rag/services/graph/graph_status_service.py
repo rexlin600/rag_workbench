@@ -30,6 +30,7 @@ from rag_workbench.rag.services.graph.community_state_store import (
     community_artifact_exists,
 )
 from rag_workbench.rag.services.graph.stage_status import (
+    DOC_STATE_LABELS,
     GRAPH_STAGE_STATUSES,
     STAGE_STATUS_LABELS,
     derive_community_stage,
@@ -488,6 +489,8 @@ def _build_stage_status(sync_db, items, states_by_id, stat_collections, live_sta
         out[col] = {"graph": graph_stage, "community": community}
     return {
         "standard": {s: STAGE_STATUS_LABELS[s] for s in GRAPH_STAGE_STATUSES},
+        # 文档级细粒度六态的展示标签（与阶段标准状态对齐 3 字）
+        "doc_states": DOC_STATE_LABELS,
         "collections": out,
     }
 

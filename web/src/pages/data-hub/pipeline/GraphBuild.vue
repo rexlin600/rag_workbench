@@ -23,23 +23,7 @@
             <History class="w-4 h-4" />
             <span>构建历史</span>
           </button>
-          <button
-            class="btn btn-primary flex items-center gap-1.5"
-            :disabled="jobRunning"
-            @click="openBuild()"
-          >
-            <Share2 class="w-4 h-4" />
-            <span>构建图谱</span>
-          </button>
-          <button
-            type="button"
-            class="btn flex items-center gap-1.5"
-            :disabled="jobRunning"
-            @click="openCommunity()"
-          >
-            <Network class="w-4 h-4" />
-            <span>构建社区</span>
-          </button>
+
         </div>
       </template>
     </PageHead>
@@ -101,12 +85,32 @@
           >
             <option value="">全部图谱状态</option>
             <option value="unbuilt">未构建</option>
-            <option value="unchanged">已构建 · 未变</option>
-            <option value="changed">内容已变更</option>
-            <option value="missing">图谱缺失</option>
-            <option value="vanished">产物已删除</option>
-  <option value="orphan">图谱残留</option>
+            <option value="unchanged">已最新</option>
+            <option value="changed">已过期</option>
+            <option value="missing">已缺失</option>
+            <option value="vanished">已缺失</option>
+            <option value="orphan">已残留</option>
           </select>
+          <div class="flex items-center gap-1.5 pl-3 ml-1 border-l border-gray-200">
+            <button
+              class="px-3 py-1.5 text-sm font-semibold text-white bg-indigo-600 border border-indigo-600 rounded-md hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1"
+              :disabled="jobRunning"
+              @click="openBuild()"
+            >
+              <span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-white/25 text-[10px]">1</span>
+              构建图谱
+            </button>
+            <span class="text-gray-300" title="先有图谱，再建社区（社区构建以整库图谱为输入）">→</span>
+            <button
+              class="px-3 py-1.5 text-sm font-semibold text-indigo-700 bg-white border border-indigo-300 rounded-md hover:bg-indigo-50 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1"
+              :disabled="jobRunning || !communityReady"
+              :title="communityReady ? '基于已构建图谱做 Leiden 社区划分与摘要，供 global/graph 检索' : '先完成①图谱构建，社区构建以图谱为输入'"
+              @click="openCommunity()"
+            >
+              <span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-indigo-100 text-[10px] font-bold">2</span>
+              构建社区
+            </button>
+          </div>
           <div class="ml-auto flex items-center gap-3">
             <span v-if="buildStateLine" class="text-xs text-gray-400 whitespace-nowrap" v-html="buildStateLine"></span>
             <button
@@ -136,6 +140,7 @@
                 <th>切块文档</th>
                 <th>知识库</th>
                 <th>图谱状态</th>
+                <th>社区状态</th>
 
                 <th>图实体 / BuildState</th>
                 <th>最近构建</th>
@@ -144,10 +149,10 @@
             </thead>
             <tbody>
               <tr v-if="loading && !items.length">
-                <td colspan="7" class="text-center text-gray-400 py-16">加载中…</td>
+                <td colspan="8" class="text-center text-gray-400 py-16">加载中…</td>
               </tr>
               <tr v-else-if="!filteredItems.length">
-                <td colspan="7" class="text-center text-gray-400 py-16">
+                <td colspan="8" class="text-center text-gray-400 py-16">
                   暂无切块产物——先在「文档切块」产出，再回来构建图谱
                 </td>
               </tr>
@@ -168,7 +173,7 @@
                   <span v-if="!item.collections.length" class="text-gray-300 text-xs">—</span>
                 </td>
                 <td class="border-b border-gray-100 align-middle">
-                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold border" :class="stateBadgeClass(item.graph.state)">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold border cursor-help" :class="stateBadgeClass(item.graph.state)" :title="stateTitle(item.graph.state)">
                     {{ stateLabel(item.graph.state) }}
                   </span>
                   <span
@@ -178,6 +183,22 @@
                   >
                     ⚠ {{ item.graph.drift === 'missing' ? '图谱缺失' : 'BuildState 不一致' }}
                   </span>
+                </td>
+                <td class="border-b border-gray-100 align-middle">
+                  <template v-for="c in item.collections" :key="'cm-' + c">
+                    <div class="flex items-center gap-1.5 flex-wrap" :title="communityTitle(c)">
+                      <span
+                        class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold border"
+                        :class="stageBadge(communityStageOf(c)?.status).cls"
+                      >
+                        {{ stageBadge(communityStageOf(c)?.status).label }}
+                      </span>
+                      <span v-if="communityStageOf(c)?.stats" class="text-[11px] text-gray-500 whitespace-nowrap">
+                        {{ communityStatsText(c) }}
+                      </span>
+                    </div>
+                  </template>
+                  <span v-if="!item.collections.length" class="text-gray-300 text-xs">—</span>
                 </td>
                 <td class="border-b border-gray-100 align-middle">
                   <template v-if="graphContribution(item)">
@@ -700,7 +721,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { History, Network, RefreshCw, Share2 } from 'lucide-vue-next'
+import { History, RefreshCw } from 'lucide-vue-next'
 import PageHead from '@/components/ui/PageHead.vue'
 import Dialog from '@/components/ui/Dialog.vue'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
@@ -759,14 +780,55 @@ const stageStatus = ref<GraphStageStatusMap | null>(null)
 const STAGE_BADGE: Record<string, { label: string; cls: string }> = {
   none: { label: '未构建', cls: 'bg-gray-100 text-gray-500 border-gray-200' },
   building: { label: '构建中', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
-  fresh: { label: '已构建·最新', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  fresh: { label: '已最新', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   stale: { label: '已过期', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
-  broken: { label: '产物缺失', cls: 'bg-orange-50 text-orange-700 border-orange-200' },
-  error: { label: '构建失败', cls: 'bg-red-50 text-red-700 border-red-200' },
+  broken: { label: '已缺失', cls: 'bg-orange-50 text-orange-700 border-orange-200' },
+  error: { label: '已失败', cls: 'bg-red-50 text-red-700 border-red-200' },
 }
 
 function stageBadge(status: string | undefined) {
   return STAGE_BADGE[status || 'none'] || STAGE_BADGE.none
+}
+
+// 任一库存在图谱（fresh/stale/building）即视为可建社区——操作区②的前置条件
+const communityReady = computed(() => {
+  if (!stageStatus.value) return false
+  return Object.values(stageStatus.value.collections).some(
+    (e) => ['fresh', 'stale', 'building'].includes(e.graph.status),
+  )
+})
+
+function communityStageOf(collection: string): GraphCommunityStageInfo | null {
+  if (!collection || !stageStatus.value) return null
+  return stageStatus.value.collections[collection]?.community ?? null
+}
+
+function communityStatsText(collection: string): string {
+  const s = communityStageOf(collection)?.stats
+  if (!s) return ''
+  const parts: string[] = []
+  if (s.communities != null) parts.push(`${s.communities} 社区`)
+  if (s.summarized != null) parts.push(`${s.summarized} 摘要`)
+  if (s.vector_rows != null) parts.push(`${s.vector_rows} 向量`)
+  return parts.join(' · ')
+}
+
+function communityTitle(collection: string): string {
+  const stage = communityStageOf(collection)
+  if (!stage) return '社区：未构建'
+  const lines = [`社区：${stageBadge(stage.status).label}`]
+  const s = stage.stats
+  if (s) {
+    lines.push(
+      `社区 ${s.communities ?? '—'} · 摘要 ${s.summarized ?? '—'} · 向量 ${s.vector_rows ?? '—'} 行`,
+    )
+    if (s.built_at) lines.push(`构建于 ${s.built_at.replace('T', ' ')}`)
+    if (s.entity_count != null) {
+      lines.push(`图谱快照：${s.entity_count} 实体 / ${s.relation_count ?? '—'} 关系`)
+    }
+  }
+  if (stage.reasons.length) lines.push(...stage.reasons)
+  return lines.join('\n')
 }
 
 const communityStage = computed<GraphCommunityStageInfo | null>(() => {
@@ -934,15 +996,28 @@ function docMeta(item: GraphStatusItem): string {
 // ── 状态徽标 ────────────────────────────────────────────────
 const STATE_LABEL: Record<string, string> = {
   unbuilt: '未构建',
-  unchanged: '已构建 · 未变',
-  changed: '内容已变更 · 待重抽',
-  missing: '图谱缺失 · 待重建',
-  vanished: '产物已删除 · 待清理',
+  unchanged: '已最新',
+  changed: '已过期',
+  missing: '已缺失',
+  vanished: '已缺失',
+  vanished_artifact: '已缺失',
+  orphan: '已残留',
+}
+// 徽标短标签对应的长语义（悬浮提示）
+const STATE_TITLE: Record<string, string> = {
+  unbuilt: '从未构建图谱',
+  unchanged: '已构建且内容未变（最新）',
+  changed: '切块内容已变更，待重抽',
+  missing: '图谱缺失，待重建',
+  vanished: '产物已删除，待清理',
   vanished_artifact: '产物文件缺失',
-  orphan: '图谱残留 · 待清理',
+  orphan: '图内有贡献、产物已消失（残留）',
 }
 function stateLabel(state: string): string {
   return STATE_LABEL[state] ?? state
+}
+function stateTitle(state: string): string {
+  return STATE_TITLE[state] ?? state
 }
 function stateBadgeClass(state: string): string {
   switch (state) {

@@ -33,10 +33,21 @@ GRAPH_STAGE_STATUSES = (
 STAGE_STATUS_LABELS = {
     GRAPH_STAGE_NONE: "未构建",
     GRAPH_STAGE_BUILDING: "构建中",
-    GRAPH_STAGE_FRESH: "已构建·最新",
+    GRAPH_STAGE_FRESH: "已最新",
     GRAPH_STAGE_STALE: "已过期",
-    GRAPH_STAGE_BROKEN: "产物缺失",
-    GRAPH_STAGE_ERROR: "构建失败",
+    GRAPH_STAGE_BROKEN: "已缺失",
+    GRAPH_STAGE_ERROR: "已失败",
+}
+
+# 文档级图谱状态（graph_status_service 细粒度六态）→ 展示标签。
+# 细粒度枚举保留（增量同步语义），标签与阶段标准状态对齐为 3 字。
+DOC_STATE_LABELS = {
+    "unbuilt": "未构建",
+    "unchanged": "已最新",
+    "changed": "已过期",
+    "missing": "已缺失",
+    "vanished": "已缺失",
+    "orphan": "已残留",
 }
 
 # 任务状态 → 阶段状态（building 优先级最高：在跑即构建中）
