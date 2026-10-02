@@ -1,4 +1,4 @@
-"""Neo4j 通用图存储（G0）：参数化 Cypher + graph_id 隔离。
+"""Neo4j 通用图存储：参数化 Cypher + graph_id 隔离。
 
 关系建模（MS GraphRAG 风格，动态语义边类型）：
 - 关系的 Neo4j 边类型 = 抽取关系名经 sanitize_relation_edge_type 净化（如 :任职 / :WORKS_AT），
@@ -30,15 +30,13 @@ logger = logging.getLogger(__name__)
 _BATCH_SIZE = 500
 
 # 图谱属性索引（幂等建一次）：MERGE 主键 / 类型过滤 / 按文档清理都依赖，
-# 无索引时每次 upsert 全库扫，全量构建不可用（G1b A6）。
+# 无索引时每次 upsert 全库扫，全量构建不可用（ A6）。
 # 关系不再建类型索引：动态边类型下无固定 token 可建，遍历均从实体索引起跳。
 _INDEX_STATEMENTS = (
     "CREATE INDEX graph_entity_gid_id IF NOT EXISTS FOR (e:Entity) ON (e.graph_id, e.id)",
     "CREATE INDEX graph_entity_gid_type IF NOT EXISTS FOR (e:Entity) ON (e.graph_id, e.type)",
     "CREATE INDEX graph_chunk_gid_doc IF NOT EXISTS FOR (c:Chunk) ON (c.graph_id, c.doc_id)",
     "CREATE INDEX graph_entity_start_time IF NOT EXISTS FOR (e:Entity) ON (e.start_time)",
-    "CREATE INDEX graph_community_gid_id IF NOT EXISTS FOR (c:Community) ON (c.graph_id, c.id)",
-    "CREATE INDEX graph_community_gid_level IF NOT EXISTS FOR (c:Community) ON (c.graph_id, c.level)",
 )
 _indexes_ready = False
 
@@ -113,7 +111,6 @@ class Neo4jGraphStorage(BaseGraphStorage):
         return GraphStorageCapability(
             find_by_name="native",
             local_expand="edges",
-            community="native",  # G3：Community 节点 + IN_COMMUNITY 成员边
             cypher_raw="forbidden",
             scoped="required",
         )
@@ -168,7 +165,7 @@ class Neo4jGraphStorage(BaseGraphStorage):
     def _merge_sources(existing_raw: Any, incoming: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """溯源合并（按 doc_id+chunk_id 去重，quote 取非空值）。
 
-        多文档/多次构建同一关系时旧来源不能被覆盖（G1b N3）：
+        多文档/多次构建同一关系时旧来源不能被覆盖（ N3）：
         覆盖语义会抹掉其他文档的溯源与 quote，直接造成信息污染。
         """
         merged: Dict[str, Dict[str, Any]] = {}
@@ -512,7 +509,7 @@ class Neo4jGraphStorage(BaseGraphStorage):
             )
 
     def delete_by_doc_id(self, graph_id: str, doc_id: str) -> None:
-        """按文档精确扣减图谱贡献（G1b A4）。
+        """按文档精确扣减图谱贡献（ A4）。
 
         - 关系：解析 sources_json 按 doc_id 过滤（非子串匹配），有剩余来源则
           只扣减该文档来源并回写，无剩余才删——多来源关系不再被整条误删；
@@ -575,10 +572,10 @@ class Neo4jGraphStorage(BaseGraphStorage):
                 graph_id=gid,
             )
 
-    # ── 社区（G3）──────────────────────────────────────────────────────
+    # ── 图导出（图检索索引构建输入）────────────────────────────────────
 
     def snapshot(self, graph_id: str):
-        """全量导出实体与关系（社区检测输入），形状与 upsert_nodes/edges 入参一致。"""
+        """全量导出实体与关系（图检索索引构建输入），形状与 upsert_nodes/edges 入参一致。"""
         gid = require_graph_id(graph_id)
         with self._session() as session:
             _ensure_indexes(session)
@@ -609,152 +606,6 @@ class Neo4jGraphStorage(BaseGraphStorage):
                 for rec in session.run(T.SNAPSHOT_RELATIONS, graph_id=gid)
             ]
         return nodes, edges
-
-    def upsert_communities(self, graph_id: str, communities: Sequence[Dict[str, Any]]) -> None:
-        gid = require_graph_id(graph_id)
-        rows = [
-            {
-                "id": str(c.get("id") or "").strip(),
-                "level": int(c.get("level") or 0),
-                "parent_id": c.get("parent_id"),
-                "title": str(c.get("title") or ""),
-                "summary": str(c.get("summary") or ""),
-                "entity_ids": [str(e) for e in (c.get("entity_ids") or [])],
-            }
-            for c in communities or []
-            if (c.get("id") or "").strip()
-        ]
-        if not rows:
-            return
-        with self._session() as session:
-            _ensure_indexes(session)
-            for i in range(0, len(rows), _BATCH_SIZE):
-                session.run(
-                    T.UPSERT_COMMUNITY_BATCH, graph_id=gid, rows=rows[i : i + _BATCH_SIZE]
-                )
-
-    def update_community_summary(
-        self, graph_id: str, community_id: str, title: str, summary: str
-    ) -> None:
-        """摘要生成后按社区 id 回填 title/summary（检测与摘要两阶段解耦）。"""
-        gid = require_graph_id(graph_id)
-        with self._session() as session:
-            session.run(
-                T.UPDATE_COMMUNITY_SUMMARY,
-                graph_id=gid,
-                id=(community_id or "").strip(),
-                title=str(title or ""),
-                summary=str(summary or ""),
-            )
-
-    def delete_communities(self, graph_id: str) -> None:
-        gid = require_graph_id(graph_id)
-        with self._session() as session:
-            session.run(T.DELETE_COMMUNITIES, graph_id=gid)
-
-    def get_communities(
-        self, graph_id: str, level: Optional[int] = None, limit: Optional[int] = None
-    ) -> List[Dict[str, Any]]:
-        gid = require_graph_id(graph_id)
-        with self._session() as session:
-            _ensure_indexes(session)
-            rows = session.run(
-                T.GET_COMMUNITIES,
-                graph_id=gid,
-                level=level,
-                limit=int(limit or 10_000),
-            ).data()
-        return [
-            {
-                "id": r["id"],
-                "level": int(r.get("level") or 0),
-                "parent_id": r.get("parent_id"),
-                "title": r.get("title") or "",
-                "summary": r.get("summary") or "",
-                "size": int(r.get("size") or 0),
-            }
-            for r in rows
-        ]
-
-    def get_community_children(self, graph_id: str, community_id: str) -> List[Dict[str, Any]]:
-        gid = require_graph_id(graph_id)
-        with self._session() as session:
-            rows = session.run(
-                T.GET_COMMUNITY_CHILDREN,
-                graph_id=gid,
-                parent_id=(community_id or "").strip(),
-            ).data()
-        return [
-            {
-                "id": r["id"],
-                "level": int(r.get("level") or 0),
-                "parent_id": r.get("parent_id"),
-                "title": r.get("title") or "",
-                "summary": r.get("summary") or "",
-                "size": int(r.get("size") or 0),
-            }
-            for r in rows
-        ]
-
-    def get_community_entities(
-        self, graph_id: str, community_id: str, limit: int = 200
-    ) -> List[Tuple[str, Dict[str, Any]]]:
-        gid = require_graph_id(graph_id)
-        with self._session() as session:
-            rows = session.run(
-                T.GET_COMMUNITY_ENTITIES,
-                graph_id=gid,
-                id=(community_id or "").strip(),
-                limit=int(limit or 200),
-            ).data()
-        return [
-            (
-                r["id"],
-                {
-                    "name": r["data"].get("name") or r["id"],
-                    "type": r["data"].get("type") or "",
-                    "aliases": list(r["data"].get("aliases") or []),
-                    "props": _strip_keys(r.get("data"), _NODE_SYSTEM_KEYS),
-                },
-            )
-            for r in rows
-        ]
-
-    def community_stats(self, graph_id: str) -> Dict[str, Any]:
-        gid = require_graph_id(graph_id)
-        with self._session() as session:
-            rows = session.run(T.COMMUNITY_STATS, graph_id=gid).data()
-            member_rows = session.run(
-                "MATCH (c:Community {graph_id: $graph_id}) RETURN c.size AS size",
-                graph_id=gid,
-            ).data()
-        levels = {int(r["level"]): int(r["communities"]) for r in rows}
-        return {
-            "communities": sum(levels.values()),
-            "levels": levels,
-            "members": sum(int(r.get("size") or 0) for r in member_rows),
-        }
-
-    def update_entity_descriptions(
-        self, graph_id: str, rows: Sequence[Tuple[str, str]]
-    ) -> None:
-        """P3.5 描述合并回写：``[(entity_id, merged_description)]`` 批量覆盖。"""
-        gid = require_graph_id(graph_id)
-        payload = [
-            {"id": str(eid).strip(), "description": str(desc or "")}
-            for eid, desc in rows or []
-            if str(eid).strip()
-        ]
-        if not payload:
-            return
-        with self._session() as session:
-            _ensure_indexes(session)
-            for i in range(0, len(payload), _BATCH_SIZE):
-                session.run(
-                    T.UPDATE_ENTITY_DESCRIPTIONS,
-                    graph_id=gid,
-                    rows=payload[i : i + _BATCH_SIZE],
-                )
 
     def pair_edges(self, graph_id: str, entity_ids: Sequence[str]):
         """问题实体对直达边专查（详见 BaseGraphStorage.pair_edges）。"""

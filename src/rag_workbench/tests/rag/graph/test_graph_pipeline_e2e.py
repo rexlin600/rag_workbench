@@ -1,4 +1,4 @@
-"""G1b/c 收尾测试：LlmResponseCache 读写失效、assemble_candidates 独立路径契约、清理联动。"""
+"""LlmResponseCache 读写失效、assemble_candidates 独立路径契约、清理联动。"""
 import pytest
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.orm import sessionmaker

@@ -1,4 +1,4 @@
-"""图谱文档级同步测试（G1b 增量三件套）：哈希 / 计划 / quote 透传 / 来源合并。"""
+"""图谱文档级同步测试：哈希 / 计划 / quote 透传 / 来源合并。"""
 
 import json
 from types import SimpleNamespace
@@ -311,7 +311,7 @@ def test_build_state_roundtrip_in_pg(tmp_path, monkeypatch):
     engine.dispose()
 
 
-# ── 以图为准：状态弱校验 + missing 态（G1b v2.1）──────────────
+# ── 以图为准：状态弱校验 + missing 态──────────────
 
 
 def _build_state(doc_key="d.jsonl", content_hash="a" * 32, entities=10):
@@ -356,7 +356,7 @@ def test_graph_block_graph_is_source_of_truth():
     assert b6["state"] == "changed" and b6["collections"] == ["kb"]
 
 
-# ── 同步编排端到端（G2 夹具）：skip/build/cleanup + 缓存纪律 ──
+# ── 同步编排端到端：skip/build/cleanup + 缓存纪律 ──
 
 class _SyncExtractStub:
     dry_run = False

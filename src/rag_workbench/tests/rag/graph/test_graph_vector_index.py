@@ -1,107 +1,89 @@
-"""图谱摘要向量索引单测（G3）：集合命名 / 行组装 / 重建写入。"""
-from types import SimpleNamespace
-
-import pytest
-
-from rag_workbench.engine.graph.models import Community, Entity
+"""图检索索引向量单测：行组装 / 关系正文 / 集合命名。"""
+from rag_workbench.engine.graph.models import Entity, Relation, Source
 from rag_workbench.rag.services.graph.graph_vector_index import (
-    GraphVectorIndex,
     build_index_rows,
+    entity_vector_content,
     graph_vector_collection_name,
     is_graph_derived_collection,
+    relation_vector_content,
 )
 
-
-def test_collection_name_validation():
-    assert graph_vector_collection_name("knowledge_news") == "knowledge_news_graphrag"
-    assert graph_vector_collection_name("kb") == "kb_graphrag"  # 完整名 10 位，合法
-    with pytest.raises(ValueError):
-        graph_vector_collection_name("a" * 40)  # 超长
-    with pytest.raises(ValueError):
-        graph_vector_collection_name("中文作用域")  # 非法字符
+SRC = Source(doc_id="d1", chunk_id="c1", quote="依据原文")
 
 
-def test_is_graph_derived_collection():
-    """命名判定与 graph_vector_collection_name 互逆；知识库选择场景靠它排除摘要集合。"""
-    for gid in ("knowledge_news", "kb", "story_fanren"):
-        name = graph_vector_collection_name(gid)
-        assert is_graph_derived_collection(name)
-        # 逆误判检查：去掉后缀的原知识库名不能被排除
-        assert not is_graph_derived_collection(gid)
-    assert not is_graph_derived_collection("knowledge_news_v2")
-    assert not is_graph_derived_collection("")
-    assert not is_graph_derived_collection("graphrag")  # 仅后缀本身，非 {graph_id}_graphrag
-    assert is_graph_derived_collection("  Knowledge_News_GraphRag  ")  # 大小写与空白容错
+def _entities():
+    return {
+        "e1": Entity(id="e1", name="韩立", type="人物",
+                     props={"description": "七玄门弟子"}, sources=[SRC]),
+        "e2": Entity(id="e2", name="墨大夫", type="人物", sources=[SRC]),
+    }
 
 
-def test_build_rows_entity_and_community():
-    entities = [
-        Entity(id="e1", name="甲", type="人物", props={"description": "描述"}),
-        Entity(id="e2", name="乙", type="组织"),  # 无描述回退名称（类型）
-    ]
-    communities = [
-        Community(id="c0", level=0, title="标题", summary="摘要", entity_ids=["e1", "e2"]),
-        Community(id="c1", level=1, parent_id="c0", summary="", entity_ids=["e1"]),  # 无摘要不录
-    ]
-    rows = build_index_rows("kb1", entities, communities)
-    by_ref = {(r["fields"]["ref_type"], r["fields"]["ref_id"]): r for r in rows}
-    assert by_ref[("entity", "e1")]["content"] == "甲（人物）：描述"
-    assert by_ref[("entity", "e2")]["content"] == "乙（组织）"
-    com = by_ref[("community", "c0")]
-    assert com["content"] == "标题\n摘要"
-    assert com["fields"]["level"] == 0 and com["fields"]["parent_id"] == ""
-    assert ("community", "c1") not in by_ref
+def test_entity_content_with_and_without_description():
+    ents = _entities()
+    assert entity_vector_content(ents["e1"]) == "韩立（人物）：七玄门弟子"
+    assert entity_vector_content(ents["e2"]) == "墨大夫（人物）"
 
 
-async def test_rebuild_creates_and_inserts():
-    created, deleted, inserted, flushed = [], [], [], []
-
-    class _Coll:
-        def delete_collection(self, name):
-            deleted.append(name)
-            return True
-
-        def create_collection(self, data):
-            created.append(data)
-            return SimpleNamespace(name=data.name)
-
-    class _Store:
-        def batch_insert_vectors(self, collection, items, dim, enable_hybrid_search=False):
-            inserted.extend(items)
-            return len(items)
-
-        def flush(self, collection):
-            flushed.append(collection)
-
-    async def _embed(texts):
-        return [[0.1] * 8 for _ in texts]
-
-    index = GraphVectorIndex(
-        vector_db_name="Milvus", embed_fn=_embed, dimension=8,
-        collection_strategy=_Coll(), store_strategy=_Store(),
+def test_relation_content_with_quotes_joined():
+    rel = Relation(
+        id="r1", type="击杀", from_entity_id="e1", to_entity_id="e2",
+        sources=[
+            Source(doc_id="d1", chunk_id="c1", quote="韩立放雷灭掉墨大夫"),
+            Source(doc_id="d1", chunk_id="c9", quote="墨大夫身死"),
+        ],
     )
-    entities = [Entity(id="e1", name="甲", type="人物")]
-    communities = [Community(id="c0", level=0, title="t", summary="s", entity_ids=["e1"])]
-    stats = await index.rebuild("kb1", entities, communities)
-
-    name = "kb1_graphrag"
-    assert deleted == [name]
-    assert created[0].name == name
-    # schema_fields 注册了图谱自定义字段
-    field_names = {f["name"] for f in created[0].schema_fields}
-    assert {"ref_type", "ref_id", "graph_id", "level", "parent_id"} <= field_names
-    assert len(inserted) == 2
-    ent_row = next(i for i in inserted if i["ref_type"] == "entity")
-    assert ent_row["dimension"] == 8
-    assert ent_row["embedding_id"] == "entity:e1"
-    assert ent_row["ref_id"] == "e1" and ent_row["graph_id"] == "kb1"
-    com_row = next(i for i in inserted if i["ref_type"] == "community")
-    assert com_row["level"] == 0 and com_row["title"] == "t"
-    assert flushed == [name]
-    assert stats["rows"] == 2 and stats["communities_with_summary"] == 1
+    names = {e.id: e.name for e in _entities().values()}
+    assert relation_vector_content(rel, names) == (
+        "韩立 -[击杀]-> 墨大夫：韩立放雷灭掉墨大夫；墨大夫身死"
+    )
 
 
-async def test_rebuild_requires_embed_fn():
-    index = GraphVectorIndex(collection_strategy=SimpleNamespace(), store_strategy=SimpleNamespace())
+def test_relation_content_without_quote_degrades_to_skeleton():
+    rel = Relation(id="r2", type="同盟", from_entity_id="e1", to_entity_id="e2",
+                   sources=[Source(doc_id="d1", chunk_id="c2")])
+    assert relation_vector_content(rel, {"e1": "韩立", "e2": "墨大夫"}) == (
+        "韩立 -[同盟]-> 墨大夫"
+    )
+
+
+def test_relation_content_truncates_long_quotes():
+    rel = Relation(
+        id="r3", type="描述", from_entity_id="e1", to_entity_id="e2",
+        sources=[Source(doc_id="d", chunk_id="c", quote="长" * 500)],
+    )
+    content = relation_vector_content(rel, {"e1": "甲", "e2": "乙"})
+    assert len(content) < 300 and content.endswith("…")
+
+
+def test_build_index_rows_entity_and_relation():
+    ents = list(_entities().values())
+    rels = [Relation(id="r1", type="击杀", from_entity_id="e1", to_entity_id="e2",
+                     sources=[SRC])]
+    rows = build_index_rows("kb1", ents, rels)
+    assert len(rows) == 3
+    by_ref = {r["fields"]["ref_type"]: r for r in rows}
+    assert set(by_ref) == {"entity", "relation"}
+    # 关系行携带端点 id（检索命中后图扩展用）
+    assert by_ref["relation"]["fields"]["from_id"] == "e1"
+    assert by_ref["relation"]["fields"]["to_id"] == "e2"
+    # 实体行 ref_type/ref_id 齐备且 title = 实体名
+    entity_rows = [r for r in rows if r["fields"]["ref_type"] == "entity"]
+    assert {r["fields"]["title"] for r in entity_rows} == {"韩立", "墨大夫"}
+
+
+def test_collection_naming_roundtrip():
+    assert graph_vector_collection_name("knowledge_news") == "knowledge_news_graphrag"
+    assert is_graph_derived_collection("knowledge_news_graphrag")
+    assert not is_graph_derived_collection("knowledge_news")
+
+
+def test_collection_name_rejects_illegal_graph_id():
+    import pytest
+
     with pytest.raises(ValueError):
-        await index.rebuild("kb1", [], [])
+        graph_vector_collection_name("")  # 空 graph_id
+    with pytest.raises(ValueError):
+        graph_vector_collection_name("illegal/name")  # 非法字符
+    with pytest.raises(ValueError):
+        graph_vector_collection_name("x" * 40)  # 超集合名长度上限

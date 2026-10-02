@@ -1,4 +1,4 @@
-"""图谱构建流水线（G1b）：切块 JSONL → 逐块 LLM 抽取 → 确定性 ID → 入图。
+"""图谱构建流水线：切块 JSONL → 逐块 LLM 抽取 → 确定性 ID → 入图。
 
 设计要点：
 - 抽取单位 = 单个切块：切块策略已承担窗口大小与 token 预算，构建侧不再二次切窗，
@@ -7,7 +7,7 @@
   LLM 只产出名称/属性，不产出 id——重跑与断点续跑 upsert 天然幂等；
 - dry-run 只抽前 10 块（可等距抽样）出报价；
 - 溯源强制：每条实体/关系携带 doc_id + chunk_id + quote，adapter 二次校验；
-- 置信度全量入图，查询侧（G2 expand）按阈值/白名单过滤；
+- 置信度全量入图，查询侧（图展开）按阈值/白名单过滤；
 - 字面别名归并：同名同类型实体经确定性 id 自然合并，aliases 并集、sources 累积。
 """
 from __future__ import annotations
@@ -196,7 +196,7 @@ class ExtractStats:
     cache_hits: int = 0
     paused_by_budget: bool = False
     skipped_by_budget: int = 0
-    # ── 抽取后处理埋点（G1 收口 P0-14）：本期只出数，不作通过标准 ──
+    # ── 抽取后处理埋点（收口 P0-14）：本期只出数，不作通过标准 ──
     entity_name_missing: int = 0
     relation_dropped_empty_endpoint: int = 0
     relation_dropped_self_loop: int = 0
@@ -550,7 +550,7 @@ class GraphExtractService:
                 data = parse_llm_json(retry.content, retries=1)
             if self.cache is not None:
                 # dry-run 也写缓存：全量确认后块重跑零重复计费；
-                # source_refs 必须带 doc_id——按文档精确失效缓存依赖它（G1b N2）
+                # source_refs 必须带 doc_id——按文档精确失效缓存依赖它（ N2）
                 await self.cache.put(
                     SCENE,
                     self.model_identity,
@@ -982,7 +982,7 @@ class GraphExtractService:
         }
 
 
-# ── JSON 回放（G1c）：结构化 records 声明式映射入图，不经 LLM ──────────────
+# ── JSON 回放：结构化 records 声明式映射入图，不经 LLM ──────────────
 
 
 def replay_records(

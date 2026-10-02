@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
-JOB_TYPES = ("load", "chunk", "embed", "store", "graph", "graph_community")
+JOB_TYPES = ("load", "chunk", "embed", "store", "graph", "graph_index")
 TERMINAL_STATUSES = frozenset({"done", "error"})
 # 进度写库节流：活跃期间至多每秒一次，终态强制落库
 FLUSH_INTERVAL_SECONDS = 1.0
@@ -89,7 +89,7 @@ def _row_to_job(row) -> PipelineJob:
 
 
 def claim_next_graph_job(session, owner_id: str, job_type: str = "graph") -> Optional[PipelineJob]:
-    """领取一条 queued 的图谱任务（graph / graph_community，跨进程安全原子领取）。
+    """领取一条 queued 的图谱任务（graph / graph_index，跨进程安全原子领取）。
 
     PG 用 FOR UPDATE SKIP LOCKED；sqlite/不支持的后端降级为普通读 + 条件更新
     抢占（与评测领取同一套路）。成功置 running + owner + 心跳并提交；
@@ -258,10 +258,10 @@ class PipelineJobManager:
                     (JobRow.heartbeat_at.is_(None)) | (JobRow.heartbeat_at < stale_before),
                 )
             ).scalars().all()
-            # graph/graph_community 的 queued 是合法长态（等待独立 worker 领取），不按孤儿回收
+            # graph/graph_index 的 queued 是合法长态（等待独立 worker 领取），不按孤儿回收
             rows = [
                 r for r in rows
-                if not (r.job_type in ("graph", "graph_community") and r.status == "queued")
+                if not (r.job_type in ("graph", "graph_index") and r.status == "queued")
             ]
             for row in rows:
                 row.status = "error"
@@ -372,7 +372,7 @@ class PipelineJobManager:
     ) -> Dict[str, Any]:
         """分页列出任务（created_at 倒序），返回 {items, total, page, page_size}。
 
-        job_types 传多个类型时合并为一个时间线（构建历史 = 图谱构建 + 社区构建）。
+        job_types 传多个类型时合并为一个时间线。
         """
         from sqlalchemy import func, select
 
@@ -439,14 +439,14 @@ class PipelineJobManager:
         """领取一条 queued 的图谱任务到本进程执行（独立 worker 调用）。
 
         领取后纳入内存写穿缓存，进度落库与心跳由本 manager 的既有机制接管。
-        同一 worker 同时只跑一个图谱任务（构建/社区均为长任务串行，避免双倍
-        供应商开销——graph 与 graph_community 共享该串行额度）。
+        同一 worker 同时只跑一个图谱任务（构建/索引均为长任务串行，
+        避免双倍供应商开销——graph 与 graph_index 共享该串行额度）。
         返回任务 id；无可领取任务或已有图谱任务在跑返回 None。
         """
         with self._lock:
             active_graph = sum(
                 1 for job in self._jobs.values()
-                if job.job_type in ("graph", "graph_community")
+                if job.job_type in ("graph", "graph_index")
                 and job.status not in TERMINAL_STATUSES
             )
         if active_graph >= 1:
@@ -469,9 +469,9 @@ class PipelineJobManager:
         )
         return claimed_job.id
 
-    def try_claim_graph_community_job(self) -> Optional[str]:
-        """领取社区构建任务（graph_community）；与图谱构建共享串行额度。"""
-        return self.try_claim_graph_job(job_type="graph_community")
+    def try_claim_graph_index_job(self) -> Optional[str]:
+        """领取图检索索引构建任务（graph_index）；与图谱构建共享串行额度。"""
+        return self.try_claim_graph_job(job_type="graph_index")
 
     def stop_active_graph_builds(self, *, requeue: bool, message: str) -> int:
         """进程退出前处置本进程在跑的图谱构建，返回实际处置数。
@@ -484,7 +484,7 @@ class PipelineJobManager:
         with self._lock:
             active_ids = [
                 job.id for job in self._jobs.values()
-                if job.job_type in ("graph", "graph_community")
+                if job.job_type in ("graph", "graph_index")
                 and job.status not in TERMINAL_STATUSES
             ]
             for job_id in active_ids:

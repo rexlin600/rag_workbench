@@ -84,7 +84,7 @@ class DocumentQARequest(BaseModel):
     )
     retrieval_mode: Optional[Literal["vector", "hybrid", "local", "global", "graph", "mix"]] = Field(
         None,
-        description="检索模式覆盖（路径预设）：vector=纯向量；hybrid=稠密+稀疏；local/global/graph 随 G2/G3 上线；mix=G4 全路径。"
+        description="检索模式覆盖（路径预设）：vector=纯向量；hybrid=稠密+稀疏；local/global/graph 为图路径预设；mix=全路径。"
             "缺省时使用问答编排的 retrieval_mode；图路径在作用域内无图谱产物时按治理规则收缩并 fail-open 到 hybrid",
     )
 

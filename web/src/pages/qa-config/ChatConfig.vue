@@ -297,7 +297,7 @@
                 </div>
               </div>
 
-              <!-- 检索模式（G1a：一次定义、全量可见、分期可用） -->
+              <!-- 检索模式（一次定义、全量可见、按产物可用性门控） -->
               <ToggleCard color="#6366f1" :enabled="true"
                 title="检索模式" desc="模式决定开哪些检索路径（向量 / 稠密+稀疏 / 图局部 / 图全局 / 综合）。未上线的模式可见但不可选。"
                 @toggle="() => {}">
@@ -317,7 +317,7 @@
                     </button>
                   </div>
                   <p class="w-full text-xs text-gray-400 mt-2">
-                    {{ modePathsHint }}；图路径随 G2/G3 上线，图谱产物缺失时自动收缩回混合检索
+                    {{ modePathsHint }}；图路径图谱产物缺失时自动收缩回混合检索
                   </p>
                   <div v-if="config.retrieval_config.retrieval_mode === 'hybrid' || config.retrieval_config.retrieval_mode === 'mix'"
                     class="flex flex-wrap items-center gap-3 mt-2">
@@ -523,7 +523,7 @@
 
           <!-- 抽取 LLM -->
           <div v-if="activeSection === 'graph-extract'" class="p-6 max-w-5xl mx-auto">
-            <SectionHeader color="#10b981" title="抽取 LLM" effect="live" desc="图谱构建（G1）窗口抽取的模型、参数与提示词。建议选择便宜、快速的模型，配合并发抽取与限流退避以最快速度完成构建；保存后对后续新建图任务生效。" :required="true" />
+            <SectionHeader color="#10b981" title="抽取 LLM" effect="live" desc="图谱构建窗口抽取的模型、参数与提示词。建议选择便宜、快速的模型，配合并发抽取与限流退避以最快速度完成构建；保存后对后续新建图任务生效。" :required="true" />
             <div class="mt-5 space-y-4">
               <LLMSceneSelector
                 v-model:llm-config-id="config.fast_llm_config.graph_extract.llm_config_id"
@@ -809,14 +809,14 @@ const availableRerankModels = ref<any[]>([])
 const availableEmbeddings = ref<EmbeddingModel[]>([])
 const availableVectorDbs = ref<VectorDatabase[]>([])
 // 检索模式可用性：后端注册表派生（可见但不可点击，放开时只改数据不发版）
-// 内置兜底：接口不可用时 vector/hybrid/local/global/graph 可选（与后端 G3 里程碑一致）
+// 内置兜底：接口不可用时六模式全可选（与后端模式可用性一致）
 const retrievalModeOptions = ref<RetrievalModeOption[]>([
   { value: 'vector', label: '向量检索', enabled: true, milestone: null, paths: ['dense'] },
   { value: 'hybrid', label: '混合检索', enabled: true, milestone: null, paths: ['dense', 'sparse'] },
   { value: 'local', label: '图局部检索', enabled: true, milestone: null, paths: ['graph_local'] },
   { value: 'global', label: '图全局检索', enabled: true, milestone: null, paths: ['graph_global'] },
   { value: 'graph', label: '图谱检索', enabled: true, milestone: null, paths: ['graph_local', 'graph_global'] },
-  { value: 'mix', label: '综合检索', enabled: false, milestone: 'G4', paths: ['dense', 'sparse', 'graph_local', 'graph_global'] },
+  { value: 'mix', label: '综合检索', enabled: true, milestone: null, paths: ['dense', 'sparse', 'graph_local', 'graph_global'] },
 ])
 const optionLabel = (o: RetrievalModeOption) => `${o.label}（${o.value}）`
 const modePathsHint = computed(() => {
@@ -824,7 +824,7 @@ const modePathsHint = computed(() => {
     vector: '仅稠密向量一路全库召回',
     hybrid: '稠密 + 稀疏双路全库召回，RRF 融合（v2 基线口径）',
     local: '仅图局部路径：实体链接 + 受限邻域展开',
-    global: '仅图全局路径：社区摘要检索下钻',
+    global: '仅图全局路径：双层关键词 + 实体/关系向量检索与图扩展',
     graph: '图局部 + 图全局，不掺向量路',
     mix: '全部路径综合检索',
   }

@@ -1,4 +1,4 @@
-"""LLM 响应缓存（G1c）：图谱抽取/摘要等幂等昂贵调用的 KV 缓存。
+"""LLM 响应缓存：图谱抽取/摘要等幂等昂贵调用的 KV 缓存。
 
 - 键：sha256(scene + model_identity + prompt)；
 - 失效：文档删除时按 source_refs（doc_id）联动删除；不设 TTL（语料不变则永久有效）；

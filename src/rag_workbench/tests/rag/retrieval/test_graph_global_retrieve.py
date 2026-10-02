@@ -1,117 +1,191 @@
-"""graph_global 检索路径单测（G3）：选择/下钻/补充/状态/fail-open。"""
+"""graph_global 检索路径单测（轻图内核）：双路召回/扩展/降级/fail-open。"""
 from types import SimpleNamespace
+from typing import Any, Dict, List
 
+from rag_workbench.engine.graph.domain_adapter import GraphDomainAdapter
+from rag_workbench.engine.graph.models import Entity, Relation, Source
 from rag_workbench.rag.services.retrieval.graph_global_retrieve import (
     retrieve_global_evidence,
-    _select_community_blocks,
 )
+from rag_workbench.tests.engine.graph.storage_fake import InMemoryGraphStorage
+
+SRC = Source(doc_id="d1", chunk_id="c1", quote="韩立放出辟邪神雷灭掉了墨大夫")
 
 
-def _cfg(**overrides):
+def _setup_graph() -> GraphDomainAdapter:
+    adapter = GraphDomainAdapter(InMemoryGraphStorage())
+    entities = [
+        Entity(id="e1", name="韩立", type="人物", sources=[SRC]),
+        Entity(id="e2", name="墨大夫", type="人物",
+               props={"description": "七玄门医师"}, sources=[SRC]),
+    ]
+    relations = [
+        Relation(id="r1", type="击杀", from_entity_id="e1", to_entity_id="e2",
+                 sources=[SRC]),
+    ]
+    adapter.upsert_entities("kb1", entities)
+    adapter.upsert_relations("kb1", relations)
+    return adapter
+
+
+class _Hit:
+    def __init__(self, content: str, score: float, fields: Dict[str, Any]):
+        self.content = content
+        self.score = score
+        self.custom_fields = fields
+
+
+class _Resp:
+    def __init__(self, results: List[_Hit]):
+        self.results = results
+
+
+class _FakeStore:
+    """按 expr 的 ref_type 返回预设命中。"""
+
+    def __init__(self, entity_hits=None, relation_hits=None):
+        self.entity_hits = entity_hits or []
+        self.relation_hits = relation_hits or []
+        self.queries: List[Dict[str, Any]] = []
+
+    def similarity_search(self, collection, vector, top_k=10, expr=None):
+        self.queries.append({"collection": collection, "expr": expr})
+        hits = (
+            self.entity_hits if (expr or "").find("entity") >= 0
+            else self.relation_hits
+        )
+        return _Resp(list(hits[:top_k]))
+
+
+class _KeywordService:
+    def __init__(self, result: Dict[str, List[str]] = None, raise_exc: Exception = None):
+        self.result = result if result is not None else {
+            "ll_keywords": ["韩立"], "hl_keywords": ["击杀"],
+        }
+        self.raise_exc = raise_exc
+        self.calls: List[str] = []
+
+    async def extract(self, query_text: str):
+        self.calls.append(query_text)
+        if self.raise_exc:
+            raise self.raise_exc
+        return self.result
+
+
+async def _embed(texts: List[str]) -> List[List[float]]:
+    return [[0.1, 0.2, 0.3, 0.4] for _ in texts]
+
+
+def _config(**over):
     base = {
         "enable_graph_retrieve": True,
         "graph_id": "kb1",
         "graph_store": "neo4j",
+        "graph_source_enrich": False,
         "graph_global_result_limit": 8,
-        "graph_global_top_communities": 5,
-        "graph_global_entity_supplement": 3,
+        "graph_global_vector_top_k": 16,
     }
-    base.update(overrides)
+    base.update(over)
     return SimpleNamespace(**base)
 
 
-def _hit(ref_id, score, ref_type="community", level=0, parent_id="", title="t"):
-    return SimpleNamespace(
-        id=f"row-{ref_id}",
-        content=f"内容-{ref_id}",
-        score=score,
-        custom_fields={
-            "ref_type": ref_type, "ref_id": ref_id, "level": level,
-            "parent_id": parent_id, "title": title,
-        },
-    )
-
-
-class _Store:
-    def __init__(self, community_hits, entity_hits, error=None):
-        self.community_hits = community_hits
-        self.entity_hits = entity_hits
-        self.error = error
-        self.calls = []
-
-    def similarity_search(self, collection, vector, top_k=10, expr=None, output_fields=None, **kw):
-        from types import SimpleNamespace as NS
-
-        self.calls.append((collection, expr, top_k))
-        if self.error:
-            raise RuntimeError(self.error)
-        hits = self.community_hits if "community" in expr else self.entity_hits
-        return NS(results=hits[:top_k])
-
-
-async def _embed(texts):
-    return [[0.0] * 4 for _ in texts]
-
-
-def test_selection_prefers_coarsest_and_drills():
-    hits = [
-        _hit("child1", 0.9, level=1, parent_id="top1"),
-        _hit("top1", 0.8, level=0),
-        _hit("top2", 0.7, level=0),
-        _hit("deep", 0.99, level=2),
-    ]
-    picked, trace = _select_community_blocks(hits, top_communities=5, slots=8)
-    ids = [h.custom_fields["ref_id"] for h in picked]
-    # 最粗层（level 0）优先；顶级最优 top1 的最优子社区 child1 随行（下钻）
-    assert ids[0] == "top1" and "child1" in ids and "top2" in ids
-    assert trace["drilled"] == 1
-
-
-async def test_retrieve_ok_builds_items_with_trace():
-    store = _Store(
-        community_hits=[_hit("top1", 0.9), _hit("top2", 0.8)],
-        entity_hits=[_hit("e1", 0.7, ref_type="entity")],
-    )
+async def test_skipped_when_disabled():
     items, trace = await retrieve_global_evidence(
-        "中美经贸关系", _cfg(), {"collection_name": "kb1"}, embed_fn=_embed, store=store
+        "q", _config(enable_graph_retrieve=False))
+    assert items == [] and trace["status"] == "skipped"
+
+
+async def test_full_flow_relation_block_produced():
+    adapter = _setup_graph()
+    store = _FakeStore(
+        entity_hits=[_Hit("韩立（人物）", 0.9, {"ref_type": "entity", "ref_id": "e1"})],
+        relation_hits=[_Hit("韩立 -[击杀]-> 墨大夫：…", 0.85,
+                            {"ref_type": "relation", "ref_id": "r1",
+                             "from_id": "e1", "to_id": "e2"})],
+    )
+    kw = _KeywordService()
+    items, trace = await retrieve_global_evidence(
+        "韩立如何击杀墨大夫", _config(), keyword_service=kw,
+        embed_fn=_embed, store=store, adapter=adapter,
     )
     assert trace["status"] == "ok"
-    assert trace["collection"] == "kb1_graphrag"
-    assert trace["elapsed_ms"] >= 0 and trace["timings"]["embed_ms"] >= 0
-    assert items[0].id == "graph:gcom:top1"
-    assert items[0].custom_fields["source"] == "graph"
-    assert items[0].custom_fields["ref_type"] == "community"
-    assert items[-1].id == "graph:gent:e1"
-    assert {c[1] for c in store.calls} == {'ref_type == "community"', 'ref_type == "entity"'}
+    assert kw.calls == ["韩立如何击杀墨大夫"]
+    # 关系块在前（向量分 0.85），实体行补充在后
+    rel_items = [i for i in items if i.custom_fields["ref_type"] == "relation"]
+    ent_items = [i for i in items if i.custom_fields["ref_type"] == "entity"]
+    assert rel_items and rel_items[0].id == "graph:grel:r1"
+    assert "韩立 -[击杀]-> 墨大夫" in rel_items[0].content
+    assert ent_items and ent_items[0].id == "graph:gent:e1"
+    # 双路向量查询打到同一集合并按 ref_type 过滤
+    assert {q["expr"] for q in store.queries} == {
+        'ref_type == "entity"', 'ref_type == "relation"'}
+    assert trace["keywords"] == {"ll": ["韩立"], "hl": ["击杀"], "degraded": False}
 
 
-async def test_no_hits_returns_no_link():
-    store = _Store(community_hits=[], entity_hits=[])
+async def test_keyword_failure_degrades_to_query_text():
+    adapter = _setup_graph()
+    store = _FakeStore(
+        entity_hits=[_Hit("韩立（人物）", 0.9, {"ref_type": "entity", "ref_id": "e1"})],
+    )
+    kw = _KeywordService(raise_exc=RuntimeError("LLM 超时"))
+    embedded: List[List[str]] = []
+
+    async def embed(texts):
+        embedded.append(list(texts))
+        return [[0.1, 0.2, 0.3, 0.4] for _ in texts]
+
     items, trace = await retrieve_global_evidence(
-        "问题", _cfg(), None, embed_fn=_embed, store=store
+        "韩立如何击杀墨大夫", _config(), keyword_service=kw,
+        embed_fn=embed, store=store, adapter=adapter,
+    )
+    assert trace["keywords"]["degraded"] is True
+    # 降级后两路都用检索句原文
+    assert embedded[0] == ["韩立如何击杀墨大夫", "韩立如何击杀墨大夫"]
+    assert items  # 实体路仍产出
+
+
+async def test_no_vector_hits_returns_no_link():
+    adapter = _setup_graph()
+    store = _FakeStore()
+    items, trace = await retrieve_global_evidence(
+        "q", _config(), keyword_service=_KeywordService(),
+        embed_fn=_embed, store=store, adapter=adapter,
     )
     assert items == [] and trace["status"] == "no_link"
 
 
-async def test_disabled_returns_skipped():
-    items, trace = await retrieve_global_evidence(
-        "问题", _cfg(enable_graph_retrieve=False), None, embed_fn=_embed, store=_Store([], [])
+async def test_relation_hit_without_expansion_object_via_pair_edges():
+    """关系向量命中但展开未覆盖时，种子对直达边补齐关系对象。"""
+    adapter = _setup_graph()
+    store = _FakeStore(
+        relation_hits=[_Hit("韩立 -[击杀]-> 墨大夫：…", 0.9,
+                            {"ref_type": "relation", "ref_id": "r1",
+                             "from_id": "e1", "to_id": "e2"})],
     )
-    assert items == [] and trace == {"status": "skipped"}
-
-
-async def test_store_error_fails_open():
-    store = _Store([], [], error="collection not found")
     items, trace = await retrieve_global_evidence(
-        "问题", _cfg(), None, embed_fn=_embed, store=store
+        "韩立如何击杀墨大夫", _config(), keyword_service=_KeywordService(),
+        embed_fn=_embed, store=store, adapter=adapter,
+    )
+    assert trace["status"] == "ok"
+    assert any(i.id == "graph:grel:r1" for i in items)
+
+
+async def test_store_exception_fails_open():
+    class _BoomStore:
+        def similarity_search(self, *a, **kw):
+            raise RuntimeError("向量库不可用")
+
+    items, trace = await retrieve_global_evidence(
+        "q", _config(), keyword_service=_KeywordService(),
+        embed_fn=_embed, store=_BoomStore(), adapter=_setup_graph(),
     )
     assert items == [] and trace["status"] == "error"
-    assert "collection not found" in trace["error"]
 
 
 async def test_missing_embed_fn_reports_error():
     items, trace = await retrieve_global_evidence(
-        "问题", _cfg(), None, embed_fn=None, store=_Store([], [])
+        "q", _config(), keyword_service=_KeywordService(),
+        embed_fn=None, store=_FakeStore(), adapter=_setup_graph(),
     )
     assert items == [] and trace["status"] == "error"
     assert "embed_fn" in trace["error"]

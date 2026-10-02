@@ -1,4 +1,4 @@
-"""检索模式系统契约测试（G1a）。
+"""检索模式系统契约测试。
 
 三条不变式（功能迭代计划「组合与去重治理」）：
 1. 模式路径 ⊆ 注册表步骤（每个路径都有对应 StepSpec.path）；
@@ -84,18 +84,18 @@ def test_plan_matrix_without_graph(mode):
 
 
 def test_plan_matrix_local_with_graph():
-    """图可用 + local：仅图局部路径（G2 上线后语义）。"""
+    """图可用 + local：仅图局部路径。"""
     if MODE_MILESTONES.get("local"):
-        pytest.skip("local 模式未上线（G2），由里程碑门控用例覆盖")
+        pytest.skip("local 模式未上线，由里程碑门控用例覆盖")
     ctx, ids = _plan_ids("local", graph_available=True)
     assert "graph_retrieve" in ids
     assert "bm25_retrieve" not in ids
 
 
 def test_plan_matrix_global_with_community():
-    """社区产物可用 + global：仅图全局路径（G3 上线后语义）。"""
+    """社区产物可用 + global：仅图全局路径。"""
     if MODE_MILESTONES.get("global"):
-        pytest.skip("global 模式未上线（G3），由里程碑门控用例覆盖")
+        pytest.skip("global 模式未上线，由里程碑门控用例覆盖")
     ctx, ids = _plan_ids("global", graph_available=True)
     assert "graph_global" in ids
     assert "graph_retrieve" not in ids
@@ -105,7 +105,7 @@ def test_plan_matrix_global_with_community():
 def test_plan_matrix_graph_mode_dual_path():
     """graph 模式（纯图双路）：graph_local + graph_global 同时开路。"""
     if MODE_MILESTONES.get("graph") or MODE_MILESTONES.get("global"):
-        pytest.skip("graph 模式未上线（G3），由里程碑门控用例覆盖")
+        pytest.skip("graph 模式未上线，由里程碑门控用例覆盖")
     ctx, ids = _plan_ids("graph", graph_available=True)
     assert ctx["effective_mode"] == "graph"
     assert "graph_retrieve" in ids and "graph_global" in ids
@@ -128,15 +128,14 @@ def test_graph_availability_per_path():
 
 
 def test_milestone_gating_blocks_unlaunched_modes():
-    """G3 后全部路径已上线：路径级门控不再收缩任何模式（mix 四路径全通自动毕业）。
+    """六模式全部上线：里程碑门控退役，路径级可用性门控（产物登记判定）接管。
 
-    治理语义：里程碑门控是路径级的——模式在其全部路径上线后自然可达
-    （G3 前 graph→local 收缩的同一先例）。UI 侧仍按 mode_availability()
-    把 mix 标为「开发中·G4」（enabled=false），仅 API 请求级可提前使用；
-    G4 的实际交付转为规划器路由 + mix Golden 门禁基线。
+    治理语义：模式在其全部路径上线后自然可达；mix 四路径全通已毕业，
+    MODE_MILESTONES 全空——UI 与 API 同口径可选，可用性由图路径产物
+    登记判定（无索引/图谱时按路径收缩并 fail-open）。
     """
-    assert MODE_MILESTONES.get("mix") == "G4", "mix 里程碑标记应保留（UI 门控）"
     for mode in RETRIEVAL_MODES:
+        assert MODE_MILESTONES.get(mode) == "", f"{mode} 里程碑标记应为空（已上线）"
         ctx, _ = _plan_ids(mode, graph_available=True)
         assert ctx["effective_mode"] == mode, mode
         assert ctx["mode_paths"] == set(MODE_PATH_SETS[mode]), mode
@@ -182,7 +181,7 @@ def test_mode_context_records_requested_and_effective():
     assert ctx["effective_mode"] == "hybrid"
 
 
-# ── 纯图路请求构建（G2：local 模式跳过精排与向量路）──────────────────────
+# ── 纯图路请求构建（local 模式跳过精排与向量路）──────────────────────
 
 
 def _req_ns():

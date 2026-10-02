@@ -6,7 +6,6 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from rag_workbench.engine.graph.base import BaseGraphStorage, require_graph_id
 from rag_workbench.engine.graph.models import (
-    Community,
     Entity,
     GraphContextBlock,
     Relation,
@@ -269,10 +268,10 @@ class GraphDomainAdapter:
             )
         return blocks
 
-    # ── 社区（G3）──────────────────────────────────────────────────
+    # ── 图导出（图检索索引构建输入）─────────────────────────────────
 
     def snapshot(self, graph_id: str):
-        """全量导出 (entities, relations) 供社区检测（详见 BaseGraphStorage.snapshot）。"""
+        """全量导出 (entities, relations) 供检索索引构建（详见 BaseGraphStorage.snapshot）。"""
         require_graph_id(graph_id)
         nodes, edges = self.storage.snapshot(graph_id)
         entities = [
@@ -305,65 +304,10 @@ class GraphDomainAdapter:
         ]
         return entities, relations
 
-    def upsert_communities(self, graph_id: str, communities: List[Community]) -> None:
+    def get_entities_by_ids(self, graph_id: str, entity_ids: List[str]) -> List[Entity]:
+        """按 id 批量取实体（global 路径：向量命中端点回捞实体对象）。"""
         require_graph_id(graph_id)
-        self.storage.upsert_communities(
-            graph_id,
-            [
-                {
-                    "id": c.id,
-                    "level": c.level,
-                    "parent_id": c.parent_id,
-                    "title": c.title,
-                    "summary": c.summary,
-                    "entity_ids": list(c.entity_ids),
-                }
-                for c in communities
-            ],
-        )
-
-    def update_community_summary(
-        self, graph_id: str, community_id: str, title: str, summary: str
-    ) -> None:
-        require_graph_id(graph_id)
-        self.storage.update_community_summary(graph_id, community_id, title, summary)
-
-    def delete_communities(self, graph_id: str) -> None:
-        require_graph_id(graph_id)
-        self.storage.delete_communities(graph_id)
-
-    def get_communities(
-        self, graph_id: str, level: Optional[int] = None, limit: Optional[int] = None
-    ) -> List[Community]:
-        rows = self.storage.get_communities(graph_id, level=level, limit=limit)
-        return [
-            Community(
-                id=r["id"],
-                level=r["level"],
-                parent_id=r.get("parent_id"),
-                title=r.get("title") or "",
-                summary=r.get("summary") or "",
-            )
-            for r in rows
-        ]
-
-    def get_community_children(self, graph_id: str, community_id: str) -> List[Community]:
-        rows = self.storage.get_community_children(graph_id, community_id)
-        return [
-            Community(
-                id=r["id"],
-                level=r["level"],
-                parent_id=r.get("parent_id"),
-                title=r.get("title") or "",
-                summary=r.get("summary") or "",
-            )
-            for r in rows
-        ]
-
-    def get_community_entities(
-        self, graph_id: str, community_id: str, limit: int = 200
-    ) -> List[Entity]:
-        rows = self.storage.get_community_entities(graph_id, community_id, limit=limit)
+        nodes = self.storage.get_nodes_batch(graph_id, list(entity_ids))
         return [
             Entity(
                 id=nid,
@@ -372,16 +316,8 @@ class GraphDomainAdapter:
                 aliases=list(data.get("aliases") or []),
                 props=dict(data.get("props") or {}),
             )
-            for nid, data in rows
+            for nid, data in nodes.items()
         ]
-
-    def community_stats(self, graph_id: str) -> Dict[str, Any]:
-        return self.storage.community_stats(graph_id)
-
-    def update_entity_descriptions(self, graph_id: str, descriptions: List[Tuple[str, str]]) -> None:
-        """P3.5 描述合并回写（详见 BaseGraphStorage.update_entity_descriptions）。"""
-        require_graph_id(graph_id)
-        self.storage.update_entity_descriptions(graph_id, descriptions)
 
     def pair_relations(self, graph_id: str, entity_ids: List[str]) -> List[Relation]:
         """问题实体对直达边专查：集合内实体两两之间的全部关系（保送证据源）。

@@ -1,4 +1,4 @@
-"""G1b/G1c 图谱构建测试：确定性 ID / 窗口 / 抽取 / 幂等 / 预算 / 回放 / 独立路径契约。"""
+"""图谱构建测试：确定性 ID / 窗口 / 抽取 / 幂等 / 预算 / 回放 / 独立路径契约。"""
 import json
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -313,7 +313,7 @@ async def test_postprocess_inspection_counters():
     assert _count_entities_without_relation(acc) == 1  # 青竹蜂云剑未参与任何关系
 
 
-# ── 词表术语表注入 / schema_version / G3 预留字段（P0-3/4/5/15）──
+# ── 词表术语表注入 / schema_version / 预留字段──
 
 def test_ontology_loader_flat_terms():
     from rag_workbench.rag.services.graph.ontology_loader import (
@@ -475,7 +475,7 @@ def test_accumulate_skips_items_without_sources():
     assert acc.get("entities", {}) == {}
 
 
-# ── JSON 回放（G1c）──────────────────────────────────────────
+# ── JSON 回放──────────────────────────────────────────
 
 def test_replay_records_deterministic():
     records = [
@@ -494,7 +494,7 @@ def test_replay_records_deterministic():
     assert {s.chunk_id for s in rel.sources} == {"r1", "r2"}  # 两行溯源累积
 
 
-# ── 并发与限流重试（G1b 优化）────────────────────────────────
+# ── 并发与限流重试────────────────────────────────
 
 
 async def _fast_sleep(seconds):
@@ -585,7 +585,7 @@ async def test_concurrency_respects_semaphore(tmp_path):
     assert SlowRunnable.state["max"] <= 3, f"并发峰值超限: {SlowRunnable.state['max']}"
 
 
-# ── 场景配置解析（G1 抽取配置化）─────────────────────────────
+# ── 场景配置解析─────────────────────────────
 
 
 class _FakeResult:

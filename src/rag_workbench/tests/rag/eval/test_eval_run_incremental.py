@@ -1,9 +1,16 @@
+import asyncio
 import math
 from types import SimpleNamespace
 
 import pytest
 from rag_workbench.rag.services.eval.eval_run_service import (
+    _EvalProgressTracker,
+    _QaAttemptsExhausted,
     _build_run_item,
+    _compute_qa_error_rate,
+    _is_retryable_qa_exception,
+    _merge_qa_retry_trace,
+    _run_qa_with_retries,
     _qa_error_message,
     _score_update_values,
     build_eval_qa_request,
@@ -35,6 +42,121 @@ class TestQaErrorMessage:
 
     def test_success_has_no_error(self):
         assert _qa_error_message(_row(error=None, contexts=["一段检索"])) is None
+
+
+class TestEvalProgressTracker:
+    @pytest.mark.asyncio
+    async def test_snapshot_preserves_running_stage_after_timeout(self):
+        tracker = _EvalProgressTracker()
+        tracker.begin_attempt(1)
+        await tracker.callback("vector_retrieve", "start", "正在执行向量检索")
+
+        snapshot = tracker.snapshot()
+
+        assert tracker.last_stage() == "vector_retrieve"
+        assert snapshot[0]["status"] == "running"
+        assert snapshot[0]["data"]["attempt"] == 1
+        assert snapshot[0]["elapsed_ms"] >= 0
+
+    @pytest.mark.asyncio
+    async def test_retry_keeps_attempts_distinct(self):
+        tracker = _EvalProgressTracker()
+        tracker.begin_attempt(1)
+        await tracker.callback("resolve_config", "start", None)
+        await tracker.callback("resolve_config", "end", "完成")
+        tracker.record_retry("timeout")
+        tracker.begin_attempt(2)
+        await tracker.callback("resolve_config", "start", None)
+
+        snapshot = tracker.snapshot()
+        assert [row["data"]["attempt"] for row in snapshot] == [1, 1, 2]
+
+
+class TestQaRetryClassification:
+    def test_transient_failures_retry(self):
+        assert _is_retryable_qa_exception(asyncio.TimeoutError()) is True
+        assert _is_retryable_qa_exception(ConnectionError("reset")) is True
+        assert _is_retryable_qa_exception(RuntimeError("upstream 503")) is True
+
+    def test_configuration_error_does_not_retry(self):
+        assert _is_retryable_qa_exception(ValueError("维度非法")) is False
+
+    @pytest.mark.asyncio
+    async def test_timeout_is_retried_once_and_second_attempt_can_succeed(self):
+        calls = 0
+
+        async def ask(progress):
+            nonlocal calls
+            calls += 1
+            await progress("vector_retrieve", "start", None)
+            if calls == 1:
+                await asyncio.sleep(0.03)
+            await progress("vector_retrieve", "end", "完成")
+            return "ok"
+
+        result, tracker, _elapsed, attempts = await _run_qa_with_retries(
+            ask,
+            total_timeout=0.1,
+            attempt_timeout=0.01,
+            max_attempts=2,
+            retry_delay=0,
+        )
+
+        assert result == "ok"
+        assert attempts == 2
+        assert any(row["node"] == "qa_retry" for row in tracker.snapshot())
+
+    @pytest.mark.asyncio
+    async def test_non_transient_error_is_not_retried(self):
+        calls = 0
+
+        async def ask(_progress):
+            nonlocal calls
+            calls += 1
+            raise ValueError("维度非法")
+
+        with pytest.raises(_QaAttemptsExhausted) as caught:
+            await _run_qa_with_retries(
+                ask,
+                total_timeout=1,
+                attempt_timeout=0.5,
+                max_attempts=2,
+                retry_delay=0,
+            )
+        assert calls == 1
+        assert caught.value.attempts == 1
+
+
+class TestQaErrorRate:
+    def test_counts_explicit_qa_errors(self):
+        count, rate = _compute_qa_error_rate([
+            {"error": None}, {"error": "timeout"}, {"error": "failed"},
+        ])
+        assert count == 2
+        assert rate == pytest.approx(2 / 3)
+
+    def test_empty_run_is_not_reported_healthy(self):
+        assert _compute_qa_error_rate([]) == (0, 1.0)
+
+    @pytest.mark.asyncio
+    async def test_successful_retry_trace_keeps_failed_attempt_history(self):
+        tracker = _EvalProgressTracker()
+        tracker.begin_attempt(1)
+        await tracker.callback("vector_retrieve", "start", None)
+        tracker.record_retry("timeout")
+        tracker.begin_attempt(2)
+
+        merged = _merge_qa_retry_trace(
+            tracker,
+            [{"node": "answer_generate", "data": {}, "order": 1}],
+            final_attempt=2,
+        )
+
+        assert [row["node"] for row in merged] == [
+            "vector_retrieve", "qa_retry", "answer_generate",
+        ]
+        assert [row["data"]["attempt"] for row in merged] == [1, 1, 2]
+        assert [row["order"] for row in merged] == [1, 2, 3]
 
 
 class TestBuildRunItem:

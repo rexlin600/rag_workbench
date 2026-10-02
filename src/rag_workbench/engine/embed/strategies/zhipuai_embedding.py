@@ -37,7 +37,19 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
             if api_key:
                 api_key = api_key.strip()
                 if api_key:
-                    self.client = ZhipuAiClient(api_key=api_key)
+                    request_timeout = float(
+                        model_config.get(
+                            "request_timeout",
+                            os.getenv("EMBED_REQUEST_TIMEOUT_ZHIPUAI", "30"),
+                        )
+                    )
+                    # 重试由本策略统一处理，禁用 SDK 内层重试，避免 4×4 的
+                    # 乘法放大和调用方不可见的超长占槽。
+                    self.client = ZhipuAiClient(
+                        api_key=api_key,
+                        timeout=request_timeout,
+                        max_retries=0,
+                    )
                 else:
                     self.logger.warning("API Key 为空字符串")
             else:
@@ -50,7 +62,12 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
             raise RuntimeError("请安装 zai-sdk 库: pip install zai-sdk") from None
 
         # 重试配置
-        self.max_retries = 3
+        self.max_retries = int(
+            model_config.get(
+                "max_retries",
+                os.getenv("EMBED_MAX_RETRIES_ZHIPUAI", "3"),
+            )
+        )
         self.retry_delay = 1  # 初始延迟（秒）
         self.retry_backoff = 2  # 指数退避倍数
 

@@ -128,6 +128,8 @@ export interface EvalRunRead {
   p95_latency_ms: number | null
   /** 引用覆盖率：有有效 [doc:N] 引用的答案占比；基线门槛 ≥ 0.80 */
   citation_coverage: number | null
+  /** QA 失败或超时题数占比；超过服务端门槛时任务直接失败 */
+  qa_error_rate: number | null
   eval_tokens_used: number
   error_message: string | null
   started_at: string | null
@@ -147,7 +149,7 @@ export interface EvalRunCollectionConfig {
   embedding_provider: string
   embedding_model: string
   dimension: number
-  /** 检索模式（H10 归档；G1a 前的旧 run 为空 = 未标注，实际口径为编排默认 hybrid） */
+  /** 检索模式（H10 归档；早期旧 run 为空 = 未标注，实际口径为编排默认 hybrid） */
   retrieval_mode?: string | null
 }
 

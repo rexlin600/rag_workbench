@@ -28,7 +28,7 @@ def run_pipeline_job(manager: PipelineJobManager, job: PipelineJob) -> None:
         "embed": _run_embed,
         "store": _run_store,
         "graph": _run_graph_extract,
-        "graph_community": _run_graph_community_build,
+        "graph_index": _run_graph_index,
     }
     runner = runners.get(job.job_type)
     if runner is None:
@@ -53,6 +53,7 @@ _START_MESSAGES = {
     "embed": "正在定位源文件…",
     "store": "正在读取向量文件…",
     "graph": "正在定位切块产物…",
+    "graph_index": "正在读取图谱快照…",
 }
 
 
@@ -161,7 +162,7 @@ def _run_store(manager: PipelineJobManager, job: PipelineJob) -> None:
 
 
 def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
-    """图谱构建任务（G1b）：窗口抽取 → 确定性 ID → 入图 → 产物登记。
+    """图谱构建任务：窗口抽取 → 确定性 ID → 入图 → 产物登记。
 
     file_ids（多产物）走文档级同步：未变跳过 / 变更扣旧账重抽 / 消失对账清理；
     单产物（file_path/file_id，向后兼容）直接构建，不做增量判定。
@@ -352,283 +353,154 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
     asyncio.run(_consume())
 
 
-def _run_graph_community_build(manager: PipelineJobManager, job: PipelineJob) -> None:
-    """社区构建任务（G3）：描述合并 → Leiden 检测 → 摘要 → 双向量化 → 产物登记。
+def _run_graph_index(manager: PipelineJobManager, job: PipelineJob) -> None:
+    """图检索索引构建任务：图谱快照 → 实体+关系行 → 向量 rebuild → 登记。
 
-    输入是既有图谱（G1 产物），不重抽实体；上游抽取产物 JSONL 用于 P3.5
-    多源描述合并。完成后登记 stage=graph_community 产物——graph_global
-    路径的可用性探测即查询此登记。
+    纯 embedding 零 LLM；产物 stage=graph_index，graph_global 路径可用性
+    据此判定。幂等：集合删旧建新，同图重跑全量重嵌入（无缓存语义）。
     """
     params = job.params
 
     async def _consume() -> None:
-        from sqlalchemy import create_engine as _create_sync_engine
-        from sqlalchemy import select as _select
-        from sqlalchemy.ext.asyncio import create_async_engine
+        import time
+
+        started = time.time()
         from sqlalchemy.orm import sessionmaker
-        from sqlalchemy.pool import NullPool
-        from sqlmodel.ext.asyncio.session import AsyncSession as _AsyncSession
 
         from rag_workbench.core.config import config as _config
         from rag_workbench.engine.graph.factory import GraphStorageFactory
-        from rag_workbench.rag.services.configuration.qa_config_resolver import (
-            QAConfigResolver,
-        )
-        from rag_workbench.rag.services.graph.community_summary_service import (
-            CommunitySummaryService,
-            resolve_graph_summary_config,
-        )
-        from rag_workbench.rag.services.graph.description_merge import DescriptionMerger
-        from rag_workbench.rag.services.graph.graph_community_build_service import (
-            GraphCommunityBuildService,
-        )
         from rag_workbench.rag.services.graph.graph_vector_index import GraphVectorIndex
-        from rag_workbench.rag.services.graph.llm_response_cache import LlmResponseCache
         from rag_workbench.rag.services.retrieval.search_service import create_embed_fn
-        from rag_workbench.studio.models.pipeline_artifact import PipelineArtifact
         from rag_workbench.studio.services.pipeline.artifact_registry_service import (
             ArtifactRegistryService,
         )
-        from rag_workbench.utils.runtime_paths_util import GRAPH_DIR
 
-        collection_name = params["collection_name"]
-        graph_id = (params.get("graph_id") or collection_name).strip()
+        from sqlalchemy import create_engine as _create_sync_engine
+        from sqlalchemy.ext.asyncio import create_async_engine
+        from sqlalchemy.pool import NullPool as _AsyncNullPool
+        from sqlalchemy.pool import NullPool as _SyncNullPool
+        from sqlmodel.ext.asyncio.session import AsyncSession as _AsyncSession
 
+        # sync：产物登记（AUTOCOMMIT 专用引擎，同图谱构建理由）
         sync_engine = _create_sync_engine(
             _config.DATABASE_URL.replace("+asyncpg", ""),
+            poolclass=_SyncNullPool,
             isolation_level="AUTOCOMMIT",
         )
         sync_db = sessionmaker(bind=sync_engine)()
+        # async：嵌入配置解析（独立引擎，绑定本循环）
+        async_engine = create_async_engine(
+            _config.DATABASE_URL, poolclass=_AsyncNullPool, isolation_level="AUTOCOMMIT",
+        )
+        session_factory = sessionmaker(
+            async_engine, class_=_AsyncSession, expire_on_commit=False
+        )
+        graph_id = (params.get("graph_id") or params.get("collection_name") or "").strip()
+        if not graph_id:
+            raise ValueError("graph_id 不能为空：图检索索引以整库图谱为输入")
+
+        def _report(pct: int, message: str) -> None:
+            manager.publish(job.id, {
+                "type": "progress", "value": pct, "message": message,
+            })
+
         try:
-            engine = create_async_engine(
-                _config.DATABASE_URL,
-                poolclass=NullPool,
-                isolation_level="AUTOCOMMIT",
-            )
-            session_factory = sessionmaker(
-                engine, class_=_AsyncSession, expire_on_commit=False
-            )
             async with session_factory() as session:
-                resolved = await QAConfigResolver(session).resolve_active()
-                scene = await resolve_graph_summary_config(
-                    session,
-                    llm_config_id=params.get("llm_config_id"),
-                    template_id=params.get("template_id"),
-                )
-                llm = scene["llm_record"] or (
-                    resolved.intent_llm or resolved.rewrite_llm or resolved.answer_llm
-                )
-                if llm is None:
-                    raise ValueError("社区摘要 LLM 不可用：未指定 llm_config_id 且编排未配置 LLM")
-                template = scene["template"]
-                template_system = getattr(template, "system_prompt", None) if template else None
-                template_user = getattr(template, "user_prompt_template", None) if template else None
-                cache = LlmResponseCache(session_factory)
+                emb_provider = params.get("embedding_provider") or "Alibaba"
+                emb_model = params.get("embedding_model") or "text-embedding-v4"
+                emb_dim = int(params.get("dimension") or 1024)
+                embed_fn = await create_embed_fn(emb_provider, emb_model, emb_dim, session)
 
-                # P3.5 输入：该集合的全部图谱抽取产物
-                artifact_rows = (
-                    await session.execute(
-                        _select(PipelineArtifact.file_path).where(
-                            PipelineArtifact.stage == "graph",
-                            PipelineArtifact.status == "completed",
-                        )
+                adapter = GraphStorageFactory.get_adapter(
+                    params.get("graph_store") or "neo4j", {}
+                )
+                _report(10, "读取图谱快照")
+                import asyncio as _aio
+
+                entities, relations = await _aio.to_thread(adapter.snapshot, graph_id)
+                if not entities:
+                    raise ValueError(
+                        f"图作用域 {graph_id} 无实体：请先完成图谱构建"
                     )
-                ).scalars().all()
-                artifact_paths = [
-                    p for p in artifact_rows
-                    if p and f"{collection_name}_graph" in str(p)
-                ]
 
-                # 嵌入通道：任务参数 > 集合元数据，最后硬兜底知识库惯用配置
-                from rag_workbench.studio.models.collection_metadata import (
-                    CollectionMetadata,
-                )
-                emb_provider = params.get("embedding_provider")
-                emb_model = params.get("embedding_model")
-                emb_dim = params.get("dimension")
-                try:
-                    meta_row = (
-                        await session.execute(
-                            _select(CollectionMetadata)
-                            .where(
-                                CollectionMetadata.collection_name == collection_name,
-                                CollectionMetadata.deleted_flag == False,  # noqa: E712
-                            )
-                            .order_by(CollectionMetadata.id.desc())
-                            .limit(1)
-                        )
-                    ).scalar_one_or_none()
-                    if meta_row is not None:
-                        emb_provider = emb_provider or meta_row.embedding_provider
-                        emb_model = emb_model or (
-                            meta_row.embedding_model or meta_row.embedding_model_name
-                        )
-                        emb_dim = emb_dim or meta_row.dimension
-                except Exception:
-                    pass
-                emb_provider = emb_provider or "Alibaba"
-                emb_model = emb_model or "text-embedding-v4"
-                emb_dim = int(emb_dim or 1024)
-                embed_fn = await create_embed_fn(
-                    emb_provider, emb_model, emb_dim, session
-                )
-
+                _report(25, f"图快照 {len(entities)} 实体 / {len(relations)} 关系")
                 vector_index = GraphVectorIndex(
                     vector_db_name=params.get("vector_db_name") or "Milvus",
                     embed_fn=embed_fn,
                     dimension=emb_dim,
                 )
-                adapter = GraphStorageFactory.get_adapter(
-                    params.get("graph_store") or "neo4j", {}
-                )
-                summarize_levels = params.get("summarize_levels")
-                if isinstance(summarize_levels, str):
-                    summarize_levels = {
-                        "top": [0], "top2": [0, 1], "all": None,
-                    }.get(summarize_levels, [0])
-                if summarize_levels is None:  # all = 检测到的全部层级
-                    summarize_levels = None
-                build_service = GraphCommunityBuildService(
-                    adapter=adapter,
-                    summary_service=CommunitySummaryService(
-                        llm_config=llm,
-                        llm_parameters=scene["llm_parameters"],
-                        template_system=template_system,
-                        template_user=template_user,
-                        cache=cache,
+                vector_stats = await vector_index.rebuild(
+                    graph_id, entities, relations,
+                    progress=lambda done, total, msg: _report(
+                        25 + int(70 * done / max(total, 1)), msg
                     ),
-                    merger=DescriptionMerger(
-                        llm_config=llm,
-                        llm_parameters=scene["llm_parameters"],
-                        cache=cache,
-                    ),
-                    vector_index=vector_index,
-                    concurrency=int(params.get("concurrency") or 8),
                 )
 
-                def _progress(pct: int, message: str) -> None:
-                    manager.publish(job.id, {
-                        "type": "progress",
-                        "metadata": {"graph_community": {
-                            "graph_community_name": "社区构建",
-                            "graph_community_params": {
-                                "collection": collection_name,
-                                "max_cluster_size": params.get("max_cluster_size"),
-                            },
-                            "graph_community_duration": 0.0,
-                        }},
-                        "percent": pct,
-                        "message": message,
-                    })
+            # 产物落盘 + 登记（stage=graph_index；graph_global 可用性数据源）
+            import hashlib as _hashlib
+            import json as _json
 
-                result = await build_service.build(
-                    graph_id,
-                    max_cluster_size=int(params.get("max_cluster_size") or 100),
-                    min_community_size=int(params.get("min_community_size") or 5),
-                    summarize_levels=summarize_levels or [0],
-                    description_artifact_paths=artifact_paths,
-                    progress=_progress,
-                )
+            result = {
+                "graph_id": graph_id,
+                "entities": len(entities),
+                "relations": len(relations),
+                "vector": vector_stats,
+                "duration_seconds": round(time.time() - started, 1),
+            }
+            artifact_id = _hashlib.sha1(
+                f"{graph_id}|{vector_stats.get('rows', 0)}".encode("utf-8")
+            ).hexdigest()
+            from rag_workbench.utils.runtime_paths_util import GRAPH_DIR
 
-                # 产物落盘 + 登记（stage=graph_community；graph_global 可用性探测数据源）
-                import hashlib as _hashlib
-                import json as _json
-
-                artifact_id = _hashlib.sha1(
-                    f"{graph_id}|{result['communities']}|{result['summarized']}".encode("utf-8")
-                ).hexdigest()
-                GRAPH_DIR.mkdir(parents=True, exist_ok=True)
-                artifact_path = GRAPH_DIR / f"{collection_name}_graphrag_community_{artifact_id[:12]}.jsonl"
-                meta_line = {
-                    "type": "metadata",
-                    "id": str(artifact_path.stem),
-                    "collection_name": collection_name,
-                    "doc_id": f"{collection_name}_graphrag_community",
-                    "doc_name": f"{collection_name}_graphrag_community",
-                    "graph_id": graph_id,
-                    "source_type": "graph_community",
-                    "graph_community": {
-                        "graph_community_code": adapter.get_capabilities().community,
-                        "graph_community_name": "社区构建",
-                        "graph_community_params": {
-                            "collection": collection_name,
-                            "max_cluster_size": result["max_cluster_size"],
-                            "min_community_size": result["min_community_size"],
-                            "summarize_levels": result["summarize_levels"],
-                            "vector_db_name": params.get("vector_db_name") or "Milvus",
-                        },
-                        "graph_community_total": result["communities"],
-                        "graph_community_summarized": result["summarized"],
-                        "graph_community_duration": result["duration_seconds"],
+            GRAPH_DIR.mkdir(parents=True, exist_ok=True)
+            artifact_path = GRAPH_DIR / (
+                f"{graph_id}_graphrag_index_{artifact_id[:12]}.jsonl"
+            )
+            meta_line = {
+                "type": "metadata",
+                "id": str(artifact_path.stem),
+                "collection_name": params.get("collection_name") or graph_id,
+                "doc_id": f"{graph_id}_graphrag_index",
+                "doc_name": f"{graph_id}_graphrag_index",
+                "graph_id": graph_id,
+                "source_type": "graph_index",
+                "graph_index": {
+                    "graph_index_code": "vector",
+                    "graph_index_name": "图检索索引构建",
+                    "graph_index_params": {
+                        "collection": params.get("collection_name") or graph_id,
+                        "vector_db_name": params.get("vector_db_name") or "Milvus",
+                        "embedding": f"{emb_provider}/{emb_model}",
+                        "dimension": emb_dim,
                     },
-                    "result": result,
-                }
-                with open(artifact_path, "w", encoding="utf-8") as fh:
-                    fh.write(_json.dumps(meta_line, ensure_ascii=False) + "\n")
-                try:
-                    registry = ArtifactRegistryService(sync_db)
-                    registry.register(
-                        stage="graph_community",
-                        metadata=meta_line,
-                        file_path=Path(artifact_path),
-                    )
-                except Exception as e:
-                    logger.warning(
-                        "[社区构建] 产物登记失败 collection=%s 错误=%s", collection_name, e
-                    )
-
-                # 构建状态入库（graph_community_state，一图一行事实快照）：
-                # 状态（fresh/stale）由状态页运行时对比合成，不落库
-                try:
-                    from rag_workbench.rag.services.graph.community_state_store import (
-                        GraphCommunityStateService,
-                    )
-                    from rag_workbench.rag.services.graph.graph_community_build_service import (
-                        community_schema_version,
-                    )
-
-                    GraphCommunityStateService(sync_db).upsert(
-                        graph_id,
-                        {
-                            "artifact_id": str(artifact_path.stem),
-                            "file_path": str(artifact_path),
-                            "content_hash": result.get("content_hash"),
-                            "schema_version": community_schema_version(
-                                max_cluster_size=int(params.get("max_cluster_size") or 100),
-                                min_community_size=int(params.get("min_community_size") or 5),
-                                summarize_levels=result.get("summarize_levels") or [0],
-                                template_id=params.get("template_id"),
-                                model_identity=(
-                                    f"{getattr(llm, 'provider', '')}/{getattr(llm, 'model_name', '')}"
-                                ),
-                            ),
-                            "entity_count": int(result.get("entities") or 0),
-                            "relation_count": int(result.get("relations") or 0),
-                            "communities": int(result.get("communities") or 0),
-                            "summarized": int(result.get("summarized") or 0),
-                            "merged_descriptions": int(result.get("merged_descriptions") or 0),
-                            "levels": result.get("levels") or {},
-                            "vector_collection": (result.get("vector") or {}).get("collection"),
-                            "vector_rows": int((result.get("vector") or {}).get("rows") or 0),
-                            "prompt_template_id": int(params.get("template_id") or 0),
-                            "built_at": datetime.now().isoformat(timespec="seconds"),
-                            "duration_seconds": float(result.get("duration_seconds") or 0.0),
-                        },
-                    )
-                except Exception as e:
-                    logger.warning(
-                        "[社区构建] 状态写入失败 collection=%s 错误=%s", collection_name, e
-                    )
+                    "graph_index_rows": int(vector_stats.get("rows", 0)),
+                    "graph_index_duration": result["duration_seconds"],
+                },
+                "result": result,
+            }
+            with open(artifact_path, "w", encoding="utf-8") as fh:
+                fh.write(_json.dumps(meta_line, ensure_ascii=False) + "\n")
+            try:
+                ArtifactRegistryService(sync_db).register(
+                    stage="graph_index",
+                    metadata=meta_line,
+                    file_path=Path(artifact_path),
+                )
+            except Exception as e:
+                logger.warning(
+                    "[图检索索引] 产物登记失败 graph=%s 错误=%s", graph_id, e
+                )
 
             manager.publish(job.id, {
                 "type": "done",
-                "metadata": {"graph_community": meta_line["graph_community"]},
+                "metadata": {"graph_index": meta_line["graph_index"]},
                 "result": result,
-                "total": result["communities"],
+                "total": int(vector_stats.get("rows", 0)),
             })
         finally:
             sync_db.close()
             sync_engine.dispose()
+            async_engine.dispose()
 
     asyncio.run(_consume())
 

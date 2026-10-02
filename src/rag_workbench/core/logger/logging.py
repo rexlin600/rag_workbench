@@ -1,12 +1,14 @@
 """
 日志配置
 """
+import atexit
 import logging
 import os
+import queue
 import re
 import sys
 import warnings
-from logging.handlers import RotatingFileHandler
+from logging.handlers import QueueHandler, QueueListener, RotatingFileHandler
 
 from rag_workbench.utils.logging_ctx_util import request_id_var  # noqa: F401
 from rag_workbench.utils.runtime_paths_util import LOG_DIR
@@ -76,6 +78,39 @@ def _should_use_color(stream) -> bool:
     return _is_tty_stream(stream)
 
 
+_LISTENER: QueueListener | None = None
+
+
+def _shared_listener() -> QueueListener:
+    """进程级单例队列监听器：业务日志（root + setup_logger）统一入队。
+
+    非阻塞写入（QueueHandler 只做 queue.put，事件循环零磁盘 I/O）；
+    监听线程串行消费保证顺序与完整性，atexit 停止时排空队列（零丢日志）。
+    多进程部署时每进程独立队列；文件侧按 RAGWB_LOG_FILENAME 分进程落盘。
+    """
+    global _LISTENER
+    if _LISTENER is None:
+        # 注意：监听线程无请求上下文，内部 handler 必须关闭 rid 过滤器，
+        # 否则会把生产侧注入的请求 ID 覆写回默认值（rid 列全空缺陷）
+        _LISTENER = QueueListener(
+            queue.Queue(-1),
+            _build_stream_handler(with_request_filter=False),
+            _build_file_handler(with_request_filter=False),
+            respect_handler_level=True,
+        )
+        _LISTENER.start()
+        atexit.register(_LISTENER.stop)
+    return _LISTENER
+
+
+def _queue_handler() -> QueueHandler:
+    """业务日志挂载点：过滤器在入队前执行（生产侧 contextvar 可见）。"""
+    handler = QueueHandler(_shared_listener().queue)
+    handler.setLevel(LOG_LEVEL)
+    handler.addFilter(_RequestIdFilter())
+    return handler
+
+
 class _RequestIdFilter(logging.Filter):
     """将当前请求 ID 注入每条日志记录。"""
     def filter(self, record: logging.LogRecord) -> bool:
@@ -84,9 +119,24 @@ class _RequestIdFilter(logging.Filter):
 
 
 class _UvicornAccessFilter(logging.Filter):
-    """根据 HTTP 状态码动态调整 uvicorn.access 的日志级别。"""
+    """uvicorn.access 双行去重与状态码分级。
+
+    uvicorn 的访问记录以 INFO 级发出——logger/handler 级别降不掉记录自身
+    级别，必须由过滤器改写 levelno/levelname：
+    - 默认（LOG_UVICORN_ACCESS 非 info）：整体降为 DEBUG，被 INFO 级
+      handler 丢弃——应用侧 ``[访问日志]``（含耗时/请求ID）已是每请求
+      规范行，控制台/文件不再双行；
+    - LOG_UVICORN_ACCESS=info：恢复原生行为并按状态码升级
+      （4xx→WARNING / 5xx→ERROR）。
+    """
     def filter(self, record: logging.LogRecord) -> bool:
-        if record.name == "uvicorn.access" and len(record.args or []) >= 5:
+        if record.name != "uvicorn.access":
+            return True
+        if os.getenv("LOG_UVICORN_ACCESS", "DEBUG").upper() != "INFO":
+            record.levelno = logging.DEBUG
+            record.levelname = "DEBUG"
+            return True
+        if len(record.args or []) >= 5:
             try:
                 status_code = int(record.args[4])  # type: ignore
                 if 400 <= status_code < 500:
@@ -217,16 +267,17 @@ def _build_formatter(use_color: bool) -> logging.Formatter:
     return _AlignedFormatter(datefmt=DATE_FORMAT)
 
 
-def _build_stream_handler() -> logging.Handler:
+def _build_stream_handler(*, with_request_filter: bool = True) -> logging.Handler:
     handler = logging.StreamHandler(sys.stdout)
     handler.setLevel(LOG_LEVEL)
     # 颜色在 format() 时判定，避免 dotenv 尚未加载时把无色 handler 钉死
     handler.setFormatter(_ColorFormatter(datefmt=DATE_FORMAT))
-    handler.addFilter(_RequestIdFilter())
+    if with_request_filter:
+        handler.addFilter(_RequestIdFilter())
     return handler
 
 
-def _build_file_handler() -> logging.Handler:
+def _build_file_handler(*, with_request_filter: bool = True) -> logging.Handler:
     # 独立进程（如 eval worker）通过 RAGWB_LOG_FILENAME 使用各自的日志文件，
     # 避免多个进程的 RotatingFileHandler 争抢同一文件的轮转
     log_file = LOG_DIR / os.getenv("RAGWB_LOG_FILENAME", "rag_workbench.log")
@@ -238,7 +289,8 @@ def _build_file_handler() -> logging.Handler:
     )
     handler.setLevel(LOG_LEVEL)
     handler.setFormatter(_build_formatter(use_color=False))
-    handler.addFilter(_RequestIdFilter())
+    if with_request_filter:
+        handler.addFilter(_RequestIdFilter())
     return handler
 
 
@@ -264,23 +316,30 @@ def configure_third_party_loggers() -> None:
     root = logging.getLogger()
     root.setLevel(LOG_LEVEL)
     if not root.handlers:
-        root.addHandler(_build_stream_handler())
-        root.addHandler(_build_file_handler())
+        root.addHandler(_queue_handler())
 
     for name in ("httpx", "httpcore"):
         logging.getLogger(name).setLevel(logging.WARNING)
 
+    # uvicorn 自有日志：流 + 文件双写（access 是无装饰器路由的请求痕迹
+    # 备份、error 是未捕获异常的 traceback 兜底——两者必须落盘防丢）。
+    # access 的去重过滤器必须挂在 LOGGER 上：callHandlers 的级别门控
+    # （record.levelno >= handler.level）先于 handler 过滤器执行——挂
+    # handler 时改写级别发生在门控之后，DEBUG 标签的行仍会穿透 INFO
+    # 阈值打印（LOG_LEVEL=INFO 却出现 DEBUG 行的根因）；挂 logger 则
+    # 在 Logger.handle 阶段先行改写，门控才会真正丢弃。
     for name in ("uvicorn", "uvicorn.access", "uvicorn.error"):
         lg = logging.getLogger(name)
-        lg.setLevel(LOG_LEVEL)
+        lg.setLevel(logging.DEBUG if name == "uvicorn.access" else LOG_LEVEL)
         for h in lg.handlers[:]:
             lg.removeHandler(h)
-
-        handler = _build_stream_handler()
+        for f in lg.filters[:]:
+            lg.removeFilter(f)
         if name == "uvicorn.access":
-            handler.addFilter(_UvicornAccessFilter())
+            lg.addFilter(_UvicornAccessFilter())
 
-        lg.addHandler(handler)
+        lg.addHandler(_build_stream_handler())
+        lg.addHandler(_build_file_handler())
         lg.propagate = False
 
 
@@ -292,7 +351,6 @@ def setup_logger(name: str = __name__) -> logging.Logger:
     if logger.handlers:
         return logger
 
-    logger.addHandler(_build_stream_handler())
-    logger.addHandler(_build_file_handler())
+    logger.addHandler(_queue_handler())
 
     return logger

@@ -24,6 +24,7 @@ class EvalRunResp(BaseModel):
     avg_ragas_score: Optional[float] = None
     p95_latency_ms: Optional[int] = None
     citation_coverage: Optional[float] = None
+    qa_error_rate: Optional[float] = None
     eval_tokens_used: int
     error_message: Optional[str] = None
     started_at: Optional[datetime] = None

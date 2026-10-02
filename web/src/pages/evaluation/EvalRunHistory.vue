@@ -53,6 +53,7 @@
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">模式</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">状态</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">进度</th>
+                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">QA 异常率</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">忠实度</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">答案相关性</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">上下文精确率</th>
@@ -64,7 +65,7 @@
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
               <tr v-if="loading">
-                <td colspan="12" class="px-4 py-10 text-center text-sm text-gray-500">
+                <td colspan="13" class="px-4 py-10 text-center text-sm text-gray-500">
                   <div class="flex items-center justify-center gap-2">
                     <div class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"></div>
                     <span>加载中...</span>
@@ -72,7 +73,7 @@
                 </td>
               </tr>
               <tr v-else-if="!runs.length">
-                <td colspan="12" class="px-4 py-10 text-center text-sm text-gray-500">
+                <td colspan="13" class="px-4 py-10 text-center text-sm text-gray-500">
                   暂无运行记录，点击右上角「发起评测」开始
                 </td>
               </tr>
@@ -86,7 +87,7 @@
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
                   <span v-if="runMode(run)" class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold border" :class="runModeClass(runMode(run))">{{ runMode(run) }}</span>
-                  <span v-else class="text-xs text-gray-300" title="G1a 前的旧运行，未归档模式（实际为编排默认）">—</span>
+                  <span v-else class="text-xs text-gray-300" title="早期旧运行，未归档模式（实际为编排默认）">—</span>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
                   <span :class="getStatusBadgeClass(run.status)" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border">
@@ -95,6 +96,9 @@
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-600">
                   {{ run.scored_items }} / {{ run.total_items }}
+                </td>
+                <td class="h-12 px-4 align-middle text-sm" :class="run.status === 'failed' && (run.qa_error_rate ?? 0) > 0 ? 'text-red-600 font-semibold' : 'text-gray-600'">
+                  {{ run.qa_error_rate == null ? '—' : `${(run.qa_error_rate * 100).toFixed(1)}%` }}
                 </td>
                 <td class="h-12 px-4 align-middle text-sm"><MetricScoreCell :value="run.avg_faithfulness" /></td>
                 <td class="h-12 px-4 align-middle text-sm"><MetricScoreCell :value="run.avg_answer_relevancy" /></td>
@@ -860,7 +864,7 @@ const autoMatchEmbedding = (collectionName: string) => {
 const SAMPLE_SIZES = [1, 5, 10, 25, 50, 100, 200]
 
 const openCreate = () => {
-  // 默认跟随当前 Tab 的模式；Tab 指向未上线模式（如 mix·G4）时回落 hybrid
+  // 默认跟随当前 Tab 的模式；Tab 指向的模式不可用时回落 hybrid
   const tabMode = modeOptions.value.find(o => o.value === activeTab.value)
   createForm.value = {
     name: '',

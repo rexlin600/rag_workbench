@@ -130,7 +130,7 @@ STEP_BY_ID: Dict[str, StepSpec] = {spec.id: spec for spec in STEPS}
 
 EXECUTION_STEP_IDS: List[str] = [spec.id for spec in STEPS if not spec.topology_only]
 
-# ── 检索模式系统（G1a 骨架）────────────────────────────────
+# ── 检索模式系统────────────────────────────────
 # 术语与组合语义见 功能迭代计划「六模式检索族」：
 # 模式 = 检索路径的命名集合（显式枚举，非其他模式之并，防集合漂移）。
 # local / global 锚定 GraphRAG 原论文；hybrid 锚定 IR 标准义（稠密+稀疏）。
@@ -159,12 +159,13 @@ MODE_PATH_SETS: Dict[str, set] = {
 
 # 各模式上线里程碑（可用性数据源：注册表派生接口下发，前端不硬编码）
 MODE_MILESTONES: Dict[str, str] = {
+    # 六模式全部上线：路径级可用性门控（产物登记判定）取代里程碑门控
     "vector": "",
     "hybrid": "",
-    "local": "",  # G2 上线：图局部检索（实体链接 → 受限展开 → 证据块）
-    "global": "",  # G3 上线：社区摘要向量检索 + 自顶向下下钻
-    "graph": "",  # G3 上线：graph_local + graph_global 纯图双路
-    "mix": "G4",
+    "local": "",
+    "global": "",
+    "graph": "",
+    "mix": "",
 }
 
 DEFAULT_RETRIEVAL_MODE = "hybrid"
@@ -187,7 +188,7 @@ def build_mode_context(
     规则（功能迭代计划「组合与去重治理」）：
     - 实际执行路径 = 定义集合 ∩ 可用集合；图路径可用性由调用方按
       产物登记表判定（graph_local 查 stage=graph，graph_global 查
-      stage=graph_community；布尔 graph_available 为兼容口径 = 两路全可用）；
+      stage=graph_index；布尔 graph_available 为兼容口径 = 两路全可用）；
     - 不可用路径剔除后若集合为空，fail-open 回退 hybrid；
     - requested / effective 双口径返回，收缩原因随行（trace 与评测档案用）。
     """

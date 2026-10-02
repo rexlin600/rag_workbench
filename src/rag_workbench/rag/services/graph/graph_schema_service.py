@@ -1,4 +1,4 @@
-"""图谱词表解析与 CRUD（G1 收口 P0-10）。
+"""图谱词表解析与 CRUD。
 
 解析优先级（§4.4）：本库覆盖行 > 全局预设 > ontology.yaml 兜底。
 - 全局预设（collection_name=''）：required=true 或 enabled=true 的词条直接生效；

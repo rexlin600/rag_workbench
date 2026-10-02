@@ -199,7 +199,7 @@ class CollectionService:
                     provider, vector_db_name, name, e,
                 )
 
-            # 图谱资产联动清理（G1b）：清图 + 产物登记失效 + 抽取缓存失效
+            # 图谱资产联动清理：清图 + 产物登记失效 + 抽取缓存失效
             try:
                 from rag_workbench.rag.services.graph.graph_cleanup import (
                     cleanup_graph_for_collection,

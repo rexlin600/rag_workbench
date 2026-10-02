@@ -22,4 +22,3 @@ __all__ = [
     "RerankConfig",
     "RerankConfigBase",
 ]
-from rag_workbench.rag.models.graph_community_state import GraphCommunityState

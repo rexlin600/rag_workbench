@@ -199,10 +199,10 @@ def _split_local_pool(pool: List[Any]) -> Tuple[List[Any], List[Any]]:
 def _merge_graph_dual_path(
     local_pool: List[Any], global_pool: List[Any], retrieval_config: Any
 ) -> List[Any]:
-    """图路证据配比合并（G4 P1）。
+    """图路证据配比合并。
 
     local 池 = 关系块（含富化原文）+ text units（实体关联切块语义补充），
-    global 池 = 社区摘要块。下游 top_k 截断按池序裁剪，不作配比时数量
+    global 池 = 图全局检索证据块。下游 top_k 截断按池序裁剪，不作配比时数量
     占优的关系块会把 text units / global 挤到 0-1 席。配比规则：
     - global 保底 ``graph_global_inject_quota`` 席（0=关闭）；
     - text units 保底 ``graph_text_unit_top_k`` 席（其实际产出数）；
@@ -282,7 +282,7 @@ class _QAContext:
     # _build_stats 时实时取 steps()（快照会漏掉生成阶段步骤）
     pipeline_trace: Optional[List[Dict[str, Any]]] = None
     trace_recorder: Optional["PipelineTraceRecorder"] = None
-    # 检索模式双口径（G1a）：requested=请求/编排值，effective=可用集收缩后实际值
+    # 检索模式双口径：requested=请求/编排值，effective=可用集收缩后实际值
     requested_mode: str = ""
     effective_mode: str = ""
 
@@ -296,8 +296,8 @@ async def _graph_paths_available(
 ) -> set:
     """图路径可用性（按路径）：当前知识库作用域各图路径是否有已完成产物。
 
-    - graph_local ← stage="graph"（G1 图谱构建登记）；
-    - graph_global ← stage="graph_community"（G3 社区构建登记）。
+    - graph_local ← stage="graph"（图谱构建登记）；
+    - graph_global ← stage="graph_index"（图检索索引构建登记）。
 
     登记为准、不运行时查图——登记存在但产物被清的极端情况由检索空结果
     按 no_link / fail-open 兜底，不算错误。登记表异常返回空集（不阻塞主链）。
@@ -308,7 +308,7 @@ async def _graph_paths_available(
     if not collection:
         return set()
     try:
-        stage_by_path = {"graph": "graph_local", "graph_community": "graph_global"}
+        stage_by_path = {"graph": "graph_local", "graph_index": "graph_global"}
         stmt = (
             select(PipelineArtifact.stage)
             .where(
@@ -773,7 +773,7 @@ class DocumentQAService:
             else:
                 resolved.rerank_model = None
         # 模式解析：请求级覆盖 > 编排默认；可用性按路径 = 产物登记表
-        # （graph_local ← stage=graph；graph_global ← stage=graph_community）
+        # （graph_local ← stage=graph；graph_global ← stage=graph_index）
         graph_paths_available = await _graph_paths_available(self.session, graph_scope)
         if not isinstance(graph_paths_available, set):
             # 兼容测试桩/旧口径（布尔）→ 集合
@@ -922,9 +922,9 @@ class DocumentQAService:
 
         # Step 3: 执行检索
         # Step 3a（可选，默认关闭）：图检索双路 —
-        #   graph_local：实体链接 → 受限展开 → 证据块（G2；G4 起回捞源
+        #   graph_local：实体链接 → 受限展开 → 证据块（回捞源
         #   chunk 原文 + text units 语义补充）
-        #   graph_global：社区摘要向量检索 → 自顶向下下钻（G3）
+        #   graph_global：图全局检索（索引未构建时路径收缩）
         # 图块经 must-recall 保送进候选池；失败 fail-open 不阻塞主链。
         # graph 模式（纯图双路）两路并跑，按 P1 配比合并入池。
         graph_must_recall: List[Any] = []
@@ -947,7 +947,7 @@ class DocumentQAService:
 
         if "graph_local" in mode_ctx["mode_paths"]:
             await recorder.start("graph_retrieve", "正在执行图检索")
-            # G4 P0-A：源文回捞用的向量库策略（按 embedding_id 反查文档集合；
+            # 源文回捞用的向量库策略（按 embedding_id 反查文档集合；
             # 装配失败返回 None → 富化跳过，不影响图检索本身）
             need_store = (
                 getattr(retrieval_config, "graph_source_enrich", True)
@@ -997,12 +997,59 @@ class DocumentQAService:
         if "graph_global" in mode_ctx["mode_paths"]:
             await recorder.start("graph_global", "正在执行全局图检索")
             global_embed_fn = await _ensure_graph_embed_fn()
+            # 关键词服务：编排 graph_keywords 场景（模型回退 graph_extract/意图）；
+            # 装配失败降级为检索句原文双路查询（fail-open）
+            keyword_service = None
+            try:
+                from sqlalchemy.ext.asyncio import async_sessionmaker
+
+                from rag_workbench.rag.services.graph.llm_response_cache import (
+                    LlmResponseCache,
+                )
+                from rag_workbench.rag.services.retrieval.graph_keyword_extract import (
+                    GraphKeywordService,
+                    resolve_graph_keywords_config,
+                )
+
+                scene_cfg = await resolve_graph_keywords_config(self.session)
+                kw_llm = (
+                    scene_cfg["llm_record"]
+                    or resolved.intent_llm
+                    or resolved.rewrite_llm
+                    or resolved.answer_llm
+                )
+                if kw_llm is not None:
+                    kw_template = scene_cfg["template"]
+                    keyword_service = GraphKeywordService(
+                        llm_config=kw_llm,
+                        llm_parameters=scene_cfg["llm_parameters"],
+                        template_system=(
+                            kw_template.system_prompt if kw_template else ""
+                        ) or None,
+                        template_user=(
+                            kw_template.user_prompt_template if kw_template else ""
+                        ) or None,
+                        cache=LlmResponseCache(
+                            async_sessionmaker(self.session.bind)
+                        ),
+                    )
+            except Exception as e:
+                logger.warning("[global图检索] 关键词服务装配失败（降级原文查询）: %s", e)
+            # 源文回捞向量库（local 未跑时此处现建；装配失败返回 None 跳过富化）
+            global_source_store = (
+                await build_source_store(
+                    request.provider, request.vector_db_name, self.session
+                )
+                if getattr(retrieval_config, "graph_source_enrich", True)
+                else None
+            )
             global_items, global_trace = await retrieve_global_evidence(
-                query_text,
-                retrieval_config,
-                graph_scope,
+                query_text, retrieval_config, graph_scope,
+                keyword_service=keyword_service,
                 embed_fn=global_embed_fn,
                 vector_db_name=request.vector_db_name,
+                source_store=global_source_store,
+                source_collection=request.collection_name,
             )
             graph_global_pool = global_items
             global_status = global_trace.get("status")
@@ -1010,7 +1057,7 @@ class DocumentQAService:
                 graph_fail_reasons.append(f"graph_global:{global_status}")
             global_detail = {
                 "skipped": "全局图检索未启用",
-                "no_link": "社区摘要检索无命中",
+                "no_link": "图全局检索无命中",
                 "ok": f"全局图检索命中 {len(global_items)} 块证据",
                 "error": "全局图检索失败，已跳过（fail-open）",
             }.get(global_status, "全局图检索完成")
@@ -1021,13 +1068,14 @@ class DocumentQAService:
                 data=global_trace,
             )
             logger.info(
-                "[global图检索] 状态=%s 集合=%s 块数=%d 耗时毫秒=%s",
+                "[global图检索] 状态=%s 集合=%s 关键词=%s 块数=%d 耗时毫秒=%s",
                 global_status,
                 global_trace.get("collection", "-"),
+                global_trace.get("keywords", {}),
                 len(global_items),
                 global_trace.get("elapsed_ms", "-"),
             )
-        # P1 双路证据配比（G4）：关系块 / text units / global 摘要各自
+        # P1 双路证据配比：关系块 / text units / global 证据各自
         # 保底席位，防数量占优的关系块把其余证据挤到截断线外
         graph_must_recall = _merge_graph_dual_path(
             graph_local_pool, graph_global_pool, retrieval_config
@@ -1160,7 +1208,11 @@ class DocumentQAService:
         params["stream"] = stream
         return params
 
-    async def qa(self, request: DocumentQARequest) -> Dict[str, Any]:
+    async def qa(
+        self,
+        request: DocumentQARequest,
+        progress_callback: Optional[Any] = None,
+    ) -> Dict[str, Any]:
         """
         知识问答完整流程（非流式）
 
@@ -1179,7 +1231,7 @@ class DocumentQAService:
         """
         start_time = time.time()
 
-        recorder = PipelineTraceRecorder()
+        recorder = PipelineTraceRecorder(progress_callback=progress_callback)
         ctx = await self._prepare_qa_context(request, recorder=recorder)
 
         # DB 数据已全部加载，显式释放连接，后续 LLM 调用不再占用连接池
@@ -1595,7 +1647,7 @@ class DocumentQAService:
     ) -> SimilaritySearchRequest:
         """构建检索请求。
 
-        mode_paths（G1a 模式系统）：当前模式可执行的检索路径集合；缺省时从
+        mode_paths（ 模式系统）：当前模式可执行的检索路径集合；缺省时从
         enable_hybrid_search 迁移（兼容旧调用方/测试）。sparse 路径在集合中
         才启用稠密+稀疏 RRF 融合。
         """
@@ -2115,7 +2167,9 @@ class DocumentQAService:
                 purpose, llm_config.provider, llm_config.model_name, extra_log,
             )
 
-        runnable = LLMRunnable(llm_config, runtime_params=params)
+        # fresh_model=True：绕过工厂跨循环模型缓存——长跑进程内缓存实例的
+        # httpx 客户端会僵死且 request_timeout 不触发（评测实测）；图谱链路同款
+        runnable = LLMRunnable(llm_config, runtime_params=params, fresh_model=True)
         response = await runnable.ainvoke(messages)
 
         if purpose and log:
@@ -2156,7 +2210,9 @@ class DocumentQAService:
                 llm_config.provider, llm_config.model_name, len(messages),
             )
 
-        runnable = LLMRunnable(llm_config, runtime_params=params)
+        # fresh_model=True：绕过工厂跨循环模型缓存——长跑进程内缓存实例的
+        # httpx 客户端会僵死且 request_timeout 不触发（评测实测）；图谱链路同款
+        runnable = LLMRunnable(llm_config, runtime_params=params, fresh_model=True)
         async for chunk in runnable.astream_chunks(messages):
             yield chunk
 

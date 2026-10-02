@@ -7,7 +7,7 @@ import { createLogger } from '@/utils/logger'
 
 const logger = createLogger('pipelineJobApi')
 
-export type PipelineJobType = 'load' | 'chunk' | 'embed' | 'store' | 'graph' | 'graph_community'
+export type PipelineJobType = 'load' | 'chunk' | 'embed' | 'store' | 'graph' | 'graph_index'
 export type PipelineJobStatus = 'queued' | 'running' | 'done' | 'error'
 
 export interface PipelineJobInfo {
@@ -63,7 +63,7 @@ const JOB_SUBMIT_PATH: Record<Exclude<PipelineJobType, 'load'>, string> = {
   embed: 'embed',
   store: 'store',
   graph: 'graph-extract',
-  graph_community: 'graph-community',
+  graph_index: 'graph-index',
 }
 
 export async function submitPipelineJob(
@@ -194,7 +194,7 @@ export async function listPipelineJobs(query: PipelineJobListQuery = {}): Promis
 }
 
 export interface PipelineJobListPagedQuery {
-  /** 多类型合并为一条时间线（如构建历史 = graph + graph_community） */
+  /** 多类型合并为一条时间线 */
   job_types?: PipelineJobType[]
   status?: PipelineJobStatus
   page?: number

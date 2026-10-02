@@ -521,7 +521,7 @@ def build_flow_data(
     """
     groups, node_positions = _compute_layout(active_nodes)
 
-    # 模式归属反查（G1a）：路径 → 包含该路径的模式名列表，作为节点徽标下发
+    # 模式归属反查：路径 → 包含该路径的模式名列表，作为节点徽标下发
     path_modes: Dict[str, List[str]] = {}
     for mode, paths in MODE_PATH_SETS.items():
         for path in paths:

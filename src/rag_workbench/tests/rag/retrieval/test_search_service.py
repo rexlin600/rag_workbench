@@ -138,9 +138,11 @@ class TestSearchServicePureVector:
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
                   )),
+            patch("rag_workbench.rag.services.retrieval.search_service.run_query_embedding",
+                  new_callable=AsyncMock, return_value=[0.1] * 1024),
             patch("asyncio.to_thread", new_callable=AsyncMock) as mock_to_thread,
         ):
-            mock_to_thread.side_effect = [[0.1] * 1024, store_result]
+            mock_to_thread.side_effect = [store_result]
 
             from rag_workbench.rag.services.retrieval import search_service
             result = await search_service.search(request, session=None)
@@ -419,9 +421,11 @@ class TestSearchServiceWithSession:
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
                   )),
+            patch("rag_workbench.rag.services.retrieval.search_service.run_query_embedding",
+                  new_callable=AM, return_value=[0.1] * 1024),
             patch("asyncio.to_thread", new_callable=AM) as mock_to_thread,
         ):
-            mock_to_thread.side_effect = [[0.1] * 1024, store_result]
+            mock_to_thread.side_effect = [store_result]
 
             from rag_workbench.rag.services.retrieval import search_service
             result = await search_service.search(request, session=mock_session)
@@ -451,9 +455,11 @@ class TestSearchServiceWithSession:
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
                   )),
+            patch("rag_workbench.rag.services.retrieval.search_service.run_query_embedding",
+                  new_callable=AM, return_value=[0.1] * 1024),
             patch("asyncio.to_thread", new_callable=AM) as mock_to_thread,
         ):
-            mock_to_thread.side_effect = [[0.1] * 1024, store_result]
+            mock_to_thread.side_effect = [store_result]
 
             from rag_workbench.rag.services.retrieval import search_service
             result = await search_service.search(request, session=mock_session)
@@ -1283,7 +1289,7 @@ class TestSparseQuotaWithRerank:
 
 
 class TestExternalMustRecallItems:
-    """G0 图检索保底块：开精排时并入精排池参与打分；未开精排时置于头部截入 top_k。"""
+    """图检索保底块：开精排时并入精排池参与打分；未开精排时置于头部截入 top_k。"""
 
     @staticmethod
     def _graph_item(item_id: str = "graph:r1") -> VectorSearchResultItem:
@@ -1501,9 +1507,11 @@ class TestSearchServiceParentChild:
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
                   )),
+            patch("rag_workbench.rag.services.retrieval.search_service.run_query_embedding",
+                  new_callable=AsyncMock, return_value=[0.1] * 1024),
             patch("asyncio.to_thread", new_callable=AsyncMock) as mock_to_thread,
         ):
-            mock_to_thread.side_effect = [[0.1] * 1024, store_result]
+            mock_to_thread.side_effect = [store_result]
             from rag_workbench.rag.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
@@ -1536,9 +1544,11 @@ class TestSearchServiceParentChild:
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
                   )),
+            patch("rag_workbench.rag.services.retrieval.search_service.run_query_embedding",
+                  new_callable=AM, return_value=[0.1] * 1024),
             patch("asyncio.to_thread", new_callable=AM) as mock_to_thread,
         ):
-            mock_to_thread.side_effect = [[0.1] * 1024, store_result]
+            mock_to_thread.side_effect = [store_result]
             from rag_workbench.rag.services.retrieval import search_service
             result = await search_service.search(request, session=mock_session)
 
@@ -1574,9 +1584,11 @@ class TestSearchServiceParentChild:
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
                   )),
+            patch("rag_workbench.rag.services.retrieval.search_service.run_query_embedding",
+                  new_callable=AM, return_value=[0.1] * 1024),
             patch("asyncio.to_thread", new_callable=AM) as mock_to_thread,
         ):
-            mock_to_thread.side_effect = [[0.1] * 1024, store_result]
+            mock_to_thread.side_effect = [store_result]
             from rag_workbench.rag.services.retrieval import search_service
             with caplog.at_level(logging.WARNING):
                 result = await search_service.search(request, session=mock_session)
@@ -1584,3 +1596,16 @@ class TestSearchServiceParentChild:
         assert [item.id for item in result.results] == ["child"]
         assert request.exclude_parent_chunks is True
         assert any("父子切块配置不一致" in rec.getMessage() for rec in caplog.records)
+# 在线查询必须覆盖远端嵌入预算，但不能污染离线建库配置。
+def test_query_embed_config_is_provider_specific(monkeypatch):
+    from rag_workbench.rag.services.retrieval.search_service import _query_embed_config
+
+    monkeypatch.setenv("EMBED_QUERY_TIMEOUT_ALIBABA", "12")
+    monkeypatch.setenv("EMBED_QUERY_MAX_RETRIES_ALIBABA", "1")
+    alibaba = _query_embed_config("Alibaba", {"dimensions": [1024]})
+    assert alibaba["request_timeout"] == 12.0
+    assert alibaba["max_retries"] == 1
+    assert alibaba["short_connection"] is True
+
+    untouched = {"dimensions": [384]}
+    assert _query_embed_config("huggingface", untouched) is untouched

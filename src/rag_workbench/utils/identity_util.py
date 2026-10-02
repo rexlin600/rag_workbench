@@ -1,4 +1,4 @@
-"""文档/内容身份工具（G1 收口 P0-16）。
+"""文档/内容身份工具。
 
 - `derive_doc_id(source_identity)`：稳定文档标识，同源文档跨导入保持同一个 doc_id；
   改名/改路径 → doc_id 变化（视为新文档，与 flexible-graphrag 一致）。

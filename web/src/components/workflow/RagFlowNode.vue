@@ -90,7 +90,7 @@ interface RagNodeData {
   subtitle?: string | null
   status: 'active' | 'disabled'
   disabled_reason?: string | null
-  /** 该路径所属的检索模式（G1a 模式系统下发，旧数据缺省） */
+  /** 该路径所属的检索模式（模式系统下发，旧数据缺省） */
   modes?: string[]
   /** 最早上线里程碑；非空表示路径未上线（前端灰显「开发中」） */
   milestone?: string | null

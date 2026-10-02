@@ -245,9 +245,13 @@ def _get_or_build_chat_model(llm_config: LLMConfigLike, fresh: bool = False) -> 
             default_headers=extra_headers,
             **init_kw,
         )
-        # 请求超时兜底：openai 客户端默认 600s，上游网络劣化时挂起调用会
-        # 拖死评测/构建槽位十分钟级；未显式配置时收紧到 120s（失败走重试）
-        ctor_kwargs.setdefault("timeout", 120)
+        # 显式钉死 SDK 重试与超时预算，避免依赖升级改变默认值。90s×2 次尝试
+        # （max_retries=1）约 181s，给题级总预算留下检索和降级空间。
+        request_timeout = float(os.getenv("LLM_REQUEST_TIMEOUT_SECONDS", "90"))
+        ctor_kwargs.setdefault("request_timeout", request_timeout)
+        # timeout 是当前 langchain-openai 的兼容别名；两者同值避免版本差异。
+        ctor_kwargs.setdefault("timeout", request_timeout)
+        ctor_kwargs.setdefault("max_retries", int(os.getenv("LLM_MAX_RETRIES", "1")))
         normalized_base_url = _normalize_base_url(llm_config.base_url)
         if normalized_base_url:
             ctor_kwargs["base_url"] = normalized_base_url

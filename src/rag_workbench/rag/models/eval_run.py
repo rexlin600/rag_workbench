@@ -104,6 +104,11 @@ class EvalRun(SQLModel, table=True):
         sa_column=Column(Numeric(6, 4), nullable=True),
         description="引用覆盖率：有有效 [doc:N] 引用的答案占比；基线门槛 ≥ 0.80",
     )
+    qa_error_rate: Optional[float] = Field(
+        default=None,
+        sa_column=Column(Numeric(6, 4), nullable=True),
+        description="QA 失败或超时题数 / 总题数；超过运行门槛时任务标记 failed",
+    )
     eval_tokens_used: int = Field(
         default=0, sa_column=Column(Integer, nullable=False, server_default="0")
     )

@@ -160,7 +160,7 @@ class QAConfigDefaultsService(BaseService):
                 raise ValueError("评测 LLM 必须选择 RAGAS 评测提示词模板")
             await _validate_prompt(eval_llm.prompt_template_id, "评测 LLM ", 20)
 
-        # 图谱抽取（G1）：配置了 LLM 时必须绑定 19-图谱抽取模板；
+        # 图谱抽取：配置了 LLM 时必须绑定 19-图谱抽取模板；
         # 未配置时运行时回退意图/规划 LLM + 内置默认提示词（兼容旧配置）
         if graph_extract is not None and graph_extract.llm_config_id:
             await _validate_llm(graph_extract.llm_config_id, "图谱抽取 LLM ")

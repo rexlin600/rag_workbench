@@ -1,4 +1,4 @@
-"""抽取词表加载器（G1 收口：扁平词表）。
+"""抽取词表加载器（扁平词表）。
 
 - `load_ontology_terms()`：解析 `ontology.yaml` 顶层 `entity_types` / `relation_types`，
   返回词条对象（label + description/examples/source_hint/target_hint）。

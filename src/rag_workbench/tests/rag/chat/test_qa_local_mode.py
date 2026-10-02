@@ -1,6 +1,6 @@
 """QA 服务级 local 模式端到端：纯图路契约 + no_link fail-open 回退 hybrid。
 
-覆盖 G2 收尾清单第 4 项的行为验收：
+行为验收：
 - local 模式图路命中 → 纯图检索请求（graph_only、无精排、must_recall 保送）；
 - local 模式链接失败 → fail-open 回退 hybrid（检索请求含 dense+sparse，
   effective_mode=hybrid 且 requested_mode 保留用户请求）。

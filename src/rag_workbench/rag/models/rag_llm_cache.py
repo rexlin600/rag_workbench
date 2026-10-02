@@ -1,4 +1,4 @@
-"""图谱抽取 LLM 响应缓存 ORM 模型（G1c）"""
+"""图谱抽取 LLM 响应缓存 ORM 模型"""
 
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -32,7 +32,7 @@ class RagLlmCache(SQLModel, table=True):
     scene: str = Field(
         max_length=32,
         sa_column=Column(String(32), nullable=False, index=True),
-        description="调用场景：graph_extract / graph_summary 等",
+        description="调用场景：graph_extract / graph_keywords 等",
     )
     model_identity: str = Field(
         max_length=128,
@@ -59,7 +59,7 @@ class RagLlmCache(SQLModel, table=True):
     )
     content_hash: Optional[str] = Field(
         default=None, max_length=64,
-        description="切块内容哈希（不含 prompt），供变更预估/报表（G1b P0-7）",
+        description="切块内容哈希（不含 prompt），供变更预估/报表（ P0-7）",
     )
     created_at: Optional[datetime] = Field(
         default=None,

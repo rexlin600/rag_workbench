@@ -125,6 +125,7 @@ def main() -> None:
     signal.signal(signal.SIGTERM, _request_stop)
 
     try:
+        _last_stale_check = time.monotonic()
         while not _stop.is_set():
             claimed = None
             with _active_lock:
@@ -138,6 +139,17 @@ def main() -> None:
                 finally:
                     session.close()
             if claimed is None:
+                # 周期回收孤儿 run（其他 worker 崩溃遗留）：只在启动时回收会让
+                # 孤儿 run 挂到下一次重启（实测把 run 卡住半小时级）
+                if time.monotonic() - _last_stale_check >= 60:
+                    _last_stale_check = time.monotonic()
+                    session = get_sync_db()
+                    try:
+                        fail_stale_runs(session)
+                    except Exception:
+                        logger.warning("[Worker] 孤儿回收失败", exc_info=True)
+                    finally:
+                        session.close()
                 _stop.wait(POLL_INTERVAL)
             else:
                 run_id = claimed["id"]
@@ -157,7 +169,7 @@ def main() -> None:
             # 图谱构建与评测互不占额度：每轮都尝试领取（manager 内部保证单构建串行）
             try:
                 job_manager.try_claim_graph_job()
-                job_manager.try_claim_graph_community_job()
+                job_manager.try_claim_graph_index_job()
             except Exception:
                 logger.warning("[Worker] 领取图谱任务失败", exc_info=True)
     finally:

@@ -38,7 +38,7 @@ SET rel.id = $id,
 RETURN rel.id AS id
 """
 
-# ── 批量入图（G1 收口优化）：UNWIND 单次提交，消除逐条网络往返 ──
+# ── 批量入图（批量入图优化）：UNWIND 单次提交，消除逐条网络往返 ──
 
 UPSERT_ENTITY_BATCH = """
 UNWIND $rows AS row
@@ -133,70 +133,7 @@ MATCH (c:Chunk {graph_id: $graph_id, doc_id: $doc_id})
 DETACH DELETE c
 """
 
-# ── 社区（G3）：Community 节点 + IN_COMMUNITY 成员边 ──────────────────────
-
-UPSERT_COMMUNITY_BATCH = """
-UNWIND $rows AS row
-MERGE (c:Community {graph_id: $graph_id, id: row.id})
-SET c.level = row.level,
-    c.parent_id = row.parent_id,
-    c.title = row.title,
-    c.summary = row.summary,
-    c.size = size(row.entity_ids)
-WITH c, row
-UNWIND row.entity_ids AS eid
-MATCH (e:Entity {graph_id: $graph_id, id: eid})
-MERGE (e)-[m:IN_COMMUNITY]->(c)
-SET m.level = row.level
-"""
-
-# 社区摘要回填（检测先行落社区，摘要生成后按 id 补写）
-UPDATE_COMMUNITY_SUMMARY = """
-MATCH (c:Community {graph_id: $graph_id, id: $id})
-SET c.title = $title, c.summary = $summary
-"""
-
-DELETE_COMMUNITIES = """
-MATCH (c:Community {graph_id: $graph_id})
-DETACH DELETE c
-"""
-
-GET_COMMUNITIES = """
-MATCH (c:Community {graph_id: $graph_id})
-WHERE $level IS NULL OR c.level = $level
-RETURN c.id AS id, c.level AS level, c.parent_id AS parent_id,
-       c.title AS title, c.summary AS summary, c.size AS size
-ORDER BY c.level ASC, c.size DESC, c.id ASC
-LIMIT $limit
-"""
-
-GET_COMMUNITY_CHILDREN = """
-MATCH (c:Community {graph_id: $graph_id, parent_id: $parent_id})
-RETURN c.id AS id, c.level AS level, c.parent_id AS parent_id,
-       c.title AS title, c.summary AS summary, c.size AS size
-ORDER BY c.size DESC, c.id ASC
-"""
-
-GET_COMMUNITY_ENTITIES = """
-MATCH (e:Entity {graph_id: $graph_id})-[:IN_COMMUNITY]->(c:Community {graph_id: $graph_id, id: $id})
-RETURN e.id AS id, properties(e) AS data
-LIMIT $limit
-"""
-
-COMMUNITY_STATS = """
-MATCH (c:Community {graph_id: $graph_id})
-RETURN c.level AS level, count(c) AS communities
-ORDER BY c.level ASC
-"""
-
-# P3.5 描述合并回写：按实体 id 批量覆盖单一 description
-UPDATE_ENTITY_DESCRIPTIONS = """
-UNWIND $rows AS row
-MATCH (e:Entity {graph_id: $graph_id, id: row.id})
-SET e.description = row.description
-"""
-
-# 问题实体对直达边专查（G2 缺陷修复）：链接实体两两之间的全部边。
+# 问题实体对直达边专查：链接实体两两之间的全部边。
 # hub 实体（如主角 7512 度）的无界 BFS 会被任意序截断，问句最想要的
 # 「实体对直接关系」反而进不了子图——直达边专查 + 保送是关系型问题的
 # 确定性答案来源（对齐 MS local search「只取链接实体直接相关关系」口径）

@@ -5,6 +5,7 @@ Alibaba Cloud 嵌入策略实现
 
 import os
 import random
+import requests
 import ssl
 import threading
 import time
@@ -49,13 +50,24 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
             self.logger.error("未安装 dashscope 库，无法使用 Alibaba Cloud 嵌入策略")
             raise RuntimeError("请安装 dashscope 库: pip install dashscope") from None
 
-        self.max_retries = 4
+        self.max_retries = self._read_non_negative_int(
+            "max_retries", "EMBED_MAX_RETRIES_ALIBABA", default=4
+        )
+        self.request_timeout = self._read_positive_float(
+            "request_timeout", "EMBED_REQUEST_TIMEOUT_ALIBABA", default=30.0
+        )
+        # 在线查询设为短连接，避免长跑 worker 复用被中间网络设备静默丢弃的
+        # keep-alive；离线建库默认继续复用 SDK 连接池以保留吞吐。
+        self.short_connection = self._read_bool("short_connection", default=False)
         self.retry_delay = 1
         self.retry_backoff = 2
         # TPM 超限（窗口 60s）与 RPS 超限（窗口 1s）分开等待
         # DashScope RPS=30/s，TPM=1,200,000/min（文本向量模型统一额度）
         self.rate_limit_wait_tpm = 60
         self.rate_limit_wait_rps = 2
+        self.max_rate_limit_wait = self._read_positive_float(
+            "max_rate_limit_wait", "EMBED_MAX_RATE_LIMIT_WAIT_ALIBABA", default=90.0
+        )
 
         # P0: 全局 429 背压信号（set=可继续，clear=全局暂停中）
         self._rl_event = threading.Event()
@@ -83,6 +95,65 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
         self._completed_items = 0
         self._retry_count = 0
         self.last_batch_metrics: Dict[str, float | int] = {}
+
+    def _read_non_negative_int(self, key: str, env_name: str, default: int) -> int:
+        raw = self.model_config.get(key, os.getenv(env_name))
+        if raw is None or str(raw).strip() == "":
+            return default
+        try:
+            value = int(raw)
+            if value >= 0:
+                return value
+        except (TypeError, ValueError):
+            pass
+        self.logger.warning("%s=%r 无效，使用默认值 %s", key, raw, default)
+        return default
+
+    def _read_positive_float(self, key: str, env_name: str, default: float) -> float:
+        raw = self.model_config.get(key, os.getenv(env_name))
+        if raw is None or str(raw).strip() == "":
+            return default
+        try:
+            value = float(raw)
+            if value > 0:
+                return value
+        except (TypeError, ValueError):
+            pass
+        self.logger.warning("%s=%r 无效，使用默认值 %s", key, raw, default)
+        return default
+
+    def _read_bool(self, key: str, default: bool) -> bool:
+        raw = self.model_config.get(key)
+        if raw is None:
+            return default
+        if isinstance(raw, bool):
+            return raw
+        normalized = str(raw).strip().lower()
+        if normalized in {"1", "true", "yes", "on"}:
+            return True
+        if normalized in {"0", "false", "no", "off"}:
+            return False
+        self.logger.warning("%s=%r 无效，使用默认值 %s", key, raw, default)
+        return default
+
+    def _call_text_embedding(self, text_embedding, **kwargs):
+        """调用 SDK，并确保 ``request_timeout`` 真正进入 HTTP 层。"""
+        call_kwargs = {**kwargs, "request_timeout": self.request_timeout}
+        if not self.short_connection:
+            return text_embedding.call(**call_kwargs)
+        with requests.Session() as session:
+            return text_embedding.call(**call_kwargs, session=session)
+
+    def _reset_shared_session_after_transport_error(self) -> None:
+        if self.short_connection:
+            return
+        try:
+            from dashscope.api_entities.http_request import close_shared_sync_session
+
+            close_shared_sync_session()
+            self.logger.warning("检测到嵌入传输异常，已重置 DashScope 同步连接池")
+        except Exception as exc:  # pragma: no cover - 兼容旧版 SDK
+            self.logger.debug("重置 DashScope 同步连接池失败: %s", exc)
 
     def _read_positive_int_env(self, name: str, default: int) -> int:
         raw = os.getenv(name)
@@ -189,7 +260,8 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
 
         for attempt in range(self.max_retries + 1):
             try:
-                result = TextEmbedding.call(
+                result = self._call_text_embedding(
+                    TextEmbedding,
                     model=self.model_name,
                     input=text,
                     text_type="document",
@@ -232,6 +304,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
             except Exception as e:
                 last_error = e
                 if self._is_retryable_error(e) and attempt < self.max_retries:
+                    self._reset_shared_session_after_transport_error()
                     self.logger.warning(
                         f"网络错误（{type(e).__name__}），{delay}秒后重试（第 {attempt + 1}/{self.max_retries} 次）: {str(e)}"
                     )
@@ -280,13 +353,17 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
             # P0: 若全局背压激活则等待恢复
             if not self._rl_event.is_set():
                 self.logger.debug("批次 %d 等待全局限流恢复", batch_num)
-                self._rl_event.wait()
+                if not self._rl_event.wait(timeout=self.max_rate_limit_wait):
+                    raise TimeoutError(
+                        f"批次 {batch_num} 等待全局限流恢复超过 {self.max_rate_limit_wait:.1f}s"
+                    )
 
             # P1: 全局最小请求间隔，平滑 RPS 防秒级突发。
             self._wait_for_request_slot()
 
             try:
-                response = TextEmbedding.call(
+                response = self._call_text_embedding(
+                    TextEmbedding,
                     model=self.model_name,
                     input=batch,
                     text_type="document",
@@ -317,7 +394,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                         # P2: 优先使用服务端 Retry-After
                         retry_after = self._get_retry_after(response)
                         if retry_after:
-                            wait_seconds = retry_after + random.uniform(0, 2)
+                            wait_seconds = min(retry_after, self.max_rate_limit_wait) + random.uniform(0, 2)
                         else:
                             # 按错误信息区分 TPM（60s 窗口）与 RPS（1s 窗口）
                             msg = (response.message or "").lower()
@@ -335,12 +412,19 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                                 "批次 %d 触发限流(429)，全局暂停 %.1f 秒（第 %d/%d 次）",
                                 batch_num, wait_seconds, attempt + 1, self.max_retries,
                             )
-                            time.sleep(wait_seconds)
-                            self._rl_event.set()
+                            try:
+                                time.sleep(wait_seconds)
+                            finally:
+                                # 即使线程收到进程关闭等 BaseException，也不能永久
+                                # 留下 clear 状态让其余批次无限等待。
+                                self._rl_event.set()
                         else:
                             # 其他 worker 已在处理背压，等待恢复即可
                             self.logger.warning("批次 %d 等待其他 worker 完成限流恢复", batch_num)
-                            self._rl_event.wait()
+                            if not self._rl_event.wait(timeout=self.max_rate_limit_wait):
+                                raise TimeoutError(
+                                    f"批次 {batch_num} 等待其他 worker 限流恢复超时"
+                                )
                         continue
 
                     is_retryable_status = response.status_code >= 500
@@ -362,6 +446,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
 
             except Exception as e:
                 if self._is_retryable_error(e) and attempt < self.max_retries:
+                    self._reset_shared_session_after_transport_error()
                     self._record_retry()
                     wait_seconds = delay + random.uniform(0, delay * 0.25)
                     self.logger.warning(

@@ -1,4 +1,4 @@
-"""QA 服务级 global / graph 模式端到端（G3）：纯图双路契约 + 回退泛化。"""
+"""QA 服务级 global / graph 模式端到端：纯图双路契约 + 回退泛化。"""
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -173,7 +173,7 @@ async def test_graph_mode_local_only_path_partial(monkeypatch):
 
 
 async def test_graph_mode_dual_path_quota_merge(monkeypatch):
-    """G4 P1：双路并跑时 global 摘要块保底注入配额（防被 local 挤占）。"""
+    """：双路并跑时 global 摘要块保底注入配额（防被 local 挤占）。"""
     local_items = [
         _vector_item(f"graph:r{i}") for i in range(20)
     ]
@@ -223,7 +223,7 @@ async def test_graph_mode_quota_disabled_keeps_legacy_merge(monkeypatch):
 
 
 async def test_graph_mode_three_pool_quota_merge(monkeypatch):
-    """G4：三池配比——关系块 / text units / global 各自保底席位。"""
+    """三池配比——关系块 / text units / global 各自保底席位。"""
     rel_items = [_vector_item(f"graph:r{i}") for i in range(20)]
     text_items = [
         VectorSearchResultItem(

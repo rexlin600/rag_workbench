@@ -139,7 +139,7 @@ class EvalLLMConfig(BaseModel):
 
 
 class GraphExtractLLMConfig(BaseModel):
-    """图谱抽取场景配置（挂在 fast_llm_config.graph_extract 下，G1b）
+    """图谱抽取场景配置（挂在 fast_llm_config.graph_extract 下，）
 
     图谱构建的模型与提示词以编排配置为唯一事实源（与评测 Judge 同款管理方式），
     代码不再内置写死的模型/提示词——内置默认仅作场景未配置时的兜底。
@@ -158,25 +158,26 @@ class GraphExtractLLMConfig(BaseModel):
     )
 
 
-class GraphSummaryLLMConfig(BaseModel):
-    """社区摘要场景配置（挂在 fast_llm_config.graph_summary 下，G3）
+class GraphKeywordsLLMConfig(BaseModel):
+    """图谱关键词抽取场景配置（挂在 fast_llm_config.graph_keywords 下）
 
-    模型缺省回退 graph_extract 场景（同一构建链路共用抽取 LLM）；
-    提示词模板类型 21，缺省使用内置默认社区摘要提示词。
+    graph_global 路径查询期双层关键词抽取（ll 实体级 / hl 主题级）。
+    模型缺省回退 graph_extract 场景（共用抽取 LLM 降成本）；
+    提示词模板类型 22，缺省使用内置默认关键词抽取提示词。
     """
 
     model_config = ConfigDict(extra="forbid")
 
     llm_config_id: Optional[int] = Field(
-        None, description="社区摘要 LLM 配置 ID；缺省回退 graph_extract 场景 LLM"
+        None, description="关键词抽取 LLM 配置 ID；缺省回退 graph_extract 场景 LLM"
     )
     llm_parameters: Dict[str, Any] = Field(
         default_factory=dict,
-        description="摘要 LLM 参数覆盖（合并进模型 default_parameters；如 temperature）",
+        description="关键词抽取 LLM 参数覆盖（合并进模型 default_parameters；如 temperature）",
     )
     prompt_template_id: Optional[int] = Field(
         None,
-        description="社区摘要提示词模板 ID（类型 21）；缺省使用内置默认摘要提示词",
+        description="关键词抽取提示词模板 ID（类型 22）；缺省使用内置默认提示词",
     )
 
 
@@ -233,7 +234,7 @@ class RetrievalConfig(BaseModel):
         "vector", "hybrid", "local", "global", "graph", "mix"
     ] = Field(
         "hybrid",
-        description="检索模式（路径预设）：vector=纯向量；hybrid=稠密+稀疏（默认，v2 基线口径）；local/global/graph 随 G2/G3 上线；mix=G4 全路径",
+        description="检索模式（路径预设）：vector=纯向量；hybrid=稠密+稀疏（默认，v2 基线口径）；local/global/graph 为图路径预设；mix=全路径",
     )
     hybrid_fallback_strategy: str = Field(
         "dense_only",
@@ -259,7 +260,15 @@ class RetrievalConfig(BaseModel):
     )
     graph_global_inject_quota: int = Field(
         6, ge=0, le=50,
-        description="graph 双路并跑时 global 摘要块保底注入席位数（自 top_k 预留）；top_k 截断按池序裁剪，无配比时 local 三元组块会把 global 挤占殆尽。0=关闭配比（local 全量优先）",
+        description="graph 双路并跑时 global 证据块保底注入席位数（自 top_k 预留）；top_k 截断按池序裁剪，无配比时 local 三元组块会把 global 挤占殆尽。0=关闭配比（local 全量优先）",
+    )
+    graph_global_result_limit: int = Field(
+        8, ge=1, le=30,
+        description="graph_global 路径证据块数上限（双层关键词 → 实体/关系向量 + 受限图扩展 + 源文回捞）",
+    )
+    graph_global_vector_top_k: int = Field(
+        16, ge=1, le=50,
+        description="graph_global 双路向量各路召回宽度（ll→实体行 / hl→关系行）",
     )
     graph_text_unit_top_k: int = Field(
         6, ge=0, le=20,

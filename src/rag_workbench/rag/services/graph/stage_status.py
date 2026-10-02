@@ -1,10 +1,9 @@
-"""图谱阶段状态标准（G3）：统一枚举与派生规则。
+"""图谱阶段状态标准：统一枚举与派生规则。
 
-此前三套口径混用（文档级图谱状态 unbuilt/changed/unchanged/missing/vanished/
+此前多套口径混用（文档级图谱状态 unbuilt/changed/unchanged/missing/vanished/
 orphan、任务状态 queued/running/done/error、产物状态 processing/completed/
-failed），且社区构建完全没有状态。本模块定义**阶段级标准状态**供状态页 /
-可用性观测 / 前端徽标统一消费；文档级六态保留（它们是增量同步的细粒度
-语义），阶段级状态由其聚合派生。
+failed）。本模块定义**阶段级标准状态**供状态页 / 可用性观测 / 前端徽标统一
+消费；文档级六态保留（它们是增量同步的细粒度语义），阶段级状态由其聚合派生。
 
 状态是派生值不落库：状态行只存事实快照（指纹/计数/时间），每次观测时
 对比合成——落库的状态会随上游变化腐化，事实不会。
@@ -61,64 +60,6 @@ def job_stage_status(job_status: Optional[str]) -> Optional[str]:
     return _JOB_STATUS_TO_STAGE.get(str(job_status).strip().lower())
 
 
-def derive_community_stage(
-    *,
-    state: Optional[Dict[str, Any]],
-    graph_built_at: Optional[str],
-    graph_entity_count: Optional[int],
-    graph_relation_count: Optional[int],
-    artifact_exists: bool = True,
-    job_status: Optional[str] = None,
-) -> Dict[str, Any]:
-    """合成社区阶段状态（纯函数，供状态页/可用性观测复用）。
-
-    Args:
-        state: graph_community_state 行快照（None=从未构建）。
-        graph_built_at: 该图 graph_build_state 的最大 built_at（上游图谱最近构建时间）。
-        graph_entity_count / graph_relation_count: graph_build_state 汇总的实体/关系数
-            （None=无图谱状态记录，跳过规模漂移判定）。
-        artifact_exists: 产物 JSONL 文件是否存在。
-        job_status: 该库社区构建任务的当前状态（None=无在跑任务）。
-
-    过期判定（快速口径，毫秒级纯 PG/文件系统）：
-    ① 上游图谱任何文档重建/增量都会刷新 graph_build_state.built_at →
-       max(built_at) 晚于社区 built_at 即过期；
-    ② 规模漂移：图谱状态汇总计数 ≠ 社区快照计数（兜底 ① 抓不住的手改图）。
-    精确口径（content_hash 重算对比）成本为全图快照（秒级），留给构建期
-    与专门诊断，不在状态页热路径。
-    """
-    building = job_stage_status(job_status)
-    if state is None:
-        if building:
-            return {"status": GRAPH_STAGE_BUILDING, "reasons": ["社区构建任务执行中"]}
-        return {"status": GRAPH_STAGE_NONE, "reasons": []}
-
-    if building:
-        return {"status": GRAPH_STAGE_BUILDING, "reasons": ["社区构建任务执行中"]}
-
-    reasons: List[str] = []
-    built_at = (state.get("built_at") or "").strip()
-    if graph_built_at and (not built_at or str(graph_built_at) > built_at):
-        reasons.append(f"图谱在社区构建后有更新（图谱 {graph_built_at} ≥ 社区 {built_at or '—'}）")
-    if (
-        graph_entity_count is not None
-        and int(state.get("entity_count") or 0) != int(graph_entity_count)
-    ) or (
-        graph_relation_count is not None
-        and int(state.get("relation_count") or 0) != int(graph_relation_count)
-    ):
-        reasons.append(
-            f"图谱规模漂移（快照 {state.get('entity_count')}/{state.get('relation_count')}"
-            f" vs 当前 {graph_entity_count}/{graph_relation_count}）"
-        )
-    if not artifact_exists:
-        reasons.append("社区产物文件缺失")
-        return {"status": GRAPH_STAGE_BROKEN, "reasons": reasons}
-    if reasons:
-        return {"status": GRAPH_STAGE_STALE, "reasons": reasons}
-    return {"status": GRAPH_STAGE_FRESH, "reasons": []}
-
-
 def derive_graph_stage(
     *,
     doc_states: List[str],
@@ -146,4 +87,46 @@ def derive_graph_stage(
             if s in ("changed", "orphan", "missing", "vanished")
         ]
         return {"status": GRAPH_STAGE_STALE, "reasons": reasons[:3]}
+    return {"status": GRAPH_STAGE_FRESH, "reasons": []}
+
+
+def derive_index_stage(
+    *,
+    state: Optional[Dict[str, Any]],
+    graph_built_at: Optional[str],
+    artifact_exists: bool = True,
+    job_status: Optional[str] = None,
+) -> Dict[str, Any]:
+    """合成图检索索引阶段状态（纯函数，G3R）。
+
+    Args:
+        state: 最新完成的 stage=graph_index 产物行快照
+            （``{built_at, rows, vector_collection, file_path}``；None=从未构建）。
+        graph_built_at: 该库图谱阶段的最大 built_at（上游过期判定）。
+        artifact_exists: 产物 JSONL 文件是否存在。
+        job_status: 该库 graph_index 任务的当前状态（None=无在跑任务）。
+
+    过期判定（快速口径）：图谱在索引构建后有更新（built_at 晚于索引）
+    即 stale——图谱任何重建/增量都会改变实体/关系集合，索引行随之失配。
+    """
+    building = job_stage_status(job_status)
+    if state is None:
+        if building:
+            return {"status": GRAPH_STAGE_BUILDING, "reasons": ["索引构建任务执行中"]}
+        return {"status": GRAPH_STAGE_NONE, "reasons": []}
+
+    if building:
+        return {"status": GRAPH_STAGE_BUILDING, "reasons": ["索引构建任务执行中"]}
+
+    reasons: List[str] = []
+    built_at = (state.get("built_at") or "").strip()
+    if graph_built_at and (not built_at or str(graph_built_at) > built_at):
+        reasons.append(
+            f"图谱在索引构建后有更新（图谱 {graph_built_at} ≥ 索引 {built_at or '—'}）"
+        )
+    if not artifact_exists:
+        reasons.append("索引产物文件缺失")
+        return {"status": GRAPH_STAGE_BROKEN, "reasons": reasons}
+    if reasons:
+        return {"status": GRAPH_STAGE_STALE, "reasons": reasons}
     return {"status": GRAPH_STAGE_FRESH, "reasons": []}

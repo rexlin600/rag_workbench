@@ -1,4 +1,4 @@
-"""图谱文档级同步编排（G1b 增量三件套的执行层）。
+"""图谱文档级同步编排（ 增量三件套的执行层）。
 
 职责：对一份知识库（graph_id=collection_name）的切块产物做文档级同步——
 skip / 新增 / 更新（扣旧账→失效缓存→重抽）/ 对账清理（产物已消失）。
@@ -322,7 +322,7 @@ class GraphSyncService:
         if not self.service.dry_run:
             await self._run_storage_delete(collection_name, doc_id)
         # 缓存只在「文档删除/清理」时失效；更新路径（keep_state=True）保留缓存，
-        # 未变块继续命中 → 只对变更块计费（G1 收口 P0-2）
+        # 未变块继续命中 → 只对变更块计费（收口 P0-2）
         if not keep_state and not self.service.dry_run and self.cache is not None and doc_id:
             await self.cache.invalidate_by_docs([doc_id])
         if not keep_state and not self.service.dry_run:

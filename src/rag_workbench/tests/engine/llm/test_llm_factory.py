@@ -115,3 +115,7 @@ class TestLLMFactory:
             result = LLMFactory.create(cfg)
 
         assert result is mock_chat.return_value
+        kwargs = mock_chat.call_args.kwargs
+        assert kwargs["request_timeout"] == 90.0
+        assert kwargs["timeout"] == 90.0
+        assert kwargs["max_retries"] == 1

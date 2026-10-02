@@ -1,4 +1,4 @@
-"""图谱删除联动（G1b）：collection 删除 → 清图 + 登记失效 + 缓存失效。
+"""图谱删除联动：collection 删除 → 清图 + 登记失效 + 缓存失效。
 
 构建状态 :BuildState 图节点带 graph_id，随 clear_graph 的 DETACH DELETE 一并删除，
 因此不再需要单独维护本地状态表。

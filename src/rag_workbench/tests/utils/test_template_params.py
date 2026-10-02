@@ -88,7 +88,7 @@ class TestRenderTemplate:
             assert param in spec.param_names()
 
     def test_all_registered_type_ids_exist(self):
-        expected_ids = {1, 2, 3, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 19, 20, 21}
+        expected_ids = {1, 2, 3, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 19, 20, 22}
         assert expected_ids == set(TEMPLATE_TYPE_SPECS.keys())
 
 

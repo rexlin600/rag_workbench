@@ -20,7 +20,7 @@ class InMemoryGraphStorage(BaseGraphStorage):
 
     def get_capabilities(self) -> GraphStorageCapability:
         return GraphStorageCapability(
-            find_by_name="native", local_expand="edges", community="native"
+            find_by_name="native", local_expand="edges"
         )
 
     def upsert_node(self, graph_id: str, node_id: str, data: Dict[str, Any]) -> None:
@@ -104,9 +104,8 @@ class InMemoryGraphStorage(BaseGraphStorage):
         graph = self._graph(graph_id)
         graph["nodes"].clear()
         graph["edges"].clear()
-        graph["communities"] = {}
 
-    # ── 社区（G3）：与 Neo4jGraphStorage 语义对齐 ─────────────────────
+    # ── 图导出与专查（与 Neo4jGraphStorage 语义对齐）─────────────────
 
     def snapshot(self, graph_id: str):
         graph = self._graph(graph_id)
@@ -123,111 +122,6 @@ class InMemoryGraphStorage(BaseGraphStorage):
             for eid, e in graph["edges"].items()
         ]
         return nodes, edges
-
-    def upsert_communities(self, graph_id: str, communities: Sequence[Dict[str, Any]]) -> None:
-        store = self._graph(graph_id).setdefault("communities", {})
-        for c in communities or []:
-            cid = (c.get("id") or "").strip()
-            if not cid:
-                continue
-            store[cid] = {
-                "id": cid,
-                "level": int(c.get("level") or 0),
-                "parent_id": c.get("parent_id"),
-                "title": str(c.get("title") or ""),
-                "summary": str(c.get("summary") or ""),
-                "entity_ids": [str(e) for e in (c.get("entity_ids") or [])],
-            }
-
-    def update_community_summary(
-        self, graph_id: str, community_id: str, title: str, summary: str
-    ) -> None:
-        store = self._graph(graph_id).get("communities") or {}
-        row = store.get((community_id or "").strip())
-        if row is not None:
-            row["title"] = str(title or "")
-            row["summary"] = str(summary or "")
-
-    def delete_communities(self, graph_id: str) -> None:
-        self._graph(graph_id)["communities"] = {}
-
-    def get_communities(
-        self, graph_id: str, level: Optional[int] = None, limit: Optional[int] = None
-    ) -> List[Dict[str, Any]]:
-        rows = list((self._graph(graph_id).get("communities") or {}).values())
-        if level is not None:
-            rows = [r for r in rows if r["level"] == level]
-        rows.sort(key=lambda r: (r["level"], -len(r["entity_ids"]), r["id"]))
-        out = [
-            {
-                "id": r["id"], "level": r["level"], "parent_id": r["parent_id"],
-                "title": r["title"], "summary": r["summary"],
-                "size": len(r["entity_ids"]),
-            }
-            for r in rows
-        ]
-        return out[: (limit or 10_000)]
-
-    def get_community_children(self, graph_id: str, community_id: str) -> List[Dict[str, Any]]:
-        pid = (community_id or "").strip()
-        rows = [
-            r for r in (self._graph(graph_id).get("communities") or {}).values()
-            if r.get("parent_id") == pid
-        ]
-        rows.sort(key=lambda r: (-len(r["entity_ids"]), r["id"]))
-        return [
-            {
-                "id": r["id"], "level": r["level"], "parent_id": r["parent_id"],
-                "title": r["title"], "summary": r["summary"],
-                "size": len(r["entity_ids"]),
-            }
-            for r in rows
-        ]
-
-    def get_community_entities(
-        self, graph_id: str, community_id: str, limit: int = 200
-    ) -> List[Tuple[str, Dict[str, Any]]]:
-        row = (self._graph(graph_id).get("communities") or {}).get(
-            (community_id or "").strip()
-        )
-        if row is None:
-            return []
-        nodes = self._graph(graph_id)["nodes"]
-        out: List[Tuple[str, Dict[str, Any]]] = []
-        for eid in row["entity_ids"][:limit]:
-            data = nodes.get(eid)
-            if data is None:
-                continue
-            out.append((
-                eid,
-                {
-                    "name": data.get("name"),
-                    "type": data.get("type"),
-                    "aliases": list(data.get("aliases") or []),
-                    "props": dict(data.get("props") or {}),
-                },
-            ))
-        return out
-
-    def community_stats(self, graph_id: str) -> Dict[str, Any]:
-        rows = list((self._graph(graph_id).get("communities") or {}).values())
-        levels: Dict[int, int] = {}
-        for r in rows:
-            levels[r["level"]] = levels.get(r["level"], 0) + 1
-        return {
-            "communities": len(rows),
-            "levels": levels,
-            "members": sum(len(r["entity_ids"]) for r in rows),
-        }
-
-    def update_entity_descriptions(self, graph_id: str, rows) -> None:
-        nodes = self._graph(graph_id)["nodes"]
-        for eid, desc in rows or []:
-            data = nodes.get(str(eid).strip())
-            if data is not None:
-                props = dict(data.get("props") or {})
-                props["description"] = str(desc or "")
-                data["props"] = props
 
     def pair_edges(self, graph_id: str, entity_ids):
         ids = {str(i).strip() for i in entity_ids or [] if str(i).strip()}

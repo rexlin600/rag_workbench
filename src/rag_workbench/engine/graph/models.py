@@ -1,4 +1,4 @@
-"""GraphRAG 领域模型（G0）。"""
+"""GraphRAG 领域模型。"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -47,7 +47,7 @@ class GraphContextBlock:
     entity_ids: List[str] = field(default_factory=list)
     relation_ids: List[str] = field(default_factory=list)
     stable_key: str = ""
-    # G4：多源证据完整性——关系可由多个切块支撑（同一事件跨块叙述），
+    # 多源证据完整性——关系可由多个切块支撑（同一事件跨块叙述），
     # 仅取 sources[0] 会丢后继源（实测击杀结果的叙述块被丢）。全部源
     # 随行（上限 3），富化按块内预算对每源开窗注入。
     chunk_ids: List[str] = field(default_factory=list)
@@ -60,19 +60,3 @@ class Subgraph:
     relations: List[Relation] = field(default_factory=list)
 
 
-@dataclass
-class Community:
-    """Leiden 层次化社区（G3）。
-
-    层次口径对齐 graspologic hierarchical_leiden：level 0 为全图首划分
-    （最粗），成员数 ≥ max_cluster_size 的社区在 level+1 递归细分，
-    parent_id 指向上层社区。id 取成员排序哈希（确定性 ID 风格与实体一致），
-    图谱与摘要向量集合按 id 幂等重建。
-    """
-
-    id: str
-    level: int
-    parent_id: Optional[str] = None
-    title: str = ""
-    summary: str = ""
-    entity_ids: List[str] = field(default_factory=list)

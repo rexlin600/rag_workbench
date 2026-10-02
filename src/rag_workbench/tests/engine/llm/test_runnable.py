@@ -149,3 +149,82 @@ class TestLLMRunnable:
         with patch("rag_workbench.engine.llm.runnable._get_or_build_chat_model", return_value=mock_chat):
             runnable = LLMRunnable(cfg)
         assert runnable.is_streaming_supported is False
+
+    def test_astream_chunks_deadline_falls_back_to_ainvoke(self):
+        """流式整体超时降级：wedged 流（永不产 chunk）在期限内切换单次调用。"""
+        import rag_workbench.engine.llm.runnable as run_mod
+        from rag_workbench.engine.llm.runnable import LLMRunnable
+        from rag_workbench.engine.llm.types import LLMResponse, StreamChunkType
+
+        cfg = _make_llm_config(provider="Alibaba", model_name="qwen3.8-max")
+
+        async def _wedged_stream(*a, **kw):
+            # 模拟挂起的 SSE：永不产出第一个 chunk
+            await asyncio.sleep(3600)
+            yield MagicMock()
+
+        async def _run():
+            mock_chat = MagicMock()
+            mock_chat.astream = _wedged_stream
+            with patch(
+                "rag_workbench.engine.llm.runnable._get_or_build_chat_model",
+                return_value=mock_chat,
+            ):
+                runnable = LLMRunnable(cfg)
+                with patch.object(runnable, "ainvoke", new_callable=AsyncMock) as mi:
+                    mi.return_value = LLMResponse(
+                        content="降级后的完整回答",
+                        model="qwen3.8-max",
+                        input_tokens=9,
+                        output_tokens=6,
+                        total_tokens=15,
+                    )
+                    with patch.object(run_mod, "_STREAM_DEADLINE_SECONDS", 0.2):
+                        chunks = []
+                        async for chunk in runnable.astream_chunks(
+                            [{"role": "user", "content": "q"}]
+                        ):
+                            chunks.append(chunk)
+            return chunks
+
+        chunks = asyncio.get_event_loop().run_until_complete(_run())
+        tokens = [c.content for c in chunks if c.type == StreamChunkType.TOKEN]
+        errors = [c.error for c in chunks if c.type == StreamChunkType.ERROR]
+        assert tokens == ["降级后的完整回答"]  # 降级成功，非报错
+        assert errors == []
+
+    def test_astream_chunks_normal_stream_unaffected(self):
+        """正常流式不受期限影响：chunk 正常透传。"""
+        import rag_workbench.engine.llm.runnable as run_mod
+        from rag_workbench.engine.llm.runnable import LLMRunnable
+        from rag_workbench.engine.llm.types import StreamChunkType
+
+        cfg = _make_llm_config(provider="Alibaba", model_name="qwen3.8-max")
+
+        async def _healthy_stream(*a, **kw):
+            for text in ("你好", "，", "世界"):
+                m = MagicMock()
+                m.content = text
+                m.additional_kwargs = {}
+                m.usage_metadata = None
+                yield m
+
+        async def _run():
+            mock_chat = MagicMock()
+            mock_chat.astream = _healthy_stream
+            with patch(
+                "rag_workbench.engine.llm.runnable._get_or_build_chat_model",
+                return_value=mock_chat,
+            ):
+                runnable = LLMRunnable(cfg)
+                with patch.object(run_mod, "_STREAM_DEADLINE_SECONDS", 5.0):
+                    chunks = []
+                    async for chunk in runnable.astream_chunks(
+                        [{"role": "user", "content": "q"}]
+                    ):
+                        chunks.append(chunk)
+            return chunks
+
+        chunks = asyncio.get_event_loop().run_until_complete(_run())
+        tokens = "".join(c.content for c in chunks if c.type == StreamChunkType.TOKEN)
+        assert tokens == "你好，世界"

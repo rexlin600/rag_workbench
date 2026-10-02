@@ -1,4 +1,4 @@
-"""通用图存储协议与能力矩阵（G0 修订）。"""
+"""通用图存储协议与能力矩阵。"""
 from __future__ import annotations
 
 import re
@@ -13,7 +13,6 @@ class GraphStorageCapability:
 
     find_by_name: str = "none"  # native | none
     local_expand: str = "none"  # edges | none（经 get_node_edges BFS）
-    community: str = "none"  # native | none；G0 固定 none
     cypher_raw: str = "forbidden"  # 永远 forbidden
     scoped: str = "required"  # 必须 graph_id
 
@@ -169,52 +168,16 @@ class BaseGraphStorage(ABC):
         """
         raise NotImplementedError(f"{type(self).__name__} 未实现 graph_doc_ids")
 
-    # ── 社区（G3，capability.community 后端提供）─────────────────────
+    # ── 图导出与专查（检索索引构建 / 直达边保送）────────────────
 
     def snapshot(self, graph_id: str):
-        """全量导出作用域内实体与关系（社区检测输入）。
+        """全量导出作用域内实体与关系（图检索索引构建输入）。
 
         返回 ``(nodes, edges)``：``nodes`` 为 ``[(node_id, data)]``，
         ``edges`` 为 ``[(edge_id, source_id, target_id, data)]``，形状与
         ``upsert_nodes`` / ``upsert_edges`` 入参一致。默认未实现——后端按能力提供。
         """
         raise NotImplementedError(f"{type(self).__name__} 未实现 snapshot")
-
-    def upsert_communities(self, graph_id: str, communities: Sequence[Dict[str, Any]]) -> None:
-        """批量写社区节点与成员边（:Entity)-[:IN_COMMUNITY]->(:Community）。
-
-        每行 dict 至少含 ``id / level / entity_ids``，可选 ``parent_id /
-        title / summary``。成员边随行重建（同层幂等）。默认未实现。
-        """
-        raise NotImplementedError(f"{type(self).__name__} 未实现 upsert_communities")
-
-    def delete_communities(self, graph_id: str) -> None:
-        """清空作用域内全部社区节点与成员边（重建前调用）。默认未实现。"""
-        raise NotImplementedError(f"{type(self).__name__} 未实现 delete_communities")
-
-    def get_communities(
-        self, graph_id: str, level: Optional[int] = None, limit: Optional[int] = None
-    ) -> List[Dict[str, Any]]:
-        """读取社区（含 title/summary/parent_id/size），按 level 升序、size 降序。"""
-        raise NotImplementedError(f"{type(self).__name__} 未实现 get_communities")
-
-    def get_community_children(self, graph_id: str, community_id: str) -> List[Dict[str, Any]]:
-        """读取某社区的下一层子社区。默认未实现。"""
-        raise NotImplementedError(f"{type(self).__name__} 未实现 get_community_children")
-
-    def get_community_entities(
-        self, graph_id: str, community_id: str, limit: int = 200
-    ) -> List[Tuple[str, Dict[str, Any]]]:
-        """读取社区成员实体 ``[(node_id, data)]``（摘要生成输入）。默认未实现。"""
-        raise NotImplementedError(f"{type(self).__name__} 未实现 get_community_entities")
-
-    def community_stats(self, graph_id: str) -> Dict[str, Any]:
-        """社区规模统计 {communities, levels: {level: count}, members}。默认未实现。"""
-        raise NotImplementedError(f"{type(self).__name__} 未实现 community_stats")
-
-    def update_entity_descriptions(self, graph_id: str, rows: Sequence[Tuple[str, str]]) -> None:
-        """P3.5 描述合并回写：``[(entity_id, merged_description)]``。默认未实现。"""
-        raise NotImplementedError(f"{type(self).__name__} 未实现 update_entity_descriptions")
 
     def pair_edges(self, graph_id: str, entity_ids: Sequence[str]):
         """问题实体对直达边专查：集合内实体两两之间的全部边。

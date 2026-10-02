@@ -47,6 +47,7 @@ async def _add_run(session, *, status="failed", deleted=False, **kwargs) -> Eval
         total_items=kwargs.get("total_items", 2),
         scored_items=kwargs.get("scored_items", 1),
         avg_faithfulness=kwargs.get("avg_faithfulness", 0.8),
+        qa_error_rate=kwargs.get("qa_error_rate", 0.5),
         eval_tokens_used=kwargs.get("eval_tokens_used", 100),
         error_message=kwargs.get("error_message", "boom"),
         deleted_flag=deleted,
@@ -165,6 +166,7 @@ class TestRetryRun:
         assert updated.eval_tokens_used == 0
         assert updated.avg_faithfulness is None
         assert updated.avg_ragas_score is None
+        assert updated.qa_error_rate is None
         assert updated.finished_at is None
 
         from sqlalchemy import select

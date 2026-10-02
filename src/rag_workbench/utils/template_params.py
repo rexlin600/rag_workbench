@@ -172,23 +172,5 @@ TEMPLATE_TYPE_SPECS: Dict[int, TemplateTypeSpec] = {
     16: TemplateTypeSpec(16, "直接生成", [_P_QUESTION, _P_HISTORY]),
     19: TemplateTypeSpec(19, "图谱抽取", [_P_SCHEMA, _P_PASSAGE]),
     20: TemplateTypeSpec(20, "RAGAS评测", [_P_QUESTION, _P_CONTEXT, _P_ANSWER]),
-    21: TemplateTypeSpec(
-        21,
-        "社区摘要",
-        [
-            TemplateParam("community_id", "社区稳定 ID", "c1a2b3c4d5e6f7a8b"),
-            TemplateParam("community_level", "社区层级（0 为最粗）", "0"),
-            TemplateParam("community_size", "成员实体数", "12"),
-            TemplateParam(
-                "community_entities",
-                "社区成员实体清单（名称（类型）：描述，按重要度降序）",
-                "商务部（组织）：中国政府部门\n世贸组织（组织）：国际组织",
-            ),
-            TemplateParam(
-                "community_relations",
-                "社区内部关系清单（主体 -[关系]-> 客体）",
-                "商务部 -[发布]-> 《报告》\n世贸组织 -[涉及]-> 美国",
-            ),
-        ],
-    ),
+    22: TemplateTypeSpec(22, "图谱关键词", [_P_QUESTION]),
 }

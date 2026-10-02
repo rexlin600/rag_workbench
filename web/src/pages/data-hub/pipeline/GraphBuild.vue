@@ -57,7 +57,7 @@
       >
         <div class="min-w-0">
           <div>
-            <span class="text-sm font-semibold text-emerald-800">{{ doneSummaryPayload.community ? '社区构建完成' : doneSummaryPayload.dry_run ? '试运行完成' : '构建完成' }}</span>
+            <span class="text-sm font-semibold text-emerald-800">{{ doneSummaryPayload.graph_index ? '检索索引构建完成' : doneSummaryPayload.dry_run ? '试运行完成' : '构建完成' }}</span>
             <span class="text-sm text-emerald-700"> · {{ doneSummaryText }}</span>
           </div>
           <div v-if="dryRunArtifact" class="mt-1 text-xs text-emerald-600 break-all">
@@ -110,15 +110,15 @@
                 <span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-white/25 text-[10px]">1</span>
                 构建图谱
               </button>
-              <span class="text-gray-300" title="先有图谱，再建社区（社区构建以整库图谱为输入）">→</span>
+              <span class="text-gray-300" title="先有图谱，再建检索索引（索引以整库图谱为输入）">→</span>
               <button
                 class="px-3 py-1.5 text-sm font-semibold text-indigo-700 bg-white border border-indigo-300 rounded-md hover:bg-indigo-50 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1"
-                :disabled="jobRunning || !communityReady"
-                :title="communityReady ? '基于已构建图谱做 Leiden 社区划分与摘要，供 global/graph 检索' : '先完成①图谱构建，社区构建以图谱为输入'"
-                @click="openCommunity()"
+                :disabled="jobRunning || !indexReady"
+                :title="indexReady ? '图谱实体+关系向量化入库，供 global/graph 检索' : '先完成①图谱构建，检索索引以图谱为输入'"
+                @click="openIndex()"
               >
                 <span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-indigo-100 text-[10px] font-bold">2</span>
-                构建社区
+                构建检索索引
               </button>
             </div>
           </div>
@@ -140,8 +140,7 @@
                 <th>切块文档</th>
                 <th>知识库</th>
                 <th>图谱状态</th>
-                <th>社区状态</th>
-
+                <th>检索索引</th>
                 <th>图实体 / BuildState</th>
                 <th>最近构建</th>
                 <th class="text-right">操作</th>
@@ -185,16 +184,16 @@
                   </span>
                 </td>
                 <td class="border-b border-gray-100 align-middle">
-                  <template v-for="c in item.collections" :key="'cm-' + c">
-                    <div class="flex items-center gap-1.5 flex-wrap" :title="communityTitle(c)">
+                  <template v-for="c in item.collections" :key="'ix-' + c">
+                    <div class="flex items-center gap-1.5 flex-wrap" :title="indexTitle(c)">
                       <span
                         class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold border"
-                        :class="stageBadge(communityStageOf(c)?.status).cls"
+                        :class="stageBadge(indexStageOf(c)?.status).cls"
                       >
-                        {{ stageBadge(communityStageOf(c)?.status).label }}
+                        {{ stageBadge(indexStageOf(c)?.status).label }}
                       </span>
-                      <span v-if="communityStageOf(c)?.stats" class="text-[11px] text-gray-500 whitespace-nowrap">
-                        {{ communityStatsText(c) }}
+                      <span v-if="indexStageOf(c)?.stats" class="text-[11px] text-gray-500 whitespace-nowrap">
+                        {{ indexStatsText(c) }}
                       </span>
                     </div>
                   </template>
@@ -256,7 +255,7 @@
       </div>
 
       <p class="mt-3 text-xs text-gray-400 shrink-0">
-        图谱内容查看：开发期用 Neo4j Browser；页面内可视化预览排 P2 / G5。
+        图谱内容查看：开发期用 Neo4j Browser；页面内可视化预览排后续迭代。
       </p>
     </div>
 
@@ -565,7 +564,7 @@
 
     <Dialog v-model:visible="historyDialogVisible" title="构建历史" width="max-w-7xl">
       <div class="flex items-center justify-between mb-3">
-        <p class="text-xs text-gray-500">仅显示图谱构建 / 社区构建任务</p>
+        <p class="text-xs text-gray-500">仅显示图谱构建 / 索引构建任务</p>
         <button type="button" class="text-xs text-indigo-600 hover:underline" @click="loadHistory">刷新</button>
       </div>
       <div v-if="historyLoading && historyJobs.length === 0" class="text-sm text-gray-400 py-8 text-center">加载中...</div>
@@ -684,99 +683,51 @@
       </template>
     </Dialog>
 
-    <!-- 社区构建（G3）：既有图谱 → Leiden 层次化社区 → 多级摘要 → 双向量化 -->
-    <Dialog v-model:visible="communityOpen" title="构建社区" width="max-w-xl">
+    <!-- 图检索索引构建：图谱快照 → 实体+关系行 → 向量重建（纯 embedding 零 LLM） -->
+    <Dialog v-model:visible="indexOpen" title="构建检索索引" width="max-w-xl">
       <div class="space-y-4">
         <div
-          v-if="communityStage"
+          v-if="indexStageOfForm"
           class="flex items-center gap-2 flex-wrap rounded-lg border px-3 py-2"
-          :class="stageBadge(communityStage.status).cls"
+          :class="stageBadge(indexStageOfForm.status).cls"
         >
-          <span class="text-xs font-semibold">社区：{{ stageBadge(communityStage.status).label }}</span>
-          <span v-if="communityStageText" class="text-xs opacity-80">{{ communityStageText }}</span>
-          <span v-for="r in communityStage.reasons" :key="r" class="text-xs opacity-70">· {{ r }}</span>
+          <span class="text-xs font-semibold">检索索引：{{ stageBadge(indexStageOfForm.status).label }}</span>
+          <span v-if="indexStageOfFormText" class="text-xs opacity-80">{{ indexStageOfFormText }}</span>
+          <span v-for="r in indexStageOfForm.reasons" :key="r" class="text-xs opacity-70">· {{ r }}</span>
         </div>
-        <div v-else-if="communityForm.collection" class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-500">
-          社区：未构建
+        <div v-else-if="indexForm.collection" class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-500">
+          检索索引：未构建（该库 global / graph 模式不可用，构建后开放）
         </div>
         <div>
           <label class="block text-sm font-medium text-gray-700 mb-1">目标知识库</label>
-          <select v-model="communityForm.collection" class="input w-full">
+          <select v-model="indexForm.collection" class="input w-full">
             <option value="" disabled>选择知识库（须已完成图谱构建）</option>
-            <option v-for="c in communityCollections" :key="c" :value="c">{{ c }}</option>
+            <option v-for="c in indexCollections" :key="c" :value="c">{{ c }}</option>
           </select>
-          <p class="mt-1 text-xs text-gray-400">社区构建作用于整库图谱（graph_id = 知识库），不选产物；构建后 global / graph 检索模式的 graph_global 路径可用。</p>
+          <p class="mt-1 text-xs text-gray-400">索引构建作用于整库图谱（graph_id = 知识库）：实体描述 + 关系描述向量化入库；构建后 global / graph 检索模式的 graph_global 路径可用。</p>
         </div>
-        <!-- 醒目提示：本操作会在向量库自动生成 {collection}_graphrag 独立集合 -->
         <div class="flex items-start gap-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2.5">
           <AlertTriangle class="w-4 h-4 text-orange-500 shrink-0 mt-0.5" />
           <div class="text-xs leading-5">
-            <p class="font-semibold text-orange-800">提交后将在向量库自动创建独立集合「{{ communityForm.collection || '{知识库}' }}_graphrag」</p>
-            <p class="mt-0.5 text-orange-700">该集合存放实体描述与社区摘要（供 global 检索），每次构建会删除旧集合并全量重建；与原知识库的文档向量互不影响。</p>
+            <p class="font-semibold text-orange-800">提交后将在向量库自动重建独立集合「{{ indexForm.collection || '{知识库}' }}_graphrag」</p>
+            <p class="mt-0.5 text-orange-700">该集合存放实体/关系检索行（供 global 检索），每次构建删除旧集合并全量重建；与原知识库的文档向量互不影响。纯向量化零 LLM 调用。</p>
           </div>
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
-              摘要层级
-              <span class="relative inline-flex cursor-help group/hint">
-                <AlertCircle class="w-3.5 h-3.5 text-gray-400" />
-                <span class="pointer-events-none absolute left-0 top-full z-50 mt-1.5 hidden w-60 rounded-md bg-gray-900 px-2.5 py-2 text-left text-xs font-normal leading-5 text-gray-50 shadow-lg group-hover/hint:block">
-                  {{ COMMUNITY_PARAM_HINTS.levels }}
-                </span>
-              </span>
-            </label>
-            <select v-model="communityForm.summarize_levels" class="input w-full">
-              <option value="top">仅顶层（最快）</option>
-              <option value="top2">前两层（推荐）</option>
-              <option value="all">全部层级</option>
-            </select>
+            <label class="block text-sm font-medium text-gray-700 mb-1">嵌入模型（可选）</label>
+            <input v-model="indexForm.embedding_model" type="text" placeholder="缺省 text-embedding-v4" class="input w-full" />
           </div>
           <div>
-            <label class="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
-              LLM 并发
-              <span class="relative inline-flex cursor-help group/hint">
-                <AlertCircle class="w-3.5 h-3.5 text-gray-400" />
-                <span class="pointer-events-none absolute right-0 top-full z-50 mt-1.5 hidden w-60 rounded-md bg-gray-900 px-2.5 py-2 text-left text-xs font-normal leading-5 text-gray-50 shadow-lg group-hover/hint:block">
-                  {{ COMMUNITY_PARAM_HINTS.concurrency }}
-                </span>
-              </span>
-            </label>
-            <input v-model.number="communityForm.concurrency" type="number" min="1" max="32" class="input w-full" />
-          </div>
-          <div>
-            <label class="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
-              细分阈值
-              <span class="relative inline-flex cursor-help group/hint">
-                <AlertCircle class="w-3.5 h-3.5 text-gray-400" />
-                <span class="pointer-events-none absolute left-0 top-full z-50 mt-1.5 hidden w-60 rounded-md bg-gray-900 px-2.5 py-2 text-left text-xs font-normal leading-5 text-gray-50 shadow-lg group-hover/hint:block">
-                  {{ COMMUNITY_PARAM_HINTS.maxCluster }}
-                </span>
-              </span>
-            </label>
-            <input v-model.number="communityForm.max_cluster_size" type="number" min="10" max="5000" class="input w-full" />
-          </div>
-          <div>
-            <label class="flex items-center gap-1 text-sm font-medium text-gray-700 mb-1">
-              摘要门槛
-              <span class="relative inline-flex cursor-help group/hint">
-                <AlertCircle class="w-3.5 h-3.5 text-gray-400" />
-                <span class="pointer-events-none absolute right-0 top-full z-50 mt-1.5 hidden w-60 rounded-md bg-gray-900 px-2.5 py-2 text-left text-xs font-normal leading-5 text-gray-50 shadow-lg group-hover/hint:block">
-                  {{ COMMUNITY_PARAM_HINTS.minSize }}
-                </span>
-              </span>
-            </label>
-            <input v-model.number="communityForm.min_community_size" type="number" min="1" max="1000" class="input w-full" />
+            <label class="block text-sm font-medium text-gray-700 mb-1">向量维度（可选）</label>
+            <input v-model.number="indexForm.dimension" type="number" min="256" max="4096" placeholder="缺省 1024" class="input w-full" />
           </div>
         </div>
-        <p class="text-xs text-gray-400">
-          重跑幂等：同图重跑只对内容变化的社区重新摘要，未变部分直接复用缓存、0 token。
-        </p>
       </div>
       <template #footer>
-        <button type="button" class="btn" @click="communityOpen = false">取消</button>
-        <button type="button" class="btn btn-primary" :disabled="!communityForm.collection" @click="submitCommunity">
-          提交社区构建
+        <button type="button" class="btn" @click="indexOpen = false">取消</button>
+        <button type="button" class="btn btn-primary" :disabled="!indexForm.collection" @click="submitIndex">
+          提交索引构建
         </button>
       </template>
     </Dialog>
@@ -792,7 +743,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { AlertCircle, AlertTriangle, History, RefreshCw } from 'lucide-vue-next'
+import { AlertTriangle, History, RefreshCw } from 'lucide-vue-next'
 import PageHead from '@/components/ui/PageHead.vue'
 import Dialog from '@/components/ui/Dialog.vue'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
@@ -805,11 +756,11 @@ import {
   getGraphSchemaDefaults,
   getGraphStatus,
   startGraphBuildStream,
-  startGraphCommunityStream,
+  startGraphIndexStream,
   upsertGraphSchemaType,
   type GraphBuildState,
   type GraphBuildStreamEvent,
-  type GraphCommunityStageInfo,
+  type GraphIndexStageInfo,
   type GraphStageStatusMap,
   type GraphSchemaTypeItem,
   type GraphStatusItem,
@@ -846,7 +797,7 @@ const allVisibleSelected = computed(
   () => filteredItems.value.length > 0 && filteredItems.value.every((i) => selectedIds.value.includes(i.artifact_id)),
 )
 
-// ── 阶段标准状态（图谱 / 社区统一枚举，G3）──────────────────
+// ── 阶段标准状态（图谱，统一枚举）──────────────────────
 const stageStatus = ref<GraphStageStatusMap | null>(null)
 const STAGE_BADGE: Record<string, { label: string; cls: string }> = {
   none: { label: '未构建', cls: 'bg-gray-100 text-gray-500 border-gray-200' },
@@ -861,66 +812,34 @@ function stageBadge(status: string | undefined) {
   return STAGE_BADGE[status || 'none'] || STAGE_BADGE.none
 }
 
-// 任一库存在图谱（fresh/stale/building）即视为可建社区——操作区②的前置条件
-const communityReady = computed(() => {
-  if (!stageStatus.value) return false
-  return Object.values(stageStatus.value.collections).some(
-    (e) => ['fresh', 'stale', 'building'].includes(e.graph.status),
-  )
-})
-
-function communityStageOf(collection: string): GraphCommunityStageInfo | null {
+// ── 图检索索引阶段（G3R）────────────────────────────────────
+function indexStageOf(collection: string): GraphIndexStageInfo | null {
   if (!collection || !stageStatus.value) return null
-  return stageStatus.value.collections[collection]?.community ?? null
+  return stageStatus.value.collections[collection]?.index ?? null
 }
 
-function communityStatsText(collection: string): string {
-  const s = communityStageOf(collection)?.stats
+function indexStatsText(collection: string): string {
+  const s = indexStageOf(collection)?.stats
   if (!s) return ''
   const parts: string[] = []
-  if (s.communities != null) parts.push(`${s.communities} 社区`)
-  if (s.summarized != null) parts.push(`${s.summarized} 摘要`)
-  if (s.vector_rows != null) parts.push(`${s.vector_rows} 向量`)
+  if (s.rows != null) parts.push(`${s.rows} 行`)
+  if (s.entities != null && s.relations != null) parts.push(`${s.entities}+${s.relations}`)
   return parts.join(' · ')
 }
 
-function communityTitle(collection: string): string {
-  const stage = communityStageOf(collection)
-  if (!stage) return '社区：未构建'
-  const lines = [`社区：${stageBadge(stage.status).label}`]
+function indexTitle(collection: string): string {
+  const stage = indexStageOf(collection)
+  if (!stage) return '检索索引：未构建'
+  const lines = [`检索索引：${stageBadge(stage.status).label}`]
   const s = stage.stats
   if (s) {
-    lines.push(
-      `社区 ${s.communities ?? '—'} · 摘要 ${s.summarized ?? '—'} · 向量 ${s.vector_rows ?? '—'} 行`,
-    )
-    if (s.built_at) lines.push(`构建于 ${s.built_at.replace('T', ' ')}`)
-    if (s.entity_count != null) {
-      lines.push(`图谱快照：${s.entity_count} 实体 / ${s.relation_count ?? '—'} 关系`)
-    }
+    lines.push(`向量行 ${s.rows ?? '—'}（实体 ${s.entities ?? '—'} + 关系 ${s.relations ?? '—'}）`)
+    if (s.vector_collection) lines.push(`集合：${s.vector_collection}`)
+    if (s.built_at) lines.push(`构建于 ${String(s.built_at).replace('T', ' ')}`)
   }
   if (stage.reasons.length) lines.push(...stage.reasons)
   return lines.join('\n')
 }
-
-const communityStage = computed<GraphCommunityStageInfo | null>(() => {
-  const name = communityForm.collection || collectionFilter.value
-  if (!name || !stageStatus.value) return null
-  return stageStatus.value.collections[name]?.community ?? null
-})
-
-const communityStageText = computed(() => {
-  const stage = communityStage.value
-  if (!stage) return ''
-  const parts: string[] = []
-  const s = stage.stats
-  if (s) {
-    if (s.communities != null) parts.push(`${s.communities} 社区`)
-    if (s.summarized != null) parts.push(`${s.summarized} 摘要`)
-    if (s.vector_rows != null) parts.push(`${s.vector_rows} 向量行`)
-    if (s.built_at) parts.push(`构建于 ${s.built_at.replace('T', ' ')}`)
-  }
-  return parts.join(' · ')
-})
 
 const selectedStagesLine = computed(() => {
   if (!stageStatus.value) return ''
@@ -928,21 +847,17 @@ const selectedStagesLine = computed(() => {
   if (name) {
     const entry = stageStatus.value.collections[name]
     if (!entry) return ''
-    const g = stageBadge(entry.graph.status).label
-    const c = stageBadge(entry.community.status).label
-    return `图谱：<b>${g}</b> · 社区：<b>${c}</b>`
+    return `图谱：<b>${stageBadge(entry.graph.status).label}</b>`
   }
   const entries = Object.values(stageStatus.value.collections)
   if (!entries.length) return ''
-  const count = (s: string) => entries.filter((e) => e.community.status === s).length
+  const count = (s: string) => entries.filter((e) => e.graph.status === s).length
   const parts: string[] = []
   const fresh = count('fresh')
   const stale = count('stale')
-  const noneCount = count('none')
-  if (fresh) parts.push(`${fresh} 库社区最新`)
-  if (stale) parts.push(`${stale} 库社区已过期`)
-  if (noneCount) parts.push(`${noneCount} 库未建社区`)
-  return `社区构建：${parts.join(' · ') || '—'}`
+  if (fresh) parts.push(`${fresh} 库图谱最新`)
+  if (stale) parts.push(`${stale} 库图谱已过期`)
+  return parts.join(' · ') || '—'
 })
 
 const statsLine = computed(() => {
@@ -1024,7 +939,7 @@ async function loadHistory() {
   errorTip.show = false
   try {
     const data = await listPipelineJobsPaged({
-      job_types: ['graph', 'graph_community'],
+      job_types: ['graph', 'graph_index'],
       page: historyPage.value,
       page_size: historyPageSize,
     })
@@ -1546,53 +1461,63 @@ async function submitBuild(dryRun: boolean) {
   }
 }
 
-// ── 社区构建（G3：整库图谱 → 社区/摘要/量化）────────────────
-const communityOpen = ref(false)
-const communityForm = reactive({
+// ── 图检索索引构建（整库图谱 → 实体+关系行向量化）──────────────
+const indexOpen = ref(false)
+const indexForm = reactive({
   collection: '',
-  summarize_levels: 'top2' as 'top' | 'top2' | 'all',
-  max_cluster_size: 100,
-  min_community_size: 5,
-  concurrency: 8,
+  embedding_model: '',
+  dimension: undefined as number | undefined,
 })
-// 参数悬浮说明（感叹号图标）
-const COMMUNITY_PARAM_HINTS = {
-  levels: '社区按层级组织：顶层是大主题，下层是细分主题。决定摘要覆盖到第几层，层数越多覆盖越全，耗时与 token 越多。',
-  concurrency: '同时请求 LLM 生成社区摘要的数量；调大更快，但更容易触发供应商限流。',
-  maxCluster: '社区成员数超过该值时递归细分为子社区，控制社区粒度。',
-  minSize: '成员数达到该值的社区才生成摘要，低于该值的社区跳过。',
-}
-const communityCollections = computed(() => {
-  // 有图谱产物/状态的知识库即社区构建候选（collections 来自图谱状态聚合）
+const indexStageOfForm = computed<GraphIndexStageInfo | null>(() => {
+  const name = indexForm.collection || collectionFilter.value
+  if (!name || !stageStatus.value) return null
+  return stageStatus.value.collections[name]?.index ?? null
+})
+
+const indexStageOfFormText = computed(() => {
+  const s = indexStageOfForm.value?.stats
+  if (!s) return ''
+  const parts: string[] = []
+  if (s.rows != null) parts.push(`${s.rows} 行向量`)
+  if (s.built_at) parts.push(`构建于 ${String(s.built_at).replace('T', ' ')}`)
+  return parts.join(' · ')
+})
+
+const indexReady = computed(() => {
+  if (!stageStatus.value) return false
+  return Object.values(stageStatus.value.collections).some(
+    (e) => ['fresh', 'stale', 'building'].includes(e.graph.status),
+  )
+})
+const indexCollections = computed(() => {
+  // 有图谱产物/状态的知识库即索引构建候选（collections 来自图谱状态聚合）
   const set = new Set<string>(collections.value || [])
   for (const s of buildStates.value) if (s.graph_id) set.add(s.graph_id)
   return Array.from(set).sort()
 })
 
-function openCommunity() {
-  if (collectionFilter.value) communityForm.collection = collectionFilter.value
-  communityOpen.value = true
+function openIndex() {
+  if (collectionFilter.value) indexForm.collection = collectionFilter.value
+  indexOpen.value = true
 }
 
-async function submitCommunity() {
-  const collection = (communityForm.collection || '').trim()
+async function submitIndex() {
+  const collection = (indexForm.collection || '').trim()
   if (!collection) {
     toast.warning('请选择目标知识库')
     return
   }
-  communityOpen.value = false
-  for await (const event of startGraphCommunityStream({
+  indexOpen.value = false
+  for await (const event of startGraphIndexStream({
     collection_name: collection,
-    summarize_levels: communityForm.summarize_levels,
-    max_cluster_size: communityForm.max_cluster_size,
-    min_community_size: communityForm.min_community_size,
-    concurrency: communityForm.concurrency,
+    embedding_model: indexForm.embedding_model || undefined,
+    dimension: indexForm.dimension || undefined,
   })) {
-    applyCommunityEvent(event)
+    applyIndexEvent(event)
   }
 }
 
-function applyCommunityEvent(event: GraphBuildStreamEvent) {
+function applyIndexEvent(event: GraphBuildStreamEvent) {
   if (event.type === 'progress') {
     jobRunning.value = true
     progressValue.value = event.value ?? 0
@@ -1600,12 +1525,12 @@ function applyCommunityEvent(event: GraphBuildStreamEvent) {
   } else if (event.type === 'done') {
     jobRunning.value = false
     progressValue.value = 100
-    doneSummary.value = { ...(event as Record<string, unknown>), community: true }
-    toast.success('社区构建任务完成')
+    doneSummary.value = { ...(event as Record<string, unknown>), graph_index: true }
+    toast.success('检索索引构建任务完成')
     loadStatus()
   } else if (event.type === 'error') {
     jobRunning.value = false
-    toast.error(event.message || '社区构建任务失败')
+    toast.error(event.message || '检索索引构建任务失败')
     loadStatus()
   }
 }
@@ -1705,12 +1630,13 @@ function applyStreamEvent(event: GraphBuildStreamEvent) {
 const doneSummaryText = computed(() => {
   if (doneSummary.value === null) return ''
   const d = doneSummaryPayload.value
-  if (d.community) {
+  if (d.graph_index) {
     const parts: string[] = []
-    if (d.communities != null) parts.push(`${d.communities} 个社区`)
-    if (d.summarized != null) parts.push(`${d.summarized} 份摘要`)
-    const vector = d.vector as { rows?: number } | undefined
+    const vector = d.vector as { rows?: number; entities?: number; relations?: number } | undefined
     if (vector?.rows != null) parts.push(`${vector.rows} 行向量`)
+    if (vector?.entities != null && vector?.relations != null) {
+      parts.push(`实体 ${vector.entities} + 关系 ${vector.relations}`)
+    }
     if (d.duration_seconds != null) parts.push(`耗时 ${d.duration_seconds}s`)
     return parts.join(' · ')
   }
@@ -1741,9 +1667,9 @@ function applySnapshot(job: PipelineJobInfo) {
 }
 
 const { resume } = useResumePipelineJob<GraphBuildStreamEvent>('graph', applyStreamEvent, applySnapshot)
-const { resume: resumeCommunity } = useResumePipelineJob<GraphBuildStreamEvent>(
-  'graph_community',
-  applyCommunityEvent,
+const { resume: resumeIndex } = useResumePipelineJob<GraphBuildStreamEvent>(
+  'graph_index',
+  applyIndexEvent,
   applySnapshot,
 )
 
@@ -1751,7 +1677,7 @@ onMounted(() => {
   loadStatus()
   loadDefaults()
   resume()
-  resumeCommunity()
+  resumeIndex()
 })
 </script>
 

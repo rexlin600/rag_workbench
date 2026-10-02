@@ -204,7 +204,7 @@ def test_link_matches_via_alias():
 
 
 def test_trace_carries_latency_timings():
-    # G2 收尾埋点：总耗时 + link/expand/serialize 分相耗时（毫秒）
+    # 总耗时 + link/expand/serialize 分相耗时（毫秒）
     items, trace = asyncio.run(
         retrieve_graph_evidence(
             "张三丰的徒弟是谁",
@@ -320,7 +320,7 @@ async def test_coreference_annotation_for_alias_linked_entity():
 
 
 async def test_source_enrichment_appends_chunk_text():
-    """G4 P0-A：注入 source_store 时 top-K 图证据块拼入源 chunk 原文。"""
+    """注入 source_store 时 top-K 图证据块拼入源 chunk 原文。"""
 
     class _FakeSourceStore:
         def get_capabilities(self):

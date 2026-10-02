@@ -31,6 +31,11 @@ from rag_workbench.engine.llm.factory import (
 )
 from rag_workbench.engine.llm.types import LLMResponse, StreamChunk, StreamChunkType, build_messages
 
+# 流式调用整体期限（秒）：SSE wedged 流不会触发 request_timeout，超过期限
+# 降级为单次 ainvoke（非流式路径超时可用）；正常流式（含深度思考长回答）
+# 在该期限内完成不受影响
+_STREAM_DEADLINE_SECONDS = 240.0
+
 LLMConfigLike = Any
 
 logger = logging.getLogger(__name__)
@@ -439,82 +444,98 @@ class LLMRunnable:
             await _stream_sem.acquire()
 
         in_think_tag = False  # 跨 chunk 的 <think>...</think> 标签状态
+        # 流式整体期限：SSE 连接可能无限期挂起（供应商/代理不回包也不断开，
+        # request_timeout 对 wedged 流不生效——长跑评测进程实测复发）。
+        # 超时后降级为单次 ainvoke（非流式路径有可用超时），保住回答而非
+        # 让上层看门狗烧 500s 判失败
+        timed_out = False
         try:
-            async for chunk in self._bound().astream(lc_messages, config=config):
-                ak = getattr(chunk, "additional_kwargs", None) or {}
+            async with asyncio.timeout(_STREAM_DEADLINE_SECONDS):
+                async for chunk in self._bound().astream(lc_messages, config=config):
 
-                # 1. 优先提取显式的推理字段
-                rc = ak.get("reasoning_content")
-                if not rc:
-                    for k in ["reasoning", "thought", "thinking"]:
-                        if k in ak:
-                            rc = ak[k]
-                            break
-                if not rc and hasattr(chunk, "reasoning_content"):
-                    rc = chunk.reasoning_content
-                if not rc and "delta" in ak and isinstance(ak["delta"], dict):
-                    rc = ak["delta"].get("reasoning_content") or ak["delta"].get("reasoning")
+                    ak = getattr(chunk, "additional_kwargs", None) or {}
 
-                # 特殊：探测阿里云 DashScope 特有的消息结构
-                if not rc and "choices" in ak:
-                    # 有时 SDK 会把原始 choices 塞进 ak
-                    try:
-                        choices = ak["choices"]
-                        if choices and "delta" in choices[0]:
-                            rc = (
-                                choices[0]["delta"].get("reasoning_content")
-                                or choices[0]["delta"].get("reasoning")
-                            )
-                    except Exception:
-                        pass
+                    # 1. 优先提取显式的推理字段
+                    rc = ak.get("reasoning_content")
+                    if not rc:
+                        for k in ["reasoning", "thought", "thinking"]:
+                            if k in ak:
+                                rc = ak[k]
+                                break
+                    if not rc and hasattr(chunk, "reasoning_content"):
+                        rc = chunk.reasoning_content
+                    if not rc and "delta" in ak and isinstance(ak["delta"], dict):
+                        rc = ak["delta"].get("reasoning_content") or ak["delta"].get("reasoning")
 
-                rc_text = _coerce_block_text(rc) if rc else ""
-                if rc_text:
-                    yield StreamChunk(type=StreamChunkType.REASONING, content=rc_text)
+                    # 特殊：探测阿里云 DashScope 特有的消息结构
+                    if not rc and "choices" in ak:
+                        # 有时 SDK 会把原始 choices 塞进 ak
+                        try:
+                            choices = ak["choices"]
+                            if choices and "delta" in choices[0]:
+                                rc = (
+                                    choices[0]["delta"].get("reasoning_content")
+                                    or choices[0]["delta"].get("reasoning")
+                                )
+                        except Exception:
+                            pass
 
-                # 2. 处理 content / content_blocks（含思考块与 <think> 标签）
-                raw_content = getattr(chunk, "content", None)
-                if not raw_content:
-                    raw_content = getattr(chunk, "content_blocks", None)
-                if raw_content:
-                    text, block_reasoning = _split_content_parts(raw_content)
-                    if block_reasoning:
-                        yield StreamChunk(type=StreamChunkType.REASONING, content=block_reasoning)
+                    rc_text = _coerce_block_text(rc) if rc else ""
+                    if rc_text:
+                        yield StreamChunk(type=StreamChunkType.REASONING, content=rc_text)
 
-                    # 标签探测逻辑（DeepSeek/Qwen 某些模式下的常见行为）
-                    if not in_think_tag and "<think>" in text:
-                        parts = text.split("<think>", 1)
-                        if parts[0]:
-                            yield StreamChunk(type=StreamChunkType.TOKEN, content=parts[0])
-                        in_think_tag = True
-                        text = parts[1]
-                        logger.debug("[LLM流] 检测到 <think> 标签开始")
+                    # 2. 处理 content / content_blocks（含思考块与 <think> 标签）
+                    raw_content = getattr(chunk, "content", None)
+                    if not raw_content:
+                        raw_content = getattr(chunk, "content_blocks", None)
+                    if raw_content:
+                        text, block_reasoning = _split_content_parts(raw_content)
+                        if block_reasoning:
+                            yield StreamChunk(type=StreamChunkType.REASONING, content=block_reasoning)
 
-                    if in_think_tag:
-                        if "</think>" in text:
-                            parts = text.split("</think>", 1)
+                        # 标签探测逻辑（DeepSeek/Qwen 某些模式下的常见行为）
+                        if not in_think_tag and "<think>" in text:
+                            parts = text.split("<think>", 1)
                             if parts[0]:
-                                yield StreamChunk(type=StreamChunkType.REASONING, content=parts[0])
-                            in_think_tag = False
-                            logger.debug("[LLM流] 检测到 </think> 标签结束")
-                            if parts[1]:
-                                yield StreamChunk(type=StreamChunkType.TOKEN, content=parts[1])
+                                yield StreamChunk(type=StreamChunkType.TOKEN, content=parts[0])
+                            in_think_tag = True
+                            text = parts[1]
+                            logger.debug("[LLM流] 检测到 <think> 标签开始")
+
+                        if in_think_tag:
+                            if "</think>" in text:
+                                parts = text.split("</think>", 1)
+                                if parts[0]:
+                                    yield StreamChunk(type=StreamChunkType.REASONING, content=parts[0])
+                                in_think_tag = False
+                                logger.debug("[LLM流] 检测到 </think> 标签结束")
+                                if parts[1]:
+                                    yield StreamChunk(type=StreamChunkType.TOKEN, content=parts[1])
+                            else:
+                                if text:
+                                    yield StreamChunk(type=StreamChunkType.REASONING, content=text)
                         else:
                             if text:
-                                yield StreamChunk(type=StreamChunkType.REASONING, content=text)
-                    else:
-                        if text:
-                            yield StreamChunk(type=StreamChunkType.TOKEN, content=text)
+                                yield StreamChunk(type=StreamChunkType.TOKEN, content=text)
 
-                # 3. 提取 Usage 信息
-                um = getattr(chunk, "usage_metadata", None)
-                if um:
-                    logger.debug("[LLM流] 收到 Usage 信息: %s", um)
-                    yield StreamChunk(
-                        type=StreamChunkType.USAGE,
-                        input_tokens=int(um.get("input_tokens") or 0),
-                        output_tokens=int(um.get("output_tokens") or 0),
-                    )
+                    # 3. 提取 Usage 信息
+                    um = getattr(chunk, "usage_metadata", None)
+                    if um:
+                        logger.debug("[LLM流] 收到 Usage 信息: %s", um)
+                        yield StreamChunk(
+                            type=StreamChunkType.USAGE,
+                            input_tokens=int(um.get("input_tokens") or 0),
+                            output_tokens=int(um.get("output_tokens") or 0),
+                        )
+        except TimeoutError:
+            # 流式整体超时（SSE 挂起）：降级单次调用保住回答——非流式路径
+            # 有可用的 request_timeout，实测同一进程内健康；上层（评测/问答）
+            # 无需感知，照常收到完整内容与 usage
+            timed_out = True
+            logger.warning(
+                "[LLM调用] 状态=流式超时降级单次 提供方=%s 模型=%s 期限=%.0fs",
+                self.provider, self.model_name, _STREAM_DEADLINE_SECONDS,
+            )
         except Exception as exc:
             friendly = _translate_api_error(exc, self.provider, self.model_name)
             logger.error(
@@ -525,3 +546,26 @@ class LLMRunnable:
         finally:
             if _stream_sem is not None:
                 _stream_sem.release()
+        if timed_out:
+            try:
+                resp = await self.ainvoke(messages, config=config)
+            except Exception as exc:
+                friendly = _translate_api_error(exc, self.provider, self.model_name)
+                logger.error(
+                    "[LLM调用] 状态=失败 类型=流式超时降级异常 提供方=%s 模型=%s 错误=%s",
+                    self.provider, self.model_name, friendly,
+                )
+                yield StreamChunk(type=StreamChunkType.ERROR, error=friendly)
+                return
+            if resp.reasoning_content:
+                yield StreamChunk(
+                    type=StreamChunkType.REASONING, content=resp.reasoning_content
+                )
+            if resp.content:
+                yield StreamChunk(type=StreamChunkType.TOKEN, content=resp.content)
+            yield StreamChunk(
+                type=StreamChunkType.USAGE,
+                input_tokens=resp.input_tokens,
+                output_tokens=resp.output_tokens,
+            )
+

@@ -1,4 +1,4 @@
-"""图检索前置步骤：实体链接 → 受限展开 → 序列化为证据块（G2 上线）。
+"""图检索前置步骤：实体链接 → 受限展开 → 序列化为证据块。
 
 默认关闭（``enable_graph_retrieve=false``）；开启时图块经 must-recall
 保送进精排候选池，不做与稠密/稀疏的等权 RRF 第三路。任何失败 fail-open，
@@ -22,8 +22,8 @@ from rag_workbench.rag.services.retrieval.search_types import (
 
 logger = logging.getLogger(__name__)
 
-# 候选生成（G0 形态保留）：无分隔中文问句整段匹配几乎链接不到实体，故抽取
-# 中文连续段（2~8 字）并对每段生成 2~8 字子串作候选名。G2 的链接层
+# 候选生成：无分隔中文问句整段匹配几乎链接不到实体，故抽取
+# 中文连续段（2~8 字）并对每段生成 2~8 字子串作候选名。链接层
 # link_query_entities 在此之上做 name/aliases 精确匹配 + 跨度去重叠选优
 # ——候选生成只是候选来源，链接判定由链接层负责。
 _NAME_PATTERN = re.compile(r"[\u4e00-\u9fff]{2,}")
@@ -69,7 +69,7 @@ def link_query_entities(
     *,
     max_entities: int = _MAX_LINKED_ENTITIES,
 ) -> Tuple[List[Any], Dict[str, Any]]:
-    """问句实体链接（G2）：候选名精确匹配为主 + 跨度去重叠选优。
+    """问句实体链接：候选名精确匹配为主 + 跨度去重叠选优。
 
     链接策略：extract_entity_candidates 产出的候选名（无分隔中文问句依赖
     子串爆炸生成）一次性交给 ``link_entities`` 做大小写不敏感精确匹配
@@ -296,7 +296,7 @@ def _collect_sync(
                     "source": "graph",
                     "doc_id": block.doc_id,
                     "chunk_id": block.chunk_id,
-                    # 多源证据（G4）：块内全部源切块与引文，供富化按源开窗
+                    # 多源证据：块内全部源切块与引文，供富化按源开窗
                     "chunk_ids": list(block.chunk_ids or [block.chunk_id]),
                     "quotes": list(block.quotes or []),
                     "must_recall": True,
@@ -331,7 +331,7 @@ async def retrieve_graph_evidence(
         retrieval_config: 已解析的 RetrievalConfig（读 enable_graph_retrieve 等开关）。
         kb_snapshot: 会话知识库快照（graph_id 兜底解析用）。
         adapter: 可注入的图适配器（测试用）；缺省按 graph_store 配置创建。
-        source_store: 可注入的向量库策略（G4 源文回捞/text units 用；None 跳过）。
+        source_store: 可注入的向量库策略（源文回捞/text units 用；None 跳过）。
         source_collection: 源 chunk 所在集合（文档集合名；缺省回退 graph_id）。
         embed_fn: 问句嵌入通道（text units 语义选取用；None 跳过补充）。
 
@@ -357,7 +357,7 @@ async def retrieve_graph_evidence(
         items, link_trace = await asyncio.to_thread(
             _collect_sync, adapter, graph_id, query_text, hops, limit, edge_types or None
         )
-        # G4 P0-A：top-K 图证据块回捞源 chunk 原文拼入（fail-open）
+        # ：top-K 图证据块回捞源 chunk 原文拼入（fail-open）
         enrich_trace: Dict[str, Any] = {}
         if items:
             from rag_workbench.rag.services.retrieval.graph_source_enrich import (
@@ -368,7 +368,7 @@ async def retrieve_graph_evidence(
             items, enrich_trace = await enrich_with_source_text(
                 items, retrieval_config, store=source_store, collection=collection
             )
-        # G4：text units 补充（MS local search 口径）——链接实体关联切块按
+        # text units 补充（MS local search 口径）——链接实体关联切块按
         # 问句语义相似度选入；已富化切块排除防同文重复
         text_trace: Dict[str, Any] = {}
         text_k = int(getattr(retrieval_config, "graph_text_unit_top_k", 0) or 0)
@@ -425,7 +425,7 @@ async def assemble_candidates(
     edge_types: Optional[List[str]] = None,
     min_confidence: Optional[float] = None,
 ) -> tuple[List[VectorSearchResultItem], Dict[str, Any]]:
-    """图独立路径契约（H1，G2 启用）：不经 search() 保送，直接产出候选池。
+    """图独立路径契约（H1）：不经 search() 保送，直接产出候选池。
 
     与 retrieve_graph_evidence（前置保送步形态）共享底层机制，区别在定位：
     - 前者：稠密稀疏在场时的图增强支路，产物仅走 must-recall 汇入；
@@ -441,7 +441,7 @@ async def assemble_candidates(
             _collect_sync, adapter, graph_id, query_text, hops, limit, edge_types
         )
         if min_confidence is not None:
-            # 置信度过滤发生在证据块对应的关系层（G1 置信度全量入图、查询侧过滤）
+            # 置信度过滤发生在证据块对应的关系层（置信度全量入图、查询侧过滤）
             items = [
                 i for i in items
                 if not i.metadata or float(i.metadata.get("confidence", 1.0)) >= min_confidence

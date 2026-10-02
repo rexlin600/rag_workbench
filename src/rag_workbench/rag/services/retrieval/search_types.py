@@ -37,7 +37,7 @@ class SimilaritySearchRequest(BaseModel):
     hybrid_fallback_strategy: str = "dense_only"
     # 问答图稀疏节点：只跑全库词法召回，不嵌入、不融合
     sparse_only: bool = False
-    # 纯图路（G2 local 模式）：不嵌入、不向量/稀疏检索，候选池完全由
+    # 纯图路（local 模式）：不嵌入、不向量/稀疏检索，候选池完全由
     # 调用方预计算的图证据块（must_recall_items）构成——开精排时进精排池
     # 参与打分，未开精排时头部保送截入 top_k
     graph_only: bool = False

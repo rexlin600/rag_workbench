@@ -91,23 +91,19 @@ export interface GraphStageInfo {
   reasons: string[]
 }
 
-export interface GraphCommunityStageInfo extends GraphStageInfo {
+export interface GraphIndexStageInfo extends GraphStageInfo {
   stats?: {
-    communities?: number
-    summarized?: number
-    levels?: Record<string, number>
+    rows?: number
+    entities?: number
+    relations?: number
     vector_collection?: string
-    vector_rows?: number
-    entity_count?: number
-    relation_count?: number
     built_at?: string
-    content_hash?: string
   }
 }
 
 export interface GraphStageStatusMap {
   standard: Record<string, string>
-  collections: Record<string, { graph: GraphStageInfo; community: GraphCommunityStageInfo }>
+  collections: Record<string, { graph: GraphStageInfo; index?: GraphIndexStageInfo | null }>
 }
 
 export interface GraphStatusResponse {
@@ -126,7 +122,7 @@ export interface GraphStatusResponse {
       by_collection: Record<string, number>
       by_schema_version: Record<string, number>
     }
-    /** 阶段标准状态（图谱/社区统一枚举，G3） */
+    /** 阶段标准状态（图谱统一枚举） */
     stage_status?: GraphStageStatusMap
   }
 }
@@ -352,12 +348,12 @@ export interface GraphBuildDoneEvent {
   cleaned?: number
   failed?: number
   mode?: string
-  /** 社区构建（graph_community）done 载荷字段 */
+  /** 构建完成附加字段 */
   communities?: number
   summarized?: number
   merged_descriptions?: number
   duration_seconds?: number
-  vector?: { collection?: string; rows?: number; entities?: number; communities_with_summary?: number }
+  vector?: { collection?: string; rows?: number; entities?: number }
   items?: { doc: string; action: string; entities?: number; relations?: number; llm_tokens?: number; error?: string }[]
   [key: string]: unknown
 }
@@ -402,42 +398,39 @@ export async function* startGraphBuildStream(
 }
 
 
-// ── 社区构建（G3：Leiden 社区 + 多级摘要 + 双向量化）─────────────
+// ── 图检索索引构建（图谱快照 → 实体+关系行 → 向量重建）───────────
 
-export interface GraphCommunityRequest {
+export interface GraphIndexRequest {
   collection_name: string
-  /** 摘要层级：top=顶层 / top2=前两层 / all=全部层级 */
-  summarize_levels?: 'top' | 'top2' | 'all'
-  /** Leiden 细分阈值：≥该成员数的社区递归细分 */
-  max_cluster_size?: number
-  /** 摘要门槛：<该成员数的社区不生成摘要（向量由实体描述覆盖） */
-  min_community_size?: number
-  concurrency?: number
+  embedding_provider?: string
+  embedding_model?: string
+  dimension?: number
+  vector_db_name?: string
 }
 
-/** 提交社区构建任务并轮询进度（图谱构建同款模式；仅任务提交，执行在 worker） */
-export async function* startGraphCommunityStream(
-  request: GraphCommunityRequest,
+/** 提交图检索索引构建任务并轮询进度（纯 embedding 零 LLM；执行在 worker） */
+export async function* startGraphIndexStream(
+  request: GraphIndexRequest,
   signal?: AbortSignal,
 ): AsyncGenerator<GraphBuildStreamEvent, void, unknown> {
   const formData = new FormData()
   formData.append('collection_name', request.collection_name)
-  if (request.summarize_levels) formData.append('summarize_levels', request.summarize_levels)
-  if (request.max_cluster_size) formData.append('max_cluster_size', String(request.max_cluster_size))
-  if (request.min_community_size) formData.append('min_community_size', String(request.min_community_size))
-  if (request.concurrency) formData.append('concurrency', String(request.concurrency))
+  if (request.embedding_provider) formData.append('embedding_provider', request.embedding_provider)
+  if (request.embedding_model) formData.append('embedding_model', request.embedding_model)
+  if (request.dimension) formData.append('dimension', String(request.dimension))
+  if (request.vector_db_name) formData.append('vector_db_name', request.vector_db_name)
   try {
-    const job = await submitPipelineJob('graph_community', formData)
+    const job = await submitPipelineJob('graph_index', formData)
     for await (const event of watchPipelineJob<GraphBuildStreamEvent>(job.id, signal)) {
       if ((event as { type?: string }).type === 'snapshot') continue
-      if (event.type === 'done' || event.type === 'error') markJobFinished('graph_community')
+      if (event.type === 'done' || event.type === 'error') markJobFinished('graph_index')
       yield event
     }
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') return
     yield {
       type: 'error',
-      message: error instanceof Error ? error.message : '提交社区构建任务失败',
+      message: error instanceof Error ? error.message : '提交图检索索引构建任务失败',
     }
   }
 }

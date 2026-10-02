@@ -1,4 +1,4 @@
-"""embed 产物携带 doc_id（GraphRAG G0 溯源）。"""
+"""embed 产物携带 doc_id（GraphRAG 溯源）。"""
 from rag_workbench.studio.services.pipeline.embed_pipeline_service import (
     EmbeddingDocumentService,
 )

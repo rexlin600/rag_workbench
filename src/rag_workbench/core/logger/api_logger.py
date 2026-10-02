@@ -4,6 +4,7 @@ API 接口日志装饰器
 
 import inspect
 import json
+import time
 from functools import wraps
 from typing import Any, Callable, List, Set, Union
 
@@ -106,6 +107,7 @@ class LogApiCall:
 
             api_info = f"{request_method} {request_path}" if request_path and request_method else func_name
             logger.info("[接口调用] 路径=%s", api_info)
+            call_started = time.perf_counter()
 
             json_indent = 2 if LOG_JSON_FORMATTED else None
             request_params_json = json.dumps(request_params, ensure_ascii=False, indent=json_indent)
@@ -113,6 +115,11 @@ class LogApiCall:
 
             try:
                 result = await func(*args, **kwargs)
+                logger.info(
+                    "[接口完成] 路径=%s 耗时毫秒=%s",
+                    api_info,
+                    round((time.perf_counter() - call_started) * 1000, 1),
+                )
                 if self.include_result:
                     try:
                         skip_result = False
@@ -142,7 +149,11 @@ class LogApiCall:
                         logger.info("[接口响应] 返回类型=<%s>", type(result).__name__)
                 return result
             except Exception as e:
-                logger.error("[接口异常] 方法=%s", func_name)
+                logger.error(
+                    "[接口异常] 方法=%s 耗时毫秒=%s",
+                    func_name,
+                    round((time.perf_counter() - call_started) * 1000, 1),
+                )
                 logger.error("[接口异常] 类型=%s", type(e).__name__)
                 status_code = getattr(e, "status_code", None)
                 if status_code is not None:

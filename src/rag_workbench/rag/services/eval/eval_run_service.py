@@ -15,6 +15,9 @@ execute_run() 作为 asyncio background task 执行，采用生产者-消费者�
   EVAL_DB_MAX_OVERFLOW=20        — 评测线程 DB 连接池溢出上限（默认 20）
   EVAL_DB_POOL_TIMEOUT=60        — 评测线程 DB 连接池排队超时秒数（默认 60）
   EVAL_QA_ITEM_TIMEOUT=500       — 单题 QA 超时秒数
+  EVAL_QA_ATTEMPT_TIMEOUT=240    — 单次尝试预算，默认给一次重试留出空间
+  EVAL_QA_MAX_ATTEMPTS=2         — 单题最大尝试次数
+  EVAL_QA_ERROR_RATE_THRESHOLD=.2 — 超过该 QA 错误率时 run 标记 failed
 
   连接池容量说明：_ask_one() 中 QA 会话在整个问答链路（含 LLM/检索调用）期间
   持续占用一条连接，因此池容量必须 ≥ QA 并发数（各 provider 上限见
@@ -35,7 +38,7 @@ import re
 import time
 from datetime import datetime
 from types import SimpleNamespace
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -56,6 +59,199 @@ _METRIC_KEYS: List[str] = [
     "context_precision",
     "context_recall",
 ]
+
+
+class _EvalProgressTracker:
+    """在 QA 被取消时仍可落库的实时阶段快照。"""
+
+    def __init__(self) -> None:
+        self._attempt = 0
+        self._records: Dict[str, Dict[str, Any]] = {}
+        self._order: List[str] = []
+
+    def begin_attempt(self, attempt: int) -> None:
+        self._attempt = attempt
+
+    async def callback(
+        self, phase: str, status: str, detail: Optional[str]
+    ) -> None:
+        if phase == "pipeline_plan":
+            return
+        key = f"{self._attempt}:{phase}"
+        record = self._records.get(key)
+        if record is None:
+            record = {
+                "node": phase,
+                "label": phase,
+                "status": "running",
+                "elapsed_ms": 0.0,
+                "detail": detail,
+                "data": {"attempt": self._attempt},
+                "_started_at": time.monotonic(),
+            }
+            self._records[key] = record
+            self._order.append(key)
+        if detail is not None:
+            record["detail"] = detail
+        if status != "start":
+            started = record.pop("_started_at", None)
+            if started is not None:
+                record["elapsed_ms"] = round(
+                    (time.monotonic() - started) * 1000, 1
+                )
+            record["status"] = "ok" if status == "end" else status
+
+    def record_retry(self, reason: str) -> None:
+        key = f"{self._attempt}:qa_retry"
+        self._records[key] = {
+            "node": "qa_retry",
+            "label": "QA 重试",
+            "status": "ok",
+            "elapsed_ms": 0.0,
+            "detail": reason,
+            "data": {"attempt": self._attempt},
+        }
+        self._order.append(key)
+
+    def last_stage(self) -> str:
+        for key in reversed(self._order):
+            record = self._records[key]
+            if record["node"] != "qa_retry":
+                return str(record["node"])
+        return "unknown"
+
+    def snapshot(self) -> List[Dict[str, Any]]:
+        now = time.monotonic()
+        output: List[Dict[str, Any]] = []
+        for index, key in enumerate(self._order, 1):
+            record = dict(self._records[key])
+            started = record.pop("_started_at", None)
+            if started is not None:
+                record["elapsed_ms"] = round((now - started) * 1000, 1)
+            record["order"] = index
+            output.append(record)
+        return output
+
+
+def _is_retryable_qa_exception(exc: BaseException) -> bool:
+    if isinstance(exc, (asyncio.TimeoutError, ConnectionError, OSError)):
+        return True
+    text_value = f"{type(exc).__name__}: {exc}".lower()
+    return any(
+        marker in text_value
+        for marker in (
+            "timeout", "timed out", "connection", "temporarily unavailable",
+            "rate limit", "429", "502", "503", "504",
+        )
+    )
+
+
+def _compute_qa_error_rate(rows: List[Dict[str, Any]]) -> Tuple[int, float]:
+    error_count = sum(1 for row in rows if row.get("error"))
+    return error_count, (error_count / len(rows) if rows else 1.0)
+
+
+def _merge_qa_retry_trace(
+    tracker: _EvalProgressTracker,
+    final_trace: List[Dict[str, Any]],
+    final_attempt: int,
+) -> List[Dict[str, Any]]:
+    """重试成功时保留先前失败尝试，同时使用最终调用的完整轨迹。"""
+    if final_attempt <= 1:
+        return final_trace
+
+    history = []
+    for record in tracker.snapshot():
+        attempt = (record.get("data") or {}).get("attempt")
+        if record.get("node") == "qa_retry" or attempt < final_attempt:
+            history.append(dict(record))
+
+    merged = history
+    for record in final_trace:
+        copied = dict(record)
+        copied["data"] = {
+            **(copied.get("data") or {}),
+            "attempt": final_attempt,
+        }
+        merged.append(copied)
+    for order, record in enumerate(merged, 1):
+        record["order"] = order
+    return merged
+
+
+class _QaAttemptsExhausted(Exception):
+    def __init__(
+        self,
+        cause: BaseException,
+        tracker: _EvalProgressTracker,
+        elapsed_ms: int,
+        attempts: int,
+    ) -> None:
+        self.cause = cause
+        self.tracker = tracker
+        self.elapsed_ms = elapsed_ms
+        self.attempts = attempts
+        super().__init__(str(cause))
+
+
+async def _run_qa_with_retries(
+    ask: Callable[[Any], Awaitable[Any]],
+    *,
+    total_timeout: float,
+    attempt_timeout: float,
+    max_attempts: int,
+    retry_delay: float,
+    on_retry: Optional[Callable[[str, float], None]] = None,
+) -> Tuple[Any, _EvalProgressTracker, int, int]:
+    """在统一墙钟预算内运行 QA；仅瞬时错误重试，且保留各次阶段轨迹。"""
+    tracker = _EvalProgressTracker()
+    started_at = time.monotonic()
+    deadline = started_at + total_timeout
+    last_error: BaseException = asyncio.TimeoutError()
+    attempts_made = 0
+
+    for attempt in range(1, max(1, max_attempts) + 1):
+        attempts_made = attempt
+        tracker.begin_attempt(attempt)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            last_error = asyncio.TimeoutError()
+            break
+        try:
+            result = await asyncio.wait_for(
+                ask(tracker.callback), timeout=min(attempt_timeout, remaining)
+            )
+            return (
+                result,
+                tracker,
+                int((time.monotonic() - started_at) * 1000),
+                attempts_made,
+            )
+        except Exception as exc:
+            last_error = exc
+            retry_remaining = deadline - time.monotonic() - retry_delay
+            if not (
+                _is_retryable_qa_exception(exc)
+                and attempt < max_attempts
+                and retry_remaining > 0
+            ):
+                break
+            reason = (
+                f"attempt={attempt}/{max_attempts} "
+                f"stage={tracker.last_stage()} error={type(exc).__name__}"
+            )
+            tracker.record_retry(reason)
+            if on_retry is not None:
+                on_retry(reason, retry_remaining)
+            if retry_delay:
+                await asyncio.sleep(min(retry_delay, retry_remaining))
+
+    raise _QaAttemptsExhausted(
+        last_error,
+        tracker,
+        int((time.monotonic() - started_at) * 1000),
+        attempts_made,
+    )
 
 
 class EvalRunNotRetryableError(Exception):
@@ -400,7 +596,7 @@ class EvalRunService(BaseService):
         """分页列表 + 各模式计数（评测任务页 Tab 数据源）。
 
         mode_counts 为**全量**分布（不受当前模式筛选影响），供 Tab 徽标
-        展示；历史运行在 G1a 前无 retrieval_mode 归档，口径按 hybrid 回填。
+        展示；历史运行在  前无 retrieval_mode 归档，口径按 hybrid 回填。
         """
         mode_expr = func.coalesce(
             EvalRun.collection_config["retrieval_mode"].as_string(), "hybrid"
@@ -544,6 +740,7 @@ class EvalRunService(BaseService):
         run.avg_context_precision = None
         run.avg_context_recall = None
         run.avg_ragas_score = None
+        run.qa_error_rate = None
 
         await self.session.execute(
             update(EvalRunItem)
@@ -862,7 +1059,12 @@ async def _inner_do_execute_run(
     from ragas.run_config import RunConfig
 
     QARow = Dict[str, Any]
-    _QA_ITEM_TIMEOUT = int(os.getenv("EVAL_QA_ITEM_TIMEOUT", "500"))
+    _QA_ITEM_TIMEOUT = max(1, int(os.getenv("EVAL_QA_ITEM_TIMEOUT", "500")))
+    _QA_ATTEMPT_TIMEOUT = max(
+        0.1, float(os.getenv("EVAL_QA_ATTEMPT_TIMEOUT", "240"))
+    )
+    _QA_MAX_ATTEMPTS = max(1, int(os.getenv("EVAL_QA_MAX_ATTEMPTS", "2")))
+    _QA_RETRY_DELAY = max(0.0, float(os.getenv("EVAL_QA_RETRY_DELAY", "1")))
     _score_concurrency = int(
         os.getenv("EVAL_SCORE_CONCURRENCY", str(max(1, qa_concurrency)))
     )
@@ -983,45 +1185,81 @@ async def _inner_do_execute_run(
     async def _ask_one(item: EvalSetItem) -> QARow:
         """单题 QA：答完落库；有有效最终答案即入评分队列。"""
         async with eval_sem_pool.acquire(llm_provider, "llm"):
-            try:
-                answer, contexts, tokens_used, pipeline_trace, latency_ms = (
-                    await asyncio.wait_for(
-                        _ask_question(item.question, collection_config, retrieval_snapshot),
-                        timeout=_QA_ITEM_TIMEOUT,
-                    )
+            async def _attempt(progress_callback: Any):
+                result = await _ask_question(
+                    item.question,
+                    collection_config,
+                    retrieval_snapshot,
+                    progress_callback=progress_callback,
                 )
-                if not answer.strip():
+                if not result[0].strip():
                     raise ValueError("QA 未返回有效生成答案")
+                return result
+
+            def _log_retry(reason: str, remaining: float) -> None:
+                logger.warning(
+                    "[EvalRun] item_id=%d QA 将重试 %s 剩余预算=%.1fs",
+                    item.id, reason, remaining,
+                )
+
+            try:
+                (
+                    (answer, contexts, tokens_used, pipeline_trace, _latency_ms),
+                    _tracker,
+                    elapsed_ms,
+                    _attempts,
+                ) = await _run_qa_with_retries(
+                    _attempt,
+                    total_timeout=_QA_ITEM_TIMEOUT,
+                    attempt_timeout=_QA_ATTEMPT_TIMEOUT,
+                    max_attempts=_QA_MAX_ATTEMPTS,
+                    retry_delay=_QA_RETRY_DELAY,
+                    on_retry=_log_retry,
+                )
+                pipeline_trace = _merge_qa_retry_trace(
+                    _tracker, pipeline_trace, _attempts
+                )
                 row: QARow = {
                     "item": item,
                     "answer": answer,
                     "contexts": contexts,
                     "tokens_used": tokens_used,
                     "pipeline_trace": pipeline_trace,
-                    "latency_ms": latency_ms,
+                    "latency_ms": elapsed_ms,
                     "error": None,
                 }
-            except asyncio.TimeoutError:
-                logger.warning("[EvalRun] item_id=%d QA 超时（>%ds）", item.id, _QA_ITEM_TIMEOUT)
+            except _QaAttemptsExhausted as exhausted:
+                stage = exhausted.tracker.last_stage()
+                trace = exhausted.tracker.snapshot()
+                try:
+                    from rag_workbench.engine.embed.query_executor import (
+                        query_embedding_executor_stats,
+                    )
+
+                    embed_executor = query_embedding_executor_stats()
+                except Exception:
+                    embed_executor = {}
+                if isinstance(exhausted.cause, asyncio.TimeoutError):
+                    error = (
+                        f"QA 超时（总预算 {_QA_ITEM_TIMEOUT}s，"
+                        f"尝试 {exhausted.attempts} 次，最后阶段 {stage}）"
+                    )
+                    logger.warning(
+                        "[EvalRun] item_id=%d %s trace_steps=%d embed_executor=%s",
+                        item.id, error, len(trace), embed_executor,
+                    )
+                else:
+                    detail = str(exhausted.cause or "未知错误")[:220]
+                    error = f"QA 失败（最后阶段 {stage}）：{detail}"
+                    logger.warning("[EvalRun] item_id=%d %s", item.id, error)
                 row = {
                     "item": item,
                     "answer": "",
                     "contexts": [],
                     "tokens_used": 0,
-                    "pipeline_trace": [],
-                    "latency_ms": _QA_ITEM_TIMEOUT * 1000,
-                    "error": f"QA 超时（>{_QA_ITEM_TIMEOUT}s）",
-                }
-            except Exception as e:
-                logger.warning("[EvalRun] item_id=%d QA 失败: %s", item.id, e)
-                row = {
-                    "item": item,
-                    "answer": "",
-                    "contexts": [],
-                    "tokens_used": 0,
-                    "pipeline_trace": [],
-                    "latency_ms": None,
-                    "error": str(e)[:300],
+                    "pipeline_trace": trace,
+                    "latency_ms": exhausted.elapsed_ms,
+                    "error": error[:300],
                 }
 
         run_item_id: Optional[int] = None
@@ -1078,10 +1316,15 @@ async def _inner_do_execute_run(
     avg_ragas = _avg(scores_acc["ragas_score"])
     if avg_ragas is None:
         avg_ragas = 0.0  # LightRAG：无可计入题时综合分为 0
+    qa_error_count, qa_error_rate = _compute_qa_error_rate(qa_rows)
+    qa_error_threshold = min(
+        1.0, max(0.0, float(os.getenv("EVAL_QA_ERROR_RATE_THRESHOLD", "0.2")))
+    )
+    qa_gate_failed = qa_error_rate > qa_error_threshold
 
     async with AsyncSessionLocal() as session:
         run_obj = (await session.execute(select(EvalRun).where(EvalRun.id == run_id))).scalar_one()
-        run_obj.status = "done"
+        run_obj.status = "failed" if qa_gate_failed else "done"
         run_obj.avg_faithfulness = _avg(scores_acc["faithfulness"])
         run_obj.avg_answer_relevancy = _avg(scores_acc["answer_relevancy"])
         run_obj.avg_context_precision = _avg(scores_acc["context_precision"])
@@ -1089,20 +1332,30 @@ async def _inner_do_execute_run(
         run_obj.avg_ragas_score = avg_ragas
         run_obj.p95_latency_ms = _p95_latency_ms(qa_rows)
         run_obj.citation_coverage = _citation_coverage(qa_rows)
+        run_obj.qa_error_rate = round(qa_error_rate, 4)
         run_obj.finished_at = datetime.now()
+        error_parts: List[str] = []
+        if qa_gate_failed:
+            error_parts.append(
+                f"QA 异常率 {qa_error_rate:.1%} 超过门槛 {qa_error_threshold:.1%}"
+                f"（{qa_error_count}/{len(qa_rows)} 题）"
+            )
         if score_fail_count:
-            run_obj.error_message = f"{score_fail_count} 题 RAGAS 评分失败"
+            error_parts.append(f"{score_fail_count} 题 RAGAS 评分失败")
+        run_obj.error_message = "；".join(error_parts) or None
         await session.commit()
 
     logger.info(
-        "[EvalRun] run_id=%d 完成 | faith=%.3f ar=%.3f ctx_p=%.3f ctx_r=%.3f ragas=%.3f "
-        "| p95=%sms citation=%.3f | tokens=%d",
+        "[EvalRun] run_id=%d 结束 status=%s | faith=%.3f ar=%.3f ctx_p=%.3f ctx_r=%.3f ragas=%.3f "
+        "| qa_error_rate=%.3f p95=%sms citation=%.3f | tokens=%d",
         run_id,
+        run_obj.status,
         _avg(scores_acc["faithfulness"]) or 0,
         _avg(scores_acc["answer_relevancy"]) or 0,
         _avg(scores_acc["context_precision"]) or 0,
         _avg(scores_acc["context_recall"]) or 0,
         avg_ragas,
+        qa_error_rate,
         run_obj.p95_latency_ms or 0,
         run_obj.citation_coverage if run_obj.citation_coverage is not None else -1,
         sum(r["tokens_used"] for r in qa_rows),
@@ -1113,6 +1366,7 @@ async def _ask_question(
     question: str,
     collection_config: Dict[str, Any],
     retrieval_snapshot: Optional[Dict[str, Any]] = None,
+    progress_callback: Optional[Any] = None,
 ) -> Tuple[str, List[str], int, List[Dict[str, Any]], int]:
     """调用 QA 服务获取答案、检索上下文、token 用量与执行链路追踪。
 
@@ -1126,7 +1380,9 @@ async def _ask_question(
 
     qa_start = time.perf_counter()
     async with get_async_session_local()() as session:
-        result = await DocumentQAService(session).qa(request)
+        result = await DocumentQAService(session).qa(
+            request, progress_callback=progress_callback
+        )
     latency_ms = int((time.perf_counter() - qa_start) * 1000)
 
     answer: str = result.get("answer") or ""

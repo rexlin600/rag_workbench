@@ -212,6 +212,8 @@ async def _init_schema(is_pg: bool) -> None:
                                          "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS judge_llm_parameters jsonb")
                     await _ensure_column(conn, column_guard, "public.eval_runs", "retrieval_snapshot",
                                          "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS retrieval_snapshot jsonb")
+                    await _ensure_column(conn, column_guard, "public.eval_runs", "qa_error_rate",
+                                         "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS qa_error_rate numeric(6,4)")
                 except Exception as e:
                     logger.warning("[数据库] 补齐评测表增量列失败 错误=%s", e)
                 # eval worker 领取/心跳列：评测执行已拆至独立 worker 进程
@@ -302,7 +304,7 @@ async def _init_schema(is_pg: bool) -> None:
                 except Exception as e:
                     logger.warning("[数据库] 初始化 RAGAS 评测提示词种子或补齐绑定失败 错误=%s", e)
 
-                # 补齐图谱抽取提示词种子与编排场景绑定（G1 抽取配置化）
+                # 补齐图谱抽取提示词种子与编排场景绑定
                 try:
                     graph_tpl_row = (
                         await conn.execute(text(
@@ -325,7 +327,7 @@ async def _init_schema(is_pg: bool) -> None:
                                 ) VALUES (
                                     'graph_extract_v1', '图谱抽取（实体与关系）', 19, 1, 'v1.0',
                                     :system_prompt, :user_prompt, CAST(:variables AS jsonb),
-                                    '图谱构建窗口抽取提示词：按类型词表（含说明/示例）抽取实体与关系，输出严格 JSON（G1 抽取配置化默认模板）',
+                                    '图谱构建窗口抽取提示词：按类型词表（含说明/示例）抽取实体与关系，输出严格 JSON',
                                     true
                                 ) RETURNING id
                             """),

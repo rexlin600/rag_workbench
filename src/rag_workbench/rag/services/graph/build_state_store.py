@@ -1,7 +1,7 @@
 """图谱构建状态存储（PostgreSQL graph_build_state 表）。
 
 原实现把 :BuildState 节点写进图——元数据混进业务图，Browser 里是一类
-「看不见用途」的节点，清图/对账还要小心误删。G1 关闭后外置：
+「看不见用途」的节点，清图/对账还要小心误删。图构建关闭后外置：
 - 事实源不变：图数据本身仍是「建过没有」的事实源（doc_presence），
   本表只承载增量计划需要的簿记（内容哈希/schema 版本/计数快照）；
 - 读写走同步 session（调用方在 async 上下文用 asyncio.to_thread 包裹）。

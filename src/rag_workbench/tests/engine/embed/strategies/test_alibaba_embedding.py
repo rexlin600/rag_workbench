@@ -26,6 +26,8 @@ def _build_strategy():
         strategy.client = mock_ds
         strategy.dashscope = mock_ds
         strategy.max_retries = 4
+        strategy.request_timeout = 30.0
+        strategy.short_connection = False
         strategy.retry_delay = 0
         strategy.retry_backoff = 2
         strategy.rate_limit_min_wait = 0
@@ -33,6 +35,7 @@ def _build_strategy():
         strategy.concurrent_threads = 3
         strategy.rate_limit_wait_tpm = 0
         strategy.rate_limit_wait_rps = 0
+        strategy.max_rate_limit_wait = 1.0
         strategy._rl_event = threading.Event()
         strategy._rl_event.set()
         strategy._rl_lock = threading.Lock()
@@ -63,12 +66,33 @@ class TestDocStudioAlibabaEmbedding:
 
         assert len(result) == 1536
         mock_te.call.assert_called_once()
+        assert mock_te.call.call_args.kwargs["request_timeout"] == 30.0
+        assert "timeout" not in mock_te.call.call_args.kwargs
+
+    def test_short_connection_passes_dedicated_session(self):
+        strategy, _, mock_te = _build_strategy()
+        strategy.short_connection = True
+        mock_result = MagicMock()
+        mock_result.status_code = 200
+        mock_result.output = {"embeddings": [{"embedding": [0.1] * 1536}]}
+        mock_te.call.return_value = mock_result
+
+        strategy._embed_impl("test text", 1536)
+
+        assert mock_te.call.call_args.kwargs["request_timeout"] == 30.0
+        assert mock_te.call.call_args.kwargs["session"] is not None
 
     def test_embed_impl_no_client_raises(self):
         strategy, _, _ = _build_strategy()
         strategy.client = None
         with pytest.raises(RuntimeError, match="客户端未初始化"):
             strategy._embed_impl("text", 1536)
+
+    def test_short_connection_string_false_is_false(self):
+        strategy, _, _ = _build_strategy()
+        strategy.model_config["short_connection"] = "false"
+
+        assert strategy._read_bool("short_connection", default=True) is False
 
     def test_embed_impl_401_raises(self):
         strategy, _, mock_te = _build_strategy()

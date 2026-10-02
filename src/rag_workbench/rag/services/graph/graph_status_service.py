@@ -25,15 +25,10 @@ from rag_workbench.rag.services.graph.graph_sync_service import (
     BuildState,
     content_hash_of_chunk_artifact,
 )
-from rag_workbench.rag.services.graph.community_state_store import (
-    GraphCommunityStateService,
-    community_artifact_exists,
-)
 from rag_workbench.rag.services.graph.stage_status import (
     DOC_STATE_LABELS,
     GRAPH_STAGE_STATUSES,
     STAGE_STATUS_LABELS,
-    derive_community_stage,
     derive_graph_stage,
 )
 from rag_workbench.studio.models.pipeline_artifact import PipelineArtifact
@@ -389,25 +384,25 @@ def build_graph_status(
 
 
 def _build_stage_status(sync_db, items, states_by_id, stat_collections, live_stats) -> Dict[str, Any]:
-    """阶段级标准状态（图谱/社区统一枚举：none/building/fresh/stale/broken/error）。
+    """阶段级标准状态（图谱 / 图检索索引：none/building/fresh/stale/broken/error）。
 
     - graph：文档级六态聚合（changed/orphan→stale、missing/vanished→stale/broken、
       unchanged→fresh、仅 unbuilt→none），在跑任务→building；
-    - community：graph_community_state 事实快照 + 上游图谱 built_at/规模漂移
-      对比合成（详见 stage_status.derive_community_stage）。
+    - index：stage=graph_index 完成产物 + 上游图谱 built_at 对比合成
+      （详见 stage_status.derive_index_stage），无产物=none（该库 global 路径不可用）。
     """
     from datetime import datetime
 
     from rag_workbench.studio.models.pipeline_job import PipelineJob as JobRow
 
     collections = set(stat_collections or [])
-    # 在跑任务 → 按库标记 building
+    # 在跑任务 → 按库标记 building（graph / graph_index 双阶段）
     graph_jobs: Dict[str, str] = {}
-    community_jobs: Dict[str, str] = {}
+    index_jobs: Dict[str, str] = {}
     try:
         rows = sync_db.execute(
             select(JobRow).where(
-                JobRow.job_type.in_(("graph", "graph_community")),
+                JobRow.job_type.in_(("graph", "graph_index")),
                 JobRow.status.in_(("queued", "running")),
             )
         ).scalars().all()
@@ -418,7 +413,7 @@ def _build_stage_status(sync_db, items, states_by_id, stat_collections, live_sta
             if job.job_type == "graph":
                 graph_jobs[col] = job.status
             else:
-                community_jobs[col] = job.status
+                index_jobs[col] = job.status
             collections.add(col)
     except Exception as e:
         logger.warning("[图谱状态] 在跑任务读取失败: %s", e)
@@ -444,40 +439,52 @@ def _build_stage_status(sync_db, items, states_by_id, stat_collections, live_sta
                 (item.get("graph") or {}).get("state") or "unbuilt"
             )
 
-    # 社区状态行（事实快照）
+    # 图检索索引产物快照（stage=graph_index 每库最新一条 completed）
+    index_states: Dict[str, Dict[str, Any]] = {}
     try:
-        community_states = GraphCommunityStateService(sync_db).get_all()
+        art_rows = (
+            sync_db.execute(
+                select(PipelineArtifact)
+                .where(
+                    PipelineArtifact.stage == "graph_index",
+                    PipelineArtifact.status == "completed",
+                )
+                .order_by(PipelineArtifact.updated_at.desc())
+                .limit(500)
+            )
+            .scalars()
+            .all()
+        )
+        for art in art_rows:
+            meta = art.metadata_json or {}
+            col = str(meta.get("collection_name") or "").strip()
+            if not col or col in index_states:
+                continue
+            info = meta.get("graph_index") or {}
+            result = meta.get("result") or {}
+            vector = result.get("vector") or {}
+            built_at = art.updated_at
+            index_states[col] = {
+                "built_at": (
+                    built_at.isoformat(timespec="seconds")
+                    if hasattr(built_at, "isoformat") else str(built_at or "")
+                ),
+                "rows": int(info.get("graph_index_rows") or vector.get("rows") or 0),
+                "vector_collection": vector.get("collection") or "",
+                "entities": int(result.get("entities") or 0),
+                "relations": int(result.get("relations") or 0),
+                "file_path": art.file_path or "",
+            }
     except Exception as e:
-        logger.warning("[图谱状态] 社区状态读取失败: %s", e)
-        community_states = {}
+        logger.warning("[图谱状态] 索引产物读取失败: %s", e)
+
+    from pathlib import Path as _P
+
+    from rag_workbench.rag.services.graph.stage_status import derive_index_stage
 
     out: Dict[str, Dict[str, Any]] = {}
     for col in sorted(collections):
-        agg = graph_agg.get(col) or {}
-        community_state = community_states.get(col)
         live = (live_stats or {}).get(col) or {}
-        community = derive_community_stage(
-            state=community_state,
-            graph_built_at=agg.get("built_at") or None,
-            # 上游规模以活图为准（ledger 对回放构建不全，见 G3 落地记录）；
-            # 活图不可用时退回 ledger 汇总
-            graph_entity_count=live.get("entities", agg.get("entities")),
-            graph_relation_count=live.get("relations", agg.get("relations")),
-            artifact_exists=community_artifact_exists(community_state),
-            job_status=community_jobs.get(col),
-        )
-        if community_state:
-            community["stats"] = {
-                "communities": community_state.get("communities"),
-                "summarized": community_state.get("summarized"),
-                "levels": community_state.get("levels") or {},
-                "vector_collection": community_state.get("vector_collection"),
-                "vector_rows": community_state.get("vector_rows"),
-                "entity_count": community_state.get("entity_count"),
-                "relation_count": community_state.get("relation_count"),
-                "built_at": community_state.get("built_at"),
-                "content_hash": community_state.get("content_hash"),
-            }
         graph_stage = derive_graph_stage(
             doc_states=doc_states_by_col.get(col) or [],
             artifact_exists=True,
@@ -486,7 +493,24 @@ def _build_stage_status(sync_db, items, states_by_id, stat_collections, live_sta
         if graph_stage["status"] == "none" and int(live.get("entities") or 0) > 0:
             # 回放/历史构建未写 ledger：活图存在即已构建（fresh 口径由活图背书）
             graph_stage = {"status": "fresh", "reasons": ["ledger 无记录，按活图存在判定"]}
-        out[col] = {"graph": graph_stage, "community": community}
+        agg = graph_agg.get(col) or {}
+        index_state = index_states.get(col)
+        artifact_exists = True
+        if index_state and index_state.get("file_path"):
+            artifact_exists = _P(str(index_state["file_path"])).exists()
+        index_stage = derive_index_stage(
+            state=index_state,
+            graph_built_at=agg.get("built_at") or None,
+            artifact_exists=artifact_exists,
+            job_status=index_jobs.get(col),
+        )
+        if index_state:
+            index_stage["stats"] = {
+                k: index_state.get(k)
+                for k in ("rows", "entities", "relations",
+                          "vector_collection", "built_at")
+            }
+        out[col] = {"graph": graph_stage, "index": index_stage}
     return {
         "standard": {s: STAGE_STATUS_LABELS[s] for s in GRAPH_STAGE_STATUSES},
         # 文档级细粒度六态的展示标签（与阶段标准状态对齐 3 字）

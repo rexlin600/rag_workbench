@@ -54,7 +54,7 @@ def _insert_placeholder(stage: str, job, stage_params: Optional[dict]) -> None:
 
 @router.get("", summary="列出流水线任务")
 async def list_pipeline_jobs(
-    job_type: Optional[str] = Query(None, description="任务类型；分页模式支持逗号分隔多类型，如 graph,graph_community"),
+    job_type: Optional[str] = Query(None, description="任务类型；分页模式支持逗号分隔多类型，如 graph,load"),
     status: Optional[str] = Query(None),
     limit: int = Query(50, ge=1, le=200),
     page: Optional[int] = Query(None, ge=1, description="页码；传值走分页视图（data 为 {items,total,page,page_size}）"),
@@ -449,7 +449,7 @@ async def submit_store_job(
     return {"success": True, "data": job.to_public_dict()}
 
 
-@router.post("/graph-extract", summary="提交图谱构建任务（G1b）")
+@router.post("/graph-extract", summary="提交图谱构建任务")
 async def submit_graph_extract_job(
     file_id: Optional[str] = Form(None),
     file_path: Optional[str] = Form(None),
@@ -564,49 +564,32 @@ async def submit_graph_extract_job(
     return {"success": True, "data": job.to_public_dict()}
 
 
-@router.post("/graph-community", summary="提交社区构建任务（G3）")
-async def submit_graph_community_job(
+@router.post("/graph-index", summary="提交图检索索引构建任务")
+async def submit_graph_index_job(
     collection_name: str = Form(...),
     graph_id: Optional[str] = Form(None, description="图作用域；缺省用 collection_name"),
-    llm_config_id: Optional[int] = Form(None, description="社区摘要 LLM；缺省用编排 graph_summary/graph_extract 场景"),
-    template_id: Optional[int] = Form(None, description="社区摘要模板（类型 21）；缺省用场景配置或内置默认"),
-    max_cluster_size: int = Form(100, ge=10, le=5000, description="Leiden 细分阈值：≥该成员数的社区递归细分（graspologic 语义）"),
-    min_community_size: int = Form(5, ge=1, le=1000, description="摘要门槛：<该成员数的社区不生成摘要（向量由实体描述覆盖）"),
-    summarize_levels: str = Form("top", description="摘要层级：top=顶层 / top2=前两层 / all=全部层级"),
-    embedding_provider: Optional[str] = Form(None, description="摘要向量嵌入提供商；缺省取集合元数据"),
-    embedding_model: Optional[str] = Form(None, description="摘要向量嵌入模型；缺省取集合元数据"),
-    dimension: Optional[int] = Form(None, description="向量维度；缺省取集合元数据"),
+    embedding_provider: Optional[str] = Form(None, description="索引向量嵌入提供商；缺省 Alibaba"),
+    embedding_model: Optional[str] = Form(None, description="索引向量嵌入模型；缺省 text-embedding-v4"),
+    dimension: Optional[int] = Form(None, description="向量维度；缺省 1024"),
     vector_db_name: str = Form("Milvus"),
     graph_store: str = Form("neo4j"),
-    concurrency: int = Form(8, ge=1, le=32, description="摘要/描述合并 LLM 并发"),
 ):
-    """既有图谱（G1 产物）→ P3.5 描述合并 → Leiden 层次化社区 → 多级摘要 →
-    双向量化入库（实体描述 + 社区摘要 → ``{graph_id}_graphrag`` 向量集合）。
-
-    任务只入库排队，由独立 worker 领取执行；完成后登记 stage=graph_community
-    产物，`global` / `graph` 检索模式据此判定可用性。重跑幂等：社区 id 与
-    缓存键均为内容确定性哈希，同构图重跑摘要零 token。
+    """既有图谱产物 → 快照 → 实体+关系行向量化 → ``{graph_id}_graphrag``
+    独立集合重建。纯 embedding 零 LLM；完成后登记 stage=graph_index 产物，
+    `global` / `graph` 检索模式的 graph_global 路径据此判定可用性。
     """
-    if summarize_levels not in ("top", "top2", "all"):
-        raise HTTPException(status_code=400, detail="summarize_levels 仅支持 top / top2 / all")
     manager = get_pipeline_job_manager()
     job = manager.enqueue(
-        "graph_community",
+        "graph_index",
         {
             "collection_name": collection_name,
             "graph_id": graph_id,
-            "llm_config_id": llm_config_id,
-            "template_id": template_id,
-            "max_cluster_size": max_cluster_size,
-            "min_community_size": min_community_size,
-            "summarize_levels": summarize_levels,
             "embedding_provider": embedding_provider,
             "embedding_model": embedding_model,
             "dimension": dimension,
             "vector_db_name": vector_db_name,
             "graph_store": graph_store,
-            "concurrency": concurrency,
         },
-        label=f"{collection_name}:graph_community",
+        label=f"{collection_name}:graph_index",
     )
     return {"success": True, "data": job.to_public_dict()}

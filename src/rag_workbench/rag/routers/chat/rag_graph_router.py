@@ -33,7 +33,7 @@ def _enabled(value: Any) -> bool:
 def _graph_state(retrieval: dict[str, Any], fast_llm: dict[str, Any]) -> tuple[dict[str, bool], dict[str, str]]:
     """Map the stateless QA configuration onto the visual-only topology."""
     rerank = _enabled(retrieval.get("enable_rerank")) and bool(retrieval.get("rerank_model_id"))
-    # G1a：编排存在 retrieval_mode 时按模式路径集判定（旧布尔仅作缺省迁移）
+    # ：编排存在 retrieval_mode 时按模式路径集判定（旧布尔仅作缺省迁移）
     mode = (retrieval.get("retrieval_mode") or "").strip()
     mode_paths = MODE_PATH_SETS.get(mode) if mode else None
     if mode_paths is not None:

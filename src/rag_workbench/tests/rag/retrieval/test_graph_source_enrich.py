@@ -1,4 +1,4 @@
-"""G4 P0-A 图证据源文回捞单测：引用收集 / 拼接去重 / 旋钮 / fail-open。"""
+"""图证据源文回捞单测：引用收集 / 拼接去重 / 旋钮 / fail-open。"""
 from types import SimpleNamespace
 
 from rag_workbench.rag.services.retrieval.graph_source_enrich import (

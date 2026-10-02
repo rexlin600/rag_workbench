@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag_workbench.core.rate_limit import SemaphorePool
 from rag_workbench.engine.embed.factory import EmbeddingStrategyFactory
+from rag_workbench.engine.embed.query_executor import run_query_embedding
 from rag_workbench.engine.rerank.factory import RerankStrategyFactory
 from rag_workbench.engine.sparse_encoder import _tokenize, pick_quota_terms
 from rag_workbench.engine.vector.search.factory import VectorStoreStrategyFactory
@@ -39,6 +40,28 @@ logger = logging.getLogger(__name__)
 # 该值同时传给策略的 httpx timeout（此前 model_config 恒为空 dict，
 # 策略 timeout 永远是代码里的 30s 默认值，环境配置根本进不去）
 RERANK_TIMEOUT_SECONDS = float(os.getenv("RERANK_TIMEOUT_SECONDS", "3"))
+
+_ALIBABA_EMBED_PROVIDERS = {"alibaba", "alibaba_cloud"}
+_ZHIPU_EMBED_PROVIDERS = {"zhipuai", "zhipu_ai", "bigmodel", "z.ai"}
+
+
+def _query_embed_config(provider: str, config: dict) -> dict:
+    """为在线查询覆盖有限预算；离线建库配置不受影响。"""
+    normalized = (provider or "").lower()
+    if normalized in _ALIBABA_EMBED_PROVIDERS:
+        return {
+            **config,
+            "request_timeout": float(os.getenv("EMBED_QUERY_TIMEOUT_ALIBABA", "30")),
+            "max_retries": int(os.getenv("EMBED_QUERY_MAX_RETRIES_ALIBABA", "1")),
+            "short_connection": True,
+        }
+    if normalized in _ZHIPU_EMBED_PROVIDERS:
+        return {
+            **config,
+            "request_timeout": float(os.getenv("EMBED_QUERY_TIMEOUT_ZHIPUAI", "30")),
+            "max_retries": int(os.getenv("EMBED_QUERY_MAX_RETRIES_ZHIPUAI", "1")),
+        }
+    return config
 
 
 class ConfigLoadStrictError(RuntimeError):
@@ -161,7 +184,7 @@ async def search(
     Args:
         recorder: 执行链路记录器；检索各阶段经它发射进度事件并留下
             耗时与分来源计数的 trace 明细。
-        must_recall_items: 调用方预计算的保底证据块（G0 图检索产物）。开启精排时
+        must_recall_items: 调用方预计算的保底证据块（图检索产物）。开启精排时
             并入精排候选池参与打分（保送不绕过排序）；未开精排时置于候选头部
             截入 top_k。与稀疏配额保底同一通道。
     """
@@ -392,7 +415,7 @@ async def search(
     quota_task: Optional[asyncio.Task] = None
 
     if request.graph_only:
-        # 纯图路（G2 local 模式契约）：无向量/稀疏检索，主池为空；
+        # 纯图路（local 模式契约）：无向量/稀疏检索，主池为空；
         # 图证据块经 must-recall 通道在尾部统一汇入（精排池合并 / 头部保送）
         results = []
         skip_similarity_threshold = True
@@ -418,6 +441,9 @@ async def search(
         skip_similarity_threshold = True
         sparse_path_used = True
     else:
+        # 查询链路使用更短的超时/重试预算和短连接。建库链路仍可保留更高重试，
+        # 避免把在线评测的低延迟策略错误施加到大批量离线任务。
+        embed_config = _query_embed_config(request.embedding_provider, embed_config)
         embed_strategy = EmbeddingStrategyFactory.create(
             provider=request.embedding_provider,
             model_name=request.embedding_model,
@@ -426,7 +452,7 @@ async def search(
 
         async def _embed_query():
             async with _get_embed_sem_pool().acquire(request.embedding_provider, "embed"):
-                return await asyncio.to_thread(
+                return await run_query_embedding(
                     embed_strategy.embed, request.query_text, request.dimension or 1024
                 )
 
@@ -729,6 +755,7 @@ async def create_embed_fn(
         except Exception as e:
             logger.warning("[create_embed_fn] 加载嵌入配置失败 错误=%s", e)
 
+    embed_config = _query_embed_config(provider, embed_config)
     embed_strategy = EmbeddingStrategyFactory.create(
         provider=provider,
         model_name=model_name,
@@ -739,7 +766,7 @@ async def create_embed_fn(
     async def _embed(texts: List[str]) -> List[List[float]]:
         # 与 search() 保持一致，embed_batch 也受 Provider Semaphore 门控
         async with _get_embed_sem_pool().acquire(provider, "embed"):
-            return await asyncio.to_thread(embed_strategy.embed_batch, texts, _dim)
+            return await run_query_embedding(embed_strategy.embed_batch, texts, _dim)
 
     _embed._embed_provider = provider
     _embed._embed_model = model_name
