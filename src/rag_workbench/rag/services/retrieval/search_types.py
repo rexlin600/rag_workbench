@@ -46,6 +46,11 @@ class SimilaritySearchRequest(BaseModel):
     # 0 = 关闭。仅在 enable_hybrid_search / sparse_only 时生效
     sparse_quota_terms: int = Field(2, ge=0, le=10, description="稀疏配额挑词数，0 关闭")
     sparse_quota_top_k: int = Field(3, ge=1, le=20, description="每个配额词保底拼入的命中条数")
+    # 加权 RRF：各召回路融合权重（模式=召回面，权重=融合先验，两者分层）。
+    # 1.0 为等权（与等权 RRF 行为一致）；图证据块走 must-recall 保送通道，
+    # 不参与 RRF 权重竞争
+    dense_weight: float = Field(1.0, ge=0.0, le=10.0, description="稠密路 RRF 融合权重")
+    sparse_weight: float = Field(1.0, ge=0.0, le=10.0, description="稀疏路 RRF 融合权重")
     rerank_provider: Optional[str] = None
     rerank_model: Optional[str] = None
     recall_top_k: Optional[int] = Field(50, ge=1, le=1000)

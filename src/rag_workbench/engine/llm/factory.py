@@ -235,7 +235,9 @@ def _get_or_build_chat_model(llm_config: LLMConfigLike, fresh: bool = False) -> 
         extra_headers = dict(llm_config.extra_headers or {}) or None
 
         provider_lower = (getattr(llm_config, "provider", "") or "").lower()
-        if provider_lower in _ALIBABA_PROVIDERS:
+        if provider_lower in _ALIBABA_PROVIDERS and not getattr(
+            llm_config, "disable_incremental_output", False
+        ):
             provider_extra["incremental_output"] = True
 
         ctor_kwargs: Dict[str, Any] = dict(
@@ -247,11 +249,28 @@ def _get_or_build_chat_model(llm_config: LLMConfigLike, fresh: bool = False) -> 
         )
         # 显式钉死 SDK 重试与超时预算，避免依赖升级改变默认值。90s×2 次尝试
         # （max_retries=1）约 181s，给题级总预算留下检索和降级空间。
-        request_timeout = float(os.getenv("LLM_REQUEST_TIMEOUT_SECONDS", "90"))
+        request_timeout_override = getattr(llm_config, "request_timeout_override", None)
+        has_timeout_override = isinstance(request_timeout_override, (int, float)) and not isinstance(
+            request_timeout_override, bool
+        )
+        request_timeout = (
+            float(request_timeout_override)
+            if has_timeout_override
+            else float(os.getenv("LLM_REQUEST_TIMEOUT_SECONDS", "90"))
+        )
         ctor_kwargs.setdefault("request_timeout", request_timeout)
         # timeout 是当前 langchain-openai 的兼容别名；两者同值避免版本差异。
         ctor_kwargs.setdefault("timeout", request_timeout)
-        ctor_kwargs.setdefault("max_retries", int(os.getenv("LLM_MAX_RETRIES", "1")))
+        max_retries_override = getattr(llm_config, "max_retries_override", None)
+        has_retries_override = isinstance(max_retries_override, int) and not isinstance(
+            max_retries_override, bool
+        )
+        max_retries = (
+            int(max_retries_override)
+            if has_retries_override
+            else int(os.getenv("LLM_MAX_RETRIES", "1"))
+        )
+        ctor_kwargs.setdefault("max_retries", max_retries)
         normalized_base_url = _normalize_base_url(llm_config.base_url)
         if normalized_base_url:
             ctor_kwargs["base_url"] = normalized_base_url

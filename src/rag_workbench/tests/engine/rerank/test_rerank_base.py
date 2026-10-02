@@ -101,7 +101,7 @@ class TestBaseRerankStrategy:
         ]
 
         with patch("rag_workbench.engine.rerank.base.count_llm_tokens", return_value=10):
-            response = asyncio.get_event_loop().run_until_complete(
+            response = asyncio.run(
                 strategy.rerank("test query", search_results)
             )
 
@@ -112,7 +112,7 @@ class TestBaseRerankStrategy:
         strategy = _make_concrete_strategy(rerank_impl_results=[])
 
         with patch("rag_workbench.engine.rerank.base.count_llm_tokens", return_value=0):
-            response = asyncio.get_event_loop().run_until_complete(
+            response = asyncio.run(
                 strategy.rerank("query", [])
             )
 

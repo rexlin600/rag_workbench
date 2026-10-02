@@ -5,6 +5,8 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from rag_workbench.rag.graph.pipeline_steps import RetrievalMode
+
 # ── 场景级 LLM 配置 ──────────────────────────────────────────────────────────
 
 
@@ -56,6 +58,21 @@ class AdaptiveRoutingConfig(BaseModel):
     direct_generation_prompt_template_id: Optional[int] = Field(
         None,
         description="直接生成路径使用的提示词模板 ID；使用本次选择的应答模型",
+    )
+
+
+class ModeRoutingConfig(BaseModel):
+    """规划器路由配置：请求未显式指定检索模式时按问题特征自动选模式"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = Field(
+        default=False,
+        description=(
+            "启用规划器路由（零 LLM 往返的规则路由）：宏观/全局题 → global，"
+            "关系/多跳题 → graph，其余跟随编排默认 hybrid。仅对未显式指定 "
+            "retrieval_mode 的请求生效；路由值仍走可用性收缩与 fail-open"
+        ),
     )
 
 
@@ -230,9 +247,7 @@ class RetrievalConfig(BaseModel):
         description="精排分数阈值（仅非混合路径；与向量相似度量纲无关）",
     )
     enable_hybrid_search: bool = Field(False, description="启用混合检索（向量 + 稀疏 RRF 融合）；retrieval_mode 引入后仅作迁移来源，语义以 retrieval_mode 为准")
-    retrieval_mode: Literal[
-        "vector", "hybrid", "local", "global", "graph", "mix"
-    ] = Field(
+    retrieval_mode: RetrievalMode = Field(
         "hybrid",
         description="检索模式（路径预设）：vector=纯向量；hybrid=稠密+稀疏（默认，v2 基线口径）；local/global/graph 为图路径预设；mix=全路径",
     )
@@ -298,6 +313,14 @@ class RetrievalConfig(BaseModel):
         3, ge=1, le=20,
         description="每个配额词保底拼入候选池的命中条数",
     )
+    dense_weight: float = Field(
+        1.0, ge=0.0, le=10.0,
+        description="加权 RRF：稠密路融合权重；1.0=等权（v2 基线口径）。模式决定开哪些路，权重只决定多路合并时各路的排序先验",
+    )
+    sparse_weight: float = Field(
+        1.0, ge=0.0, le=10.0,
+        description="加权 RRF：稀疏路融合权重；1.0=等权。图证据块走 must-recall 保送通道，不受此权重影响",
+    )
     rewrite_scene: Optional[RewriteSceneConfig] = Field(None, description="查询重写场景配置")
     enable_parent_context: bool = Field(
         False,
@@ -320,6 +343,7 @@ class RetrievalConfig(BaseModel):
         description="full 模式单个父块注入的 token 上限，超出从章首截断",
     )
     adaptive_routing: Optional[AdaptiveRoutingConfig] = Field(None, description="自适应路由配置（no_retrieval/web_search 意图）")
+    mode_routing: Optional[ModeRoutingConfig] = Field(None, description="规划器路由配置（按问题特征自动选检索模式；仅请求未显式指定时生效）")
     web_search_fallback: Optional[WebSearchFallbackConfig] = Field(None, description="Mode A: Web Search 降级配置")
 
     @model_validator(mode="before")

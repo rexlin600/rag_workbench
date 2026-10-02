@@ -17,6 +17,9 @@ execute_run() 作为 asyncio background task 执行，采用生产者-消费者�
   EVAL_QA_ITEM_TIMEOUT=500       — 单题 QA 超时秒数
   EVAL_QA_ATTEMPT_TIMEOUT=240    — 单次尝试预算，默认给一次重试留出空间
   EVAL_QA_MAX_ATTEMPTS=2         — 单题最大尝试次数
+  EVAL_QA_CONCURRENCY=8          — 单个 run 同时执行的 QA 题数
+  EVAL_SCORE_ITEM_TIMEOUT=360    — 单题 RAGAS 全部指标的总预算秒数
+  EVAL_RAGAS_MAX_CONTEXTS=8      — 单题送入 RAGAS 上下文指标的最多证据数
   EVAL_QA_ERROR_RATE_THRESHOLD=.2 — 超过该 QA 错误率时 run 标记 failed
 
   连接池容量说明：_ask_one() 中 QA 会话在整个问答链路（含 LLM/检索调用）期间
@@ -24,7 +27,7 @@ execute_run() 作为 asyncio background task 执行，采用生产者-消费者�
   core/rate_limit/provider_concurrency.py，目前最高 20）+ 评分 worker 数 + 少量
   余量，否则会出现 QueuePool limit reached 报错，进而触发检索服务里的
   "加载嵌入配置失败，使用默认配置" 静默降级，污染评测结果。
-  RAGAS_TIMEOUT / RAGAS_MAX_RETRIES — 单题 evaluate 内 LLM 调用参数
+  RAGAS_TIMEOUT=90 / RAGAS_MAX_RETRIES=0 — 单题指标 LLM 调用参数
 """
 
 from __future__ import annotations
@@ -38,7 +41,7 @@ import re
 import time
 from datetime import datetime
 from types import SimpleNamespace
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Tuple
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -59,6 +62,17 @@ _METRIC_KEYS: List[str] = [
     "context_precision",
     "context_recall",
 ]
+
+
+def _positive_int_env(name: str, default: int, maximum: Optional[int] = None) -> int:
+    raw = os.getenv(name)
+    try:
+        value = int(raw) if raw is not None and raw.strip() else default
+    except ValueError:
+        logger.warning("[EvalRun] %s=%r 非法，使用默认值 %d", name, raw, default)
+        value = default
+    value = max(1, value)
+    return min(value, maximum) if maximum is not None else value
 
 
 class _EvalProgressTracker:
@@ -252,6 +266,30 @@ async def _run_qa_with_retries(
         int((time.monotonic() - started_at) * 1000),
         attempts_made,
     )
+
+
+async def _bounded_async_map(
+    func: Callable[[Any], Awaitable[Any]],
+    values: List[Any],
+    concurrency: int,
+) -> List[Any]:
+    """固定 worker 数量执行异步映射，避免为大评测集一次性创建全部 Task。"""
+    if not values:
+        return []
+    results: List[Any] = [None] * len(values)
+    iterator = iter(enumerate(values))
+
+    async def _worker() -> None:
+        while True:
+            try:
+                index, value = next(iterator)
+            except StopIteration:
+                return
+            results[index] = await func(value)
+
+    worker_count = min(max(1, concurrency), len(values))
+    await asyncio.gather(*(_worker() for _ in range(worker_count)))
+    return results
 
 
 class EvalRunNotRetryableError(Exception):
@@ -449,12 +487,70 @@ def _safe_score(v: Any) -> Optional[float]:
         return None
 
 
+def _ragas_llm_snapshot(llm_cfg: Any) -> Dict[str, Any]:
+    """只提取子进程重建 Judge 所需的无密钥配置。"""
+    fields = (
+        "id", "provider", "model_name", "base_url", "api_key_env",
+        "default_parameters", "provider_extra", "extra_headers",
+    )
+    snapshot = {field: getattr(llm_cfg, field, None) for field in fields}
+    snapshot["default_parameters"] = dict(snapshot["default_parameters"] or {})
+    snapshot["provider_extra"] = dict(snapshot["provider_extra"] or {})
+    snapshot["extra_headers"] = (
+        dict(snapshot["extra_headers"]) if snapshot["extra_headers"] else None
+    )
+    return snapshot
+
+
+def _ragas_prompt_snapshot(template: Any) -> Dict[str, Any]:
+    """将运行时模板转为 spawn 子进程可传递的纯数据。"""
+    fields = (
+        "id", "template_code", "template_name", "template_type", "language",
+        "version", "system_prompt", "user_prompt_template", "variables",
+        "example_input", "example_output", "description", "is_enabled", "deleted_flag",
+    )
+    snapshot = {field: getattr(template, field) for field in fields}
+    snapshot["variables"] = dict(snapshot["variables"] or {})
+    snapshot["example_input"] = (
+        dict(snapshot["example_input"]) if snapshot["example_input"] else None
+    )
+    return snapshot
+
+
+def _expected_ragas_metric_keys(
+    *, include_context_metrics: bool, has_embeddings: bool,
+) -> List[str]:
+    keys: List[str] = []
+    if include_context_metrics:
+        keys.extend(("faithfulness", "context_precision", "context_recall"))
+    if has_embeddings:
+        keys.append("answer_relevancy")
+    return keys
+
+
+def _missing_ragas_metrics(
+    scores: Dict[str, Optional[float]], metric_keys: Iterable[str]
+) -> List[str]:
+    """返回未产出分值的 RAGAS 指标。
+
+    ragas 会在某个内部 Job 超时后继续返回其余 Job 的结果；若不检查完整性，
+    UI 会把只有两项分数的题标成「已评分」，并以部分平均值污染 run 聚合。
+    """
+    return [key for key in metric_keys if scores.get(key) is None]
+
+
 def _qa_error_message(row: Dict[str, Any]) -> Optional[str]:
     """单题写入详情时的错误文案：仅记录 QA 调用失败。"""
     err = row.get("error")
     if err:
         return str(err)[:300]
     return None
+
+
+def _is_timeout_message(message: Optional[str]) -> bool:
+    """将可识别的调用预算耗尽与普通异常分成不同的用户可见终态。"""
+    text = (message or "").lower()
+    return "超时" in text or "timeout" in text or "timed out" in text
 
 
 _CITATION_MARKER_RE = re.compile(r"\[doc:(\d+)\]", re.IGNORECASE)
@@ -486,6 +582,13 @@ def _build_run_item(
     scores = scores or {}
     markers, citation_valid = _citation_stats(row.get("answer") or "", row.get("contexts") or [])
     latency_ms = row.get("latency_ms")
+    qa_error = _qa_error_message(row)
+    item_status = (
+        "timeout" if qa_error and _is_timeout_message(qa_error)
+        else "error" if qa_error
+        else "scored" if scores
+        else "pending_score"
+    )
     return EvalRunItem(
         eval_run_id=run_id,
         eval_set_item_id=item.id,
@@ -503,7 +606,8 @@ def _build_run_item(
         qa_latency_ms=int(latency_ms) if latency_ms is not None else None,
         citation_markers=markers,
         citation_valid=citation_valid,
-        error_message=_qa_error_message(row),
+        error_message=qa_error,
+        status=item_status,
     )
 
 
@@ -562,6 +666,7 @@ async def _upsert_run_item(session: AsyncSession, run_id: int, row: Dict[str, An
         existing.citation_markers = built.citation_markers
         existing.citation_valid = built.citation_valid
         existing.error_message = built.error_message
+        existing.status = built.status
         existing.faithfulness = None
         existing.answer_relevancy = None
         existing.context_precision = None
@@ -667,6 +772,7 @@ class EvalRunService(BaseService):
         self,
         eval_set_id: int,
         name: Optional[str] = None,
+        priority: int = 0,
         llm_config_id: Optional[int] = None,
         collection_config: Optional[Dict[str, Any]] = None,
         sample_config: Optional[Dict[str, Any]] = None,
@@ -677,6 +783,7 @@ class EvalRunService(BaseService):
         run = EvalRun(
             eval_set_id=eval_set_id,
             name=name,
+            priority=priority,
             llm_config_id=llm_config_id,
             collection_config=collection_config,
             sample_config=sample_config,
@@ -756,6 +863,7 @@ class EvalRunService(BaseService):
                 ragas_score=None,
                 item_tokens_used=0,
                 error_message=None,
+                status="pending_answer",
             )
         )
         await self.session.commit()
@@ -881,13 +989,16 @@ async def _inner_do_execute_run(
     sample_method: Optional[str],
     sample_size: Optional[int],
 ) -> None:
-    from rag_workbench.core.rate_limit import SemaphorePool, get_concurrency_limit
-    from rag_workbench.engine.embed.factory import EmbeddingStrategyFactory
-    from rag_workbench.engine.eval.metrics import build_offline_metrics
-    from rag_workbench.engine.eval.ragas_adapters import build_ragas_embeddings, build_ragas_llm
+    from rag_workbench.core.rate_limit import get_concurrency_limit
+    from rag_workbench.engine.eval.ragas_sandbox import (
+        RagasSandboxTimeout,
+        aevaluate_in_sandbox,
+    )
     from rag_workbench.models.embedding_config import EmbeddingConfig
     from rag_workbench.models.llm_config import LLMConfig
-    from rag_workbench.rag.services.configuration.required_prompt_template_service import require_prompt_template
+    from rag_workbench.rag.services.configuration.required_prompt_template_service import (
+        require_prompt_template,
+    )
     from rag_workbench.utils.app_context_util import get_async_session_local
 
     AsyncSessionLocal = get_async_session_local()
@@ -1002,18 +1113,22 @@ async def _inner_do_execute_run(
 
     # ── Provider-Aware 并发限制 ────────────────────────────────────────────────
     llm_provider: str = (llm_cfg.provider or "unknown").lower()
-    qa_concurrency = get_concurrency_limit(llm_provider, "llm")
+    judge_concurrency = get_concurrency_limit(llm_provider, "llm")
+    # 评测 worker 内严格串行，避免 QA / 图路 / RAGAS 争抢同一 Provider。
+    qa_concurrency = _positive_int_env("EVAL_QA_CONCURRENCY", 1, maximum=1)
     logger.info(
-        "[EvalRun] run_id=%d Provider=%s QA并发数=%d（可通过 LLM_CONCURRENCY_%s 覆盖）",
-        run_id, llm_provider, qa_concurrency, llm_provider.upper(),
+        "[EvalRun] run_id=%d QA流水线并发=%d Judge=%s Judge进程级并发=%d",
+        run_id, qa_concurrency, llm_provider, judge_concurrency,
     )
-    eval_sem_pool = SemaphorePool()
 
     # Judge 参数覆盖：创建 run 时从「评测 LLM」编排分区快照（缺省空 dict）
     judge_llm_parameters: Dict[str, Any] = dict(run.judge_llm_parameters or {})
 
-    ragas_llm = build_ragas_llm(llm_cfg, param_overrides=judge_llm_parameters)
-    ragas_emb = None
+    # RAGAS 评分运行在可硬终止的 spawn 子进程中。这里仅构造可序列化快照，
+    # 禁止在父 worker 预先创建 HTTP 客户端或 embedding 策略，以免超时后遗留
+    # 无法取消的连接/线程。
+    ragas_llm_snapshot = _ragas_llm_snapshot(llm_cfg)
+    ragas_embedding_payload: Optional[Dict[str, Any]] = None
     if embed_cfg:
         extra = embed_cfg.model_config_extra or {}
         if not isinstance(extra, dict):
@@ -1027,14 +1142,33 @@ async def _inner_do_execute_run(
             "base_url": embed_cfg.base_url,
             "api_key_env": embed_cfg.api_key_env,
         }
-        ragas_emb = build_ragas_embeddings(
-            EmbeddingStrategyFactory.create(
-                provider=embed_cfg.provider,
-                model_name=embed_cfg.model_name,
-                model_config=embed_model_config,
-            ),
-            embed_dimension,
-        )
+        embed_provider_lower = (embed_cfg.provider or "").lower()
+        if embed_provider_lower in {"alibaba", "alibaba_cloud", "aliyun", "dashscope"}:
+            embed_model_config.update({
+                "request_timeout": float(
+                    os.getenv("EMBED_QUERY_TIMEOUT_ALIBABA", "30")
+                ),
+                "max_retries": int(
+                    os.getenv("EMBED_QUERY_MAX_RETRIES_ALIBABA", "1")
+                ),
+                "short_connection": True,
+            })
+        elif embed_provider_lower in {"zhipuai", "zhipu_ai", "bigmodel", "z.ai"}:
+            embed_model_config.update({
+                "request_timeout": float(
+                    os.getenv("EMBED_QUERY_TIMEOUT_ZHIPUAI", "30")
+                ),
+                "max_retries": int(
+                    os.getenv("EMBED_QUERY_MAX_RETRIES_ZHIPUAI", "1")
+                ),
+            })
+        ragas_embedding_payload = {
+            "provider": embed_cfg.provider,
+            "model_name": embed_cfg.model_name,
+            "model_config": embed_model_config,
+            "dimension": embed_dimension,
+        }
+    ragas_prompt_snapshot = _ragas_prompt_snapshot(eval_prompt_template)
 
     # ── 标记 running，并先写入题目 stub，避免中断后只剩部分明细 ──────────────
     async with AsyncSessionLocal() as session:
@@ -1047,28 +1181,35 @@ async def _inner_do_execute_run(
 
     # ── 生产者-消费者：QA 入队 → 评分 worker 单题 evaluate ────────────────────
     #
-    # ragas>=0.3 提供原生异步 aevaluate()：不再对 asyncio.run / 事件循环 policy
-    # 做全局 nest_asyncio monkeypatch（旧版 evaluate() 在 0.2.x 上导入时即
-    # unconditional 打 nest_asyncio.apply()，配合 asyncio.to_thread 共享默认
-    # 线程池被反复复用的工作线程，会在高并发评分下偶发
-    # RuntimeError('cannot schedule new futures after shutdown')，导致整题
-    # 拿不到任何指标分）。直接 await aevaluate() 在当前 eval loop 内并发运行，
-    # 无需再借助线程池隔离或重试兜底。
-
-    from ragas import EvaluationDataset, aevaluate
-    from ragas.run_config import RunConfig
+    # ragas>=0.3 提供原生异步 aevaluate()。但其内部 SDK/子任务可能在收到
+    # asyncio 取消后继续等待，因此每个评分仍放进独立 spawn 子进程：父 worker
+    # 可在总预算到期时硬终止，避免一个评分冻结整个任务队列。
 
     QARow = Dict[str, Any]
-    _QA_ITEM_TIMEOUT = max(1, int(os.getenv("EVAL_QA_ITEM_TIMEOUT", "500")))
-    _QA_ATTEMPT_TIMEOUT = max(
-        0.1, float(os.getenv("EVAL_QA_ATTEMPT_TIMEOUT", "240"))
+    # 这些是评测系统的安全上限，而非由部署环境任意放大的容量旋钮。曾有
+    # worker 将它们覆盖成 1200s/1800s，导致已经失效的题目长期占住调度者。
+    _QA_ITEM_TIMEOUT = min(
+        500, max(1, int(os.getenv("EVAL_QA_ITEM_TIMEOUT", "500")))
     )
-    _QA_MAX_ATTEMPTS = max(1, int(os.getenv("EVAL_QA_MAX_ATTEMPTS", "2")))
+    _QA_ATTEMPT_TIMEOUT = min(
+        240.0, max(0.1, float(os.getenv("EVAL_QA_ATTEMPT_TIMEOUT", "240")))
+    )
+    _QA_MAX_ATTEMPTS = min(
+        2, max(1, int(os.getenv("EVAL_QA_MAX_ATTEMPTS", "2")))
+    )
     _QA_RETRY_DELAY = max(0.0, float(os.getenv("EVAL_QA_RETRY_DELAY", "1")))
-    _score_concurrency = int(
-        os.getenv("EVAL_SCORE_CONCURRENCY", str(max(1, qa_concurrency)))
+    _SCORE_ITEM_TIMEOUT = min(
+        360.0, max(30.0, float(os.getenv("EVAL_SCORE_ITEM_TIMEOUT", "360")))
     )
-    score_queue: asyncio.Queue = asyncio.Queue()
+    # ContextPrecision 会逐条上下文调用 Judge；把 20~50 条完整检索结果直接
+    # 交给它会使“单题评分”退化成分钟级串行任务。评测 QA 仍使用全量 top-k，
+    # 这里只限制评分抽样，且固定取相关度排序靠前的证据以保证可复现。
+    _RAGAS_MAX_CONTEXTS = min(
+        12, max(1, int(os.getenv("EVAL_RAGAS_MAX_CONTEXTS", "8")))
+    )
+    _score_concurrency = _positive_int_env("EVAL_SCORE_CONCURRENCY", 1, maximum=1)
+    # QA 阶段结束后才开始评分；队列只允许一题在途。
+    score_queue: asyncio.Queue = asyncio.Queue(maxsize=1)
     scores_acc: Dict[str, List[float]] = {k: [] for k in _METRIC_KEYS}
     scores_acc["ragas_score"] = []
     score_fail_count = 0
@@ -1079,21 +1220,31 @@ async def _inner_do_execute_run(
         row: QARow,
         scores: Dict[str, Optional[float]],
         error_message: Optional[str] = None,
+        terminal_status: Optional[str] = None,
     ) -> None:
         async with AsyncSessionLocal() as session:
             if run_item_id:
                 values = _score_update_values(scores)
                 if error_message is not None:
                     values["error_message"] = error_message
+                values["status"] = (
+                    terminal_status or ("error" if error_message is not None else "scored")
+                )
                 await session.execute(
                     update(EvalRunItem)
                     .where(EvalRunItem.id == run_item_id)
                     .values(**values)
                 )
+                await session.execute(
+                    update(EvalRun)
+                    .where(EvalRun.id == run_id)
+                    .values(scored_items=EvalRun.scored_items + 1)
+                )
             else:
                 built = _build_run_item(run_id, row, scores)
                 if error_message is not None:
                     built.error_message = error_message
+                    built.status = terminal_status or "error"
                 session.add(built)
             await session.commit()
 
@@ -1104,15 +1255,15 @@ async def _inner_do_execute_run(
         run_item_id = job.get("run_item_id")
         item = row["item"]
         try:
-            # 并行 worker 各自新建指标，避免共享 RAGAS metric 内部状态
-            has_contexts = bool(row["contexts"])
-            metrics_map = build_offline_metrics(
-                ragas_llm,
-                ragas_emb,
-                eval_prompt_template=eval_prompt_template,
+            # 指标与客户端在隔离子进程内新建：RAGAS/SDK 不响应 asyncio 取消时，
+            # 父 worker 仍能在题级预算到期后硬终止子进程。
+            score_contexts = list(row["contexts"] or [])[:_RAGAS_MAX_CONTEXTS]
+            has_contexts = bool(score_contexts)
+            metric_keys = _expected_ragas_metric_keys(
                 include_context_metrics=has_contexts,
+                has_embeddings=ragas_embedding_payload is not None,
             )
-            if not metrics_map:
+            if not metric_keys:
                 scores = dict.fromkeys(_METRIC_KEYS)
                 scores["ragas_score"] = 0.0
                 await _persist_scores(
@@ -1128,24 +1279,64 @@ async def _inner_do_execute_run(
                 "reference": item.ground_truth,
             }
             if has_contexts:
-                sample["retrieved_contexts"] = row["contexts"]
-            ragas_dataset = EvaluationDataset.from_list([sample])
-            ragas_result = await aevaluate(
-                dataset=ragas_dataset,
-                metrics=list(metrics_map.values()),
-                run_config=RunConfig(
-                    timeout=int(os.getenv("RAGAS_TIMEOUT", "300")),
-                    max_retries=int(os.getenv("RAGAS_MAX_RETRIES", "1")),
-                    max_workers=1,
-                ),
-                show_progress=False,
+                sample["retrieved_contexts"] = score_contexts
+            if len(row["contexts"] or []) > len(score_contexts):
+                logger.info(
+                    "[EvalRun] run_id=%d item_id=%d RAGAS上下文截断 %d→%d",
+                    run_id, item.id, len(row["contexts"]), len(score_contexts),
+                )
+            # RAGAS 在 max_workers=1 时会按指标串行调用模型。把单次请求和
+            # 重试的理论上界切分进题级总预算，避免一个环境变量（例如 900s）
+            # 让单题评分无视 360s 总预算。沙箱父进程是最终的硬终止保险。
+            ragas_retries = min(
+                1, max(0, int(os.getenv("RAGAS_MAX_RETRIES", "0")))
             )
-            item_scores = ragas_result.scores[0] if ragas_result.scores else {}
+            configured_ragas_timeout = max(1, int(os.getenv("RAGAS_TIMEOUT", "90")))
+            request_slots = max(1, len(metric_keys) * (ragas_retries + 1))
+            budgeted_ragas_timeout = max(
+                10,
+                int(max(10.0, _SCORE_ITEM_TIMEOUT - 10.0) / request_slots),
+            )
+            ragas_request_timeout = min(configured_ragas_timeout, budgeted_ragas_timeout)
+            logger.info(
+                "[EvalRun] run_id=%d item_id=%d RAGAS预算 总=%.0fs 单请求=%ds 重试=%d 指标=%d",
+                run_id, item.id, _SCORE_ITEM_TIMEOUT, ragas_request_timeout,
+                ragas_retries, len(metric_keys),
+            )
+            item_scores = await aevaluate_in_sandbox(
+                sample=sample,
+                llm_config=ragas_llm_snapshot,
+                judge_llm_parameters=judge_llm_parameters,
+                prompt_template=ragas_prompt_snapshot,
+                embedding=ragas_embedding_payload,
+                include_context_metrics=has_contexts,
+                request_timeout=ragas_request_timeout,
+                max_retries=ragas_retries,
+                total_timeout=_SCORE_ITEM_TIMEOUT,
+            )
             scores: Dict[str, Optional[float]] = {
-                key: _safe_score(item_scores.get(key)) for key in metrics_map
+                key: _safe_score(item_scores.get(key)) for key in metric_keys
             }
             for key in _METRIC_KEYS:
                 scores.setdefault(key, None)
+            missing_metrics = _missing_ragas_metrics(scores, metric_keys)
+            if missing_metrics:
+                # RAGAS 会吞掉单个 Job 的异常并返回部分结果。部分结果可保留供
+                # 排障，但不能作为完成评分参与 run 聚合或在 UI 中伪装为已评分。
+                scores["ragas_score"] = None
+                await _persist_scores(
+                    run_item_id,
+                    row,
+                    scores,
+                    error_message=(
+                        "RAGAS 评分不完整（缺少指标："
+                        + ", ".join(missing_metrics)
+                        + "）"
+                    ),
+                )
+                async with scores_lock:
+                    score_fail_count += 1
+                return
             scores["ragas_score"] = compute_ragas_score(scores)
             await _persist_scores(run_item_id, row, scores)
 
@@ -1156,6 +1347,21 @@ async def _inner_do_execute_run(
                         scores_acc[key].append(val)
                 # LightRAG：仅成功写出 metrics 的题计入综合分均值
                 scores_acc["ragas_score"].append(float(scores["ragas_score"]))
+        except (asyncio.TimeoutError, RagasSandboxTimeout):
+            err = f"RAGAS 评分超时（总预算 {_SCORE_ITEM_TIMEOUT:.0f}s）"
+            logger.error("[EvalRun] run_id=%d item_id=%d %s", run_id, item.id, err)
+            scores = dict.fromkeys(_METRIC_KEYS)
+            scores["ragas_score"] = 0.0
+            prior = row.get("error")
+            await _persist_scores(
+                run_item_id,
+                row,
+                scores,
+                error_message=(str(prior)[:300] if prior else err),
+                terminal_status="timeout",
+            )
+            async with scores_lock:
+                score_fail_count += 1
         except Exception as e:
             err = f"RAGAS 评分失败：{str(e)[:300]}"
             logger.error("[EvalRun] run_id=%d item_id=%d %s", run_id, item.id, err)
@@ -1184,7 +1390,9 @@ async def _inner_do_execute_run(
 
     async def _ask_one(item: EvalSetItem) -> QARow:
         """单题 QA：答完落库；有有效最终答案即入评分队列。"""
-        async with eval_sem_pool.acquire(llm_provider, "llm"):
+        # 实际 LLM/Embedding/Rerank 调用在各服务入口按真实 provider 使用
+        # 进程级 semaphore；这里仅承担单个 run 的流水线并发上限。
+        async with qa_run_semaphore:
             async def _attempt(progress_callback: Any):
                 result = await _ask_question(
                     item.question,
@@ -1266,36 +1474,48 @@ async def _inner_do_execute_run(
         try:
             async with AsyncSessionLocal() as _sess:
                 run_item_id = await _upsert_run_item(_sess, run_id, row)
+                values = {
+                    "eval_tokens_used": EvalRun.eval_tokens_used + row["tokens_used"],
+                }
+                # QA 异常不会进入评分阶段，但已是题目终态，计入任务进度。
+                if row["error"]:
+                    values["scored_items"] = EvalRun.scored_items + 1
                 await _sess.execute(
                     update(EvalRun)
                     .where(EvalRun.id == run_id)
-                    .values(
-                        scored_items=EvalRun.scored_items + 1,
-                        eval_tokens_used=EvalRun.eval_tokens_used + row["tokens_used"],
-                    )
+                    .values(**values)
                 )
                 await _sess.commit()
         except Exception as persist_err:
             logger.warning("[EvalRun] item_id=%d 即时落库失败: %s", item.id, persist_err)
 
         row["run_item_id"] = run_item_id
-        if row["answer"] and run_item_id is not None:
-            await score_queue.put({"row": row, "run_item_id": run_item_id})
         return row
 
     _pipeline_start = time.time()
+    qa_run_semaphore = asyncio.Semaphore(qa_concurrency)
+    logger.info(
+        "[EvalRun] run_id=%d 串行流水线启动：QA并发=%d 评分worker=%d 评分队列容量=%d "
+        "指标构建依赖 embedding=%s",
+        run_id,
+        qa_concurrency,
+        _score_concurrency,
+        score_queue.maxsize,
+        bool(ragas_embedding_payload),
+    )
+
+    qa_rows: List[QARow] = list(
+        await _bounded_async_map(_ask_one, items, qa_concurrency)
+    )
+    # Phase 1 已全部落库后才执行 Phase 2：题目稳定经历
+    # pending_answer → pending_score → scored/error，QA 与评分不会并发争抢依赖。
     workers = [
         asyncio.create_task(_score_worker(i))
         for i in range(_score_concurrency)
     ]
-    logger.info(
-        "[EvalRun] run_id=%d 流水线启动：QA并发=%d 评分worker=%d 指标构建依赖 embedding=%s",
-        run_id, qa_concurrency, _score_concurrency, bool(ragas_emb),
-    )
-
-    qa_rows: List[QARow] = list(
-        await asyncio.gather(*[_ask_one(item) for item in items])
-    )
+    for row in qa_rows:
+        if row.get("answer") and row.get("run_item_id") is not None:
+            await score_queue.put({"row": row, "run_item_id": row["run_item_id"]})
     for _ in range(_score_concurrency):
         await score_queue.put(_SCORE_SENTINEL)
     await asyncio.gather(*workers)
@@ -1324,7 +1544,9 @@ async def _inner_do_execute_run(
 
     async with AsyncSessionLocal() as session:
         run_obj = (await session.execute(select(EvalRun).where(EvalRun.id == run_id))).scalar_one()
-        run_obj.status = "failed" if qa_gate_failed else "done"
+        # 题级状态已可精确表达 QA / 评分错误；run 级也必须反映不可用于
+        # 指标对比的结果，不能在唯一题评分失败时仍显示「完成」。
+        run_obj.status = "failed" if qa_gate_failed or score_fail_count else "done"
         run_obj.avg_faithfulness = _avg(scores_acc["faithfulness"])
         run_obj.avg_answer_relevancy = _avg(scores_acc["answer_relevancy"])
         run_obj.avg_context_precision = _avg(scores_acc["context_precision"])

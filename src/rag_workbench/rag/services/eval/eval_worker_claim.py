@@ -25,6 +25,9 @@ logger = logging.getLogger(__name__)
 
 # 心跳超时视为执行进程死亡：心跳 15s 一刷，5 分钟阈值足够宽裕
 STALE_THRESHOLD = timedelta(minutes=5)
+# 与启动迁移锁分开：这个锁贯穿 worker 生命周期，确保评测与图谱任务只有一个
+# 调度者。任务领取本身仍保留 SKIP LOCKED，兼容历史多 worker 部署。
+WORKER_SCHEDULER_LOCK_KEY = 94003
 
 
 def _now() -> datetime:
@@ -33,12 +36,41 @@ def _now() -> datetime:
     return datetime.now()
 
 
+def acquire_scheduler_lock(session: Session) -> bool:
+    """尝试取得跨进程的后台任务调度锁。
+
+    PostgreSQL 使用 session advisory lock，调用方必须持有该 Session 到 worker
+    退出；sqlite 开发/单测不存在跨进程锁，返回 True 保持兼容。
+    """
+    if session.bind is None or session.bind.dialect.name != "postgresql":
+        return True
+    from sqlalchemy import text
+
+    acquired = bool(
+        session.execute(
+            text("SELECT pg_try_advisory_lock(:key)"),
+            {"key": WORKER_SCHEDULER_LOCK_KEY},
+        ).scalar()
+    )
+    session.commit()
+    return acquired
+
+
+def release_scheduler_lock(session: Session) -> None:
+    if session.bind is None or session.bind.dialect.name != "postgresql":
+        return
+    from sqlalchemy import text
+
+    session.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": WORKER_SCHEDULER_LOCK_KEY})
+    session.commit()
+
+
 def claim_next_run(session: Session, worker_id: str) -> Optional[dict]:
     """领取一条 pending 评测。返回 {id, sample_method, sample_size} 或 None。"""
     base_stmt = (
         select(EvalRun.id, EvalRun.sample_config)
         .where(EvalRun.status == "pending", EvalRun.deleted_flag.is_(False))
-        .order_by(EvalRun.id)
+        .order_by(EvalRun.priority.desc(), EvalRun.created_at.asc(), EvalRun.id.asc())
         .limit(1)
     )
     row = None
@@ -66,6 +98,18 @@ def claim_next_run(session: Session, worker_id: str) -> Optional[dict]:
     sample_method = (row.sample_config or {}).get("method")
     sample_size = (row.sample_config or {}).get("size")
     return {"id": row.id, "sample_method": sample_method, "sample_size": sample_size}
+
+
+def has_pending_or_running_eval(session: Session) -> bool:
+    """评测优先于图谱后台任务：任一排队/运行评测存在即占用 worker。"""
+    return session.execute(
+        select(EvalRun.id)
+        .where(
+            EvalRun.status.in_(("pending", "running")),
+            EvalRun.deleted_flag.is_(False),
+        )
+        .limit(1)
+    ).first() is not None
 
 
 def fail_stale_runs(session: Session) -> int:

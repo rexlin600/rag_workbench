@@ -3,11 +3,11 @@ LLMRunnable — 项目内 LLM 门面类
 
 调用方只依赖此类，不直接接触 langchain。
 
-全局 LLM 并发限制（可选，默认不启用）：
-  通过环境变量 LLM_GLOBAL_RATE_LIMIT_ENABLED=true 开启。
+全局 LLM 并发限制（默认启用）：
+  可通过环境变量 LLM_GLOBAL_RATE_LIMIT_ENABLED=false 关闭。
   开启后，每个 LLM API 调用自动受 Provider-Aware Semaphore 门控，
   防止多用户并发请求叠加打爆厂商限速（429）。
-  各厂商默认并发数见 graphrag_app.core.rate_limit.provider_concurrency。
+  各厂商默认并发数见 rag_workbench.core.rate_limit.provider_concurrency。
   单独覆盖：LLM_CONCURRENCY_{PROVIDER}=N（如 LLM_CONCURRENCY_ALIBABA=8）
 """
 
@@ -16,13 +16,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import weakref
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 
+from rag_workbench.core.rate_limit import get_process_semaphore_pool
 from rag_workbench.engine.llm.factory import (
     _ALIBABA_PROVIDERS,
     _get_or_build_chat_model,
@@ -40,21 +40,18 @@ LLMConfigLike = Any
 
 logger = logging.getLogger(__name__)
 
-# ── 全局 LLM 并发限制（opt-in，默认不启用）──────────────────────────────────
-# 按 event loop 分离的 SemaphorePool，与 search_service.py 中 embed pool 同模式
-_llm_sem_pools: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
-_LLM_RATE_LIMIT_ENABLED: bool = os.getenv("LLM_GLOBAL_RATE_LIMIT_ENABLED", "").lower() in ("1", "true", "yes")
+# ── 全局 LLM 并发限制（默认启用，跨评测线程 / event loop）───────────────────
+_provider_call_pool = get_process_semaphore_pool()
+_LLM_RATE_LIMIT_ENABLED: bool = os.getenv(
+    "LLM_GLOBAL_RATE_LIMIT_ENABLED", "true"
+).lower() not in ("0", "false", "no", "off")
 
 
-def _get_llm_semaphore(provider: str) -> Optional[asyncio.Semaphore]:
-    """返回当前 event loop 下指定 provider 的 LLM Semaphore（仅在全局限流启用时）。"""
+async def _acquire_llm_lease(provider: str):
+    """获取进程级 LLM 槽位；关闭全局限流时返回 ``None``。"""
     if not _LLM_RATE_LIMIT_ENABLED:
         return None
-    from rag_workbench.core.rate_limit import SemaphorePool
-    loop = asyncio.get_running_loop()
-    if loop not in _llm_sem_pools:
-        _llm_sem_pools[loop] = SemaphorePool()
-    return _llm_sem_pools[loop].get_or_create(provider, "llm")
+    return await _provider_call_pool.acquire_lease(provider, "llm")
 
 
 def _proxy_hint() -> str:
@@ -369,18 +366,17 @@ class LLMRunnable:
         logger.debug("[LLM非流式] 提供方=%s 模型=%s 消息数=%d",
                      self.provider, self.model_name, len(messages))
         lc_messages = _dicts_to_messages(messages)
-        _sem = _get_llm_semaphore(self.provider)
+        _lease = await _acquire_llm_lease(self.provider)
         try:
-            if _sem is not None:
-                async with _sem:
-                    msg = await self._bound().ainvoke(lc_messages, config=config)
-            else:
-                msg = await self._bound().ainvoke(lc_messages, config=config)
+            msg = await self._bound().ainvoke(lc_messages, config=config)
         except Exception as exc:
             friendly = _translate_api_error(exc, self.provider, self.model_name)
             logger.error("[LLM非流式] 调用失败 提供方=%s 模型=%s 错误=%s",
                          self.provider, self.model_name, friendly)
             raise ValueError(friendly) from exc
+        finally:
+            if _lease is not None:
+                _lease.release()
         if not isinstance(msg, AIMessage):
             msg = AIMessage(content=_content_to_text(getattr(msg, "content", msg)))
         resp = _ai_message_to_response(msg, self.llm_config.model_name)
@@ -439,9 +435,7 @@ class LLMRunnable:
             return
 
         # 流式调用同样受 Provider Semaphore 门控（持有期间 = 整个流式连接生命周期）
-        _stream_sem = _get_llm_semaphore(self.provider)
-        if _stream_sem is not None:
-            await _stream_sem.acquire()
+        _stream_lease = await _acquire_llm_lease(self.provider)
 
         in_think_tag = False  # 跨 chunk 的 <think>...</think> 标签状态
         # 流式整体期限：SSE 连接可能无限期挂起（供应商/代理不回包也不断开，
@@ -544,8 +538,8 @@ class LLMRunnable:
             )
             yield StreamChunk(type=StreamChunkType.ERROR, error=friendly)
         finally:
-            if _stream_sem is not None:
-                _stream_sem.release()
+            if _stream_lease is not None:
+                _stream_lease.release()
         if timed_out:
             try:
                 resp = await self.ainvoke(messages, config=config)
@@ -568,4 +562,3 @@ class LLMRunnable:
                 input_tokens=resp.input_tokens,
                 output_tokens=resp.output_tokens,
             )
-

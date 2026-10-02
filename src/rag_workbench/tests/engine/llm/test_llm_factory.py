@@ -119,3 +119,32 @@ class TestLLMFactory:
         assert kwargs["request_timeout"] == 90.0
         assert kwargs["timeout"] == 90.0
         assert kwargs["max_retries"] == 1
+
+    def test_ragas_config_does_not_force_alibaba_incremental_output(self):
+        from rag_workbench.engine.llm.factory import _get_or_build_chat_model
+
+        cfg = _make_config(provider="Alibaba", model_name="qwen-test")
+        cfg.disable_incremental_output = True
+        mock_chat = MagicMock()
+        with patch.dict(os.environ, {"DASHSCOPE_API_KEY": "test"}), patch(
+            "rag_workbench.engine.llm.chat_model.ChatOpenAIExtended", mock_chat
+        ):
+            _get_or_build_chat_model(cfg, fresh=True)
+
+        assert mock_chat.call_args.kwargs["extra_body"] is None
+
+    def test_llm_factory_honors_explicit_client_budget_overrides(self):
+        from rag_workbench.engine.llm.factory import _get_or_build_chat_model
+
+        cfg = _make_config(provider="openai", model_name="gpt-4o")
+        cfg.request_timeout_override = 30
+        cfg.max_retries_override = 0
+        mock_chat = MagicMock()
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "sk-test"}), patch(
+            "rag_workbench.engine.llm.chat_model.ChatOpenAIExtended", mock_chat
+        ):
+            _get_or_build_chat_model(cfg, fresh=True)
+
+        assert mock_chat.call_args.kwargs["request_timeout"] == 30.0
+        assert mock_chat.call_args.kwargs["timeout"] == 30.0
+        assert mock_chat.call_args.kwargs["max_retries"] == 0

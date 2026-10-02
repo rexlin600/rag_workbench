@@ -36,7 +36,7 @@ class TestZhipuRerankStrategy:
         mock_client.post = AsyncMock(return_value=mock_response)
 
         with patch("httpx.AsyncClient", return_value=mock_client):
-            result = asyncio.get_event_loop().run_until_complete(
+            result = asyncio.run(
                 strategy._rerank_impl("query", ["doc1", "doc2"])
             )
 
@@ -61,7 +61,7 @@ class TestZhipuRerankStrategy:
 
         with patch("httpx.AsyncClient", return_value=mock_client):
             with pytest.raises(httpx.HTTPStatusError):
-                asyncio.get_event_loop().run_until_complete(
+                asyncio.run(
                     strategy._rerank_impl("query", ["doc1"])
                 )
 
@@ -78,7 +78,7 @@ class TestZhipuRerankStrategy:
         mock_client.post = AsyncMock(return_value=mock_response)
 
         with patch("httpx.AsyncClient", return_value=mock_client):
-            asyncio.get_event_loop().run_until_complete(
+            asyncio.run(
                 strategy._rerank_impl("query", ["doc1", "doc2"], top_n=1)
             )
 
@@ -96,6 +96,6 @@ class TestZhipuRerankStrategy:
 
         with patch("httpx.AsyncClient", return_value=mock_client):
             with pytest.raises(Exception):
-                asyncio.get_event_loop().run_until_complete(
+                asyncio.run(
                     strategy._rerank_impl("query", ["doc1"])
                 )

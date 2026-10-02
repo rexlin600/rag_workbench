@@ -5,6 +5,7 @@ import pytest
 from rag_workbench.models.vector_database import VectorDatabase
 from rag_workbench.services.configuration.vector_database_crud_service import (
     VectorDatabaseCRUDService,
+    _canonical_provider,
 )
 
 
@@ -108,6 +109,23 @@ class TestVectorDatabaseCRUDService:
 
         result = await service.get_by_provider_and_name("milvus", "nonexistent")
         assert result is None
+
+    async def test_zilliz_falls_back_to_milvus_engine_config(self, mock_session):
+        service = VectorDatabaseCRUDService(mock_session)
+        expected = _make_db(provider="milvus", vector_db_name="Milvus")
+        mock_session.execute = AsyncMock(side_effect=[
+            _mock_single(None),
+            _mock_single(expected),
+        ])
+
+        result = await service.get_by_provider_and_name("Zilliz", "milvus")
+
+        assert result is expected
+        assert mock_session.execute.await_count == 2
+
+    def test_provider_alias_normalization(self):
+        assert _canonical_provider(" Zilliz ") == "milvus"
+        assert _canonical_provider("MiLvUs") == "milvus"
 
     async def test_update_existing_db(self, mock_session):
         service = VectorDatabaseCRUDService(mock_session)

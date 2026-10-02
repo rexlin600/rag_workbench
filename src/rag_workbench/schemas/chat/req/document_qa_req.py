@@ -2,6 +2,8 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from rag_workbench.rag.graph.pipeline_steps import RetrievalMode
+
 
 class ConversationMessage(BaseModel):
     """调用方随请求提供的历史消息；服务端不会保存。"""
@@ -82,7 +84,7 @@ class DocumentQARequest(BaseModel):
         description="检索编排按字段覆盖（评测按 run 快照传入；字段同 RetrievalConfig，优先于实时编排）。"
             "force_rag=true 时自适应路由同时被禁用，意图恒为 rag",
     )
-    retrieval_mode: Optional[Literal["vector", "hybrid", "local", "global", "graph", "mix"]] = Field(
+    retrieval_mode: Optional[RetrievalMode] = Field(
         None,
         description="检索模式覆盖（路径预设）：vector=纯向量；hybrid=稠密+稀疏；local/global/graph 为图路径预设；mix=全路径。"
             "缺省时使用问答编排的 retrieval_mode；图路径在作用域内无图谱产物时按治理规则收缩并 fail-open 到 hybrid",

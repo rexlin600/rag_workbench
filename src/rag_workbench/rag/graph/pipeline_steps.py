@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Literal, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -136,6 +136,10 @@ EXECUTION_STEP_IDS: List[str] = [spec.id for spec in STEPS if not spec.topology_
 # local / global 锚定 GraphRAG 原论文；hybrid 锚定 IR 标准义（稠密+稀疏）。
 
 RETRIEVAL_MODES = ("vector", "hybrid", "local", "global", "graph", "mix")
+
+# 模式闭集类型（单一定义源）：编排配置 / 请求覆盖 / 评测归档 schema 一律
+# 从此处引用，防多处手写 Literal 漂移（模式注册表增删模式时自动同步）
+RetrievalMode = Literal[RETRIEVAL_MODES]
 
 # 模式中文名（配置页 / 评测档案 / 编排图共用，禁止前端手抄）
 RETRIEVAL_MODE_LABELS: Dict[str, str] = {

@@ -7,6 +7,7 @@ from rag_workbench.studio.routers.pipeline.chunk_document_router import (
     router as chunk_document_router,
 )
 from rag_workbench.studio.routers.pipeline.collection_router import router as collection_router
+from rag_workbench.studio.routers.pipeline.graph_data_router import router as graph_data_router
 from rag_workbench.studio.routers.pipeline.embed_document_records_router import (
     router as embed_document_records_router,
 )
@@ -26,5 +27,6 @@ router.include_router(chunk_document_records_router)
 router.include_router(embed_document_records_router)
 router.include_router(vector_store_vectors_router)
 router.include_router(collection_router)
+router.include_router(graph_data_router)
 
 __all__ = ["router"]

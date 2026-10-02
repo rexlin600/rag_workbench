@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from rag_workbench.rag.services.chat import qa_service as qa_module
+from rag_workbench.rag.services.retrieval import graph_orchestrator
 from rag_workbench.rag.services.chat.qa_service import (
     DocumentQAService,
     _merge_retrieval_overrides,
@@ -81,9 +82,9 @@ def _install(monkeypatch, *, adaptive_routing=None):
     resolver = MagicMock()
     resolver.resolve_active = AsyncMock(return_value=resolved_stub)
     monkeypatch.setattr(qa_module, "QAConfigResolver", MagicMock(return_value=resolver))
-    monkeypatch.setattr(qa_module, "_graph_paths_available", AsyncMock(return_value=True))
+    monkeypatch.setattr(graph_orchestrator, "graph_paths_available", AsyncMock(return_value=True))
     monkeypatch.setattr(
-        qa_module, "retrieve_graph_evidence", AsyncMock(return_value=([], {"status": "skip"}))
+        graph_orchestrator, "retrieve_graph_evidence", AsyncMock(return_value=([], {"status": "skip"}))
     )
 
     resp = MagicMock()

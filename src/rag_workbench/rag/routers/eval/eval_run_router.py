@@ -82,6 +82,7 @@ async def create_run(
     return await svc.create_run(
         eval_set_id=data.eval_set_id,
         name=data.name,
+        priority=data.priority,
         llm_config_id=judge_llm_id,
         collection_config=collection_config,
         sample_config=build_sample_config(data.sample_method, data.sample_size),

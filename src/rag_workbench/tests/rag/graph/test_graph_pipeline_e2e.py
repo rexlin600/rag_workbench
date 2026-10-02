@@ -1,14 +1,10 @@
-"""LlmResponseCache 读写失效、assemble_candidates 独立路径契约、清理联动。"""
+"""LlmResponseCache 读写失效、清理联动。（原 assemble_candidates 独立路径契约
+随图路编排重构删除：该预留实现无生产调用方，与 retrieve_graph_evidence 高度相似）"""
 import pytest
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.orm import sessionmaker
 from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
-
-from rag_workbench.engine.graph.domain_adapter import GraphDomainAdapter
-from rag_workbench.engine.graph.models import Source
-from rag_workbench.rag.services.retrieval.graph_retrieve import assemble_candidates
-from rag_workbench.tests.engine.graph.storage_fake import InMemoryGraphStorage
 
 from rag_workbench.rag.services.graph.llm_response_cache import (
     LlmResponseCache,
@@ -66,31 +62,3 @@ async def test_cache_invalidate_by_docs(cache_session_factory):
 def test_build_cache_key_deterministic():
     assert build_cache_key("s", "m", "p") == build_cache_key("s", "m", "p")
     assert build_cache_key("s", "m", "p") != build_cache_key("s", "m", "p2")
-
-
-# ── assemble_candidates（H1 独立路径契约）─────────────────────
-
-
-@pytest.mark.anyio
-async def test_assemble_candidates_returns_pool_and_trace():
-    from rag_workbench.engine.graph.models import Entity as E, Relation as R
-
-    adapter = GraphDomainAdapter(InMemoryGraphStorage())
-    src = Source(doc_id="d1", chunk_id="c1", quote="原文")
-    adapter.upsert_entities("kb", [E(id="a", name="张三丰", type="人物", sources=[src]),
-                                  E(id="b", name="张翠山", type="人物", sources=[src])])
-    adapter.upsert_relations("kb", [R(id="r1", type="师承", from_entity_id="a", to_entity_id="b", sources=[src])])
-
-    items, trace = await assemble_candidates(
-        "kb", "张三丰的徒弟是谁", adapter=adapter, hops=1, limit=20,
-    )
-    assert trace["status"] == "ok" and trace["block_count"] == 1
-    assert items[0].id == "graph:r1"
-    assert items[0].custom_fields["must_recall"] is True
-    assert items[0].custom_fields["doc_id"] == "d1"
-
-
-@pytest.mark.anyio
-async def test_assemble_candidates_empty_scope_fails_open():
-    items, trace = await assemble_candidates("", "任意问题", adapter=GraphDomainAdapter(InMemoryGraphStorage()))
-    assert items == [] and trace["status"] == "no_link"

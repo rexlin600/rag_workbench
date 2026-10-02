@@ -18,6 +18,8 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from functools import partial
 from typing import Any, Callable, TypeVar
 
+from rag_workbench.core.rate_limit import get_process_semaphore_pool
+
 _T = TypeVar("_T")
 
 
@@ -40,11 +42,13 @@ _STATE_LOCK = threading.Lock()
 _ACTIVE = 0
 
 
-def _release_slot(_future: Future[Any]) -> None:
+def _release_slot(_future: Future[Any], provider_lease: Any = None) -> None:
     global _ACTIVE
     with _STATE_LOCK:
         _ACTIVE -= 1
     _SLOTS.release()
+    if provider_lease is not None:
+        provider_lease.release()
 
 
 async def _acquire_slot() -> None:
@@ -54,10 +58,28 @@ async def _acquire_slot() -> None:
         await asyncio.sleep(0.02)
 
 
-async def run_query_embedding(func: Callable[..., _T], /, *args: Any, **kwargs: Any) -> _T:
+async def run_query_embedding(
+    func: Callable[..., _T],
+    /,
+    *args: Any,
+    provider: str | None = None,
+    **kwargs: Any,
+) -> _T:
     """在隔离池执行同步查询嵌入；取消等待不会释放仍在运行的真实任务槽位。"""
     global _ACTIVE
-    await _acquire_slot()
+    provider_lease = None
+    if provider:
+        provider_lease = await get_process_semaphore_pool().acquire_lease(
+            provider, "embed"
+        )
+    try:
+        # 先拿 Provider 槽位再拿全局执行器槽位，避免同一 Provider 的等待者
+        # 提前占满全局容量，饿死其他 Provider。
+        await _acquire_slot()
+    except BaseException:
+        if provider_lease is not None:
+            provider_lease.release()
+        raise
     with _STATE_LOCK:
         _ACTIVE += 1
     ctx = contextvars.copy_context()
@@ -67,8 +89,10 @@ async def run_query_embedding(func: Callable[..., _T], /, *args: Any, **kwargs: 
         with _STATE_LOCK:
             _ACTIVE -= 1
         _SLOTS.release()
+        if provider_lease is not None:
+            provider_lease.release()
         raise
-    future.add_done_callback(_release_slot)
+    future.add_done_callback(partial(_release_slot, provider_lease=provider_lease))
     # shield 防止 asyncio 取消把尚未开始的 concurrent future 取消掉；槽位统一由
     # done callback 释放，状态口径保持一致。
     return await asyncio.shield(asyncio.wrap_future(future))

@@ -57,6 +57,7 @@ import {
   PlayCircle,
   Share2,
   ListTree,
+  Network,
 } from "lucide-vue-next";
 
 const props = withDefaults(defineProps<{
@@ -101,6 +102,7 @@ const iconMap: Record<string, unknown> = {
   PlayCircle,
   Share2,
   ListTree,
+  Network,
 };
 
 const route = useRoute();

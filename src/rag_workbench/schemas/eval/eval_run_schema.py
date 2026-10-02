@@ -3,6 +3,8 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
+from rag_workbench.rag.graph.pipeline_steps import RetrievalMode
+
 
 class EvalRunResp(BaseModel):
     id: int
@@ -15,6 +17,7 @@ class EvalRunResp(BaseModel):
     sample_config: Optional[Dict[str, Any]] = None
     retrieval_snapshot: Optional[Dict[str, Any]] = None
     status: str
+    priority: int = 0
     total_items: int
     scored_items: int
     avg_faithfulness: Optional[float] = None
@@ -38,6 +41,10 @@ class EvalRunResp(BaseModel):
 class EvalRunCreateReq(BaseModel):
     eval_set_id: int
     name: Optional[str] = Field(default=None, max_length=128)
+    priority: int = Field(
+        default=0, ge=-100, le=100,
+        description="评测队列优先级（数值越大越先执行；同优先级 FIFO）",
+    )
     llm_config_id: Optional[int] = Field(
         default=None,
         description=(
@@ -55,7 +62,7 @@ class EvalRunCreateReq(BaseModel):
         default="random",
         description="抽样方式：目前仅支持 random（随机抽样）",
     )
-    retrieval_mode: Optional[Literal["vector", "hybrid", "local", "global", "graph", "mix"]] = Field(
+    retrieval_mode: Optional[RetrievalMode] = Field(
         None,
         description="检索模式覆盖（路径预设）；缺省跟随当前问答编排的 retrieval_mode。归档进 run 的 collection_config",
     )
@@ -120,6 +127,7 @@ class EvalRunItemResp(BaseModel):
     eval_set_item_id: int
     question: str
     ground_truth: str
+    status: str
     generated_answer: Optional[str] = None
     retrieved_contexts: Optional[List[str]] = None
     pipeline_trace: Optional[List[Dict[str, Any]]] = None

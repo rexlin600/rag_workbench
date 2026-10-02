@@ -51,18 +51,22 @@
 
 **检索**
 
-- 🟢 **双路全库混合检索**：稠密与稀疏各跑全库一路，客户端 **RRF** 融合（`k=60`，按排名不按分数）
+- 🟢 **双路全库混合检索**：稠密与稀疏各跑全库一路，客户端**加权 RRF** 融合（`k=60` 按排名不按分数；`dense_weight` / `sparse_weight` 可调，默认等权）
 - 🟢 **原生稀疏**：Milvus 走服务端 BM25 Function，DashVector 走 DashText 分侧编码
 - 🟢 **无统计锚点保底**：确定性选词 + 正文精确 token 校验，经 must-recall 通道进入精排池参与打分
 - 🟢 **上下文预算治理**：hash 预筛 + 长度比剪枝 + hard/soft 双预算 + 字符级二分截断
-- 🟣 **六模式检索族**：`vector` / `hybrid` / `local` / `global` / `graph` 已上线（local = 纯图局部检索 G2；global = 社区摘要向量检索+下钻 G3；graph = 纯图双路），`mix` 已定义可见、G4 门控
+- 🟢 **六模式检索族**：`vector` / `hybrid`（默认）/ `local` / `global` / `graph` / `mix` 全部上线——模式 = 检索路径的命名集合（4 条路径原语声明式组合），图路径可用性按产物登记判定，缺失自动收缩 fail-open 回 hybrid
+- 🟢 **规划器路由**（可选）：`mode_routing.enabled` 开启后按问题特征自动选模式（宏观 → global、关系多跳 → graph），零 LLM 往返，路由值同走可用性收缩
+- 🟢 **图检索索引增量更新**：实体/关系向量随图谱增量同步（活图快照 diff 现存行，只嵌入差异），同步完成后自动入队增量任务
 
 **GraphRAG**
 
 - 🟢 **通用图存储 + 领域适配层**：业务只依赖 `BaseGraphStorage` 与 `GraphDomainAdapter`，禁止写 Cypher
 - 🟢 **确定性 ID**：实体/关系 id 为 `sha1` 派生，LLM 不产出 id → 重跑 upsert 天然幂等
 - 🟢 **溯源强制**：每条实体/关系必须携带 `doc_id` + `chunk_id`，否则入图直接报错
-- 🟡 **构建流水线**：窗口抽取、预算门控、响应缓存已落地；端到端仍有集成断点，见[工程介绍 §5.3](./INTRODUCE.html#s5-3)
+- 🟢 **局部/全局检索**：`graph_local` 实体链接 → 受限展开 → 证据块（源文回捞 + text units 补充）；`graph_global` 轻图内核（双层关键词 + 实体/关系向量行召回 + 受限图扩展，LazyGraphRAG 路线，社区摘要体系已退役）
+- 🟢 **图谱浏览与纠偏编辑**：`/pipeline/graph-explore` 页（cytoscape 子图可视化）+ 纠偏 API（编辑名称/类型/别名/描述、删除实体/关系、实体合并），纠偏联动同步图检索索引向量
+- 🟢 **专用题集工具**：`scripts/build_graph_question_sets.py` 从活图采样 + LLM 授权生成多跳 / 全局问答题集（ground_truth 锁定源文）
 
 **评测与治理**
 
@@ -228,7 +232,7 @@ VITE_API_HOST=10.0.0.5 VITE_DEV_PORT=8888 npm run dev
 | 知识问答 | `/workbench/qna` |
 | 问答配置 | 问答编排 |
 | 问答评估 | 评测数据、评测任务、评测分析 |
-| 文档加工 | 文档加载 → 切块 → 嵌入 → 集合管理 |
+| 文档加工 | 文档加载 → 切块 → 图谱构建 → 图谱浏览（纠偏）→ 图谱词表 → 嵌入 → 集合管理 |
 | AI 配置 | 大语言模型 / 嵌入模型 / 向量数据库 / 重排序 / 提示词 / 联网检索 |
 
 配置页分两套语义：AI 配置挂 `/ai-config/*`，问答编排挂 `/qa-config/*`。旧路径 `/configuration/*`、`/resource/*` 会重定向到新路径。
@@ -302,10 +306,13 @@ rag_workbench/
 ## 检索主链
 
 ```
-意图 → 规划检索 → 稠密 ∥ 稀疏 → RRF（+锚点保底）→ Rerank（父窗）→ Top-K → 父块注入 → 生成
+意图 → 规划检索 →（规划器路由，可选）→ 稠密 ∥ 稀疏 → 加权 RRF（+锚点保底）→ Rerank（父窗）→ Top-K → 父块注入 → 生成
+                                ↘ 图路径（local 实体邻域 ∥ global 轻图召回）→ must-recall 汇入同池
 ```
 
-- **混合检索 = 双路全库召回 + 客户端 RRF**；本地空结果才 Web 降级
+- **混合检索 = 双路全库召回 + 客户端加权 RRF**；本地空结果才 Web 降级
+- **检索模式 = 路径的命名集合**：`hybrid`（默认，稠密+稀疏）、`local`/`global`/`graph`（纯图路）、`mix`（四路径全开，图证据经 must-recall 保送汇入）；图路无产物时 fail-open 收缩回 hybrid
+- **规划器路由**（`mode_routing.enabled`，默认关）：宏观题 → `global`、关系/多跳题 → `graph`，其余跟随编排默认
 - 父子切块开启时：检索只打子块；精排可用父块局部窗口；生成前按 `window` / `full` 注入父块
 - 最终进模型条数统一为 **Top-K**（开启精排时精排亦截取为 K）
 - 失败一律降级不阻塞：精排超时 → 原序候选；图路异常 → fail-open 空列表
@@ -336,7 +343,7 @@ rag_workbench/
 
 **local 模式独立基线（Golden_News_local_G2，run 26/27 双跑，2026-09-30）**：F 0.644 / 0.695 · AR 0.190 / 0.171 · CP 0.142 / 0.150 · CR 0.154 / 0.147 · 引用有效率 40% · P95 19.7s / 14.9s。纯图路单跳画像：实体链接准确但 1~2hop 三元组不含细节事实（77% 拒答），单跳质量门禁归 G4 `mix` 对照 `hybrid`；4 个 no_link 题 fail-open 回退 hybrid 后 F=1.0。图检索额外延迟 mean 265ms / P95 522ms（门槛 ≤ 1.5s），复测脚本 `scripts/measure_graph_latency.py`。
 
-**global / graph 模式独立基线（G3，run 28/29，2026-09-30）**：global F 0.792 · AR 0.250 · CP 0.225 · CR 0.139 · P95 19.8s（F/CP 显著高于 local——社区宏观摘要降低错误断言）；graph（纯图双路）F 0.690 · AR 0.196 · CP 0.137 · CR 0.120 · P95 18.1s。社区构建产物：1548 社区/3 层、772 摘要、`knowledge_news_graphrag` 向量集合 31528 行（实体描述全量 + 社区摘要），`POST /pipeline-jobs/graph-community` 触发，重跑摘要零成本（缓存幂等）。
+**global / graph 模式独立基线（G3 社区版机制对照，run 28/29，2026-09-30）**：global F 0.792 · AR 0.250 · CP 0.225 · CR 0.139 · P95 19.8s；graph（纯图双路）F 0.690 · AR 0.196 · CP 0.137 · CR 0.120 · P95 18.1s。**该组基线来自已退役的社区摘要内核**，保留作轻图内核的机制对照；轻图内核（双层关键词 + 实体/关系向量行召回）重跑基线与增益验收（多跳/全局专用题集）待执行。
 
 ---
 
@@ -365,7 +372,8 @@ Linux 对应 `~/.local/share/rag-workbench`、`~/.cache/rag-workbench`、`~/.loc
 
 其它已知限制：
 
-- **`mix` 检索模式未上线**（G4 门控：规划器路由 + Golden 门禁基线）；`local` / `global` / `graph` 纯图模式已上线，图作用域内无图谱/社区产物或图路未产出证据时 fail-open 回退 `hybrid`
+- **`mix` 门禁基线未跑**：模式已可用（API 请求级 + UI），但「单跳题质量不低于 `hybrid`」的 Golden 同尺门禁与六模式基线回归待执行（需重启 eval worker 后跑）；图作用域内无图谱/图索引产物或图路未产出证据时 fail-open 回退 `hybrid`
+- **规划器路由默认关闭**：规则路由已落地（宏观 → global、关系多跳 → graph），编排 `mode_routing.enabled` 开启才生效
 - **Milvus 写入非幂等**：集合主键 `auto_id=True` + `insert`，重跑「嵌入 + 写入」会重复写入，需要先清空集合
 - **加工任务没有 pause / cancel / resume**：中断即丢失任务，无 single-job 去重
 - **切块策略 UI 只暴露 4 种**：`layered` 与 `no_chunk` 已实现但未种子化到 `init.sql`

@@ -473,6 +473,15 @@ class PipelineJobManager:
         """领取图检索索引构建任务（graph_index）；与图谱构建共享串行额度。"""
         return self.try_claim_graph_job(job_type="graph_index")
 
+    def has_active_graph_job(self) -> bool:
+        """当前 worker 是否正在执行图谱构建/索引任务（供全局串行调度判定）。"""
+        with self._lock:
+            return any(
+                job.job_type in ("graph", "graph_index")
+                and job.status not in TERMINAL_STATUSES
+                for job in self._jobs.values()
+            )
+
     def stop_active_graph_builds(self, *, requeue: bool, message: str) -> int:
         """进程退出前处置本进程在跑的图谱构建，返回实际处置数。
 

@@ -483,6 +483,24 @@ class Neo4jGraphStorage(BaseGraphStorage):
                 out.append((data["id"], data))
             return out
 
+    def search_nodes(
+        self, graph_id: str, query: str, limit: int = 20
+    ) -> List[Tuple[str, Dict[str, Any]]]:
+        """关键字模糊搜索实体（name/aliases 包含匹配，名称命中优先、短名优先）。"""
+        gid = require_graph_id(graph_id)
+        keyword = (query or "").strip().lower()
+        if not keyword:
+            return []
+        with self._session() as session:
+            result = session.run(
+                T.SEARCH_NODES, graph_id=gid, keyword=keyword, limit=int(limit)
+            )
+            out: List[Tuple[str, Dict[str, Any]]] = []
+            for record in result:
+                data = self._node_record_to_data(session, gid, record)
+                out.append((data["id"], data))
+            return out
+
     def remove_node(self, graph_id: str, node_id: str) -> None:
         gid = require_graph_id(graph_id)
         with self._session() as session:

@@ -117,6 +117,8 @@ export interface EvalRunRead {
   /** 创建时冻结的检索编排快照；null = 旧 run 跟随实时编排 */
   retrieval_snapshot?: Record<string, unknown> | null
   status: 'pending' | 'running' | 'done' | 'failed'
+  /** 队列优先级（数值越大越先领取） */
+  priority: number
   total_items: number
   scored_items: number
   avg_faithfulness: number | null
@@ -156,6 +158,7 @@ export interface EvalRunCollectionConfig {
 export interface EvalRunCreate {
   eval_set_id: number
   name?: string | null
+  priority?: number
   /** 已废弃：Judge LLM 由问答编排「评测 LLM」决定，后端忽略此字段 */
   llm_config_id?: number
   collection_config: EvalRunCollectionConfig
@@ -176,6 +179,8 @@ export interface EvalRunItemRead {
   eval_set_item_id: number
   question: string
   ground_truth: string
+  /** pending_answer / pending_score / scored / error / timeout */
+  status: 'pending_answer' | 'pending_score' | 'scored' | 'error' | 'timeout'
   generated_answer: string | null
   retrieved_contexts: string[] | null
   faithfulness: number | null

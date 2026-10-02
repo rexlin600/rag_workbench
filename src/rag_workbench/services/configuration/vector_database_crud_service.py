@@ -11,6 +11,22 @@ from rag_workbench.services.base_service import BaseService
 
 logger = logging.getLogger(__name__)
 
+# 连接配置中的 provider 是底层引擎归属；请求侧可能使用托管服务品牌。
+# Zilliz 的检索协议/能力与 Milvus 共用，不能因展示名称大小写或品牌别名而
+# 丢失 cfg_vector_database.hybrid_support，进而静默退化为纯向量。
+_PROVIDER_ENGINE_ALIASES = {
+    "zilliz": "milvus",
+}
+
+
+def _lookup_token(value: str) -> str:
+    return (value or "").strip().lower()
+
+
+def _canonical_provider(provider: str) -> str:
+    token = _lookup_token(provider)
+    return _PROVIDER_ENGINE_ALIASES.get(token, token)
+
 
 class VectorDatabaseCRUDService(BaseService):
     def __init__(self, session: AsyncSession):
@@ -64,13 +80,30 @@ class VectorDatabaseCRUDService(BaseService):
     async def get_by_provider_and_name(
         self, provider: str, vector_db_name: str
     ) -> Optional[VectorDatabase]:
-        """根据供应商和数据库名称查询（不含已删除）"""
-        stmt = select(VectorDatabase).where(
-            VectorDatabase.provider == provider,
-            VectorDatabase.vector_db_name == vector_db_name,
-            VectorDatabase.deleted_flag.is_(False),
+        """按不区分大小写的 provider/name 查询，必要时回退到底层引擎别名。"""
+        provider_token = _lookup_token(provider)
+        name_token = _lookup_token(vector_db_name)
+
+        def _stmt(candidate_provider: str):
+            return select(VectorDatabase).where(
+                func.lower(func.trim(VectorDatabase.provider)) == candidate_provider,
+                func.lower(func.trim(VectorDatabase.vector_db_name)) == name_token,
+                VectorDatabase.deleted_flag.is_(False),
+            )
+
+        result = await self.session.execute(_stmt(provider_token))
+        configured = result.scalar_one_or_none()
+        if configured is not None:
+            return configured
+
+        engine_provider = _canonical_provider(provider_token)
+        if engine_provider == provider_token:
+            return None
+        logger.info(
+            "向量库配置未命中品牌 provider=%s，回退底层引擎 provider=%s db=%s",
+            provider, engine_provider, vector_db_name,
         )
-        result = await self.session.execute(stmt)
+        result = await self.session.execute(_stmt(engine_provider))
         return result.scalar_one_or_none()
 
     async def get_any_by_provider_and_name(

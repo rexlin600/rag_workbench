@@ -6,7 +6,9 @@
 - 关系行：``ref_type=relation``，content = 「头实体 -[类型]-> 尾实体：依据摘要」
   ——全局/主题类问题的主召回面（社区摘要退位后的替代）。
 
-重建策略：集合删了重建（图谱构建幂等语义），不做增量合并。
+更新策略：``rebuild`` 集合删了重建（全量幂等）；``apply_delta`` 增量对齐——
+diff 活图快照与集合现存行（行 id = ``ref_type:ref_id`` 确定键 + content 比对），
+只嵌入新增/变更行、删除消亡行，实体/关系向量随图谱增量同步。
 """
 from __future__ import annotations
 
@@ -232,3 +234,200 @@ class GraphVectorIndex:
             "entities": len(entities),
             "relations": len(relations),
         }
+
+    # ── 增量更新：实体/关系向量随图谱增量同步 ─────────────────────
+
+    _EXIST_PAGE_SIZE = 1000
+
+    def _row_key(self, fields: Dict[str, Any]) -> str:
+        """向量行确定键：与 rebuild 的 embedding_id 同构（ref_type:ref_id）。"""
+        return f"{fields['ref_type']}:{fields['ref_id']}"
+
+    def _load_existing_rows(self, collection: str, graph_id: str) -> Optional[Dict[str, Any]]:
+        """分页拉取集合内本图的现存行：{row_key: (主键id, content)}。
+
+        集合不存在（索引从未构建）返回 None——调用方据此跳过增量或回退全量。
+        """
+        store = self._store()
+        existing: Dict[str, Any] = {}
+        page = 1
+        try:
+            while True:
+                resp = store.query_vectors(
+                    collection,
+                    page=page,
+                    page_size=self._EXIST_PAGE_SIZE,
+                    expr=f'graph_id == "{graph_id}"',
+                    output_fields=["embedding_id", "content"],
+                )
+                for item in resp.items:
+                    key = str((item.custom_fields or {}).get("embedding_id") or "")
+                    if key:
+                        existing[key] = (item.id, item.content)
+                if page >= max(int(getattr(resp, "total_pages", 1) or 1), 1):
+                    break
+                page += 1
+            return existing
+        except Exception as e:
+            message = str(e)
+            if "not exist" in message.lower() or "can't find collection" in message.lower() or "不存在" in message:
+                return None
+            raise
+
+    async def apply_delta(
+        self,
+        graph_id: str,
+        entities: Sequence[Entity],
+        relations: Sequence[Relation],
+        *,
+        progress: Optional[Callable[[int, int, str], None]] = None,
+    ) -> Dict[str, Any]:
+        """增量对齐活图快照与集合现存行：新增/变更行重嵌入，消亡行删除。
+
+        与 rebuild 的语义差异：不动未变化行（不重嵌入、不重建集合）；
+        集合缺失时抛 ValueError 由调用方决策（自动维护链路跳过、手动触发回退全量）。
+        返回 {mode, collection, rows, upserts, deletes, entities, relations}。
+        """
+        if self.embed_fn is None:
+            raise ValueError("embed_fn 未配置：图检索索引向量化需要嵌入通道")
+        collection = graph_vector_collection_name(graph_id)
+        rows = build_index_rows(graph_id, entities, relations)
+        desired = {self._row_key(r["fields"]): r for r in rows}
+        existing = self._load_existing_rows(collection, graph_id)
+        if existing is None:
+            raise ValueError(
+                f"图检索索引集合 {collection} 不存在：请先执行一次全量构建再增量同步"
+            )
+
+        to_delete_ids = [
+            primary_id for key, (primary_id, _) in existing.items() if key not in desired
+        ]
+        to_upsert = [
+            row for key, row in desired.items()
+            if key not in existing or existing[key][1] != row["content"]
+        ]
+        if to_delete_ids:
+            for i in range(0, len(to_delete_ids), _INSERT_BATCH):
+                self._store().delete_vectors(collection, to_delete_ids[i : i + _INSERT_BATCH])
+        done = 0
+        for start in range(0, len(to_upsert), _EMBED_BATCH):
+            batch = to_upsert[start : start + _EMBED_BATCH]
+            vectors = await self.embed_fn([r["content"] for r in batch])
+            items = []
+            for row, vector in zip(batch, vectors, strict=False):
+                fields = row["fields"]
+                items.append({
+                    "content": row["content"],
+                    "vector": vector,
+                    "embedding_id": f"{fields['ref_type']}:{fields['ref_id']}",
+                    "word_count": len(row["content"]),
+                    "dimension": self.dimension,
+                    **fields,
+                })
+            for i in range(0, len(items), _INSERT_BATCH):
+                self._store().batch_insert_vectors(
+                    collection, items[i : i + _INSERT_BATCH], self.dimension,
+                    enable_hybrid_search=False,
+                )
+            done += len(batch)
+            if progress:
+                progress(done, len(to_upsert), f"增量向量入库 {done}/{len(to_upsert)}")
+        if to_delete_ids or to_upsert:
+            self._store().flush(collection)
+        logger.info(
+            "[图检索索引] 增量完成 集合=%s 快照行=%d 新增/变更=%d 删除=%d",
+            collection, len(rows), len(to_upsert), len(to_delete_ids),
+        )
+        return {
+            "mode": "delta",
+            "collection": collection,
+            "rows": len(rows),
+            "upserts": len(to_upsert),
+            "deletes": len(to_delete_ids),
+            "entities": len(entities),
+            "relations": len(relations),
+        }
+
+    # ── 人工纠偏联动：单实体/关系级别 targeted 同步 ───────────────
+
+    def _primary_ids_by_ref(self, collection: str, ref_ids: List[str]) -> List[str]:
+        """按业务 ref_id 查向量行主键（ref_id 是 varchar 标量字段，主键是自增 id）。"""
+        if not ref_ids:
+            return []
+        store = self._store()
+        primary: List[str] = []
+        for i in range(0, len(ref_ids), 50):
+            part = ref_ids[i : i + 50]
+            id_list = ", ".join(f'"{r}"' for r in part)
+            try:
+                resp = store.query_vectors(
+                    collection, page=1, page_size=len(part),
+                    expr=f"ref_id in [{id_list}]",
+                    output_fields=["ref_id"],
+                )
+            except Exception as e:
+                if "not exist" in str(e).lower() or "can't find collection" in str(e).lower():
+                    return []  # 索引未构建，无需同步
+                raise
+            primary.extend(item.id for item in resp.items)
+        return primary
+
+    def remove_vector_rows(self, graph_id: str, ref_ids: List[str]) -> int:
+        """纠偏删除联动：按实体/关系 id 删索引向量行；索引未构建时静默跳过。"""
+        if not ref_ids:
+            return 0
+        collection = graph_vector_collection_name(graph_id)
+        primary = self._primary_ids_by_ref(collection, ref_ids)
+        if not primary:
+            return 0
+        deleted = self._store().delete_vectors(collection, primary)
+        self._store().flush(collection)
+        logger.info("[图检索索引] 纠偏删除同步 graph=%s 行数=%d", graph_id, deleted)
+        return deleted
+
+    async def upsert_vector_rows(
+        self, graph_id: str,
+        entities: Sequence[Entity], relations: Sequence[Relation],
+    ) -> int:
+        """纠偏编辑联动：重嵌入并覆盖指定实体/关系的索引向量行。
+
+        行 id（embedding_id = ref_type:ref_id）不变，先删旧行再插入新行
+        （Milvus 主键自增，无按业务键 upsert 语义）。索引未构建时静默跳过。
+        """
+        rows = build_index_rows(graph_id, entities, relations)
+        if not rows or self.embed_fn is None:
+            return 0
+        collection = graph_vector_collection_name(graph_id)
+        ref_ids = [r["fields"]["ref_id"] for r in rows]
+        primary = self._primary_ids_by_ref(collection, ref_ids)
+        if not primary and not self._collection_exists(collection):
+            return 0  # 索引未构建：纠偏编辑无需同步
+        if primary:
+            self._store().delete_vectors(collection, primary)
+        vectors = await self.embed_fn([r["content"] for r in rows])
+        items = []
+        for row, vector in zip(rows, vectors, strict=False):
+            fields = row["fields"]
+            items.append({
+                "content": row["content"],
+                "vector": vector,
+                "embedding_id": f"{fields['ref_type']}:{fields['ref_id']}",
+                "word_count": len(row["content"]),
+                "dimension": self.dimension,
+                **fields,
+            })
+        self._store().batch_insert_vectors(
+            collection, items, self.dimension, enable_hybrid_search=False,
+        )
+        self._store().flush(collection)
+        logger.info("[图检索索引] 纠偏编辑同步 graph=%s 行数=%d", graph_id, len(items))
+        return len(items)
+
+    def _collection_exists(self, collection: str) -> bool:
+        try:
+            self._store().query_vectors(
+                collection, page=1, page_size=1, output_fields=["embedding_id"],
+            )
+            return True
+        except Exception:
+            return False

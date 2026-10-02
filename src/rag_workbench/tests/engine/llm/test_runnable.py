@@ -67,7 +67,7 @@ class TestLLMRunnable:
         cfg = _make_llm_config()
         with patch("rag_workbench.engine.llm.runnable._get_or_build_chat_model", return_value=mock_chat):
             runnable = LLMRunnable(cfg)
-            result = asyncio.get_event_loop().run_until_complete(
+            result = asyncio.run(
                 runnable.ainvoke([{"role": "user", "content": "hi"}])
             )
 
@@ -83,7 +83,7 @@ class TestLLMRunnable:
         with patch("rag_workbench.engine.llm.runnable._get_or_build_chat_model", return_value=mock_chat):
             runnable = LLMRunnable(cfg)
             with pytest.raises(ValueError, match="认证失败"):
-                asyncio.get_event_loop().run_until_complete(
+                asyncio.run(
                     runnable.ainvoke([{"role": "user", "content": "hi"}])
                 )
 
@@ -114,7 +114,7 @@ class TestLLMRunnable:
             assert len(token_chunks) >= 1
             assert token_chunks[0].content == "non-stream response"
 
-        asyncio.get_event_loop().run_until_complete(_run())
+        asyncio.run(_run())
 
     def test_content_blocks_extract_text_and_reasoning(self):
         from rag_workbench.engine.llm.runnable import _content_to_text, _split_content_parts
@@ -187,7 +187,7 @@ class TestLLMRunnable:
                             chunks.append(chunk)
             return chunks
 
-        chunks = asyncio.get_event_loop().run_until_complete(_run())
+        chunks = asyncio.run(_run())
         tokens = [c.content for c in chunks if c.type == StreamChunkType.TOKEN]
         errors = [c.error for c in chunks if c.type == StreamChunkType.ERROR]
         assert tokens == ["降级后的完整回答"]  # 降级成功，非报错
@@ -225,6 +225,6 @@ class TestLLMRunnable:
                         chunks.append(chunk)
             return chunks
 
-        chunks = asyncio.get_event_loop().run_until_complete(_run())
+        chunks = asyncio.run(_run())
         tokens = "".join(c.content for c in chunks if c.type == StreamChunkType.TOKEN)
         assert tokens == "你好，世界"

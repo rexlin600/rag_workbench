@@ -11,7 +11,7 @@ from typing import Dict, List, Optional, Union
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rag_workbench.core.rate_limit import SemaphorePool
+from rag_workbench.core.rate_limit import get_process_semaphore_pool
 from rag_workbench.engine.embed.factory import EmbeddingStrategyFactory
 from rag_workbench.engine.embed.query_executor import run_query_embedding
 from rag_workbench.engine.rerank.factory import RerankStrategyFactory
@@ -69,19 +69,9 @@ class ConfigLoadStrictError(RuntimeError):
     调用方应据此判断是否需要向上中止整题，而不是当作普通检索失败静默降级。"""
 
 
-# 按 event loop 分离的 SemaphorePool（与 cache.py 的 Redis 客户端同模式）
-# 主链路（FastAPI loop）和评测线程（独立 loop）各自持有独立池，避免跨 loop 共享 Semaphore
-_embed_sem_pools: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+_provider_call_pool = get_process_semaphore_pool()
 # 无 session.info 时的兜底锁（测试 mock / 异常 session）
 _session_locks: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
-
-
-def _get_embed_sem_pool() -> SemaphorePool:
-    """获取当前 event loop 对应的 Embedding SemaphorePool（懒创建）。"""
-    loop = asyncio.get_running_loop()
-    if loop not in _embed_sem_pools:
-        _embed_sem_pools[loop] = SemaphorePool()
-    return _embed_sem_pools[loop]
 
 
 def _get_session_lock(session: AsyncSession) -> asyncio.Lock:
@@ -451,10 +441,12 @@ async def search(
         )
 
         async def _embed_query():
-            async with _get_embed_sem_pool().acquire(request.embedding_provider, "embed"):
-                return await run_query_embedding(
-                    embed_strategy.embed, request.query_text, request.dimension or 1024
-                )
+            return await run_query_embedding(
+                embed_strategy.embed,
+                request.query_text,
+                request.dimension or 1024,
+                provider=request.embedding_provider,
+            )
 
         async def _dense_chain():
             # embed → 稠密检索的串行链。稀疏主查询与配额补召回不依赖
@@ -505,7 +497,11 @@ async def search(
                 await recorder.start("merge_results", "正在融合多路检索结果")
                 dense_items = _raw_to_items(dense_raw, request)
                 sparse_items = _raw_to_items(sparse_raw, request)
-                results = rrf_fuse([dense_items, sparse_items], limit=_vector_top_k)
+                results = rrf_fuse(
+                    [dense_items, sparse_items],
+                    limit=_vector_top_k,
+                    weights=[request.dense_weight, request.sparse_weight],
+                )
                 await recorder.end(
                     "merge_results",
                     detail=f"RRF 融合完成，保留 {len(results)} 条候选",
@@ -615,14 +611,15 @@ async def search(
             model_config={"timeout": RERANK_TIMEOUT_SECONDS},
         )
         try:
-            rerank_response = await asyncio.wait_for(
-                rerank_strategy.rerank(
-                    query=request.query_text,
-                    search_results=rerank_pool,
-                    top_n=request.rerank_top_n,
-                ),
-                timeout=RERANK_TIMEOUT_SECONDS,
-            )
+            async with _provider_call_pool.acquire(request.rerank_provider, "rerank"):
+                rerank_response = await asyncio.wait_for(
+                    rerank_strategy.rerank(
+                        query=request.query_text,
+                        search_results=rerank_pool,
+                        top_n=request.rerank_top_n,
+                    ),
+                    timeout=RERANK_TIMEOUT_SECONDS,
+                )
         except asyncio.TimeoutError:
             await recorder.end(
                 "rerank",
@@ -764,9 +761,10 @@ async def create_embed_fn(
     _dim = dimension or 1024
 
     async def _embed(texts: List[str]) -> List[List[float]]:
-        # 与 search() 保持一致，embed_batch 也受 Provider Semaphore 门控
-        async with _get_embed_sem_pool().acquire(provider, "embed"):
-            return await run_query_embedding(embed_strategy.embed_batch, texts, _dim)
+        # Provider 槽位由执行器持有到真实线程结束，协程取消不会提前释放。
+        return await run_query_embedding(
+            embed_strategy.embed_batch, texts, _dim, provider=provider
+        )
 
     _embed._embed_provider = provider
     _embed._embed_model = model_name

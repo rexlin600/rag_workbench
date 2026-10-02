@@ -357,9 +357,16 @@ const ITEM_METRIC_KEYS: Array<keyof EvalRunItemRead> = [
 ]
 
 const itemStatus = (item: EvalRunItemRead): { label: string; cls: string } => {
-  if (item.error_message) return { label: '异常', cls: 'is-failed' }
-  if (ITEM_METRIC_KEYS.some(k => item[k] != null)) return { label: '已评分', cls: 'is-scored' }
-  return { label: '待评分', cls: 'is-pending' }
+  const states: Record<EvalRunItemRead['status'], { label: string; cls: string }> = {
+    pending_answer: { label: '待回答', cls: 'is-pending' },
+    pending_score: { label: '待评分', cls: 'is-pending' },
+    scored: { label: '已评分', cls: 'is-scored' },
+    error: { label: '异常', cls: 'is-failed' },
+    timeout: { label: '超时', cls: 'is-timeout' },
+  }
+  // 兼容尚未完成迁移的历史行，不能让展示层把错误误标为待评分。
+  if (item.error_message) return item.status === 'timeout' ? states.timeout : states.error
+  return states[item.status] || (ITEM_METRIC_KEYS.some(k => item[k] != null) ? states.scored : states.pending_answer)
 }
 
 const toggleItem = (id: number) => {
@@ -496,6 +503,7 @@ onBeforeUnmount(stopItemPoll)
 .badge-status.is-pending { background: #eff6ff; color: #2563eb; }
 .badge-status.is-scored { background: #ecfdf5; color: #059669; }
 .badge-status.is-failed { background: #fef2f2; color: #dc2626; }
+.badge-status.is-timeout { background: #fff7ed; color: #c2410c; }
 
 .ctx-list { display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow-y: auto; }
 .ctx-card {

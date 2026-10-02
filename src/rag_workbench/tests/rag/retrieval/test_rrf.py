@@ -1,3 +1,4 @@
+import pytest
 from rag_workbench.rag.services.retrieval.rrf import (
     merge_required_candidates,
     rrf_fuse,
@@ -53,6 +54,38 @@ class TestRrfFuse:
         assert fused[0].id == "a"
         assert fused[0].content == "content_a"
         assert fused[0].rank == 1
+
+    def test_weights_flip_fusion_order(self):
+        """加权 RRF：权重先验应能翻转等权时的融合排序。"""
+        # 单命中两路各排第 1：等权时并列，权重高者胜出
+        dense = [_item("dense_only", 0.9, 1)]
+        sparse = [_item("sparse_only", 0.9, 1)]
+        fused = rrf_fuse([dense, sparse], limit=2, weights=[3.0, 1.0])
+        assert [item.id for item in fused] == ["dense_only", "sparse_only"]
+        assert fused[0].score > fused[1].score
+
+        fused_rev = rrf_fuse([dense, sparse], limit=2, weights=[1.0, 3.0])
+        assert [item.id for item in fused_rev] == ["sparse_only", "dense_only"]
+
+    def test_default_weights_equal_legacy_fuse(self):
+        """缺省权重 = 等权 RRF：与不传 weights 的旧行为完全一致。"""
+        dense = [_item("a", 0.9, 1), _item("b", 0.8, 2)]
+        sparse = [_item("b", 0.9, 1), _item("c", 0.5, 2)]
+        legacy = rrf_fuse([dense, sparse], limit=3)
+        weighted = rrf_fuse([dense, sparse], limit=3, weights=[1.0, 1.0])
+        assert [i.id for i in legacy] == [i.id for i in weighted]
+        assert [i.score for i in legacy] == [i.score for i in weighted]
+
+    def test_zero_weight_path_contributes_nothing(self):
+        """权重 0 的路不贡献分数（仅剩另一路排序）。"""
+        dense = [_item("d1", 0.9, 1), _item("d2", 0.8, 2)]
+        sparse = [_item("s1", 0.9, 1)]
+        fused = rrf_fuse([dense, sparse], limit=3, weights=[1.0, 0.0])
+        assert [item.id for item in fused] == ["d1", "d2", "s1"]
+
+    def test_weight_length_mismatch_raises(self):
+        with pytest.raises(ValueError):
+            rrf_fuse([[_item("a")]], limit=1, weights=[1.0, 1.0])
 
 
 class TestMergeRequiredCandidates:

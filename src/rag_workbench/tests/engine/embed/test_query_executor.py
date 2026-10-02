@@ -41,3 +41,37 @@ async def test_cancelled_waiter_does_not_release_running_slot():
             break
         await asyncio.sleep(0.01)
     assert query_embedding_executor_stats()["active"] == baseline
+
+
+@pytest.mark.asyncio
+async def test_cancelled_waiter_keeps_provider_slot_until_thread_finishes(monkeypatch):
+    monkeypatch.setenv("EMBED_CONCURRENCY_TESTORPHAN", "1")
+    first_started = threading.Event()
+    release_first = threading.Event()
+    second_started = threading.Event()
+
+    def first_call():
+        first_started.set()
+        release_first.wait(timeout=2)
+        return "first"
+
+    def second_call():
+        second_started.set()
+        return "second"
+
+    first = asyncio.create_task(
+        run_query_embedding(first_call, provider="testorphan")
+    )
+    assert await asyncio.to_thread(first_started.wait, 1)
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+
+    second = asyncio.create_task(
+        run_query_embedding(second_call, provider="testorphan")
+    )
+    await asyncio.sleep(0.06)
+    assert not second_started.is_set()
+
+    release_first.set()
+    assert await asyncio.wait_for(second, timeout=1) == "second"

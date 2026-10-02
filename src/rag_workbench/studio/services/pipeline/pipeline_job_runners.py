@@ -7,6 +7,7 @@ import json
 import logging
 from datetime import datetime
 from pathlib import Path
+from typing import Optional
 
 from rag_workbench.core.database import get_sync_db
 from rag_workbench.studio.services.pipeline.chunk_pipeline_service import ChunkDocumentService
@@ -354,10 +355,12 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
 
 
 def _run_graph_index(manager: PipelineJobManager, job: PipelineJob) -> None:
-    """图检索索引构建任务：图谱快照 → 实体+关系行 → 向量 rebuild → 登记。
+    """图检索索引构建任务：图谱快照 → 实体+关系行 → 向量写入 → 登记。
 
     纯 embedding 零 LLM；产物 stage=graph_index，graph_global 路径可用性
-    据此判定。幂等：集合删旧建新，同图重跑全量重嵌入（无缓存语义）。
+    据此判定。index_mode=rebuild（默认）删旧建新全量重嵌入；
+    index_mode=incremental 增量对齐（活图快照 diff 集合现存行，只嵌入差异，
+    集合缺失时自动回退全量）。
     """
     params = job.params
 
@@ -429,12 +432,35 @@ def _run_graph_index(manager: PipelineJobManager, job: PipelineJob) -> None:
                     embed_fn=embed_fn,
                     dimension=emb_dim,
                 )
-                vector_stats = await vector_index.rebuild(
-                    graph_id, entities, relations,
-                    progress=lambda done, total, msg: _report(
-                        25 + int(70 * done / max(total, 1)), msg
-                    ),
-                )
+                index_mode = (params.get("index_mode") or "rebuild").strip().lower()
+                if index_mode == "incremental":
+                    _report(20, "增量对齐索引向量（活图快照 diff 现存行）")
+                    try:
+                        vector_stats = await vector_index.apply_delta(
+                            graph_id, entities, relations,
+                            progress=lambda done, total, msg: _report(
+                                25 + int(70 * done / max(total, 1)), msg
+                            ),
+                        )
+                    except ValueError as delta_err:
+                        # 集合缺失等不可增量场景：回退全量（显式任务不跳过）
+                        logger.warning(
+                            "[图检索索引] 增量不可用（%s），回退全量重建", delta_err
+                        )
+                        _report(22, "索引集合缺失，回退全量重建")
+                        vector_stats = await vector_index.rebuild(
+                            graph_id, entities, relations,
+                            progress=lambda done, total, msg: _report(
+                                25 + int(70 * done / max(total, 1)), msg
+                            ),
+                        )
+                else:
+                    vector_stats = await vector_index.rebuild(
+                        graph_id, entities, relations,
+                        progress=lambda done, total, msg: _report(
+                            25 + int(70 * done / max(total, 1)), msg
+                        ),
+                    )
 
             # 产物落盘 + 登记（stage=graph_index；graph_global 可用性数据源）
             import hashlib as _hashlib
@@ -611,4 +637,91 @@ async def _run_graph_sync(
     payload = result.to_dict()
     payload["mode"] = mode
     payload["schema_version"] = schema_version
+    self_chain = _chain_graph_index_delta(
+        manager, sync_db, collection, params, result, bool(service.dry_run)
+    )
+    if self_chain:
+        payload["index_delta_job"] = self_chain
     return payload
+
+
+def _chain_graph_index_delta(
+    manager: PipelineJobManager,
+    sync_db,
+    collection: str,
+    params: dict,
+    result: dict,
+    dry_run: bool,
+) -> Optional[dict]:
+    """图谱增量同步完成后自动维护图检索索引（实体/关系向量随增量同步）。
+
+    触发条件（全部满足才入队，成本安全）：
+    - 非 dry-run 且本次同步有实际变更（build/rebuild/cleanup）；
+    - 该图已构建过图检索索引（stage=graph_index 登记存在）——索引从未
+      建过则不代建（全量嵌入成本由用户显式决策）。
+    入队 job_type=graph_index（index_mode=incremental），嵌入参数取自
+    上次索引产物登记；登记缺失或解析失败时不入队（返回 None）。
+    """
+    if dry_run:
+        return None
+    changed = sum(
+        1 for it in (result.get("items") or [])
+        if isinstance(it, dict) and it.get("action") in ("build", "rebuild", "cleanup")
+    )
+    if not changed:
+        return None
+    try:
+        from sqlalchemy import select as sa_select
+
+        from rag_workbench.studio.models.pipeline_artifact import PipelineArtifact
+
+        graph_id = params.get("graph_id") or collection
+        row = sync_db.execute(
+            sa_select(PipelineArtifact)
+            .where(
+                PipelineArtifact.stage == "graph_index",
+                PipelineArtifact.doc_id == f"{graph_id}_graphrag_index",
+            )
+            .order_by(PipelineArtifact.id.desc())
+        ).scalars().first()
+        if row is None:
+            logger.info(
+                "[图谱同步] 图检索索引未构建，跳过自动增量 collection=%s", collection
+            )
+            return None
+        index_params = ((row.metadata_json or {}).get("graph_index") or {}).get(
+            "graph_index_params"
+        ) or {}
+        embedding = str(index_params.get("embedding") or "")
+        emb_provider, _, emb_model = embedding.partition("/")
+        dimension = int(index_params.get("dimension") or 0)
+        if not emb_provider or not emb_model or dimension <= 0:
+            logger.warning(
+                "[图谱同步] 索引产物缺嵌入参数，跳过自动增量 collection=%s", collection
+            )
+            return None
+        job = manager.submit(
+            "graph_index",
+            {
+                "graph_id": graph_id,
+                "collection_name": params.get("collection_name") or graph_id,
+                "graph_store": params.get("graph_store") or "neo4j",
+                "vector_db_name": index_params.get("vector_db_name") or "Milvus",
+                "embedding_provider": emb_provider,
+                "embedding_model": emb_model,
+                "dimension": dimension,
+                "index_mode": "incremental",
+                "chained_from": "graph_sync",
+            },
+            label=f"图检索索引增量同步（{collection}）",
+        )
+        logger.info(
+            "[图谱同步] 已入队图检索索引增量任务 job=%s collection=%s", job.id, collection
+        )
+        return {"job_id": job.id, "index_mode": "incremental"}
+    except Exception as e:
+        logger.warning(
+            "[图谱同步] 图检索索引自动增量入队失败（不阻塞同步）collection=%s 错误=%s",
+            collection, e,
+        )
+        return None

@@ -22,7 +22,9 @@ from rag_workbench.engine.llm.types import StreamChunkType as _LLMStreamChunkTyp
 from rag_workbench.engine.llm.types import build_messages as _build_messages
 from rag_workbench.engine.tokenizer import count_llm_tokens
 from rag_workbench.rag.graph.pipeline_steps import (
+    DEFAULT_RETRIEVAL_MODE,
     PipelineTraceRecorder,
+    build_mode_context,
     build_pipeline_plan,
 )
 from rag_workbench.rag.services.chat.query_plan import (
@@ -35,16 +37,8 @@ from rag_workbench.rag.services.configuration.required_prompt_template_service i
     render_required_template,
 )
 from rag_workbench.rag.services.retrieval import search_service as _search_service
-from rag_workbench.rag.services.retrieval.graph_global_retrieve import (
-    retrieve_global_evidence,
-)
-from rag_workbench.rag.services.retrieval.graph_retrieve import retrieve_graph_evidence
-from rag_workbench.rag.services.retrieval.graph_source_enrich import build_source_store
-from rag_workbench.rag.services.retrieval.search_service import create_embed_fn
-from rag_workbench.rag.graph.pipeline_steps import (
-    DEFAULT_RETRIEVAL_MODE,
-    build_mode_context,
-)
+from rag_workbench.rag.services.retrieval import graph_orchestrator
+from rag_workbench.rag.services.retrieval.mode_router import route_retrieval_mode
 from rag_workbench.rag.services.retrieval.search_types import (
     RerankSearchResponseData,
     SimilaritySearchRequest,
@@ -185,49 +179,6 @@ def _estimate_tokens_from_chars(text: str) -> int:
     return max(len(text) // 3, 1) if text else 0
 
 
-def _split_local_pool(pool: List[Any]) -> Tuple[List[Any], List[Any]]:
-    """local 池拆分为 (关系块, 文本单元块)——配比预留需要分别计数。"""
-    rel, text = [], []
-    for item in pool:
-        if str((item.custom_fields or {}).get("ref_type") or "") == "text_unit":
-            text.append(item)
-        else:
-            rel.append(item)
-    return rel, text
-
-
-def _merge_graph_dual_path(
-    local_pool: List[Any], global_pool: List[Any], retrieval_config: Any
-) -> List[Any]:
-    """图路证据配比合并。
-
-    local 池 = 关系块（含富化原文）+ text units（实体关联切块语义补充），
-    global 池 = 图全局检索证据块。下游 top_k 截断按池序裁剪，不作配比时数量
-    占优的关系块会把 text units / global 挤到 0-1 席。配比规则：
-    - global 保底 ``graph_global_inject_quota`` 席（0=关闭）；
-    - text units 保底 ``graph_text_unit_top_k`` 席（其实际产出数）；
-    - 其余席位归关系块（实体对直达边是单跳问题的答案主载体，居首）。
-    """
-    rel_pool, text_pool = _split_local_pool(local_pool)
-    top_k = int(getattr(retrieval_config, "top_k", 0) or 0)
-    text_quota = min(len(text_pool), int(getattr(retrieval_config, "graph_text_unit_top_k", 0) or 0))
-    global_quota = (
-        min(len(global_pool), int(getattr(retrieval_config, "graph_global_inject_quota", 0) or 0))
-        if global_pool
-        else 0
-    )
-    if text_quota <= 0 and global_quota <= 0:
-        return [*rel_pool, *text_pool, *global_pool]
-    if top_k <= 0:
-        return [*rel_pool, *text_pool[:text_quota], *global_pool[:global_quota]]
-    rel_keep = max(top_k - text_quota - global_quota, 1)
-    return [
-        *rel_pool[:rel_keep],
-        *text_pool[:text_quota],
-        *global_pool[:global_quota],
-    ]
-
-
 async def _count_tokens_safe(text: str, llm: Any) -> int:
     """超长文本跳过精确 tokenizer，避免 done 事件被卡住数分钟。"""
     if not text:
@@ -290,39 +241,6 @@ class _QAContext:
         if self.parent_stats is None:
             self.parent_stats = {}
 
-
-async def _graph_paths_available(
-    session: AsyncSession, kb_snapshot: Optional[Dict[str, Any]]
-) -> set:
-    """图路径可用性（按路径）：当前知识库作用域各图路径是否有已完成产物。
-
-    - graph_local ← stage="graph"（图谱构建登记）；
-    - graph_global ← stage="graph_index"（图检索索引构建登记）。
-
-    登记为准、不运行时查图——登记存在但产物被清的极端情况由检索空结果
-    按 no_link / fail-open 兜底，不算错误。登记表异常返回空集（不阻塞主链）。
-    """
-    from rag_workbench.studio.models.pipeline_artifact import PipelineArtifact
-
-    collection = str((kb_snapshot or {}).get("collection_name") or "").strip()
-    if not collection:
-        return set()
-    try:
-        stage_by_path = {"graph": "graph_local", "graph_index": "graph_global"}
-        stmt = (
-            select(PipelineArtifact.stage)
-            .where(
-                PipelineArtifact.stage.in_(list(stage_by_path)),
-                PipelineArtifact.status == "completed",
-                PipelineArtifact.metadata_json["collection_name"].as_string() == collection,
-            )
-            .distinct()
-        )
-        rows = (await session.execute(stmt)).scalars().all()
-        return {stage_by_path[s] for s in rows if s in stage_by_path}
-    except Exception:
-        # 登记表异常不阻塞问答主链（fail-open 到无图路径）
-        return set()
 
 
 class DocumentQAService:
@@ -774,23 +692,36 @@ class DocumentQAService:
                 resolved.rerank_model = None
         # 模式解析：请求级覆盖 > 编排默认；可用性按路径 = 产物登记表
         # （graph_local ← stage=graph；graph_global ← stage=graph_index）
-        graph_paths_available = await _graph_paths_available(self.session, graph_scope)
-        if not isinstance(graph_paths_available, set):
+        graph_paths = await graph_orchestrator.graph_paths_available(self.session, graph_scope)
+        if not isinstance(graph_paths, set):
             # 兼容测试桩/旧口径（布尔）→ 集合
-            graph_paths_available = (
-                {"graph_local", "graph_global"} if graph_paths_available else set()
+            graph_paths = (
+                {"graph_local", "graph_global"} if graph_paths else set()
             )
-        mode_ctx = build_mode_context(
-            request.retrieval_mode or getattr(retrieval_config, "retrieval_mode", None),
-            retrieval_config,
-            graph_paths_available=graph_paths_available,
+        # 规划器路由：请求未显式指定模式且编排开关开启时按问题特征自动选模式
+        # （零 LLM 往返；路由值仍走下方可用性收缩与纯图 fail-open 同一套治理）
+        mode_route = (
+            route_retrieval_mode(
+                request.question, getattr(retrieval_config, "mode_routing", None)
+            )
+            if getattr(request, "retrieval_mode", None) is None
+            else None
         )
-        # 模式判定入文本日志：requested/effective/路径/图可用性/收缩原因
+        mode_ctx = build_mode_context(
+            (mode_route.mode if mode_route else None)
+            or request.retrieval_mode
+            or getattr(retrieval_config, "retrieval_mode", None),
+            retrieval_config,
+            graph_paths_available=graph_paths,
+        )
+        # 模式判定入文本日志：requested/路由/effective/路径/图可用性/收缩原因
         # （此前只在 trace.data 里，运维从日志无法确认实际走的检索模式）
         logger.info(
-            "[检索模式] 请求=%s 生效=%s 路径=%s 图可用=%s 收缩=%s",
-            mode_ctx["requested_mode"], mode_ctx["effective_mode"],
-            sorted(mode_ctx["mode_paths"]), sorted(graph_paths_available),
+            "[检索模式] 请求=%s 路由=%s 生效=%s 路径=%s 图可用=%s 收缩=%s",
+            mode_ctx["requested_mode"],
+            mode_route.mode if mode_route else "-",
+            mode_ctx["effective_mode"],
+            sorted(mode_ctx["mode_paths"]), sorted(graph_paths),
             mode_ctx["shrink_reasons"] or "无",
         )
         await recorder.end(
@@ -801,6 +732,9 @@ class DocumentQAService:
                 "effective_mode": mode_ctx["effective_mode"],
                 "mode_paths": sorted(mode_ctx["mode_paths"]),
                 "shrink_reasons": mode_ctx["shrink_reasons"],
+                "routed_mode": mode_route.mode if mode_route else None,
+                "route_rule": mode_route.rule if mode_route else None,
+                "route_reason": mode_route.reason if mode_route else None,
             },
         )
         # Send the server-resolved plan before any optional branch starts. The
@@ -921,185 +855,22 @@ class DocumentQAService:
             )
 
         # Step 3: 执行检索
-        # Step 3a（可选，默认关闭）：图检索双路 —
-        #   graph_local：实体链接 → 受限展开 → 证据块（回捞源
-        #   chunk 原文 + text units 语义补充）
-        #   graph_global：图全局检索（索引未构建时路径收缩）
-        # 图块经 must-recall 保送进候选池；失败 fail-open 不阻塞主链。
-        # graph 模式（纯图双路）两路并跑，按 P1 配比合并入池。
-        graph_must_recall: List[Any] = []
-        graph_fail_reasons: List[str] = []
-        graph_local_pool: List[Any] = []
-        graph_global_pool: List[Any] = []
-        graph_embed_fn = None
-
-        async def _ensure_graph_embed_fn():
-            # local 文本单元补充 / global 社区检索共用一条问句嵌入通道
-            nonlocal graph_embed_fn
-            if graph_embed_fn is None:
-                graph_embed_fn = await create_embed_fn(
-                    request.embedding_provider,
-                    request.embedding_model,
-                    request.dimension,
-                    self.session,
-                )
-            return graph_embed_fn
-
-        if "graph_local" in mode_ctx["mode_paths"]:
-            await recorder.start("graph_retrieve", "正在执行图检索")
-            # 源文回捞用的向量库策略（按 embedding_id 反查文档集合；
-            # 装配失败返回 None → 富化跳过，不影响图检索本身）
-            need_store = (
-                getattr(retrieval_config, "graph_source_enrich", True)
-                or int(getattr(retrieval_config, "graph_text_unit_top_k", 0) or 0) > 0
-            )
-            graph_source_store = (
-                await build_source_store(
-                    request.provider, request.vector_db_name, self.session
-                )
-                if need_store
-                else None
-            )
-            graph_embed_for_local = (
-                await _ensure_graph_embed_fn()
-                if int(getattr(retrieval_config, "graph_text_unit_top_k", 0) or 0) > 0
-                else None
-            )
-            graph_items, graph_trace = await retrieve_graph_evidence(
-                query_text, retrieval_config, graph_scope,
-                source_store=graph_source_store,
-                source_collection=request.collection_name,
-                embed_fn=graph_embed_for_local,
-            )
-            graph_local_pool = graph_items
-            graph_status = graph_trace.get("status")
-            if not graph_items:
-                graph_fail_reasons.append(f"graph_local:{graph_status}")
-            graph_detail = {
-                "skipped": "图检索未启用",
-                "no_link": "未链接到图中实体",
-                "ok": f"图检索命中 {len(graph_items)} 块证据",
-                "error": "图检索失败，已跳过（fail-open）",
-            }.get(graph_status, "图检索完成")
-            await recorder.end(
-                "graph_retrieve",
-                status="error" if graph_status == "error" else "ok",
-                detail=graph_detail,
-                data=graph_trace,
-            )
-            logger.info(
-                "[图检索] 状态=%s 作用域=%s 块数=%d 耗时毫秒=%s",
-                graph_status,
-                graph_trace.get("graph_id", "-"),
-                len(graph_items),
-                graph_trace.get("elapsed_ms", "-"),
-            )
-        if "graph_global" in mode_ctx["mode_paths"]:
-            await recorder.start("graph_global", "正在执行全局图检索")
-            global_embed_fn = await _ensure_graph_embed_fn()
-            # 关键词服务：编排 graph_keywords 场景（模型回退 graph_extract/意图）；
-            # 装配失败降级为检索句原文双路查询（fail-open）
-            keyword_service = None
-            try:
-                from sqlalchemy.ext.asyncio import async_sessionmaker
-
-                from rag_workbench.rag.services.graph.llm_response_cache import (
-                    LlmResponseCache,
-                )
-                from rag_workbench.rag.services.retrieval.graph_keyword_extract import (
-                    GraphKeywordService,
-                    resolve_graph_keywords_config,
-                )
-
-                scene_cfg = await resolve_graph_keywords_config(self.session)
-                kw_llm = (
-                    scene_cfg["llm_record"]
-                    or resolved.intent_llm
-                    or resolved.rewrite_llm
-                    or resolved.answer_llm
-                )
-                if kw_llm is not None:
-                    kw_template = scene_cfg["template"]
-                    keyword_service = GraphKeywordService(
-                        llm_config=kw_llm,
-                        llm_parameters=scene_cfg["llm_parameters"],
-                        template_system=(
-                            kw_template.system_prompt if kw_template else ""
-                        ) or None,
-                        template_user=(
-                            kw_template.user_prompt_template if kw_template else ""
-                        ) or None,
-                        cache=LlmResponseCache(
-                            async_sessionmaker(self.session.bind)
-                        ),
-                    )
-            except Exception as e:
-                logger.warning("[global图检索] 关键词服务装配失败（降级原文查询）: %s", e)
-            # 源文回捞向量库（local 未跑时此处现建；装配失败返回 None 跳过富化）
-            global_source_store = (
-                await build_source_store(
-                    request.provider, request.vector_db_name, self.session
-                )
-                if getattr(retrieval_config, "graph_source_enrich", True)
-                else None
-            )
-            global_items, global_trace = await retrieve_global_evidence(
-                query_text, retrieval_config, graph_scope,
-                keyword_service=keyword_service,
-                embed_fn=global_embed_fn,
-                vector_db_name=request.vector_db_name,
-                source_store=global_source_store,
-                source_collection=request.collection_name,
-            )
-            graph_global_pool = global_items
-            global_status = global_trace.get("status")
-            if not global_items:
-                graph_fail_reasons.append(f"graph_global:{global_status}")
-            global_detail = {
-                "skipped": "全局图检索未启用",
-                "no_link": "图全局检索无命中",
-                "ok": f"全局图检索命中 {len(global_items)} 块证据",
-                "error": "全局图检索失败，已跳过（fail-open）",
-            }.get(global_status, "全局图检索完成")
-            await recorder.end(
-                "graph_global",
-                status="error" if global_status == "error" else "ok",
-                detail=global_detail,
-                data=global_trace,
-            )
-            logger.info(
-                "[global图检索] 状态=%s 集合=%s 关键词=%s 块数=%d 耗时毫秒=%s",
-                global_status,
-                global_trace.get("collection", "-"),
-                global_trace.get("keywords", {}),
-                len(global_items),
-                global_trace.get("elapsed_ms", "-"),
-            )
-        # P1 双路证据配比：关系块 / text units / global 证据各自
-        # 保底席位，防数量占优的关系块把其余证据挤到截断线外
-        graph_must_recall = _merge_graph_dual_path(
-            graph_local_pool, graph_global_pool, retrieval_config
+        # Step 3a：图检索双路编排（graph_orchestrator）——graph_local /
+        #   graph_global 按模式路径集合调度，global 关键词服务装配、三池
+        #   配比合并、纯图 fail-open 收缩均在该模块内闭环；图块经
+        #   must-recall 保送进候选池，单路失败 fail-open 不阻塞主链。
+        graph_outcome = await graph_orchestrator.run_graph_paths(
+            mode_ctx=mode_ctx,
+            retrieval_config=retrieval_config,
+            query_text=query_text,
+            request=request,
+            resolved=resolved,
+            session=self.session,
+            graph_scope=graph_scope,
+            recorder=recorder,
         )
-        # 纯图模式（local/global/graph）全部图路未产出证据（链接失败/检索无
-        # 命中/异常/开关关闭）→ fail-open 回退 hybrid（计划契约：图路径无数据
-        # 或链接失败不阻塞）。否则实体稀疏问句只能得到「未命中知识库」假阴性；
-        # 混合路径模式（mix 系）本就有向量路兜底，不触发回退
-        if graph_fail_reasons and not graph_must_recall and not (
-            mode_ctx["mode_paths"] & {"dense", "sparse"}
-        ):
-            requested = mode_ctx["requested_mode"]
-            mode_ctx = build_mode_context(
-                DEFAULT_RETRIEVAL_MODE, retrieval_config, graph_available=True
-            )
-            mode_ctx["requested_mode"] = requested
-            mode_ctx["shrink_reasons"] = mode_ctx["shrink_reasons"] + [
-                "纯图模式图路未产出证据（%s），fail-open 回退 hybrid"
-                % "、".join(graph_fail_reasons)
-            ]
-            logger.info(
-                "[检索模式] 生效=%s 原因=纯图模式图路未产出证据(%s) 请求=%s",
-                DEFAULT_RETRIEVAL_MODE, "、".join(graph_fail_reasons), requested,
-            )
+        graph_must_recall = graph_outcome.must_recall
+        mode_ctx = graph_outcome.mode_ctx
 
         search_start = time.time()
         search_request = self._build_search_request(
@@ -1694,6 +1465,8 @@ class DocumentQAService:
             hybrid_fallback_strategy=retrieval_config.hybrid_fallback_strategy,
             sparse_quota_terms=retrieval_config.sparse_quota_terms,
             sparse_quota_top_k=retrieval_config.sparse_quota_top_k,
+            dense_weight=getattr(retrieval_config, "dense_weight", 1.0),
+            sparse_weight=getattr(retrieval_config, "sparse_weight", 1.0),
             # Rerank 配置
             rerank_provider=rerank_model.provider if enable_rerank else None,
             rerank_model=rerank_model.model_name if enable_rerank else None,

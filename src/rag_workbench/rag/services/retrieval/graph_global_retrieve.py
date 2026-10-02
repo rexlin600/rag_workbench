@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
@@ -37,6 +38,30 @@ _MAX_SEED_ENTITIES = 8
 _MAX_RELATION_ROWS = 120
 
 _EmbedFn = Callable[[List[str]], Awaitable[List[List[float]]]]
+
+
+class _GraphGlobalStageTimeout(TimeoutError):
+    """图全局某个外部阶段达到自己的预算。"""
+
+    def __init__(self, stage: str) -> None:
+        super().__init__(stage)
+        self.stage = stage
+
+
+def _stage_timeout_seconds(name: str, default: float) -> float:
+    """读取正数阶段预算；非法环境值不改变安全默认值。"""
+    try:
+        value = float(os.getenv(name, str(default)))
+        return value if value > 0 else default
+    except ValueError:
+        return default
+
+
+async def _await_stage(stage: str, awaitable: Awaitable[Any], timeout: float) -> Any:
+    try:
+        return await asyncio.wait_for(awaitable, timeout=timeout)
+    except asyncio.TimeoutError as exc:
+        raise _GraphGlobalStageTimeout(stage) from exc
 
 
 def _hit_fields(hit: Any) -> Dict[str, Any]:
@@ -227,7 +252,15 @@ async def retrieve_global_evidence(
         keywords_trace: Dict[str, Any] = {"ll": [], "hl": [], "degraded": False}
         if keyword_service is not None:
             try:
-                kws = await keyword_service.extract(query_text)
+                kws = await _await_stage(
+                    "keyword_llm",
+                    keyword_service.extract(query_text),
+                    _stage_timeout_seconds("GRAPH_GLOBAL_KEYWORD_TIMEOUT_SECONDS", 12.0),
+                )
+            except _GraphGlobalStageTimeout:
+                logger.warning("[global图检索] 关键词抽取超时，降级为原问句")
+                kws = {}
+                keywords_trace["timeout"] = True
             except Exception as e:  # fail-open：关键词层不阻塞检索
                 logger.warning("[global图检索] 关键词抽取降级 错误=%s", str(e)[:120])
                 kws = {}
@@ -260,16 +293,24 @@ async def retrieve_global_evidence(
 
         # ── 2. 双路向量召回（ll→实体行 / hl→关系行）──────────────
         t_vec = time.perf_counter()
-        vectors = await embed_fn([ll_query, hl_query])
-        entity_resp, relation_resp = await asyncio.gather(
-            asyncio.to_thread(
-                store.similarity_search, collection, vectors[0],
-                top_k=vector_top_k, expr='ref_type == "entity"',
+        vectors = await _await_stage(
+            "query_embedding",
+            embed_fn([ll_query, hl_query]),
+            _stage_timeout_seconds("GRAPH_GLOBAL_EMBED_TIMEOUT_SECONDS", 40.0),
+        )
+        entity_resp, relation_resp = await _await_stage(
+            "vector_search",
+            asyncio.gather(
+                asyncio.to_thread(
+                    store.similarity_search, collection, vectors[0],
+                    top_k=vector_top_k, expr='ref_type == "entity"',
+                ),
+                asyncio.to_thread(
+                    store.similarity_search, collection, vectors[1],
+                    top_k=vector_top_k, expr='ref_type == "relation"',
+                ),
             ),
-            asyncio.to_thread(
-                store.similarity_search, collection, vectors[1],
-                top_k=vector_top_k, expr='ref_type == "relation"',
-            ),
+            _stage_timeout_seconds("GRAPH_GLOBAL_VECTOR_TIMEOUT_SECONDS", 12.0),
         )
         entity_hits = list(getattr(entity_resp, "results", []) or [])
         relation_hits = list(getattr(relation_resp, "results", []) or [])
@@ -285,9 +326,13 @@ async def retrieve_global_evidence(
 
         # ── 3+4. 图扩展 + 序列化（同步段一次完成）───────────────
         t_exp = time.perf_counter()
-        blocks, expand_trace = await asyncio.to_thread(
-            _collect_sync, adapter, graph_id, query_text, limit,
-            entity_hits, relation_hits,
+        blocks, expand_trace = await _await_stage(
+            "neo4j_expand",
+            asyncio.to_thread(
+                _collect_sync, adapter, graph_id, query_text, limit,
+                entity_hits, relation_hits,
+            ),
+            _stage_timeout_seconds("GRAPH_GLOBAL_EXPAND_TIMEOUT_SECONDS", 12.0),
         )
         expand_ms = round((time.perf_counter() - t_exp) * 1000, 1)
         score_by_rel = expand_trace.pop("score_by_rel", {})
@@ -315,9 +360,18 @@ async def retrieve_global_evidence(
             )
 
             coll = (source_collection or "").strip() or graph_id
-            items, enrich_trace = await enrich_with_source_text(
-                items, retrieval_config, store=source_store, collection=coll
-            )
+            try:
+                items, enrich_trace = await _await_stage(
+                    "source_enrich",
+                    enrich_with_source_text(
+                        items, retrieval_config, store=source_store, collection=coll
+                    ),
+                    _stage_timeout_seconds("GRAPH_GLOBAL_ENRICH_TIMEOUT_SECONDS", 12.0),
+                )
+            except _GraphGlobalStageTimeout:
+                # 源文富化是增强项，超时保留已经命中的图证据。
+                logger.warning("[global图检索] 源文回捞超时，保留图证据")
+                enrich_trace = {"status": "timeout", "stage": "source_enrich"}
 
         elapsed_ms = round((time.perf_counter() - t_start) * 1000, 1)
         return items, {
@@ -331,6 +385,12 @@ async def retrieve_global_evidence(
             "expansion": expand_trace,
             "vector_hits": {"entity": len(entity_hits), "relation": len(relation_hits)},
             "enrich": enrich_trace,
+        }
+    except _GraphGlobalStageTimeout as e:
+        elapsed_ms = round((time.perf_counter() - t_start) * 1000, 1)
+        logger.warning("[global图检索] 阶段超时 stage=%s elapsed_ms=%s", e.stage, elapsed_ms)
+        return [], {
+            "status": "timeout", "stage": e.stage, "elapsed_ms": elapsed_ms,
         }
     except Exception as e:  # fail-open：global 路径缺席不阻塞主链
         logger.exception("[global图检索] fail-open 错误=%s", e)

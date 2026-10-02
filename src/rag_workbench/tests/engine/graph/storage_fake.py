@@ -86,7 +86,13 @@ class InMemoryGraphStorage(BaseGraphStorage):
         return hits
 
     def remove_node(self, graph_id: str, node_id: str) -> None:
-        self._graph(graph_id)["nodes"].pop(node_id, None)
+        # 语义对齐 Neo4j DETACH DELETE：节点连同其全部关联边一起删除
+        graph = self._graph(graph_id)
+        graph["nodes"].pop(node_id, None)
+        graph["edges"] = {
+            eid: e for eid, e in graph["edges"].items()
+            if node_id not in (e["source_id"], e["target_id"])
+        }
 
     def remove_edge(self, graph_id: str, edge_id: str) -> None:
         self._graph(graph_id)["edges"].pop(edge_id, None)

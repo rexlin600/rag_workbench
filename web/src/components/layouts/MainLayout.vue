@@ -62,6 +62,7 @@
           <MenuItem :collapsed="isCollapsed" to="/pipeline/document-load" icon="Upload" label="文档加载">文档加载</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/pipeline/document-chunk" icon="Scissors" label="文档切块">文档切块</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/pipeline/graph-build" icon="Share2" label="图谱构建">图谱构建</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/pipeline/graph-explore" icon="Network" label="图谱浏览">图谱浏览</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/pipeline/graph-schema" icon="ListTree" label="图谱词表">图谱词表</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/pipeline/document-embed" icon="Box" label="向量嵌入">向量嵌入</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/pipeline/collection-func" icon="Layers" label="集合管理">集合管理</MenuItem>

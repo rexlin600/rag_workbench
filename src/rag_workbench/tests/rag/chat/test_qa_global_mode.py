@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 from rag_workbench.rag.services.chat import qa_service as qa_module
+from rag_workbench.rag.services.retrieval import graph_orchestrator
 from rag_workbench.rag.services.chat.qa_service import DocumentQAService
 from rag_workbench.rag.services.retrieval.search_types import VectorSearchResultItem
 from rag_workbench.schemas.chat.req.document_qa_req import DocumentQARequest
@@ -42,7 +43,7 @@ def _install(
     )
     monkeypatch.setattr(qa_module, "QAConfigResolver", MagicMock(return_value=resolver))
     monkeypatch.setattr(
-        qa_module, "_graph_paths_available", AsyncMock(return_value=set(graph_paths))
+        graph_orchestrator, "graph_paths_available", AsyncMock(return_value=set(graph_paths))
     )
     search_mock = AsyncMock(return_value=_search_response(search_results))
     monkeypatch.setattr(qa_module, "_search_service", SimpleNamespace(search=search_mock))
@@ -60,9 +61,9 @@ def _install(
         }
     )
     global_mock = AsyncMock(return_value=(global_items, global_trace))
-    monkeypatch.setattr(qa_module, "retrieve_global_evidence", global_mock)
+    monkeypatch.setattr(graph_orchestrator, "retrieve_global_evidence", global_mock)
     embed_mock = AsyncMock(return_value=AsyncMock())
-    monkeypatch.setattr(qa_module, "create_embed_fn", embed_mock)
+    monkeypatch.setattr(graph_orchestrator, "create_embed_fn", embed_mock)
     return service, search_mock, global_mock
 
 
@@ -127,7 +128,7 @@ async def test_graph_mode_runs_both_paths_and_merges(monkeypatch):
     async def _local_hit(query_text, retrieval_config, kb_snapshot, adapter=None, **kwargs):
         return [local_item], {"status": "ok", "graph_id": "kb1", "block_count": 1, "elapsed_ms": 5.0}
 
-    monkeypatch.setattr(qa_module, "retrieve_graph_evidence", _local_hit)
+    monkeypatch.setattr(graph_orchestrator, "retrieve_graph_evidence", _local_hit)
     service, search_mock, global_mock = _install(
         monkeypatch, ["graph_local", "graph_global"], [_vector_item("v1")],
         global_items=[_community_item()],
@@ -146,7 +147,7 @@ async def test_graph_mode_both_empty_falls_back(monkeypatch):
     async def _local_no(query_text, retrieval_config, kb_snapshot, adapter=None, **kwargs):
         return [], {"status": "no_link", "graph_id": "kb1", "block_count": 0}
 
-    monkeypatch.setattr(qa_module, "retrieve_graph_evidence", _local_no)
+    monkeypatch.setattr(graph_orchestrator, "retrieve_graph_evidence", _local_no)
     service, search_mock, _ = _install(
         monkeypatch, ["graph_local", "graph_global"], [_vector_item("v1")], global_items=[]
     )
@@ -161,7 +162,7 @@ async def test_graph_mode_local_only_path_partial(monkeypatch):
     async def _local_hit(query_text, retrieval_config, kb_snapshot, adapter=None, **kwargs):
         return [_vector_item("graph:r1")], {"status": "ok", "block_count": 1}
 
-    monkeypatch.setattr(qa_module, "retrieve_graph_evidence", _local_hit)
+    monkeypatch.setattr(graph_orchestrator, "retrieve_graph_evidence", _local_hit)
     service, search_mock, global_mock = _install(
         monkeypatch, ["graph_local"], [_vector_item("v1")]
     )
@@ -181,7 +182,7 @@ async def test_graph_mode_dual_path_quota_merge(monkeypatch):
     async def _local_hit(query_text, retrieval_config, kb_snapshot, adapter=None, **kwargs):
         return local_items, {"status": "ok", "graph_id": "kb1", "block_count": 20}
 
-    monkeypatch.setattr(qa_module, "retrieve_graph_evidence", _local_hit)
+    monkeypatch.setattr(graph_orchestrator, "retrieve_graph_evidence", _local_hit)
     global_items = [_community_item() for _ in range(11)]
     service, search_mock, _ = _install(
         monkeypatch, ["graph_local", "graph_global"], [_vector_item("v1")],
@@ -209,7 +210,7 @@ async def test_graph_mode_quota_disabled_keeps_legacy_merge(monkeypatch):
     async def _local_hit(query_text, retrieval_config, kb_snapshot, adapter=None, **kwargs):
         return local_items, {"status": "ok", "graph_id": "kb1", "block_count": 20}
 
-    monkeypatch.setattr(qa_module, "retrieve_graph_evidence", _local_hit)
+    monkeypatch.setattr(graph_orchestrator, "retrieve_graph_evidence", _local_hit)
     service, search_mock, _ = _install(
         monkeypatch, ["graph_local", "graph_global"], [_vector_item("v1")],
         global_items=[_community_item() for _ in range(11)],
@@ -238,7 +239,7 @@ async def test_graph_mode_three_pool_quota_merge(monkeypatch):
             "status": "ok", "graph_id": "kb1", "block_count": 26,
         }
 
-    monkeypatch.setattr(qa_module, "retrieve_graph_evidence", _local_hit)
+    monkeypatch.setattr(graph_orchestrator, "retrieve_graph_evidence", _local_hit)
     global_items = [_community_item() for _ in range(11)]
     service, search_mock, _ = _install(
         monkeypatch, ["graph_local", "graph_global"], [_vector_item("v1")],
@@ -275,7 +276,7 @@ async def test_local_mode_text_units_get_reserved_slots(monkeypatch):
     async def _local_hit(query_text, retrieval_config, kb_snapshot, adapter=None, **kwargs):
         return [*rel_items, *text_items], {"status": "ok", "block_count": 26}
 
-    monkeypatch.setattr(qa_module, "retrieve_graph_evidence", _local_hit)
+    monkeypatch.setattr(graph_orchestrator, "retrieve_graph_evidence", _local_hit)
     service, search_mock, _ = _install(
         monkeypatch, ["graph_local"], [_vector_item("v1")],
         retrieval_config=_retrieval_config(graph_text_unit_top_k=6),

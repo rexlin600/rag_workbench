@@ -62,23 +62,30 @@ def rrf_fuse(
     *,
     k: int = 60,
     limit: int,
+    weights: Sequence[float] | None = None,
 ) -> List[T]:
-    """用 RRF 融合多路结果，截取 `limit` 条。
+    """用（加权）RRF 融合多路结果，截取 `limit` 条。
 
-    分数为 ``sum(1/(k+rank))`` 再按最高分归一化到 ``(0, 1]``。
+    分数为 ``sum(weight_i/(k+rank))`` 再按最高分归一化到 ``(0, 1]``；``weights``
+    与 ``result_lists`` 一一对应（缺省全部 1.0 = 等权 RRF，行为与旧版一致），
+    用于把「哪路更可信」的先验注入融合排序（如稠密路权重高于稀疏路）。
     同一 id 只保留第一次出现的文档对象，写入新的 score / rank。
     """
     if limit <= 0:
         return []
 
+    list_weights = [1.0] * len(result_lists) if weights is None else list(weights)
+    if len(list_weights) != len(result_lists):
+        raise ValueError("weights 与 result_lists 长度不一致")
+
     doc_scores: dict[str, float] = {}
     doc_items: dict[str, T] = {}
-    for result_list in result_lists:
+    for result_list, weight in zip(result_lists, list_weights):
         for rank, item in enumerate(result_list, 1):
             doc_id = str(getattr(item, "id", ""))
             if not doc_id:
                 continue
-            doc_scores[doc_id] = doc_scores.get(doc_id, 0.0) + 1.0 / (k + rank)
+            doc_scores[doc_id] = doc_scores.get(doc_id, 0.0) + weight / (k + rank)
             if doc_id not in doc_items:
                 doc_items[doc_id] = item
 

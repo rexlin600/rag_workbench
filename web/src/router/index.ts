@@ -36,6 +36,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '图谱构建', menu: 'pipeline' },
       },
       {
+        path: '/pipeline/graph-explore',
+        name: 'GraphExplore',
+        component: () => import('@/pages/data-hub/pipeline/GraphExplore.vue'),
+        meta: { title: '图谱浏览', menu: 'pipeline' },
+      },
+      {
         path: '/pipeline/graph-schema',
         name: 'GraphSchemaManage',
         component: () => import('@/pages/data-hub/pipeline/GraphSchemaManage.vue'),

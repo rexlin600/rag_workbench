@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 from rag_workbench.rag.services.chat import qa_service as qa_module
+from rag_workbench.rag.services.retrieval import graph_orchestrator
 from rag_workbench.rag.services.chat.qa_service import DocumentQAService
 from rag_workbench.rag.services.retrieval.search_types import VectorSearchResultItem
 from rag_workbench.schemas.chat.req.document_qa_req import DocumentQARequest
@@ -97,8 +98,8 @@ def _install(monkeypatch, graph_evidence, search_results):
         )
     )
     monkeypatch.setattr(qa_module, "QAConfigResolver", MagicMock(return_value=resolver))
-    monkeypatch.setattr(qa_module, "_graph_paths_available", AsyncMock(return_value=True))
-    monkeypatch.setattr(qa_module, "retrieve_graph_evidence", graph_evidence)
+    monkeypatch.setattr(graph_orchestrator, "graph_paths_available", AsyncMock(return_value=True))
+    monkeypatch.setattr(graph_orchestrator, "retrieve_graph_evidence", graph_evidence)
 
     search_mock = AsyncMock(return_value=_search_response(search_results))
     monkeypatch.setattr(qa_module, "_search_service", SimpleNamespace(search=search_mock))

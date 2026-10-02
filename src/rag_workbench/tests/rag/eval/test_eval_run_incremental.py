@@ -4,14 +4,17 @@ from types import SimpleNamespace
 
 import pytest
 from rag_workbench.rag.services.eval.eval_run_service import (
-    _EvalProgressTracker,
-    _QaAttemptsExhausted,
+    _bounded_async_map,
     _build_run_item,
     _compute_qa_error_rate,
+    _EvalProgressTracker,
     _is_retryable_qa_exception,
+    _is_timeout_message,
     _merge_qa_retry_trace,
-    _run_qa_with_retries,
+    _missing_ragas_metrics,
     _qa_error_message,
+    _QaAttemptsExhausted,
+    _run_qa_with_retries,
     _score_update_values,
     build_eval_qa_request,
     compute_ragas_score,
@@ -42,6 +45,13 @@ class TestQaErrorMessage:
 
     def test_success_has_no_error(self):
         assert _qa_error_message(_row(error=None, contexts=["一段检索"])) is None
+
+
+class TestTimeoutClassification:
+    def test_recognizes_chinese_and_english_timeout(self):
+        assert _is_timeout_message("QA 超时（总预算 500s）") is True
+        assert _is_timeout_message("request timed out") is True
+        assert _is_timeout_message("配置不存在") is False
 
 
 class TestEvalProgressTracker:
@@ -127,6 +137,26 @@ class TestQaRetryClassification:
         assert caught.value.attempts == 1
 
 
+class TestBoundedAsyncMap:
+    @pytest.mark.asyncio
+    async def test_preserves_order_and_caps_active_tasks(self):
+        active = 0
+        peak = 0
+
+        async def work(value):
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            await asyncio.sleep(0.01)
+            active -= 1
+            return value * 2
+
+        result = await _bounded_async_map(work, list(range(12)), concurrency=3)
+
+        assert result == [value * 2 for value in range(12)]
+        assert peak == 3
+
+
 class TestQaErrorRate:
     def test_counts_explicit_qa_errors(self):
         count, rate = _compute_qa_error_rate([
@@ -137,6 +167,24 @@ class TestQaErrorRate:
 
     def test_empty_run_is_not_reported_healthy(self):
         assert _compute_qa_error_rate([]) == (0, 1.0)
+
+
+class TestRagasScoreCompleteness:
+    def test_reports_only_missing_metrics(self):
+        scores = {
+            "faithfulness": None,
+            "answer_relevancy": 0.8,
+            "context_precision": None,
+            "context_recall": 1.0,
+        }
+
+        assert _missing_ragas_metrics(scores, scores) == [
+            "faithfulness", "context_precision",
+        ]
+
+    def test_zero_is_a_valid_score_not_missing(self):
+        scores = {"faithfulness": 0.0}
+        assert _missing_ragas_metrics(scores, scores) == []
 
     @pytest.mark.asyncio
     async def test_successful_retry_trace_keeps_failed_attempt_history(self):
@@ -168,12 +216,18 @@ class TestBuildRunItem:
         assert item.retrieved_contexts == ["ctx"]
         assert item.faithfulness is None
         assert item.error_message is None
+        assert item.status == "pending_score"
 
     def test_empty_answer_and_contexts_become_none(self):
         item = _build_run_item(1, _row(answer="", contexts=[], error="QA 超时"))
         assert item.generated_answer is None
         assert item.retrieved_contexts is None
         assert item.error_message == "QA 超时"
+        assert item.status == "timeout"
+
+    def test_non_timeout_qa_failure_is_error(self):
+        item = _build_run_item(1, _row(answer="", contexts=[], error="嵌入维度非法"))
+        assert item.status == "error"
 
     def test_persists_successful_answer_without_contexts(self):
         item = _build_run_item(1, _row(answer="知识库未提及该内容", contexts=[]))
@@ -191,6 +245,7 @@ class TestBuildRunItem:
         assert item.answer_relevancy == 0.7
         assert item.ragas_score == 0.75
         assert item.context_precision is None
+        assert item.status == "scored"
 
 
 class TestEvalQaRequest:
@@ -299,7 +354,6 @@ class TestRetrievalSnapshotValidation:
 
     def test_snapshot_with_unknown_field_rejected(self):
         import pytest as _pytest
-
         from rag_workbench.schemas.eval.eval_run_schema import EvalRunCreateReq
 
         with _pytest.raises(Exception):

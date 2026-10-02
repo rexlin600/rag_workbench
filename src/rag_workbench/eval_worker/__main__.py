@@ -34,14 +34,19 @@ import rag_workbench.studio.models  # noqa: F401, E402
 from rag_workbench.core.database import close_database, get_sync_db, init_db  # noqa: E402
 from rag_workbench.core.logger import configure_third_party_loggers, setup_logger  # noqa: E402
 from rag_workbench.rag.services.eval.eval_worker_claim import (  # noqa: E402
+    acquire_scheduler_lock,
     claim_next_run,
     fail_stale_runs,
+    has_pending_or_running_eval,
+    release_scheduler_lock,
     refresh_heartbeats,
 )
 from rag_workbench.utils.app_context_util import configure as configure_app_context  # noqa: E402
 
 POLL_INTERVAL = float(os.getenv("EVAL_WORKER_POLL_INTERVAL", "2"))
-CONCURRENCY = max(1, int(os.getenv("EVAL_WORKER_CONCURRENCY", "2")))
+# 同一 worker 只执行一个评测 run。评测与图谱任务由下面的非抢占式队列
+# 统一调度，避免它们同时抢 LLM / Embedding / 向量库 / Neo4j。
+CONCURRENCY = 1
 HEARTBEAT_INTERVAL = 15.0
 
 logger = setup_logger("rag_workbench.eval_worker")
@@ -89,6 +94,13 @@ def main() -> None:
         worker_id, CONCURRENCY, config.GRAPH_EXTRACT_CONCURRENCY, POLL_INTERVAL,
     )
 
+    # 单调度者锁覆盖评测与图谱两类长任务；拿不到锁的重复 worker 不得领取任务。
+    scheduler_session = get_sync_db()
+    if not acquire_scheduler_lock(scheduler_session):
+        scheduler_session.close()
+        logger.warning("[Worker] 已有其他 worker 持有调度锁，本进程不领取后台任务")
+        return
+
     asyncio.run(init_db())
     threading.Thread(target=prewarm_jieba, daemon=True).start()
 
@@ -130,7 +142,9 @@ def main() -> None:
             claimed = None
             with _active_lock:
                 saturated = len(_active_run_ids) >= CONCURRENCY
-            if not saturated:
+            # 正在运行图谱任务时不启动新的评测；图谱任务不可安全抢占，评测会
+            # 依 priority 保持 pending，待当前图任务终态后领取。
+            if not saturated and not job_manager.has_active_graph_job():
                 session = get_sync_db()
                 try:
                     claimed = claim_next_run(session, worker_id)
@@ -166,12 +180,23 @@ def main() -> None:
                 # 领取成功后立刻尝试再领，尽快填满并发额度
                 time.sleep(0.1)
 
-            # 图谱构建与评测互不占额度：每轮都尝试领取（manager 内部保证单构建串行）
-            try:
-                job_manager.try_claim_graph_job()
-                job_manager.try_claim_graph_index_job()
-            except Exception:
-                logger.warning("[Worker] 领取图谱任务失败", exc_info=True)
+            # 评测优先于图谱任务。只要存在排队或运行中的评测，图谱任务继续在
+            # queued 状态等待；两类长任务绝不在同一 worker 并行执行。
+            if not job_manager.has_active_graph_job():
+                session = get_sync_db()
+                try:
+                    eval_busy = has_pending_or_running_eval(session)
+                except Exception:
+                    logger.warning("[Worker] 检查评测队列失败", exc_info=True)
+                    eval_busy = True
+                finally:
+                    session.close()
+                if not eval_busy:
+                    try:
+                        job_manager.try_claim_graph_job()
+                        job_manager.try_claim_graph_index_job()
+                    except Exception:
+                        logger.warning("[Worker] 领取图谱任务失败", exc_info=True)
     finally:
         executor.shutdown(wait=True)
         job_manager.shutdown()
@@ -186,7 +211,11 @@ def main() -> None:
         #（sqlalchemy 逐连接记 ERROR 后强制回收，功能无损但很吵）。
         # 连接由进程退出统一回收，这里直接跳过优雅关闭。
         if interrupted:
+            release_scheduler_lock(scheduler_session)
+            scheduler_session.close()
             os._exit(0)
+        release_scheduler_lock(scheduler_session)
+        scheduler_session.close()
         logger.info("[Worker] 已退出 worker=%s", worker_id)
 
 

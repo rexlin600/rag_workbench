@@ -53,6 +53,7 @@ import {
   Globe,
   FileSearch,
   FileText,
+  Network,
   Share2,
 } from 'lucide-vue-next'
 
@@ -86,6 +87,7 @@ const iconMap: Record<string, any> = {
   '/pipeline/document-load': Upload,
   '/pipeline/document-chunk': Scissors,
   '/pipeline/graph-build': Share2,
+  '/pipeline/graph-explore': Network,
   '/pipeline/document-embed': Box,
   '/pipeline/vector-store': Database,
   '/pipeline/collection-func': Layers,

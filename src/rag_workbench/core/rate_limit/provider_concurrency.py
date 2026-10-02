@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import threading
 from typing import Dict
 
 # provider_lower → {llm, embed, rerank}
@@ -98,6 +99,23 @@ _DEFAULT_CONCURRENCY: Dict[str, Dict[str, int]] = {
 # 未知 provider 的兜底保守值
 _FALLBACK_CONCURRENCY: Dict[str, int] = {"llm": 5, "embed": 5, "rerank": 3}
 
+_PROVIDER_ALIASES = {
+    "aliyun": "alibaba",
+    "dashscope": "alibaba",
+    "qwen": "alibaba",
+    "tongyi": "alibaba",
+    "bigmodel": "zhipuai",
+    "z.ai": "zhipuai",
+    "zhipu_ai": "zhipuai",
+    "claude": "anthropic",
+    "qianfan": "baidu",
+}
+
+
+def _canonical_provider(provider: str) -> str:
+    normalized = (provider or "unknown").strip().lower()
+    return _PROVIDER_ALIASES.get(normalized, normalized)
+
 
 def get_concurrency_limit(provider: str, call_type: str) -> int:
     """查询指定 provider + 调用类型的并发上限。
@@ -112,16 +130,22 @@ def get_concurrency_limit(provider: str, call_type: str) -> int:
         允许的最大并发协程数（最小为 1）
     """
     # 1. 环境变量覆盖（最高优先级）
-    env_key = f"{call_type.upper()}_CONCURRENCY_{provider.upper().replace('.', '_').replace('-', '_')}"
-    env_val = os.getenv(env_key)
-    if env_val:
-        try:
-            return max(1, int(env_val))
-        except ValueError:
-            pass
+    normalized = (provider or "unknown").strip().lower()
+    canonical = _canonical_provider(normalized)
+    for env_provider in dict.fromkeys((normalized, canonical)):
+        env_key = (
+            f"{call_type.upper()}_CONCURRENCY_"
+            f"{env_provider.upper().replace('.', '_').replace('-', '_')}"
+        )
+        env_val = os.getenv(env_key)
+        if env_val:
+            try:
+                return max(1, int(env_val))
+            except ValueError:
+                pass
 
     # 2. 内置默认表
-    defaults = _DEFAULT_CONCURRENCY.get(provider.lower(), {})
+    defaults = _DEFAULT_CONCURRENCY.get(canonical, {})
     limit = defaults.get(call_type)
     if limit is not None:
         return max(1, limit) if limit > 0 else 1  # 0 表示"不适用"，仍返回 1 作为安全下限
@@ -146,13 +170,13 @@ class SemaphorePool:
         self._sems: Dict[str, asyncio.Semaphore] = {}
 
     def _key(self, provider: str, call_type: str) -> str:
-        return f"{provider.lower()}:{call_type}"
+        return f"{_canonical_provider(provider)}:{call_type}"
 
     def get_or_create(self, provider: str, call_type: str) -> asyncio.Semaphore:
         """获取或创建对应的 Semaphore（懒创建，线程不安全但 asyncio 单线程安全）。"""
         key = self._key(provider, call_type)
         if key not in self._sems:
-            limit = get_concurrency_limit(provider, call_type)
+            limit = get_concurrency_limit(_canonical_provider(provider), call_type)
             self._sems[key] = asyncio.Semaphore(limit)
         return self._sems[key]
 
@@ -164,3 +188,86 @@ class SemaphorePool:
                 ...
         """
         return self.get_or_create(provider, call_type)
+
+
+class ProcessSemaphoreLease:
+    """可手动释放的进程级并发槽，供不可取消的线程任务持有到真实结束。"""
+
+    def __init__(self, semaphore: threading.BoundedSemaphore) -> None:
+        self._semaphore = semaphore
+        self._acquired = False
+
+    def mark_acquired(self) -> "ProcessSemaphoreLease":
+        self._acquired = True
+        return self
+
+    def release(self) -> None:
+        if self._acquired:
+            self._acquired = False
+            self._semaphore.release()
+
+
+class _ProcessSemaphoreContext:
+    """将线程 semaphore 暴露为可取消的异步上下文管理器。"""
+
+    def __init__(self, pool: "ProcessSemaphorePool", provider: str, call_type: str) -> None:
+        self._pool = pool
+        self._provider = provider
+        self._call_type = call_type
+        self._lease: ProcessSemaphoreLease | None = None
+
+    async def __aenter__(self):
+        self._lease = await self._pool.acquire_lease(self._provider, self._call_type)
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb) -> None:
+        if self._lease is not None:
+            self._lease.release()
+            self._lease = None
+
+
+class ProcessSemaphorePool:
+    """跨线程、跨 event loop 的进程级 Provider 并发池。
+
+    评测 worker 会在多个线程中分别运行事件循环，普通 ``asyncio.Semaphore``
+    只能限制单个 run。该池确保同一进程内所有评测 run、在线问答共享供应商额度。
+    """
+
+    def __init__(self) -> None:
+        self._sems: Dict[str, threading.BoundedSemaphore] = {}
+        self._lock = threading.Lock()
+
+    def _key(self, provider: str, call_type: str) -> str:
+        return f"{_canonical_provider(provider)}:{call_type}"
+
+    def get_or_create(
+        self, provider: str, call_type: str
+    ) -> threading.BoundedSemaphore:
+        key = self._key(provider, call_type)
+        with self._lock:
+            semaphore = self._sems.get(key)
+            if semaphore is None:
+                semaphore = threading.BoundedSemaphore(
+                    get_concurrency_limit(_canonical_provider(provider), call_type)
+                )
+                self._sems[key] = semaphore
+            return semaphore
+
+    async def acquire_lease(
+        self, provider: str, call_type: str
+    ) -> ProcessSemaphoreLease:
+        semaphore = self.get_or_create(provider, call_type)
+        # 不占用 asyncio 默认线程池；短轮询使等待方可被及时取消。
+        while not semaphore.acquire(blocking=False):
+            await asyncio.sleep(0.02)
+        return ProcessSemaphoreLease(semaphore).mark_acquired()
+
+    def acquire(self, provider: str, call_type: str) -> _ProcessSemaphoreContext:
+        return _ProcessSemaphoreContext(self, provider, call_type)
+
+
+_PROCESS_SEMAPHORE_POOL = ProcessSemaphorePool()
+
+
+def get_process_semaphore_pool() -> ProcessSemaphorePool:
+    return _PROCESS_SEMAPHORE_POOL

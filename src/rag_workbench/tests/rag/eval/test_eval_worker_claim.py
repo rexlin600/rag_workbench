@@ -14,9 +14,12 @@ import pytest
 from rag_workbench.rag.models.eval_run import EvalRun
 from rag_workbench.rag.services.eval.eval_worker_claim import (
     _now,
+    acquire_scheduler_lock,
     claim_next_run,
     fail_stale_runs,
+    has_pending_or_running_eval,
     refresh_heartbeats,
+    release_scheduler_lock,
 )
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -69,6 +72,27 @@ def test_claim_skips_non_pending(sync_db):
     _add_run(sync_db, status="done")
     _add_run(sync_db, status="running", claimed_by="other")
     assert claim_next_run(sync_db, "worker-a") is None
+
+
+def test_claim_uses_priority_then_fifo(sync_db):
+    low = _add_run(sync_db, status="pending", priority=0)
+    high_first = _add_run(sync_db, status="pending", priority=10)
+    high_second = _add_run(sync_db, status="pending", priority=10)
+
+    assert claim_next_run(sync_db, "worker-a")["id"] == high_first.id
+    assert claim_next_run(sync_db, "worker-a")["id"] == high_second.id
+    assert claim_next_run(sync_db, "worker-a")["id"] == low.id
+
+
+def test_pending_or_running_eval_blocks_graph_scheduler(sync_db):
+    assert has_pending_or_running_eval(sync_db) is False
+    _add_run(sync_db, status="pending")
+    assert has_pending_or_running_eval(sync_db) is True
+
+
+def test_scheduler_lock_is_a_noop_for_sqlite(sync_db):
+    assert acquire_scheduler_lock(sync_db) is True
+    release_scheduler_lock(sync_db)
 
 
 def test_fail_stale_runs_only_targets_stale_running(sync_db):

@@ -120,6 +120,16 @@ class BaseGraphStorage(ABC):
         """按 name / aliases 大小写不敏感匹配，返回 (node_id, data)。"""
         raise NotImplementedError
 
+    def search_nodes(
+        self, graph_id: str, query: str, limit: int = 20
+    ) -> List[Tuple[str, Dict[str, Any]]]:
+        """按关键字模糊搜索实体（name/aliases 包含匹配，图谱浏览页定位用）。
+
+        默认退化为 find_nodes 精确匹配；后端可覆写为 CONTAINS 模糊查询。
+        """
+        query = (query or "").strip()
+        return self.find_nodes(graph_id, [query])[:limit] if query else []
+
     @abstractmethod
     def remove_node(self, graph_id: str, node_id: str) -> None:
         raise NotImplementedError

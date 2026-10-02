@@ -179,6 +179,26 @@ class GraphDomainAdapter:
         rows = self.storage.find_nodes(graph_id, names)
         return [_entity_from_node(nid, data) for nid, data in rows]
 
+    def search_entities(
+        self, graph_id: str, query: str, limit: int = 20
+    ) -> List[Entity]:
+        """关键字模糊搜索实体（图谱浏览页定位入口；后端实现 CONTAINS 匹配）。"""
+        rows = self.storage.search_nodes(graph_id, query, limit=limit)
+        return [_entity_from_node(nid, data) for nid, data in rows]
+
+    def get_entity_detail(self, graph_id: str, entity_id: str) -> Optional[Entity]:
+        """按 id 取实体详情（含 sources 溯源；纠偏编辑的数据源）。"""
+        data = self.storage.get_node(graph_id, entity_id)
+        if data is None:
+            return None
+        return _entity_from_node(entity_id, data)
+
+    def entity_edge_ids(self, graph_id: str, entity_id: str) -> List[str]:
+        """实体的全部关联边 id（删除实体时联动清理索引向量行用）。"""
+        return [
+            ref.edge_id for ref in self.storage.get_node_edges(graph_id, entity_id)
+        ]
+
     def expand(
         self,
         graph_id: str,

@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from types import SimpleNamespace
 
@@ -5,7 +7,7 @@ from rag_workbench.engine.eval.compat import ensure_ragas_importable
 
 ensure_ragas_importable()
 
-from ragas.metrics._context_precision import QAC
+from ragas.metrics._context_precision import QAC, Verification
 from rag_workbench.engine.eval.metrics import (
     ConfiguredContextPrecision,
     ConfiguredContextPrecisionPrompt,
@@ -90,6 +92,34 @@ def test_build_offline_metrics_uses_configured_precision():
     assert metrics["context_precision"].context_precision_prompt.template is tpl
 
 
+@pytest.mark.asyncio
+async def test_context_precision_is_bounded_to_two_judge_calls(monkeypatch):
+    class _Prompt:
+        active = 0
+        peak = 0
+
+        async def generate_multiple(self, **_kwargs):
+            self.active += 1
+            self.peak = max(self.peak, self.active)
+            await asyncio.sleep(0.01)
+            self.active -= 1
+            return [Verification(reason="ok", verdict=1)]
+
+    monkeypatch.setenv("EVAL_RAGAS_CONTEXT_PRECISION_CONCURRENCY", "99")
+    metric = ConfiguredContextPrecision(llm=_FakeRagasLLM(), template=_sample_eval_template())
+    prompt = _Prompt()
+    metric.context_precision_prompt = prompt
+
+    score = await metric._ascore({
+        "user_input": "Q",
+        "retrieved_contexts": ["C1", "C2", "C3", "C4"],
+        "reference": "A",
+    }, callbacks=None)
+
+    assert score == pytest.approx(1.0)
+    assert prompt.peak == 2
+
+
 # ── 评分链参数唯一入口（编排配置） ───────────────────────────────────────────
 
 
@@ -131,6 +161,6 @@ def test_two_level_override_shape_normalized():
     assert cfg.provider_extra["top_k"] == 5
 
 
-def test_max_tokens_default_removed_when_unset():
+def test_max_tokens_is_bounded_when_unset():
     cfg = _RagasLLMConfig(_fake_llm_config({"max_tokens": 2000}))
-    assert "max_tokens" not in cfg.default_parameters
+    assert cfg.default_parameters["max_tokens"] == 2048

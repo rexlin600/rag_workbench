@@ -89,6 +89,20 @@ RETURN e.id AS id, e.name AS name, e.type AS type,
        coalesce(e.aliases, []) AS aliases, properties(e) AS props
 """
 
+# 图谱浏览页模糊搜索：name / aliases 包含关键字（大小写不敏感）；
+# 短名优先、名称命中优先于别名命中，limit 截断
+SEARCH_NODES = """
+MATCH (e:Entity {graph_id: $graph_id})
+WHERE toLower(e.name) CONTAINS $keyword
+   OR ANY(a IN coalesce(e.aliases, []) WHERE toLower(a) CONTAINS $keyword)
+RETURN e.id AS id, e.name AS name, e.type AS type,
+       coalesce(e.aliases, []) AS aliases, properties(e) AS props,
+       size(e.name) AS name_len,
+       (toLower(e.name) CONTAINS $keyword) AS name_hit
+ORDER BY name_hit DESC, name_len ASC
+LIMIT $limit
+"""
+
 # 一跳/两跳展开按 graph_id 属性过滤（SOURCED_FROM 边无该属性，自然排除）；
 # 边类型过滤仍按业务原名（type 属性）口径，与 Neo4j 边类型解耦
 EXPAND_1HOP = """

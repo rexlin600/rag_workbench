@@ -58,6 +58,11 @@ class EvalRun(SQLModel, table=True):
         max_length=32,
         description="pending / running / done / failed",
     )
+    priority: int = Field(
+        default=0,
+        sa_column=Column(Integer, nullable=False, server_default="0", index=True),
+        description="队列优先级（数值越大越先执行；同优先级按创建时间先进先出）",
+    )
     claimed_by: Optional[str] = Field(
         default=None,
         max_length=64,
@@ -154,6 +159,12 @@ class EvalRunItem(SQLModel, table=True):
     eval_set_item_id: int = Field(sa_column=Column(BigInteger, nullable=False))
     question: str = Field(sa_column=Column(Text, nullable=False))
     ground_truth: str = Field(sa_column=Column(Text, nullable=False))
+    status: str = Field(
+        default="pending_answer",
+        max_length=32,
+        sa_column=Column(Text, nullable=False, server_default="pending_answer", index=True),
+        description="pending_answer / pending_score / scored / error / timeout",
+    )
     generated_answer: Optional[str] = Field(
         default=None, sa_column=Column(Text, nullable=True)
     )

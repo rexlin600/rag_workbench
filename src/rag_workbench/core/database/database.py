@@ -159,7 +159,9 @@ async def init_db() -> None:
 
 async def _init_schema(is_pg: bool) -> None:
     try:
-        async with engine.connect() as conn:
+        # 迁移包含 DDL 与默认数据写入；必须使用 begin()，否则 connect() 的
+        # 隐式事务会在连接归还时回滚，表现为“启动日志成功但新列从未落库”。
+        async with engine.begin() as conn:
             # 确保 public schema 存在（mem0 pgvector 强依赖 public schema 进行元数据查询与建表）
             from sqlalchemy import text
             if is_pg:
@@ -214,6 +216,47 @@ async def _init_schema(is_pg: bool) -> None:
                                          "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS retrieval_snapshot jsonb")
                     await _ensure_column(conn, column_guard, "public.eval_runs", "qa_error_rate",
                                          "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS qa_error_rate numeric(6,4)")
+                    await _ensure_column(conn, column_guard, "public.eval_runs", "priority",
+                                         "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS priority integer NOT NULL DEFAULT 0")
+                    await conn.execute(text(
+                        "CREATE INDEX IF NOT EXISTS idx_eval_runs_queue "
+                        "ON public.eval_runs (status, priority DESC, created_at, id)"
+                    ))
+                    await _ensure_column(conn, column_guard, "public.eval_run_items", "status",
+                                         "ALTER TABLE public.eval_run_items "
+                                         "ADD COLUMN IF NOT EXISTS status varchar(32) NOT NULL DEFAULT 'pending_answer'")
+                    # 为已完成的历史 run 回填条目状态。新增列的 DEFAULT 只适合新行，
+                    # 不能把已产生答案/评分的旧数据错误展示为“待回答”。
+                    await conn.execute(text(
+                        "UPDATE public.eval_run_items AS item "
+                        "SET status = CASE "
+                        "  WHEN item.error_message IS NOT NULL AND item.error_message <> '' THEN 'error' "
+                        "  WHEN item.faithfulness IS NOT NULL "
+                        "    OR item.answer_relevancy IS NOT NULL "
+                        "    OR item.context_precision IS NOT NULL "
+                        "    OR item.context_recall IS NOT NULL "
+                        "    OR item.ragas_score IS NOT NULL THEN 'scored' "
+                        "  WHEN item.generated_answer IS NOT NULL AND item.generated_answer <> '' THEN 'pending_score' "
+                        "  ELSE 'error' "
+                        "END "
+                        "FROM public.eval_runs AS run "
+                        "WHERE item.eval_run_id = run.id "
+                        "  AND run.status IN ('done', 'failed') "
+                        "  AND item.status = 'pending_answer'"
+                    ))
+                    await conn.execute(text(
+                        "CREATE INDEX IF NOT EXISTS idx_eval_run_items_status "
+                        "ON public.eval_run_items (eval_run_id, status, id)"
+                    ))
+                    # timeout 是可重试、可与普通业务异常区分的终态；历史错误行中
+                    # 可明确识别预算耗尽的记录一并回填，避免 UI 继续只显示“异常”。
+                    await conn.execute(text(
+                        "UPDATE public.eval_run_items SET status = 'timeout' "
+                        "WHERE status = 'error' AND error_message IS NOT NULL "
+                        "AND (error_message ILIKE '%超时%' "
+                        "OR error_message ILIKE '%timeout%' "
+                        "OR error_message ILIKE '%timed out%')"
+                    ))
                 except Exception as e:
                     logger.warning("[数据库] 补齐评测表增量列失败 错误=%s", e)
                 # eval worker 领取/心跳列：评测执行已拆至独立 worker 进程

@@ -7,8 +7,8 @@ LangchainLLMWrapper / LangchainEmbeddingsWrapper 接口，不修改任何现有�
 
 from __future__ import annotations
 
-import asyncio
 import os
+from types import MethodType
 from typing import Any, List
 
 from langchain_core.embeddings import Embeddings
@@ -20,7 +20,9 @@ ensure_ragas_importable()  # 必须先于 ragas 导入（langchain-community ver
 from ragas.embeddings import LangchainEmbeddingsWrapper  # noqa: E402
 from ragas.llms import LangchainLLMWrapper  # noqa: E402
 
+from rag_workbench.core.rate_limit import get_process_semaphore_pool  # noqa: E402
 from rag_workbench.engine.embed.base import BaseEmbeddingStrategy  # noqa: E402
+from rag_workbench.engine.embed.query_executor import run_query_embedding  # noqa: E402
 from rag_workbench.engine.llm.factory import _get_or_build_chat_model  # noqa: E402
 
 # RAGAS 评分任务不需要 thinking 模式，且需要足够的 max_tokens 以完整输出评分结果。
@@ -32,16 +34,47 @@ _THINKING_PARAM_KEYS = frozenset({"enable_thinking", "thinking_budget", "thinkin
 _ALIBABA_THINKING_PROVIDERS = frozenset({"alibaba", "aliyun", "dashscope", "qwen", "tongyi"})
 _THINKING_OBJECT_PROVIDERS = frozenset({"deepseek", "zhipuai", "zhipu_ai", "doubao", "bytedance"})
 
-# RAGAS 评分不限制 max_tokens，让模型使用其自身支持的最大输出长度。
-# 原因：Faithfulness 等指标需要逐条枚举 statements + 逐一核验，输出长度不可预估；
-# 硬编码固定值（4096/8192）在复杂答案下仍会触发 LLMDidNotFinishException。
-# 如需限制，可通过环境变量 RAGAS_MAX_TOKENS 设置（不设则为 None，即不限制）。
+# RAGAS 的输出是 statements / verdict 等结构化 JSON；使用服务端最大输出长度
+# （本机 qwen3.8-flash 可达 32K）会让一个判分请求在异常路径长时间生成。
+# 2048 tokens 已覆盖多 statement 的 Faithfulness，且让单请求预算真正可控。
+# 可通过环境变量微调，硬上限 4096，避免部署配置再次放大评分长尾。
 #
 # Judge 参数唯一入口：问答编排 → 工具配置 → 评测 LLM 分区的 llm_parameters。
 # 评分链不做任何隐藏参数改写（无温度收敛、无环境变量覆盖）：
 # 未覆盖的参数沿用模型 default_parameters，显式覆盖的参数原样生效。
 _ragas_max_tokens_env = os.getenv("RAGAS_MAX_TOKENS")
-_RAGAS_MAX_TOKENS: "int | None" = int(_ragas_max_tokens_env) if _ragas_max_tokens_env else None
+try:
+    _RAGAS_MAX_TOKENS = min(4096, max(256, int(_ragas_max_tokens_env or "2048")))
+except ValueError:
+    _RAGAS_MAX_TOKENS = 2048
+
+
+def _attach_async_provider_limiter(chat_model: Any, provider: str) -> Any:
+    """对 LangChain 每个实际异步 HTTP 请求加进程级 Provider 槽位。
+
+    RAGAS 会把 ``n=3`` 展开成三个 prompt，并由 ``BaseChatModel.agenerate``
+    内部并发调用 ``_agenerate_with_cache``。在 evaluate 外层限流只能限制题数，
+    无法限制这三个真实请求；因此在该请求边界包装，并保持模型原始类型和属性，
+    避免 RunnableBinding 与 RAGAS 的属性访问不兼容。
+    """
+    if getattr(chat_model, "_ragwb_provider_limited", False):
+        return chat_model
+    original = getattr(chat_model, "_agenerate_with_cache", None)
+    if original is None:
+        return chat_model
+    pool = get_process_semaphore_pool()
+
+    async def _limited(_self, *args, **kwargs):
+        async with pool.acquire(provider, "llm"):
+            return await original(*args, **kwargs)
+
+    object.__setattr__(
+        chat_model,
+        "_agenerate_with_cache",
+        MethodType(_limited, chat_model),
+    )
+    object.__setattr__(chat_model, "_ragwb_provider_limited", True)
+    return chat_model
 
 
 class _RagasLLMConfig:
@@ -76,8 +109,20 @@ class _RagasLLMConfig:
         original: Any,
         ragas_max_tokens: int = _RAGAS_MAX_TOKENS,
         param_overrides: "dict | None" = None,
+        request_timeout: float | None = None,
+        max_retries: int | None = None,
     ) -> None:
         self._original = original
+        # 阿里主问答链为流式体验启用 incremental_output；RAGAS 是非流式、
+        # Pydantic 结构化判分，不应携带该流式增量参数。由 LLM 工厂读取此标记，
+        # 只影响本代理生成的独立 Judge 客户端。
+        self.disable_incremental_output = True
+        # ``LangchainLLMWrapper.set_run_config`` 在模型创建后才写
+        # ``chat_model.request_timeout``；这不会回写已构造 httpx/OpenAI 客户端的
+        # 实际超时与 SDK 重试。RAGAS 沙箱必须在创建客户端时就钉死这两个值，
+        # 否则一次请求仍会沿用主链路 90s×重试，题级预算形同虚设。
+        self.request_timeout_override = request_timeout
+        self.max_retries_override = max_retries
 
         # 1. 显式关闭 thinking（按厂商约定的键名强制置为"禁用"状态，而非仅删除）。
         #    仅对已知支持 thinking 参数的厂商注入对应键，避免给不认识该字段的
@@ -96,9 +141,9 @@ class _RagasLLMConfig:
             self._clean_extra["thinking"] = {"type": "disabled"}
 
         # 2. 处理 max_tokens：
-        #    - RAGAS_MAX_TOKENS 环境变量有值 → 使用指定值
-        #    - 未设置（None）→ 从 default_parameters 中移除 max_tokens，
-        #      让模型使用 API 侧默认的最大输出 tokens，避免 LLMDidNotFinishException
+        #    - RAGAS_MAX_TOKENS 有值 → 使用指定值（硬上限 4096）
+        #    - 未设置 → 使用 2048；判分输出为结构化 JSON，不应继承模型的
+        #      32K 服务端最大输出而扩大超时尾部
         # 参数合并顺序：模型 default_parameters < 评测 LLM 分区覆盖（param_overrides）。
         # 评分链不做任何其他改写（无温度收敛、无环境变量覆盖），
         # 未覆盖参数原样沿用模型 default_parameters。
@@ -117,10 +162,7 @@ class _RagasLLMConfig:
             overrides = {**dp, **overrides}
         raw_params.update(overrides)
         self._clean_extra.update(extra_overrides)
-        if ragas_max_tokens is not None:
-            raw_params["max_tokens"] = ragas_max_tokens
-        else:
-            raw_params.pop("max_tokens", None)
+        raw_params["max_tokens"] = ragas_max_tokens
         self._ragas_params: dict = raw_params
 
     def __getattr__(self, name: str) -> Any:
@@ -133,7 +175,7 @@ class _RagasLLMConfig:
 
 class StrategyEmbeddingsAdapter(Embeddings):
     """将 BaseEmbeddingStrategy 包装为 langchain_core Embeddings 接口。
-    同步方法用于向后兼容；异步方法通过 asyncio.to_thread 避免阻塞事件循环。
+    同步方法用于向后兼容；异步方法走隔离的有界查询嵌入执行器。
     """
 
     def __init__(self, strategy: BaseEmbeddingStrategy, dimension: int) -> None:
@@ -147,15 +189,28 @@ class StrategyEmbeddingsAdapter(Embeddings):
         return self._strategy.embed(text, self._dim)
 
     async def aembed_documents(self, texts: List[str]) -> List[List[float]]:
-        return await asyncio.to_thread(self._strategy.embed_batch, texts, self._dim)
+        return await run_query_embedding(
+            self._strategy.embed_batch,
+            texts,
+            self._dim,
+            provider=self._strategy.provider,
+        )
 
     async def aembed_query(self, text: str) -> List[float]:
-        return await asyncio.to_thread(self._strategy.embed, text, self._dim)
+        return await run_query_embedding(
+            self._strategy.embed,
+            text,
+            self._dim,
+            provider=self._strategy.provider,
+        )
 
 
 def build_ragas_llm(
     llm_config,
     param_overrides: "dict | None" = None,
+    *,
+    request_timeout: float | None = None,
+    max_retries: int | None = 0,
 ) -> LangchainLLMWrapper:
     """根据 LLMConfig（或兼容 duck-type 对象）构建 RAGAS LLM 包装器。
 
@@ -175,8 +230,15 @@ def build_ragas_llm(
     独立的 n=1 请求（LangchainLLMWrapper.generate_text 的 else 分支），结果等价，
     仅多几次请求耗时，兼容性更好。
     """
-    ragas_config = _RagasLLMConfig(llm_config, param_overrides=param_overrides)
-    chat_model = _get_or_build_chat_model(ragas_config)
+    ragas_config = _RagasLLMConfig(
+        llm_config,
+        param_overrides=param_overrides,
+        request_timeout=request_timeout,
+        max_retries=max_retries,
+    )
+    # 评测 worker 的每个 run 都有独立 event loop；禁止跨 loop 复用 httpx 客户端。
+    chat_model = _get_or_build_chat_model(ragas_config, fresh=True)
+    _attach_async_provider_limiter(chat_model, ragas_config.provider)
     return LangchainLLMWrapper(chat_model, bypass_n=True)
 
 

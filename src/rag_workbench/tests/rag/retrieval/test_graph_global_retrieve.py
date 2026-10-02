@@ -1,4 +1,5 @@
 """graph_global 检索路径单测（轻图内核）：双路召回/扩展/降级/fail-open。"""
+import asyncio
 from types import SimpleNamespace
 from typing import Any, Dict, List
 
@@ -142,6 +143,40 @@ async def test_keyword_failure_degrades_to_query_text():
     # 降级后两路都用检索句原文
     assert embedded[0] == ["韩立如何击杀墨大夫", "韩立如何击杀墨大夫"]
     assert items  # 实体路仍产出
+
+
+async def test_keyword_timeout_degrades_without_blocking_global_path(monkeypatch):
+    class _SlowKeywordService:
+        async def extract(self, query_text: str):
+            await asyncio.sleep(0.05)
+            return {"ll_keywords": ["韩立"], "hl_keywords": ["击杀"]}
+
+    monkeypatch.setenv("GRAPH_GLOBAL_KEYWORD_TIMEOUT_SECONDS", "0.001")
+    store = _FakeStore(
+        entity_hits=[_Hit("韩立（人物）", 0.9, {"ref_type": "entity", "ref_id": "e1"})],
+    )
+    items, trace = await retrieve_global_evidence(
+        "韩立如何击杀墨大夫", _config(), keyword_service=_SlowKeywordService(),
+        embed_fn=_embed, store=store, adapter=_setup_graph(),
+    )
+    assert items
+    assert trace["keywords"]["degraded"] is True
+    assert trace["keywords"]["timeout"] is True
+
+
+async def test_embedding_timeout_returns_a_stage_specific_fail_open_trace(monkeypatch):
+    async def _slow_embed(_texts):
+        await asyncio.sleep(0.05)
+        return [[0.1] for _ in range(2)]
+
+    monkeypatch.setenv("GRAPH_GLOBAL_EMBED_TIMEOUT_SECONDS", "0.001")
+    items, trace = await retrieve_global_evidence(
+        "q", _config(), keyword_service=_KeywordService(),
+        embed_fn=_slow_embed, store=_FakeStore(), adapter=_setup_graph(),
+    )
+    assert items == []
+    assert trace["status"] == "timeout"
+    assert trace["stage"] == "query_embedding"
 
 
 async def test_no_vector_hits_returns_no_link():

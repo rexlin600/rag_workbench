@@ -34,7 +34,7 @@ class TestLocalRerankStrategy:
         mock_model.compute_score.return_value = [0.9, 0.5, 0.7]
         strategy._model = mock_model
 
-        result = asyncio.get_event_loop().run_until_complete(
+        result = asyncio.run(
             strategy._rerank_impl("test query", ["doc1", "doc2", "doc3"])
         )
 
@@ -48,7 +48,7 @@ class TestLocalRerankStrategy:
         mock_model.compute_score.return_value = [0.9, 0.5, 0.7]
         strategy._model = mock_model
 
-        result = asyncio.get_event_loop().run_until_complete(
+        result = asyncio.run(
             strategy._rerank_impl("query", ["doc1", "doc2", "doc3"], top_n=2)
         )
 
@@ -61,7 +61,7 @@ class TestLocalRerankStrategy:
         mock_model.compute_score.return_value = [0.3, 0.9, 0.6]
         strategy._model = mock_model
 
-        result = asyncio.get_event_loop().run_until_complete(
+        result = asyncio.run(
             strategy._rerank_impl("query", ["doc1", "doc2", "doc3"])
         )
 
@@ -76,7 +76,7 @@ class TestLocalRerankStrategy:
         strategy._model = None
 
         with patch.object(strategy, "_load_model", side_effect=lambda: setattr(strategy, "_model", mock_model)):
-            result = asyncio.get_event_loop().run_until_complete(
+            result = asyncio.run(
                 strategy._rerank_impl("query", ["doc1"])
             )
 
@@ -90,6 +90,6 @@ class TestLocalRerankStrategy:
         strategy._model = mock_model
 
         with pytest.raises(RuntimeError, match="model crashed"):
-            asyncio.get_event_loop().run_until_complete(
+            asyncio.run(
                 strategy._rerank_impl("query", ["doc1"])
             )

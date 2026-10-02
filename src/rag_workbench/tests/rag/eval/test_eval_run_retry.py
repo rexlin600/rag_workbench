@@ -183,6 +183,7 @@ class TestRetryRun:
         assert item.ragas_score is None
         assert item.item_tokens_used == 0
         assert item.error_message is None
+        assert item.status == "pending_answer"
 
     async def test_sample_config_roundtrip(self, run_session):
         run = await _add_run(

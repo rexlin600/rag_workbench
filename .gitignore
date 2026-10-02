@@ -1651,3 +1651,8 @@ THUDM_*
 # 根目录安装/备份脚本（venv 模板的 [Ss]cripts 会误伤）
 !/scripts/
 !/scripts/**
+
+# scripts/ 白名单放行（!/scripts/**）后的垃圾回收
+scripts/__pycache__/
+scripts/tmp/
+*.pyc
