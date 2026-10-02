@@ -989,7 +989,10 @@ async def _inner_do_execute_run(
     sample_method: Optional[str],
     sample_size: Optional[int],
 ) -> None:
-    from rag_workbench.core.rate_limit import get_concurrency_limit
+    from rag_workbench.core.rate_limit import (
+        get_concurrency_limit,
+        get_process_semaphore_pool,
+    )
     from rag_workbench.engine.eval.ragas_sandbox import (
         RagasSandboxTimeout,
         aevaluate_in_sandbox,
@@ -1114,8 +1117,11 @@ async def _inner_do_execute_run(
     # ── Provider-Aware 并发限制 ────────────────────────────────────────────────
     llm_provider: str = (llm_cfg.provider or "unknown").lower()
     judge_concurrency = get_concurrency_limit(llm_provider, "llm")
-    # 评测 worker 内严格串行，避免 QA / 图路 / RAGAS 争抢同一 Provider。
-    qa_concurrency = _positive_int_env("EVAL_QA_CONCURRENCY", 1, maximum=1)
+    # 任务仍由唯一 worker 串行领取；任务内部采用“QA 并行 → 评分并行”的
+    # 两阶段模型，两个阶段绝不重叠。QA=4 能覆盖 I/O 等待且低于查询嵌入池
+    # 默认容量 8；评分=2 是因为每题会展开多个 Judge 请求。上限避免错误的
+    # 环境变量恢复成历史上按 Provider=20 无界放大的模式。
+    qa_concurrency = _positive_int_env("EVAL_QA_CONCURRENCY", 4, maximum=8)
     logger.info(
         "[EvalRun] run_id=%d QA流水线并发=%d Judge=%s Judge进程级并发=%d",
         run_id, qa_concurrency, llm_provider, judge_concurrency,
@@ -1207,9 +1213,10 @@ async def _inner_do_execute_run(
     _RAGAS_MAX_CONTEXTS = min(
         12, max(1, int(os.getenv("EVAL_RAGAS_MAX_CONTEXTS", "8")))
     )
-    _score_concurrency = _positive_int_env("EVAL_SCORE_CONCURRENCY", 1, maximum=1)
-    # QA 阶段结束后才开始评分；队列只允许一题在途。
-    score_queue: asyncio.Queue = asyncio.Queue(maxsize=1)
+    _score_concurrency = _positive_int_env("EVAL_SCORE_CONCURRENCY", 2, maximum=4)
+    # QA 阶段结束后才开始评分。仅保留有限待评分项，避免大 run 的内存队列
+    # 无界增长；消费者数与评分并发同步。
+    score_queue: asyncio.Queue = asyncio.Queue(maxsize=_score_concurrency * 2)
     scores_acc: Dict[str, List[float]] = {k: [] for k in _METRIC_KEYS}
     scores_acc["ragas_score"] = []
     score_fail_count = 0
@@ -1303,17 +1310,21 @@ async def _inner_do_execute_run(
                 run_id, item.id, _SCORE_ITEM_TIMEOUT, ragas_request_timeout,
                 ragas_retries, len(metric_keys),
             )
-            item_scores = await aevaluate_in_sandbox(
-                sample=sample,
-                llm_config=ragas_llm_snapshot,
-                judge_llm_parameters=judge_llm_parameters,
-                prompt_template=ragas_prompt_snapshot,
-                embedding=ragas_embedding_payload,
-                include_context_metrics=has_contexts,
-                request_timeout=ragas_request_timeout,
-                max_retries=ragas_retries,
-                total_timeout=_SCORE_ITEM_TIMEOUT,
-            )
+            # 每个 RAGAS 沙箱都是独立进程，子进程内的内存信号量彼此不可见。
+            # 在父 worker 取得整个评分项的 Provider 槽位，才使 EVAL_SCORE_CONCURRENCY
+            # 成为跨沙箱真正有效的准入控制，并且与 QA 阶段的同一池保持统一口径。
+            async with get_process_semaphore_pool().acquire(llm_provider, "llm"):
+                item_scores = await aevaluate_in_sandbox(
+                    sample=sample,
+                    llm_config=ragas_llm_snapshot,
+                    judge_llm_parameters=judge_llm_parameters,
+                    prompt_template=ragas_prompt_snapshot,
+                    embedding=ragas_embedding_payload,
+                    include_context_metrics=has_contexts,
+                    request_timeout=ragas_request_timeout,
+                    max_retries=ragas_retries,
+                    total_timeout=_SCORE_ITEM_TIMEOUT,
+                )
             scores: Dict[str, Optional[float]] = {
                 key: _safe_score(item_scores.get(key)) for key in metric_keys
             }

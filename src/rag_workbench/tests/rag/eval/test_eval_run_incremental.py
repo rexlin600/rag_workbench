@@ -12,6 +12,7 @@ from rag_workbench.rag.services.eval.eval_run_service import (
     _is_timeout_message,
     _merge_qa_retry_trace,
     _missing_ragas_metrics,
+    _positive_int_env,
     _qa_error_message,
     _QaAttemptsExhausted,
     _run_qa_with_retries,
@@ -155,6 +156,16 @@ class TestBoundedAsyncMap:
 
         assert result == [value * 2 for value in range(12)]
         assert peak == 3
+
+
+class TestEvalSafetyCaps:
+    def test_eval_concurrency_is_adjustable_but_has_safe_upper_bounds(self, monkeypatch):
+        """允许压测调档，但不能重回旧版按 provider=20 放大的模式。"""
+        monkeypatch.setenv("EVAL_QA_CONCURRENCY", "20")
+        monkeypatch.setenv("EVAL_SCORE_CONCURRENCY", "20")
+
+        assert _positive_int_env("EVAL_QA_CONCURRENCY", 4, maximum=8) == 8
+        assert _positive_int_env("EVAL_SCORE_CONCURRENCY", 2, maximum=4) == 4
 
 
 class TestQaErrorRate:

@@ -1,12 +1,32 @@
 import asyncio
+import os
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from rag_workbench.engine.eval import compat
 from rag_workbench.engine.eval.ragas_adapters import (
     StrategyEmbeddingsAdapter,
     _attach_async_provider_limiter,
     _RagasLLMConfig,
 )
+
+
+def test_ragas_telemetry_defaults_to_opt_out_before_import(monkeypatch):
+    """独立 RAGAS 沙箱未加载 .env 时也不得发起匿名网络请求。"""
+    monkeypatch.delenv("RAGAS_DO_NOT_TRACK", raising=False)
+    compat.ensure_ragas_importable()
+
+    assert os.environ["RAGAS_DO_NOT_TRACK"] == "true"
+    # 直接覆盖 RAGAS 的 HTTP 边界，防止今后只保留环境变量却改变实际行为。
+    from ragas import _analytics
+
+    _analytics.do_not_track.cache_clear()
+    event = _analytics.LLMUsageEvent(
+        provider="diagnostic", model="diagnostic", llm_type="single"
+    )
+    with patch("ragas._analytics.requests.post") as post:
+        _analytics.track(event)
+    assert post.call_count == 0
 
 
 @pytest.mark.asyncio
