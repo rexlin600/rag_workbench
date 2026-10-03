@@ -56,7 +56,10 @@ def merge_graph_dual_path(
     占优的关系块会把 text units / global 挤到 0-1 席。配比规则：
     - global 保底 ``graph_global_inject_quota`` 席（0=关闭）；
     - text units 保底 ``graph_text_unit_top_k`` 席（其实际产出数）；
-    - 其余席位归关系块（实体对直达边是单跳问题的答案主载体，居首）。
+    - 其余席位归关系块（实体对直达边是单跳问题的答案主载体，居首）；
+    - 配额是「保底下限」不是上限：某池产出不足或单路运行时，剩余席位按
+      池序回填（global 池优先）直至 top_k——纯 global 模式曾把 6 席配额
+      当上限截池，证据只有 4~6 块（全局题集 CR 0.352 根因）。
     """
     rel_pool, text_pool = split_local_pool(local_pool)
     top_k = int(getattr(retrieval_config, "top_k", 0) or 0)
@@ -68,14 +71,27 @@ def merge_graph_dual_path(
     )
     if text_quota <= 0 and global_quota <= 0:
         return [*rel_pool, *text_pool, *global_pool]
-    if top_k <= 0:
-        return [*rel_pool, *text_pool[:text_quota], *global_pool[:global_quota]]
-    rel_keep = max(top_k - text_quota - global_quota, 1)
-    return [
+    rel_keep = len(rel_pool) if top_k <= 0 else max(top_k - text_quota - global_quota, 1)
+    merged = [
         *rel_pool[:rel_keep],
         *text_pool[:text_quota],
         *global_pool[:global_quota],
     ]
+    if top_k > 0 and len(merged) < top_k:
+        # 席位未满回填：global 池优先（单路 global 模式的主要受益方），
+        # 其次 local 池未入选部分；仍超 top_k 由下游截断兜底
+        seen = {id(item) for item in merged}
+        for fallback in (
+            *global_pool[global_quota:],
+            *rel_pool[rel_keep:],
+            *text_pool[text_quota:],
+        ):
+            if len(merged) >= top_k:
+                break
+            if id(fallback) not in seen:
+                merged.append(fallback)
+                seen.add(id(fallback))
+    return merged
 
 
 async def graph_paths_available(

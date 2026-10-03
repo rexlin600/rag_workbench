@@ -1430,10 +1430,12 @@ class DocumentQAService:
         # 纯图路（local 模式）：路径集合不含 dense/sparse，候选池完全由
         # 图证据块构成，检索层跳过嵌入与向量库访问
         graph_only = not (mode_paths & {"dense", "sparse"})
-        # 纯图路不做精排：图证据块是三元组短文本，rerank 相关性打分普遍
-        # 低于 rerank_threshold 会被整池滤空（实测 20 块全灭）；其排序信号
-        # 本就是结构邻近度（链接→展开 BFS 序），对齐 MS GraphRAG local 按图邻近排序的口径
-        enable_rerank = bool(retrieval_config.enable_rerank and rerank_model and not graph_only)
+        # 纯图路精排只重排不滤池：图证据块经 G4 源文富化后已带原文窗口，
+        # rerank 打分有实义；但 rerank_threshold 是按散文相似度标定的，
+        # 三元组短块会被阈值整池滤空（实测 20 块全灭）——纯图路置空阈值，
+        # 仅用 rerank 统一重排双路合并池（三池配比序 → 查询相关序），
+        # 把 global 路跨文章噪声压出上下文头部（六模式基线 run 121 归因）
+        enable_rerank = bool(retrieval_config.enable_rerank and rerank_model)
         # 开启混合检索 / Rerank / 父块注入时均需要更宽的候选窗口
         # （父块注入会按 parent_id 去重收缩条数，需候选池回补）
         need_wider_recall = enable_rerank or enable_hybrid or enable_parent_context
@@ -1472,8 +1474,18 @@ class DocumentQAService:
             rerank_model=rerank_model.model_name if enable_rerank else None,
             recall_top_k=retrieval_config.retrieve_n if need_wider_recall else None,
             # 精排候选数可独立配置；最终进模型条数仍由 top_k 控制。
+            # 纯图路阈值置空：rerank 只负责重排合并池，不做分数滤池。
             rerank_top_n=retrieval_config.rerank_top_n if enable_rerank else None,
-            rerank_threshold=retrieval_config.rerank_threshold if enable_rerank else None,
+            rerank_threshold=(
+                None
+                if enable_rerank and graph_only
+                else (retrieval_config.rerank_threshold if enable_rerank else None)
+            ),
+            # mix 系模式图块席位上限（P2）：混合池里图三元组块按实体词重合
+            # 会被精排排到前列挤占散文块，席位上限后由向量块回填
+            graph_mix_inject_quota=(
+                0 if graph_only else int(getattr(retrieval_config, "graph_mix_inject_quota", 8) or 0)
+            ),
             # 父子切块：剔除父块命中 + 保留截断前候选池供父块去重后回补
             exclude_parent_chunks=enable_parent_context,
             keep_candidates=enable_parent_context,

@@ -1609,3 +1609,116 @@ def test_query_embed_config_is_provider_specific(monkeypatch):
 
     untouched = {"dimensions": [384]}
     assert _query_embed_config("huggingface", untouched) is untouched
+
+
+class TestMixGraphInjectQuota:
+    """P2：mix 系图块席位上限——精排后超额图块让位，向量块回填。"""
+
+    async def test_excess_graph_blocks_yield_to_vector_blocks(self):
+        request = _make_request(
+            top_k=5,
+            rerank_provider="Alibaba",
+            rerank_model="qwen3-rerank",
+            recall_top_k=10,
+        )
+        request.graph_mix_inject_quota = 2
+        # 主池 3 个向量块；must-recall 3 个图块（g1/g2/g3）
+        raw_items = [_make_vector_result_item(f"v{i}", 0.8 - i * 0.05) for i in range(3)]
+        store_result = _make_raw_store_results(raw_items)
+        graph_blocks = [
+            _make_vector_result_item(f"g{i}", 0.5, custom_fields={"ref_type": "relation"})
+            for i in range(3)
+        ]
+
+        # 精排结果序：g1, g2, v0, g3, v1 —— 图块占 3 席，超出配额 2
+        rank_order = ["g0", "g1", "v0", "g2", "v1"]
+        rerank_response = MagicMock()
+        rerank_response.results = [
+            MagicMock(
+                id=doc_id, original_rank=i + 1, original_score=0.8, original_raw_score=0.8,
+                rerank_score=0.9 - i * 0.05, rerank_rank=i + 1, score_delta=0.1,
+                rank_delta=0, content=f"content_{doc_id}", metadata={}, custom_fields={},
+                provider_raw_data=None,
+            )
+            for i, doc_id in enumerate(rank_order)
+        ]
+        rerank_response.execution_time = 0.1
+        rerank_response.recall_count = 6
+        rerank_response.rerank_count = 5
+        rerank_response.rerank_tokens = 100
+
+        mock_rerank = MagicMock()
+        mock_rerank.rerank = AsyncMock(return_value=rerank_response)
+
+        with (
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+                  return_value=MagicMock()),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+                  return_value=MagicMock(
+                      similarity_search=MagicMock(return_value=store_result),
+                      get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
+                  )),
+            patch("rag_workbench.rag.services.retrieval.search_service.RerankStrategyFactory.create",
+                  return_value=mock_rerank),
+            patch("asyncio.to_thread", new_callable=AsyncMock) as mock_to_thread,
+        ):
+            mock_to_thread.side_effect = [[0.1] * 1024, store_result]
+            from rag_workbench.rag.services.retrieval import search_service
+            result = await search_service.search(
+                request, session=None, must_recall_items=graph_blocks
+            )
+
+        # g2 让位，v1 回填：最终序 g0, g1, v0, v1（v2 未进精排 top_n 不回补）
+        assert [item.id for item in result.results] == ["g0", "g1", "v0", "v1"]
+
+    async def test_quota_zero_keeps_all_graph_blocks(self):
+        request = _make_request(
+            top_k=5,
+            rerank_provider="Alibaba",
+            rerank_model="qwen3-rerank",
+            recall_top_k=10,
+        )
+        request.graph_mix_inject_quota = 0
+        raw_items = [_make_vector_result_item(f"v{i}", 0.8 - i * 0.05) for i in range(3)]
+        store_result = _make_raw_store_results(raw_items)
+        graph_blocks = [
+            _make_vector_result_item(f"g{i}", 0.5) for i in range(3)
+        ]
+        rank_order = ["g0", "g1", "v0", "g2", "v1"]
+        rerank_response = MagicMock()
+        rerank_response.results = [
+            MagicMock(
+                id=doc_id, original_rank=i + 1, original_score=0.8, original_raw_score=0.8,
+                rerank_score=0.9 - i * 0.05, rerank_rank=i + 1, score_delta=0.1,
+                rank_delta=0, content=f"content_{doc_id}", metadata={}, custom_fields={},
+                provider_raw_data=None,
+            )
+            for i, doc_id in enumerate(rank_order)
+        ]
+        rerank_response.execution_time = 0.1
+        rerank_response.recall_count = 6
+        rerank_response.rerank_count = 5
+        rerank_response.rerank_tokens = 100
+        mock_rerank = MagicMock()
+        mock_rerank.rerank = AsyncMock(return_value=rerank_response)
+
+        with (
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+                  return_value=MagicMock()),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+                  return_value=MagicMock(
+                      similarity_search=MagicMock(return_value=store_result),
+                      get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
+                  )),
+            patch("rag_workbench.rag.services.retrieval.search_service.RerankStrategyFactory.create",
+                  return_value=mock_rerank),
+            patch("asyncio.to_thread", new_callable=AsyncMock) as mock_to_thread,
+        ):
+            mock_to_thread.side_effect = [[0.1] * 1024, store_result]
+            from rag_workbench.rag.services.retrieval import search_service
+            result = await search_service.search(
+                request, session=None, must_recall_items=graph_blocks
+            )
+
+        # 配额关闭：图块不受限，精排序原样保留
+        assert [item.id for item in result.results] == rank_order

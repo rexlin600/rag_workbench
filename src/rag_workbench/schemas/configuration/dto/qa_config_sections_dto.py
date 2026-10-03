@@ -277,6 +277,10 @@ class RetrievalConfig(BaseModel):
         6, ge=0, le=50,
         description="graph 双路并跑时 global 证据块保底注入席位数（自 top_k 预留）；top_k 截断按池序裁剪，无配比时 local 三元组块会把 global 挤占殆尽。0=关闭配比（local 全量优先）",
     )
+    graph_mix_inject_quota: int = Field(
+        8, ge=0, le=50,
+        description="混合路径模式（mix 系）图证据块在最终注入池的席位上限（精排后按序保留前 N 块图块，超额图块让位给向量块回填）：图三元组与问句实体词高度重叠，精排会把大量图块排到前列挤占散文块（六模式基线 mix CP -0.045 归因）。0=不限。仅精排路径生效",
+    )
     graph_global_result_limit: int = Field(
         8, ge=1, le=30,
         description="graph_global 路径证据块数上限（双层关键词 → 实体/关系向量 + 受限图扩展 + 源文回捞）",

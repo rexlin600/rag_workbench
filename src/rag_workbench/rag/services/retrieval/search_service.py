@@ -664,6 +664,32 @@ async def search(
         if request.rerank_threshold is not None and not want_hybrid:
             rerank_items = [r for r in rerank_items if r.rerank_score >= request.rerank_threshold]
 
+        # mix 系图块席位上限（P2）：图三元组块与问句实体词高度重叠，精排会把
+        # 大量图块排到前列，挤占承载事实细节的散文块（六模式基线 mix CP -0.045、
+        # 全局题集 CP 0.688 归因）。按精排序保留前 quota 块图块，超额图块让位
+        # 给向量块回填（后续条目自然上移）；纯图路（graph_only）不受此配额约束
+        mix_graph_quota = int(getattr(request, "graph_mix_inject_quota", 0) or 0)
+        if (
+            mix_graph_quota > 0
+            and not request.graph_only
+            and external_must_recall
+        ):
+            graph_ids = {m.id for m in external_must_recall if m.id}
+            kept, graph_seen, dropped = [], 0, 0
+            for item in rerank_items:
+                if item.id in graph_ids:
+                    graph_seen += 1
+                    if graph_seen > mix_graph_quota:
+                        dropped += 1
+                        continue
+                kept.append(item)
+            if dropped:
+                rerank_items = kept
+                logger.info(
+                    "[检索] mix图块席位治理 配额=%d 图块超额让位=%d 保留候选=%d",
+                    mix_graph_quota, dropped, len(rerank_items),
+                )
+
         # rerank_top_n controls how many recalled candidates reach the reranker;
         # top_k remains the final context budget passed to answer generation.
         await recorder.end(

@@ -51,6 +51,10 @@ class SimilaritySearchRequest(BaseModel):
     # 不参与 RRF 权重竞争
     dense_weight: float = Field(1.0, ge=0.0, le=10.0, description="稠密路 RRF 融合权重")
     sparse_weight: float = Field(1.0, ge=0.0, le=10.0, description="稀疏路 RRF 融合权重")
+    # 混合路径模式（mix 系）图证据块席位上限：精排后按序保留前 N 块图块，
+    # 超额图块让位给向量块回填（防三元组块按实体词重合挤占散文块）。
+    # 0 = 不限。仅精排路径生效；纯图路（graph_only）不受此配额约束
+    graph_mix_inject_quota: int = Field(8, ge=0, le=50, description="mix 系模式图证据块最终注入席位上限，0 不限")
     rerank_provider: Optional[str] = None
     rerank_model: Optional[str] = None
     recall_top_k: Optional[int] = Field(50, ge=1, le=1000)

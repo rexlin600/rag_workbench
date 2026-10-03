@@ -15,6 +15,8 @@ from rag_workbench.rag.services.eval.eval_run_service import (
     _positive_int_env,
     _qa_error_message,
     _QaAttemptsExhausted,
+    _ragas_metric_timeout,
+    _retry_missing_ragas_metrics,
     _run_qa_with_retries,
     _score_update_values,
     build_eval_qa_request,
@@ -196,6 +198,47 @@ class TestRagasScoreCompleteness:
     def test_zero_is_a_valid_score_not_missing(self):
         scores = {"faithfulness": 0.0}
         assert _missing_ragas_metrics(scores, scores) == []
+
+    def test_metric_timeout_is_not_divided_by_metric_count(self, monkeypatch):
+        """Faithfulness 的两段串行调用应共享完整指标预算，而不是 360/4。"""
+        monkeypatch.delenv("RAGAS_TIMEOUT", raising=False)
+        assert _ragas_metric_timeout(360) == 300
+
+    def test_metric_timeout_keeps_room_for_sandbox_cleanup(self, monkeypatch):
+        monkeypatch.setenv("RAGAS_TIMEOUT", "900")
+        assert _ragas_metric_timeout(360) == 350
+
+    @pytest.mark.asyncio
+    async def test_missing_metric_is_retried_without_rerunning_successes(self):
+        calls = []
+
+        async def retry_one(metric_key):
+            calls.append(metric_key)
+            return {metric_key: 0.93}
+
+        scores, errors = await _retry_missing_ragas_metrics(
+            {"faithfulness": None, "context_recall": 0.8},
+            ["faithfulness", "context_recall"],
+            retry_one,
+        )
+
+        assert calls == ["faithfulness"]
+        assert scores == {"faithfulness": 0.93, "context_recall": 0.8}
+        assert errors == {}
+
+    @pytest.mark.asyncio
+    async def test_metric_retry_preserves_exact_failure_for_diagnostics(self):
+        async def retry_one(_metric_key):
+            raise RuntimeError("LLMDidNotFinishException")
+
+        scores, errors = await _retry_missing_ragas_metrics(
+            {"faithfulness": None}, ["faithfulness"], retry_one,
+        )
+
+        assert scores["faithfulness"] is None
+        assert errors == {
+            "faithfulness": "RuntimeError: LLMDidNotFinishException",
+        }
 
     @pytest.mark.asyncio
     async def test_successful_retry_trace_keeps_failed_attempt_history(self):

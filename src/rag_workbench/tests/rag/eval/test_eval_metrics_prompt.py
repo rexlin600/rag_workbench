@@ -161,6 +161,14 @@ def test_two_level_override_shape_normalized():
     assert cfg.provider_extra["top_k"] == 5
 
 
-def test_max_tokens_is_bounded_when_unset():
+def test_max_tokens_is_not_silently_truncated_when_unset():
     cfg = _RagasLLMConfig(_fake_llm_config({"max_tokens": 2000}))
-    assert cfg.default_parameters["max_tokens"] == 2048
+    assert "max_tokens" not in cfg.default_parameters
+
+
+def test_explicit_ragas_max_tokens_is_respected_without_4096_clamp():
+    cfg = _RagasLLMConfig(
+        _fake_llm_config({"max_tokens": 2000}),
+        ragas_max_tokens=8192,
+    )
+    assert cfg.default_parameters["max_tokens"] == 8192

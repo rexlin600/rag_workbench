@@ -1,7 +1,8 @@
 """QA 服务级 local 模式端到端：纯图路契约 + no_link fail-open 回退 hybrid。
 
 行为验收：
-- local 模式图路命中 → 纯图检索请求（graph_only、无精排、must_recall 保送）；
+- local 模式图路命中 → 纯图检索请求（graph_only、must_recall 保送；开精排时
+  保留 rerank 但阈值置空——见 test_retrieval_modes 的纯图精排契约）；
 - local 模式链接失败 → fail-open 回退 hybrid（检索请求含 dense+sparse，
   effective_mode=hybrid 且 requested_mode 保留用户请求）。
 """
@@ -120,7 +121,7 @@ async def test_local_hit_builds_pure_graph_request(monkeypatch):
 
     assert ctx.requested_mode == "local" and ctx.effective_mode == "local"
     request = search_mock.await_args.args[0]
-    # 纯图路契约：跳过向量/稀疏与精排
+    # 纯图路契约：跳过向量/稀疏；本夹具 enable_rerank=False 故无精排
     assert request.graph_only is True
     assert request.enable_hybrid_search is False
     assert request.rerank_provider is None and request.rerank_model is None

@@ -27,7 +27,7 @@ execute_run() 作为 asyncio background task 执行，采用生产者-消费者�
   core/rate_limit/provider_concurrency.py，目前最高 20）+ 评分 worker 数 + 少量
   余量，否则会出现 QueuePool limit reached 报错，进而触发检索服务里的
   "加载嵌入配置失败，使用默认配置" 静默降级，污染评测结果。
-  RAGAS_TIMEOUT=90 / RAGAS_MAX_RETRIES=0 — 单题指标 LLM 调用参数
+  RAGAS_TIMEOUT=300 / RAGAS_MAX_RETRIES=0 — 单个完整指标预算 / SDK 重试次数
 """
 
 from __future__ import annotations
@@ -73,6 +73,43 @@ def _positive_int_env(name: str, default: int, maximum: Optional[int] = None) ->
         value = default
     value = max(1, value)
     return min(value, maximum) if maximum is not None else value
+
+
+def _ragas_metric_timeout(total_timeout: float) -> int:
+    """返回单个 RAGAS 指标的预算，而不是错误地按指标数均分。
+
+    RAGAS 把 ``RunConfig.timeout`` 传给 ``metric.single_turn_ascore``，所以它覆盖
+    Faithfulness 的 statement 生成和 NLI 判断等全部串行调用，并非单次 HTTP
+    请求超时。父沙箱另有题级硬期限，指标预算只需保留 10 秒清理余量。
+    """
+    raw = os.getenv("RAGAS_TIMEOUT", "300")
+    try:
+        configured = max(1, int(raw))
+    except ValueError:
+        logger.warning("[EvalRun] RAGAS_TIMEOUT=%r 非法，使用默认值 300", raw)
+        configured = 300
+    return min(configured, max(10, int(max(10.0, total_timeout - 10.0))))
+
+
+async def _retry_missing_ragas_metrics(
+    scores: Dict[str, Optional[float]],
+    metric_keys: Iterable[str],
+    retry_one: Callable[[str], Awaitable[Dict[str, Optional[float]]]],
+) -> Tuple[Dict[str, Optional[float]], Dict[str, str]]:
+    """逐个重试缺失指标，避免一个指标异常遮蔽另一个指标的真实结果。"""
+    merged = dict(scores)
+    errors: Dict[str, str] = {}
+    for key in _missing_ragas_metrics(merged, metric_keys):
+        try:
+            retried = await retry_one(key)
+            value = _safe_score(retried.get(key))
+            if value is not None:
+                merged[key] = value
+            else:
+                errors[key] = "重试仍未返回有效分值"
+        except Exception as exc:
+            errors[key] = f"{type(exc).__name__}: {str(exc)[:240]}"
+    return merged, errors
 
 
 class _EvalProgressTracker:
@@ -1292,21 +1329,15 @@ async def _inner_do_execute_run(
                     "[EvalRun] run_id=%d item_id=%d RAGAS上下文截断 %d→%d",
                     run_id, item.id, len(row["contexts"]), len(score_contexts),
                 )
-            # RAGAS 在 max_workers=1 时会按指标串行调用模型。把单次请求和
-            # 重试的理论上界切分进题级总预算，避免一个环境变量（例如 900s）
-            # 让单题评分无视 360s 总预算。沙箱父进程是最终的硬终止保险。
+            # RunConfig.timeout 是「单个完整指标」预算，不是单次 HTTP 请求预算。
+            # Faithfulness 至少串行执行 statement 生成和 NLI 判断，不能按四个
+            # 指标均分题级预算；父沙箱仍以题级总预算做最终硬终止。
             ragas_retries = min(
                 1, max(0, int(os.getenv("RAGAS_MAX_RETRIES", "0")))
             )
-            configured_ragas_timeout = max(1, int(os.getenv("RAGAS_TIMEOUT", "90")))
-            request_slots = max(1, len(metric_keys) * (ragas_retries + 1))
-            budgeted_ragas_timeout = max(
-                10,
-                int(max(10.0, _SCORE_ITEM_TIMEOUT - 10.0) / request_slots),
-            )
-            ragas_request_timeout = min(configured_ragas_timeout, budgeted_ragas_timeout)
+            ragas_request_timeout = _ragas_metric_timeout(_SCORE_ITEM_TIMEOUT)
             logger.info(
-                "[EvalRun] run_id=%d item_id=%d RAGAS预算 总=%.0fs 单请求=%ds 重试=%d 指标=%d",
+                "[EvalRun] run_id=%d item_id=%d RAGAS预算 总=%.0fs 单指标=%ds SDK重试=%d 指标=%d",
                 run_id, item.id, _SCORE_ITEM_TIMEOUT, ragas_request_timeout,
                 ragas_retries, len(metric_keys),
             )
@@ -1328,6 +1359,36 @@ async def _inner_do_execute_run(
             scores: Dict[str, Optional[float]] = {
                 key: _safe_score(item_scores.get(key)) for key in metric_keys
             }
+            initial_missing = _missing_ragas_metrics(scores, metric_keys)
+            retry_errors: Dict[str, str] = {}
+            if initial_missing:
+                logger.warning(
+                    "[EvalRun] run_id=%d item_id=%d RAGAS缺失指标，开始单指标重试：%s",
+                    run_id, item.id, initial_missing,
+                )
+
+                async def _retry_one(metric_key: str) -> Dict[str, Optional[float]]:
+                    async with get_process_semaphore_pool().acquire(llm_provider, "llm"):
+                        return await aevaluate_in_sandbox(
+                            sample=sample,
+                            llm_config=ragas_llm_snapshot,
+                            judge_llm_parameters=judge_llm_parameters,
+                            prompt_template=ragas_prompt_snapshot,
+                            embedding=ragas_embedding_payload,
+                            include_context_metrics=has_contexts,
+                            request_timeout=ragas_request_timeout,
+                            max_retries=ragas_retries,
+                            total_timeout=min(
+                                _SCORE_ITEM_TIMEOUT,
+                                float(ragas_request_timeout + 10),
+                            ),
+                            metric_keys=[metric_key],
+                            raise_exceptions=True,
+                        )
+
+                scores, retry_errors = await _retry_missing_ragas_metrics(
+                    scores, metric_keys, _retry_one,
+                )
             for key in _METRIC_KEYS:
                 scores.setdefault(key, None)
             missing_metrics = _missing_ragas_metrics(scores, metric_keys)
@@ -1335,6 +1396,11 @@ async def _inner_do_execute_run(
                 # RAGAS 会吞掉单个 Job 的异常并返回部分结果。部分结果可保留供
                 # 排障，但不能作为完成评分参与 run 聚合或在 UI 中伪装为已评分。
                 scores["ragas_score"] = None
+                retry_detail = "; ".join(
+                    f"{key}={retry_errors[key]}"
+                    for key in missing_metrics
+                    if key in retry_errors
+                )
                 await _persist_scores(
                     run_item_id,
                     row,
@@ -1343,6 +1409,7 @@ async def _inner_do_execute_run(
                         "RAGAS 评分不完整（缺少指标："
                         + ", ".join(missing_metrics)
                         + "）"
+                        + (f"；单指标重试失败：{retry_detail}" if retry_detail else "")
                     ),
                 )
                 async with scores_lock:

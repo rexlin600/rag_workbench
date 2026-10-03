@@ -3,6 +3,7 @@ import os
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from langchain_core.outputs import Generation, LLMResult
 from rag_workbench.engine.eval import compat
 from rag_workbench.engine.eval.ragas_adapters import (
     StrategyEmbeddingsAdapter,
@@ -117,3 +118,30 @@ def test_ragas_config_exposes_client_timeout_and_retry_overrides():
 
     assert config.request_timeout_override == 30
     assert config.max_retries_override == 0
+
+
+def test_ragas_marks_openai_length_finish_as_incomplete_structured_output():
+    """mock 供应商命中 token 上限时，RAGAS 会把该指标判为未完成。"""
+    compat.ensure_ragas_importable()
+    from ragas.llms import LangchainLLMWrapper
+
+    wrapper = LangchainLLMWrapper(MagicMock())
+    truncated = LLMResult(
+        generations=[[
+            Generation(
+                text='{"statements": ["未闭合的长输出',
+                generation_info={"finish_reason": "length"},
+            )
+        ]]
+    )
+    complete = LLMResult(
+        generations=[[
+            Generation(
+                text='{"statements": ["完整输出"]}',
+                generation_info={"finish_reason": "stop"},
+            )
+        ]]
+    )
+
+    assert wrapper.is_finished(truncated) is False
+    assert wrapper.is_finished(complete) is True

@@ -34,19 +34,21 @@ _THINKING_PARAM_KEYS = frozenset({"enable_thinking", "thinking_budget", "thinkin
 _ALIBABA_THINKING_PROVIDERS = frozenset({"alibaba", "aliyun", "dashscope", "qwen", "tongyi"})
 _THINKING_OBJECT_PROVIDERS = frozenset({"deepseek", "zhipuai", "zhipu_ai", "doubao", "bytedance"})
 
-# RAGAS 的输出是 statements / verdict 等结构化 JSON；使用服务端最大输出长度
-# （本机 qwen3.8-flash 可达 32K）会让一个判分请求在异常路径长时间生成。
-# 2048 tokens 已覆盖多 statement 的 Faithfulness，且让单请求预算真正可控。
-# 可通过环境变量微调，硬上限 4096，避免部署配置再次放大评分长尾。
+# RAGAS 的输出是 statements / verdict 等结构化 JSON，Faithfulness 会随答案
+# statement 数量增长。固定 2048/4096 会截断合法 JSON，并被 RAGAS 转成 NaN，
+# 最终表现为「缺少忠实度」。默认不限制输出，墙钟上限由评分沙箱负责；如供应商
+# 必须显式给出上限，可通过 RAGAS_MAX_TOKENS 配置，不再做隐藏截断或硬钳制。
 #
 # Judge 参数唯一入口：问答编排 → 工具配置 → 评测 LLM 分区的 llm_parameters。
 # 评分链不做任何隐藏参数改写（无温度收敛、无环境变量覆盖）：
 # 未覆盖的参数沿用模型 default_parameters，显式覆盖的参数原样生效。
 _ragas_max_tokens_env = os.getenv("RAGAS_MAX_TOKENS")
 try:
-    _RAGAS_MAX_TOKENS = min(4096, max(256, int(_ragas_max_tokens_env or "2048")))
+    _RAGAS_MAX_TOKENS: "int | None" = (
+        max(256, int(_ragas_max_tokens_env)) if _ragas_max_tokens_env else None
+    )
 except ValueError:
-    _RAGAS_MAX_TOKENS = 2048
+    _RAGAS_MAX_TOKENS = None
 
 
 def _attach_async_provider_limiter(chat_model: Any, provider: str) -> Any:
@@ -107,7 +109,7 @@ class _RagasLLMConfig:
     def __init__(
         self,
         original: Any,
-        ragas_max_tokens: int = _RAGAS_MAX_TOKENS,
+        ragas_max_tokens: "int | None" = _RAGAS_MAX_TOKENS,
         param_overrides: "dict | None" = None,
         request_timeout: float | None = None,
         max_retries: int | None = None,
@@ -141,9 +143,9 @@ class _RagasLLMConfig:
             self._clean_extra["thinking"] = {"type": "disabled"}
 
         # 2. 处理 max_tokens：
-        #    - RAGAS_MAX_TOKENS 有值 → 使用指定值（硬上限 4096）
-        #    - 未设置 → 使用 2048；判分输出为结构化 JSON，不应继承模型的
-        #      32K 服务端最大输出而扩大超时尾部
+        #    - RAGAS_MAX_TOKENS 有值 → 使用显式值
+        #    - 未设置 → 删除模型默认 max_tokens，让服务端按模型能力完整生成
+        # 父进程沙箱仍会按 EVAL_SCORE_ITEM_TIMEOUT 硬终止，不会无限占用 worker。
         # 参数合并顺序：模型 default_parameters < 评测 LLM 分区覆盖（param_overrides）。
         # 评分链不做任何其他改写（无温度收敛、无环境变量覆盖），
         # 未覆盖参数原样沿用模型 default_parameters。
@@ -162,7 +164,10 @@ class _RagasLLMConfig:
             overrides = {**dp, **overrides}
         raw_params.update(overrides)
         self._clean_extra.update(extra_overrides)
-        raw_params["max_tokens"] = ragas_max_tokens
+        if ragas_max_tokens is None:
+            raw_params.pop("max_tokens", None)
+        else:
+            raw_params["max_tokens"] = ragas_max_tokens
         self._ragas_params: dict = raw_params
 
     def __getattr__(self, name: str) -> Any:

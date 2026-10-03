@@ -218,17 +218,20 @@ def _build(mode_paths):
     )
 
 
-def test_graph_only_request_skips_rerank_and_vector_paths():
+def test_graph_only_request_reranks_without_threshold():
     req = _build({"graph_local"})
     assert req.graph_only is True
     assert req.enable_hybrid_search is False
-    # 纯图路不做精排：图证据块三元组短文本会被 rerank 阈值整池滤空
-    assert req.rerank_provider is None and req.rerank_model is None
+    # 纯图路精排只重排不滤池：rerank 阈值按散文相似度标定，三元组短块
+    # 会被整池滤空（历史实测 20 块全灭）——provider 保留、阈值置空
+    assert req.rerank_provider == "Alibaba" and req.rerank_model == "qwen3-rerank"
+    assert req.rerank_threshold is None
 
 
 def test_dense_and_hybrid_still_rerank():
     req_d = _build({"dense"})
     assert req_d.graph_only is False and req_d.rerank_provider == "Alibaba"
+    assert req_d.rerank_threshold == 0.5
     req_h = _build({"dense", "sparse"})
     assert req_h.graph_only is False and req_h.enable_hybrid_search is True
     assert req_h.rerank_provider == "Alibaba"
