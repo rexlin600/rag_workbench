@@ -87,7 +87,12 @@ def _sample_cross_chunk_chains(
     entities: List[Any], relations: List[Any], limit: int, seed: int,
     chunks: List[Dict[str, str]],
 ) -> List[Dict[str, Any]]:
-    """采样「答案块不词面关联锚点」的两跳链 A→B→C（向量难检索构造核心）。"""
+    """采样「答案块不词面关联锚点」的两跳链 A→B→C（向量难检索构造核心）。
+
+    两阶段实现（大样本性能）：先纯结构枚举链（零 IO），再对涉及实体建
+    「实体名 → 块索引集」倒排（一次全库扫描），最后集合交解金块/桥块——
+    逐链全库扫描在 960 链目标下会爆炸（实测 25min+ 未完成）。
+    """
     names = {e.id: e.name for e in entities}
     types = {e.id: (e.type or "未知") for e in entities}
     rels_by_endpoint: Dict[str, List[Any]] = defaultdict(list)
@@ -100,24 +105,13 @@ def _sample_cross_chunk_chains(
         degree[rel.from_entity_id] += 1
         degree[rel.to_entity_id] += 1
 
-    # 块级实体名索引（3072 块 × 链采样，离线一次性建）
-    chunk_texts = [c["content"] for c in chunks]
-
-    def _chunk_of(entity_ids: List[str], exclude_name: Optional[str]) -> Optional[int]:
-        for idx, text in enumerate(chunk_texts):
-            if exclude_name and exclude_name in text:
-                continue
-            if all(names[eid] in text for eid in entity_ids if eid in names):
-                return idx
-        return None
-
+    # 阶段一：结构枚举（带溯源 chunk 的边才算有效跳）
+    structural: List[Dict[str, Any]] = []
     middles = [
         bid for bid, deg in degree.items()
         if MIN_DEGREE <= deg <= MAX_DEGREE and bid in names
     ]
     random.Random(seed).shuffle(middles)
-
-    candidates: List[Dict[str, Any]] = []
     for bid in middles:
         in_edges = [r for r in rels_by_endpoint[bid] if r.to_entity_id == bid and _rel_chunk_ids(r)]
         out_edges = [r for r in rels_by_endpoint[bid] if r.from_entity_id == bid and _rel_chunk_ids(r)]
@@ -133,24 +127,47 @@ def _sample_cross_chunk_chains(
                 cid = r2.to_entity_id
                 if cid not in names or cid in {aid, bid} or r2.id == r1.id:
                     continue
-                gold_idx = _chunk_of([bid, cid], exclude_name=names[aid])
-                bridge_idx = _chunk_of([aid, bid], exclude_name=None)
-                if gold_idx is None or bridge_idx is None or gold_idx == bridge_idx:
-                    continue
-                candidates.append({
-                    "a": f"{names[aid]}（{types[aid]}）",
-                    "b": f"{names[bid]}（{types[bid]}）",
-                    "c": f"{names[cid]}（{types[cid]}）",
-                    "rel1": f"{names[aid]} -[{r1.type or '关联'}]-> {names[bid]}",
-                    "rel2": f"{names[bid]} -[{r2.type or '关联'}]-> {names[cid]}",
-                    "gold_chunk": chunk_texts[gold_idx],
-                    "bridge_chunk": chunk_texts[bridge_idx],
-                })
+                structural.append({"aid": aid, "bid": bid, "cid": cid, "r1": r1, "r2": r2})
                 break
-            if len(candidates) >= limit * 8:
+            if len(structural) >= limit * 16:
                 break
-        if len(candidates) >= limit * 8:
+        if len(structural) >= limit * 16:
             break
+
+    # 阶段二：涉及实体名倒排（单次全库扫描）
+    need_names = set()
+    for ch in structural:
+        need_names.update(names[x] for x in (ch["aid"], ch["bid"], ch["cid"]) if x in names)
+    chunk_texts = [c["content"] for c in chunks]
+    name_to_chunks: Dict[str, set] = {n: set() for n in need_names}
+    for idx, text in enumerate(chunk_texts):
+        for n in need_names:
+            if n in text:
+                name_to_chunks[n].add(idx)
+
+    # 阶段三：解金块/桥块（集合交），施加「A 名不在答案块」约束
+    candidates: List[Dict[str, Any]] = []
+    for ch in structural:
+        a_name, b_name, c_name = names[ch["aid"]], names[ch["bid"]], names[ch["cid"]]
+        gold_set = name_to_chunks.get(b_name, set()) & name_to_chunks.get(c_name, set())
+        gold_set = {i for i in gold_set if a_name not in chunk_texts[i]}
+        bridge_set = name_to_chunks.get(a_name, set()) & name_to_chunks.get(b_name, set())
+        if not gold_set or not bridge_set:
+            continue
+        gold_idx = min(gold_set, key=lambda i: len(chunk_texts[i]))
+        bridge_idx = min(bridge_set - {gold_idx}, key=lambda i: len(chunk_texts[i]), default=None)
+        if bridge_idx is None:
+            continue
+        r1, r2 = ch["r1"], ch["r2"]
+        candidates.append({
+            "a": f"{a_name}（{types[ch['aid']]}）",
+            "b": f"{b_name}（{types[ch['bid']]}）",
+            "c": f"{c_name}（{types[ch['cid']]}）",
+            "rel1": f"{a_name} -[{r1.type or '关联'}]-> {b_name}",
+            "rel2": f"{b_name} -[{r2.type or '关联'}]-> {c_name}",
+            "gold_chunk": chunk_texts[gold_idx],
+            "bridge_chunk": chunk_texts[bridge_idx],
+        })
     return candidates
 
 
@@ -240,6 +257,28 @@ async def _verify_vector_hard(
     return (rank is None or rank > _DENSE_VERIFY_TOP_K) and len(shared) <= _LEXICAL_MAX_SHARED_TERMS, audit
 
 
+def _dedup_by_gold(items: List[Dict[str, Any]], limit: int) -> List[Dict[str, Any]]:
+    """问题文本 + 金块双重去重：同一金块（同一故事）只保留 1 题。
+
+    同一金块的不同锚点变体（叶周永/学校师生 → 同一联合广场事件）会让
+    题集有效样本虚高并偏置增益统计（一个图友好故事计 3~4 次）。
+    """
+    seen_q: set = set()
+    seen_gold: set = set()
+    out: List[Dict[str, Any]] = []
+    for item in items:
+        qk = re.sub(r"\s", "", item["question"])
+        gk = (item["candidate"].get("gold_chunk") or "")[:100]
+        if qk in seen_q or gk in seen_gold:
+            continue
+        seen_q.add(qk)
+        seen_gold.add(gk)
+        out.append(item)
+        if len(out) >= limit:
+            break
+    return out
+
+
 async def main_async(args: argparse.Namespace) -> None:
     print(f"[1/5] 图谱快照 graph={args.graph_id} store={args.graph_store}")
     entities, relations = await asyncio.to_thread(_snapshot, args.graph_id, args.graph_store)
@@ -282,7 +321,7 @@ async def main_async(args: argparse.Namespace) -> None:
             passed.append(item)
     print(f"      向量难验证通过 {len(passed)} / {len(authored)}")
 
-    final = _dedup(passed, args.count)
+    final = _dedup_by_gold(passed, args.count)
     label = f"{cfg.provider}/{cfg.model_name}"
     for item in final:
         item["kind"], item["authored_by"] = "multi_hop_vector_hard", label

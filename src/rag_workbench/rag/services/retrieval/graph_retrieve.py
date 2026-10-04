@@ -121,13 +121,19 @@ def link_query_entities(
             for cand in candidate_pool:
                 if not any(cand in v for v in variant_lows):
                     continue
+                # 包含回退闸门：别名远长于候选（超过 2.5 倍且多出 ≥3 字）视为
+                # 泛化短词误命中长别名（问「期间」命中别名「本期业绩预告期间」
+                # 这类跨文噪声，向量难题集实测 linked=92 的根因）；G2 的
+                # 「天哭 → 天哭先生」（差 2 字）不受影响
+                containing = [v for v in variants if cand in v.lower()]
+                shortest = min(containing, key=len)
+                if len(shortest) > max(len(cand) + 2, 2.5 * len(cand)):
+                    continue
                 idx = lowered.find(cand)
                 if idx >= 0:
                     best = (idx, len(cand))
                     # 包含回退：以包含该候选的最短变体作指代注（更贴近问句称呼）
-                    best_variant = min(
-                        (v for v in variants if cand in v.lower()), key=len, default=cand,
-                    )
+                    best_variant = shortest
                     break
         if best is not None:
             # 精确（变体原文出现）优先于包含回退：问「印度」时，别名
@@ -135,17 +141,25 @@ def link_query_entities(
             spans.append((best[0], -best[1], 0 if exact_match else 1, ent))
             matched_variant[ent.id] = best_variant
 
-    # 贪心去重叠：位置早者优先，同位置长跨度优先，再按精确 > 包含
+    # 两遍贪心去重叠：先精确命中（变体原文出现在问句），再包含回退补位。
+    # 单遍位置贪心会让「别名 ⊇ 泛化词」的包含命中凭早位置挤掉靠后的精确
+    # 锚点实体（向量难题集间接指代问句的主要污染路径）
     spans.sort(key=lambda s: (s[0], s[1], s[2]))
     selected: List[Any] = []
-    occupied_until = -1
-    for start, neg_len, _cls, ent in spans:
-        if start < occupied_until:
-            continue  # 与已选跨度重叠，丢弃
-        occupied_until = start - neg_len
+    intervals: List[Tuple[int, int]] = []  # 已占用的问句跨度 [start, end)
+
+    def _pick(start: int, length: int, ent: Any) -> bool:
+        end = start + length
+        if any(start < e and s < end for s, e in intervals):
+            return False
+        intervals.append((start, end))
         selected.append(ent)
-        if len(selected) >= max_entities:
-            break
+        return True
+
+    for cls in (0, 1):
+        for start, neg_len, _cls, ent in spans:
+            if _cls == cls and len(selected) < max_entities:
+                _pick(start, -neg_len, ent)
 
     return selected, {
         "strategy": "exact+deoverlap",

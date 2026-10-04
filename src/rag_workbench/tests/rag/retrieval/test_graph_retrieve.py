@@ -353,3 +353,36 @@ async def test_source_enrichment_appends_chunk_text():
     )
     assert "原文：" not in items2[0].content
     assert trace2["source_enrich"]["status"] == "skipped"
+
+
+async def test_generic_short_candidate_not_linked_via_long_alias():
+    """包含回退闸门：泛化短词（期间）不得经长别名（本期业绩预告期间）误命中。
+
+    向量难题集实测根因：问句「……会谈的那座建筑位于哪座城市？」中的「期间」
+    类 2 字泛化候选被无关实体的长别名包含命中，linked 膨胀到 92 个。
+    """
+    adapter = GraphDomainAdapter(InMemoryGraphStorage())
+    adapter.upsert_entities("kb1", [
+        Entity(id="a", name="卢拉", type="人物", sources=[SRC]),
+        Entity(id="b", name="业绩预告期间", type="时期", aliases=["本期业绩预告期间"], sources=[SRC]),
+    ])
+    selected, trace = link_query_entities(adapter, "kb1", "卢拉总统访华期间举行了会谈")
+    linked_names = {e.name for e in selected}
+    assert "卢拉" in linked_names
+    assert "业绩预告期间" not in linked_names, "泛化短词经长别名包含命中的实体应被闸门拦截"
+
+
+async def test_exact_match_preferred_over_earlier_containment_match():
+    """两遍选取：靠后的精确锚点优先于早位置的包含回退命中。"""
+    adapter = GraphDomainAdapter(InMemoryGraphStorage())
+    adapter.upsert_entities("kb1", [
+        # 精确实体：名字出现在问句靠后位置
+        Entity(id="real", name="柳雅欣", type="人物", sources=[SRC]),
+        # 包含回退实体：别名「天哭先生」⊇ 候选「天哭」，出现在问句开头
+        Entity(id="alias", name="黑袍人", type="人物", aliases=["天哭先生"], sources=[SRC]),
+    ])
+    selected, trace = link_query_entities(adapter, "kb1", "天哭相关的赛事里，柳雅欣拿了几块金牌")
+    names = [e.name for e in selected]
+    # 两个都应入选（互不重叠），但精确实体排在包含回退之前
+    assert set(names) == {"柳雅欣", "黑袍人"}
+    assert names[0] == "柳雅欣", "精确命中应先于包含回退入选"
