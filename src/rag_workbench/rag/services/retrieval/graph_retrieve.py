@@ -263,6 +263,15 @@ def _collect_sync(
         pair_rels = adapter.pair_relations(graph_id, linked_ids)
     except NotImplementedError:
         pair_rels = []
+    # 两跳桥接边专查（同构保送）：BFS 在 mega-hub 中转处被预算截断时，
+    # A→B→C 的桥边（答案证据）必须确定性入池——向量难题集 graph 单模
+    # CR 0.290 的根因修复（run 162，2026-10-04）
+    try:
+        bridge_rels = adapter.bridge_relations(
+            graph_id, linked_ids, limit=max(limit * 2, 40)
+        )
+    except NotImplementedError:
+        bridge_rels = []
 
     t1 = time.perf_counter()
     subgraph = adapter.expand(
@@ -274,12 +283,16 @@ def _collect_sync(
     )
     timings["expand_ms"] = round((time.perf_counter() - t1) * 1000, 1)
 
-    # 候选池 = 直达边 ∪ 展开边（按 id 去重，直达边优先入池）
+    # 候选池 = 直达边 ∪ 桥接专查边 ∪ 展开边（按 id 去重，前两者优先入池）
     pool: Dict[str, Any] = {}
     for rel in pair_rels:
         pool[rel.id] = rel
+    for rel in bridge_rels:
+        pool.setdefault(rel.id, rel)
     for rel in subgraph.relations:
         pool.setdefault(rel.id, rel)
+    # 专查桥边保送集合：选取换席时与直达边同级保护
+    bridge_query_ids = {rel.id for rel in bridge_rels}
 
     # 桥接延续边识别：端点在「链接实体的 1-hop 邻居集」且自身双端均非链接
     # 实体——即 A→B→C 链路的 B→C 段。多跳问句的答案证据在此段边上，
@@ -306,14 +319,30 @@ def _collect_sync(
         pool.values(),
         key=lambda r: (-_relation_score(r, linked_id_set, query_text, anchor_priority), r.id),
     )
-    selected = scored[:limit]
-    kept_ids = {r.id for r in selected}
     pair_ids = {r.id for r in pair_rels}
-    bridge_missing = [r for r in scored[limit:] if _is_bridge(r)]
+    # 专查桥边保送：确定性入席，不参与分数竞争——BFS 桥边基础分 0，靠
+    # 分数永远竞争不过锚点 1-hop 边。仅保送「真桥边」（双端均非链接实体，
+    # 排除 e1-e0-nX 型路径返回的锚点自身 1-hop 边重复占席），席位上限
+    # min(_BRIDGE_SEATS, limit//3) 防止小 limit 场景被桥边全占
+    guaranteed_bridges = [
+        r for r in bridge_rels
+        if r.id in pool and r.id not in pair_ids
+        and r.from_entity_id not in linked_id_set
+        and r.to_entity_id not in linked_id_set
+    ][: min(_BRIDGE_SEATS, max(limit // 3, 1))]
+    guaranteed_ids = {r.id for r in guaranteed_bridges}
+    selected = [
+        r for r in scored[:limit] if r.id not in guaranteed_ids
+    ][: max(limit - len(guaranteed_bridges), 0)] + guaranteed_bridges
+    kept_ids = {r.id for r in selected}
+    bridge_missing = [r for r in scored[limit:] if _is_bridge(r) and r.id not in kept_ids]
     if bridge_missing:
         seats = min(len(bridge_missing), _BRIDGE_SEATS)
-        # 换出已选尾部中分数最低的非直达边，给桥边保底席位
-        swap_out = [r for r in reversed(selected) if r.id not in pair_ids][:seats]
+        # 换出已选尾部中分数最低的非保送边（直达边/专查桥边不换出）
+        swap_out = [
+            r for r in reversed(selected)
+            if r.id not in pair_ids and r.id not in bridge_query_ids
+        ][:seats]
         swap_ids = {r.id for r in swap_out}
         selected = [r for r in selected if r.id not in swap_ids]
         selected.extend(bridge_missing[:seats])
@@ -322,10 +351,19 @@ def _collect_sync(
     # 配额 0.560（AR/CP 升但 CR/F 降）均回退——微策略差异低于测量噪声，
     # 改进需换代际（存储层路径查询 / 接受图单模定位为 mix 证据供体）
 
-    # 序列化需要的实体：链接实体 + 展开子图实体（直达边端点必在链接集内）
+    # 序列化需要的实体：链接实体 + 展开子图实体 + 专查边端点补全
+    # （BFS 预算截断时 C 不在子图实体集，serialize_subgraph 会静默丢块）
     ent_map = {e.id: e for e in linked}
     for e in subgraph.entities:
         ent_map.setdefault(e.id, e)
+    missing_eps: List[str] = []
+    for rel in (*pair_rels, *bridge_rels):
+        for eid in (rel.from_entity_id, rel.to_entity_id):
+            if eid and eid not in ent_map:
+                missing_eps.append(eid)
+    if missing_eps:
+        for e in adapter.entities_by_ids(graph_id, list(dict.fromkeys(missing_eps))):
+            ent_map.setdefault(e.id, e)
     t2 = time.perf_counter()
     blocks = adapter.serialize_subgraph(
         graph_id, Subgraph(entities=list(ent_map.values()), relations=selected)
@@ -360,6 +398,12 @@ def _collect_sync(
                 rank=rank,
                 custom_fields={
                     "source": "graph",
+                    # 保送桥块标记：rerank 后由检索层钉回证据窗口头部——
+                    # 桥边块与问句词面无关（向量难构造），相关性排序必然
+                    # 把它压到窗口外，保送必须贯穿到最终注入序
+                    "guaranteed_bridge": any(
+                        rid in guaranteed_ids for rid in (block.relation_ids or [])
+                    ),
                     "doc_id": block.doc_id,
                     "chunk_id": block.chunk_id,
                     # 多源证据：块内全部源切块与引文，供富化按源开窗
@@ -374,6 +418,7 @@ def _collect_sync(
     return items, {
         **link_trace,
         "pair_edges": len(pair_rels),
+        "bridge_query_edges": len(bridge_rels),
         "candidate_edges": len(pool),
         "entity_chunk_ids": entity_chunk_ids,
         "timings": timings,

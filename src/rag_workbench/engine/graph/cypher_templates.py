@@ -157,6 +157,19 @@ WHERE r.graph_id = $graph_id AND a.id IN $ids AND b.id IN $ids
 RETURN r.id AS id, a.id AS from_id, b.id AS to_id, properties(r) AS data
 """
 
+# 锚点两跳桥接边专查：A-(r1)-B-(r2)-C 的 r2 段（答案证据所在）。
+# BFS 展开在 mega-hub 中转（国家/大洲级实体）处被预算截断，桥边进不了
+# 候选池——向量难题集 graph 单模 CR 0.290 的根因（run 162）。专查保送
+# 与直达边保送（PAIR_EDGES）同构：路径答案边必须确定性入池
+TWO_HOP_BRIDGE_EDGES = """
+MATCH (a:Entity {graph_id: $graph_id})-[r1]-(b:Entity {graph_id: $graph_id})-[r2]-(c:Entity {graph_id: $graph_id})
+WHERE r1.graph_id = $graph_id AND r2.graph_id = $graph_id
+  AND a.id IN $ids AND b.id <> a.id AND c.id <> a.id AND c.id <> b.id
+  AND r1.id <> r2.id
+RETURN DISTINCT r2.id AS id, startNode(r2).id AS from_id, endNode(r2).id AS to_id, properties(r2) AS data
+LIMIT $limit
+"""
+
 # 全量快照（社区检测输入）：实体 + 带作用域的关系（SOURCED_FROM 无 graph_id 自然排除）
 SNAPSHOT_ENTITIES = """
 MATCH (e:Entity {graph_id: $graph_id})

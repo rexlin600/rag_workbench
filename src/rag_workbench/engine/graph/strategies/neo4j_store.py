@@ -652,5 +652,32 @@ class Neo4jGraphStorage(BaseGraphStorage):
         ]
 
 
+    def two_hop_bridge_edges(self, graph_id: str, entity_ids: Sequence[str], limit: int = 40):
+        """锚点两跳桥接边专查（详见 BaseGraphStorage.two_hop_bridge_edges）。"""
+        gid = require_graph_id(graph_id)
+        ids = sorted({str(i).strip() for i in entity_ids or [] if str(i).strip()})
+        if not ids:
+            return []
+        with self._session() as session:
+            _ensure_indexes(session)
+            rows = session.run(
+                T.TWO_HOP_BRIDGE_EDGES, graph_id=gid, ids=ids, limit=int(limit)
+            ).data()
+        return [
+            (
+                rec["id"],
+                rec["from_id"],
+                rec["to_id"],
+                {
+                    "type": rec["data"].get("type") or "",
+                    "confidence": float(rec["data"].get("confidence") or 1.0),
+                    "props": _strip_keys(rec.get("data"), _EDGE_SYSTEM_KEYS),
+                    "sources": _parse_sources_field(rec["data"].get("sources_json")),
+                },
+            )
+            for rec in rows
+        ]
+
+
 # 兼容旧名
 Neo4jGraphStore = Neo4jGraphStorage

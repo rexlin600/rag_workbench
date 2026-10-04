@@ -245,6 +245,32 @@ class GraphDomainAdapter:
         ]
         return Subgraph(entities=entities, relations=relations)
 
+    def bridge_relations(self, graph_id: str, entity_ids: List[str], limit: int = 40) -> List[Relation]:
+        """锚点两跳桥接边专查（保送证据源，详见存储协议同名方法）。"""
+        require_graph_id(graph_id)
+        edges = self.storage.two_hop_bridge_edges(graph_id, entity_ids, limit)
+        relations: List[Relation] = []
+        for eid, source_id, target_id, data in edges:
+            relations.append(Relation(
+                id=eid,
+                type=str(data.get("type") or ""),
+                from_entity_id=source_id,
+                to_entity_id=target_id,
+                props=dict(data.get("props") or {}),
+                sources=_parse_sources(data.get("sources")),
+                confidence=float(data.get("confidence") or 1.0),
+            ))
+        return relations
+
+    def entities_by_ids(self, graph_id: str, entity_ids: List[str]) -> List[Entity]:
+        """按 id 批量取实体记录（专查边端点补全序列化实体集用）。"""
+        require_graph_id(graph_id)
+        wanted = [eid for eid in entity_ids if eid]
+        if not wanted:
+            return []
+        nodes = self.storage.get_nodes_batch(graph_id, wanted)
+        return [_entity_from_node(nid, data) for nid, data in nodes.items()]
+
     def serialize_subgraph(
         self, graph_id: str, subgraph: Subgraph
     ) -> List[GraphContextBlock]:

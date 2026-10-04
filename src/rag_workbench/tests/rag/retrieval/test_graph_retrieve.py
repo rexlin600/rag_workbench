@@ -425,3 +425,40 @@ async def test_bridge_edges_keep_seats_under_hop_crowding():
     )
     # 桥边入选但不是全部占席：1-hop 高分边仍在
     assert any("合作伙伴" in c for c in contents)
+
+
+async def test_two_hop_bridge_query_guarantees_path_evidence():
+    """两跳桥接边专查保送：锚点 1-hop 洪水 + BFS 截断下，A→B→C 桥边必达。
+
+    mega-hub 中转场景（向量难题集 graph 单模 CR 0.290 根因）：锚点自身有
+    30 条直连边占满展开预算，桥边靠 BFS 永远进不了池——专查保送兜底。
+    """
+    adapter = GraphDomainAdapter(InMemoryGraphStorage())
+    entities = [
+        Entity(id="a", name="锚点公司", type="组织", sources=[SRC]),
+        Entity(id="b", name="国家基金", type="组织", sources=[SRC]),
+        Entity(id="c", name="山村教育计划", type="项目", sources=[SRC]),
+    ] + [
+        Entity(id=f"x{i}", name=f"伙伴{i}", type="组织", sources=[SRC]) for i in range(30)
+    ]
+    relations = [
+        Relation(id="r1", type="捐赠", from_entity_id="a", to_entity_id="b", sources=[SRC]),
+        Relation(id="r2", type="资助", from_entity_id="b", to_entity_id="c", sources=[SRC]),
+    ] + [
+        Relation(id=f"n{i}", type="合作", from_entity_id="a", to_entity_id=f"x{i}", sources=[SRC])
+        for i in range(30)
+    ]
+    adapter.upsert_entities("kb1", entities)
+    adapter.upsert_relations("kb1", relations)
+
+    # limit=10：1-hop 洪水（30 条 +20 分）远超席位，桥边 r2 基础分 0
+    items, trace = await retrieve_graph_evidence(
+        "锚点公司捐赠支持的机构后来开展了什么",
+        _retrieval_config(graph_id="kb1", graph_result_limit=10),
+        adapter=adapter,
+    )
+    contents = [i.content for i in items]
+    assert any("山村教育计划" in c for c in contents), (
+        "专查桥边未保送：mega-hub/洪水场景下路径答案证据丢失"
+    )
+    assert (trace.get("link") or {}).get("bridge_query_edges", 0) >= 1, "桥边专查应透出 trace"

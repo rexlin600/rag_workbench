@@ -71,6 +71,29 @@ class InMemoryGraphStorage(BaseGraphStorage):
             )
         return out
 
+    def two_hop_bridge_edges(self, graph_id: str, entity_ids: Sequence[str], limit: int = 40):
+        """锚点两跳桥接边专查（测试假件：内存图遍历 A-(r1)-B-(r2)-C 的 r2 段）。"""
+        anchor_set = {str(i).strip() for i in entity_ids or [] if str(i).strip()}
+        edges = self._graph(graph_id)["edges"]
+        out: List[Tuple[str, str, str, Dict[str, Any]]] = []
+        seen: set = set()
+        for a_id in anchor_set:
+            if a_id not in self._graph(graph_id)["nodes"]:
+                continue
+            one_hop = {
+                ref.neighbor_id: ref for ref in self.get_node_edges(graph_id, a_id)
+            }
+            for b_id in one_hop:
+                for ref in self.get_node_edges(graph_id, b_id):
+                    if ref.edge_id in seen or ref.neighbor_id in (a_id, b_id):
+                        continue
+                    seen.add(ref.edge_id)
+                    data = {k: v for k, v in ref.data.items()} if isinstance(ref.data, dict) else {}
+                    out.append((ref.edge_id, ref.source_id, ref.target_id, data))
+                    if len(out) >= limit:
+                        return out
+        return out
+
     def find_nodes(self, graph_id: str, names: Sequence[str]) -> List[Tuple[str, Dict[str, Any]]]:
         wanted = {n.strip().lower() for n in names if n and n.strip()}
         hits: List[Tuple[str, Dict[str, Any]]] = []

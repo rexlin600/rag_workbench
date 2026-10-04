@@ -198,6 +198,16 @@ class BaseGraphStorage(ABC):
         """
         raise NotImplementedError(f"{type(self).__name__} 未实现 pair_edges")
 
+    def two_hop_bridge_edges(self, graph_id: str, entity_ids: Sequence[str], limit: int = 40):
+        """锚点两跳桥接边专查：A-(r1)-B-(r2)-C 的 r2 段。
+
+        返回 ``[(edge_id, source_id, target_id, data)]``（与 pair_edges 同形状）。
+        供检索层「桥边保送」——BFS 在 mega-hub 中转处被预算截断时，桥接
+        答案边必须专查兜底（多跳问句的证据可达性保障）。默认未实现——
+        后端按能力提供。
+        """
+        raise NotImplementedError(f"{type(self).__name__} 未实现 two_hop_bridge_edges")
+
 
 # 兼容旧名
 GraphStoreCapability = GraphStorageCapability

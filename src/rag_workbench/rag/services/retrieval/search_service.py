@@ -40,6 +40,8 @@ logger = logging.getLogger(__name__)
 # 该值同时传给策略的 httpx timeout（此前 model_config 恒为空 dict，
 # 策略 timeout 永远是代码里的 30s 默认值，环境配置根本进不去）
 RERANK_TIMEOUT_SECONDS = float(os.getenv("RERANK_TIMEOUT_SECONDS", "3"))
+# 纯图路保送桥块钉回窗口的席位数上限（防小 top_k 场景被桥块占满）
+_GRAPH_BRIDGE_PIN_MAX = 6
 
 _ALIBABA_EMBED_PROVIDERS = {"alibaba", "alibaba_cloud"}
 _ZHIPU_EMBED_PROVIDERS = {"zhipuai", "zhipu_ai", "bigmodel", "z.ai"}
@@ -703,6 +705,20 @@ async def search(
             len(rerank_pool), len(rerank_items), request.rerank_threshold,
             time.time() - rerank_start,
         )
+        # 保送桥块钉回证据窗口（纯图路）：桥边块与问句词面无关（向量难
+        # 构造口径），rerank 相关性排序必然把它压出 RAGAS 上下文窗口与
+        # 生成注入头部——保送链（专查入池→保送入块）必须贯穿到最终注入序，
+        # 否则前两层保送被最后一层排序清零（实测 CR 0.290→0.316 贴地）
+        if request.graph_only:
+            pinned = [
+                i for i in rerank_items
+                if (getattr(i, "custom_fields", None) or {}).get("guaranteed_bridge")
+            ][: min(_GRAPH_BRIDGE_PIN_MAX, max(request.top_k // 3, 1))]
+            if pinned:
+                pinned_ids = {i.id for i in pinned}
+                rest = [i for i in rerank_items if i.id not in pinned_ids]
+                keep = max(request.top_k - len(pinned), 1)
+                rerank_items = rest[:1] + pinned + rest[1:keep]
         await recorder.start("top_k_filter", "正在筛选最终证据")
         rerank_items = rerank_items[:request.top_k]
         await recorder.end(
