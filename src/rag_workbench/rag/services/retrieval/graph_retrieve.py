@@ -317,6 +317,10 @@ def _collect_sync(
         swap_ids = {r.id for r in swap_out}
         selected = [r for r in selected if r.id not in swap_ids]
         selected.extend(bridge_missing[:seats])
+    # 选取策略实验记录（2026-10-04，25 题向量难题集，n 小 ±1 题即 ±0.04）：
+    # 全局分数截断 CR 0.600（本实现，保留）；锚点加分 0.520、每锚点轮转
+    # 配额 0.560（AR/CP 升但 CR/F 降）均回退——微策略差异低于测量噪声，
+    # 改进需换代际（存储层路径查询 / 接受图单模定位为 mix 证据供体）
 
     # 序列化需要的实体：链接实体 + 展开子图实体（直达边端点必在链接集内）
     ent_map = {e.id: e for e in linked}
