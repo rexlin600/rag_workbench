@@ -70,3 +70,25 @@ class TestRouteShrinkIntegration:
         assert mode_ctx["requested_mode"] == "graph"
         assert mode_ctx["effective_mode"] == "hybrid"
         assert mode_ctx["shrink_reasons"]
+
+
+def test_bridging_reference_routes_to_mix():
+    """桥接指代链 → mix：间接指代的多跳问句（实测向量难题集形态）。"""
+    from rag_workbench.rag.services.retrieval.mode_router import route_retrieval_mode
+    from types import SimpleNamespace
+
+    cfg = SimpleNamespace(enabled=True)
+    hit = route_retrieval_mode("塔甘罗格市所在的国家上个月退出了哪项国际协议？", cfg)
+    assert hit is not None and hit.mode == "mix" and hit.rule == "bridging_reference"
+    hit2 = route_retrieval_mode("柳雅欣所隶属的队伍参加的那场赛事是在哪个城市开幕的？", cfg)
+    assert hit2 is not None and hit2.mode == "mix"
+
+
+def test_single_hop_not_captured_by_bridging():
+    """单跳事实题不含桥接指代链，不路由（跟随默认 hybrid）。"""
+    from rag_workbench.rag.services.retrieval.mode_router import route_retrieval_mode
+    from types import SimpleNamespace
+
+    cfg = SimpleNamespace(enabled=True)
+    assert route_retrieval_mode("汉光39号演习的实兵操演首度安排了哪两军对峙？", cfg) is None
+    assert route_retrieval_mode("世界500强排行榜中哪家中国公司盈利位列前十？", cfg) is None

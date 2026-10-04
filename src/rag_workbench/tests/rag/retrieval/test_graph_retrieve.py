@@ -386,3 +386,42 @@ async def test_exact_match_preferred_over_earlier_containment_match():
     # 两个都应入选（互不重叠），但精确实体排在包含回退之前
     assert set(names) == {"柳雅欣", "黑袍人"}
     assert names[0] == "柳雅欣", "精确命中应先于包含回退入选"
+
+
+async def test_bridge_edges_keep_seats_under_hop_crowding():
+    """桥接延续边保底席位：锚点 1-hop 噪声边挤满 limit 时，2-hop 桥边仍入选。
+
+    向量难题集 10 题 CR=0 根因：A→B→C 链路的 B→C 桥边基础分 0，锚点
+    直连边(+20)占满 graph_result_limit 截断后桥边被淘汰，答案证据丢失。
+    """
+    adapter = GraphDomainAdapter(InMemoryGraphStorage())
+    entities = [
+        Entity(id="a", name="锚点公司", type="组织", sources=[SRC]),
+        Entity(id="b", name="桥接基金会", type="组织", sources=[SRC]),
+        Entity(id="c", name="山村教育项目", type="项目", sources=[SRC]),
+    ] + [
+        Entity(id=f"x{i}", name=f"合作伙伴{i}", type="组织", sources=[SRC])
+        for i in range(25)
+    ]
+    relations = [
+        Relation(id="r1", type="捐赠", from_entity_id="a", to_entity_id="b", sources=[SRC]),
+        Relation(id="r2", type="资助", from_entity_id="b", to_entity_id="c", sources=[SRC]),
+    ] + [
+        Relation(id=f"n{i}", type="合作", from_entity_id="a", to_entity_id=f"x{i}", sources=[SRC])
+        for i in range(25)
+    ]
+    adapter.upsert_entities("kb1", entities)
+    adapter.upsert_relations("kb1", relations)
+
+    items, trace = await retrieve_graph_evidence(
+        "锚点公司捐赠支持的机构后来重点开展了什么工作",
+        _retrieval_config(graph_id="kb1", graph_result_limit=20),
+        adapter=adapter,
+    )
+    contents = [i.content for i in items]
+    # 桥边（桥接基金会 -[资助]-> 山村教育项目）必须在证据块中
+    assert any("山村教育项目" in c and "资助" in c for c in contents), (
+        "2-hop 桥边被 1-hop 噪声边挤出截断，多跳答案证据丢失"
+    )
+    # 桥边入选但不是全部占席：1-hop 高分边仍在
+    assert any("合作伙伴" in c for c in contents)

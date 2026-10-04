@@ -60,6 +60,10 @@ def resolve_graph_id(retrieval_config: Any, kb_snapshot: Optional[Dict[str, Any]
 
 
 _MAX_LINKED_ENTITIES = 8
+# 桥接延续边保底席位数：2-hop 桥边（B→C，双端均非链接实体）基础分 0，
+# 锚点 1-hop 边多了会在 graph_result_limit 截断中挤掉桥边——多跳问句的
+# 答案恰在桥边的 quote/原文里（向量难题集 10 题 CR=0 的根因）
+_BRIDGE_SEATS = 6
 
 
 def link_query_entities(
@@ -179,13 +183,18 @@ def link_query_entities(
 
 
 def _relation_score(
-    rel: Any, linked_ids: set, query_text: str
+    rel: Any, linked_ids: set, query_text: str,
+    anchor_priority: Optional[Dict[str, int]] = None,
 ) -> int:
     """查询感知的关系选择打分（hub 实体 BFS 任意序截断的修复）。
 
     - 双端都是问句链接实体（实体对直达边）：保送级 +40；
     - 关系谓词命中问句（如问「击杀」、边类型=击杀）：+30；
     - 单端为链接实体（1-hop）：+20；
+    - 锚点优先级加分（可选，1~N）：边挂在问句更早跨度的锚点上加分。
+      实测教训（2026-10-04，run 156 负结果已回退默认不启用）：mega-hub
+      锚点（「印度」类）拿到优先分后其海量边会系统性淹没低优先锚点的
+      关键边——仅在小锚点场景手工启用，主链保持等权；
     - 其余（2-hop 上下文）：0。
     对齐 MS local search「只取链接实体直接相关关系 + 相关性排序」口径。
     """
@@ -196,6 +205,12 @@ def _relation_score(
         score += 40
     elif frm_in or to_in:
         score += 20
+    if anchor_priority:
+        for endpoint in (rel.from_entity_id, rel.to_entity_id):
+            bonus = anchor_priority.get(endpoint)
+            if bonus:
+                score += bonus
+                break
     rel_type = str(rel.type or "")
     if rel_type and rel_type in (query_text or ""):
         score += 30
@@ -265,10 +280,43 @@ def _collect_sync(
         pool[rel.id] = rel
     for rel in subgraph.relations:
         pool.setdefault(rel.id, rel)
-    selected = sorted(
+
+    # 桥接延续边识别：端点在「链接实体的 1-hop 邻居集」且自身双端均非链接
+    # 实体——即 A→B→C 链路的 B→C 段。多跳问句的答案证据在此段边上，
+    # 但基础分 0，无保底时会被锚点/噪声锚点的大量 1-hop 边(+20)挤出截断
+    one_hop_neighbors: set = set()
+    for rel in pool.values():
+        if rel.from_entity_id in linked_id_set:
+            one_hop_neighbors.add(rel.to_entity_id)
+        if rel.to_entity_id in linked_id_set:
+            one_hop_neighbors.add(rel.from_entity_id)
+
+    def _is_bridge(rel: Any) -> bool:
+        return (
+            rel.from_entity_id not in linked_id_set
+            and rel.to_entity_id not in linked_id_set
+            and (rel.from_entity_id in one_hop_neighbors or rel.to_entity_id in one_hop_neighbors)
+        )
+
+    # 锚点优先级默认不启用（mega-hub 锚点淹没低优先锚点关键边的负结果，
+    # 见 _relation_score 文档）；保留参数与计算供定向场景手工启用
+    anchor_priority: Optional[Dict[str, int]] = None
+
+    scored = sorted(
         pool.values(),
-        key=lambda r: (-_relation_score(r, linked_id_set, query_text), r.id),
-    )[:limit]
+        key=lambda r: (-_relation_score(r, linked_id_set, query_text, anchor_priority), r.id),
+    )
+    selected = scored[:limit]
+    kept_ids = {r.id for r in selected}
+    pair_ids = {r.id for r in pair_rels}
+    bridge_missing = [r for r in scored[limit:] if _is_bridge(r)]
+    if bridge_missing:
+        seats = min(len(bridge_missing), _BRIDGE_SEATS)
+        # 换出已选尾部中分数最低的非直达边，给桥边保底席位
+        swap_out = [r for r in reversed(selected) if r.id not in pair_ids][:seats]
+        swap_ids = {r.id for r in swap_out}
+        selected = [r for r in selected if r.id not in swap_ids]
+        selected.extend(bridge_missing[:seats])
 
     # 序列化需要的实体：链接实体 + 展开子图实体（直达边端点必在链接集内）
     ent_map = {e.id: e for e in linked}
