@@ -84,7 +84,7 @@ def _find_chunk_with(names: List[str], chunks: List[Dict[str, str]], exclude: Op
 
 
 def _sample_cross_chunk_chains(
-    entities: List[Any], relations: List[Any], limit: int, seed: int,
+    entities: List[Any], relations: List[Any], limit: int, seeds: List[int],
     chunks: List[Dict[str, str]],
 ) -> List[Dict[str, Any]]:
     """采样「答案块不词面关联锚点」的两跳链 A→B→C（向量难检索构造核心）。
@@ -105,30 +105,42 @@ def _sample_cross_chunk_chains(
         degree[rel.from_entity_id] += 1
         degree[rel.to_entity_id] += 1
 
-    # 阶段一：结构枚举（带溯源 chunk 的边才算有效跳）
+    # 阶段一：结构枚举（带溯源 chunk 的边才算有效跳）。
+    # 方向约束保持「r1 入边 × r2 出边」：方向无关组合实测对抗验证通过率
+    # 从 ~15% 塌到 6.3%（674 链仅 23 题通过，2026-10-04），入×出链形命题
+    # 更自然且金块词面距离更远；扩容量走多 seed 合并 + 度数上限放宽
+    _MAX_DEG = 300  # 覆盖 v1 构建器默认 150：hub 中转链在金块约束下自然过滤
     structural: List[Dict[str, Any]] = []
-    middles = [
-        bid for bid, deg in degree.items()
-        if MIN_DEGREE <= deg <= MAX_DEGREE and bid in names
-    ]
-    random.Random(seed).shuffle(middles)
-    for bid in middles:
-        in_edges = [r for r in rels_by_endpoint[bid] if r.to_entity_id == bid and _rel_chunk_ids(r)]
-        out_edges = [r for r in rels_by_endpoint[bid] if r.from_entity_id == bid and _rel_chunk_ids(r)]
-        random.Random(seed + abs(hash(bid)) % 9973).shuffle(in_edges)
-        random.Random(seed + abs(hash(bid)) % 104729).shuffle(out_edges)
-        for r1 in in_edges:
-            aid = r1.from_entity_id
-            if aid not in names or aid == bid:
-                continue
-            if names[aid] in _GENERIC_ANCHORS:
-                continue
-            for r2 in out_edges:
-                cid = r2.to_entity_id
-                if cid not in names or cid in {aid, bid} or r2.id == r1.id:
+    seen_chains: set = set()
+    for seed in seeds:
+        middles = [
+            bid for bid, deg in degree.items()
+            if MIN_DEGREE <= deg <= _MAX_DEG and bid in names
+        ]
+        random.Random(seed).shuffle(middles)
+        for bid in middles:
+            in_edges = [r for r in rels_by_endpoint[bid] if r.to_entity_id == bid and _rel_chunk_ids(r)]
+            out_edges = [r for r in rels_by_endpoint[bid] if r.from_entity_id == bid and _rel_chunk_ids(r)]
+            random.Random(seed + abs(hash(bid)) % 9973).shuffle(in_edges)
+            random.Random(seed + abs(hash(bid)) % 104729).shuffle(out_edges)
+            for r1 in in_edges:
+                aid = r1.from_entity_id
+                if aid not in names or aid == bid:
                     continue
-                structural.append({"aid": aid, "bid": bid, "cid": cid, "r1": r1, "r2": r2})
-                break
+                if names[aid] in _GENERIC_ANCHORS:
+                    continue
+                for r2 in out_edges:
+                    cid = r2.to_entity_id
+                    if cid not in names or cid in {aid, bid} or r2.id == r1.id:
+                        continue
+                    key = (r1.id, r2.id)
+                    if key in seen_chains:
+                        continue
+                    seen_chains.add(key)
+                    structural.append({"aid": aid, "bid": bid, "cid": cid, "r1": r1, "r2": r2})
+                    break
+                if len(structural) >= limit * 16:
+                    break
             if len(structural) >= limit * 16:
                 break
         if len(structural) >= limit * 16:
@@ -288,7 +300,8 @@ async def main_async(args: argparse.Namespace) -> None:
     print(f"[2/5] 知识库块 {len(chunks)}（缓存 {cache_path.name}）")
 
     print("[3/5] 采样跨块两跳链（答案块不词面关联锚点）…")
-    candidates = _sample_cross_chunk_chains(entities, relations, args.count, args.seed, chunks)
+    seeds = [int(x) for x in str(args.seeds).split(",") if x.strip()]
+    candidates = _sample_cross_chunk_chains(entities, relations, args.count, seeds, chunks)
     print(f"      候选链 {len(candidates)} 条")
 
     print(f"[4/5] LLM 授权命题（model={args.llm_config_id}）+ 稠密对抗验证 …")
@@ -352,7 +365,7 @@ def main() -> None:
     parser.add_argument("--embedding-model", default="text-embedding-v4")
     parser.add_argument("--dimension", type=int, default=1024)
     parser.add_argument("--count", type=int, default=30)
-    parser.add_argument("--seed", type=int, default=2027)
+    parser.add_argument("--seeds", default="2027,2028,2029", help="逗号分隔的多 seed：跨 seed 合并链并按 (r1,r2) 去重")
     parser.add_argument("--set-name", default="新闻知识_多跳题集V2向量难")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
