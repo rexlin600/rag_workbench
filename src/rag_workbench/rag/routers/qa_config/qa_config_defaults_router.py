@@ -15,6 +15,9 @@ from rag_workbench.core.logger import log_api_call
 from rag_workbench.rag.services.configuration.qa_config_defaults_service import (
     QAConfigDefaultsService,
 )
+from rag_workbench.rag.services.configuration.qa_config_presets import (
+    list_retrieval_presets,
+)
 from rag_workbench.rag.services.configuration.qa_config_resolver import invalidate_qa_config_cache
 
 logger = logging.getLogger(__name__)
@@ -31,6 +34,16 @@ class UpdateQAConfigRequest(BaseModel):
     rewrite_scene: Optional[Dict[str, Any]] = None
     knowledge_base: Optional[Dict[str, Any]] = None
     is_active: Optional[bool] = None
+
+
+@router.get("/presets", summary="检索预设列表（场景化一键配置）")
+@log_api_call
+async def list_qa_presets():
+    """内置检索预设：前端选中后把 ``retrieval_config`` 补丁合并进表单保存。"""
+    try:
+        return {"success": True, "data": list_retrieval_presets()}
+    except ValueError as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.get("", summary="获取 Chat 配置")

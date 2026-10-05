@@ -69,6 +69,12 @@ class SimilaritySearchRequest(BaseModel):
     # 而非静默回退为默认配置继续检索。评测/评估场景应开启，避免脏配置产出的结果
     # 悄悄污染 RAGAS 统计；在线问答默认关闭以保持可用性优先。
     strict_config_load: bool = False
+    # 查询分解（全局聚合题）：分解子查询各跑一路稠密召回，与主问句稠密路、
+    # 稀疏主路一起加权 RRF 融合；精排仍用主问句单次打分。稀疏配额/图路
+    # 不感知子查询（锚点与图谱作用域以主问句为准）
+    sub_query_texts: Optional[List[str]] = Field(
+        None, description="查询分解产生的子查询列表（None/空 = 未启用）；每条独立跑稠密一路"
+    )
 
 
 # ── Response ───────────────────────────────────────────────────────────────

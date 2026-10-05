@@ -146,6 +146,16 @@ export interface KnowledgeBaseBinding {
   collection_name: string
   embedding_config_id: number
   dimension: number
+  // 同租户多集合问答：附加集合（须与主集合同向量库同维度）
+  collection_names?: string[]
+}
+
+// 检索预设：场景化一键配置（retrieval_config 补丁，选中后合并进表单保存）
+export interface QAConfigPreset {
+  key: string
+  label: string
+  description: string
+  retrieval_config: Partial<RetrievalConfig>
 }
 
 // Chat 配置
@@ -247,4 +257,12 @@ export async function getRetrievalModes(): Promise<RetrievalModeOption[]> {
     '/api/v1/rag-graph/retrieval-modes'
   )
   return response?.modes ?? []
+}
+
+// 检索预设列表（场景化一键配置；接口不可用时前端保留内置兜底）
+export async function getQAPresets(): Promise<QAConfigPreset[]> {
+  const response = await api.get<{ success: boolean; data: QAConfigPreset[] }>(
+    '/api/v1/qa-config/defaults/presets'
+  )
+  return response?.data ?? []
 }

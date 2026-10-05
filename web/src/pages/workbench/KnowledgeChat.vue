@@ -127,6 +127,14 @@
               <span class="meta-doc-name">{{ formatDocLabel(activeReference) }}</span>
             </div>
             <div
+              v-if="activeReference.collection_name"
+              class="meta-pill collection-pill"
+              :title="`来源集合：${activeReference.collection_name}`"
+            >
+              <Layers :size="13" />
+              <span>{{ activeReference.collection_name }}</span>
+            </div>
+            <div
               v-if="activeReference.score != null"
               class="meta-pill score-pill"
               :class="scoreLevelClass(activeReference.score)"
@@ -165,7 +173,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { BookOpen, Check, ChevronLeft, ChevronRight, Copy, FileText, Pencil, Sparkles, ThumbsDown, ThumbsUp, X } from 'lucide-vue-next'
+import { BookOpen, Check, ChevronLeft, ChevronRight, Copy, FileText, Layers, Pencil, Sparkles, ThumbsDown, ThumbsUp, X } from 'lucide-vue-next'
 import ChatComposer from '@/components/chat/ChatComposer.vue'
 import Dialog from '@/components/ui/Dialog.vue'
 import MarkdownPreview from '@/components/chat/MarkdownPreview.vue'
@@ -199,7 +207,12 @@ const isRefCopied = ref(false)
 let copyTimer: ReturnType<typeof setTimeout> | null = null
 let controller: AbortController | null = null
 const ready = computed(() => Boolean(config.value?.knowledge_base && embedding.value))
-const knowledgeBaseName = computed(() => config.value?.knowledge_base?.collection_name || '知识问答')
+const knowledgeBaseName = computed(() => {
+  const kb = config.value?.knowledge_base
+  if (!kb?.collection_name) return '知识问答'
+  const extras = (kb.collection_names || []).filter(c => c && c !== kb.collection_name)
+  return extras.length ? `${kb.collection_name} +${extras.length} 集合` : kb.collection_name
+})
 
 function defaultThinkingEnabled(model?: LLMConfig | null) {
   if (!model?.supports_reasoning) return false
@@ -325,7 +338,7 @@ async function send() {
     const yieldForBrowserPaint = () => new Promise<void>(resolve => {
       requestAnimationFrame(() => setTimeout(resolve, 0))
     })
-    for await (const chunk of documentQAStream({ provider: kb.provider, vector_db_name: kb.vector_db_name, collection_name: kb.collection_name, embedding_provider: embedding.value.provider, embedding_model: embedding.value.model_name, dimension: kb.dimension, question: content, top_k: retrieval.top_k || 10, threshold: retrieval.similarity_threshold, conversation_history: messages.value.slice(0, -1).filter(item => item.content.trim()).map(item => ({ role: item.role, content: item.content })), response_instructions: '仅依据检索上下文回答。每个由文档支持的事实或结论后都要紧跟对应引用标记，格式为 [doc:N]；N 与上下文中的文档编号一致。若上下文不足，请直接说明无法回答，且不要输出任何引用标记。', include_references: true, include_chunk_content: true, trace_level: 'debug', answer_llm_config_id: selectedModelId.value || answerConfig.llm_config_id, thinking_enabled: thinkingEnabled.value, prompt_template_id: answerConfig.prompt_template_id, prompt_template_mode: 'system' }, controller.signal)) {
+    for await (const chunk of documentQAStream({ provider: kb.provider, vector_db_name: kb.vector_db_name, collection_name: kb.collection_name, collection_names: (kb.collection_names || []).filter((c: string) => c && c !== kb.collection_name), embedding_provider: embedding.value.provider, embedding_model: embedding.value.model_name, dimension: kb.dimension, question: content, top_k: retrieval.top_k || 10, threshold: retrieval.similarity_threshold, conversation_history: messages.value.slice(0, -1).filter(item => item.content.trim()).map(item => ({ role: item.role, content: item.content })), response_instructions: '仅依据检索上下文回答。每个由文档支持的事实或结论后都要紧跟对应引用标记，格式为 [doc:N]；N 与上下文中的文档编号一致。若上下文不足，请直接说明无法回答，且不要输出任何引用标记。', include_references: true, include_chunk_content: true, trace_level: 'debug', answer_llm_config_id: selectedModelId.value || answerConfig.llm_config_id, thinking_enabled: thinkingEnabled.value, prompt_template_id: answerConfig.prompt_template_id, prompt_template_mode: 'system' }, controller.signal)) {
       if (chunk.type === 'search_result') {
         // Retrieval is complete: keep the status in the same "thinking" row
         // while the LLM begins, rather than leaving a detached progress area.
@@ -525,6 +538,11 @@ onBeforeUnmount(() => {
 .doc-pill{color:#475569;background:#ffffff;border:1px solid #e2e8f0;max-width:240px}
 .meta-doc-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .score-pill{border:1px solid transparent}
+.collection-pill {
+  background: #eef2ff;
+  color: #4338ca;
+  border: 1px solid #c7d2fe;
+}
 .score-high{color:#047857;background:#ecfdf5;border-color:#a7f3d0}
 .score-medium{color:#1d4ed8;background:#eff6ff;border-color:#bfdbfe}
 .score-normal{color:#b45309;background:#fffbeb;border-color:#fde68a}

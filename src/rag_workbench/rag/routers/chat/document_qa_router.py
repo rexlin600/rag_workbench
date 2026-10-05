@@ -35,6 +35,8 @@ def _public_result(payload: DocumentQARequest, result: dict) -> dict:
             reference = {
                 "reference_id": item.get("doc_ref"),
                 "document_id": item.get("doc_id"),
+                # 来源集合：多集合问答逐块透传；单集合回退请求的主集合名
+                "collection_name": item.get("collection") or payload.collection_name,
                 "score": item.get("score"),
                 "excerpt": str(item.get("content") or "")[:500],
             }

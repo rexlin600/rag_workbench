@@ -17,7 +17,14 @@ class DocumentQARequest(BaseModel):
 
     provider: str = Field(..., description="向量数据库提供商")
     vector_db_name: str = Field(..., description="向量数据库名称")
-    collection_name: str = Field(..., description="集合名称")
+    collection_name: str = Field(..., description="集合名称（主集合：图检索作用域与引用默认来源）")
+    collection_names: Optional[List[str]] = Field(
+        None,
+        max_length=10,
+        description="同租户多集合问答（路径 A）：额外集合并行召回（稠密/稀疏按模式）+ 客户端 RRF 融合 + "
+            "引用透传来源集合。为空时退回单集合；各集合须在同一 vector_db_name 下且嵌入维度一致；"
+            "图路径仅作用于主集合 collection_name",
+    )
     question: str = Field(..., description="用户问题", min_length=1)
     embedding_provider: str = Field(..., description="嵌入模型提供商")
     embedding_model: str = Field(..., description="嵌入模型名称")

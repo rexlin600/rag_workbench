@@ -61,6 +61,11 @@ class ModeRoute:
     reason: str
 
 
+def is_macro_question(question: str) -> bool:
+    """宏观/聚合类问句判定（词表唯一源）：路由与查询分解共用。"""
+    return bool(_MACRO_PATTERN.search(question or ""))
+
+
 def route_retrieval_mode(
     question: str, mode_routing: Any
 ) -> Optional[ModeRoute]:

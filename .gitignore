@@ -1636,6 +1636,9 @@ docs
 !docs/
 docs/*
 !docs/architecture-comparison-2026-09-29.html
+!docs/refactoring-optimization-design.md
+!docs/refactoring-optimization-design.html
+!docs/tenant-time-aware-retrieval-feasibility.md
 .superpowers
 .agents
 .zcode

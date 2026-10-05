@@ -1722,3 +1722,119 @@ class TestMixGraphInjectQuota:
 
         # 配额关闭：图块不受限，精排序原样保留
         assert [item.id for item in result.results] == rank_order
+
+
+class TestSubQueryFusion:
+    """查询分解多路稠密：主问句 + 子查询各一路稠密召回后加权 RRF 融合。"""
+
+    def _build_store(self, dense_results):
+        mock_store = MagicMock()
+        mock_store.similarity_search.side_effect = dense_results
+        mock_store.get_capabilities.return_value = MagicMock(hybrid_search="native")
+        return mock_store
+
+    async def _run_search(self, mock_store, request):
+        from rag_workbench.rag.services.retrieval import search_service
+
+        async def mock_to_thread(func, *args, **kwargs):
+            if not isinstance(func, MagicMock):
+                return func(*args, **kwargs)
+            return func(*args, **kwargs)
+
+        with (
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+                  return_value=MagicMock()),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+                  return_value=mock_store),
+            patch("asyncio.to_thread", side_effect=mock_to_thread),
+        ):
+            return await search_service.search(request, session=None)
+
+    async def test_sub_queries_each_run_one_dense_chain_and_fuse(self):
+        """两条子查询 → 三路稠密（主问句+2 子查询）各自召回并融合。"""
+        main_items = [_make_vector_result_item(f"d{i}", 0.9) for i in range(3)]
+        sub1_items = [_make_vector_result_item("sub1_only", 0.8)]
+        sub2_items = [_make_vector_result_item("sub2_only", 0.8)]
+        store = self._build_store([
+            _make_raw_store_results(main_items),
+            _make_raw_store_results(sub1_items),
+            _make_raw_store_results(sub2_items),
+        ])
+        request = _make_request(top_k=5)
+        request.sub_query_texts = ["子查询一 财报", "子查询二 门店"]
+        result = await self._run_search(store, request)
+        assert store.similarity_search.call_count == 3, "主问句与每条子查询应各跑一路稠密"
+        ids = [item.id for item in result.results]
+        # 子查询独占命中必须进入融合结果（多路召回价值主张）
+        assert "sub1_only" in ids and "sub2_only" in ids
+        assert "d0" in ids
+
+    async def test_no_sub_queries_single_chain_unchanged(self):
+        """未启用分解：仍是一路稠密（现状行为零改动）。"""
+        main_items = [_make_vector_result_item(f"d{i}", 0.9) for i in range(3)]
+        store = self._build_store([_make_raw_store_results(main_items)])
+        request = _make_request(top_k=5)
+        result = await self._run_search(store, request)
+        assert store.similarity_search.call_count == 1
+        assert [item.id for item in result.results][:3] == ["d0", "d1", "d2"]
+
+    async def test_duplicate_sub_query_deduped(self):
+        """与主问句相同的子查询不重复召回。"""
+        main_items = [_make_vector_result_item("d0", 0.9)]
+        sub_items = [_make_vector_result_item("d1", 0.85)]
+        store = self._build_store([
+            _make_raw_store_results(main_items),
+            _make_raw_store_results(sub_items),
+        ])
+        request = _make_request(top_k=5)
+        request.sub_query_texts = ["什么是 RAG", "  ", "另一条"]
+        result = await self._run_search(store, request)
+        assert store.similarity_search.call_count == 2, "空串与重复主问句应被剔除"
+        assert result is not None
+
+
+class TestSubQueryFamilyWeights:
+    """查询分解的稠密族分摊权重：子查询均分一份，主问句保全份。"""
+
+    def _build_store(self, dense_results):
+        mock_store = MagicMock()
+        mock_store.similarity_search.side_effect = dense_results
+        mock_store.get_capabilities.return_value = MagicMock(hybrid_search="native")
+        return mock_store
+
+    async def _run_search(self, mock_store, request):
+        from rag_workbench.rag.services.retrieval import search_service
+
+        async def mock_to_thread(func, *args, **kwargs):
+            if not isinstance(func, MagicMock):
+                return func(*args, **kwargs)
+            return func(*args, **kwargs)
+
+        with (
+            patch("rag_workbench.rag.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+                  return_value=MagicMock()),
+            patch("rag_workbench.rag.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+                  return_value=mock_store),
+            patch("asyncio.to_thread", side_effect=mock_to_thread),
+        ):
+            return await search_service.search(request, session=None)
+
+    async def test_main_query_rank1_not_displaced_by_sub_rank1(self):
+        """主问句第 1 名不得被子查询第 1 名挤出融合头名（族分摊权重语义）。"""
+        # 主路: [d0(第1), d1(第2)]; 子查询1/2 各自第 1 名 s1a, s2a
+        main = [_make_vector_result_item("d0", 0.95), _make_vector_result_item("d1", 0.8)]
+        sub1 = [_make_vector_result_item("s1a", 0.9)]
+        sub2 = [_make_vector_result_item("s2a", 0.9)]
+        store = self._build_store([
+            _make_raw_store_results(main),
+            _make_raw_store_results(sub1),
+            _make_raw_store_results(sub2),
+        ])
+        request = _make_request(top_k=4)
+        request.sub_query_texts = ["子查询一", "子查询二"]
+        result = await self._run_search(store, request)
+        ids = [item.id for item in result.results]
+        # 等权时 s1a/s2a 各拿满额 1/60 会与 d0 并列甚至抢占；分摊后 d0 稳居第 1
+        assert ids[0] == "d0", f"主问句头名被挤占: {ids}"
+        # 子查询召回仍进入窗口（多路召回价值保留）
+        assert "s1a" in ids and "s2a" in ids

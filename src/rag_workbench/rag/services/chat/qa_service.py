@@ -39,6 +39,11 @@ from rag_workbench.rag.services.configuration.required_prompt_template_service i
 from rag_workbench.rag.services.retrieval import search_service as _search_service
 from rag_workbench.rag.services.retrieval import graph_orchestrator
 from rag_workbench.rag.services.retrieval.mode_router import route_retrieval_mode
+from rag_workbench.rag.services.retrieval.query_decompose import (
+    decompose_query,
+    is_aggregation_query,
+)
+from rag_workbench.rag.services.retrieval.rrf import fuse_multi_collection
 from rag_workbench.rag.services.retrieval.search_types import (
     RerankSearchResponseData,
     SimilaritySearchRequest,
@@ -371,6 +376,85 @@ class DocumentQAService:
             plan.retrieval_query[:60],
         )
         return plan
+
+    async def _resolve_decompose_template(
+        self, decompose_cfg: Any
+    ) -> Optional[PromptTemplateRuntime]:
+        """懒解析类型 7（查询分解）模板：显式 id 优先，缺省取最新启用行。
+
+        缺失/类型不符/校验失败返回 None——分解 fail-open 跳过，不阻塞主链
+        （区别于 rewrite/intent 场景的硬失败：分解是可选增益场景）。
+        """
+        from rag_workbench.rag.services.configuration.required_prompt_template_service import (
+            require_prompt_template,
+        )
+
+        try:
+            template_id = getattr(decompose_cfg, "prompt_template_id", None)
+            if template_id:
+                return await require_prompt_template(
+                    self.session,
+                    template_id=template_id,
+                    expected_type=7,
+                    scene_name="查询分解",
+                )
+            from sqlalchemy import select as _select
+
+            from rag_workbench.models.prompt_template import PromptTemplate
+
+            stmt = (
+                _select(PromptTemplate)
+                .where(
+                    PromptTemplate.template_type == 7,
+                    PromptTemplate.is_enabled.is_(True),
+                    PromptTemplate.deleted_flag.is_(False),
+                )
+                .order_by(PromptTemplate.id.desc())
+                .limit(1)
+            )
+            row = (await self.session.execute(stmt)).scalar_one_or_none()
+            if row is None:
+                return None
+            from rag_workbench.rag.services.configuration.required_prompt_template_service import (
+                validate_prompt_template_contract,
+            )
+
+            validate_prompt_template_contract(
+                row, expected_type=7, scene_name="查询分解"
+            )
+            return PromptTemplateRuntime(
+                id=row.id,
+                template_code=row.template_code,
+                template_name=row.template_name,
+                template_type=row.template_type,
+                language=row.language,
+                version=row.version,
+                system_prompt=row.system_prompt,
+                user_prompt_template=row.user_prompt_template,
+                variables=dict(row.variables or {}),
+                example_input=row.example_input,
+                example_output=row.example_output,
+                description=row.description,
+                is_enabled=row.is_enabled,
+                deleted_flag=row.deleted_flag,
+            )
+        except Exception as e:
+            logger.warning("[查询分解] 模板解析失败（分解跳过）: %s", e)
+            return None
+
+    async def _decompose_llm_call(
+        self, system_prompt: str, user_prompt: str, llm, params: Dict[str, Any], *, purpose: str
+    ):
+        """分解场景 LLM 调用闭包：复用 _call_llm 的预算与日志治理。"""
+        return await self._call_llm(
+            system_prompt,
+            user_prompt,
+            llm,
+            params,
+            stream=False,
+            purpose=purpose,
+            log=False,
+        )
 
     @staticmethod
     def _log_chain_stats(
@@ -854,6 +938,39 @@ class DocumentQAService:
                 effective_mode=mode_ctx["effective_mode"],
             )
 
+        # Step 2.5: 查询分解（聚合题多轮检索，可选增益场景）
+        # 触发条件：开关开启 + 生效模式含稠密路（子查询只挂稠密召回）+
+        # 问句命中聚合模式；任何失败 fail-open 回退单查询
+        sub_query_texts: Optional[List[str]] = None
+        decompose_cfg = getattr(retrieval_config, "query_decompose", None)
+        if (
+            decompose_cfg is not None
+            and getattr(decompose_cfg, "enabled", False)
+            and (mode_ctx["mode_paths"] & {"dense"})
+            and is_aggregation_query(query_text)
+        ):
+            await recorder.start("decompose_query", "正在分解聚合问题")
+            decompose_template = await self._resolve_decompose_template(decompose_cfg)
+            sub_query_texts, decompose_trace = await decompose_query(
+                query_text,
+                llm=plan_llm,
+                llm_parameters=plan_params,
+                template=decompose_template,
+                max_sub_queries=int(getattr(decompose_cfg, "max_sub_queries", 4) or 4),
+                max_query_chars=int(getattr(decompose_cfg, "max_query_chars", 200) or 200),
+                call_llm=self._decompose_llm_call,
+            )
+            if sub_query_texts:
+                await recorder.end(
+                    "decompose_query",
+                    f"已分解为 {len(sub_query_texts)} 条子查询",
+                    data=decompose_trace,
+                )
+            else:
+                await recorder.end(
+                    "decompose_query", "分解未生效（回退单查询）", data=decompose_trace
+                )
+
         # Step 3: 执行检索
         # Step 3a：图检索双路编排（graph_orchestrator）——graph_local /
         #   graph_global 按模式路径集合调度，global 关键词服务装配、三池
@@ -879,14 +996,76 @@ class DocumentQAService:
             query_text=query_text,
             rerank_model=resolved.rerank_model,
             mode_paths=mode_ctx["mode_paths"],
+            sub_query_texts=sub_query_texts,
         )
 
-        search_results = await _search_service.search(
-            search_request,
-            session=self.session,
-            recorder=recorder,
-            must_recall_items=graph_must_recall,
-        )
+        # 同租户多集合问答（路径 A）：副集合并行召回 + RRF 融合 + 来源透传。
+        # 图路径（must_recall）只挂主集合——图作用域按集合登记，副集合无
+        # 图谱产物时不做无意义展开；副集合失败 fail-open 跳过该集合
+        extra_collections = [
+            str(c).strip()
+            for c in (getattr(request, "collection_names", None) or [])
+            if str(c).strip() and str(c).strip() != request.collection_name
+        ]
+        if extra_collections and (mode_ctx["mode_paths"] & {"dense", "sparse"}):
+            extra_requests = [
+                self._build_search_request(
+                    request=request,
+                    retrieval_config=retrieval_config,
+                    query_text=query_text,
+                    rerank_model=resolved.rerank_model,
+                    mode_paths=mode_ctx["mode_paths"],
+                    sub_query_texts=sub_query_texts,
+                    collection_override=coll,
+                )
+                for coll in extra_collections
+            ]
+            gathered = await asyncio.gather(
+                _search_service.search(
+                    search_request,
+                    session=self.session,
+                    recorder=recorder,
+                    must_recall_items=graph_must_recall,
+                ),
+                *(
+                    _search_service.search(req, session=self.session)
+                    for req in extra_requests
+                ),
+                return_exceptions=True,
+            )
+            primary_response = gathered[0]
+            if isinstance(primary_response, BaseException):
+                raise primary_response
+            fusion_pairs: List[Tuple[str, List[Any]]] = [
+                (request.collection_name, list(primary_response.results or []))
+            ]
+            for coll, resp in zip(extra_collections, gathered[1:], strict=False):
+                if isinstance(resp, BaseException):
+                    logger.warning(
+                        "[多集合] 副集合 %s 检索失败（fail-open 跳过）: %s", coll, resp
+                    )
+                    continue
+                fusion_pairs.append((coll, list(resp.results or [])))
+            fused = fuse_multi_collection(
+                fusion_pairs,
+                limit=int(getattr(retrieval_config, "top_k", 10) or 10),
+            )
+            search_results = primary_response.model_copy(
+                update={"results": fused, "total": len(fused)}
+            )
+            logger.info(
+                "[多集合] 主集合=%s 副集合=%s 融合后候选=%d",
+                request.collection_name,
+                [c for c, _ in fusion_pairs[1:]],
+                len(fused),
+            )
+        else:
+            search_results = await _search_service.search(
+                search_request,
+                session=self.session,
+                recorder=recorder,
+                must_recall_items=graph_must_recall,
+            )
         rerank_time = None
         rerank_tokens = None
         if hasattr(search_results, "execution_time") and search_results.execution_time is not None:
@@ -1415,6 +1594,8 @@ class DocumentQAService:
         query_text: str,
         rerank_model,
         mode_paths: Optional[set] = None,
+        sub_query_texts: Optional[List[str]] = None,
+        collection_override: Optional[str] = None,
     ) -> SimilaritySearchRequest:
         """构建检索请求。
 
@@ -1443,9 +1624,11 @@ class DocumentQAService:
             # 知识库配置
             provider=request.provider,
             vector_db_name=request.vector_db_name,
-            collection_name=request.collection_name,
+            collection_name=collection_override or request.collection_name,
             # 查询配置
             query_text=query_text,
+            # 查询分解子查询：各跑一路稠密召回（None/空 = 未启用）
+            sub_query_texts=sub_query_texts or None,
             # 嵌入模型配置
             embedding_provider=request.embedding_provider,
             embedding_model=request.embedding_model,
@@ -1621,6 +1804,13 @@ class DocumentQAService:
                     "id": result.id,
                     "score": score,
                     "content": content or "",
+                    # 来源集合：多集合融合时逐块透传；单集合为 None（路由层
+                    # 用请求的 collection_name 兜底）
+                    "collection": (
+                        (result.custom_fields or {}).get("collection_name")
+                        if hasattr(result, "custom_fields")
+                        else None
+                    ),
                 }
             )
 
@@ -1756,6 +1946,7 @@ class DocumentQAService:
                 doc_id=str(doc["id"]) if doc.get("id") is not None else None,
                 score=doc.get("score"),
                 content=doc["content"],
+                collection=doc.get("collection"),
             )
             for doc in final_docs
         ]

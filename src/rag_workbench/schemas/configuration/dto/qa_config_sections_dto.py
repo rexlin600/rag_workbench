@@ -76,6 +76,34 @@ class ModeRoutingConfig(BaseModel):
     )
 
 
+class QueryDecomposeConfig(BaseModel):
+    """查询分解配置：全局聚合题的多轮检索（收口 hybrid CR 缺口）"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = Field(
+        default=False,
+        description=(
+            "启用查询分解：聚合类问题（「围绕 X 有哪些…」「X 主要涉及什么」）"
+            "经 LLM 分解为子查询，各跑一路稠密召回后加权 RRF 融合，精排仍用"
+            "原问题单次打分。分解失败/模板缺失 fail-open 回退单查询检索。"
+            "LLM 复用查询重写场景配置（rewrite_scene），提示词模板类型 7"
+        ),
+    )
+    max_sub_queries: int = Field(
+        default=4, ge=1, le=8,
+        description="子查询数量上限（超出截断；分解输出少于 2 条视为无效回退单查询）",
+    )
+    max_query_chars: int = Field(
+        default=200, ge=20, le=1000,
+        description="单条子查询的最大字符数（超出截断）",
+    )
+    prompt_template_id: Optional[int] = Field(
+        None,
+        description="类型 7（查询分解）提示词模板 ID；缺省自动取最新启用的类型 7 模板，无可用模板时分解静默跳过",
+    )
+
+
 class WebSearchFallbackConfig(BaseModel):
     """Mode A 降级链：本地 KB 检索失败后降级到外部 Web Search"""
 
@@ -261,6 +289,16 @@ class RetrievalConfig(BaseModel):
     )
     graph_max_hops: int = Field(2, ge=1, le=2, description="图局部展开最大跳数")
     graph_result_limit: int = Field(20, ge=1, le=100, description="图序列化块数上限")
+    graph_bridge_embed_rank: bool = Field(
+        True,
+        description="两跳桥边专查结果按「桥边关系行向量 × 问句嵌入」余弦相似度排序后再保送（替代存储层任意序 LIMIT，graph 单模 0.3 墙的击穿路径）；索引行缺失/嵌入通道缺席 fail-open 回退原序",
+    )
+    graph_bridge_candidate_limit: int = Field(
+        200,
+        ge=40,
+        le=500,
+        description="嵌入评分开启时的桥边专查候选窗口（任意序 LIMIT 只保证有桥边不保证有金桥：窗口 40 时仅 13/38 题金桥入候选，放宽到 200 命中 24/38）；评分关闭时维持 max(graph_result_limit*2, 40) 现状口径",
+    )
     graph_source_enrich: bool = Field(
         True,
         description="图证据块回捞源 chunk 原文拼入块尾（对齐 MS GraphRAG local search 的 text units 双形态证据；local/graph 纯图模式主要受益）",
@@ -348,6 +386,7 @@ class RetrievalConfig(BaseModel):
     )
     adaptive_routing: Optional[AdaptiveRoutingConfig] = Field(None, description="自适应路由配置（no_retrieval/web_search 意图）")
     mode_routing: Optional[ModeRoutingConfig] = Field(None, description="规划器路由配置（按问题特征自动选检索模式；仅请求未显式指定时生效）")
+    query_decompose: Optional[QueryDecomposeConfig] = Field(None, description="查询分解配置（全局聚合题多轮检索；聚合问句触发，子查询各跑一路稠密召回后融合）")
     web_search_fallback: Optional[WebSearchFallbackConfig] = Field(None, description="Mode A: Web Search 降级配置")
 
     @model_validator(mode="before")

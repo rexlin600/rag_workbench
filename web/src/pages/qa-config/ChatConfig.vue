@@ -95,6 +95,30 @@
                 {{ config.knowledge_base.dimension ? `${config.knowledge_base.dimension}D` : '—' }}
               </span>
             </div>
+            <!-- 同租户多集合问答：附加集合并行召回 + RRF 融合 + 引用透传来源 -->
+            <details class="relative shrink-0" v-if="config.knowledge_base.collection_name">
+              <summary class="cursor-pointer list-none px-2.5 py-1 border rounded-lg text-sm bg-white transition-colors"
+                :class="(config.knowledge_base.collection_names || []).length
+                  ? 'border-teal-500 text-teal-700 bg-teal-50'
+                  : 'border-teal-200 text-gray-600 hover:border-teal-400'">
+                附加集合{{ (config.knowledge_base.collection_names || []).length ? `（${(config.knowledge_base.collection_names || []).length}）` : '' }}
+              </summary>
+              <div class="absolute z-30 mt-1 right-0 w-72 max-h-60 overflow-auto bg-white border border-gray-200 rounded-lg shadow-xl p-2.5 space-y-1">
+                <p class="text-xs text-gray-400 px-1 pb-1 border-b border-gray-100">
+                  并行召回所选集合并与主集合 RRF 融合（仅列同维度集合，图索引集合不参与）
+                </p>
+                <label v-for="col in extraCollectionOptions" :key="col.name"
+                  class="flex items-center gap-2 px-1.5 py-1 rounded hover:bg-teal-50 cursor-pointer text-sm">
+                  <input type="checkbox" :value="col.name"
+                    :checked="(config.knowledge_base.collection_names || []).includes(col.name)"
+                    @change="toggleExtraCollection(col.name, ($event.target as HTMLInputElement).checked)">
+                  <span class="truncate" :title="col.name">{{ col.name }}{{ col.dimension ? `（${col.dimension}D）` : '' }}</span>
+                </label>
+                <p v-if="!extraCollectionOptions.length" class="text-xs text-gray-400 px-1 py-2">
+                  同向量库下暂无其他同维度集合可选
+                </p>
+              </div>
+            </details>
           </div>
         </div>
       </div>
@@ -319,6 +343,22 @@
                   <p class="w-full text-xs text-gray-400 mt-2">
                     {{ modePathsHint }}；图路径图谱产物缺失时自动收缩回混合检索
                   </p>
+                  <!-- 场景预设：一键填充检索分区（保存仍走「保存配置」） -->
+                  <div class="w-full flex flex-wrap items-center gap-2 mt-2 pt-2 border-t border-dashed border-gray-200">
+                    <label class="text-xs font-medium text-gray-700 shrink-0">场景预设</label>
+                    <button v-for="preset in qaPresets" :key="preset.key" type="button"
+                      :title="preset.description"
+                      :class="['px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors',
+                        activePresetKey === preset.key
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-white text-gray-700 border-gray-300 hover:border-indigo-400']"
+                      @click="applyPreset(preset)">
+                      {{ preset.label }}
+                    </button>
+                    <p class="w-full text-xs text-gray-400">
+                      {{ activePresetKey ? (qaPresets.find(p => p.key === activePresetKey)?.description ?? '') : '按问题场景一键填充检索配置（仍需保存生效）；悬停查看各预设依据' }}
+                    </p>
+                  </div>
                   <div v-if="config.retrieval_config.retrieval_mode === 'hybrid' || config.retrieval_config.retrieval_mode === 'mix'"
                     class="flex flex-wrap items-center gap-3 mt-2">
                     <label class="text-xs font-medium text-gray-700 shrink-0">降级策略</label>
@@ -558,8 +598,8 @@ import { getLLMConfigs, type LLMConfig } from '@/services/ai-config/llmConfigApi
 import { getEmbeddingModels, type EmbeddingModel } from '@/services/ai-config/embeddingModelApi'
 import { getVectorDatabases, type VectorDatabase } from '@/services/ai-config/vectorDatabaseApi'
 import { getPromptTemplates, type PromptTemplate } from '@/services/ai-config/promptTemplateApi'
-import { getQAConfigDefaults, getRetrievalModes, updateQAConfigDefaults } from '@/services/qa-config/chatConfigApi'
-import type { RetrievalModeOption } from '@/services/qa-config/chatConfigApi'
+import { getQAConfigDefaults, getQAPresets, getRetrievalModes, updateQAConfigDefaults } from '@/services/qa-config/chatConfigApi'
+import type { QAConfigPreset, RetrievalModeOption } from '@/services/qa-config/chatConfigApi'
 import { listCollections, type CollectionInfo } from '@/services/pipeline/collectionApi'
 import PageHead from '@/components/ui/PageHead.vue'
 import Switch from '@/components/ui/Switch.vue'
@@ -819,6 +859,37 @@ const retrievalModeOptions = ref<RetrievalModeOption[]>([
   { value: 'mix', label: '综合检索', enabled: true, milestone: null, paths: ['dense', 'sparse', 'graph_local', 'graph_global'] },
 ])
 const optionLabel = (o: RetrievalModeOption) => `${o.label}（${o.value}）`
+
+// ── 检索预设（场景化一键配置）──────────────────────────────────────────────
+// 内置兜底与后端注册表同源：接口不可用时仍可应用幻觉敏感 preset
+const BUILTIN_PRESETS: QAConfigPreset[] = [
+  {
+    key: 'hallucination_sensitive',
+    label: '幻觉敏感',
+    description: '对抗性/桥接引用/易幻觉问题推荐默认（新闻/事实类语料实测）：mix 全路径召回 + 图证据注入。依据 n=38 向量难题集统计定论（2026-10-04）：mix 较 hybrid 忠实度 F +0.097（符号 11:4），召回与引用零退步。注意：图证据抗幻觉增益是语料依赖的——修仙小说语料（story_fanren n=30）mix F 反低 0.174，非事实类语料请先用「通用默认」。',
+    retrieval_config: {
+      retrieval_mode: 'mix',
+      enable_graph_retrieve: true,
+      graph_mix_inject_quota: 8,
+    },
+  },
+  {
+    key: 'balanced_default',
+    label: '通用默认',
+    description: '新闻/文档事实问答主力：hybrid 稠密+稀疏双路全库召回 + 客户端加权 RRF（v2 基线口径）。含专有名词/数字/型号的精确匹配题同样适用。',
+    retrieval_config: {
+      retrieval_mode: 'hybrid',
+      enable_graph_retrieve: false,
+    },
+  },
+]
+const qaPresets = ref<QAConfigPreset[]>(BUILTIN_PRESETS)
+const activePresetKey = ref<string | null>(null)
+
+const applyPreset = (preset: QAConfigPreset) => {
+  Object.assign(config.value.retrieval_config, preset.retrieval_config)
+  activePresetKey.value = preset.key
+}
 const modePathsHint = computed(() => {
   const hints: Record<string, string> = {
     vector: '仅稠密向量一路全库召回',
@@ -892,6 +963,7 @@ const emptyKnowledgeBase = () => ({
   collection_name: '',
   embedding_config_id: undefined as number | undefined,
   dimension: undefined as number | undefined,
+  collection_names: [] as string[],
 })
 
 const knowledgeBaseReady = computed(() => {
@@ -926,6 +998,7 @@ const handleKbVectorDbChange = (value: string) => {
   config.value.knowledge_base.collection_name = ''
   config.value.knowledge_base.embedding_config_id = undefined
   config.value.knowledge_base.dimension = undefined
+  config.value.knowledge_base.collection_names = []
   void loadKbCollections()
 }
 
@@ -938,6 +1011,30 @@ const handleKbCollectionChange = () => {
   if (kb.dimension && current && !(current.dimensions || []).includes(kb.dimension)) {
     kb.embedding_config_id = undefined
   }
+  // 主集合变更：剔除自身与维度不符的附加集合
+  kb.collection_names = (kb.collection_names || []).filter(
+    (name: string) => name !== kb.collection_name
+      && kbCollections.value.some(c => c.name === name && (!kb.dimension || c.dimension === kb.dimension))
+  )
+}
+
+// 附加集合候选：同向量库、同维度、非主集合、非图谱索引集合（_graphrag 后缀）
+const extraCollectionOptions = computed(() => {
+  const kb = config.value.knowledge_base || {}
+  const dim = kb.dimension
+  return kbCollections.value.filter(c =>
+    c.name !== kb.collection_name && !c.name.endsWith('_graphrag')
+    && (!dim || c.dimension === dim)
+  )
+})
+
+const toggleExtraCollection = (name: string, checked: boolean) => {
+  const kb = config.value.knowledge_base
+  if (!kb) return
+  const list = new Set(kb.collection_names || [])
+  if (checked) list.add(name)
+  else list.delete(name)
+  kb.collection_names = [...list]
 }
 
 const loadKbCollections = async () => {
@@ -987,12 +1084,16 @@ const buildKnowledgeBasePayload = () => {
   const empty = !kb.provider && !kb.vector_db_name && !kb.collection_name && !kb.embedding_config_id && !kb.dimension
   if (empty) return null
   if (!complete) return undefined
+  const extraCollections = (kb.collection_names || []).filter(
+    (name: string) => name && name !== kb.collection_name
+  )
   return {
     provider: kb.provider,
     vector_db_name: kb.vector_db_name,
     collection_name: kb.collection_name,
     embedding_config_id: kb.embedding_config_id,
     dimension: kb.dimension,
+    ...(extraCollections.length ? { collection_names: extraCollections } : {}),
   }
 }
 
@@ -1302,6 +1403,8 @@ const loadCurrentConfig = async () => {
               collection_name: data.knowledge_base.collection_name || '',
               embedding_config_id: data.knowledge_base.embedding_config_id,
               dimension: data.knowledge_base.dimension,
+              collection_names: Array.isArray(data.knowledge_base.collection_names)
+                ? data.knowledge_base.collection_names : [],
             }
           : emptyKnowledgeBase(),
         warnings: Array.isArray(data.warnings) ? data.warnings : [],
@@ -1472,6 +1575,9 @@ onMounted(async () => {
   getRetrievalModes().then((modes) => {
     if (modes.length) retrievalModeOptions.value = modes
   }).catch(() => { /* 常量加载失败保留内置默认：仅 vector/hybrid 可选 */ })
+  getQAPresets().then((presets) => {
+    if (presets.length) qaPresets.value = presets
+  }).catch(() => { /* 接口不可用保留内置兜底（与后端注册表同源） */ })
   await loadLLMs()
   await Promise.all([loadTemplates(), loadRerankModels(), loadEmbeddings(), loadVectorDbs(), loadCurrentConfig(), loadWebSearchConfigs()])
   applyRouteSection()

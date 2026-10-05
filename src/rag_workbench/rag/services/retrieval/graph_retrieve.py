@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import re
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from rag_workbench.engine.graph.domain_adapter import GraphDomainAdapter
-from rag_workbench.engine.graph.models import Subgraph
 from rag_workbench.engine.graph.factory import GraphStorageFactory
+from rag_workbench.engine.graph.models import Subgraph
 from rag_workbench.rag.services.retrieval.search_types import (
     VectorSearchResultItem,
 )
@@ -217,6 +218,103 @@ def _relation_score(
     return score
 
 
+def _cosine_similarity(a: Sequence[float], b: Sequence[float]) -> float:
+    """余弦相似度（纯 Python 实现：桥边候选 ≤ 百级 × 1024 维，开销可忽略）。"""
+    if not a or not b or len(a) != len(b):
+        return -1.0
+    dot = sum(x * y for x, y in zip(a, b, strict=True))
+    norm_a = math.sqrt(sum(x * x for x in a))
+    norm_b = math.sqrt(sum(y * y for y in b))
+    if norm_a <= 0.0 or norm_b <= 0.0:
+        return -1.0
+    return dot / (norm_a * norm_b)
+
+
+def fetch_relation_row_vectors(
+    store: Any, graph_id: str, rel_ids: List[str],
+) -> Dict[str, List[float]]:
+    """按关系 id 批量反查图检索索引（{graph_id}_graphrag）的关系行向量。
+
+    查询期只读不嵌：桥边的关系行向量在图谱索引构建期已写入（content =
+    「头 -[类型]-> 尾：依据摘要」，quote 摘要是主要语义信号）。集合不存在
+    （索引未构建）/ graph_id 非法返回空 dict——调用方据此回退原序。
+    """
+    if store is None or not rel_ids:
+        return {}
+    from rag_workbench.rag.services.graph.graph_vector_index import (
+        graph_vector_collection_name,
+    )
+
+    try:
+        collection = graph_vector_collection_name(graph_id)
+    except ValueError:
+        return {}
+    vectors: Dict[str, List[float]] = {}
+    for i in range(0, len(rel_ids), 50):
+        part = rel_ids[i : i + 50]
+        id_list = ", ".join(f'"{r}"' for r in part)
+        try:
+            resp = store.query_vectors(
+                collection,
+                page=1,
+                page_size=len(part),
+                expr=f'ref_type == "relation" and ref_id in [{id_list}]',
+                output_fields=["ref_id", "vector"],
+            )
+        except Exception as e:
+            message = str(e).lower()
+            if "not exist" in message or "can't find collection" in message:
+                return {}
+            raise
+        for item in getattr(resp, "items", None) or []:
+            ref_id = str((item.custom_fields or {}).get("ref_id") or "")
+            vec = list(getattr(item, "vector", None) or [])
+            if ref_id and vec:
+                vectors[ref_id] = vec
+    return vectors
+
+
+def rank_bridge_relations(
+    bridge_rels: List[Any],
+    query_vector: Sequence[float],
+    store: Any,
+    graph_id: str,
+) -> Tuple[List[Any], Dict[str, Any]]:
+    """桥边专查结果按问句相似度排序（查询时嵌入评分选桥）。
+
+    存储层专查是任意序 LIMIT——只保证「有桥边」，不保证「是问句想要的
+    那条」：专查候选 40~80 条里问句真正指向的桥边按任意序命中保送席位
+    的概率 ≈15%（graph 单模墙 ≈0.3 的根因）。以索引关系行向量与问句
+    嵌入的余弦相似度重排，保送席位优先给语义最相关的桥边；无向量行/
+    维度不齐的候选沉底并保持原相对序（stable 排序）。
+
+    Returns:
+        (排序后列表, trace)；trace.mode=fallback 表示无任何行命中（原序）。
+    """
+    row_vectors = fetch_relation_row_vectors(
+        store, graph_id, [r.id for r in bridge_rels]
+    )
+    scored: List[Tuple[float, int, Any]] = []
+    matched = 0
+    for idx, rel in enumerate(bridge_rels):
+        row_vec = row_vectors.get(rel.id)
+        score = _cosine_similarity(query_vector, row_vec) if row_vec else -1.0
+        if row_vec:
+            matched += 1
+        scored.append((score, idx, rel))
+    scored.sort(key=lambda t: (-t[0], t[1]))
+    top_score = scored[0][0] if scored and matched else None
+    return (
+        [rel for _, _, rel in scored],
+        {
+            "mode": "embed" if matched else "fallback",
+            "candidates": len(bridge_rels),
+            "matched": matched,
+            "top_score": round(top_score, 4) if top_score is not None else None,
+        },
+    )
+
+
 def _collect_sync(
     adapter: GraphDomainAdapter,
     graph_id: str,
@@ -224,6 +322,9 @@ def _collect_sync(
     hops: int,
     limit: int,
     edge_types: Optional[List[str]],
+    bridge_query_vector: Optional[Sequence[float]] = None,
+    graphrag_store: Any = None,
+    bridge_candidate_limit: Optional[int] = None,
 ) -> Tuple[List[VectorSearchResultItem], Dict[str, Any]]:
     """同步链路：link（去重叠选优）→ 直达边专查 + expand → 查询感知排序 → serialize。
 
@@ -266,12 +367,32 @@ def _collect_sync(
     # 两跳桥接边专查（同构保送）：BFS 在 mega-hub 中转处被预算截断时，
     # A→B→C 的桥边（答案证据）必须确定性入池——向量难题集 graph 单模
     # CR 0.290 的根因修复（run 162，2026-10-04）
+    # 专查候选窗口：评分通道在场时放宽——任意序 LIMIT 40 只覆盖 13/38 题
+    # 的金桥（漏斗实测），放宽到 200 覆盖 24/38；排序在更大池内择优，
+    # 窗口即召回面。评分关闭时维持 max(limit*2, 40) 现状口径
+    bridge_fetch_limit = max(limit * 2, 40)
+    if bridge_query_vector is not None and graphrag_store is not None:
+        bridge_fetch_limit = max(
+            bridge_fetch_limit, int(bridge_candidate_limit or 200)
+        )
     try:
         bridge_rels = adapter.bridge_relations(
-            graph_id, linked_ids, limit=max(limit * 2, 40)
+            graph_id, linked_ids, limit=bridge_fetch_limit
         )
     except NotImplementedError:
         bridge_rels = []
+    # 嵌入评分选桥：任意序 LIMIT 的候选按「关系行向量 × 问句嵌入」余弦
+    # 相似度重排——保送席位（guaranteed_bridges 按序切前 N）优先给问句
+    # 语义最相关的桥边；评分通道缺席/失败 fail-open 回退原序
+    bridge_rank_trace: Dict[str, Any] = {}
+    if bridge_rels and bridge_query_vector is not None and graphrag_store is not None:
+        try:
+            bridge_rels, bridge_rank_trace = rank_bridge_relations(
+                bridge_rels, bridge_query_vector, graphrag_store, graph_id
+            )
+        except Exception as e:
+            logger.warning("[图检索] 桥边嵌入评分失败（回退原序）: %s", e)
+            bridge_rank_trace = {"mode": "error", "error": str(e)}
 
     t1 = time.perf_counter()
     subgraph = adapter.expand(
@@ -335,7 +456,14 @@ def _collect_sync(
         r for r in scored[:limit] if r.id not in guaranteed_ids
     ][: max(limit - len(guaranteed_bridges), 0)] + guaranteed_bridges
     kept_ids = {r.id for r in selected}
-    bridge_missing = [r for r in scored[limit:] if _is_bridge(r) and r.id not in kept_ids]
+    # 嵌入评分已决出胜者：落选的专查桥边不再经换席通道回流（换席兜底
+    # 只服务 BFS 发现、未经评分竞争的桥边），否则评分形同虚设
+    bridge_ranked = bridge_rank_trace.get("mode") == "embed"
+    bridge_missing = [
+        r for r in scored[limit:]
+        if _is_bridge(r) and r.id not in kept_ids
+        and not (bridge_ranked and r.id in bridge_query_ids and r.id not in guaranteed_ids)
+    ]
     if bridge_missing:
         seats = min(len(bridge_missing), _BRIDGE_SEATS)
         # 换出已选尾部中分数最低的非保送边（直达边/专查桥边不换出）
@@ -419,6 +547,7 @@ def _collect_sync(
         **link_trace,
         "pair_edges": len(pair_rels),
         "bridge_query_edges": len(bridge_rels),
+        **({"bridge_rank": bridge_rank_trace} if bridge_rank_trace else {}),
         "candidate_edges": len(pool),
         "entity_chunk_ids": entity_chunk_ids,
         "timings": timings,
@@ -465,8 +594,31 @@ async def retrieve_graph_evidence(
             getattr(retrieval_config, "graph_edge_type_allowlist", None) or []
         )
 
+        # 桥边嵌入评分的问句向量（一次嵌入，text units 补充另有同款通道）；
+        # 通道缺席（embed_fn=None）/ 嵌入失败时 _collect_sync 按原序保送
+        bridge_query_vector: Optional[List[float]] = None
+        if (
+            bool(getattr(retrieval_config, "graph_bridge_embed_rank", True))
+            and embed_fn is not None
+        ):
+            try:
+                bridge_query_vector = list((await embed_fn([query_text]))[0])
+            except Exception as e:
+                logger.warning("[图检索] 问句嵌入失败（桥边评分回退原序）: %s", e)
+
         items, link_trace = await asyncio.to_thread(
-            _collect_sync, adapter, graph_id, query_text, hops, limit, edge_types or None
+            _collect_sync,
+            adapter,
+            graph_id,
+            query_text,
+            hops,
+            limit,
+            edge_types or None,
+            bridge_query_vector=bridge_query_vector,
+            graphrag_store=source_store,
+            bridge_candidate_limit=int(
+                getattr(retrieval_config, "graph_bridge_candidate_limit", 200) or 200
+            ),
         )
         # ：top-K 图证据块回捞源 chunk 原文拼入（fail-open）
         enrich_trace: Dict[str, Any] = {}

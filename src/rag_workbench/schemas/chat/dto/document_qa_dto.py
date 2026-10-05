@@ -10,6 +10,10 @@ class EffectiveContextItem(BaseModel):
     doc_id: Optional[str] = Field(None, description="原始检索结果中的文档 ID")
     score: Optional[float] = Field(None, description="用于排序的相似度或 rerank 分数")
     content: str = Field(..., description="实际参与生成的上下文文本")
+    collection: Optional[str] = Field(
+        None,
+        description="来源集合（多集合问答时逐块透传；单集合为请求的 collection_name）",
+    )
 
 
 class PipelineTraceStep(BaseModel):

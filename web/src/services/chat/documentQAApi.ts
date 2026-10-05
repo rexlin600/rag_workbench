@@ -6,6 +6,8 @@ export interface ConversationMessage { role: 'user' | 'assistant'; content: stri
 
 export interface DocumentQARequest {
   provider: string; vector_db_name: string; collection_name: string; question: string
+  /** 同租户多集合问答：附加集合并行召回 + RRF 融合 + 引用透传来源集合 */
+  collection_names?: string[]
   embedding_provider: string; embedding_model: string; top_k: number
   threshold?: number; dimension?: number; conversation_history?: ConversationMessage[]
   /** Caller-provided context; never retrievable or citable knowledge. */
@@ -23,6 +25,8 @@ export interface DocumentQARequest {
 
 export interface DocumentQAReference {
   reference_id: string; document_id?: string; score?: number; excerpt?: string; content?: string
+  /** 来源集合（多集合问答时逐块透传） */
+  collection_name?: string
 }
 export interface DocumentQAResponseData {
   answer: string; references?: DocumentQAReference[]; trace?: Record<string, unknown>

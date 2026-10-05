@@ -63,6 +63,7 @@ def test_plan_builder_only_lists_execution_steps_in_registry_order():
         enable_graph_retrieve=True,
         enable_hybrid_search=True,
         enable_rerank=True,
+        query_decompose=SimpleNamespace(enabled=True),
     )
     plan_ids = [step["id"] for step in build_pipeline_plan(resolved)]
     # 计划顺序 = 注册表顺序；rerank 已配置模型故在列

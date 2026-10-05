@@ -79,6 +79,11 @@ STEPS: List[StepSpec] = [
     ),
     StepSpec(id="rewrite_query", label="规划检索", kind="rewrite", group="S3"),
     StepSpec(
+        id="decompose_query", label="查询分解", kind="rewrite", group="S3",
+        optional=True,
+        enabled_when=lambda c: flag(c, "query_decompose.enabled"),
+    ),
+    StepSpec(
         id="graph_retrieve", label="图检索", kind="graph", group="S4",
         optional=True, lane="recall", path="graph_local",
         enabled_when=lambda c: flag(c, "enable_graph_retrieve"),

@@ -225,10 +225,15 @@ async def run_graph_paths(
                 float(os.getenv("GRAPH_LOCAL_TOTAL_TIMEOUT_SECONDS", "45"))
             ):
                 # 源文回捞用的向量库策略（按 embedding_id 反查文档集合；
-                # 装配失败返回 None → 富化跳过，不影响图检索本身）
+                # 装配失败返回 None → 富化跳过，不影响图检索本身）。
+                # 桥边嵌入评分也走该策略（反查 {graph_id}_graphrag 关系行向量）
+                bridge_rank_on = bool(
+                    getattr(retrieval_config, "graph_bridge_embed_rank", True)
+                )
                 need_store = (
                     getattr(retrieval_config, "graph_source_enrich", True)
                     or int(getattr(retrieval_config, "graph_text_unit_top_k", 0) or 0) > 0
+                    or bridge_rank_on
                 )
                 graph_source_store = (
                     await build_source_store(
@@ -237,11 +242,20 @@ async def run_graph_paths(
                     if need_store
                     else None
                 )
-                graph_embed_for_local = (
-                    await _ensure_graph_embed_fn()
-                    if int(getattr(retrieval_config, "graph_text_unit_top_k", 0) or 0) > 0
-                    else None
-                )
+                graph_embed_for_local = None
+                if (
+                    int(getattr(retrieval_config, "graph_text_unit_top_k", 0) or 0) > 0
+                    or bridge_rank_on
+                ):
+                    try:
+                        graph_embed_for_local = await _ensure_graph_embed_fn()
+                    except Exception as exc:
+                        # 嵌入通道装配失败（如请求级 provider 非嵌入厂商）：
+                        # text units 补充跳过、桥边评分回退原序，不阻塞图检索
+                        logger.warning(
+                            "[图检索] 嵌入通道装配失败（桥边评分降级原序）: %s", exc
+                        )
+                        graph_embed_for_local = None
                 graph_items, graph_trace = await retrieve_graph_evidence(
                     query_text, retrieval_config, graph_scope,
                     source_store=graph_source_store,

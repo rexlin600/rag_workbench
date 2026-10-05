@@ -462,3 +462,188 @@ async def test_two_hop_bridge_query_guarantees_path_evidence():
         "专查桥边未保送：mega-hub/洪水场景下路径答案证据丢失"
     )
     assert (trace.get("link") or {}).get("bridge_query_edges", 0) >= 1, "桥边专查应透出 trace"
+
+
+# ── 查询时嵌入评分选桥（P0：替代任意序 LIMIT） ─────────────────────
+
+
+class _FakeGraphragStore:
+    """按 ref_id 返回预置关系行向量的假向量库策略（其余查询回空）。"""
+
+    def __init__(self, row_vectors=None):
+        self.row_vectors = row_vectors or {}
+        self.queries: list = []
+
+    def query_vectors(self, collection_name, page=1, page_size=20,
+                      expr=None, output_fields=None):
+        self.queries.append((collection_name, expr))
+        items = []
+        if expr and "ref_id in [" in expr:
+            id_part = expr.split("ref_id in [", 1)[1].split("]", 1)[0]
+            for ref_id in (s.strip().strip('"') for s in id_part.split(",")):
+                vec = self.row_vectors.get(ref_id)
+                if vec is not None:
+                    items.append(SimpleNamespace(
+                        id=f"row:{ref_id}", content="", vector=list(vec),
+                        custom_fields={"ref_id": ref_id},
+                    ))
+        return SimpleNamespace(items=items, total=len(items), total_pages=1)
+
+
+def _bridge_rank_graph() -> GraphDomainAdapter:
+    """锚点 a 经 b 有两条候选桥边（r2 金桥 / r3 噪声桥）+ 1-hop 噪声边。
+
+    关系插入序 r3 先于 r2：任意序保送（现状）选中的是噪声桥——嵌入评分
+    应反转这一结果。
+    """
+    adapter = GraphDomainAdapter(InMemoryGraphStorage())
+    entities = [
+        Entity(id="a", name="锚点公司", type="组织", sources=[SRC]),
+        Entity(id="b", name="桥接基金会", type="组织", sources=[SRC]),
+        Entity(id="cg", name="黄金教育项目", type="项目", sources=[SRC]),
+        Entity(id="cn", name="噪声贸易项目", type="项目", sources=[SRC]),
+    ] + [
+        Entity(id=f"x{i}", name=f"伙伴{i}", type="组织", sources=[SRC])
+        for i in range(5)
+    ]
+    relations = [
+        Relation(id="r1", type="捐赠", from_entity_id="a", to_entity_id="b", sources=[SRC]),
+        # 任意序在前：无评分时占掉唯一保送席位
+        Relation(id="r3", type="合作", from_entity_id="b", to_entity_id="cn", sources=[SRC]),
+        Relation(id="r2", type="资助", from_entity_id="b", to_entity_id="cg", sources=[SRC]),
+    ] + [
+        Relation(id=f"n{i}", type="合作", from_entity_id="a", to_entity_id=f"x{i}", sources=[SRC])
+        for i in range(5)
+    ]
+    adapter.upsert_entities("kb1", entities)
+    adapter.upsert_relations("kb1", relations)
+    return adapter
+
+
+async def _fake_embed(texts):
+    return [[1.0, 0.0, 0.0, 0.0] for _ in texts]
+
+
+async def test_bridge_embed_rank_selects_similar_bridge_over_arbitrary_order():
+    """嵌入评分选桥：问句语义最近的金桥优先占保送席位，噪声桥出局。"""
+    store = _FakeGraphragStore({
+        "r2": [0.9, 0.1, 0.0, 0.0],   # 与问句向量近（cos≈0.994）
+        "r3": [0.0, 1.0, 0.0, 0.0],   # 正交（cos=0）
+    })
+    # limit=3 → 保送席位 min(_BRIDGE_SEATS, 3//3)=1，评分定胜负
+    items, trace = await retrieve_graph_evidence(
+        "锚点公司捐赠支持的机构后来重点开展了什么工作",
+        _retrieval_config(
+            graph_id="kb1", graph_result_limit=3,
+            graph_source_enrich=False, graph_text_unit_top_k=0,
+        ),
+        adapter=_bridge_rank_graph(),
+        source_store=store,
+        embed_fn=_fake_embed,
+    )
+    contents = [i.content for i in items]
+    assert any("黄金教育项目" in c for c in contents), "评分最高的金桥未占保送席位"
+    assert not any("噪声贸易项目" in c for c in contents), (
+        "评分落选的专查桥边经换席通道回流，评分未生效"
+    )
+    bridge_rank = (trace.get("link") or {}).get("bridge_rank") or {}
+    assert bridge_rank.get("mode") == "embed"
+    assert bridge_rank.get("matched") == 2
+    assert bridge_rank.get("top_score", 0) > 0.9
+    # 反查落在图检索索引集合（{graph_id}_graphrag 的 relation 行）
+    assert store.queries and store.queries[0][0] == "kb1_graphrag"
+    assert 'ref_type == "relation"' in store.queries[0][1]
+
+
+async def test_bridge_embed_rank_fallback_keeps_original_order():
+    """索引行缺失（索引未构建）时 fail-open 回退原序，不报错不阻塞。"""
+    store = _FakeGraphragStore()  # 无行命中 → fallback
+    items, trace = await retrieve_graph_evidence(
+        "锚点公司捐赠支持的机构后来重点开展了什么工作",
+        _retrieval_config(
+            graph_id="kb1", graph_result_limit=3,
+            graph_source_enrich=False, graph_text_unit_top_k=0,
+        ),
+        adapter=_bridge_rank_graph(),
+        source_store=store,
+        embed_fn=_fake_embed,
+    )
+    assert trace["status"] == "ok"
+    bridge_rank = (trace.get("link") or {}).get("bridge_rank") or {}
+    assert bridge_rank.get("mode") == "fallback"
+    assert bridge_rank.get("matched") == 0
+
+
+async def test_bridge_embed_rank_disabled_skips_embedding():
+    """开关关闭：不做问句嵌入，不反查索引（任意序现状行为）。"""
+    calls = {"embed": 0}
+
+    async def _counting_embed(texts):
+        calls["embed"] += 1
+        return [[1.0, 0.0, 0.0, 0.0] for _ in texts]
+
+    store = _FakeGraphragStore({"r2": [1.0, 0.0, 0.0, 0.0]})
+    items, trace = await retrieve_graph_evidence(
+        "锚点公司捐赠支持的机构后来重点开展了什么工作",
+        _retrieval_config(
+            graph_id="kb1", graph_result_limit=3, graph_bridge_embed_rank=False,
+            graph_source_enrich=False, graph_text_unit_top_k=0,
+        ),
+        adapter=_bridge_rank_graph(),
+        source_store=store,
+        embed_fn=_counting_embed,
+    )
+    assert calls["embed"] == 0, "开关关闭不应触发问句嵌入"
+    assert not store.queries, "开关关闭不应反查图检索索引"
+    assert "bridge_rank" not in (trace.get("link") or {})
+
+
+async def test_bridge_embed_rank_no_channels_keeps_arbitrary_order():
+    """嵌入通道/向量库缺席（如知识库无嵌入配置）：任意序现状行为不回归。"""
+    items, trace = await retrieve_graph_evidence(
+        "锚点公司捐赠支持的机构后来重点开展了什么工作",
+        _retrieval_config(
+            graph_id="kb1", graph_result_limit=3,
+            graph_source_enrich=False, graph_text_unit_top_k=0,
+        ),
+        adapter=_bridge_rank_graph(),
+    )
+    assert trace["status"] == "ok"
+    contents = [i.content for i in items]
+    # 任意序：r3 在前占席位；换席兜底可再捞回 r2（现状行为）
+    assert any("噪声贸易项目" in c or "黄金教育项目" in c for c in contents)
+
+
+def test_rank_bridge_relations_partial_rows_sink_to_tail():
+    """部分关系无索引行：命中行按相似度降序，未命中沉底保持原相对序。"""
+    from rag_workbench.rag.services.retrieval.graph_retrieve import (
+        rank_bridge_relations,
+    )
+
+    rels = [
+        Relation(id="ra", type="合作", from_entity_id="b", to_entity_id="cn", sources=[SRC]),
+        Relation(id="rb", type="资助", from_entity_id="b", to_entity_id="cg", sources=[SRC]),
+        Relation(id="rc", type="投资", from_entity_id="b", to_entity_id="cx", sources=[SRC]),
+    ]
+    store = _FakeGraphragStore({
+        "ra": [0.0, 1.0, 0.0],   # cos 0
+        "rb": [1.0, 0.0, 0.0],   # cos 1 → 最优
+        # rc 无行 → 沉底
+    })
+    ranked, rank_trace = rank_bridge_relations(rels, [1.0, 0.0, 0.0], store, "kb1")
+    assert [r.id for r in ranked] == ["rb", "ra", "rc"]
+    assert rank_trace == {
+        "mode": "embed", "candidates": 3, "matched": 2, "top_score": 1.0,
+    }
+
+
+def test_cosine_similarity_basics():
+    from rag_workbench.rag.services.retrieval.graph_retrieve import (
+        _cosine_similarity,
+    )
+
+    assert _cosine_similarity([1.0, 0.0], [1.0, 0.0]) == pytest.approx(1.0)
+    assert _cosine_similarity([1.0, 0.0], [0.0, 1.0]) == pytest.approx(0.0)
+    assert _cosine_similarity([1.0, 0.0], [-1.0, 0.0]) == pytest.approx(-1.0)
+    assert _cosine_similarity([1.0, 0.0], [1.0, 0.0, 0.0]) == -1.0  # 维度不齐
+    assert _cosine_similarity([], []) == -1.0

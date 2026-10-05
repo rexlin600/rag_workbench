@@ -7,7 +7,7 @@ import logging
 import os
 import time
 import weakref
-from typing import Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -442,32 +442,66 @@ async def search(
             model_config=embed_config,
         )
 
-        async def _embed_query():
+        async def _embed_query(text: Optional[str] = None):
             return await run_query_embedding(
                 embed_strategy.embed,
-                request.query_text,
+                text if text is not None else request.query_text,
                 request.dimension or 1024,
                 provider=request.embedding_provider,
             )
 
-        async def _dense_chain():
+        async def _dense_chain(text: Optional[str] = None, track_vector: bool = True):
             # embed → 稠密检索的串行链。稀疏主查询与配额补召回不依赖
-            # query_vector，可与本链并行执行
+            # query_vector，可与本链并行执行。text 覆盖用于查询分解：子查询
+            # 各跑一路稠密召回后融合（track_vector=False 的子链不回写
+            # query_vector，响应元数据保留主问句向量）
             nonlocal query_vector
-            vectors = await _embed_query()
-            query_vector = (
+            vectors = await _embed_query(text)
+            sub_vector = (
                 vectors
                 if isinstance(vectors, list) and vectors and isinstance(vectors[0], float)
                 else vectors[0]
             )
+            if track_vector:
+                query_vector = sub_vector
             return await asyncio.to_thread(
                 store.similarity_search,
                 collection_name=request.collection_name,
-                query_vector=query_vector,
+                query_vector=sub_vector,
                 top_k=_vector_top_k,
                 expr=_effective_filter,
                 output_fields=request.output_fields,
                 **search_kwargs,
+            )
+
+        # 查询分解：主问句 + 子查询各一路稠密（子查询只挂稠密路——稀疏锚点
+        # 与图谱作用域以主问句为准）；去重防同文重复召回
+        dense_texts: List[str] = [request.query_text] + [
+            t for t in (request.sub_query_texts or []) if t and t.strip() and t != request.query_text
+        ]
+
+        async def _dense_all():
+            """主问句 + 子查询的全量稠密链（单查询时退化为原一路）。"""
+            if len(dense_texts) == 1:
+                return [await _dense_chain()]
+            return list(
+                await asyncio.gather(
+                    _dense_chain(),
+                    *(_dense_chain(t, track_vector=False) for t in dense_texts[1:]),
+                )
+            )
+
+        def _fuse_dense_raws(dense_raws: List[Any]) -> List[Any]:
+            """纯向量路径的多路稠密融合（单查询时直接转换，不引入 RRF）。"""
+            item_lists = [_raw_to_items(r, request) for r in dense_raws]
+            if len(item_lists) == 1:
+                return item_lists[0]
+            # 稠密族分摊权重（与混合路径同款语义：主问句全份，子查询均分一份）
+            sub_share = request.dense_weight / (len(item_lists) - 1)
+            return rrf_fuse(
+                item_lists,
+                limit=_vector_top_k,
+                weights=[request.dense_weight] + [sub_share] * (len(item_lists) - 1),
             )
 
         # 配额补召回与主检索三路并行；混合检索失败降级时再取消
@@ -483,11 +517,12 @@ async def search(
             try:
                 await recorder.start("vector_retrieve", "正在执行向量检索")
                 await recorder.start("bm25_retrieve", "正在执行稀疏检索")
-                dense_raw, sparse_raw = await asyncio.gather(_dense_chain(), _sparse_search())
+                dense_raws, sparse_raw = await asyncio.gather(_dense_all(), _sparse_search())
                 logger.info(
-                    "[检索] 稠密召回完成 collection=%s 结果数=%d",
+                    "[检索] 稠密召回完成 collection=%s 查询数=%d 主路结果数=%d",
                     request.collection_name,
-                    len(dense_raw.results) if hasattr(dense_raw, "results") else len(dense_raw or []),
+                    len(dense_texts),
+                    len(dense_raws[0].results) if hasattr(dense_raws[0], "results") else len(dense_raws[0] or []),
                 )
                 logger.info(
                     "[检索] 稀疏主查询完成 collection=%s 结果数=%d",
@@ -497,25 +532,38 @@ async def search(
                 await recorder.end("vector_retrieve", "向量检索完成")
                 await recorder.end("bm25_retrieve", "稀疏检索完成")
                 await recorder.start("merge_results", "正在融合多路检索结果")
-                dense_items = _raw_to_items(dense_raw, request)
+                dense_item_lists = [_raw_to_items(r, request) for r in dense_raws]
                 sparse_items = _raw_to_items(sparse_raw, request)
+                # 稠密族分摊权重：dense_weight 是「稠密路径」的融合权重而非单
+                # 查询权重——子查询路均分一份，防止稠密族多路投票把稀疏路与
+                # 主问句排序挤出融合窗口（分解首验 CR -0.043 的归因修复）
+                sub_share = (
+                    request.dense_weight / (len(dense_item_lists) - 1)
+                    if len(dense_item_lists) > 1
+                    else 0.0
+                )
                 results = rrf_fuse(
-                    [dense_items, sparse_items],
+                    [*dense_item_lists, sparse_items],
                     limit=_vector_top_k,
-                    weights=[request.dense_weight, request.sparse_weight],
+                    weights=[
+                        request.dense_weight,
+                        *[sub_share] * (len(dense_item_lists) - 1),
+                        request.sparse_weight,
+                    ],
                 )
                 await recorder.end(
                     "merge_results",
                     detail=f"RRF 融合完成，保留 {len(results)} 条候选",
                     data={
                         "sources": {
-                            "vector": len(dense_items),
+                            "vector": sum(len(x) for x in dense_item_lists),
+                            "sub_queries": len(dense_item_lists) - 1,
                             "sparse": len(sparse_items),
                         },
                         "fused": len(results),
                     },
                 )
-                raw_results = dense_raw
+                raw_results = dense_raws[0]
                 skip_similarity_threshold = True
                 sparse_path_used = True
             except (RuntimeError, NotImplementedError) as hybrid_err:
@@ -535,8 +583,9 @@ async def search(
                     request.provider, request.vector_db_name, hybrid_err,
                 )
                 await recorder.start("vector_retrieve", "混合检索降级为向量检索")
-                raw_results = await _dense_chain()
-                results = _raw_to_items(raw_results, request)
+                dense_raws = await _dense_all()
+                raw_results = dense_raws[0]
+                results = _fuse_dense_raws(dense_raws)
                 await recorder.end("vector_retrieve", "向量检索完成")
         elif want_hybrid and not can_hybrid:
             if request.hybrid_fallback_strategy == "reject":
@@ -549,20 +598,23 @@ async def search(
                 request.provider, request.vector_db_name,
             )
             await recorder.start("vector_retrieve", "正在执行向量检索")
-            raw_results = await _dense_chain()
-            results = _raw_to_items(raw_results, request)
+            dense_raws = await _dense_all()
+            raw_results = dense_raws[0]
+            results = _fuse_dense_raws(dense_raws)
             await recorder.end("vector_retrieve", "向量检索完成")
         else:
             logger.info(
-                "[检索] 模式=纯向量检索 提供方=%s db=%s collection=%s top_k=%d hybrid_request=%s",
+                "[检索] 模式=纯向量检索 提供方=%s db=%s collection=%s top_k=%d hybrid_request=%s 查询数=%d",
                 request.provider, request.vector_db_name, request.collection_name,
-                _vector_top_k, want_hybrid,
+                _vector_top_k, want_hybrid, len(dense_texts),
             )
             await recorder.start("vector_retrieve", "正在执行向量检索")
-            raw_results = await _dense_chain()
-            results = _raw_to_items(raw_results, request)
+            dense_raws = await _dense_all()
+            raw_results = dense_raws[0]
+            results = _fuse_dense_raws(dense_raws)
             await recorder.end(
-                "vector_retrieve", "向量检索完成", data={"sources": {"vector": len(results)}}
+                "vector_retrieve", "向量检索完成",
+                data={"sources": {"vector": len(results), "sub_queries": len(dense_texts) - 1}},
             )
 
     if sparse_path_used:

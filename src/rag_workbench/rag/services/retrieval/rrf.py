@@ -108,3 +108,46 @@ def rrf_fuse(
         else:
             merged.append(item)
     return merged
+
+
+def fuse_multi_collection(
+    collection_results: Sequence[tuple[str, Sequence[T]]],
+    *,
+    limit: int,
+) -> List[T]:
+    """同租户多集合召回融合（多 Collection 问答·路径 A）。
+
+    每集合一路召回结果（已各自完成单集合内的融合/精排/top_k 截断），此处
+    做三件事后等权 RRF：
+    - 来源戳：``custom_fields["collection_name"]`` 写入所属集合（引用透传）；
+    - 防撞前缀：``item.id`` 改写为 ``{collection}::{id}``——各集合主键独立
+      自增，裸 id 跨集合必撞，rrf_fuse 按 id 去重会把异集合文档误吞；
+    - 等权融合：RRF 按排名不按分数，天然免疫各集合分数量纲差异。
+
+    单集合输入直接透传（截断到 limit），不引入 RRF 扰动。
+    """
+    lists: List[List[T]] = []
+    for collection, items in collection_results:
+        if not items:
+            continue
+        stamped: List[T] = []
+        for item in items:
+            fields = dict(getattr(item, "custom_fields", None) or {})
+            fields.setdefault("collection_name", collection)
+            if hasattr(item, "model_copy"):
+                item = item.model_copy(
+                    update={
+                        "custom_fields": fields,
+                        "id": f"{collection}::{item.id}",
+                    }
+                )
+            else:
+                item.custom_fields = fields
+                item.id = f"{collection}::{item.id}"
+            stamped.append(item)
+        lists.append(stamped)
+    if not lists:
+        return []
+    if len(lists) == 1:
+        return lists[0][:limit]
+    return rrf_fuse(lists, limit=limit, weights=[1.0] * len(lists))
