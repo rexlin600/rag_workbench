@@ -131,7 +131,7 @@ STEP_BY_ID: Dict[str, StepSpec] = {spec.id: spec for spec in STEPS}
 EXECUTION_STEP_IDS: List[str] = [spec.id for spec in STEPS if not spec.topology_only]
 
 # ── 检索模式系统────────────────────────────────
-# 术语与组合语义见 功能迭代计划「六模式检索族」：
+# 术语与组合语义见 CHANGELOG「检索模式」：
 # 模式 = 检索路径的命名集合（显式枚举，非其他模式之并，防集合漂移）。
 # local / global 锚定 GraphRAG 原论文；hybrid 锚定 IR 标准义（稠密+稀疏）。
 
@@ -189,7 +189,7 @@ def build_mode_context(
 ) -> Dict[str, Any]:
     """解析请求/编排的模式 → 可执行路径集合。
 
-    规则（功能迭代计划「组合与去重治理」）：
+    规则（CHANGELOG「检索模式」共用治理）：
     - 实际执行路径 = 定义集合 ∩ 可用集合；图路径可用性由调用方按
       产物登记表判定（graph_local 查 stage=graph，graph_global 查
       stage=graph_index；布尔 graph_available 为兼容口径 = 两路全可用）；

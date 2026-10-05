@@ -340,7 +340,7 @@ const isRunActive = computed(() => {
   return s === 'running' || s === 'pending'
 })
 
-// 基线门槛：P95 ≤ 6s、引用覆盖率 ≥ 80%（功能迭代计划）
+// 基线门槛：P95 ≤ 6s、引用覆盖率 ≥ 80%（CHANGELOG）
 const latencyClass = computed(() => {
   const v = props.run?.p95_latency_ms
   if (v == null) return ''

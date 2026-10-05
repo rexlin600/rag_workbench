@@ -296,7 +296,7 @@ rag_workbench/
 ├── README.md                # 项目说明
 ├── INTRODUCE.html           # 工程介绍（含架构图、指标条与语义配色）
 ├── LICENSE                  # MIT
-└── 功能迭代计划.md          # 里程碑与路线图
+└── CHANGELOG.md              # 变更历史 / 迭代计划 / 模式基线 / 决策备忘
 ```
 
 **数据库表名按域加前缀**：`cfg_` 共享配置、`studio_` 文档加工、`rag_` 问答、`eval_` 评测。`schema.sql` 会重建本应用业务表（不 `DROP SCHEMA public`，也不动其它 schema）。
@@ -387,7 +387,7 @@ Linux 对应 `~/.local/share/rag-workbench`、`~/.cache/rag-workbench`、`~/.loc
 | 文档 | 内容 |
 | --- | --- |
 | [INTRODUCE.html](./INTRODUCE.html) | 工程介绍：架构、技术栈、RRF/BM25 实现细节、GraphRAG 状态与缺陷、评测数据、技术亮点、工程宪法、风险台账 |
-| [功能迭代计划.md](./功能迭代计划.md) | 里程碑、路线图与决策备忘 |
+| [CHANGELOG.md](./CHANGELOG.md) | 变更历史、迭代计划、模式基线与决策备忘 |
 
 ---
 
