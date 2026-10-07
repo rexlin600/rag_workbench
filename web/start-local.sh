@@ -112,7 +112,7 @@ if [[ "${SKIP_SYNC:-0}" != "1" ]]; then
         error "缺少 $INSTALL_SH"
         exit 1
     fi
-    "$INSTALL_SH" ensure
+    "$INSTALL_SH" ensure-frontend
     echo ""
 else
     warn "SKIP_SYNC=1，跳过依赖安装"

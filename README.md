@@ -126,11 +126,12 @@ flowchart TB
 ```bash
 ./scripts/install.sh
 
-# 只装后端（跳过前端依赖）
-SKIP_FRONTEND=1 ./scripts/install.sh
+# 只同步后端 / 前端依赖
+./scripts/install.sh ensure-backend
+./scripts/install.sh ensure-frontend
 ```
 
-脚本会同步后端 `.venv`、必要时安装 spaCy 模型，并安装 `web/` 前端依赖。
+完整安装会同步后端 `.venv` 和 `web/` 前端依赖；前后端启动脚本只同步各自的依赖。
 
 ### 启动基础设施
 

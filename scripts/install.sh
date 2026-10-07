@@ -3,7 +3,9 @@
 # 用法:
 #   ./scripts/install.sh           完整安装（默认）
 #   ./scripts/install.sh install   同上
-#   ./scripts/install.sh ensure    供 start-local.sh 调用：uv sync + 缺啥补啥
+#   ./scripts/install.sh ensure    同步后端 + 前端依赖
+#   ./scripts/install.sh ensure-backend   只同步后端依赖
+#   ./scripts/install.sh ensure-frontend  只同步前端依赖
 #   ./scripts/install.sh clean     删除 .venv 和 node_modules
 #
 # 可选环境变量:
@@ -94,15 +96,6 @@ ensure_env_file() {
     fi
 }
 
-ensure_spacy_model() {
-    if uv run python -c "import spacy; spacy.load('en_core_web_sm')" >/dev/null 2>&1; then
-        info "spaCy 模型 en_core_web_sm 已就绪"
-        return
-    fi
-    echo "下载 spaCy 语言模型 en_core_web_sm..."
-    uv run python -m spacy download en_core_web_sm
-}
-
 install_backend() {
     local mode="$1"
     echo "── Step 1: 后端依赖 ──────────────────────"
@@ -118,12 +111,6 @@ install_backend() {
             uv sync --extra dev --frozen --default-index "$UV_DEFAULT_INDEX"
         else
             uv sync --extra dev --default-index "$UV_DEFAULT_INDEX"
-        fi
-        if [[ "$mode" == "full" ]]; then
-            echo "下载 spaCy 语言模型..."
-            uv run python -m spacy download en_core_web_sm || warn "spaCy 模型下载失败（mem0 可选）"
-        else
-            ensure_spacy_model || warn "spaCy 模型未就绪（mem0 可选）"
         fi
     )
     echo ""
@@ -172,34 +159,59 @@ install_frontend() {
 
 cmd_install() {
     local mode="${1:-full}"
+    local scope="${2:-all}"
+    local do_backend=0
+    local do_frontend=0
+
+    case "$scope" in
+        all)
+            do_backend=1
+            if [[ "${SKIP_FRONTEND:-0}" != "1" ]]; then
+                do_frontend=1
+            fi
+            ;;
+        backend) do_backend=1 ;;
+        frontend) do_frontend=1 ;;
+        *)
+            error "未知依赖范围: $scope"
+            exit 1
+            ;;
+    esac
 
     echo "=========================================="
-    if [[ "$mode" == "ensure" ]]; then
-        echo "  RAG Workbench — 同步依赖"
-    else
-        echo "  RAG Workbench — 依赖安装"
-    fi
+    case "$scope" in
+        backend)  echo "  RAG Workbench — 后端依赖" ;;
+        frontend) echo "  RAG Workbench — 前端依赖" ;;
+        *)
+            if [[ "$mode" == "ensure" ]]; then
+                echo "  RAG Workbench — 同步依赖"
+            else
+                echo "  RAG Workbench — 依赖安装"
+            fi
+            ;;
+    esac
     echo "=========================================="
     echo ""
 
-    detect_os
-    echo ""
-    ensure_uv
-    if [[ "${SKIP_FRONTEND:-0}" != "1" ]]; then
-        if [[ -f "$WEB_DIR/package.json" ]]; then
-            ensure_node
-        fi
+    if [[ "$do_backend" == "1" ]]; then
+        detect_os
+        echo ""
+        ensure_uv
+        echo ""
+        ensure_env_file "$SRC_DIR/.env" "$SRC_DIR/.env.example" "后端"
+        echo ""
     fi
-    echo ""
+    if [[ "$do_frontend" == "1" && -f "$WEB_DIR/package.json" ]]; then
+        ensure_node
+        echo ""
+    fi
 
-    ensure_env_file "$SRC_DIR/.env" "$SRC_DIR/.env.example" "后端"
-    # 前端不再维护独立 .env：vite.config.ts 从后端 .env 派生端口与 API 地址
-    echo ""
-
-    install_backend "$mode"
-    if [[ "${SKIP_FRONTEND:-0}" != "1" ]]; then
+    if [[ "$do_backend" == "1" ]]; then
+        install_backend "$mode"
+    fi
+    if [[ "$do_frontend" == "1" ]]; then
         install_frontend "$mode"
-    else
+    elif [[ "$scope" == "all" && "${SKIP_FRONTEND:-0}" == "1" ]]; then
         warn "SKIP_FRONTEND=1，跳过前端依赖"
         echo ""
     fi
@@ -253,14 +265,18 @@ cmd_clean() {
 }
 
 case "${1:-install}" in
-    install) cmd_install full ;;
-    ensure) cmd_install ensure ;;
+    install) cmd_install full all ;;
+    ensure) cmd_install ensure all ;;
+    ensure-backend) cmd_install ensure backend ;;
+    ensure-frontend) cmd_install ensure frontend ;;
     clean|uninstall) cmd_clean ;;
     *)
-        echo "用法: $0 {install|ensure|clean}"
+        echo "用法: $0 {install|ensure|ensure-backend|ensure-frontend|clean}"
         echo ""
         echo "  install   完整安装后端 + 前端依赖（默认）"
-        echo "  ensure    同步依赖（供 start-local.sh 调用）"
+        echo "  ensure    同步后端 + 前端依赖"
+        echo "  ensure-backend   只同步后端依赖"
+        echo "  ensure-frontend  只同步前端依赖"
         echo "  clean     删除 .venv 和 node_modules"
         exit 1
         ;;

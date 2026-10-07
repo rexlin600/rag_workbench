@@ -114,7 +114,7 @@ if [[ "${SKIP_SYNC:-0}" != "1" ]]; then
         error "缺少 $INSTALL_SH"
         exit 1
     fi
-    SKIP_FRONTEND=1 "$INSTALL_SH" ensure
+    "$INSTALL_SH" ensure-backend
     export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
     echo ""
 else
@@ -136,7 +136,7 @@ if grep -q "VIRTUAL_ENV=.*" "$SRC_DIR/.venv/bin/activate" 2>/dev/null \
     && ! grep -Fq "VIRTUAL_ENV='$SRC_DIR/.venv'" "$SRC_DIR/.venv/bin/activate" 2>/dev/null; then
     warn "检测到 .venv 路径已过期（项目可能曾搬迁），正在重建虚拟环境..."
     rm -rf "$SRC_DIR/.venv"
-    SKIP_FRONTEND=1 "$INSTALL_SH" ensure
+    "$INSTALL_SH" ensure-backend
     if [[ ! -x "$VENV_PYTHON" ]]; then
         error "重建虚拟环境失败: $VENV_PYTHON"
         exit 1
