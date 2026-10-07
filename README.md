@@ -66,13 +66,12 @@
 - 🟢 **溯源强制**：每条实体/关系必须携带 `doc_id` + `chunk_id`，否则入图直接报错
 - 🟢 **局部/全局检索**：`graph_local` 实体链接 → 受限展开 → 证据块（源文回捞 + text units 补充）；`graph_global` 轻图内核（双层关键词 + 实体/关系向量行召回 + 受限图扩展，LazyGraphRAG 路线，社区摘要体系已退役）
 - 🟢 **图谱浏览与纠偏编辑**：`/pipeline/graph-explore` 页（cytoscape 子图可视化）+ 纠偏 API（编辑名称/类型/别名/描述、删除实体/关系、实体合并），纠偏联动同步图检索索引向量
-- 🟢 **专用题集工具**：`scripts/build_graph_question_sets.py` 从活图采样 + LLM 授权生成多跳 / 全局问答题集（ground_truth 锁定源文）
 
 **评测与治理**
 
 - 🟢 **RAGAS 四指标** + 综合分 + P95 + 引用覆盖率；评测与问答**同链路**（同一个 `qa()`）
 - 🟢 **独立 eval worker**：`FOR UPDATE SKIP LOCKED` 原子领取 + 心跳租约 + 超时回收
-- 🟢 **配置驱动提示词**：提示词走库表，代码禁止内置语义补丁（见[工程宪法 §08](./INTRODUCE.html#s8)）
+- 🟢 **配置驱动提示词**：提示词走库表，代码禁止内置语义补丁（见[工程宪法 §08](./docs/工程介绍.html#s8)）
 
 ---
 
@@ -105,7 +104,7 @@ flowchart TB
 
 依赖单向：`web → routers → schemas → services → engine → core`。业务层不直接依赖任何厂商 SDK。
 
-> 完整架构说明、RRF/BM25 实现细节、GraphRAG 实现状态与评测数据，见 **[工程介绍](./INTRODUCE.html)**。
+> 完整架构说明、RRF/BM25 实现细节、GraphRAG 实现状态与评测数据，见 **[工程介绍](./docs/工程介绍.html)**。
 
 ---
 
@@ -294,7 +293,7 @@ rag_workbench/
 │   └── start-local.sh
 ├── web/                     # Vue 3 SPA
 ├── README.md                # 项目说明
-├── INTRODUCE.html           # 工程介绍（含架构图、指标条与语义配色）
+├── docs/                    # 工程介绍（含架构图、指标条与语义配色）等文档
 ├── LICENSE                  # MIT
 └── CHANGELOG.md              # 变更历史 / 迭代计划 / 模式基线 / 决策备忘
 ```
@@ -317,7 +316,7 @@ rag_workbench/
 - 最终进模型条数统一为 **Top-K**（开启精排时精排亦截取为 K）
 - 失败一律降级不阻塞：精排超时 → 原序候选；图路异常 → fail-open 空列表
 
-实现细节（RRF 公式与归一化、BM25 双路径、锚点选词算法、上下文预算二分截断）见[工程介绍 §4 检索主链](./INTRODUCE.html#s4)。
+实现细节（RRF 公式与归一化、BM25 双路径、锚点选词算法、上下文预算二分截断）见[工程介绍 §4 检索主链](./docs/工程介绍.html#s4)。
 
 ---
 
@@ -339,9 +338,9 @@ rag_workbench/
 | answer_relevancy | 0.766 | ≥ 0.85 🔴 |
 | RAGAS 综合分 | 0.900 | — |
 
-指标取自运行库 `eval_runs`，完整 12 次运行趋势与归因见[工程介绍 §6.5](./INTRODUCE.html#s6-5)。
+指标取自运行库 `eval_runs`，完整 12 次运行趋势与归因见[工程介绍 §6.5](./docs/工程介绍.html#s6-5)。
 
-**local 模式独立基线（Golden_News_local_G2，run 26/27 双跑，2026-09-30）**：F 0.644 / 0.695 · AR 0.190 / 0.171 · CP 0.142 / 0.150 · CR 0.154 / 0.147 · 引用有效率 40% · P95 19.7s / 14.9s。纯图路单跳画像：实体链接准确但 1~2hop 三元组不含细节事实（77% 拒答），单跳质量门禁归 G4 `mix` 对照 `hybrid`；4 个 no_link 题 fail-open 回退 hybrid 后 F=1.0。图检索额外延迟 mean 265ms / P95 522ms（门槛 ≤ 1.5s），复测脚本 `scripts/measure_graph_latency.py`。
+**local 模式独立基线（Golden_News_local_G2，run 26/27 双跑，2026-09-30）**：F 0.644 / 0.695 · AR 0.190 / 0.171 · CP 0.142 / 0.150 · CR 0.154 / 0.147 · 引用有效率 40% · P95 19.7s / 14.9s。纯图路单跳画像：实体链接准确但 1~2hop 三元组不含细节事实（77% 拒答），单跳质量门禁归 G4 `mix` 对照 `hybrid`；4 个 no_link 题 fail-open 回退 hybrid 后 F=1.0。图检索额外延迟 mean 265ms / P95 522ms（门槛 ≤ 1.5s）。
 
 **global / graph 模式独立基线（G3 社区版机制对照，run 28/29，2026-09-30）**：global F 0.792 · AR 0.250 · CP 0.225 · CR 0.139 · P95 19.8s；graph（纯图双路）F 0.690 · AR 0.196 · CP 0.137 · CR 0.120 · P95 18.1s。**该组基线来自已退役的社区摘要内核**，保留作轻图内核的机制对照；轻图内核（双层关键词 + 实体/关系向量行召回）重跑基线与增益验收（多跳/全局专用题集）待执行。
 
@@ -386,7 +385,7 @@ Linux 对应 `~/.local/share/rag-workbench`、`~/.cache/rag-workbench`、`~/.loc
 
 | 文档 | 内容 |
 | --- | --- |
-| [INTRODUCE.html](./INTRODUCE.html) | 工程介绍：架构、技术栈、RRF/BM25 实现细节、GraphRAG 状态与缺陷、评测数据、技术亮点、工程宪法、风险台账 |
+| [工程介绍](./docs/工程介绍.html) | 工程介绍：架构、技术栈、RRF/BM25 实现细节、GraphRAG 状态与缺陷、评测数据、技术亮点、工程宪法、风险台账 |
 | [CHANGELOG.md](./CHANGELOG.md) | 变更历史、迭代计划、模式基线与决策备忘 |
 
 ---
@@ -394,7 +393,7 @@ Linux 对应 `~/.local/share/rag-workbench`、`~/.cache/rag-workbench`、`~/.loc
 ## 贡献
 
 1. Fork 并创建特性分支
-2. **新增任何 LLM 调用前，必须同时定义：业务开关、模型配置、提示词模板类型与 ID、模板变量契约、结构化输出契约、失败行为与可观测信息、保存时与运行时测试**（七项缺一不可）；提示词必须存放在 `cfg_prompt_template` 库表中。见[工程宪法 §08](./INTRODUCE.html#s8)
+2. **新增任何 LLM 调用前，必须同时定义：业务开关、模型配置、提示词模板类型与 ID、模板变量契约、结构化输出契约、失败行为与可观测信息、保存时与运行时测试**（七项缺一不可）；提示词必须存放在 `cfg_prompt_template` 库表中。见[工程宪法 §08](./docs/工程介绍.html#s8)
 3. 修改检索或接入图谱后，请用同一 Golden 题集回归对照
 4. 后端改动跑 `uv run pytest`，前端改动跑 `npm run lint && npm run build`
 
