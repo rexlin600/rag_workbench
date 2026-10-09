@@ -6,7 +6,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from foundation.middleware import RequestIdMiddleware
+from server.middleware import RequestIdMiddleware
 
 
 def _app() -> FastAPI:

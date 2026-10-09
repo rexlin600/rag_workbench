@@ -5,7 +5,7 @@ import re
 from fastapi.testclient import TestClient
 
 from foundation.config import APP_NAME
-from foundation.openapi import DOCS_URL, OPENAPI_DESCRIPTION, OPENAPI_TAGS, OPENAPI_URL
+from server.openapi import DOCS_URL, OPENAPI_DESCRIPTION, OPENAPI_TAGS, OPENAPI_URL
 from server.main import app
 
 _CHINESE = re.compile(r"[\u4e00-\u9fff]")

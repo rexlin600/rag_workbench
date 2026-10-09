@@ -34,8 +34,8 @@ import foundation.models  # noqa: F401, E402
 from foundation.config import APP_NAME, APP_VERSION, CORS_ORIGINS  # noqa: E402
 from foundation.database import check_db_connection, close_database, engine, init_db  # noqa: E402
 from foundation.logger import configure_third_party_loggers, setup_logger  # noqa: E402
-from foundation.middleware import RequestIdMiddleware  # noqa: E402
-from foundation.openapi import (  # noqa: E402
+from server.middleware import RequestIdMiddleware  # noqa: E402
+from server.openapi import (  # noqa: E402
     OPENAPI_DESCRIPTION,
     OPENAPI_TAGS,
     OPENAPI_URL,

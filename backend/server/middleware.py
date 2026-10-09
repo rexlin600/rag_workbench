@@ -67,7 +67,3 @@ class RequestIdMiddleware(BaseHTTPMiddleware):
             raise
         finally:
             request_id_var.reset(token)
-
-
-# 语义别名：类职责已扩展为「请求 ID + 访问日志」，保留旧名兼容既有引用
-RequestLoggingMiddleware = RequestIdMiddleware
