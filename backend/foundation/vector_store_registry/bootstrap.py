@@ -19,7 +19,7 @@ from typing import Any, Dict, Tuple
 from sqlalchemy import select
 
 from foundation.models.vector_database import VectorDatabase
-from foundation.vector_store_catalog.catalog import (
+from foundation.vector_store_registry.catalog import (
     BUILTIN_KEY,
     get_vector_store_catalog_service,
 )

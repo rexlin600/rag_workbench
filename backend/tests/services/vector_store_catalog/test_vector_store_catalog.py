@@ -2,14 +2,14 @@
 
 import pytest
 
-from foundation.vector_store_catalog import (
+from foundation.vector_store_registry import (
     get_vector_store_catalog_service,
 )
-from foundation.vector_store_catalog.catalog import (
+from foundation.vector_store_registry.catalog import (
     BUILTIN_KEY,
     REMOVED_TYPES,
 )
-from foundation.vector_store_catalog.probes import (
+from foundation.vector_store_registry.probes import (
     test_vector_store_connection as run_connection_probe,
 )
 
