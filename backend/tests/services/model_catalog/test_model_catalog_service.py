@@ -2,8 +2,8 @@
 
 import pytest
 
-from foundation.model_provider.catalog import get_model_catalog_service
-from foundation.model_provider.catalog.catalog_service import ModelCatalogService
+from foundation.provider_registry.catalog import get_model_catalog_service
+from foundation.provider_registry.catalog.catalog_service import ModelCatalogService
 
 
 @pytest.fixture(scope="module")

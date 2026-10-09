@@ -6,8 +6,8 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
 
-from foundation.model_provider.catalog import get_model_catalog_service
-from foundation.model_provider.catalog.catalog_service import normalize_model_type
+from foundation.provider_registry.catalog import get_model_catalog_service
+from foundation.provider_registry.catalog.catalog_service import normalize_model_type
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/models", tags=["模型目录"])
