@@ -357,7 +357,7 @@ async def _init_schema(is_pg: bool) -> None:
                     ).fetchone()
                     graph_tpl_id = graph_tpl_row[0] if graph_tpl_row else None
                     if not graph_tpl_id:
-                        from foundation.graph.graph_extract_service import (
+                        from foundation.graph_pipeline.build.extract import (
                             DEFAULT_EXTRACTION_SYSTEM_PROMPT,
                             DEFAULT_EXTRACTION_USER_PROMPT,
                         )

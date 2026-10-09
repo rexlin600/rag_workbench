@@ -6,7 +6,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from foundation.graph.llm_response_cache import (
+from foundation.graph_pipeline.build.llm_cache import (
     LlmResponseCache,
     build_cache_key,
 )

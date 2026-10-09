@@ -17,7 +17,7 @@ from foundation.engine.embed.query_executor import run_query_embedding
 from foundation.engine.rerank.factory import RerankStrategyFactory
 from foundation.engine.sparse_encoder import _tokenize, pick_quota_terms
 from foundation.engine.vector.search.factory import VectorStoreStrategyFactory
-from foundation.graph.pipeline_steps import PipelineTraceRecorder
+from foundation.pipeline_steps import PipelineTraceRecorder
 from server.services.retrieval.rrf import merge_required_candidates, rrf_fuse
 from server.services.retrieval.search_types import (
     RerankResultItem,

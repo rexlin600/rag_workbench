@@ -151,7 +151,7 @@ class CollectionService:
         result = strategy.list_collections(page, page_size, include_stats=include_stats)
 
         if exclude_graph_derived:
-            from foundation.graph.graph_vector_index import (
+            from foundation.graph_pipeline.index.vector_index import (
                 is_graph_derived_collection,
             )
 
@@ -201,7 +201,7 @@ class CollectionService:
 
             # 图谱资产联动清理：清图 + 产物登记失效 + 抽取缓存失效
             try:
-                from foundation.graph.graph_cleanup import (
+                from foundation.graph_pipeline.build.cleanup import (
                     cleanup_graph_for_collection,
                 )
 

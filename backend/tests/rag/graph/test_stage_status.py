@@ -1,5 +1,5 @@
 """阶段标准状态单测（图谱阶段聚合与标准枚举）。"""
-from foundation.graph.stage_status import (
+from foundation.graph_pipeline.state.stage_status import (
     GRAPH_STAGE_STATUSES,
     STAGE_STATUS_LABELS,
     derive_graph_stage,

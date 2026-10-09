@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from foundation.engine.graph.models import Entity, Relation, Source
-from foundation.graph.graph_extract_service import (
+from foundation.graph_pipeline.build.extract import (
     DRY_RUN_CHUNKS,
     GraphExtractService,
     entity_id,
@@ -222,7 +222,7 @@ def _raw_service(payload, entity_types, relation_types):
 @pytest.mark.anyio
 async def test_entity_type_normalized_and_out_of_schema_kept():
     """越界类型不丢弃：归一化命中白名单，未命中归入兜底「其他」并打标。"""
-    from foundation.graph.graph_extract_service import ExtractStats
+    from foundation.graph_pipeline.build.extract import ExtractStats
 
     payload = {
         "entities": [
@@ -274,7 +274,7 @@ async def test_relation_endpoint_backfill_and_no_gate():
 
 @pytest.mark.anyio
 async def test_postprocess_inspection_counters():
-    from foundation.graph.graph_extract_service import (
+    from foundation.graph_pipeline.build.extract import (
         ExtractStats,
         _count_entities_without_relation,
         _count_reverse_duplicate_pairs,
@@ -316,7 +316,7 @@ async def test_postprocess_inspection_counters():
 # ── 词表术语表注入 / schema_version / 预留字段──
 
 def test_ontology_loader_flat_terms():
-    from foundation.graph.ontology_loader import (
+    from foundation.graph_pipeline.ontology.loader import (
         load_ontology_defaults,
         load_ontology_terms,
     )
@@ -344,7 +344,7 @@ def test_schema_text_includes_descriptions_and_version_sensitive():
 
 @pytest.mark.anyio
 async def test_g3_reserved_fields_parsed_and_stored():
-    from foundation.graph.graph_extract_service import ExtractStats
+    from foundation.graph_pipeline.build.extract import ExtractStats
 
     payload = {
         "entities": [
@@ -394,7 +394,7 @@ async def test_graph_artifact_meta_carries_source_identity(tmp_path, fake_llm):
 # ── 时间属性（P0-11）：解析 / 落库 / 原生属性 ────────────────
 
 def test_normalize_time_fields():
-    from foundation.graph.graph_extract_service import normalize_time
+    from foundation.graph_pipeline.build.extract import normalize_time
 
     assert normalize_time(None) == {}
     assert normalize_time({"start": "2023-08-13", "raw": "8月13日", "granularity": "day"}) == {
@@ -407,7 +407,7 @@ def test_normalize_time_fields():
 
 @pytest.mark.anyio
 async def test_time_fields_parsed_and_stored():
-    from foundation.graph.graph_extract_service import ExtractStats
+    from foundation.graph_pipeline.build.extract import ExtractStats
 
     payload = {
         "entities": [
@@ -464,7 +464,7 @@ async def test_missing_chunk_refs_fall_back_to_window_sources():
 
 
 def test_accumulate_skips_items_without_sources():
-    from foundation.graph.graph_extract_service import ExtractStats
+    from foundation.graph_pipeline.build.extract import ExtractStats
 
     extracted = {
         "entities": [{"id": "e1", "name": "x", "type": "人物", "aliases": [], "quote": "", "confidence": 1.0, "sources": []}],

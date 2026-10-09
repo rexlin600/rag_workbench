@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from foundation.graph.pipeline_steps import RetrievalMode
+from foundation.pipeline_steps import RetrievalMode
 
 # ── 场景级 LLM 配置 ──────────────────────────────────────────────────────────
 

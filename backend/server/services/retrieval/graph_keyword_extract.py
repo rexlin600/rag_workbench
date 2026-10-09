@@ -16,7 +16,7 @@ import hashlib
 import logging
 from typing import Any, Dict, List, Optional
 
-from foundation.graph.graph_extract_service import parse_llm_json
+from foundation.graph_pipeline.build.extract import parse_llm_json
 
 logger = logging.getLogger(__name__)
 

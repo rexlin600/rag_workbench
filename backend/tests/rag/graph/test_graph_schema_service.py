@@ -6,7 +6,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlmodel import SQLModel
 
 from foundation.models.graph_schema_type import GraphSchemaType
-from foundation.graph.graph_schema_service import (
+from foundation.graph_pipeline.ontology.schema_service import (
     list_schema_types,
     list_schema_views,
     promote_schema_type,

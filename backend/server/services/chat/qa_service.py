@@ -21,7 +21,7 @@ from foundation.engine.llm.runnable import LLMRunnable
 from foundation.engine.llm.types import StreamChunkType as _LLMStreamChunkType
 from foundation.engine.llm.types import build_messages as _build_messages
 from foundation.engine.tokenizer import count_llm_tokens
-from foundation.graph.pipeline_steps import (
+from foundation.pipeline_steps import (
     DEFAULT_RETRIEVAL_MODE,
     PipelineTraceRecorder,
     build_mode_context,

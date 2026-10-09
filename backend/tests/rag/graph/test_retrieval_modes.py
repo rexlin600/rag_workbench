@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from foundation.graph.pipeline_steps import (
+from foundation.pipeline_steps import (
     DEFAULT_RETRIEVAL_MODE,
     MODE_MILESTONES,
     MODE_PATH_SETS,

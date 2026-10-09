@@ -279,7 +279,7 @@ class GraphExtractService:
     @staticmethod
     def _normalize_terms(items: Sequence[Any], kind: str) -> List[Dict[str, Any]]:
         """规范词表：str 词条按 label 从 ontology.yaml 兜底补 description/examples。"""
-        from foundation.graph.ontology_loader import load_ontology_terms
+        from foundation.graph_pipeline.ontology.loader import load_ontology_terms
 
         catalog_key = "entity_types" if kind == "entity" else "relation_types"
         catalog = load_ontology_terms().get(catalog_key) or []

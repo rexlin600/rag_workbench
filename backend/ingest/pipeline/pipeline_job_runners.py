@@ -177,11 +177,11 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
         from foundation.services.qa_config_resolver import (
             QAConfigResolver,
         )
-        from foundation.graph.graph_extract_service import (
+        from foundation.graph_pipeline.build.extract import (
             GraphExtractService,
             resolve_graph_extract_config,
         )
-        from foundation.graph.llm_response_cache import (
+        from foundation.graph_pipeline.build.llm_cache import (
             LlmResponseCache,
         )
 
@@ -242,7 +242,7 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
                 llm = scene["llm_record"] or llm
                 template = scene["template"]
                 # 词表解析（P0-10）：全局预设 ⊕ 本库覆盖 ∪ 本次请求；表为空/不可用回退 ontology
-                from foundation.graph.graph_schema_service import (
+                from foundation.graph_pipeline.ontology.schema_service import (
                     resolve_vocabulary,
                 )
 
@@ -372,7 +372,7 @@ def _run_graph_index(manager: PipelineJobManager, job: PipelineJob) -> None:
 
         from foundation.config import config as _config
         from foundation.engine.graph.factory import GraphStorageFactory
-        from foundation.graph.graph_vector_index import GraphVectorIndex
+        from foundation.graph_pipeline.index.vector_index import GraphVectorIndex
         from server.services.retrieval.search_service import create_embed_fn
         from foundation.services.artifact_registry_service import (
             ArtifactRegistryService,
@@ -542,7 +542,7 @@ async def _run_graph_sync(
 ) -> dict:
     """多产物文档级同步：plan（skip/build/rebuild/cleanup）→ 执行 → 聚合结果。"""
     from foundation.engine.graph.factory import GraphStorageFactory
-    from foundation.graph.graph_sync_service import (
+    from foundation.graph_pipeline.build.sync import (
         GraphSyncService,
         load_build_states,
         plan_sync,

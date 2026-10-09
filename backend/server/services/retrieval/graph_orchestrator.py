@@ -17,7 +17,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-from foundation.graph.pipeline_steps import (
+from foundation.pipeline_steps import (
     DEFAULT_RETRIEVAL_MODE,
     build_mode_context,
 )
@@ -146,7 +146,7 @@ async def _build_keyword_service(session: Any, resolved: Any) -> Optional[Any]:
     try:
         from sqlalchemy.ext.asyncio import async_sessionmaker
 
-        from foundation.graph.llm_response_cache import (
+        from foundation.graph_pipeline.build.llm_cache import (
             LlmResponseCache,
         )
         from server.services.retrieval.graph_keyword_extract import (

@@ -126,7 +126,7 @@ class BuildState:
 
 def load_build_states(collection_name: str) -> Dict[str, BuildState]:
     """从 PG（graph_build_state 表）加载该作用域的全部构建状态，键为 doc_key。"""
-    from foundation.graph.build_state_store import get_build_states
+    from foundation.graph_pipeline.state.build_state import get_build_states
 
     rows = get_build_states(collection_name) or {}
     return {
@@ -328,7 +328,7 @@ class GraphSyncService:
         if not keep_state and not self.service.dry_run:
             import asyncio
 
-            from foundation.graph.build_state_store import delete_build_state
+            from foundation.graph_pipeline.state.build_state import delete_build_state
 
             await asyncio.to_thread(delete_build_state, collection_name, item.doc_id)
 
@@ -358,7 +358,7 @@ class GraphSyncService:
             prompt_template_id=self.template_id or 0,
             built_at=datetime.now().isoformat(timespec="seconds"),
         )
-        from foundation.graph.build_state_store import upsert_build_state
+        from foundation.graph_pipeline.state.build_state import upsert_build_state
 
         await asyncio.to_thread(
             upsert_build_state, collection_name, item.doc_id, state.to_props()

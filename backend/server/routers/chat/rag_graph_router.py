@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.database import get_session
 from server.graph.flow_layout import build_flow_data
-from foundation.graph.pipeline_steps import MODE_PATH_SETS, mode_availability
+from foundation.pipeline_steps import MODE_PATH_SETS, mode_availability
 from foundation.models.qa_config_defaults import QAConfigDefaults
 
 router = APIRouter(prefix="/rag-graph", tags=["RAG 流程编排"])

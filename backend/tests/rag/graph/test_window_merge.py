@@ -2,7 +2,7 @@
 
 import pytest
 
-from foundation.graph.graph_extract_service import GraphExtractService
+from foundation.graph_pipeline.build.extract import GraphExtractService
 
 
 def _svc(**kw) -> GraphExtractService:
