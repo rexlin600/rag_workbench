@@ -1,0 +1,61 @@
+"""WebSearch 配置 CRUD 服务。
+
+实体持久化委托给 ``WebSearchConfigRepository``；运行时缓存失效留在本层。
+"""
+
+import logging
+from typing import Any, Dict, List, Optional
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from foundation.models.web_search_config import WebSearchConfig
+from foundation.repository.web_search_config import WebSearchConfigRepository
+from foundation.services.qa_config_resolver import invalidate_qa_config_cache
+
+logger = logging.getLogger(__name__)
+
+
+class WebSearchConfigCRUDService:
+    def __init__(self, session: AsyncSession):
+        self.repo = WebSearchConfigRepository(session)
+
+    @staticmethod
+    def _invalidate_runtime_caches() -> None:
+        """使 WebSearch 配置变更对下一次问答立即生效。"""
+        invalidate_qa_config_cache()
+
+    async def list_all(self, provider: Optional[str] = None) -> List[WebSearchConfig]:
+        return await self.repo.list_by_provider(provider)
+
+    async def get_by_id(self, config_id: int) -> Optional[WebSearchConfig]:
+        return await self.repo.get_by_id(config_id)
+
+    async def create(self, data: Dict[str, Any]) -> WebSearchConfig:
+        config = await self.repo.add(WebSearchConfig(**data))
+        self._invalidate_runtime_caches()
+        return config
+
+    async def update(self, config_id: int, data: Dict[str, Any]) -> Optional[WebSearchConfig]:
+        config = await self.repo.get_by_id(config_id)
+        if not config:
+            return None
+        config = await self.repo.update_fields(config, data)
+        self._invalidate_runtime_caches()
+        return config
+
+    async def toggle_enable(self, config_id: int, enable: bool) -> Optional[WebSearchConfig]:
+        config = await self.repo.get_by_id(config_id)
+        if not config:
+            return None
+        config.is_enabled = enable
+        config = await self.repo.save(config)
+        self._invalidate_runtime_caches()
+        return config
+
+    async def soft_delete(self, config_id: int) -> bool:
+        config = await self.repo.get_by_id(config_id)
+        if not config:
+            return False
+        ok = await self.repo.soft_delete(config)
+        self._invalidate_runtime_caches()
+        return ok

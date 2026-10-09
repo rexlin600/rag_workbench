@@ -1,0 +1,778 @@
+{
+ "version": 1,
+ "source": "Extracted from Tencent/WeKnora internal/models/providers (Apache-2.0); maintained as a reviewed static snapshot; see data/README.md",
+ "providers": {
+  "generic": {
+   "id": "generic",
+   "label": "Custom (OpenAI-compatible)",
+   "labels": {
+    "zh-CN": "自定义 (OpenAI兼容接口)"
+   },
+   "description": "Any OpenAI-compatible endpoint (vLLM, SGLang, Xinference, Ollama, ...)",
+   "model_types": [
+    "chat",
+    "embedding",
+    "rerank",
+    "vllm",
+    "asr"
+   ],
+   "default_base_urls": {},
+   "requires_auth": false,
+   "auth": "bearer",
+   "order": 0,
+   "extra_fields": [
+    {
+     "key": "score_scale",
+     "label": "Rerank score scale",
+     "type": "select",
+     "required": false,
+     "placeholder": "match the reranker actually deployed behind this endpoint"
+    },
+    {
+     "key": "truncate_prompt_tokens",
+     "label": "Rerank prompt truncation (vLLM)",
+     "type": "number",
+     "required": false,
+     "placeholder": "empty unless the backend rejects long documents"
+    }
+   ]
+  },
+  "aliyun": {
+   "id": "aliyun",
+   "label": "Alibaba Cloud DashScope",
+   "labels": {
+    "zh-CN": "阿里云 DashScope"
+   },
+   "description": "qwen-plus, qwen3.8-max, deepseek-v4-pro, text-embedding-v4, gte-rerank-v2, etc.",
+   "website": "https://bailian.console.aliyun.com",
+   "model_types": [
+    "chat",
+    "embedding",
+    "rerank",
+    "vllm",
+    "asr"
+   ],
+   "default_base_urls": {
+    "chat": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    "embedding": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    "rerank": "https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank",
+    "vllm": "https://dashscope.aliyuncs.com/compatible-mode/v1"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 10,
+   "url_patterns": [
+    "dashscope.aliyuncs.com"
+   ],
+   "api_key_env_default": "DASHSCOPE_API_KEY"
+  },
+  "zhipu": {
+   "id": "zhipu",
+   "label": "Zhipu BigModel",
+   "labels": {
+    "zh-CN": "智谱 BigModel"
+   },
+   "description": "glm-5.3, glm-5.2, glm-4.7, embedding-3, rerank; Anthropic-compatible facade at ZhipuAnthropicBaseURL",
+   "website": "https://open.bigmodel.cn",
+   "model_types": [
+    "chat",
+    "embedding",
+    "rerank",
+    "vllm",
+    "asr"
+   ],
+   "default_base_urls": {
+    "chat": "https://open.bigmodel.cn/api/paas/v4",
+    "embedding": "https://open.bigmodel.cn/api/paas/v4",
+    "rerank": "https://open.bigmodel.cn/api/paas/v4/rerank",
+    "vllm": "https://open.bigmodel.cn/api/paas/v4"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 11,
+   "url_patterns": [
+    "open.bigmodel.cn",
+    "zhipu"
+   ],
+   "api_key_env_default": "ZHIPUAI_API_KEY"
+  },
+  "volcengine": {
+   "id": "volcengine",
+   "label": "Volcengine Ark",
+   "labels": {
+    "zh-CN": "火山引擎 Volcengine"
+   },
+   "description": "doubao-seed-2-1-pro-260628, deepseek-v4-pro-ga-260813, doubao-embedding-vision-250615, doubao-seed-rerank, etc.",
+   "website": "https://console.volcengine.com/ark",
+   "model_types": [
+    "chat",
+    "embedding",
+    "rerank",
+    "vllm"
+   ],
+   "default_base_urls": {
+    "chat": "https://ark.cn-beijing.volces.com/api/v3",
+    "embedding": "https://ark.cn-beijing.volces.com/api/v3/embeddings/multimodal",
+    "rerank": "https://api-knowledgebase.mlp.cn-beijing.volces.com",
+    "vllm": "https://ark.cn-beijing.volces.com/api/v3"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 12,
+   "url_patterns": [
+    "volces.com",
+    "volcengine"
+   ],
+   "extra_fields": [
+    {
+     "key": "secret_key",
+     "label": "Secret Key",
+     "type": "password",
+     "required": true,
+     "placeholder": "Volcengine IAM secret key (the API Key field holds the access key)"
+    },
+    {
+     "key": "region",
+     "label": "Region",
+     "type": "string",
+     "required": false,
+     "default": "cn-beijing",
+     "placeholder": "cn-beijing"
+    },
+    {
+     "key": "instruction",
+     "label": "Rerank Instruction",
+     "type": "string",
+     "required": false,
+     "default": "Whether the document answers the query or matches the content retrieval intent",
+     "placeholder": "Instruction passed to the rerank model"
+    }
+   ],
+   "api_key_env_default": "ARK_API_KEY"
+  },
+  "hunyuan": {
+   "id": "hunyuan",
+   "label": "Tencent Hunyuan",
+   "labels": {
+    "zh-CN": "腾讯混元 Hunyuan"
+   },
+   "description": "hunyuan-t1-latest, hunyuan-turbos-latest, hunyuan-a13b, hunyuan-embedding, etc.",
+   "website": "https://cloud.tencent.com/product/hunyuan",
+   "model_types": [
+    "chat",
+    "embedding"
+   ],
+   "default_base_urls": {
+    "chat": "https://api.hunyuan.cloud.tencent.com/v1",
+    "embedding": "https://api.hunyuan.cloud.tencent.com/v1"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 13,
+   "url_patterns": [
+    "hunyuan.cloud.tencent.com"
+   ],
+   "api_key_env_default": "HUNYUAN_API_KEY"
+  },
+  "siliconflow": {
+   "id": "siliconflow",
+   "label": "SiliconFlow",
+   "labels": {
+    "zh-CN": "硅基流动 SiliconFlow"
+   },
+   "description": "deepseek-ai/DeepSeek-V4-Pro, zai-org/GLM-5.2, Qwen/Qwen3.5-397B-A17B, BAAI/bge-m3, etc.",
+   "website": "https://cloud.siliconflow.cn",
+   "model_types": [
+    "chat",
+    "embedding",
+    "rerank",
+    "vllm",
+    "asr"
+   ],
+   "default_base_urls": {
+    "chat": "https://api.siliconflow.cn/v1",
+    "embedding": "https://api.siliconflow.cn/v1",
+    "rerank": "https://api.siliconflow.cn/v1",
+    "vllm": "https://api.siliconflow.cn/v1",
+    "asr": "https://api.siliconflow.cn/v1"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 14,
+   "url_patterns": [
+    "siliconflow.cn"
+   ],
+   "api_key_env_default": "SILICONFLOW_API_KEY"
+  },
+  "minimax": {
+   "id": "minimax",
+   "label": "MiniMax",
+   "labels": {
+    "zh-CN": "MiniMax"
+   },
+   "description": "MiniMax-M3, MiniMax-M2.7, MiniMax-M2.7-highspeed, etc. Global endpoint MinimaxGlobalBaseURL; Anthropic-compatible facade MinimaxAnthropicBaseURL",
+   "website": "https://platform.minimaxi.com",
+   "model_types": [
+    "chat",
+    "asr"
+   ],
+   "default_base_urls": {
+    "chat": "https://api.minimaxi.com/v1"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 16,
+   "url_patterns": [
+    "minimax.io",
+    "minimaxi.com"
+   ],
+   "api_key_env_default": "MINIMAX_API_KEY"
+  },
+  "moonshot": {
+   "id": "moonshot",
+   "label": "Moonshot AI",
+   "labels": {
+    "zh-CN": "月之暗面 Moonshot"
+   },
+   "description": "kimi-k3, kimi-k2.7-code, kimi-k2.7-code-highspeed, kimi-k2.6",
+   "website": "https://platform.kimi.com",
+   "model_types": [
+    "chat",
+    "vllm"
+   ],
+   "default_base_urls": {
+    "chat": "https://api.moonshot.ai/v1",
+    "vllm": "https://api.moonshot.ai/v1"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 17,
+   "url_patterns": [
+    "moonshot.ai",
+    "moonshot.cn"
+   ],
+   "api_key_env_default": "MOONSHOT_API_KEY"
+  },
+  "mimo": {
+   "id": "mimo",
+   "label": "Xiaomi MiMo",
+   "labels": {
+    "zh-CN": "小米 MiMo"
+   },
+   "description": "mimo-v2.5-pro, mimo-v2.5",
+   "website": "https://platform.xiaomimimo.com",
+   "model_types": [
+    "chat",
+    "asr"
+   ],
+   "default_base_urls": {
+    "chat": "https://api.xiaomimimo.com/v1"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 18,
+   "url_patterns": [
+    "xiaomimimo.com"
+   ],
+   "api_key_env_default": "MIMO_API_KEY"
+  },
+  "modelscope": {
+   "id": "modelscope",
+   "label": "ModelScope",
+   "labels": {
+    "zh-CN": "魔搭 ModelScope"
+   },
+   "description": "Qwen/Qwen3-235B-A22B-Instruct-2507, ZhipuAI/GLM-4.6, Qwen/Qwen3-Embedding-8B, etc.",
+   "website": "https://modelscope.cn",
+   "model_types": [
+    "chat",
+    "embedding",
+    "vllm"
+   ],
+   "default_base_urls": {
+    "chat": "https://api-inference.modelscope.cn/v1",
+    "embedding": "https://api-inference.modelscope.cn/v1",
+    "vllm": "https://api-inference.modelscope.cn/v1"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 19,
+   "url_patterns": [
+    "modelscope.cn"
+   ],
+   "api_key_env_default": "MODELSCOPE_API_KEY"
+  },
+  "qianfan": {
+   "id": "qianfan",
+   "label": "Baidu Qianfan",
+   "labels": {
+    "zh-CN": "百度千帆 Baidu Cloud"
+   },
+   "description": "ernie-5.0-thinking-preview, ernie-4.5-turbo-128k, embedding-v1, bce-reranker-base, etc.",
+   "website": "https://console.bce.baidu.com/qianfan",
+   "model_types": [
+    "chat",
+    "embedding",
+    "rerank",
+    "vllm"
+   ],
+   "default_base_urls": {
+    "chat": "https://qianfan.baidubce.com/v2",
+    "embedding": "https://qianfan.baidubce.com/v2",
+    "rerank": "https://qianfan.baidubce.com/v2",
+    "vllm": "https://qianfan.baidubce.com/v2"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 20,
+   "url_patterns": [
+    "qianfan.baidubce.com",
+    "baidubce.com"
+   ],
+   "api_key_env_default": "QIANFAN_API_KEY"
+  },
+  "qiniu": {
+   "id": "qiniu",
+   "label": "Qiniu Cloud",
+   "labels": {
+    "zh-CN": "七牛云 Qiniu"
+   },
+   "description": "deepseek/deepseek-v3.2-251201, z-ai/glm-4.7, qwen3.5-397b-a17b, etc.",
+   "website": "https://portal.qiniu.com/ai-inference",
+   "model_types": [
+    "chat"
+   ],
+   "default_base_urls": {
+    "chat": "https://api.qnaigc.com/v1"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 21,
+   "url_patterns": [
+    "qiniuapi.com",
+    "qiniu",
+    "qnaigc.com",
+    "modelink.ai"
+   ],
+   "api_key_env_default": "QINIU_API_KEY"
+  },
+  "longcat": {
+   "id": "longcat",
+   "label": "LongCat AI",
+   "labels": {
+    "zh-CN": "美团 LongCat"
+   },
+   "description": "LongCat-2.0",
+   "website": "https://longcat.chat/platform",
+   "model_types": [
+    "chat"
+   ],
+   "default_base_urls": {
+    "chat": "https://api.longcat.chat/openai/v1"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 22,
+   "url_patterns": [
+    "longcat.chat"
+   ],
+   "api_key_env_default": "LONGCAT_API_KEY"
+  },
+  "lkeap": {
+   "id": "lkeap",
+   "label": "Tencent Cloud LKEAP",
+   "labels": {
+    "zh-CN": "腾讯云 LKEAP"
+   },
+   "description": "deepseek-v3.2, deepseek-v3.1-terminus, deepseek-r1-0528, lke-reranker-base",
+   "website": "https://cloud.tencent.com/product/lkeap",
+   "model_types": [
+    "chat",
+    "rerank"
+   ],
+   "default_base_urls": {
+    "chat": "https://api.lkeap.cloud.tencent.com/v1",
+    "rerank": "https://lkeap.tencentcloudapi.com"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 23,
+   "url_patterns": [
+    "lkeap.cloud.tencent.com",
+    "api.lkeap",
+    "lkeap.tencentcloudapi.com"
+   ],
+   "extra_fields": [
+    {
+     "key": "secret_key",
+     "label": "Secret Key",
+     "type": "password",
+     "required": true,
+     "placeholder": "Tencent Cloud SecretKey (the API Key field holds the SecretId)"
+    },
+    {
+     "key": "region",
+     "label": "Region",
+     "type": "select",
+     "required": false,
+     "default": "ap-guangzhou",
+     "placeholder": "ap-guangzhou"
+    }
+   ],
+   "api_key_env_default": "LKEAP_API_KEY"
+  },
+  "deepseek": {
+   "id": "deepseek",
+   "label": "DeepSeek",
+   "labels": {
+    "zh-CN": "DeepSeek 深度求索"
+   },
+   "description": "deepseek-flash, deepseek-v4-pro",
+   "website": "https://platform.deepseek.com",
+   "model_types": [
+    "chat"
+   ],
+   "default_base_urls": {
+    "chat": "https://api.deepseek.com/v1"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 30,
+   "url_patterns": [
+    "api.deepseek.com"
+   ],
+   "api_key_env_default": "DEEPSEEK_API_KEY"
+  },
+  "openai": {
+   "id": "openai",
+   "label": "OpenAI",
+   "labels": {
+    "zh-CN": "OpenAI"
+   },
+   "description": "gpt-6-astra, gpt-5.6-sol, gpt-5.5, gpt-4.1, text-embedding-3-large, etc.",
+   "website": "https://developers.openai.com",
+   "model_types": [
+    "chat",
+    "embedding",
+    "vllm",
+    "asr"
+   ],
+   "default_base_urls": {
+    "chat": "https://api.openai.com/v1",
+    "embedding": "https://api.openai.com/v1",
+    "vllm": "https://api.openai.com/v1",
+    "asr": "https://api.openai.com/v1"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 30,
+   "url_patterns": [
+    "api.openai.com"
+   ],
+   "api_key_env_default": "OPENAI_API_KEY"
+  },
+  "azure_openai": {
+   "id": "azure_openai",
+   "label": "Azure OpenAI",
+   "labels": {
+    "zh-CN": "Azure OpenAI"
+   },
+   "description": "gpt-4o, gpt-5, o3, text-embedding-3-large deployments, etc.",
+   "website": "https://ai.azure.com",
+   "model_types": [
+    "chat",
+    "embedding",
+    "vllm"
+   ],
+   "default_base_urls": {
+    "chat": "https://{resource}.openai.azure.com",
+    "embedding": "https://{resource}.openai.azure.com",
+    "vllm": "https://{resource}.openai.azure.com"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 31,
+   "url_patterns": [
+    "openai.azure.com"
+   ],
+   "extra_fields": [
+    {
+     "key": "api_version",
+     "label": "API Version (legacy deployments path)",
+     "type": "string",
+     "required": false,
+     "placeholder": "leave empty for /openai/v1, or e.g. 2025-04-01-preview"
+    }
+   ],
+   "api_key_env_default": "AZURE_OPENAI_API_KEY"
+  },
+  "anthropic": {
+   "id": "anthropic",
+   "label": "Anthropic",
+   "labels": {
+    "zh-CN": "Anthropic"
+   },
+   "description": "Claude models via the native Anthropic Messages API: claude-opus-5, claude-sonnet-5, claude-haiku-4-5, etc.",
+   "website": "https://console.anthropic.com",
+   "model_types": [
+    "chat"
+   ],
+   "default_base_urls": {
+    "chat": "https://api.anthropic.com/v1"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 32,
+   "url_patterns": [
+    "api.anthropic.com"
+   ],
+   "api_key_env_default": "ANTHROPIC_API_KEY"
+  },
+  "gemini": {
+   "id": "gemini",
+   "label": "Google Gemini",
+   "labels": {
+    "zh-CN": "Google Gemini"
+   },
+   "description": "gemini-3.8-flash, gemini-3.1-pro-preview, gemini-2.5-pro, gemini-embedding-2, etc. Native generateContent by default; set base_url to GeminiOpenAICompatBaseURL to keep the OpenAI-compatible protocol.",
+   "website": "https://aistudio.google.com",
+   "model_types": [
+    "chat",
+    "embedding"
+   ],
+   "default_base_urls": {
+    "chat": "https://generativelanguage.googleapis.com/v1beta",
+    "embedding": "https://generativelanguage.googleapis.com/v1beta"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 33,
+   "url_patterns": [
+    "generativelanguage.googleapis.com"
+   ],
+   "api_key_env_default": "GEMINI_API_KEY"
+  },
+  "openrouter": {
+   "id": "openrouter",
+   "label": "OpenRouter",
+   "labels": {
+    "zh-CN": "OpenRouter"
+   },
+   "description": "openai/gpt-5.5, anthropic/claude-opus-5, google/gemini-3.8-flash, deepseek/deepseek-v4-pro, etc.",
+   "website": "https://openrouter.ai",
+   "model_types": [
+    "chat",
+    "embedding",
+    "rerank",
+    "vllm",
+    "asr"
+   ],
+   "default_base_urls": {
+    "chat": "https://openrouter.ai/api/v1",
+    "embedding": "https://openrouter.ai/api/v1",
+    "rerank": "https://openrouter.ai/api/v1",
+    "vllm": "https://openrouter.ai/api/v1"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 40,
+   "url_patterns": [
+    "openrouter.ai"
+   ],
+   "api_key_env_default": "OPENROUTER_API_KEY"
+  },
+  "litellm": {
+   "id": "litellm",
+   "label": "LiteLLM",
+   "labels": {
+    "zh-CN": "LiteLLM"
+   },
+   "description": "Self-hosted LiteLLM proxy: one OpenAI-compatible endpoint to 100+ ",
+   "website": "https://docs.litellm.ai",
+   "model_types": [
+    "chat",
+    "embedding",
+    "rerank",
+    "vllm",
+    "asr"
+   ],
+   "default_base_urls": {
+    "chat": "http://your_litellm_proxy/v1",
+    "embedding": "http://your_litellm_proxy/v1",
+    "rerank": "http://your_litellm_proxy",
+    "vllm": "http://your_litellm_proxy/v1"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 41,
+   "url_patterns": [
+    "litellm"
+   ],
+   "extra_fields": [
+    {
+     "key": "score_scale",
+     "label": "Rerank score scale",
+     "type": "select",
+     "required": false,
+     "placeholder": "match the reranker actually deployed behind this endpoint"
+    }
+   ],
+   "api_key_env_default": "LITELLM_API_KEY"
+  },
+  "requesty": {
+   "id": "requesty",
+   "label": "Requesty",
+   "labels": {
+    "zh-CN": "Requesty"
+   },
+   "description": "openai/gpt-5.5, anthropic/claude-opus-5, google/gemini-3.1-pro-preview, zai/glm-5.2, etc.",
+   "website": "https://requesty.ai",
+   "model_types": [
+    "chat",
+    "embedding",
+    "vllm",
+    "asr"
+   ],
+   "default_base_urls": {
+    "chat": "https://router.requesty.ai/v1",
+    "embedding": "https://router.requesty.ai/v1",
+    "vllm": "https://router.requesty.ai/v1"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 42,
+   "url_patterns": [
+    "router.requesty.ai",
+    "requesty.ai"
+   ],
+   "api_key_env_default": "REQUESTY_API_KEY"
+  },
+  "jina": {
+   "id": "jina",
+   "label": "Jina AI",
+   "labels": {
+    "zh-CN": "Jina"
+   },
+   "description": "jina-embeddings-v5-text-small, jina-embeddings-v4, jina-reranker-v3.5, jina-reranker-m0, etc.",
+   "website": "https://jina.ai",
+   "model_types": [
+    "embedding",
+    "rerank"
+   ],
+   "default_base_urls": {
+    "embedding": "https://api.jina.ai/v1",
+    "rerank": "https://api.jina.ai/v1"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 50,
+   "url_patterns": [
+    "api.jina.ai"
+   ],
+   "api_key_env_default": "JINA_API_KEY"
+  },
+  "nvidia": {
+   "id": "nvidia",
+   "label": "NVIDIA",
+   "labels": {
+    "zh-CN": "NVIDIA"
+   },
+   "description": "nvidia/nemotron-3-ultra-550b-a55b, deepseek-ai/deepseek-v4-pro-0813, nvidia/nemotron-3-embed-1b, nvidia/nv-rerankqa-mistral-4b-v3, etc.",
+   "website": "https://build.nvidia.com",
+   "model_types": [
+    "chat",
+    "embedding",
+    "rerank",
+    "vllm"
+   ],
+   "default_base_urls": {
+    "chat": "https://integrate.api.nvidia.com/v1",
+    "embedding": "https://integrate.api.nvidia.com/v1",
+    "rerank": "https://ai.api.nvidia.com/v1/retrieval/nvidia/reranking",
+    "vllm": "https://integrate.api.nvidia.com/v1"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 51,
+   "url_patterns": [
+    "nvidia.com"
+   ],
+   "api_key_env_default": "NVIDIA_API_KEY"
+  },
+  "novita": {
+   "id": "novita",
+   "label": "Novita AI",
+   "labels": {
+    "zh-CN": "Novita AI"
+   },
+   "description": "moonshotai/kimi-k3, zai-org/glm-5.2, deepseek/deepseek-v4-pro, qwen/qwen3-embedding-0.6b, etc.",
+   "website": "https://novita.ai",
+   "model_types": [
+    "chat",
+    "embedding",
+    "rerank",
+    "vllm"
+   ],
+   "default_base_urls": {
+    "chat": "https://api.novita.ai/openai/v1",
+    "embedding": "https://api.novita.ai/openai/v1",
+    "rerank": "https://api.novita.ai/openai/v1",
+    "vllm": "https://api.novita.ai/openai/v1"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 52,
+   "url_patterns": [
+    "api.novita.ai",
+    "novita.ai"
+   ],
+   "api_key_env_default": "NOVITA_API_KEY"
+  },
+  "gpustack": {
+   "id": "gpustack",
+   "label": "GPUStack",
+   "labels": {
+    "zh-CN": "GPUStack"
+   },
+   "description": "Choose your deployed model on GPUStack",
+   "website": "https://gpustack.ai",
+   "model_types": [
+    "chat",
+    "embedding",
+    "rerank",
+    "vllm",
+    "asr"
+   ],
+   "default_base_urls": {
+    "chat": "http://your_gpustack_server_url/v1",
+    "embedding": "http://your_gpustack_server_url/v1",
+    "rerank": "http://your_gpustack_server_url/v1",
+    "vllm": "http://your_gpustack_server_url/v1",
+    "asr": "http://your_gpustack_server_url/v1"
+   },
+   "requires_auth": true,
+   "auth": "bearer",
+   "order": 60,
+   "url_patterns": [
+    "gpustack"
+   ],
+   "extra_fields": [
+    {
+     "key": "score_scale",
+     "label": "Rerank score scale",
+     "type": "select",
+     "required": false,
+     "placeholder": "match the reranker actually deployed behind this endpoint"
+    },
+    {
+     "key": "truncate_prompt_tokens",
+     "label": "Rerank prompt truncation (vLLM)",
+     "type": "number",
+     "required": false,
+     "placeholder": "empty unless the backend rejects long documents"
+    }
+   ],
+   "api_key_env_default": "GPUSTACK_API_KEY"
+  }
+ }
+}

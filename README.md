@@ -151,10 +151,10 @@ flowchart TB
 | Attu | `zilliz/attu:v3.0.0` | 8005 | Milvus Web 控制台 |
 | MinIO | `minio/minio` | 9001 | Milvus 对象存储 |
 
-数据库账号、密码与端口与 `src/rag_workbench/.env` 对齐（`infra.sh` 通过 `--env-file` 显式传入）。容器运行中如需重置种子数据：`./scripts/infra.sh init-db`。
+数据库账号、密码与端口与 `backend/.env` 对齐（`infra.sh` 通过 `--env-file` 显式传入）。容器运行中如需重置种子数据：`./scripts/infra.sh init-db`。
 
 > [!NOTE]
-> 请统一用 `./scripts/infra.sh` 管理容器 —— 它会读取 `src/rag_workbench/.env` 并把凭据交给 Compose。
+> 请统一用 `./scripts/infra.sh` 管理容器 —— 它会读取 `backend/.env` 并把凭据交给 Compose。
 > 若绕过脚本直接执行裸 `docker compose up`，Compose 会改用 `docker-compose.yml` 里的**内置默认值**（当前与 `.env` 一致，均为 `postgres/123456`、5432、19530 等）。一旦你在 `.env` 里自定义过密码或端口，裸跑就会与后端配置不一致，此时务必改用脚本。
 
 **不使用 Docker 时**，手工建库：
@@ -171,7 +171,7 @@ psql -d rag_workbench -f sql/init.sql
 
 ```bash
 # 终端 1 — 后端 API（:8080），同时拉起 eval worker
-src/rag_workbench/start-local.sh
+backend/start-local.sh
 
 # 终端 2 — 前端（:9999）
 web/start-local.sh
@@ -192,7 +192,7 @@ web/start-local.sh
 ## 配置
 
 ```bash
-cp src/rag_workbench/.env.example src/rag_workbench/.env
+cp backend/.env.example backend/.env
 ```
 
 > [!IMPORTANT]
@@ -205,7 +205,7 @@ cp src/rag_workbench/.env.example src/rag_workbench/.env
 
 **端口与 API 地址只在后端 `.env` 声明一处**，前端不维护自己的 `.env` —— `web/vite.config.ts` 会自动读取并派生：
 
-| 后端 `src/rag_workbench/.env` | 前端用途 |
+| 后端 `backend/.env` | 前端用途 |
 | --- | --- |
 | `PORT` | 派生 API 地址 `http://127.0.0.1:<PORT>`，供 dev 代理 target 与 axios `baseURL` 使用 |
 | `FRONTEND_PORT` | Vite dev server 监听端口 |
@@ -256,7 +256,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/document-qa/search \
 ## 测试
 
 ```bash
-cd src/rag_workbench
+cd backend
 uv run pytest
 ```
 
@@ -283,7 +283,7 @@ rag_workbench/
 ├── sql/
 │   ├── schema.sql           # 仅 DDL（业务表统一在 public）
 │   └── init.sql             # 仅目录型种子
-├── src/rag_workbench/
+├── backend/
 │   ├── core/                # 配置、数据库、缓存、限流、中间件、日志
 │   ├── engine/              # 加载 / 切块 / 嵌入 / 向量 / 精排 / 稀疏 / 图 / LLM / 评测
 │   ├── models/              # 共享 ORM

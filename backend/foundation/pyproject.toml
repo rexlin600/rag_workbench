@@ -1,0 +1,117 @@
+[project]
+name = "foundation"
+version = "0.1.0"
+description = "RAG Workbench 共享基座：配置、数据库、ORM 模型、引擎能力、provider 插件、仓储"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    # ORM / DB
+    "sqlmodel>=0.0.16",
+    "sqlalchemy[asyncio]>=2.0.0",
+    "greenlet>=3.0.0",
+    "asyncpg>=0.29",
+    "psycopg2-binary>=2.9.0",
+    # 数据模型
+    "pydantic[email]>=2.0",
+    "email-validator>=2.3.0",
+    # 工具
+    "python-dotenv>=1.0.1",
+    "orjson>=3.9.15",
+    "pyyaml==6.0.1",
+    "ruamel.yaml>=0.18.0",
+    "redis>=5.0.0",
+    # 日志
+    "loguru>=0.7.3",
+    "structlog>=24.1.0",
+    # HTTP
+    "requests>=2.31.0",
+    "httpx>=0.27",
+    # LangChain / LangGraph
+    "langchain-core>=0.3",
+    "langgraph>=0.2",
+    "langchain-community>=0.4.2",
+    "langchain-openai>=0.3",
+    "langchain-text-splitters>=0.0.1",
+    "langchain-experimental>=0.0.50",
+    "langchain-milvus>=0.1",
+    "langchain-chroma>=0.2.0",
+    # NLP / tokenizer（轻量）
+    "nltk>=3.8.0",
+    "tiktoken>=0.13.0",
+    "numpy>=1.26.4,<2.0",
+    "chardet>=7.4.3",
+    "jieba>=0.42.1",
+    "rank-bm25>=0.2.2",
+    # Cloud API（轻量 SDK）
+    "dashscope>=1.25.19",
+    "zai-sdk>=0.2.2",
+    # Vector DBs
+    "pymilvus>=2.5.0",
+    "dashvector>=1.0.23",
+    "chromadb>=1.5.9",
+    "vikingdb-python-sdk>=0.1.9",
+    # Graph DB
+    "neo4j>=5.0",
+]
+
+[project.optional-dependencies]
+# 文档解析重依赖：仅 ingest（与可选本地嵌入的 server）需要
+parsing = [
+    "docx2txt>=0.9",
+    "pymupdf>=1.27.2.3",
+    "jq>=1.11.0",
+    "unstructured>=0.18.32",
+    "openpyxl>=3.1.5",
+    "pandas>=2.3.3",
+    "python-docx>=1.2.0",
+    "python-pptx>=1.0.2",
+    "markdown>=3.10.2",
+    "lxml>=6.1.1",
+    "pdfminer-six>=20251230",
+    "beautifulsoup4>=4.14.3",
+    "pymupdf4llm>=0.1.13",
+    "pymupdf-layout>=0.1.0",
+    "pdfplumber>=0.10.0",
+    "xlrd>=2.0.1",
+    "msoffcrypto-tool>=5.0.0",
+]
+# OCR 重依赖：仅 ingest 需要
+ocr = [
+    "unstructured-inference>=0.7.0",
+    "unstructured-pytesseract>=0.3.10",
+    "pytesseract>=0.3.10",
+    "opencv-python-headless>=4.8.0",
+    "onnx>=1.15.0",
+    "onnxruntime>=1.19.0,<1.23; sys_platform != 'darwin' or platform_machine == 'arm64'",
+    "pdf2image>=1.16.0",
+    "pi-heif>=0.16.0",
+    "ml-dtypes>=0.5.0",
+]
+# 本地嵌入重依赖：ingest 必装；server 可选（仅在配置 huggingface 本地嵌入时）
+local-embed = [
+    "transformers==4.47.1",
+    "tokenizers>=0.15.0",
+    "sentencepiece>=0.1.99",
+    "protobuf>=4.25.0",
+    "safetensors>=0.4.0",
+    "sentence-transformers>=3.0",
+    "huggingface-hub>=0.20",
+    "torch==2.6.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "torchvision==0.21.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "torchaudio==2.6.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "torch==2.2.2; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "torchvision==0.17.2; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "torchaudio==2.2.2; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "torch==2.6.0; sys_platform == 'linux'",
+    "torchvision==0.21.0; sys_platform == 'linux'",
+    "torchaudio==2.6.0; sys_platform == 'linux'",
+    "torch==2.6.0; sys_platform == 'win32'",
+    "torchvision==0.21.0; sys_platform == 'win32'",
+    "torchaudio==2.6.0; sys_platform == 'win32'",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["."]

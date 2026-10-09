@@ -1,0 +1,43 @@
+# RAG Workbench — uv workspace 根（虚拟根，无自身代码）
+# 四个服务包平铺在仓库根：foundation / server / ingest / benchmark
+[tool.uv.workspace]
+members = ["foundation", "server", "ingest", "benchmark"]
+
+[[tool.uv.index]]
+name = "tuna"
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+default = true
+
+[tool.uv]
+constraint-dependencies = ["llvmlite>=0.43.0,<0.44.0", "cbor2<6", "bcrypt>=3.1.5,<4.1"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "anyio>=3.7.1",
+    "black>=24.0",
+    "ruff>=0.14.10",
+    "mypy>=1.0.0",
+    "pytest-cov>=5.0",
+    "fakeredis>=2.0",
+    "vulture>=2.14",
+    "aioredis>=2.0.1",
+    "aiosqlite>=0.22.1",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+python_files = "test_*.py"
+pythonpath = ["."]
+filterwarnings = [
+    "ignore:builtin type SwigPyPacked has no __module__ attribute:DeprecationWarning",
+    "ignore:builtin type SwigPyObject has no __module__ attribute:DeprecationWarning",
+    "ignore:builtin type Swigvarlink has no __module__ attribute:DeprecationWarning",
+    "ignore:'crypt' is deprecated and slated for removal in Python 3.13:DeprecationWarning",
+    "ignore:Field name \"schema\" in \".*\" shadows an attribute in parent \"BaseModel\":UserWarning",
+    "ignore:The 'app' shortcut is now deprecated.*:DeprecationWarning",
+    "ignore:LangchainLLMWrapper is deprecated.*:DeprecationWarning",
+    "ignore:LangchainEmbeddingsWrapper is deprecated.*:DeprecationWarning",
+]

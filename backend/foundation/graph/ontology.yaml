@@ -1,0 +1,47 @@
+# =============================================================================
+# 图谱抽取词表（扁平、单层）
+#
+# 结构：
+#   entity_types:   [{label, description, examples, pack, required}]
+#   relation_types: [{label, description, source_hint, target_hint, pack, required}]
+#
+# 定位：本文件是「DB 词表为空 / 不可用时的代码兜底」；运行时事实源是
+#       graph_schema_type 表（结构见 sql/schema.sql，种子见 sql/init.sql）。
+#       DB 全局预设（collection_name=''）直接生效，本库以 collection_name=<库> 稀疏覆盖。
+#
+# 原则：
+#   1. 实体类型可枚举、关系谓词不枚举：关系词表仅作提示词引导，不做闸门。
+#   2. 越界实体不丢弃：打 type_out_of_schema 标记并保留（策略 keep/fallback 可配）。
+#   3. 每类都带 description（注入 prompt 的术语表），示例用于消歧。
+#   4. 时间只把「可复用时间段」节点化（时期），精确时间走属性。
+#
+# 设计依据：Neo4j POLE+O / Microsoft GraphRAG（关系不枚举 + prompt-tune）/
+#           LightRAG（few-shot + 描述）/ create-context-graph（ontology description）。
+# =============================================================================
+version: "2.0"
+
+entity_types:
+  - {label: 人物, pack: base, required: true, description: 自然人、虚构角色、以姓名或角色被提及的人, examples: [李强, 王毅, 韩立]}
+  - {label: 组织, pack: base, required: true, description: 公司、政府机构、部门、团体、势力, examples: [水利部, 国务院, 七玄门]}
+  - {label: 地点, pack: base, required: true, description: 地理区域、场所、建筑、行政区, examples: [北京, 人民大会堂, 乌克兰]}
+  - {label: 事件, pack: base, required: true, description: 会议、活动、事故、交易、沟通、时段, examples: [国务院常务会议]}
+  - {label: 物品, pack: base, required: true, description: 文档、法规、软件、产品、资金、器物（主兜底类）, examples: ["《互联网信息服务管理办法》", APP]}
+  - {label: 概念, pack: base, required: true, description: 术语、方法、指标、抽象概念, examples: [同比增长, 跨境结算]}
+  - {label: 其他, pack: base, required: true, description: 以上都不属于时的兜底，禁止因无法归类而丢弃, examples: []}
+  - {label: 时期, pack: base, required: true, description: 有跨度、可复用的时间段（年份/五年规划/历史时期），仅经关系挂载, examples: [2023年, 十四五, 抗战时期]}
+
+relation_types:
+  - {label: 任职, pack: base, required: true, description: 人物在组织中担任职务, source_hint: [人物], target_hint: [组织]}
+  - {label: 参与, pack: base, required: true, description: 人物或组织参与某事件, source_hint: [人物, 组织], target_hint: [事件]}
+  - {label: 位于, pack: base, required: true, description: 实体所处地点（防孤儿容器关系）, source_hint: [组织, 物品, 事件], target_hint: [地点]}
+  - {label: 属于, pack: base, required: true, description: 从属与包含（核心防孤儿容器关系）, source_hint: [物品, 组织, 事件], target_hint: [物品, 组织]}
+  - {label: 拥有, pack: base, required: true, description: 持有或拥有某物, source_hint: [人物, 组织], target_hint: [物品]}
+  - {label: 发布, pack: base, required: true, description: 发布文件、政策或产品, source_hint: [组织], target_hint: [物品]}
+  - {label: 处于, pack: base, required: true, description: 事件/物品/人物所属时期, source_hint: [事件, 物品, 人物], target_hint: [时期]}
+  - {label: 引用, pack: common, description: 文档之间的引用与依据, source_hint: [物品], target_hint: [物品]}
+  - {label: 合作, pack: common, description: 组织或个人之间的合作, source_hint: [组织, 人物], target_hint: [组织, 人物]}
+  - {label: 隶属, pack: common, description: 组织或人物隶属于上级组织, source_hint: [组织, 人物], target_hint: [组织]}
+  - {label: 会见, pack: common, description: 人物之间的会见会谈, source_hint: [人物], target_hint: [人物]}
+  - {label: 访问, pack: common, description: 人物出访某地或某组织, source_hint: [人物, 组织], target_hint: [地点, 组织]}
+  - {label: 签署, pack: common, description: 签署协议或文件, source_hint: [组织, 人物], target_hint: [物品]}
+  - {label: 出席, pack: common, description: 人物出席活动, source_hint: [人物], target_hint: [事件]}

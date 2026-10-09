@@ -1,0 +1,52 @@
+"""Embedding 配置 CRUD 服务。
+
+实体持久化委托给 ``EmbeddingConfigRepository``。
+"""
+
+import logging
+from typing import Any, Dict, List, Optional
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from foundation.models.embedding_config import EmbeddingConfig
+from foundation.repository.embedding_config import EmbeddingConfigRepository
+
+logger = logging.getLogger(__name__)
+
+
+class EmbeddingConfigCRUDService:
+    def __init__(self, session: AsyncSession):
+        self.repo = EmbeddingConfigRepository(session)
+
+    async def list_all(self, provider: Optional[str] = None) -> List[EmbeddingConfig]:
+        return await self.repo.list_by_provider(provider)
+
+    async def get_by_provider_and_model(
+        self, provider: str, model_name: str
+    ) -> Optional[EmbeddingConfig]:
+        return await self.repo.get_by_provider_and_model(provider, model_name)
+
+    async def get_by_id(self, config_id: int) -> Optional[EmbeddingConfig]:
+        return await self.repo.get_by_id(config_id)
+
+    async def create(self, data: Dict[str, Any]) -> EmbeddingConfig:
+        return await self.repo.add(EmbeddingConfig(**data))
+
+    async def update(self, config_id: int, data: Dict[str, Any]) -> Optional[EmbeddingConfig]:
+        config = await self.repo.get_by_id(config_id)
+        if not config:
+            return None
+        return await self.repo.update_fields(config, data)
+
+    async def toggle_enable(self, config_id: int, enable: bool) -> Optional[EmbeddingConfig]:
+        config = await self.repo.get_by_id(config_id)
+        if not config:
+            return None
+        config.is_enabled = enable
+        return await self.repo.save(config)
+
+    async def soft_delete(self, config_id: int) -> bool:
+        config = await self.repo.get_by_id(config_id)
+        if not config:
+            return False
+        return await self.repo.soft_delete(config)

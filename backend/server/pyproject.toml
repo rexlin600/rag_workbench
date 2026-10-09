@@ -1,0 +1,30 @@
+[project]
+name = "server"
+version = "0.1.0"
+description = "RAG Workbench 核心服务：唯一 HTTP 网关（配置 / 编排 / 问答 / 检索）"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    "foundation",
+    # Web
+    "fastapi>=0.110.0",
+    "scalar-fastapi>=1.0",
+    "uvicorn[standard]>=0.27.0",
+    "python-multipart>=0.0.9",
+    # Auth
+    "python-jose[cryptography]>=3.3.0",
+    "bcrypt>=4.0.0,<5.0.0",
+]
+
+[project.optional-dependencies]
+# 仅在配置了 huggingface 本地嵌入检索时需要
+local-embed = ["foundation[local-embed]"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["."]
+
+[tool.uv.sources]
+foundation = { workspace = true }
