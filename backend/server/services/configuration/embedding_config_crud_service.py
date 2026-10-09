@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
-from foundation.repository.embedding_config import EmbeddingConfigRepository
+from foundation.domains.ai_config.repository.embedding_config import EmbeddingConfigRepository
 
 logger = logging.getLogger(__name__)
 

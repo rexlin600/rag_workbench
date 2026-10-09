@@ -6,7 +6,7 @@ from typing import List, Optional
 from sqlalchemy import select
 
 from foundation.domains.ai_config.models.web_search_config import WebSearchConfig
-from foundation.repository.base import BaseRepository
+from foundation.domains.ai_config.repository.base import BaseRepository
 
 
 class WebSearchConfigRepository(BaseRepository[WebSearchConfig]):
