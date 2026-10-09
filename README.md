@@ -280,21 +280,23 @@ npm run lint
 rag_workbench/
 ├── docker-compose.yml       # 基础环境（PostgreSQL / Redis / Neo4j / Milvus / Attu）
 ├── backend/                 # 后端 uv workspace（四个包，可独立部署）
-│   ├── foundation/          # 共享基座（叶子包，不依赖任何服务）
-│   │   ├── config/ database/ cache/ logger/ rate_limit/
-│   │   ├── engine/          # 加载 / 切块 / 嵌入 / 向量 / 精排 / BM25 / 图 / LLM / 联网检索
-│   │   ├── graph_pipeline/  # 图谱流水线：build（抽取/同步/清理）· ontology（词表）· state（状态）
-│   │   ├── provider_registry/      # 模型厂商注册：协议 / 厂商 / 目录 / 运行时
-│   │   ├── vector_store_registry/  # 向量库类型目录与连通探针
-│   │   ├── models/          # 共享 ORM
-│   │   ├── schemas/ services/ repository/
-│   │   └── pipeline_steps.py       # RAG 执行链路步骤与检索模式契约
-│   ├── server/              # 唯一 HTTP 网关：AI 配置 / 流水线编排 / 问答 / 检索
-│   │   ├── middleware.py openapi.py
-│   │   └── routers/ schemas/ services/ graph/
+│   ├── foundation/          # 共享基座（叶子包，不依赖任何服务，不得依赖 Web 框架）
+│   │   ├── engine/          # 能力层：加载 / 切块 / 嵌入 / 向量 / 精排 / 图 / LLM / BM25 / 联网检索
+│   │   │   └── providers/   #   模型厂商能力目录（协议 / 厂商 / 目录 / 运行时）
+│   │   ├── domains/         # 领域层：按业务领域组织 model / schema / service
+│   │   │   ├── ai_config/   #   AI 配置（LLM / 嵌入 / 重排 / 向量库 / 联网检索 / 提示词）+ 向量库类型目录
+│   │   │   ├── pipeline/    #   文档加工（load → chunk → embed → 写入）+ 集合 / 产物 / 任务
+│   │   │   ├── graph/       #   图谱（抽取 / 同步 / 词表 / 状态 / 索引 + 抽取期 LLM 缓存）
+│   │   │   ├── eval/        #   评测（评测集 / run / worker 认领 / RAGAS）
+│   │   │   └── qa/          #   问答（问答编排 / 检索 / 模式契约 / 步骤注册表 / 流程拓扑）
+│   │   ├── infra/           # 进程基础设施：配置 / 数据库 / 缓存 / 日志 / 限流 / 引导
+│   │   ├── services/        # 跨域服务基座：base_service + worker_lock
+│   │   └── utils/           # 跨域工具
+│   ├── server/              # 纯 HTTP 适配器：main / middleware / openapi / routers
+│   │   └── routers/         #   ai_config / pipeline / graph / eval / qa（对齐 5 个领域）
 │   ├── ingest/              # 文档加工与图谱构建 worker（python -m ingest）
 │   ├── benchmark/           # 评测与 RAGAS 评分 worker（python -m benchmark）
-│   ├── tests/               # 后端测试树
+│   ├── tests/               # 测试树：architecture / foundation / server
 │   ├── sql/                 # schema.sql（仅 DDL）+ init.sql（仅目录型种子）
 │   ├── scripts/             # install / infra / backup
 │   └── start-local.sh
@@ -305,16 +307,18 @@ rag_workbench/
 └── CHANGELOG.md              # 变更历史 / 迭代计划 / 模式基线 / 决策备忘
 ```
 
-**四包依赖方向**（由 `backend/tests/architecture/test_dependency_boundaries.py` 静态强制）：
+**四包依赖方向**（由 `backend/tests/architecture/test_dependency_boundaries.py` 静态强制，星形）：
 
 ```
 server / ingest / benchmark  →  foundation     （foundation 是共享基座叶子，且不得依赖 Web 框架）
-server  →  ingest / benchmark                  （网关负责入队与管理 worker）
-ingest / benchmark  →  server                  （worker 进程内复用检索 / 问答能力）
 ```
+
+领域化重构后，跨服务的编排依赖已全部下沉到 `foundation/domains`，`server ⇄ ingest / benchmark`
+之间不再有任何 import；任何服务间横跨耦合都会让架构测试变红。
 
 **入口约定**：`server` 由 `python -m uvicorn server.main:app` 启动（ASGI 需要模块级 `app` 对象）；
 `ingest` / `benchmark` 是轮询守护进程，各以 `__main__.py` 提供 `python -m <包名>` 入口。
+三个进程入口都以 `import foundation.domains` 注册全部领域 ORM（`create_all` 依赖，漏导入会静默缺表）。
 
 **数据库表名按域加前缀**：`cfg_` 共享配置、`studio_` 文档加工、`rag_` 问答、`eval_` 评测。`schema.sql` 会重建本应用业务表（不 `DROP SCHEMA public`，也不动其它 schema）。
 

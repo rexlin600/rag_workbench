@@ -212,7 +212,6 @@ def _cfg_ns():
 def _build(mode_paths):
     from foundation.domains.qa.services.chat.qa_service import DocumentQAService
 
-    rerank_model = SimpleNamespace(provider="Alibaba", model_name="qwen3-rerank") if False else None
     from types import SimpleNamespace as NS
     rerank_model = NS(provider="Alibaba", model_name="qwen3-rerank")
     return DocumentQAService._build_search_request(

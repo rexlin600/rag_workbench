@@ -435,7 +435,6 @@ async def test_time_fields_parsed_and_stored():
 
 def test_adapter_extracts_native_time_props():
     from foundation.engine.graph.domain_adapter import GraphDomainAdapter
-    from foundation.engine.graph.models import Entity, Source
     from tests.foundation.engine.graph.storage_fake import InMemoryGraphStorage
 
     st = InMemoryGraphStorage()

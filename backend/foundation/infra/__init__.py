@@ -4,14 +4,15 @@
 
 - 本层 = **进程级基础设施**：配置装载、数据库、缓存、日志、供应商并发限流、进程引导。
   与业务领域无关，被 API 与各 worker 共同依赖。
-- `engine/` = 能力层（含 providers/，原 provider_registry 归入）；
-  领域能力见 `domains/`（原 graph_pipeline 归入 domains/graph）。
-- `models/` `schemas/` `services/` `repository/` `utils/` = 共享契约与工具。
-  其中检索模式契约见 `schemas/retrieval_mode.py`（被 schemas 与 server 共同消费）。
+- `engine/` = **能力层**（可插拔算法/后端：loader / chunk / embed / vector / rerank / graph / llm /
+  websearch / bm25，以及 `providers/` 厂商目录）。
+- `domains/` = **领域层**（有业务语义的 model / schema / service，按 ai_config / pipeline /
+  graph / eval / qa 五域组织）。
+- `services/` = **跨域服务基座**（`base_service` + `worker_lock`）。
+- `utils/` = **跨域工具**（app_context / identity / tokenizer 等）。
 
-注：RAG 执行链路步骤注册表在 `server/services/pipeline_steps.py`（仅 API 进程消费）；
-向量库类型目录在 `server/services/configuration/vector_store_registry/`（同上）。
-两者都因「无任何 foundation 消费者」而上移到 server。
+检索模式契约在 `domains/qa/schemas/retrieval_mode.py`；RAG 执行链路步骤注册表在
+`domains/qa/pipeline_steps.py`；向量库类型目录在 `domains/ai_config/vector_store_registry/`。
 
 子模块：
 - `bootstrap.py` 进程引导（sys.path / HF 缓存 / jieba 预热）
