@@ -16,7 +16,7 @@ import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from server.services.retrieval.search_types import VectorSearchResultItem
+from foundation.domains.qa.services.retrieval.search_types import VectorSearchResultItem
 
 logger = logging.getLogger(__name__)
 
@@ -300,7 +300,7 @@ async def build_source_store(    provider: Optional[str], vector_db_name: str, s
     try:
         provider_config: Dict[str, Any] = {}
         if session is not None:
-            from server.services.configuration.vector_database_crud_service import (
+            from foundation.domains.ai_config.services.vector_database_crud_service import (
                 VectorDatabaseCRUDService,
             )
             from foundation.utils.parameter_util import parameters_to_dict

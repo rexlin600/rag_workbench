@@ -4,7 +4,7 @@ import pytest
 
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.domains.ai_config.repository.vector_database import _canonical_provider
-from server.services.configuration.vector_database_crud_service import (
+from foundation.domains.ai_config.services.vector_database_crud_service import (
     VectorDatabaseCRUDService,
 )
 

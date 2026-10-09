@@ -7,7 +7,7 @@
 """
 from types import SimpleNamespace
 
-from server.services.retrieval.graph_orchestrator import (
+from foundation.domains.qa.services.retrieval.graph_orchestrator import (
     merge_graph_dual_path,
 )
 

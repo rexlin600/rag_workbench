@@ -12,10 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.infra.database import get_session
 from foundation.infra.logger import log_api_call
-from server.services.configuration.qa_config_defaults_service import (
+from foundation.domains.qa.services.qa_config_defaults_service import (
     QAConfigDefaultsService,
 )
-from server.services.configuration.qa_config_presets import (
+from foundation.domains.qa.services.qa_config_presets import (
     list_retrieval_presets,
 )
 from foundation.domains.qa.services.qa_config_resolver import invalidate_qa_config_cache

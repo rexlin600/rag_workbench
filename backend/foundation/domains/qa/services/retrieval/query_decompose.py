@@ -22,7 +22,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 from foundation.domains.ai_config.services.required_prompt_template_service import (
     render_required_template,
 )
-from server.services.retrieval.mode_router import is_macro_question
+from foundation.domains.qa.services.retrieval.mode_router import is_macro_question
 
 logger = logging.getLogger(__name__)
 

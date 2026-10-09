@@ -5,7 +5,7 @@ from typing import Any, Dict, List
 
 from foundation.engine.graph.domain_adapter import GraphDomainAdapter
 from foundation.engine.graph.models import Entity, Relation, Source
-from server.services.retrieval.graph_global_retrieve import (
+from foundation.domains.qa.services.retrieval.graph_global_retrieve import (
     retrieve_global_evidence,
 )
 from tests.engine.graph.storage_fake import InMemoryGraphStorage

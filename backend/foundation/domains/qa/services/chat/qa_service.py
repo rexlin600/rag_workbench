@@ -25,11 +25,11 @@ from foundation.domains.qa.schemas.retrieval_mode import (
     DEFAULT_RETRIEVAL_MODE,
     build_mode_context,
 )
-from server.services.pipeline_steps import (
+from foundation.domains.qa.pipeline_steps import (
     PipelineTraceRecorder,
     build_pipeline_plan,
 )
-from server.services.chat.query_plan import (
+from foundation.domains.qa.services.chat.query_plan import (
     QueryPlan,
     parse_intent_decision,
     parse_query_plan,
@@ -38,15 +38,15 @@ from foundation.domains.qa.services.qa_config_resolver import QAConfigResolver
 from foundation.domains.ai_config.services.required_prompt_template_service import (
     render_required_template,
 )
-from server.services.retrieval import search_service as _search_service
-from server.services.retrieval import graph_orchestrator
-from server.services.retrieval.mode_router import route_retrieval_mode
-from server.services.retrieval.query_decompose import (
+from foundation.domains.qa.services.retrieval import search_service as _search_service
+from foundation.domains.qa.services.retrieval import graph_orchestrator
+from foundation.domains.qa.services.retrieval.mode_router import route_retrieval_mode
+from foundation.domains.qa.services.retrieval.query_decompose import (
     decompose_query,
     is_aggregation_query,
 )
-from server.services.retrieval.rrf import fuse_multi_collection
-from server.services.retrieval.search_types import (
+from foundation.domains.qa.services.retrieval.rrf import fuse_multi_collection
+from foundation.domains.qa.services.retrieval.search_types import (
     RerankSearchResponseData,
     SimilaritySearchRequest,
     VectorSearchResponseData,
@@ -2237,7 +2237,7 @@ async def _persist_background_assistant(
     turn_id: Optional[str] = None,
     user_message_id: Optional[int] = None,
 ) -> None:
-    from server.services.chat.chat_service import ChatService
+    from foundation.domains.qa.services.chat.chat_service import ChatService
     from foundation.utils.app_context_util import get_async_session_local
 
     search_results_full: Any = None
@@ -2317,7 +2317,7 @@ async def run_background_qa_task(
         request.user_id = user_id
     except Exception:  # noqa: BLE001
         pass
-    from server.services.chat.chat_task_manager import QATaskStatus
+    from foundation.domains.qa.services.chat.chat_task_manager import QATaskStatus
 
     answer_parts: list[str] = []
     reasoning_parts: list[str] = []
@@ -2499,7 +2499,7 @@ async def run_background_qa_task(
     finally:
         # Release session slot and start queued task if present
         if session_id:
-            from server.services.chat.chat_task_manager import create_bg_task
+            from foundation.domains.qa.services.chat.chat_task_manager import create_bg_task
             await task_manager.clear_session_active_task_safe(session_id)
             queued = await task_manager.get_session_queued(session_id)
             if queued:

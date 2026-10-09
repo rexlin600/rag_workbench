@@ -8,14 +8,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.infra.database import get_session
-from server.services.configuration.vector_database_crud_service import (
+from foundation.domains.ai_config.services.vector_database_crud_service import (
     VectorDatabaseCRUDService,
 )
-from server.services.configuration.vector_store_registry import (
+from foundation.domains.ai_config.vector_store_registry import (
     get_vector_store_catalog_service,
     test_vector_store_connection,
 )
-from server.services.configuration.vector_store_registry.catalog import REMOVED_TYPES
+from foundation.domains.ai_config.vector_store_registry.catalog import REMOVED_TYPES
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/vector-databases", tags=["向量数据库配置管理"])

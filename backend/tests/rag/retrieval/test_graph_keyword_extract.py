@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional
 
 import pytest
 
-from server.services.retrieval.graph_keyword_extract import (
+from foundation.domains.qa.services.retrieval.graph_keyword_extract import (
     GraphKeywordService,
     _normalize_keywords,
 )

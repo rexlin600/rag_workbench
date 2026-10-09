@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from foundation.engine.llm.runnable import LLMRunnable
 from foundation.engine.llm.types import build_messages
 from foundation.domains.ai_config.services.llm_config_service import LLMConfigService
-from server.services.configuration.qa_config_defaults_service import (
+from foundation.domains.qa.services.qa_config_defaults_service import (
     QAConfigDefaultsService,
 )
 from foundation.domains.ai_config.services.required_prompt_template_service import (

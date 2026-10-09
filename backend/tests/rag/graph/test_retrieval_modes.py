@@ -18,7 +18,7 @@ from foundation.domains.qa.schemas.retrieval_mode import (
     mode_availability,
     normalize_retrieval_mode,
 )
-from server.services.pipeline_steps import (
+from foundation.domains.qa.pipeline_steps import (
     STEPS,
     build_pipeline_plan,
 )
@@ -210,7 +210,7 @@ def _cfg_ns():
 
 
 def _build(mode_paths):
-    from server.services.chat.qa_service import DocumentQAService
+    from foundation.domains.qa.services.chat.qa_service import DocumentQAService
 
     rerank_model = SimpleNamespace(provider="Alibaba", model_name="qwen3-rerank") if False else None
     from types import SimpleNamespace as NS

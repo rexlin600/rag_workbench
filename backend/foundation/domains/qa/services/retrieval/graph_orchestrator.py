@@ -21,16 +21,16 @@ from foundation.domains.qa.schemas.retrieval_mode import (
     DEFAULT_RETRIEVAL_MODE,
     build_mode_context,
 )
-from server.services.retrieval.graph_global_retrieve import (
+from foundation.domains.qa.services.retrieval.graph_global_retrieve import (
     retrieve_global_evidence,
 )
-from server.services.retrieval.graph_retrieve import (
+from foundation.domains.qa.services.retrieval.graph_retrieve import (
     retrieve_graph_evidence,
 )
-from server.services.retrieval.graph_source_enrich import (
+from foundation.domains.qa.services.retrieval.graph_source_enrich import (
     build_source_store,
 )
-from server.services.retrieval.search_service import create_embed_fn
+from foundation.domains.qa.services.retrieval.search_service import create_embed_fn
 
 logger = logging.getLogger(__name__)
 
@@ -149,7 +149,7 @@ async def _build_keyword_service(session: Any, resolved: Any) -> Optional[Any]:
         from foundation.graph_pipeline.build.llm_cache import (
             LlmResponseCache,
         )
-        from server.services.retrieval.graph_keyword_extract import (
+        from foundation.domains.qa.services.retrieval.graph_keyword_extract import (
             GraphKeywordService,
             resolve_graph_keywords_config,
         )

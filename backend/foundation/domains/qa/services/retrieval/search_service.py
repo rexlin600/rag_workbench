@@ -17,19 +17,19 @@ from foundation.engine.embed.query_executor import run_query_embedding
 from foundation.engine.rerank.factory import RerankStrategyFactory
 from foundation.engine.sparse_encoder import _tokenize, pick_quota_terms
 from foundation.engine.vector.factory import VectorSearchStrategyFactory
-from server.services.pipeline_steps import PipelineTraceRecorder
-from server.services.retrieval.rrf import merge_required_candidates, rrf_fuse
-from server.services.retrieval.search_types import (
+from foundation.domains.qa.pipeline_steps import PipelineTraceRecorder
+from foundation.domains.qa.services.retrieval.rrf import merge_required_candidates, rrf_fuse
+from foundation.domains.qa.services.retrieval.search_types import (
     RerankResultItem,
     RerankSearchResponseData,
     SimilaritySearchRequest,
     VectorSearchResponseData,
     VectorSearchResultItem,
 )
-from server.services.configuration.embedding_config_crud_service import (
+from foundation.domains.ai_config.services.embedding_config_crud_service import (
     EmbeddingConfigCRUDService,
 )
-from server.services.configuration.vector_database_crud_service import (
+from foundation.domains.ai_config.services.vector_database_crud_service import (
     VectorDatabaseCRUDService,
 )
 from foundation.utils.parameter_util import parameters_to_dict

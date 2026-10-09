@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.infra.database import get_session
-from server.services.configuration.embedding_config_crud_service import (
+from foundation.domains.ai_config.services.embedding_config_crud_service import (
     EmbeddingConfigCRUDService,
 )
 

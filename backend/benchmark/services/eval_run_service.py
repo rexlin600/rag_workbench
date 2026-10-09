@@ -1674,7 +1674,7 @@ async def _ask_question(
     latency_ms 为单题 QA 墙钟耗时（含检索与生成），供 P95 统计。
     retrieval_snapshot 为创建时冻结的检索编排快照，优先于实时编排。
     """
-    from server.services.chat.qa_service import DocumentQAService
+    from foundation.domains.qa.services.chat.qa_service import DocumentQAService
 
     request = build_eval_qa_request(question, collection_config, retrieval_snapshot)
 

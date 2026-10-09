@@ -9,7 +9,7 @@
 - ``MODE_PATH_SETS``：模式 → 开路路径集合的唯一事实源；
 - ``mode_availability()``：配置页选择器数据源，前端不硬编码开发状态。
 
-与执行链路步骤注册表（``server.services.pipeline_steps``）**解耦**：
+与执行链路步骤注册表（``foundation.domains.qa.pipeline_steps``）**解耦**：
 步骤表不引用本模块任何符号，只通过 ``build_mode_context`` 产出的 ``mode_ctx``
 字典对接（``build_pipeline_plan`` 读其中的 ``mode_paths``）。
 """

@@ -2,7 +2,7 @@
 from types import SimpleNamespace
 
 from foundation.domains.qa.schemas.retrieval_mode import build_mode_context
-from server.services.retrieval.mode_router import route_retrieval_mode
+from foundation.domains.qa.services.retrieval.mode_router import route_retrieval_mode
 
 
 def _routing(enabled: bool = True):
@@ -74,7 +74,7 @@ class TestRouteShrinkIntegration:
 
 def test_bridging_reference_routes_to_mix():
     """桥接指代链 → mix：间接指代的多跳问句（实测向量难题集形态）。"""
-    from server.services.retrieval.mode_router import route_retrieval_mode
+    from foundation.domains.qa.services.retrieval.mode_router import route_retrieval_mode
     from types import SimpleNamespace
 
     cfg = SimpleNamespace(enabled=True)
@@ -86,7 +86,7 @@ def test_bridging_reference_routes_to_mix():
 
 def test_single_hop_not_captured_by_bridging():
     """单跳事实题不含桥接指代链，不路由（跟随默认 hybrid）。"""
-    from server.services.retrieval.mode_router import route_retrieval_mode
+    from foundation.domains.qa.services.retrieval.mode_router import route_retrieval_mode
     from types import SimpleNamespace
 
     cfg = SimpleNamespace(enabled=True)

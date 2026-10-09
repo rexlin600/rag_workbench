@@ -2,7 +2,7 @@
 
 from unittest.mock import AsyncMock, MagicMock
 
-from server.services.chat.qa_service import DocumentQAService
+from foundation.domains.qa.services.chat.qa_service import DocumentQAService
 
 
 def test_qa_service_instantiates():

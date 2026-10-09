@@ -1,6 +1,6 @@
 import pytest
 
-from server.services.chat.query_plan import (
+from foundation.domains.qa.services.chat.query_plan import (
     DecisionOutputError,
     parse_intent_decision,
     parse_query_plan,

@@ -11,13 +11,13 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from server.services.chat import qa_service as qa_module
-from server.services.retrieval import graph_orchestrator
-from server.services.chat.qa_service import (
+from foundation.domains.qa.services.chat import qa_service as qa_module
+from foundation.domains.qa.services.retrieval import graph_orchestrator
+from foundation.domains.qa.services.chat.qa_service import (
     DocumentQAService,
     _merge_retrieval_overrides,
 )
-from server.services.retrieval.search_types import VectorSearchResultItem
+from foundation.domains.qa.services.retrieval.search_types import VectorSearchResultItem
 from foundation.domains.qa.schemas.chat.req.document_qa_req import DocumentQARequest
 
 

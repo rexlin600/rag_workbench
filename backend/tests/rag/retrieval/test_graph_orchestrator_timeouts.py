@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from server.services.retrieval import graph_orchestrator
+from foundation.domains.qa.services.retrieval import graph_orchestrator
 
 
 class _Recorder:

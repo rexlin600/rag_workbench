@@ -8,7 +8,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.infra.database import get_session
-from server.services.chat.qa_service import DocumentQAService
+from foundation.domains.qa.services.chat.qa_service import DocumentQAService
 from foundation.domains.qa.schemas.chat.req.document_qa_req import DocumentQARequest
 from foundation.domains.qa.schemas.chat.resp.document_qa_resp import DocumentQAResponse, StreamChunk
 

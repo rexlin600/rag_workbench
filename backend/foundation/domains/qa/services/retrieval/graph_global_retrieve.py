@@ -23,11 +23,11 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 from foundation.graph_pipeline.vector_index import (
     graph_vector_collection_name,
 )
-from server.services.retrieval.graph_retrieve import (
+from foundation.domains.qa.services.retrieval.graph_retrieve import (
     _relation_score,
     resolve_graph_id,
 )
-from server.services.retrieval.search_types import VectorSearchResultItem
+from foundation.domains.qa.services.retrieval.search_types import VectorSearchResultItem
 
 logger = logging.getLogger(__name__)
 
@@ -355,7 +355,7 @@ async def retrieve_global_evidence(
         # 源文回捞（复用既有机制；fail-open）
         enrich_trace: Dict[str, Any] = {}
         if items:
-            from server.services.retrieval.graph_source_enrich import (
+            from foundation.domains.qa.services.retrieval.graph_source_enrich import (
                 enrich_with_source_text,
             )
 

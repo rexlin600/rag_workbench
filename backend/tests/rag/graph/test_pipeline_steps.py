@@ -12,7 +12,7 @@ from server.graph.flow_layout import (
     NODE_META,
     RECALL_CHAIN,
 )
-from server.services.pipeline_steps import (
+from foundation.domains.qa.pipeline_steps import (
     EXECUTION_STEP_IDS,
     STEP_BY_ID,
     STEPS,
@@ -21,8 +21,8 @@ from server.services.pipeline_steps import (
 )
 
 _SOURCES = [
-    Path(__file__).parents[3] / "server" / "services" / "chat" / "qa_service.py",
-    Path(__file__).parents[3] / "server" / "services" / "retrieval" / "search_service.py",
+    Path(__file__).parents[3] / "foundation" / "domains" / "qa" / "services" / "chat" / "qa_service.py",
+    Path(__file__).parents[3] / "foundation" / "domains" / "qa" / "services" / "retrieval" / "search_service.py",
 ]
 
 

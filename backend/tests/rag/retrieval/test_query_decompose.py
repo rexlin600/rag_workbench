@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from server.services.retrieval.query_decompose import (
+from foundation.domains.qa.services.retrieval.query_decompose import (
     decompose_query,
     is_aggregation_query,
     parse_sub_queries,

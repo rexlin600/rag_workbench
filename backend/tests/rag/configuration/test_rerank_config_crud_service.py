@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from foundation.domains.ai_config.models.rerank_config import RerankConfig
-from server.services.configuration.rerank_config_crud_service import (
+from foundation.domains.ai_config.services.rerank_config_crud_service import (
     RerankConfigCRUDService,
 )
 

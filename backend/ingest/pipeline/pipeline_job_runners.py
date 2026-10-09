@@ -373,7 +373,7 @@ def _run_graph_index(manager: PipelineJobManager, job: PipelineJob) -> None:
         from foundation.infra.config import config as _config
         from foundation.engine.graph.factory import GraphStorageFactory
         from foundation.graph_pipeline.vector_index import GraphVectorIndex
-        from server.services.retrieval.search_service import create_embed_fn
+        from foundation.domains.qa.services.retrieval.search_service import create_embed_fn
         from foundation.domains.pipeline.services.artifact_registry_service import (
             ArtifactRegistryService,
         )

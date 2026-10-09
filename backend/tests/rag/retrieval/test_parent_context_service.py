@@ -15,11 +15,11 @@
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from server.services.retrieval.parent_context_service import (
+from foundation.domains.qa.services.retrieval.parent_context_service import (
     ParentContextService,
     _cache_key,
 )
-from server.services.retrieval.search_types import VectorSearchResultItem
+from foundation.domains.qa.services.retrieval.search_types import VectorSearchResultItem
 
 
 def _item(item_id, content="子块内容", parent_id=None, chunk_level="child", score=0.9, rank=1):
@@ -58,9 +58,9 @@ def _make_store(records: dict, fetch_by_doc_id=True):
 def _patch_env(fake_redis, store):
     """同时 patch Redis 与向量库策略工厂"""
     return (
-        patch("server.services.retrieval.parent_context_service.get_redis", return_value=fake_redis),
+        patch("foundation.domains.qa.services.retrieval.parent_context_service.get_redis", return_value=fake_redis),
         patch(
-            "server.services.retrieval.parent_context_service.VectorSearchStrategyFactory.get_strategy",
+            "foundation.domains.qa.services.retrieval.parent_context_service.VectorSearchStrategyFactory.get_strategy",
             return_value=store,
         ),
     )
@@ -268,7 +268,7 @@ class TestTokenBudget:
 
 class TestRerankItems:
     async def test_rerank_result_items_supported(self, fake_redis):
-        from server.services.retrieval.search_types import RerankResultItem
+        from foundation.domains.qa.services.retrieval.search_types import RerankResultItem
 
         item = RerankResultItem(
             id="c1",

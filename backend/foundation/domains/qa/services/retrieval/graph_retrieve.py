@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from foundation.engine.graph.domain_adapter import GraphDomainAdapter
 from foundation.engine.graph.factory import GraphStorageFactory
 from foundation.engine.graph.models import Subgraph
-from server.services.retrieval.search_types import (
+from foundation.domains.qa.services.retrieval.search_types import (
     VectorSearchResultItem,
 )
 
@@ -623,7 +623,7 @@ async def retrieve_graph_evidence(
         # ：top-K 图证据块回捞源 chunk 原文拼入（fail-open）
         enrich_trace: Dict[str, Any] = {}
         if items:
-            from server.services.retrieval.graph_source_enrich import (
+            from foundation.domains.qa.services.retrieval.graph_source_enrich import (
                 enrich_with_source_text,
             )
 
@@ -637,7 +637,7 @@ async def retrieve_graph_evidence(
         text_k = int(getattr(retrieval_config, "graph_text_unit_top_k", 0) or 0)
         entity_cids = list(link_trace.get("entity_chunk_ids") or [])
         if items and text_k > 0 and entity_cids:
-            from server.services.retrieval.graph_source_enrich import (
+            from foundation.domains.qa.services.retrieval.graph_source_enrich import (
                 text_unit_supplement,
             )
 

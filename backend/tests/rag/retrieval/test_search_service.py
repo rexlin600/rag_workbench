@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from server.services.retrieval.search_types import (
+from foundation.domains.qa.services.retrieval.search_types import (
     RerankResultItem,
     RerankSearchResponseData,
     SimilaritySearchRequest,
@@ -105,9 +105,9 @@ class TestSearchServicePureVector:
         mock_store.get_capabilities.return_value = MagicMock(hybrid_search="none")
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=mock_embed_strategy),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", new_callable=AsyncMock) as mock_to_thread,
         ):
@@ -116,7 +116,7 @@ class TestSearchServicePureVector:
                 store_result,
             ]
 
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
         assert isinstance(result, VectorSearchResponseData)
@@ -131,20 +131,20 @@ class TestSearchServicePureVector:
         store_result = _make_raw_store_results(raw_items)
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
                   )),
-            patch("server.services.retrieval.search_service.run_query_embedding",
+            patch("foundation.domains.qa.services.retrieval.search_service.run_query_embedding",
                   new_callable=AsyncMock, return_value=[0.1] * 1024),
             patch("asyncio.to_thread", new_callable=AsyncMock) as mock_to_thread,
         ):
             mock_to_thread.side_effect = [store_result]
 
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
         assert all(item.score >= 0.85 for item in result.results)
@@ -156,9 +156,9 @@ class TestSearchServicePureVector:
         store_result = _make_raw_store_results(raw_items)
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
@@ -167,7 +167,7 @@ class TestSearchServicePureVector:
         ):
             mock_to_thread.side_effect = [[0.1] * 1024, store_result]
 
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
         assert len(result.results) <= 2
@@ -213,20 +213,20 @@ class TestSearchServiceWithRerank:
         mock_rerank_strategy.rerank = AsyncMock(return_value=mock_rerank_response)
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
                   )),
-            patch("server.services.retrieval.search_service.RerankStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.RerankStrategyFactory.create",
                   return_value=mock_rerank_strategy),
             patch("asyncio.to_thread", new_callable=AsyncMock) as mock_to_thread,
         ):
             mock_to_thread.side_effect = [[0.1] * 1024, store_result]
 
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
         assert isinstance(result, RerankSearchResponseData)
@@ -273,20 +273,20 @@ class TestSearchServiceWithRerank:
             return store_result
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
                   )),
-            patch("server.services.retrieval.search_service.RerankStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.RerankStrategyFactory.create",
                   return_value=mock_rerank_strategy),
             patch("asyncio.to_thread", new_callable=AsyncMock) as mock_to_thread,
         ):
             mock_to_thread.side_effect = [[0.1] * 1024, store_result]
 
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
         assert isinstance(result, RerankSearchResponseData)
@@ -304,15 +304,15 @@ class TestSearchServiceHybrid:
         mock_store.get_capabilities.return_value = MagicMock(hybrid_search="none")
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", new_callable=AsyncMock) as mock_to_thread,
         ):
             mock_to_thread.side_effect = [[0.1] * 1024, store_result]
 
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
         assert isinstance(result, VectorSearchResponseData)
@@ -328,15 +328,15 @@ class TestSearchServiceHybrid:
         mock_store.get_capabilities.return_value = MagicMock(hybrid_search="none")
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", new_callable=AsyncMock) as mock_to_thread,
         ):
             mock_to_thread.side_effect = [[0.1] * 1024, store_result]
 
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             with pytest.raises(RuntimeError, match="不支持混合检索"):
                 await search_service.search(request, session=None)
 
@@ -348,11 +348,11 @@ class TestCreateEmbedFn:
         mock_strategy.embed_batch.return_value = [[0.1] * 1024]
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=mock_strategy),
             patch("asyncio.to_thread", new_callable=AsyncMock, return_value=[[0.1] * 1024]),
         ):
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             embed_fn = await search_service.create_embed_fn(
                 provider="openai",
                 model_name="text-embedding-3-small",
@@ -368,9 +368,9 @@ class TestCreateEmbedFn:
         """create_embed_fn 返回的函数带有元数据属性"""
         mock_strategy = MagicMock()
 
-        with patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+        with patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                    return_value=mock_strategy):
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             embed_fn = await search_service.create_embed_fn(
                 provider="zhipu",
                 model_name="embedding-2",
@@ -410,24 +410,24 @@ class TestSearchServiceWithSession:
         mock_vdb_svc.get_by_provider_and_name = AM(return_value=mock_db_record)
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingConfigCRUDService",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingConfigCRUDService",
                   return_value=mock_emb_svc),
-            patch("server.services.retrieval.search_service.VectorDatabaseCRUDService",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorDatabaseCRUDService",
                   return_value=mock_vdb_svc),
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
                   )),
-            patch("server.services.retrieval.search_service.run_query_embedding",
+            patch("foundation.domains.qa.services.retrieval.search_service.run_query_embedding",
                   new_callable=AM, return_value=[0.1] * 1024),
             patch("asyncio.to_thread", new_callable=AM) as mock_to_thread,
         ):
             mock_to_thread.side_effect = [store_result]
 
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=mock_session)
 
         assert isinstance(result, VectorSearchResponseData)
@@ -444,24 +444,24 @@ class TestSearchServiceWithSession:
         mock_emb_svc.get_by_provider_and_model = AM(side_effect=RuntimeError("db error"))
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingConfigCRUDService",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingConfigCRUDService",
                   return_value=mock_emb_svc),
-            patch("server.services.retrieval.search_service.VectorDatabaseCRUDService",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorDatabaseCRUDService",
                   return_value=MagicMock(get_by_provider_and_name=AM(return_value=None))),
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
                   )),
-            patch("server.services.retrieval.search_service.run_query_embedding",
+            patch("foundation.domains.qa.services.retrieval.search_service.run_query_embedding",
                   new_callable=AM, return_value=[0.1] * 1024),
             patch("asyncio.to_thread", new_callable=AM) as mock_to_thread,
         ):
             mock_to_thread.side_effect = [store_result]
 
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=mock_session)
 
         assert isinstance(result, VectorSearchResponseData)
@@ -478,13 +478,13 @@ class TestSearchServiceWithSession:
         mock_vdb_svc.get_by_provider_and_name = AM(side_effect=RuntimeError("db error"))
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingConfigCRUDService",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingConfigCRUDService",
                   return_value=MagicMock(get_by_provider_and_model=AM(return_value=None))),
-            patch("server.services.retrieval.search_service.VectorDatabaseCRUDService",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorDatabaseCRUDService",
                   return_value=mock_vdb_svc),
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
@@ -493,14 +493,14 @@ class TestSearchServiceWithSession:
         ):
             mock_to_thread.side_effect = [[0.1] * 1024, store_result]
 
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=mock_session)
 
         assert isinstance(result, VectorSearchResponseData)
 
     def test_embed_config_extra_does_not_override_dimensions(self):
         """model_config_extra 里的 dimensions 不能覆盖 ORM 列。"""
-        from server.services.retrieval.search_service import _embed_config_from_record
+        from foundation.domains.qa.services.retrieval.search_service import _embed_config_from_record
 
         record = MagicMock()
         record.dimensions = [1024, 768]
@@ -552,13 +552,13 @@ class TestSearchServiceWithSession:
         mock_vdb_svc.get_by_provider_and_name = AM(return_value=None)
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingConfigCRUDService",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingConfigCRUDService",
                   return_value=mock_emb_svc),
-            patch("server.services.retrieval.search_service.VectorDatabaseCRUDService",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorDatabaseCRUDService",
                   return_value=mock_vdb_svc),
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
@@ -569,7 +569,7 @@ class TestSearchServiceWithSession:
                 [0.1] * 1024, store_result,
                 [0.1] * 1024, store_result,
             ]
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             results = await asyncio.gather(
                 search_service.search(request, session=session),
                 search_service.search(request, session=session),
@@ -607,13 +607,13 @@ class TestSearchServiceHybridNative:
             return [0.1] * 1024
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
         assert isinstance(result, VectorSearchResponseData)
@@ -645,13 +645,13 @@ class TestSearchServiceHybridNative:
             return [0.1] * 1024
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
         assert len(result.results) >= 1
@@ -676,13 +676,13 @@ class TestSearchServiceHybridNative:
             return [0.1] * 1024
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread_fn),
         ):
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             with pytest.raises(RuntimeError):
                 await search_service.search(request, session=None)
 
@@ -709,13 +709,13 @@ class TestSearchServiceHybridNative:
             return [0.1] * 1024
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
         assert isinstance(result, VectorSearchResponseData)
@@ -724,7 +724,7 @@ class TestSearchServiceHybridNative:
 class TestSearchServiceRerankThreshold:
     async def test_rerank_threshold_filters_low_score_items(self):
         """rerank_threshold 过滤低分 rerank 结果"""
-        from server.services.retrieval.search_types import SimilaritySearchRequest
+        from foundation.domains.qa.services.retrieval.search_types import SimilaritySearchRequest
         request = SimilaritySearchRequest(
             provider="milvus",
             vector_db_name="test_db",
@@ -764,20 +764,20 @@ class TestSearchServiceRerankThreshold:
         mock_rerank_strategy.rerank = AsyncMock(return_value=mock_rerank_response)
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
                   )),
-            patch("server.services.retrieval.search_service.RerankStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.RerankStrategyFactory.create",
                   return_value=mock_rerank_strategy),
             patch("asyncio.to_thread", new_callable=AsyncMock) as mock_to_thread,
         ):
             mock_to_thread.side_effect = [[0.1] * 1024, store_result]
 
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
         assert isinstance(result, RerankSearchResponseData)
@@ -842,15 +842,15 @@ class TestSearchServiceHybridRerank:
             return [0.1] * 1024
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
-            patch("server.services.retrieval.search_service.RerankStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.RerankStrategyFactory.create",
                   return_value=mock_rerank_strategy),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
         assert isinstance(result, RerankSearchResponseData)
@@ -878,13 +878,13 @@ class TestSearchServiceSparseOnly:
             raise AssertionError(f"unexpected to_thread target: {func}")
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=mock_embed),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
         mock_embed.embed.assert_not_called()
@@ -926,13 +926,13 @@ class TestSparseQuota:
             return [0.1] * 1024
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
         assert [item.id for item in result.results] == ["main-hit"]
@@ -960,13 +960,13 @@ class TestSparseQuota:
             return [0.1] * 1024
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
         quota_item = result.must_recall_candidates[0]
@@ -1012,13 +1012,13 @@ class TestSparseQuota:
             return [0.1] * 1024
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
         assert quota_top_k_values == [100]
@@ -1050,13 +1050,13 @@ class TestSparseQuota:
             return [0.1] * 1024
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
         assert quota_top_k_values == [1000]
@@ -1091,13 +1091,13 @@ class TestSparseQuota:
             return [0.1] * 1024
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
         assert call_count["n"] == 1  # 只有主查询这一次调用，没有额外的配额子查询
@@ -1126,13 +1126,13 @@ class TestSparseQuota:
             return [0.1] * 1024
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
         assert [item.id for item in result.results] == ["d0"]
@@ -1195,15 +1195,15 @@ class TestSparseQuotaWithRerank:
             return [0.1] * 1024
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
-            patch("server.services.retrieval.search_service.RerankStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.RerankStrategyFactory.create",
                   return_value=mock_rerank_strategy),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
         # 保底候选必须进入精排入参
@@ -1270,15 +1270,15 @@ class TestSparseQuotaWithRerank:
             return [0.1] * 1024
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
-            patch("server.services.retrieval.search_service.RerankStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.RerankStrategyFactory.create",
                   return_value=mock_rerank_strategy),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
         pool_ids = [
@@ -1342,15 +1342,15 @@ class TestExternalMustRecallItems:
             return [0.1] * 1024
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
-            patch("server.services.retrieval.search_service.RerankStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.RerankStrategyFactory.create",
                   return_value=mock_rerank_strategy),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(
                 request, session=None, must_recall_items=[self._graph_item()]
             )
@@ -1383,13 +1383,13 @@ class TestExternalMustRecallItems:
             return [0.1] * 1024
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(
                 request,
                 session=None,
@@ -1423,13 +1423,13 @@ class TestExternalMustRecallItems:
             return [0.1] * 1024
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
         assert [item.id for item in result.results] == ["v0", "v1"]
@@ -1453,12 +1453,12 @@ class TestCreateEmbedFnWithSession:
         mock_emb_svc.get_by_provider_and_model = AM(return_value=mock_emb_record)
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingConfigCRUDService",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingConfigCRUDService",
                   return_value=mock_emb_svc),
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
         ):
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             embed_fn = await search_service.create_embed_fn(
                 provider="openai",
                 model_name="text-embedding-3-small",
@@ -1476,12 +1476,12 @@ class TestCreateEmbedFnWithSession:
         mock_emb_svc.get_by_provider_and_model = AM(side_effect=RuntimeError("db error"))
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingConfigCRUDService",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingConfigCRUDService",
                   return_value=mock_emb_svc),
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
         ):
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             embed_fn = await search_service.create_embed_fn(
                 provider="openai",
                 model_name="text-embedding-3-small",
@@ -1500,19 +1500,19 @@ class TestSearchServiceParentChild:
         ])
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
                   )),
-            patch("server.services.retrieval.search_service.run_query_embedding",
+            patch("foundation.domains.qa.services.retrieval.search_service.run_query_embedding",
                   new_callable=AsyncMock, return_value=[0.1] * 1024),
             patch("asyncio.to_thread", new_callable=AsyncMock) as mock_to_thread,
         ):
             mock_to_thread.side_effect = [store_result]
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
         assert [item.id for item in result.results] == ["child"]
@@ -1529,27 +1529,27 @@ class TestSearchServiceParentChild:
         mock_meta_svc.is_parent_child_enabled = AM(return_value=True)
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingConfigCRUDService",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingConfigCRUDService",
                   return_value=AM(get_by_provider_and_model=AM(return_value=None))),
-            patch("server.services.retrieval.search_service.VectorDatabaseCRUDService",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorDatabaseCRUDService",
                   return_value=AM(get_by_provider_and_name=AM(return_value=None))),
             patch(
                 "foundation.domains.pipeline.services.collection_resource_service.CollectionMetadataService",
                 return_value=mock_meta_svc,
             ),
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
                   )),
-            patch("server.services.retrieval.search_service.run_query_embedding",
+            patch("foundation.domains.qa.services.retrieval.search_service.run_query_embedding",
                   new_callable=AM, return_value=[0.1] * 1024),
             patch("asyncio.to_thread", new_callable=AM) as mock_to_thread,
         ):
             mock_to_thread.side_effect = [store_result]
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=mock_session)
 
         assert [item.id for item in result.results] == ["child"]
@@ -1569,27 +1569,27 @@ class TestSearchServiceParentChild:
         mock_meta_svc.is_parent_child_enabled = AM(return_value=False)
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingConfigCRUDService",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingConfigCRUDService",
                   return_value=AM(get_by_provider_and_model=AM(return_value=None))),
-            patch("server.services.retrieval.search_service.VectorDatabaseCRUDService",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorDatabaseCRUDService",
                   return_value=AM(get_by_provider_and_name=AM(return_value=None))),
             patch(
                 "foundation.domains.pipeline.services.collection_resource_service.CollectionMetadataService",
                 return_value=mock_meta_svc,
             ),
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
                   )),
-            patch("server.services.retrieval.search_service.run_query_embedding",
+            patch("foundation.domains.qa.services.retrieval.search_service.run_query_embedding",
                   new_callable=AM, return_value=[0.1] * 1024),
             patch("asyncio.to_thread", new_callable=AM) as mock_to_thread,
         ):
             mock_to_thread.side_effect = [store_result]
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             with caplog.at_level(logging.WARNING):
                 result = await search_service.search(request, session=mock_session)
 
@@ -1598,7 +1598,7 @@ class TestSearchServiceParentChild:
         assert any("父子切块配置不一致" in rec.getMessage() for rec in caplog.records)
 # 在线查询必须覆盖远端嵌入预算，但不能污染离线建库配置。
 def test_query_embed_config_is_provider_specific(monkeypatch):
-    from server.services.retrieval.search_service import _query_embed_config
+    from foundation.domains.qa.services.retrieval.search_service import _query_embed_config
 
     monkeypatch.setenv("EMBED_QUERY_TIMEOUT_ALIBABA", "12")
     monkeypatch.setenv("EMBED_QUERY_MAX_RETRIES_ALIBABA", "1")
@@ -1651,19 +1651,19 @@ class TestMixGraphInjectQuota:
         mock_rerank.rerank = AsyncMock(return_value=rerank_response)
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
                   )),
-            patch("server.services.retrieval.search_service.RerankStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.RerankStrategyFactory.create",
                   return_value=mock_rerank),
             patch("asyncio.to_thread", new_callable=AsyncMock) as mock_to_thread,
         ):
             mock_to_thread.side_effect = [[0.1] * 1024, store_result]
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(
                 request, session=None, must_recall_items=graph_blocks
             )
@@ -1703,19 +1703,19 @@ class TestMixGraphInjectQuota:
         mock_rerank.rerank = AsyncMock(return_value=rerank_response)
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
                   )),
-            patch("server.services.retrieval.search_service.RerankStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.RerankStrategyFactory.create",
                   return_value=mock_rerank),
             patch("asyncio.to_thread", new_callable=AsyncMock) as mock_to_thread,
         ):
             mock_to_thread.side_effect = [[0.1] * 1024, store_result]
-            from server.services.retrieval import search_service
+            from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(
                 request, session=None, must_recall_items=graph_blocks
             )
@@ -1734,7 +1734,7 @@ class TestSubQueryFusion:
         return mock_store
 
     async def _run_search(self, mock_store, request):
-        from server.services.retrieval import search_service
+        from foundation.domains.qa.services.retrieval import search_service
 
         async def mock_to_thread(func, *args, **kwargs):
             if not isinstance(func, MagicMock):
@@ -1742,9 +1742,9 @@ class TestSubQueryFusion:
             return func(*args, **kwargs)
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
@@ -1803,7 +1803,7 @@ class TestSubQueryFamilyWeights:
         return mock_store
 
     async def _run_search(self, mock_store, request):
-        from server.services.retrieval import search_service
+        from foundation.domains.qa.services.retrieval import search_service
 
         async def mock_to_thread(func, *args, **kwargs):
             if not isinstance(func, MagicMock):
@@ -1811,9 +1811,9 @@ class TestSubQueryFamilyWeights:
             return func(*args, **kwargs)
 
         with (
-            patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):

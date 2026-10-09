@@ -1,7 +1,7 @@
 """图证据源文回捞单测：引用收集 / 拼接去重 / 旋钮 / fail-open。"""
 from types import SimpleNamespace
 
-from server.services.retrieval.graph_source_enrich import (
+from foundation.domains.qa.services.retrieval.graph_source_enrich import (
     _item_quote,
     _quote_fragments,
     _window_around,
@@ -11,7 +11,7 @@ from server.services.retrieval.graph_source_enrich import (
     text_unit_supplement,
     fetch_source_texts,
 )
-from server.services.retrieval.search_types import VectorSearchResultItem
+from foundation.domains.qa.services.retrieval.search_types import VectorSearchResultItem
 
 
 def _item(rank: int, chunk_id: str = "", content: str = "") -> VectorSearchResultItem:

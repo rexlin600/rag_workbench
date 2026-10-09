@@ -88,7 +88,7 @@ async def lifespan(app: FastAPI):
                 # 内置默认向量库（PostgreSQL/pgvector）：启动期探测 + 配置行保障（幂等）
                 try:
                     from foundation.infra.database import AsyncSessionLocal as _session_local
-                    from server.services.configuration.vector_store_registry.bootstrap import (
+                    from foundation.domains.ai_config.vector_store_registry.bootstrap import (
                         ensure_builtin_vector_database,
                         probe_and_ensure_pgvector,
                     )

@@ -12,8 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.infra.database import get_session
 from foundation.infra.logger import log_api_call
-from server.services.configuration.prompt_optimize_service import PromptOptimizeService
-from server.services.configuration.prompt_template_service import (
+from foundation.domains.ai_config.services.prompt_optimize_service import PromptOptimizeService
+from foundation.domains.ai_config.services.prompt_template_service import (
     PromptTemplateManageService,
 )
 from foundation.domains.ai_config.schemas.req.prompt_template_req import (

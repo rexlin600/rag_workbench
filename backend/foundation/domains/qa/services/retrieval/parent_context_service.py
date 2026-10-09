@@ -28,7 +28,7 @@ from foundation.infra.config import (
 )
 from foundation.utils.tokenizer_util import count_tokens, truncate_by_tokens
 from foundation.engine.vector.factory import VectorSearchStrategyFactory
-from server.services.configuration.vector_database_crud_service import (
+from foundation.domains.ai_config.services.vector_database_crud_service import (
     VectorDatabaseCRUDService,
 )
 from foundation.utils.parameter_util import parameters_to_dict

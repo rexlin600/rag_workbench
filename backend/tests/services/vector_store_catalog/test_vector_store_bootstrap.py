@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from server.services.configuration.vector_store_registry.bootstrap import (
+from foundation.domains.ai_config.vector_store_registry.bootstrap import (
     _BUILTIN_DESCRIPTION,
     _parse_pg_parameters,
     ensure_builtin_vector_database,

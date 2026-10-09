@@ -7,7 +7,7 @@ import pytest
 
 from foundation.engine.graph.domain_adapter import GraphDomainAdapter
 from foundation.engine.graph.models import Entity, Relation, Source
-from server.services.retrieval.graph_retrieve import (
+from foundation.domains.qa.services.retrieval.graph_retrieve import (
     extract_entity_candidates,
     link_query_entities,
     resolve_graph_id,
@@ -616,7 +616,7 @@ async def test_bridge_embed_rank_no_channels_keeps_arbitrary_order():
 
 def test_rank_bridge_relations_partial_rows_sink_to_tail():
     """部分关系无索引行：命中行按相似度降序，未命中沉底保持原相对序。"""
-    from server.services.retrieval.graph_retrieve import (
+    from foundation.domains.qa.services.retrieval.graph_retrieve import (
         rank_bridge_relations,
     )
 
@@ -638,7 +638,7 @@ def test_rank_bridge_relations_partial_rows_sink_to_tail():
 
 
 def test_cosine_similarity_basics():
-    from server.services.retrieval.graph_retrieve import (
+    from foundation.domains.qa.services.retrieval.graph_retrieve import (
         _cosine_similarity,
     )
 

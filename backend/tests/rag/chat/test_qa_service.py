@@ -4,15 +4,15 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from server.services.chat.qa_service import (
+from foundation.domains.qa.services.chat.qa_service import (
     DocumentQAService,
     _get_answer_generation_time,
     _get_pure_search_time,
     _safe_duration,
     render_answer_history,
 )
-from server.services.chat.query_plan import DecisionOutputError
-from server.services.retrieval.search_types import (
+from foundation.domains.qa.services.chat.query_plan import DecisionOutputError
+from foundation.domains.qa.services.retrieval.search_types import (
     VectorSearchResponseData,
     VectorSearchResultItem,
 )
@@ -190,7 +190,7 @@ class TestAnswerPromptAndBudget:
             "{{context}}|{{question}}|{{history}}|{{profile}}|{{long_term_memory}}",
         )
         with patch(
-            "server.services.chat.qa_service.count_llm_tokens",
+            "foundation.domains.qa.services.chat.qa_service.count_llm_tokens",
             side_effect=lambda text, *_args: max(len(text) // 4, 1),
         ):
             system, user, contexts, memory, budget = qa_service._build_prompts(

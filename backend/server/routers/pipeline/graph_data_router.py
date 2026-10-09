@@ -269,7 +269,7 @@ async def _sync_vector_upsert(
     if index.embed_fn is None:
         try:
             from foundation.infra.database import AsyncSessionLocal
-            from server.services.retrieval.search_service import create_embed_fn
+            from foundation.domains.qa.services.retrieval.search_service import create_embed_fn
 
             async with AsyncSessionLocal() as session:
                 index.embed_fn = await create_embed_fn(None, None, None, session)

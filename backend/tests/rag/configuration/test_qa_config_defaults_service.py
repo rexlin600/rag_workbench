@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from server.services.configuration.qa_config_defaults_service import (
+from foundation.domains.qa.services.qa_config_defaults_service import (
     QAConfigDefaultsService,
 )
 
@@ -107,9 +107,9 @@ async def test_validate_refs_requires_eval_llm():
         enable_parent_context=False,
     )
     with patch(
-        "server.services.configuration.qa_config_defaults_service.LLMConfigService"
+        "foundation.domains.qa.services.qa_config_defaults_service.LLMConfigService"
     ) as llm_svc_cls, patch(
-        "server.services.configuration.qa_config_defaults_service.require_prompt_template"
+        "foundation.domains.qa.services.qa_config_defaults_service.require_prompt_template"
     ):
         llm_svc_cls.return_value.get_orm_by_id = AsyncMock(
             return_value=SimpleNamespace(deleted_flag=False, is_enabled=True)
@@ -136,9 +136,9 @@ async def test_validate_refs_requires_eval_prompt_template():
         enable_parent_context=False,
     )
     with patch(
-        "server.services.configuration.qa_config_defaults_service.LLMConfigService"
+        "foundation.domains.qa.services.qa_config_defaults_service.LLMConfigService"
     ) as llm_svc_cls, patch(
-        "server.services.configuration.qa_config_defaults_service.require_prompt_template"
+        "foundation.domains.qa.services.qa_config_defaults_service.require_prompt_template"
     ):
         llm_svc_cls.return_value.get_orm_by_id = AsyncMock(
             return_value=SimpleNamespace(deleted_flag=False, is_enabled=True)
@@ -165,9 +165,9 @@ async def test_validate_refs_accepts_configured_eval_llm():
         enable_parent_context=False,
     )
     with patch(
-        "server.services.configuration.qa_config_defaults_service.LLMConfigService"
+        "foundation.domains.qa.services.qa_config_defaults_service.LLMConfigService"
     ) as llm_svc_cls, patch(
-        "server.services.configuration.qa_config_defaults_service.require_prompt_template"
+        "foundation.domains.qa.services.qa_config_defaults_service.require_prompt_template"
     ) as mock_require_prompt:
         llm_svc_cls.return_value.get_orm_by_id = AsyncMock(
             return_value=SimpleNamespace(deleted_flag=False, is_enabled=True)
@@ -230,9 +230,9 @@ async def test_validate_refs_requires_graph_extract_prompt_template():
     answer_llm = SimpleNamespace(llm_config_id=16, prompt_template_id=5)
     intent_llm = SimpleNamespace(llm_config_id=16, prompt_template_id=12)
     with patch(
-        "server.services.configuration.qa_config_defaults_service.LLMConfigService"
+        "foundation.domains.qa.services.qa_config_defaults_service.LLMConfigService"
     ) as llm_svc_cls, patch(
-        "server.services.configuration.qa_config_defaults_service.require_prompt_template"
+        "foundation.domains.qa.services.qa_config_defaults_service.require_prompt_template"
     ):
         llm_svc_cls.return_value.get_orm_by_id = AsyncMock(
             return_value=SimpleNamespace(deleted_flag=False, is_enabled=True)
@@ -256,9 +256,9 @@ async def test_validate_refs_accepts_configured_graph_extract():
     answer_llm = SimpleNamespace(llm_config_id=16, prompt_template_id=5)
     intent_llm = SimpleNamespace(llm_config_id=16, prompt_template_id=12)
     with patch(
-        "server.services.configuration.qa_config_defaults_service.LLMConfigService"
+        "foundation.domains.qa.services.qa_config_defaults_service.LLMConfigService"
     ) as llm_svc_cls, patch(
-        "server.services.configuration.qa_config_defaults_service.require_prompt_template"
+        "foundation.domains.qa.services.qa_config_defaults_service.require_prompt_template"
     ) as mock_require_prompt:
         llm_svc_cls.return_value.get_orm_by_id = AsyncMock(
             return_value=SimpleNamespace(deleted_flag=False, is_enabled=True)

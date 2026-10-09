@@ -1,9 +1,9 @@
 import pytest
-from server.services.retrieval.rrf import (
+from foundation.domains.qa.services.retrieval.rrf import (
     merge_required_candidates,
     rrf_fuse,
 )
-from server.services.retrieval.search_types import VectorSearchResultItem
+from foundation.domains.qa.services.retrieval.search_types import VectorSearchResultItem
 
 
 def _item(

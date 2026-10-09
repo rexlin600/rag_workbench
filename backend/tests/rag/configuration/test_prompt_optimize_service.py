@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from server.services.configuration.prompt_optimize_service import (
+from foundation.domains.ai_config.services.prompt_optimize_service import (
     PromptOptimizeService,
     _count_placeholders,
     _extract_placeholders,
@@ -68,16 +68,16 @@ async def _run(service, *, optimized, scope="user", content="{{question}}"):
     llm_service.get_by_id = AsyncMock(return_value=_llm_runtime())
 
     with patch(
-        "server.services.configuration.prompt_optimize_service.QAConfigDefaultsService",
+        "foundation.domains.ai_config.services.prompt_optimize_service.QAConfigDefaultsService",
         return_value=defaults,
     ), patch(
-        "server.services.configuration.prompt_optimize_service.LLMConfigService",
+        "foundation.domains.ai_config.services.prompt_optimize_service.LLMConfigService",
         return_value=llm_service,
     ), patch(
-        "server.services.configuration.prompt_optimize_service.require_prompt_template",
+        "foundation.domains.ai_config.services.prompt_optimize_service.require_prompt_template",
         AsyncMock(return_value=_template()),
     ) as require_template, patch(
-        "server.services.configuration.prompt_optimize_service.LLMRunnable",
+        "foundation.domains.ai_config.services.prompt_optimize_service.LLMRunnable",
         return_value=runnable,
     ):
         result = await service.optimize(
@@ -134,7 +134,7 @@ class TestPromptOptimizeService:
             return_value=_active_config(llm_config_id=None)
         )
         with patch(
-            "server.services.configuration.prompt_optimize_service.QAConfigDefaultsService",
+            "foundation.domains.ai_config.services.prompt_optimize_service.QAConfigDefaultsService",
             return_value=defaults,
         ):
             with pytest.raises(ValueError, match="提示词优化模型未配置"):
