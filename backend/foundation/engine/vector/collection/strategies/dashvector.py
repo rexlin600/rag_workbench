@@ -2,12 +2,12 @@ import logging
 from typing import Any, Dict, Optional, Tuple
 
 from foundation.engine.vector.collection.base import BaseCollectionStrategy
-from foundation.schemas.configuration.req.collection_req import CollectionCreate
-from foundation.schemas.configuration.resp.collection_resp import (
+from foundation.domains.pipeline.schemas.req.collection_req import CollectionCreate
+from foundation.domains.pipeline.schemas.resp.collection_resp import (
     CollectionInfo,
     CollectionListResponse,
 )
-from foundation.schemas.pipeline.resp.pagination_resp import PaginationInfo
+from foundation.domains.pipeline.schemas.resp.pagination_resp import PaginationInfo
 
 logger = logging.getLogger(__name__)
 

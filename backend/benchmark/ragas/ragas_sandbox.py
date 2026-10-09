@@ -50,7 +50,7 @@ async def _evaluate_payload(payload: Mapping[str, Any]) -> dict[str, float | Non
         build_ragas_embeddings,
         build_ragas_llm,
     )
-    from foundation.schemas.common.runtime_config import PromptTemplateRuntime
+    from foundation.domains.ai_config.schemas.runtime_config import PromptTemplateRuntime
 
     llm_config = SimpleNamespace(**dict(payload["llm_config"]))
     ragas_llm = build_ragas_llm(

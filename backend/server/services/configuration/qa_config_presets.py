@@ -51,7 +51,7 @@ BUILTIN_RETRIEVAL_PRESETS: List[Dict[str, Any]] = [
 
 def list_retrieval_presets() -> List[Dict[str, Any]]:
     """返回内置预设列表（注册表自检：补丁字段必须是 RetrievalConfig 合法键）。"""
-    from foundation.schemas.configuration.dto.qa_config_sections_dto import (
+    from foundation.domains.qa.schemas.dto.qa_config_sections_dto import (
         RetrievalConfig,
     )
 

@@ -3,8 +3,8 @@ from typing import List
 import pytest
 
 from foundation.engine.loader.base import BaseLoader
-from foundation.schemas.pipeline.dto.load_config_dto import LoaderConfig
-from foundation.schemas.pipeline.dto.load_structure_dto import Document
+from foundation.domains.pipeline.schemas.dto.load_config_dto import LoaderConfig
+from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
 
 
 class _ConcreteLoader(BaseLoader):

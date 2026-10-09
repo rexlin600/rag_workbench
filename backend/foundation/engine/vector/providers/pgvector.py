@@ -26,7 +26,7 @@ from foundation.engine.vector.pgvector_common import (
     qualified_table,
     to_vector_literal,
 )
-from foundation.schemas.configuration.resp.collection_resp import CollectionInfo
+from foundation.domains.pipeline.schemas.resp.collection_resp import CollectionInfo
 
 logger = logging.getLogger(__name__)
 

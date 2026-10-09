@@ -11,11 +11,11 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from foundation.schemas.configuration.req.chunk_strategy_req import (
+from foundation.domains.pipeline.schemas.req.chunk_strategy_req import (
     ChunkingStrategyCreate,
     ChunkingStrategyUpdate,
 )
-from foundation.schemas.configuration.resp.chunk_strategy_resp import ChunkingStrategyRead
+from foundation.domains.pipeline.schemas.resp.chunk_strategy_resp import ChunkingStrategyRead
 from foundation.services.base_service import BaseService
 from foundation.domains.pipeline.models.chunking_strategy import ChunkingStrategy
 

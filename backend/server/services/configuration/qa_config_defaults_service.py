@@ -17,7 +17,7 @@ from foundation.services.configuration.required_prompt_template_service import (
     require_prompt_template,
 )
 from foundation.services.configuration.rerank_config_service import RerankConfigService
-from foundation.schemas.configuration.dto.qa_config_sections_dto import (
+from foundation.domains.qa.schemas.dto.qa_config_sections_dto import (
     AnswerLLMConfig,
     EvalLLMConfig,
     GraphExtractLLMConfig,

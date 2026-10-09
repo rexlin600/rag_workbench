@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.ai_config.models.llm_config import LLMConfig
-from foundation.schemas.common.runtime_config import LLMRuntimeConfig
+from foundation.domains.ai_config.schemas.runtime_config import LLMRuntimeConfig
 
 logger = logging.getLogger(__name__)
 

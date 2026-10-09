@@ -21,7 +21,7 @@ from foundation.engine.llm.runnable import LLMRunnable
 from foundation.engine.llm.types import StreamChunkType as _LLMStreamChunkType
 from foundation.engine.llm.types import build_messages as _build_messages
 from foundation.utils.tokenizer_util import count_llm_tokens
-from foundation.schemas.retrieval_mode import (
+from foundation.domains.qa.schemas.retrieval_mode import (
     DEFAULT_RETRIEVAL_MODE,
     build_mode_context,
 )
@@ -60,7 +60,7 @@ from server.schemas.chat.dto.document_qa_dto import (
 )
 from server.schemas.chat.req.document_qa_req import DocumentQARequest
 from server.schemas.chat.resp.document_qa_resp import StreamChunk
-from foundation.schemas.common.runtime_config import LLMRuntimeConfig, PromptTemplateRuntime
+from foundation.domains.ai_config.schemas.runtime_config import LLMRuntimeConfig, PromptTemplateRuntime
 from foundation.utils.logging_ctx_util import request_id_var
 
 logger = logging.getLogger(__name__)
@@ -88,7 +88,7 @@ def _merge_retrieval_overrides(retrieval_config: Any, overrides: Any) -> Any:
     """
     if not isinstance(overrides, dict) or not overrides:
         return retrieval_config
-    from foundation.schemas.configuration.dto.qa_config_sections_dto import RetrievalConfig
+    from foundation.domains.qa.schemas.dto.qa_config_sections_dto import RetrievalConfig
 
     base = (
         retrieval_config.model_dump()

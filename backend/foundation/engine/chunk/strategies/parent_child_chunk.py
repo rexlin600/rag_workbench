@@ -16,7 +16,7 @@ from langchain_text_splitters import (
 )
 
 from foundation.engine.chunk.base import BaseChunkStrategy
-from foundation.schemas.pipeline.dto.load_structure_dto import Document
+from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
 
 # 结构化父块（separator / markdown_header 模式）超过该倍数时回退递归二分
 _OVERSIZE_FACTOR = 1.5

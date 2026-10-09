@@ -14,7 +14,7 @@ from typing import Any, Dict, Generator, Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from foundation.schemas.pipeline.dto.load_structure_dto import (
+from foundation.domains.pipeline.schemas.dto.load_structure_dto import (
     EmbeddingInfo,
     EmbeddingMetadata,
 )

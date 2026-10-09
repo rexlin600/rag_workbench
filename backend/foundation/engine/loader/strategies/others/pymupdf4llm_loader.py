@@ -6,7 +6,7 @@ from typing import Any, Dict, List
 import pymupdf4llm
 
 from foundation.engine.loader.base import BaseLoader
-from foundation.schemas.pipeline.dto.load_structure_dto import Document
+from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
 
 
 class PyMuPDF4LLMLoader(BaseLoader):

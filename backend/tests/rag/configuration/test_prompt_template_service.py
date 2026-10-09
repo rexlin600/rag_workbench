@@ -7,7 +7,7 @@ from foundation.domains.ai_config.models.prompt_template import PromptTemplate
 from server.services.configuration.prompt_template_service import (
     PromptTemplateManageService,
 )
-from foundation.schemas.configuration.req.prompt_template_req import (
+from foundation.domains.ai_config.schemas.req.prompt_template_req import (
     PromptTemplateCreate,
     PromptTemplateQuery,
     PromptTemplateUpdate,
@@ -177,7 +177,7 @@ class TestPromptTemplateManageService:
         assert result["failed_count"] == 0
 
     async def test_list_templates_returns_paginated(self, mock_session):
-        from foundation.schemas.configuration.resp.prompt_template_resp import PromptTemplateInfo
+        from foundation.domains.ai_config.schemas.resp.prompt_template_resp import PromptTemplateInfo
 
         service = PromptTemplateManageService(mock_session)
         tmpl = _make_template()

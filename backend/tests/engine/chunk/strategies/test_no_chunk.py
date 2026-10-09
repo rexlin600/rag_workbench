@@ -1,7 +1,7 @@
 
 
 def _make_doc(content, metadata=None):
-    from foundation.schemas.pipeline.dto.load_structure_dto import Document
+    from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
     return Document(content=content, metadata=metadata or {})
 
 

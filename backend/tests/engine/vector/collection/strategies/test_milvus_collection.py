@@ -5,7 +5,7 @@ import pytest
 
 def _make_data(name="test_col", dimension=768, metric_type="COSINE", description="",
                schema_fields=None, enable_hybrid_search=False, parameters=None):
-    from foundation.schemas.configuration.req.collection_req import CollectionCreate
+    from foundation.domains.pipeline.schemas.req.collection_req import CollectionCreate
     return CollectionCreate(
         name=name,
         dimension=dimension,
@@ -283,7 +283,7 @@ class TestMilvusCreateCollectionSimple:
         data = _make_data(name="simple_col")
 
         with patch.object(strategy, "_create_collection_simple") as mock_simple:
-            from foundation.schemas.configuration.resp.collection_resp import CollectionInfo
+            from foundation.domains.pipeline.schemas.resp.collection_resp import CollectionInfo
             mock_info = CollectionInfo(
                 name="simple_col",
                 dimension=768,

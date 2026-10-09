@@ -8,7 +8,7 @@ from typing import Any, Dict, List
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from foundation.engine.chunk.base import BaseChunkStrategy
-from foundation.schemas.pipeline.dto.load_structure_dto import Document
+from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
 
 
 class SimpleChunk(BaseChunkStrategy):

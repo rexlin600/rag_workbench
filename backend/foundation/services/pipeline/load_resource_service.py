@@ -13,12 +13,12 @@ from typing import Any, AsyncGenerator, Dict, List, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.schemas.pipeline.resp.load_resp import (
+from foundation.domains.pipeline.schemas.resp.load_resp import (
     LoadedDocumentDetail,
     LoadedDocumentListItem,
     LoadedDocumentListResponse,
 )
-from foundation.schemas.pipeline.resp.pagination_resp import PaginationInfo
+from foundation.domains.pipeline.schemas.resp.pagination_resp import PaginationInfo
 
 logger = logging.getLogger(__name__)
 

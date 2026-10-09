@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.infra.database import get_session
 from foundation.services.eval.eval_set_service import EvalSetService
-from foundation.schemas.eval.eval_set_schema import (
+from foundation.domains.eval.schemas.eval_set_schema import (
     BulkAddItemsReq,
     EvalSetCreateReq,
     EvalSetResp,

@@ -95,7 +95,7 @@ def test_parse_sections_defaults_eval_when_missing():
 async def test_validate_refs_requires_eval_llm():
     from types import SimpleNamespace
 
-    from foundation.schemas.configuration.dto.qa_config_sections_dto import EvalLLMConfig
+    from foundation.domains.qa.schemas.dto.qa_config_sections_dto import EvalLLMConfig
 
     svc = _make_service()
     answer_llm = SimpleNamespace(llm_config_id=16, prompt_template_id=5)
@@ -124,7 +124,7 @@ async def test_validate_refs_requires_eval_llm():
 async def test_validate_refs_requires_eval_prompt_template():
     from types import SimpleNamespace
 
-    from foundation.schemas.configuration.dto.qa_config_sections_dto import EvalLLMConfig
+    from foundation.domains.qa.schemas.dto.qa_config_sections_dto import EvalLLMConfig
 
     svc = _make_service()
     answer_llm = SimpleNamespace(llm_config_id=16, prompt_template_id=5)
@@ -153,7 +153,7 @@ async def test_validate_refs_requires_eval_prompt_template():
 async def test_validate_refs_accepts_configured_eval_llm():
     from types import SimpleNamespace
 
-    from foundation.schemas.configuration.dto.qa_config_sections_dto import EvalLLMConfig
+    from foundation.domains.qa.schemas.dto.qa_config_sections_dto import EvalLLMConfig
 
     svc = _make_service()
     answer_llm = SimpleNamespace(llm_config_id=16, prompt_template_id=5)
@@ -222,7 +222,7 @@ def _graph_extract_retrieval_stub():
 async def test_validate_refs_requires_graph_extract_prompt_template():
     from types import SimpleNamespace
 
-    from foundation.schemas.configuration.dto.qa_config_sections_dto import (
+    from foundation.domains.qa.schemas.dto.qa_config_sections_dto import (
         GraphExtractLLMConfig,
     )
 
@@ -248,7 +248,7 @@ async def test_validate_refs_requires_graph_extract_prompt_template():
 async def test_validate_refs_accepts_configured_graph_extract():
     from types import SimpleNamespace
 
-    from foundation.schemas.configuration.dto.qa_config_sections_dto import (
+    from foundation.domains.qa.schemas.dto.qa_config_sections_dto import (
         GraphExtractLLMConfig,
     )
 

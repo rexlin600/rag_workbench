@@ -13,7 +13,7 @@
 拓扑三处同步，漏改即红。
 
 检索模式契约（模式闭集 / 路径集合 / 可用性下发）已拆至
-``foundation.schemas.retrieval_mode``：本表只按 ``mode_ctx`` 判定检索路径步骤
+``foundation.domains.qa.schemas.retrieval_mode``：本表只按 ``mode_ctx`` 判定检索路径步骤
 是否进计划，不依赖任何模式符号。
 """
 from __future__ import annotations
@@ -152,7 +152,7 @@ def build_pipeline_plan(
 
     计划只包含当前执行链真实会走的步骤；rerank 还要求配置了可用的 rerank 模型。
     检索路径步骤（带 ``path`` 字段）按 ``mode_ctx.mode_paths`` 成员判定；其余步骤
-    走各自 ``enabled_when`` 配置谓词。``mode_ctx`` 由 ``foundation.schemas.retrieval_mode.build_mode_context`` 生成。
+    走各自 ``enabled_when`` 配置谓词。``mode_ctx`` 由 ``foundation.domains.qa.schemas.retrieval_mode.build_mode_context`` 生成。
     """
     retrieval = dig(resolved, "retrieval_config", resolved)
     rerank_ready = dig(resolved, "rerank_model", None) is not None

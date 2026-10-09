@@ -191,7 +191,7 @@ class GraphVectorIndex:
             coll.delete_collection(collection)
         except Exception as e:
             logger.warning("[图检索索引] 删旧集合失败（继续建新）: %s", e)
-        from foundation.schemas.configuration.req.collection_req import CollectionCreate
+        from foundation.domains.pipeline.schemas.req.collection_req import CollectionCreate
 
         coll.create_collection(CollectionCreate(
             name=collection,

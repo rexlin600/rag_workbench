@@ -10,7 +10,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.eval.models.eval_set import EvalSet, EvalSetItem
-from foundation.schemas.eval.eval_set_schema import EvalSetResp
+from foundation.domains.eval.schemas.eval_set_schema import EvalSetResp
 from foundation.services.base_service import BaseService
 
 logger = logging.getLogger(__name__)

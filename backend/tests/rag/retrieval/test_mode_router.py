@@ -1,7 +1,7 @@
 """检索模式路由器（规划器路由）单测：门控 / 规则命中 / fail-open 语义。"""
 from types import SimpleNamespace
 
-from foundation.schemas.retrieval_mode import build_mode_context
+from foundation.domains.qa.schemas.retrieval_mode import build_mode_context
 from server.services.retrieval.mode_router import route_retrieval_mode
 
 

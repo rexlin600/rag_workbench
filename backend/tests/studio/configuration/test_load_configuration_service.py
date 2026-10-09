@@ -2,11 +2,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from foundation.schemas.configuration.req.load_strategy_req import (
+from foundation.domains.pipeline.schemas.req.load_strategy_req import (
     DocumentLoaderCreate,
     DocumentLoaderUpdate,
 )
-from foundation.schemas.configuration.resp.load_strategy_resp import DocumentLoaderRead
+from foundation.domains.pipeline.schemas.resp.load_strategy_resp import DocumentLoaderRead
 from foundation.domains.pipeline.models.document_loader import DocumentLoader
 from foundation.services.configuration.load_configuration_service import (
     LoadConfigurationService,

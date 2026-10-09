@@ -395,7 +395,7 @@ class TestRetrievalSnapshotValidation:
         return base
 
     def test_snapshot_normalized_to_full_retrieval_config(self):
-        from foundation.schemas.eval.eval_run_schema import EvalRunCreateReq
+        from foundation.domains.eval.schemas.eval_run_schema import EvalRunCreateReq
 
         req = EvalRunCreateReq.model_validate(
             self._payload(retrieval_snapshot={"top_k": 3})
@@ -408,7 +408,7 @@ class TestRetrievalSnapshotValidation:
 
     def test_snapshot_with_unknown_field_rejected(self):
         import pytest as _pytest
-        from foundation.schemas.eval.eval_run_schema import EvalRunCreateReq
+        from foundation.domains.eval.schemas.eval_run_schema import EvalRunCreateReq
 
         with _pytest.raises(Exception):
             EvalRunCreateReq.model_validate(

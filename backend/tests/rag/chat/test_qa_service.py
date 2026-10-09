@@ -16,7 +16,7 @@ from server.services.retrieval.search_types import (
     VectorSearchResponseData,
     VectorSearchResultItem,
 )
-from foundation.schemas.common.runtime_config import (
+from foundation.domains.ai_config.schemas.runtime_config import (
     LLMRuntimeConfig,
     PromptTemplateRuntime,
 )

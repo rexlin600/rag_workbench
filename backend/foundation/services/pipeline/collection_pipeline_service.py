@@ -10,8 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.engine.vector.collection.factory import CollectionStrategyFactory
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
-from foundation.schemas.configuration.req.collection_req import CollectionCreate
-from foundation.schemas.configuration.resp.collection_resp import (
+from foundation.domains.pipeline.schemas.req.collection_req import CollectionCreate
+from foundation.domains.pipeline.schemas.resp.collection_resp import (
     CollectionInfo,
     CollectionListResponse,
 )

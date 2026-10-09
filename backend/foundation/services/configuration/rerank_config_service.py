@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.ai_config.models.rerank_config import RerankConfig
-from foundation.schemas.common.runtime_config import RerankRuntimeConfig
+from foundation.domains.ai_config.schemas.runtime_config import RerankRuntimeConfig
 
 logger = logging.getLogger(__name__)
 

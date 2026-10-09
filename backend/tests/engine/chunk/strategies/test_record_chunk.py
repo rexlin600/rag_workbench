@@ -1,7 +1,7 @@
 import pytest
 
 from foundation.engine.chunk.strategies.record_chunk import RecordChunk
-from foundation.schemas.pipeline.dto.load_structure_dto import Document
+from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
 
 
 def _make_doc(content, metadata=None):

@@ -16,7 +16,7 @@ from server.services.configuration.prompt_optimize_service import PromptOptimize
 from server.services.configuration.prompt_template_service import (
     PromptTemplateManageService,
 )
-from foundation.schemas.configuration.req.prompt_template_req import (
+from foundation.domains.ai_config.schemas.req.prompt_template_req import (
     PromptTemplateBatchDeleteRequest,
     PromptTemplateBatchToggleRequest,
     PromptTemplateCreate,

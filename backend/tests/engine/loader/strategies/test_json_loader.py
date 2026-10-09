@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from foundation.schemas.pipeline.dto.load_config_dto import LoaderConfig
+from foundation.domains.pipeline.schemas.dto.load_config_dto import LoaderConfig
 
 
 def _make_config(params=None):

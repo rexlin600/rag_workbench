@@ -8,7 +8,7 @@ from typing import Dict, List, Tuple
 from langchain_text_splitters import MarkdownHeaderTextSplitter
 
 from foundation.engine.chunk.base import BaseChunkStrategy
-from foundation.schemas.pipeline.dto.load_structure_dto import Document
+from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
 
 
 class LayeredChunk(BaseChunkStrategy):

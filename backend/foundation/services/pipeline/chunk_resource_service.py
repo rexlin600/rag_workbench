@@ -12,12 +12,12 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.schemas.pipeline.resp.chunk_resp import (
+from foundation.domains.pipeline.schemas.resp.chunk_resp import (
     ChunkedDocumentDetail,
     ChunkedDocumentListItem,
     ChunkedDocumentListResponse,
 )
-from foundation.schemas.pipeline.resp.pagination_resp import PaginationInfo
+from foundation.domains.pipeline.schemas.resp.pagination_resp import PaginationInfo
 
 logger = logging.getLogger(__name__)
 

@@ -6,7 +6,7 @@ import pytest
 from foundation.domains.ai_config.models.llm_config import LLMConfig
 from foundation.services.configuration import llm_config_service as _module
 from foundation.services.configuration.llm_config_service import LLMConfigService
-from foundation.schemas.common.runtime_config import LLMRuntimeConfig
+from foundation.domains.ai_config.schemas.runtime_config import LLMRuntimeConfig
 
 
 @pytest.fixture(autouse=True)

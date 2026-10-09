@@ -1,5 +1,5 @@
 """graph_store 配置归一化：旧值 memory 不再是合法后端，读入即归一化为 neo4j。"""
-from foundation.schemas.configuration.dto.qa_config_sections_dto import RetrievalConfig
+from foundation.domains.qa.schemas.dto.qa_config_sections_dto import RetrievalConfig
 
 
 def test_graph_store_default_is_neo4j():

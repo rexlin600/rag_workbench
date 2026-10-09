@@ -154,7 +154,7 @@ class TestRetrievalOverridesMerge:
 
 class TestMergeRetrievalOverridesUnit:
     def test_merges_and_keeps_base_intact(self):
-        from foundation.schemas.configuration.dto.qa_config_sections_dto import (
+        from foundation.domains.qa.schemas.dto.qa_config_sections_dto import (
             RetrievalConfig,
         )
 
@@ -165,7 +165,7 @@ class TestMergeRetrievalOverridesUnit:
         assert base.top_k == 10  # 原实例不被修改
 
     def test_unknown_field_rejected(self):
-        from foundation.schemas.configuration.dto.qa_config_sections_dto import (
+        from foundation.domains.qa.schemas.dto.qa_config_sections_dto import (
             RetrievalConfig,
         )
 

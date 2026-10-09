@@ -5,7 +5,7 @@
 from typing import List
 
 from foundation.engine.chunk.base import BaseChunkStrategy
-from foundation.schemas.pipeline.dto.load_structure_dto import Document
+from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
 
 
 class NoChunk(BaseChunkStrategy):

@@ -10,7 +10,7 @@ from foundation.engine.structured import (
     extract_record_from_metadata,
     sanitize_record,
 )
-from foundation.schemas.pipeline.dto.load_structure_dto import Document
+from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
 
 
 class RecordChunk(BaseChunkStrategy):

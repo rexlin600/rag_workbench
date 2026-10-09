@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
-from foundation.schemas.retrieval_mode import MODE_MILESTONES, MODE_PATH_SETS
+from foundation.domains.qa.schemas.retrieval_mode import MODE_MILESTONES, MODE_PATH_SETS
 from server.services.pipeline_steps import STEP_BY_ID
 
 # ── 布局常量 ──────────────────────────────────────────────

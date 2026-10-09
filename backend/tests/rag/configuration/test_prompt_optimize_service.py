@@ -9,7 +9,7 @@ from server.services.configuration.prompt_optimize_service import (
     _count_placeholders,
     _extract_placeholders,
 )
-from foundation.schemas.common.runtime_config import PromptTemplateRuntime
+from foundation.domains.ai_config.schemas.runtime_config import PromptTemplateRuntime
 
 
 def _active_config(*, llm_config_id=1, template_id=14):

@@ -11,11 +11,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from foundation.schemas.configuration.req.load_strategy_req import (
+from foundation.domains.pipeline.schemas.req.load_strategy_req import (
     DocumentLoaderCreate,
     DocumentLoaderUpdate,
 )
-from foundation.schemas.configuration.resp.load_strategy_resp import DocumentLoaderRead
+from foundation.domains.pipeline.schemas.resp.load_strategy_resp import DocumentLoaderRead
 from foundation.services.base_service import BaseService
 from foundation.domains.pipeline.models.document_loader import DocumentLoader
 

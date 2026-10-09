@@ -13,7 +13,7 @@ from benchmark.services.eval_run_service import (
     build_sample_config,
     resolve_judge_config,
 )
-from foundation.schemas.eval.eval_run_schema import (
+from foundation.domains.eval.schemas.eval_run_schema import (
     EvalRunCreateReq,
     EvalRunResp,
     PaginatedRunItemsResp,

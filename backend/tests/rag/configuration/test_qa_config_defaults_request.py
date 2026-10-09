@@ -1,4 +1,4 @@
-from foundation.schemas.configuration.req.qa_config_defaults_req import (
+from foundation.domains.qa.schemas.req.qa_config_defaults_req import (
     QAConfigDefaultsUpdate,
 )
 

@@ -1078,7 +1078,7 @@ async def resolve_graph_extract_config(
     from foundation.domains.ai_config.models.llm_config import LLMConfig
     from foundation.domains.ai_config.models.prompt_template import PromptTemplate
     from foundation.domains.qa.models.qa_config_defaults import QAConfigDefaults
-    from foundation.schemas.configuration.dto.qa_config_sections_dto import (
+    from foundation.domains.qa.schemas.dto.qa_config_sections_dto import (
         GraphExtractLLMConfig,
     )
 

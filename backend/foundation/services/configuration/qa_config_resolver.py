@@ -21,12 +21,12 @@ from foundation.services.configuration.required_prompt_template_service import (
     require_prompt_template,
 )
 from foundation.services.configuration.rerank_config_service import RerankConfigService
-from foundation.schemas.common.runtime_config import (
+from foundation.domains.ai_config.schemas.runtime_config import (
     LLMRuntimeConfig,
     PromptTemplateRuntime,
     RerankRuntimeConfig,
 )
-from foundation.schemas.configuration.dto.qa_config_sections_dto import (
+from foundation.domains.qa.schemas.dto.qa_config_sections_dto import (
     AnswerLLMConfig,
     IntentLLMConfig,
     RetrievalConfig,

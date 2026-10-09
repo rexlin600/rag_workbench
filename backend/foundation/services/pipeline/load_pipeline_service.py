@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from foundation.engine.loader.factory import LoaderFactory
 from foundation.engine.structured import extract_record_from_metadata
-from foundation.schemas.pipeline.dto.load_structure_dto import (
+from foundation.domains.pipeline.schemas.dto.load_structure_dto import (
     LoadingInfo,
     LoadingMetadata,
 )

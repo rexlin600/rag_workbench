@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from foundation.schemas.retrieval_mode import (
+from foundation.domains.qa.schemas.retrieval_mode import (
     DEFAULT_RETRIEVAL_MODE,
     MODE_MILESTONES,
     MODE_PATH_SETS,
@@ -167,7 +167,7 @@ def test_request_retrieval_mode_validation():
 
 
 def test_config_migration_from_legacy_flag():
-    from foundation.schemas.configuration.dto.qa_config_sections_dto import RetrievalConfig
+    from foundation.domains.qa.schemas.dto.qa_config_sections_dto import RetrievalConfig
 
     # 旧开关 true → hybrid；false → vector（H12 迁移规则）
     assert RetrievalConfig(enable_hybrid_search=True).retrieval_mode == "hybrid"

@@ -8,7 +8,7 @@ from benchmark.services.eval_run_service import (
     EvalJudgeNotConfiguredError,
     resolve_judge_config,
 )
-from foundation.schemas.common.runtime_config import PromptTemplateRuntime
+from foundation.domains.ai_config.schemas.runtime_config import PromptTemplateRuntime
 
 
 def _db_result(record):

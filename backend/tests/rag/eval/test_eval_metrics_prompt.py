@@ -15,7 +15,7 @@ from benchmark.ragas.metrics import (
     build_offline_metrics,
 )
 from benchmark.ragas.ragas_adapters import _RagasLLMConfig
-from foundation.schemas.common.runtime_config import PromptTemplateRuntime
+from foundation.domains.ai_config.schemas.runtime_config import PromptTemplateRuntime
 
 
 class _FakeRagasLLM:

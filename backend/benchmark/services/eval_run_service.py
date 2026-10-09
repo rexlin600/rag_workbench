@@ -354,7 +354,7 @@ async def resolve_judge_config(session: AsyncSession) -> Tuple[int, Dict[str, An
         PromptTemplateConfigurationError,
         require_prompt_template,
     )
-    from foundation.schemas.configuration.dto.qa_config_sections_dto import EvalLLMConfig
+    from foundation.domains.qa.schemas.dto.qa_config_sections_dto import EvalLLMConfig
 
     config = (
         await session.execute(

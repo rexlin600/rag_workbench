@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.ai_config.models.prompt_template import PromptTemplate
-from foundation.schemas.common.runtime_config import PromptTemplateRuntime
+from foundation.domains.ai_config.schemas.runtime_config import PromptTemplateRuntime
 from foundation.utils.template_params import (
     TEMPLATE_TYPE_SPECS,
     extract_template_variables,

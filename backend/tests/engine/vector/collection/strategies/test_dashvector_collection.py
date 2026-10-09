@@ -5,7 +5,7 @@ import pytest
 
 def _make_data(name="test_col", dimension=768, metric_type="cosine", description="",
                schema_fields=None, enable_hybrid_search=False):
-    from foundation.schemas.configuration.req.collection_req import CollectionCreate
+    from foundation.domains.pipeline.schemas.req.collection_req import CollectionCreate
     return CollectionCreate(
         name=name,
         dimension=dimension,
@@ -261,7 +261,7 @@ class TestDashVectorCreateCollection:
         strategy = _build_strategy()
         strategy._client = _make_mock_client()
 
-        from foundation.schemas.configuration.req.collection_req import CollectionCreate
+        from foundation.domains.pipeline.schemas.req.collection_req import CollectionCreate
         data = CollectionCreate(name="timeout_col", dimension=768, timeout=10.0)
         strategy.create_collection(data)
 

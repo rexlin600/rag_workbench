@@ -7,8 +7,8 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any, Dict, List
 
-from foundation.schemas.pipeline.dto.load_config_dto import LoaderConfig
-from foundation.schemas.pipeline.dto.load_structure_dto import Document
+from foundation.domains.pipeline.schemas.dto.load_config_dto import LoaderConfig
+from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
 
 logger = logging.getLogger(__name__)
 

@@ -3,7 +3,7 @@ from server.services.configuration.qa_config_presets import (
     BUILTIN_RETRIEVAL_PRESETS,
     list_retrieval_presets,
 )
-from foundation.schemas.configuration.dto.qa_config_sections_dto import (
+from foundation.domains.qa.schemas.dto.qa_config_sections_dto import (
     RetrievalConfig,
 )
 
