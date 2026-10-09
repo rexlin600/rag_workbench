@@ -130,7 +130,7 @@ class TestRetrievalOverridesMerge:
             return fake_rerank if rid == 9 else None
 
         monkeypatch.setattr(
-            "foundation.services.configuration.rerank_config_service"
+            "foundation.domains.ai_config.services.rerank_config_service"
             ".RerankConfigService.get_by_id",
             fake_get_by_id,
         )

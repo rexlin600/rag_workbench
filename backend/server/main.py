@@ -116,7 +116,7 @@ async def lifespan(app: FastAPI):
 
                     from sqlalchemy import text as _text
 
-                    from foundation.services.pipeline.artifact_registry_service import (
+                    from foundation.domains.pipeline.services.artifact_registry_service import (
                         backfill_artifacts_from_dirs,
                     )
 

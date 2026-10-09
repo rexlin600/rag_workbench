@@ -15,7 +15,7 @@ from foundation.domains.pipeline.schemas.req.chunk_strategy_req import (
     ChunkingStrategyCreate,
     ChunkingStrategyUpdate,
 )
-from foundation.services.configuration.chunk_configuration_service import (
+from foundation.domains.pipeline.services.chunk_configuration_service import (
     ChunkConfigurationService,
 )
 

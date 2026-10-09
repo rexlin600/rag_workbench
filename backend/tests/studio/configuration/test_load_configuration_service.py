@@ -8,7 +8,7 @@ from foundation.domains.pipeline.schemas.req.load_strategy_req import (
 )
 from foundation.domains.pipeline.schemas.resp.load_strategy_resp import DocumentLoaderRead
 from foundation.domains.pipeline.models.document_loader import DocumentLoader
-from foundation.services.configuration.load_configuration_service import (
+from foundation.domains.pipeline.services.load_configuration_service import (
     LoadConfigurationService,
 )
 

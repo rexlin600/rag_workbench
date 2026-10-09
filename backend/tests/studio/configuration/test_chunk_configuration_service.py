@@ -8,7 +8,7 @@ from foundation.domains.pipeline.schemas.req.chunk_strategy_req import (
 )
 from foundation.domains.pipeline.schemas.resp.chunk_strategy_resp import ChunkingStrategyRead
 from foundation.domains.pipeline.models.chunking_strategy import ChunkingStrategy
-from foundation.services.configuration.chunk_configuration_service import (
+from foundation.domains.pipeline.services.chunk_configuration_service import (
     ChunkConfigurationService,
 )
 

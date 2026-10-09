@@ -11,8 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.ai_config.models.llm_config import LLMConfig
 from foundation.domains.ai_config.repository.llm_config import LLMConfigRepository
-from foundation.services.configuration.llm_config_service import LLMConfigService
-from foundation.services.configuration.qa_config_resolver import (
+from foundation.domains.ai_config.services.llm_config_service import LLMConfigService
+from foundation.domains.qa.services.qa_config_resolver import (
     invalidate_qa_config_cache,
 )
 

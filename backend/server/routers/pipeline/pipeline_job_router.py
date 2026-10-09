@@ -45,7 +45,7 @@ _PLACEHOLDER_STAGES = frozenset({"load", "chunk", "embed"})
 def _insert_placeholder(stage: str, job, stage_params: Optional[dict]) -> None:
     if stage not in _PLACEHOLDER_STAGES:
         return
-    from foundation.services.pipeline.artifact_registry_service import (
+    from foundation.domains.pipeline.services.artifact_registry_service import (
         insert_processing_placeholder_safely,
     )
 
@@ -480,7 +480,7 @@ async def submit_graph_extract_job(
     - llm_config_id 缺省使用问答编排的「抽取 LLM」场景配置；
     - 任务只入库排队，由独立 worker 进程领取执行（构建耗时长，不占用 API 进程）。
     """
-    from foundation.services.pipeline.artifact_registry_service import (
+    from foundation.domains.pipeline.services.artifact_registry_service import (
         ArtifactRegistryService,
     )
 

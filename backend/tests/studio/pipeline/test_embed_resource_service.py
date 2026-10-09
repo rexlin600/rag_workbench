@@ -40,7 +40,7 @@ def registry_session(monkeypatch, tmp_path):
 
 
 def _register_file(session, stage: str, file: Path) -> None:
-    from foundation.services.pipeline.artifact_registry_service import (
+    from foundation.domains.pipeline.services.artifact_registry_service import (
         ArtifactRegistryService,
     )
     ArtifactRegistryService(session).register(stage, read_jsonl_metadata(file), file)
@@ -100,7 +100,7 @@ class TestGetEmbeddedDocumentsPaginated:
         for i in range(3):
             _register_file(registry_session, "embed", _write_embed_jsonl(tmp_path, f"embed_{i}.jsonl", f"eid{i}", 2))
 
-        from foundation.services.pipeline.embed_resource_service import (
+        from foundation.domains.pipeline.services.embed_resource_service import (
             EmbeddedDocumentService,
         )
 
@@ -115,7 +115,7 @@ class TestGetEmbeddedDocumentsPaginated:
         for i in range(5):
             _register_file(registry_session, "embed", _write_embed_jsonl(tmp_path, f"e_{i}.jsonl", f"id{i}", 1))
 
-        from foundation.services.pipeline.embed_resource_service import (
+        from foundation.domains.pipeline.services.embed_resource_service import (
             EmbeddedDocumentService,
         )
 
@@ -129,7 +129,7 @@ class TestGetEmbeddedDocumentsPaginated:
         for args in [("news_embed.jsonl", "n1", 1), ("report_embed.jsonl", "r1", 1), ("news_v2_embed.jsonl", "n2", 1)]:
             _register_file(registry_session, "embed", _write_embed_jsonl(tmp_path, *args))
 
-        from foundation.services.pipeline.embed_resource_service import (
+        from foundation.domains.pipeline.services.embed_resource_service import (
             EmbeddedDocumentService,
         )
 
@@ -145,7 +145,7 @@ class TestGetEmbeddedDocumentsPaginated:
         _register_file(registry_session, "embed", valid_file)
         _write_invalid_embed_jsonl(tmp_path, "invalid.jsonl")
 
-        from foundation.services.pipeline.embed_resource_service import (
+        from foundation.domains.pipeline.services.embed_resource_service import (
             EmbeddedDocumentService,
         )
 
@@ -157,7 +157,7 @@ class TestGetEmbeddedDocumentsPaginated:
 
     @pytest.mark.asyncio
     async def test_returns_empty_when_registry_empty(self, tmp_path, registry_session):
-        from foundation.services.pipeline.embed_resource_service import (
+        from foundation.domains.pipeline.services.embed_resource_service import (
             EmbeddedDocumentService,
         )
 
@@ -172,7 +172,7 @@ class TestGetEmbeddedDocumentById:
     async def test_find_by_id_returns_detail(self, tmp_path):
         _write_embed_jsonl(tmp_path, "target.jsonl", "embed_target_id", 2)
 
-        from foundation.services.pipeline.embed_resource_service import (
+        from foundation.domains.pipeline.services.embed_resource_service import (
             EmbeddedDocumentService,
         )
 
@@ -187,7 +187,7 @@ class TestGetEmbeddedDocumentById:
     async def test_returns_none_for_missing_id(self, tmp_path):
         _write_embed_jsonl(tmp_path, "exists.jsonl", "real_embed_id", 1)
 
-        from foundation.services.pipeline.embed_resource_service import (
+        from foundation.domains.pipeline.services.embed_resource_service import (
             EmbeddedDocumentService,
         )
 
@@ -201,7 +201,7 @@ class TestGetEmbeddedDocumentById:
     async def test_detail_contains_embeddings(self, tmp_path):
         _write_embed_jsonl(tmp_path, "with_embeds.jsonl", "eid_detail", 3)
 
-        from foundation.services.pipeline.embed_resource_service import (
+        from foundation.domains.pipeline.services.embed_resource_service import (
             EmbeddedDocumentService,
         )
 
@@ -215,7 +215,7 @@ class TestGetEmbeddedDocumentById:
     async def test_pagination_in_detail(self, tmp_path):
         _write_embed_jsonl(tmp_path, "paginated.jsonl", "eid_paged", 6)
 
-        from foundation.services.pipeline.embed_resource_service import (
+        from foundation.domains.pipeline.services.embed_resource_service import (
             EmbeddedDocumentService,
         )
 
@@ -232,7 +232,7 @@ class TestDeleteEmbeddedDocument:
     async def test_delete_success_via_registry(self, tmp_path, registry_session):
         _register_file(registry_session, "embed", _write_embed_jsonl(tmp_path, "del_embed.jsonl", "del_embed_id", 1))
 
-        from foundation.services.pipeline.embed_resource_service import (
+        from foundation.domains.pipeline.services.embed_resource_service import (
             EmbeddedDocumentService,
         )
 
@@ -246,7 +246,7 @@ class TestDeleteEmbeddedDocument:
     async def test_delete_scan_fallback_when_not_registered(self, tmp_path, registry_session):
         _write_embed_jsonl(tmp_path, "legacy_embed.jsonl", "legacy_embed_id", 1)
 
-        from foundation.services.pipeline.embed_resource_service import (
+        from foundation.domains.pipeline.services.embed_resource_service import (
             EmbeddedDocumentService,
         )
 
@@ -259,7 +259,7 @@ class TestDeleteEmbeddedDocument:
 
     @pytest.mark.asyncio
     async def test_delete_returns_failure_when_not_found(self, tmp_path):
-        from foundation.services.pipeline.embed_resource_service import (
+        from foundation.domains.pipeline.services.embed_resource_service import (
             EmbeddedDocumentService,
         )
 

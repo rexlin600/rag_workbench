@@ -94,7 +94,7 @@ class LoadedDocumentService:
             包含文档列表和分页信息的字典
         """
         try:
-            from foundation.services.pipeline.artifact_registry_service import (
+            from foundation.domains.pipeline.services.artifact_registry_service import (
                 with_registry,
             )
 
@@ -165,7 +165,7 @@ class LoadedDocumentService:
             包含文档详情的字典，如果不存在则返回 None
         """
         try:
-            from foundation.services.pipeline.artifact_registry_service import (
+            from foundation.domains.pipeline.services.artifact_registry_service import (
                 with_registry,
             )
             from foundation.utils.datahub.file_util import count_jsonl_items, read_jsonl_items
@@ -243,7 +243,7 @@ class LoadedDocumentService:
             包含删除结果的字典
         """
         try:
-            from foundation.services.pipeline.artifact_registry_service import (
+            from foundation.domains.pipeline.services.artifact_registry_service import (
                 with_registry,
             )
 

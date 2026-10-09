@@ -283,7 +283,7 @@ class PipelineJobManager:
     def _fail_job_placeholder(job_id: str, message: str) -> None:
         """任务转 error 时联动把登记表占位行置 failed（幂等，失败仅告警）"""
         try:
-            from foundation.services.pipeline.artifact_registry_service import (
+            from foundation.domains.pipeline.services.artifact_registry_service import (
                 fail_placeholder_safely,
             )
 

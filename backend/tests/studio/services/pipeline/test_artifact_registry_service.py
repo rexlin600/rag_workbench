@@ -2,7 +2,7 @@
 
 import pytest
 from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
-from foundation.services.pipeline.artifact_registry_service import (
+from foundation.domains.pipeline.services.artifact_registry_service import (
     ArtifactRegistryService,
     register_artifact_safely,
 )

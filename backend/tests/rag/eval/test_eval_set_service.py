@@ -1,6 +1,6 @@
 import pytest
 from foundation.domains.eval.models.eval_set import EvalSet, EvalSetItem
-from foundation.services.eval.eval_set_service import EvalSetService, _row_to_item_fields
+from foundation.domains.eval.services.eval_set_service import EvalSetService, _row_to_item_fields
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.orm import sessionmaker
 from sqlmodel import SQLModel

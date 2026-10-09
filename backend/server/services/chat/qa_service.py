@@ -34,8 +34,8 @@ from server.services.chat.query_plan import (
     parse_intent_decision,
     parse_query_plan,
 )
-from foundation.services.configuration.qa_config_resolver import QAConfigResolver
-from foundation.services.configuration.required_prompt_template_service import (
+from foundation.domains.qa.services.qa_config_resolver import QAConfigResolver
+from foundation.domains.ai_config.services.required_prompt_template_service import (
     render_required_template,
 )
 from server.services.retrieval import search_service as _search_service
@@ -387,7 +387,7 @@ class DocumentQAService:
         缺失/类型不符/校验失败返回 None——分解 fail-open 跳过，不阻塞主链
         （区别于 rewrite/intent 场景的硬失败：分解是可选增益场景）。
         """
-        from foundation.services.configuration.required_prompt_template_service import (
+        from foundation.domains.ai_config.services.required_prompt_template_service import (
             require_prompt_template,
         )
 
@@ -417,7 +417,7 @@ class DocumentQAService:
             row = (await self.session.execute(stmt)).scalar_one_or_none()
             if row is None:
                 return None
-            from foundation.services.configuration.required_prompt_template_service import (
+            from foundation.domains.ai_config.services.required_prompt_template_service import (
                 validate_prompt_template_contract,
             )
 
@@ -767,7 +767,7 @@ class DocumentQAService:
                     resolved.rerank_model.id if resolved.rerank_model is not None else None
                 )
                 if current_rerank_id != merged_config.rerank_model_id:
-                    from foundation.services.configuration.rerank_config_service import (
+                    from foundation.domains.ai_config.services.rerank_config_service import (
                         RerankConfigService,
                     )
 

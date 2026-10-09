@@ -31,7 +31,7 @@ class TestGetStrategy:
         mock_result.scalar_one_or_none.return_value = None
         session.execute.return_value = mock_result
 
-        from foundation.services.pipeline.vector_store_resource_service import (
+        from foundation.domains.pipeline.services.vector_store_resource_service import (
             VectorDataManageService,
         )
 
@@ -46,7 +46,7 @@ class TestGetStrategy:
         mock_result.scalar_one_or_none.return_value = _make_vector_db_record(enabled=False)
         session.execute.return_value = mock_result
 
-        from foundation.services.pipeline.vector_store_resource_service import (
+        from foundation.domains.pipeline.services.vector_store_resource_service import (
             VectorDataManageService,
         )
 
@@ -62,7 +62,7 @@ class TestQueryVectors:
         mock_strategy = MagicMock()
         mock_strategy.query_vectors.return_value = mock_list_response
 
-        from foundation.services.pipeline.vector_store_resource_service import (
+        from foundation.domains.pipeline.services.vector_store_resource_service import (
             VectorDataManageService,
         )
 
@@ -89,7 +89,7 @@ class TestQueryVectors:
         mock_strategy = MagicMock()
         mock_strategy.query_vectors.return_value = MagicMock()
 
-        from foundation.services.pipeline.vector_store_resource_service import (
+        from foundation.domains.pipeline.services.vector_store_resource_service import (
             VectorDataManageService,
         )
 
@@ -117,7 +117,7 @@ class TestGetVectorById:
         mock_strategy = MagicMock()
         mock_strategy.get_vector_by_id.return_value = mock_query_result
 
-        from foundation.services.pipeline.vector_store_resource_service import (
+        from foundation.domains.pipeline.services.vector_store_resource_service import (
             VectorDataManageService,
         )
 
@@ -141,7 +141,7 @@ class TestGetVectorById:
         mock_strategy = MagicMock()
         mock_strategy.get_vector_by_id.return_value = None
 
-        from foundation.services.pipeline.vector_store_resource_service import (
+        from foundation.domains.pipeline.services.vector_store_resource_service import (
             VectorDataManageService,
         )
 
@@ -163,7 +163,7 @@ class TestDeleteVectors:
         mock_strategy = MagicMock()
         mock_strategy.delete_vectors.return_value = 3
 
-        from foundation.services.pipeline.vector_store_resource_service import (
+        from foundation.domains.pipeline.services.vector_store_resource_service import (
             VectorDataManageService,
         )
 
@@ -187,7 +187,7 @@ class TestDeleteVectors:
         mock_strategy = MagicMock()
         mock_strategy.delete_vectors.return_value = 0
 
-        from foundation.services.pipeline.vector_store_resource_service import (
+        from foundation.domains.pipeline.services.vector_store_resource_service import (
             VectorDataManageService,
         )
 

@@ -42,7 +42,7 @@ def registry_session(monkeypatch, tmp_path):
 
 
 def _register_file(session, stage: str, file: Path) -> None:
-    from foundation.services.pipeline.artifact_registry_service import (
+    from foundation.domains.pipeline.services.artifact_registry_service import (
         ArtifactRegistryService,
     )
     ArtifactRegistryService(session).register(stage, read_jsonl_metadata(file), file)
@@ -76,7 +76,7 @@ def _write_load_jsonl(directory: Path, filename: str, doc_id: str, item_count: i
 class TestGetLoadedDocumentsPaginated:
     @pytest.mark.asyncio
     async def test_returns_all_files_on_page_1(self, tmp_path, registry_session):
-        from foundation.services.pipeline.load_resource_service import (
+        from foundation.domains.pipeline.services.load_resource_service import (
             LoadedDocumentService,
         )
 
@@ -91,7 +91,7 @@ class TestGetLoadedDocumentsPaginated:
 
     @pytest.mark.asyncio
     async def test_pagination_page_2_returns_correct_slice(self, tmp_path, registry_session):
-        from foundation.services.pipeline.load_resource_service import (
+        from foundation.domains.pipeline.services.load_resource_service import (
             LoadedDocumentService,
         )
 
@@ -106,7 +106,7 @@ class TestGetLoadedDocumentsPaginated:
 
     @pytest.mark.asyncio
     async def test_search_filters_by_doc_name(self, tmp_path, registry_session):
-        from foundation.services.pipeline.load_resource_service import (
+        from foundation.domains.pipeline.services.load_resource_service import (
             LoadedDocumentService,
         )
 
@@ -119,7 +119,7 @@ class TestGetLoadedDocumentsPaginated:
 
     @pytest.mark.asyncio
     async def test_returns_empty_when_registry_empty(self, tmp_path, registry_session):
-        from foundation.services.pipeline.load_resource_service import (
+        from foundation.domains.pipeline.services.load_resource_service import (
             LoadedDocumentService,
         )
 
@@ -137,7 +137,7 @@ class TestGetLoadedDocumentById:
         _write_load_jsonl(tmp_path, "target.jsonl", "target_doc_id", 3)
         _write_load_jsonl(tmp_path, "other.jsonl", "other_doc_id", 2)
 
-        from foundation.services.pipeline.load_resource_service import (
+        from foundation.domains.pipeline.services.load_resource_service import (
             LoadedDocumentService,
         )
 
@@ -153,7 +153,7 @@ class TestGetLoadedDocumentById:
     async def test_returns_none_for_missing_doc_id(self, tmp_path):
         _write_load_jsonl(tmp_path, "a.jsonl", "existing_id", 1)
 
-        from foundation.services.pipeline.load_resource_service import (
+        from foundation.domains.pipeline.services.load_resource_service import (
             LoadedDocumentService,
         )
 
@@ -168,7 +168,7 @@ class TestGetLoadedDocumentById:
     async def test_pagination_in_detail_response(self, tmp_path):
         _write_load_jsonl(tmp_path, "large.jsonl", "large_doc", 5)
 
-        from foundation.services.pipeline.load_resource_service import (
+        from foundation.domains.pipeline.services.load_resource_service import (
             LoadedDocumentService,
         )
 
@@ -184,7 +184,7 @@ class TestGetLoadedDocumentById:
 class TestDeleteLoadedDocument:
     @pytest.mark.asyncio
     async def test_delete_success_via_registry(self, tmp_path, registry_session):
-        from foundation.services.pipeline.load_resource_service import (
+        from foundation.domains.pipeline.services.load_resource_service import (
             LoadedDocumentService,
         )
 
@@ -197,7 +197,7 @@ class TestDeleteLoadedDocument:
 
     @pytest.mark.asyncio
     async def test_delete_scan_fallback_when_not_registered(self, tmp_path, registry_session):
-        from foundation.services.pipeline.load_resource_service import (
+        from foundation.domains.pipeline.services.load_resource_service import (
             LoadedDocumentService,
         )
 
@@ -212,10 +212,10 @@ class TestDeleteLoadedDocument:
 
     @pytest.mark.asyncio
     async def test_delete_blocked_by_downstream(self, tmp_path, registry_session):
-        from foundation.services.pipeline.artifact_registry_service import (
+        from foundation.domains.pipeline.services.artifact_registry_service import (
             ArtifactRegistryService,
         )
-        from foundation.services.pipeline.load_resource_service import (
+        from foundation.domains.pipeline.services.load_resource_service import (
             LoadedDocumentService,
         )
 
@@ -246,7 +246,7 @@ class TestDeleteLoadedDocument:
 
     @pytest.mark.asyncio
     async def test_delete_returns_failure_when_not_found(self, tmp_path, registry_session):
-        from foundation.services.pipeline.load_resource_service import (
+        from foundation.domains.pipeline.services.load_resource_service import (
             LoadedDocumentService,
         )
 
@@ -258,7 +258,7 @@ class TestDeleteLoadedDocument:
 
     @pytest.mark.asyncio
     async def test_deleted_file_no_longer_visible_in_list(self, tmp_path, registry_session):
-        from foundation.services.pipeline.load_resource_service import (
+        from foundation.domains.pipeline.services.load_resource_service import (
             LoadedDocumentService,
         )
 
@@ -274,7 +274,7 @@ class TestLoadMetadataOnly:
     def test_reads_metadata_from_jsonl(self, tmp_path):
         file = _write_load_jsonl(tmp_path, "meta_test.jsonl", "meta_doc_id", 2)
 
-        from foundation.services.pipeline.load_resource_service import (
+        from foundation.domains.pipeline.services.load_resource_service import (
             LoadedDocumentService,
         )
 
@@ -287,7 +287,7 @@ class TestLoadMetadataOnly:
         assert metadata["doc_id"] == "meta_doc_id"
 
     def test_returns_none_for_nonexistent_file(self, tmp_path):
-        from foundation.services.pipeline.load_resource_service import (
+        from foundation.domains.pipeline.services.load_resource_service import (
             LoadedDocumentService,
         )
 

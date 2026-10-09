@@ -15,7 +15,7 @@ from foundation.domains.pipeline.schemas.resp.collection_resp import (
     CollectionInfo,
     CollectionListResponse,
 )
-from foundation.services.pipeline.collection_resource_service import (
+from foundation.domains.pipeline.services.collection_resource_service import (
     CollectionMetadataService,
 )
 

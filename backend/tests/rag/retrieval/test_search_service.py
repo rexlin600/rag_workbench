@@ -1534,7 +1534,7 @@ class TestSearchServiceParentChild:
             patch("server.services.retrieval.search_service.VectorDatabaseCRUDService",
                   return_value=AM(get_by_provider_and_name=AM(return_value=None))),
             patch(
-                "foundation.services.pipeline.collection_resource_service.CollectionMetadataService",
+                "foundation.domains.pipeline.services.collection_resource_service.CollectionMetadataService",
                 return_value=mock_meta_svc,
             ),
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
@@ -1574,7 +1574,7 @@ class TestSearchServiceParentChild:
             patch("server.services.retrieval.search_service.VectorDatabaseCRUDService",
                   return_value=AM(get_by_provider_and_name=AM(return_value=None))),
             patch(
-                "foundation.services.pipeline.collection_resource_service.CollectionMetadataService",
+                "foundation.domains.pipeline.services.collection_resource_service.CollectionMetadataService",
                 return_value=mock_meta_svc,
             ),
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",

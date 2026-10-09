@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from foundation.infra.database import get_session
 from foundation.infra.logger import setup_logger
 from foundation.infra.logger.api_logger import log_api_call
-from foundation.services.pipeline.chunk_resource_service import ChunkedDocumentService
+from foundation.domains.pipeline.services.chunk_resource_service import ChunkedDocumentService
 
 logger = setup_logger(__name__)
 

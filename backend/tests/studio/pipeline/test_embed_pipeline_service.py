@@ -72,15 +72,15 @@ class TestEmbedDocument:
         mock_strategy = MagicMock()
         mock_strategy.embed_batch.return_value = fake_embeddings
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
              patch("foundation.engine.embed.factory.EmbeddingStrategyFactory") as mock_factory, \
-             patch("foundation.services.pipeline.embed_pipeline_service.count_tokens", return_value=5), \
-             patch("foundation.services.pipeline.embed_pipeline_service.truncate_by_tokens", return_value="truncated"), \
+             patch("foundation.domains.pipeline.services.embed_pipeline_service.count_tokens", return_value=5), \
+             patch("foundation.domains.pipeline.services.embed_pipeline_service.truncate_by_tokens", return_value="truncated"), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file_streaming"):
             mock_factory.create.return_value = mock_strategy
 
@@ -100,7 +100,7 @@ class TestEmbedDocument:
     def test_embed_document_raises_when_model_not_found(self, tmp_path):
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -119,7 +119,7 @@ class TestEmbedDocument:
         embedding_model = _make_embedding_model(enabled=False)
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -138,7 +138,7 @@ class TestEmbedDocument:
         embedding_model = _make_embedding_model()
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -157,7 +157,7 @@ class TestEmbedDocument:
         embedding_model = _make_embedding_model()
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -181,14 +181,14 @@ class TestEmbedDocument:
         mock_strategy = MagicMock()
         mock_strategy.embed_batch.return_value = fake_embeddings
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_chunked_document", return_value=_make_chunked_source()), \
              patch("foundation.engine.embed.factory.EmbeddingStrategyFactory") as mock_factory, \
-             patch("foundation.services.pipeline.embed_pipeline_service.count_tokens", return_value=5), \
+             patch("foundation.domains.pipeline.services.embed_pipeline_service.count_tokens", return_value=5), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file_streaming"):
             mock_factory.create.return_value = mock_strategy
 
@@ -209,7 +209,7 @@ class TestEmbedDocument:
         embedding_model = _make_embedding_model(dimensions=[1536])
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -235,7 +235,7 @@ class TestEmbedDocument:
         embedding_model.model_display_name = "Test"
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -254,7 +254,7 @@ class TestEmbedDocument:
         embedding_model = _make_embedding_model(dimensions=[1536], max_input_length=512)
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -275,7 +275,7 @@ class TestEmbedDocument:
         embedding_model = _make_embedding_model()
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -300,7 +300,7 @@ class TestEmbedDocument:
             "documents": [{"content": "x"}],
         }
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -324,14 +324,14 @@ class TestEmbedDocument:
         mock_strategy = MagicMock()
         mock_strategy.embed_batch.return_value = fake_embeddings
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
              patch("foundation.engine.embed.factory.EmbeddingStrategyFactory") as mock_factory, \
-             patch("foundation.services.pipeline.embed_pipeline_service.count_tokens", return_value=5), \
+             patch("foundation.domains.pipeline.services.embed_pipeline_service.count_tokens", return_value=5), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file_streaming"):
             mock_factory.create.return_value = mock_strategy
 
@@ -362,14 +362,14 @@ class TestEmbedDocumentStream:
         mock_strategy.api_batch_size = 10
         mock_strategy.concurrent_threads = 1
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
              patch("foundation.engine.embed.factory.EmbeddingStrategyFactory") as mock_factory, \
-             patch("foundation.services.pipeline.embed_pipeline_service.count_tokens", return_value=5), \
+             patch("foundation.domains.pipeline.services.embed_pipeline_service.count_tokens", return_value=5), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file_streaming"):
             mock_factory.create.return_value = mock_strategy
 
@@ -399,14 +399,14 @@ class TestEmbedDocumentStream:
         mock_strategy.api_batch_size = 1
         mock_strategy.concurrent_threads = 1
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
              patch("foundation.engine.embed.factory.EmbeddingStrategyFactory") as mock_factory, \
-             patch("foundation.services.pipeline.embed_pipeline_service.count_tokens", return_value=5), \
+             patch("foundation.domains.pipeline.services.embed_pipeline_service.count_tokens", return_value=5), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file_streaming"):
             mock_factory.create.return_value = mock_strategy
 
@@ -439,14 +439,14 @@ class TestEmbedDocumentStream:
             "concurrency": 8,
         }
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
              patch("foundation.engine.embed.factory.EmbeddingStrategyFactory") as mock_factory, \
-             patch("foundation.services.pipeline.embed_pipeline_service.count_tokens", return_value=5), \
+             patch("foundation.domains.pipeline.services.embed_pipeline_service.count_tokens", return_value=5), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file_streaming"):
             mock_factory.create.return_value = mock_strategy
             events = self._run_stream(
@@ -472,14 +472,14 @@ class TestEmbedDocumentStream:
         mock_strategy.api_batch_size = 10
         mock_strategy.concurrent_threads = 1
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
              patch("foundation.engine.embed.factory.EmbeddingStrategyFactory") as mock_factory, \
-             patch("foundation.services.pipeline.embed_pipeline_service.count_tokens", return_value=5), \
+             patch("foundation.domains.pipeline.services.embed_pipeline_service.count_tokens", return_value=5), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file_streaming"):
             mock_factory.create.return_value = mock_strategy
 
@@ -512,7 +512,7 @@ class TestEmbedDocumentStream:
             "documents": [],
         }
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -540,14 +540,14 @@ class TestEmbedDocumentStream:
         mock_strategy.api_batch_size = 10
         mock_strategy.concurrent_threads = 1
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source(items=items)), \
              patch("foundation.engine.embed.factory.EmbeddingStrategyFactory") as mock_factory, \
-             patch("foundation.services.pipeline.embed_pipeline_service.count_tokens", return_value=5), \
+             patch("foundation.domains.pipeline.services.embed_pipeline_service.count_tokens", return_value=5), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file_streaming"):
             mock_factory.create.return_value = mock_strategy
 
@@ -570,7 +570,7 @@ class TestEmbedDocumentStream:
     def test_stream_raises_when_model_not_found(self, tmp_path):
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -590,7 +590,7 @@ class TestEmbedDocumentStream:
         embedding_model = _make_embedding_model(enabled=False)
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -610,7 +610,7 @@ class TestEmbedDocumentStream:
         embedding_model = _make_embedding_model(dimensions=[1536])
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -631,7 +631,7 @@ class TestEmbedDocumentStream:
         embedding_model = _make_embedding_model(dimensions=[1536], max_input_length=512)
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -653,7 +653,7 @@ class TestEmbedDocumentStream:
         embedding_model = _make_embedding_model()
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -679,14 +679,14 @@ class TestEmbedDocumentStream:
         mock_strategy.api_batch_size = 10
         mock_strategy.concurrent_threads = 1
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_chunked_document", return_value=_make_chunked_source()), \
              patch("foundation.engine.embed.factory.EmbeddingStrategyFactory") as mock_factory, \
-             patch("foundation.services.pipeline.embed_pipeline_service.count_tokens", return_value=5), \
+             patch("foundation.domains.pipeline.services.embed_pipeline_service.count_tokens", return_value=5), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file_streaming"):
             mock_factory.create.return_value = mock_strategy
 
@@ -708,20 +708,20 @@ class TestEmbedDocumentStream:
 
 class TestEmbedDocumentInternalMethods:
     def test_load_loaded_document_returns_none_when_load_dir_missing(self, tmp_path):
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
         svc = EmbeddingDocumentService(embed_dir=tmp_path)
         tmp_path / "nonexistent_load_dir"
 
-        with patch("foundation.services.pipeline.embed_pipeline_service.EmbeddingDocumentService._load_loaded_document") as m:
+        with patch("foundation.domains.pipeline.services.embed_pipeline_service.EmbeddingDocumentService._load_loaded_document") as m:
             m.return_value = None
             result = svc._load_loaded_document("any_id")
             assert result is None
 
     def test_get_embedding_model_returns_none_when_not_found(self, tmp_path):
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -735,7 +735,7 @@ class TestEmbedDocumentInternalMethods:
         assert result is None
 
     def test_load_loaded_document_returns_none_when_dir_not_exist(self, tmp_path):
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -747,7 +747,7 @@ class TestEmbedDocumentInternalMethods:
             assert result is None
 
     def test_load_chunked_document_returns_none_when_dir_not_exist(self, tmp_path):
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -772,15 +772,15 @@ class TestEmbedDocumentTokenTruncation:
         mock_strategy = MagicMock()
         mock_strategy.embed_batch.return_value = fake_embeddings
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
              patch("foundation.engine.embed.factory.EmbeddingStrategyFactory") as mock_factory, \
-             patch("foundation.services.pipeline.embed_pipeline_service.count_tokens", return_value=100), \
-             patch("foundation.services.pipeline.embed_pipeline_service.truncate_by_tokens", return_value="truncated text") as mock_trunc, \
+             patch("foundation.domains.pipeline.services.embed_pipeline_service.count_tokens", return_value=100), \
+             patch("foundation.domains.pipeline.services.embed_pipeline_service.truncate_by_tokens", return_value="truncated text") as mock_trunc, \
              patch("foundation.utils.datahub.file_util.write_jsonl_file_streaming"):
             mock_factory.create.return_value = mock_strategy
 
@@ -804,14 +804,14 @@ class TestEmbedDocumentTokenTruncation:
         mock_strategy = MagicMock()
         mock_strategy.embed_batch.side_effect = RuntimeError("embedding API error")
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
              patch("foundation.engine.embed.factory.EmbeddingStrategyFactory") as mock_factory, \
-             patch("foundation.services.pipeline.embed_pipeline_service.count_tokens", return_value=5):
+             patch("foundation.domains.pipeline.services.embed_pipeline_service.count_tokens", return_value=5):
             mock_factory.create.return_value = mock_strategy
 
             svc = EmbeddingDocumentService(embed_dir=tmp_path)
@@ -832,14 +832,14 @@ class TestEmbedDocumentTokenTruncation:
         mock_strategy = MagicMock()
         mock_strategy.embed_batch.return_value = [[0.1] * 1536]
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
              patch("foundation.engine.embed.factory.EmbeddingStrategyFactory") as mock_factory, \
-             patch("foundation.services.pipeline.embed_pipeline_service.count_tokens", return_value=5):
+             patch("foundation.domains.pipeline.services.embed_pipeline_service.count_tokens", return_value=5):
             mock_factory.create.return_value = mock_strategy
 
             svc = EmbeddingDocumentService(embed_dir=tmp_path)
@@ -861,7 +861,7 @@ class TestEmbedDocumentTokenTruncation:
             "chunks": [{"content": "x", "metadata": {"chunk_id": "c1", "token_count": 5}}],
         }
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -889,14 +889,14 @@ class TestEmbedDocumentTokenTruncation:
         mock_strategy = MagicMock()
         mock_strategy.embed_batch.return_value = fake_embeddings
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=source), \
              patch("foundation.engine.embed.factory.EmbeddingStrategyFactory") as mock_factory, \
-             patch("foundation.services.pipeline.embed_pipeline_service.count_tokens", return_value=5), \
+             patch("foundation.domains.pipeline.services.embed_pipeline_service.count_tokens", return_value=5), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file_streaming"):
             mock_factory.create.return_value = mock_strategy
 
@@ -916,7 +916,7 @@ class TestEmbedDocumentTokenTruncation:
 
 class TestEmbedDocumentServiceInit:
     def test_init_without_embed_dir_uses_default(self, tmp_path):
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -926,7 +926,7 @@ class TestEmbedDocumentServiceInit:
         assert svc.embed_dir == tmp_path
 
     def test_get_embedding_model_raises_on_db_error(self, tmp_path):
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -950,7 +950,7 @@ class TestEmbedDocumentStreamAdditional:
             "chunks": [{"content": "x", "metadata": {"chunk_id": "c1", "token_count": 5}}],
         }
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -972,7 +972,7 @@ class TestEmbedDocumentStreamAdditional:
         embedding_model = _make_embedding_model()
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -994,7 +994,7 @@ class TestEmbedDocumentStreamAdditional:
         embedding_model = _make_embedding_model()
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -1022,7 +1022,7 @@ class TestEmbedDocumentStreamAdditional:
         embedding_model.model_display_name = "Test"
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -1047,14 +1047,14 @@ class TestEmbedDocumentStreamAdditional:
         mock_strategy.api_batch_size = 10
         mock_strategy.concurrent_threads = 1
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
              patch("foundation.engine.embed.factory.EmbeddingStrategyFactory") as mock_factory, \
-             patch("foundation.services.pipeline.embed_pipeline_service.count_tokens", return_value=5):
+             patch("foundation.domains.pipeline.services.embed_pipeline_service.count_tokens", return_value=5):
             mock_factory.create.return_value = mock_strategy
 
             svc = EmbeddingDocumentService(embed_dir=tmp_path)
@@ -1082,15 +1082,15 @@ class TestEmbedDocumentStreamAdditional:
         mock_strategy.api_batch_size = 10
         mock_strategy.concurrent_threads = 1
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
              patch("foundation.engine.embed.factory.EmbeddingStrategyFactory") as mock_factory, \
-             patch("foundation.services.pipeline.embed_pipeline_service.count_tokens", return_value=100), \
-             patch("foundation.services.pipeline.embed_pipeline_service.truncate_by_tokens", return_value="short") as mock_trunc, \
+             patch("foundation.domains.pipeline.services.embed_pipeline_service.count_tokens", return_value=100), \
+             patch("foundation.domains.pipeline.services.embed_pipeline_service.truncate_by_tokens", return_value="short") as mock_trunc, \
              patch("foundation.utils.datahub.file_util.write_jsonl_file_streaming"):
             mock_factory.create.return_value = mock_strategy
 
@@ -1118,14 +1118,14 @@ class TestEmbedDocumentStreamAdditional:
         mock_strategy.api_batch_size = 10
         mock_strategy.concurrent_threads = 1
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_loaded_document", return_value=_make_loaded_source()), \
              patch("foundation.engine.embed.factory.EmbeddingStrategyFactory") as mock_factory, \
-             patch("foundation.services.pipeline.embed_pipeline_service.count_tokens", return_value=5), \
+             patch("foundation.domains.pipeline.services.embed_pipeline_service.count_tokens", return_value=5), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file_streaming"):
             mock_factory.create.return_value = mock_strategy
 
@@ -1150,7 +1150,7 @@ class TestEmbedDocumentStreamAdditional:
             "documents": [{"content": "x"}],
         }
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
@@ -1187,14 +1187,14 @@ class TestEmbedDocumentStreamAdditional:
         mock_strategy.api_batch_size = 10
         mock_strategy.concurrent_threads = 1
 
-        from foundation.services.pipeline.embed_pipeline_service import (
+        from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=embedding_model), \
              patch.object(EmbeddingDocumentService, "_load_chunked_document", return_value=chunked_source), \
              patch("foundation.engine.embed.factory.EmbeddingStrategyFactory") as mock_factory, \
-             patch("foundation.services.pipeline.embed_pipeline_service.count_tokens", return_value=5), \
+             patch("foundation.domains.pipeline.services.embed_pipeline_service.count_tokens", return_value=5), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file_streaming"):
             mock_factory.create.return_value = mock_strategy
 

@@ -13,7 +13,7 @@ from foundation.domains.pipeline.schemas.req.load_strategy_req import (
     DocumentLoaderCreate,
     DocumentLoaderUpdate,
 )
-from foundation.services.configuration.load_configuration_service import (
+from foundation.domains.pipeline.services.load_configuration_service import (
     LoadConfigurationService,
 )
 

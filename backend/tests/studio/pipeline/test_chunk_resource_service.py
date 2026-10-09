@@ -40,7 +40,7 @@ def registry_session(monkeypatch, tmp_path):
 
 
 def _register_file(session, stage: str, file: Path) -> None:
-    from foundation.services.pipeline.artifact_registry_service import (
+    from foundation.domains.pipeline.services.artifact_registry_service import (
         ArtifactRegistryService,
     )
     ArtifactRegistryService(session).register(stage, read_jsonl_metadata(file), file)
@@ -78,7 +78,7 @@ class TestGetChunkedDocumentsPaginated:
         for i in range(4):
             _register_file(registry_session, "chunk", _write_chunk_jsonl(tmp_path, f"chunk_{i}.jsonl", f"cid{i}", 3))
 
-        from foundation.services.pipeline.chunk_resource_service import (
+        from foundation.domains.pipeline.services.chunk_resource_service import (
             ChunkedDocumentService,
         )
 
@@ -93,7 +93,7 @@ class TestGetChunkedDocumentsPaginated:
         for i in range(5):
             _register_file(registry_session, "chunk", _write_chunk_jsonl(tmp_path, f"c_{i}.jsonl", f"id{i}", 1))
 
-        from foundation.services.pipeline.chunk_resource_service import (
+        from foundation.domains.pipeline.services.chunk_resource_service import (
             ChunkedDocumentService,
         )
 
@@ -107,7 +107,7 @@ class TestGetChunkedDocumentsPaginated:
         for args in [("article_fixed.jsonl", "a1", 1), ("news_sent.jsonl", "n1", 1), ("article_sent.jsonl", "a2", 1)]:
             _register_file(registry_session, "chunk", _write_chunk_jsonl(tmp_path, *args))
 
-        from foundation.services.pipeline.chunk_resource_service import (
+        from foundation.domains.pipeline.services.chunk_resource_service import (
             ChunkedDocumentService,
         )
 
@@ -118,7 +118,7 @@ class TestGetChunkedDocumentsPaginated:
 
     @pytest.mark.asyncio
     async def test_returns_empty_when_registry_empty(self, tmp_path, registry_session):
-        from foundation.services.pipeline.chunk_resource_service import (
+        from foundation.domains.pipeline.services.chunk_resource_service import (
             ChunkedDocumentService,
         )
 
@@ -133,7 +133,7 @@ class TestGetChunkedDocumentById:
     async def test_find_by_id_returns_detail(self, tmp_path):
         _write_chunk_jsonl(tmp_path, "target.jsonl", "chunk_meta_id_001", 2)
 
-        from foundation.services.pipeline.chunk_resource_service import (
+        from foundation.domains.pipeline.services.chunk_resource_service import (
             ChunkedDocumentService,
         )
 
@@ -148,7 +148,7 @@ class TestGetChunkedDocumentById:
     async def test_returns_none_for_missing_id(self, tmp_path):
         _write_chunk_jsonl(tmp_path, "existing.jsonl", "real_id", 1)
 
-        from foundation.services.pipeline.chunk_resource_service import (
+        from foundation.domains.pipeline.services.chunk_resource_service import (
             ChunkedDocumentService,
         )
 
@@ -162,7 +162,7 @@ class TestGetChunkedDocumentById:
     async def test_detail_contains_chunks(self, tmp_path):
         _write_chunk_jsonl(tmp_path, "with_chunks.jsonl", "cid_detail", 3)
 
-        from foundation.services.pipeline.chunk_resource_service import (
+        from foundation.domains.pipeline.services.chunk_resource_service import (
             ChunkedDocumentService,
         )
 
@@ -178,7 +178,7 @@ class TestDeleteChunkedDocument:
     async def test_delete_success_via_registry(self, tmp_path, registry_session):
         _register_file(registry_session, "chunk", _write_chunk_jsonl(tmp_path, "delete_me.jsonl", "del_id", 1))
 
-        from foundation.services.pipeline.chunk_resource_service import (
+        from foundation.domains.pipeline.services.chunk_resource_service import (
             ChunkedDocumentService,
         )
 
@@ -190,7 +190,7 @@ class TestDeleteChunkedDocument:
 
     @pytest.mark.asyncio
     async def test_delete_blocked_by_downstream(self, tmp_path, registry_session):
-        from foundation.services.pipeline.chunk_resource_service import (
+        from foundation.domains.pipeline.services.chunk_resource_service import (
             ChunkedDocumentService,
         )
 
@@ -225,7 +225,7 @@ class TestDeleteChunkedDocument:
     async def test_delete_scan_fallback_when_not_registered(self, tmp_path, registry_session):
         _write_chunk_jsonl(tmp_path, "legacy.jsonl", "legacy_chunk", 1)
 
-        from foundation.services.pipeline.chunk_resource_service import (
+        from foundation.domains.pipeline.services.chunk_resource_service import (
             ChunkedDocumentService,
         )
 
@@ -238,7 +238,7 @@ class TestDeleteChunkedDocument:
 
     @pytest.mark.asyncio
     async def test_delete_returns_failure_when_not_found(self, tmp_path, registry_session):
-        from foundation.services.pipeline.chunk_resource_service import (
+        from foundation.domains.pipeline.services.chunk_resource_service import (
             ChunkedDocumentService,
         )
 

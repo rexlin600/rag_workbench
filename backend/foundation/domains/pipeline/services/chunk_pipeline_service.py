@@ -24,7 +24,7 @@ from foundation.domains.pipeline.schemas.dto.load_structure_dto import (
     ChunkingMetadata,
     Document,
 )
-from foundation.services.configuration.chunk_configuration_service import (
+from foundation.domains.pipeline.services.chunk_configuration_service import (
     ChunkConfigurationService,
 )
 from foundation.utils.identity_util import content_hash_of_texts
@@ -290,7 +290,7 @@ class ChunkDocumentService:
         chunk_duration = round(end_time - start_time, 2)
         result_metadata.chunk.chunk_duration = chunk_duration
 
-        from foundation.services.pipeline.artifact_registry_service import (
+        from foundation.domains.pipeline.services.artifact_registry_service import (
             register_artifact_safely,
         )
         register_artifact_safely(

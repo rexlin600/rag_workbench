@@ -60,15 +60,15 @@ class TestChunkDocument:
         chunk_instance = _make_chunk_instance(chunks)
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.chunk_pipeline_service import (
+        from foundation.domains.pipeline.services.chunk_pipeline_service import (
             ChunkDocumentService,
         )
 
         with patch.object(ChunkDocumentService, "_load_document_by_id", return_value=_loaded_doc_fixture()), \
-             patch("foundation.services.pipeline.chunk_pipeline_service.ChunkConfigurationService") as mock_chunk_cfg, \
-             patch("foundation.services.pipeline.chunk_pipeline_service.ChunkStrategyFactory") as mock_factory, \
-             patch("foundation.services.pipeline.chunk_pipeline_service.extract_default_values", return_value={}), \
-             patch("foundation.services.pipeline.chunk_pipeline_service.count_tokens", return_value=10), \
+             patch("foundation.domains.pipeline.services.chunk_pipeline_service.ChunkConfigurationService") as mock_chunk_cfg, \
+             patch("foundation.domains.pipeline.services.chunk_pipeline_service.ChunkStrategyFactory") as mock_factory, \
+             patch("foundation.domains.pipeline.services.chunk_pipeline_service.extract_default_values", return_value={}), \
+             patch("foundation.domains.pipeline.services.chunk_pipeline_service.count_tokens", return_value=10), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file_streaming"):
             mock_chunk_cfg.get_chunk_strategy_by_code_sync.return_value = chunk_record
             mock_factory.create.return_value = chunk_instance
@@ -88,7 +88,7 @@ class TestChunkDocument:
     def test_chunk_document_raises_when_file_not_found(self, tmp_path):
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.chunk_pipeline_service import (
+        from foundation.domains.pipeline.services.chunk_pipeline_service import (
             ChunkDocumentService,
         )
 
@@ -115,7 +115,7 @@ class TestChunkDocument:
         }
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.chunk_pipeline_service import (
+        from foundation.domains.pipeline.services.chunk_pipeline_service import (
             ChunkDocumentService,
         )
 
@@ -142,7 +142,7 @@ class TestChunkDocument:
         }
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.chunk_pipeline_service import (
+        from foundation.domains.pipeline.services.chunk_pipeline_service import (
             ChunkDocumentService,
         )
 
@@ -150,9 +150,9 @@ class TestChunkDocument:
         chunk_instance = _make_chunk_instance([])
 
         with patch.object(ChunkDocumentService, "_load_document_by_id", return_value=broken_doc), \
-             patch("foundation.services.pipeline.chunk_pipeline_service.ChunkConfigurationService") as mock_chunk_cfg, \
-             patch("foundation.services.pipeline.chunk_pipeline_service.ChunkStrategyFactory") as mock_factory, \
-             patch("foundation.services.pipeline.chunk_pipeline_service.extract_default_values", return_value={}):
+             patch("foundation.domains.pipeline.services.chunk_pipeline_service.ChunkConfigurationService") as mock_chunk_cfg, \
+             patch("foundation.domains.pipeline.services.chunk_pipeline_service.ChunkStrategyFactory") as mock_factory, \
+             patch("foundation.domains.pipeline.services.chunk_pipeline_service.extract_default_values", return_value={}):
             mock_chunk_cfg.get_chunk_strategy_by_code_sync.return_value = chunk_record
             mock_factory.create.return_value = chunk_instance
 
@@ -170,16 +170,16 @@ class TestChunkDocument:
         chunk_instance = _make_chunk_instance(chunks)
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.chunk_pipeline_service import (
+        from foundation.domains.pipeline.services.chunk_pipeline_service import (
             ChunkDocumentService,
         )
         from foundation.utils.datahub.file_util import read_jsonl_items
 
         with patch.object(ChunkDocumentService, "_load_document_by_id", return_value=_loaded_doc_fixture()), \
-             patch("foundation.services.pipeline.chunk_pipeline_service.ChunkConfigurationService") as mock_chunk_cfg, \
-             patch("foundation.services.pipeline.chunk_pipeline_service.ChunkStrategyFactory") as mock_factory, \
-             patch("foundation.services.pipeline.chunk_pipeline_service.extract_default_values", return_value={}), \
-             patch("foundation.services.pipeline.chunk_pipeline_service.count_tokens", return_value=5):
+             patch("foundation.domains.pipeline.services.chunk_pipeline_service.ChunkConfigurationService") as mock_chunk_cfg, \
+             patch("foundation.domains.pipeline.services.chunk_pipeline_service.ChunkStrategyFactory") as mock_factory, \
+             patch("foundation.domains.pipeline.services.chunk_pipeline_service.extract_default_values", return_value={}), \
+             patch("foundation.domains.pipeline.services.chunk_pipeline_service.count_tokens", return_value=5):
             mock_chunk_cfg.get_chunk_strategy_by_code_sync.return_value = chunk_record
             mock_factory.create.return_value = chunk_instance
 
@@ -206,15 +206,15 @@ class TestChunkDocument:
         chunk_instance = _make_chunk_instance(chunks)
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.chunk_pipeline_service import (
+        from foundation.domains.pipeline.services.chunk_pipeline_service import (
             ChunkDocumentService,
         )
 
         with patch.object(ChunkDocumentService, "_load_document_by_id", return_value=_loaded_doc_fixture()), \
-             patch("foundation.services.pipeline.chunk_pipeline_service.ChunkConfigurationService") as mock_chunk_cfg, \
-             patch("foundation.services.pipeline.chunk_pipeline_service.ChunkStrategyFactory") as mock_factory, \
-             patch("foundation.services.pipeline.chunk_pipeline_service.extract_default_values", return_value={}), \
-             patch("foundation.services.pipeline.chunk_pipeline_service.count_tokens", return_value=3), \
+             patch("foundation.domains.pipeline.services.chunk_pipeline_service.ChunkConfigurationService") as mock_chunk_cfg, \
+             patch("foundation.domains.pipeline.services.chunk_pipeline_service.ChunkStrategyFactory") as mock_factory, \
+             patch("foundation.domains.pipeline.services.chunk_pipeline_service.extract_default_values", return_value={}), \
+             patch("foundation.domains.pipeline.services.chunk_pipeline_service.count_tokens", return_value=3), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file_streaming"):
             mock_chunk_cfg.get_chunk_strategy_by_code_sync.return_value = chunk_record
             mock_factory.create.return_value = chunk_instance
@@ -234,15 +234,15 @@ class TestChunkDocument:
         chunk_instance = _make_chunk_instance(chunks)
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.chunk_pipeline_service import (
+        from foundation.domains.pipeline.services.chunk_pipeline_service import (
             ChunkDocumentService,
         )
 
         with patch.object(ChunkDocumentService, "_load_document_by_id", return_value=_loaded_doc_fixture()), \
-             patch("foundation.services.pipeline.chunk_pipeline_service.ChunkConfigurationService") as mock_chunk_cfg, \
-             patch("foundation.services.pipeline.chunk_pipeline_service.ChunkStrategyFactory") as mock_factory, \
-             patch("foundation.services.pipeline.chunk_pipeline_service.extract_default_values", return_value={}), \
-             patch("foundation.services.pipeline.chunk_pipeline_service.count_tokens", return_value=10), \
+             patch("foundation.domains.pipeline.services.chunk_pipeline_service.ChunkConfigurationService") as mock_chunk_cfg, \
+             patch("foundation.domains.pipeline.services.chunk_pipeline_service.ChunkStrategyFactory") as mock_factory, \
+             patch("foundation.domains.pipeline.services.chunk_pipeline_service.extract_default_values", return_value={}), \
+             patch("foundation.domains.pipeline.services.chunk_pipeline_service.count_tokens", return_value=10), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file_streaming"):
             mock_chunk_cfg.get_chunk_strategy_by_code_sync.return_value = chunk_record
             mock_factory.create.return_value = chunk_instance
@@ -262,15 +262,15 @@ class TestChunkDocument:
         chunk_instance = _make_chunk_instance([])
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.chunk_pipeline_service import (
+        from foundation.domains.pipeline.services.chunk_pipeline_service import (
             ChunkDocumentService,
         )
 
         with patch.object(ChunkDocumentService, "_load_document_by_id", return_value=_loaded_doc_fixture()), \
-             patch("foundation.services.pipeline.chunk_pipeline_service.ChunkConfigurationService") as mock_chunk_cfg, \
-             patch("foundation.services.pipeline.chunk_pipeline_service.ChunkStrategyFactory") as mock_factory, \
-             patch("foundation.services.pipeline.chunk_pipeline_service.extract_default_values", return_value={}), \
-             patch("foundation.services.pipeline.chunk_pipeline_service.count_tokens", return_value=0), \
+             patch("foundation.domains.pipeline.services.chunk_pipeline_service.ChunkConfigurationService") as mock_chunk_cfg, \
+             patch("foundation.domains.pipeline.services.chunk_pipeline_service.ChunkStrategyFactory") as mock_factory, \
+             patch("foundation.domains.pipeline.services.chunk_pipeline_service.extract_default_values", return_value={}), \
+             patch("foundation.domains.pipeline.services.chunk_pipeline_service.count_tokens", return_value=0), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file_streaming"):
             mock_chunk_cfg.get_chunk_strategy_by_code_sync.return_value = chunk_record
             mock_factory.create.return_value = chunk_instance
@@ -288,7 +288,7 @@ class TestChunkDocument:
     def test_record_strategy_rejected_for_plain_text(self, tmp_path):
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.chunk_pipeline_service import (
+        from foundation.domains.pipeline.services.chunk_pipeline_service import (
             ChunkDocumentService,
         )
 
@@ -304,7 +304,7 @@ class TestChunkDocument:
 
 class TestChunkDocumentLoadById:
     def test_load_document_by_id_returns_none_when_dir_missing(self, tmp_path):
-        from foundation.services.pipeline.chunk_pipeline_service import (
+        from foundation.domains.pipeline.services.chunk_pipeline_service import (
             ChunkDocumentService,
         )
 
@@ -316,7 +316,7 @@ class TestChunkDocumentLoadById:
             assert result is None
 
     def test_load_document_by_id_returns_none_when_no_match(self, tmp_path):
-        from foundation.services.pipeline.chunk_pipeline_service import (
+        from foundation.domains.pipeline.services.chunk_pipeline_service import (
             ChunkDocumentService,
         )
 
@@ -332,7 +332,7 @@ class TestChunkDocumentLoadById:
     def test_load_document_by_id_returns_data_when_match(self, tmp_path):
         import json
 
-        from foundation.services.pipeline.chunk_pipeline_service import (
+        from foundation.domains.pipeline.services.chunk_pipeline_service import (
             ChunkDocumentService,
         )
 

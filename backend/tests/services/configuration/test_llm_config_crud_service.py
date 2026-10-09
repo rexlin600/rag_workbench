@@ -3,9 +3,9 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from foundation.domains.ai_config.models.llm_config import LLMConfig
-from foundation.services.configuration import qa_config_resolver
-from foundation.services.configuration import llm_config_service
-from foundation.services.configuration.llm_config_crud_service import LLMConfigCRUDService
+from foundation.domains.qa.services import qa_config_resolver
+from foundation.domains.ai_config.services import llm_config_service
+from foundation.domains.ai_config.services.llm_config_crud_service import LLMConfigCRUDService
 
 
 @pytest.fixture

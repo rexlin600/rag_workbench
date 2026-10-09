@@ -19,7 +19,7 @@ from foundation.domains.pipeline.schemas.dto.load_structure_dto import (
     LoadingInfo,
     LoadingMetadata,
 )
-from foundation.services.configuration.load_configuration_service import (
+from foundation.domains.pipeline.services.load_configuration_service import (
     LoadConfigurationService,
 )
 from foundation.utils.identity_util import content_hash_of_texts, derive_doc_id
@@ -195,7 +195,7 @@ class LoadDocumentService:
             item_type="document"
         )
 
-        from foundation.services.pipeline.artifact_registry_service import (
+        from foundation.domains.pipeline.services.artifact_registry_service import (
             register_artifact_safely,
         )
         register_artifact_safely(db, "load", result_metadata.model_dump(), output_path)
@@ -379,7 +379,7 @@ class LoadDocumentService:
 
             result_metadata.loading.loading_duration = load_duration
 
-            from foundation.services.pipeline.artifact_registry_service import (
+            from foundation.domains.pipeline.services.artifact_registry_service import (
                 register_artifact_safely,
             )
             register_artifact_safely(db, "load", result_metadata.model_dump(), output_path)

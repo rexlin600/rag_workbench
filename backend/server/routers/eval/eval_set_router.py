@@ -7,7 +7,7 @@ from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.infra.database import get_session
-from foundation.services.eval.eval_set_service import EvalSetService
+from foundation.domains.eval.services.eval_set_service import EvalSetService
 from foundation.domains.eval.schemas.eval_set_schema import (
     BulkAddItemsReq,
     EvalSetCreateReq,

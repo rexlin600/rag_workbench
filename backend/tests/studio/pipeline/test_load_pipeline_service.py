@@ -44,19 +44,19 @@ def _make_document(content: str, metadata=None):
 
 class TestExtractDefaults:
     def test_extract_defaults_returns_name_value_map(self):
-        from foundation.services.pipeline.load_pipeline_service import LoadDocumentService
+        from foundation.domains.pipeline.services.load_pipeline_service import LoadDocumentService
 
         svc = LoadDocumentService.__new__(LoadDocumentService)
-        with patch("foundation.services.pipeline.load_pipeline_service.extract_default_values") as mock_ex:
+        with patch("foundation.domains.pipeline.services.load_pipeline_service.extract_default_values") as mock_ex:
             mock_ex.return_value = {"encoding": "utf-8"}
             result = svc._extract_defaults([{"name": "encoding", "default": "utf-8"}])
         assert result == {"encoding": "utf-8"}
 
     def test_extract_defaults_none_returns_empty(self):
-        from foundation.services.pipeline.load_pipeline_service import LoadDocumentService
+        from foundation.domains.pipeline.services.load_pipeline_service import LoadDocumentService
 
         svc = LoadDocumentService.__new__(LoadDocumentService)
-        with patch("foundation.services.pipeline.load_pipeline_service.extract_default_values") as mock_ex:
+        with patch("foundation.domains.pipeline.services.load_pipeline_service.extract_default_values") as mock_ex:
             mock_ex.return_value = {}
             result = svc._extract_defaults(None)
         assert result == {}
@@ -64,16 +64,16 @@ class TestExtractDefaults:
 
 class TestLoadDocument:
     def test_load_document_returns_success_structure(self, tmp_path):
-        from foundation.services.pipeline.load_pipeline_service import LoadDocumentService
+        from foundation.domains.pipeline.services.load_pipeline_service import LoadDocumentService
 
         docs = [_make_document("hello world"), _make_document("second page")]
         loader_record = _make_loader_record()
         loader_instance = _make_loader_instance(docs)
         mock_db = MagicMock()
 
-        with patch("foundation.services.pipeline.load_pipeline_service.LoadConfigurationService") as mock_cfg, \
-             patch("foundation.services.pipeline.load_pipeline_service.LoaderFactory") as mock_factory, \
-             patch("foundation.services.pipeline.load_pipeline_service.extract_default_values", return_value={}), \
+        with patch("foundation.domains.pipeline.services.load_pipeline_service.LoadConfigurationService") as mock_cfg, \
+             patch("foundation.domains.pipeline.services.load_pipeline_service.LoaderFactory") as mock_factory, \
+             patch("foundation.domains.pipeline.services.load_pipeline_service.extract_default_values", return_value={}), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file"):
             mock_cfg.get_document_loader_by_code_sync.return_value = loader_record
             mock_factory.get_loader_class.return_value = None
@@ -94,16 +94,16 @@ class TestLoadDocument:
         assert "record" not in result["documents"][0]
 
     def test_load_document_keeps_structured_record(self, tmp_path):
-        from foundation.services.pipeline.load_pipeline_service import LoadDocumentService
+        from foundation.domains.pipeline.services.load_pipeline_service import LoadDocumentService
 
         docs = [_make_document("第3章", {"record": {"chapter_no": 3, "title": "出山"}})]
         loader_record = _make_loader_record("json_loader")
         loader_instance = _make_loader_instance(docs)
         mock_db = MagicMock()
 
-        with patch("foundation.services.pipeline.load_pipeline_service.LoadConfigurationService") as mock_cfg, \
-             patch("foundation.services.pipeline.load_pipeline_service.LoaderFactory") as mock_factory, \
-             patch("foundation.services.pipeline.load_pipeline_service.extract_default_values", return_value={}), \
+        with patch("foundation.domains.pipeline.services.load_pipeline_service.LoadConfigurationService") as mock_cfg, \
+             patch("foundation.domains.pipeline.services.load_pipeline_service.LoaderFactory") as mock_factory, \
+             patch("foundation.domains.pipeline.services.load_pipeline_service.extract_default_values", return_value={}), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file"):
             mock_cfg.get_document_loader_by_code_sync.return_value = loader_record
             mock_factory.get_loader_class.return_value = None
@@ -126,11 +126,11 @@ class TestLoadDocument:
 
         written_calls = []
 
-        from foundation.services.pipeline.load_pipeline_service import LoadDocumentService
+        from foundation.domains.pipeline.services.load_pipeline_service import LoadDocumentService
 
-        with patch("foundation.services.pipeline.load_pipeline_service.LoadConfigurationService") as mock_cfg, \
-             patch("foundation.services.pipeline.load_pipeline_service.LoaderFactory") as mock_factory, \
-             patch("foundation.services.pipeline.load_pipeline_service.extract_default_values", return_value={}), \
+        with patch("foundation.domains.pipeline.services.load_pipeline_service.LoadConfigurationService") as mock_cfg, \
+             patch("foundation.domains.pipeline.services.load_pipeline_service.LoaderFactory") as mock_factory, \
+             patch("foundation.domains.pipeline.services.load_pipeline_service.extract_default_values", return_value={}), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file", side_effect=lambda **kw: written_calls.append(kw)):
             mock_cfg.get_document_loader_by_code_sync.return_value = loader_record
             mock_factory.get_loader_class.return_value = None
@@ -147,11 +147,11 @@ class TestLoadDocument:
         loader_instance = _make_loader_instance(docs)
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.load_pipeline_service import LoadDocumentService
+        from foundation.domains.pipeline.services.load_pipeline_service import LoadDocumentService
 
-        with patch("foundation.services.pipeline.load_pipeline_service.LoadConfigurationService") as mock_cfg, \
-             patch("foundation.services.pipeline.load_pipeline_service.LoaderFactory") as mock_factory, \
-             patch("foundation.services.pipeline.load_pipeline_service.extract_default_values", return_value={}), \
+        with patch("foundation.domains.pipeline.services.load_pipeline_service.LoadConfigurationService") as mock_cfg, \
+             patch("foundation.domains.pipeline.services.load_pipeline_service.LoaderFactory") as mock_factory, \
+             patch("foundation.domains.pipeline.services.load_pipeline_service.extract_default_values", return_value={}), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file"):
             mock_cfg.get_document_loader_by_code_sync.return_value = loader_record
             mock_factory.get_loader_class.return_value = None
@@ -168,11 +168,11 @@ class TestLoadDocument:
         loader_instance = _make_loader_instance(docs)
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.load_pipeline_service import LoadDocumentService
+        from foundation.domains.pipeline.services.load_pipeline_service import LoadDocumentService
 
-        with patch("foundation.services.pipeline.load_pipeline_service.LoadConfigurationService") as mock_cfg, \
-             patch("foundation.services.pipeline.load_pipeline_service.LoaderFactory") as mock_factory, \
-             patch("foundation.services.pipeline.load_pipeline_service.extract_default_values", return_value={"encoding": "utf-8"}), \
+        with patch("foundation.domains.pipeline.services.load_pipeline_service.LoadConfigurationService") as mock_cfg, \
+             patch("foundation.domains.pipeline.services.load_pipeline_service.LoaderFactory") as mock_factory, \
+             patch("foundation.domains.pipeline.services.load_pipeline_service.extract_default_values", return_value={"encoding": "utf-8"}), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file"):
             mock_cfg.get_document_loader_by_code_sync.return_value = loader_record
             mock_factory.get_loader_class.return_value = None
@@ -194,7 +194,7 @@ class TestLoadDocument:
 class TestLoadDocumentStream:
     @pytest.mark.asyncio
     async def test_stream_yields_error_when_db_is_none(self, tmp_path):
-        from foundation.services.pipeline.load_pipeline_service import LoadDocumentService
+        from foundation.domains.pipeline.services.load_pipeline_service import LoadDocumentService
 
         svc = LoadDocumentService(load_dir=tmp_path)
         events = []
@@ -215,11 +215,11 @@ class TestLoadDocumentStream:
         loader_instance = _make_loader_instance(docs)
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.load_pipeline_service import LoadDocumentService
+        from foundation.domains.pipeline.services.load_pipeline_service import LoadDocumentService
 
-        with patch("foundation.services.pipeline.load_pipeline_service.LoadConfigurationService") as mock_cfg, \
-             patch("foundation.services.pipeline.load_pipeline_service.LoaderFactory") as mock_factory, \
-             patch("foundation.services.pipeline.load_pipeline_service.extract_default_values", return_value={}), \
+        with patch("foundation.domains.pipeline.services.load_pipeline_service.LoadConfigurationService") as mock_cfg, \
+             patch("foundation.domains.pipeline.services.load_pipeline_service.LoaderFactory") as mock_factory, \
+             patch("foundation.domains.pipeline.services.load_pipeline_service.extract_default_values", return_value={}), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file"):
             mock_cfg.get_document_loader_by_code_sync.return_value = loader_record
             mock_factory.get_loader_class.return_value = None
@@ -246,11 +246,11 @@ class TestLoadDocumentStream:
         loader_instance = _make_loader_instance(docs)
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.load_pipeline_service import LoadDocumentService
+        from foundation.domains.pipeline.services.load_pipeline_service import LoadDocumentService
 
-        with patch("foundation.services.pipeline.load_pipeline_service.LoadConfigurationService") as mock_cfg, \
-             patch("foundation.services.pipeline.load_pipeline_service.LoaderFactory") as mock_factory, \
-             patch("foundation.services.pipeline.load_pipeline_service.extract_default_values", return_value={}), \
+        with patch("foundation.domains.pipeline.services.load_pipeline_service.LoadConfigurationService") as mock_cfg, \
+             patch("foundation.domains.pipeline.services.load_pipeline_service.LoaderFactory") as mock_factory, \
+             patch("foundation.domains.pipeline.services.load_pipeline_service.extract_default_values", return_value={}), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file"):
             mock_cfg.get_document_loader_by_code_sync.return_value = loader_record
             mock_factory.get_loader_class.return_value = None
@@ -274,9 +274,9 @@ class TestLoadDocumentStream:
     async def test_stream_yields_error_on_exception(self, tmp_path):
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.load_pipeline_service import LoadDocumentService
+        from foundation.domains.pipeline.services.load_pipeline_service import LoadDocumentService
 
-        with patch("foundation.services.pipeline.load_pipeline_service.LoadConfigurationService") as mock_cfg:
+        with patch("foundation.domains.pipeline.services.load_pipeline_service.LoadConfigurationService") as mock_cfg:
             mock_cfg.get_document_loader_by_code_sync.side_effect = RuntimeError("db error")
 
             svc = LoadDocumentService(load_dir=tmp_path)
@@ -299,11 +299,11 @@ class TestLoadDocumentStream:
         loader_instance = _make_loader_instance(docs)
         mock_db = MagicMock()
 
-        from foundation.services.pipeline.load_pipeline_service import LoadDocumentService
+        from foundation.domains.pipeline.services.load_pipeline_service import LoadDocumentService
 
-        with patch("foundation.services.pipeline.load_pipeline_service.LoadConfigurationService") as mock_cfg, \
-             patch("foundation.services.pipeline.load_pipeline_service.LoaderFactory") as mock_factory, \
-             patch("foundation.services.pipeline.load_pipeline_service.extract_default_values", return_value={}), \
+        with patch("foundation.domains.pipeline.services.load_pipeline_service.LoadConfigurationService") as mock_cfg, \
+             patch("foundation.domains.pipeline.services.load_pipeline_service.LoaderFactory") as mock_factory, \
+             patch("foundation.domains.pipeline.services.load_pipeline_service.extract_default_values", return_value={}), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file"):
             mock_cfg.get_document_loader_by_code_sync.return_value = loader_record
             mock_factory.get_loader_class.return_value = None
