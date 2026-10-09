@@ -146,7 +146,7 @@ async def _build_keyword_service(session: Any, resolved: Any) -> Optional[Any]:
     try:
         from sqlalchemy.ext.asyncio import async_sessionmaker
 
-        from foundation.graph_pipeline.build.llm_cache import (
+        from foundation.domains.graph.services.build.llm_cache import (
             LlmResponseCache,
         )
         from foundation.domains.qa.services.retrieval.graph_keyword_extract import (

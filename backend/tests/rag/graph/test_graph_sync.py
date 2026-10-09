@@ -5,11 +5,11 @@ from types import SimpleNamespace
 
 import pytest
 from foundation.engine.graph.strategies.neo4j_store import Neo4jGraphStorage
-from foundation.graph_pipeline.build.extract import (
+from foundation.domains.graph.services.build.extract import (
     GraphExtractService,
     load_chunk_rows,
 )
-from foundation.graph_pipeline.build.sync import (
+from foundation.domains.graph.services.build.sync import (
     BuildState,
     content_hash_of_chunk_artifact,
     load_build_states,
@@ -174,7 +174,7 @@ async def test_extract_sources_carry_quote_and_cache_refs(tmp_path):
     assert rel["sources"][0].quote == "韩立在七玄门"
 
     # accumulate 后 quote 进 Entity.props（产物 JSONL 读取路径）
-    from foundation.graph_pipeline.build.extract import ExtractStats
+    from foundation.domains.graph.services.build.extract import ExtractStats
     acc: dict = {}
     GraphExtractService.accumulate(acc, extracted, ExtractStats(), doc_fallback="docsrc1")
     stored = acc["entities"][extracted["entities"][0]["id"]]
@@ -256,7 +256,7 @@ def test_merge_sources_skips_invalid_entries():
 # ── 三方对账：台账 vs 图实数 ────────────────────────────────
 
 def test_drift_flag_detection():
-    from foundation.graph_pipeline.status_service import drift_flag
+    from foundation.domains.graph.services.status_service import drift_flag
 
     assert drift_flag(310, 310) is None          # 一致
     assert drift_flag(310, None) is None          # 图不可达，不误报
@@ -274,7 +274,7 @@ def test_build_state_roundtrip_in_pg(tmp_path, monkeypatch):
     from sqlmodel import SQLModel
 
     from foundation.domains.graph.models.graph_build_state import GraphBuildState
-    from foundation.graph_pipeline.state.build_state import GraphBuildStateService
+    from foundation.domains.graph.services.state.build_state import GraphBuildStateService
 
     engine = create_engine(f"sqlite:///{tmp_path / 'gbs.db'}")
     SQLModel.metadata.create_all(engine, tables=[GraphBuildState.__table__])
@@ -299,7 +299,7 @@ def test_build_state_roundtrip_in_pg(tmp_path, monkeypatch):
 
     # load_build_states（同步计划入口）读 PG store
     monkeypatch.setattr(
-        "foundation.graph_pipeline.state.build_state.get_build_states",
+        "foundation.domains.graph.services.state.build_state.get_build_states",
         lambda gid: svc.get_states(gid),
     )
     states = load_build_states("kb")
@@ -324,7 +324,7 @@ def _build_state(doc_key="d.jsonl", content_hash="a" * 32, entities=10):
 
 
 def _block(states, current_hash, cols=("kb",), entities=0, reachable=True):
-    from foundation.graph_pipeline.status_service import _graph_block
+    from foundation.domains.graph.services.status_service import _graph_block
 
     return _graph_block(
         states, current_hash,
@@ -374,7 +374,7 @@ class _SyncExtractStub:
 
 @pytest.mark.asyncio
 async def test_sync_run_skip_build_cleanup_and_cache_discipline(monkeypatch):
-    from foundation.graph_pipeline.build.sync import (
+    from foundation.domains.graph.services.build.sync import (
         GraphSyncService,
         SyncItem,
     )
@@ -388,11 +388,11 @@ async def test_sync_run_skip_build_cleanup_and_cache_discipline(monkeypatch):
     # 构建状态已外置 PG：打桩记录 upsert/delete（不触真实库）
     state_writes, state_deletes = [], []
     monkeypatch.setattr(
-        "foundation.graph_pipeline.state.build_state.upsert_build_state",
+        "foundation.domains.graph.services.state.build_state.upsert_build_state",
         lambda gid, doc_id, props: state_writes.append(doc_id),
     )
     monkeypatch.setattr(
-        "foundation.graph_pipeline.state.build_state.delete_build_state",
+        "foundation.domains.graph.services.state.build_state.delete_build_state",
         lambda gid, doc_id: state_deletes.append(doc_id),
     )
     items = [
@@ -415,7 +415,7 @@ async def test_sync_run_skip_build_cleanup_and_cache_discipline(monkeypatch):
 # ── 反向对账（P0-13）：图内 doc_id 列表 + 图谱残留 ─────────────
 
 def test_graph_doc_ids_and_orphan_detection():
-    from foundation.graph_pipeline.status_service import orphan_doc_items
+    from foundation.domains.graph.services.status_service import orphan_doc_items
 
     st = InMemoryGraphStorage()
     st.upsert_node("kb", "e1", {"name": "x", "sources": [{"doc_id": "dA", "chunk_id": "c1"}]})
@@ -432,7 +432,7 @@ def test_build_graph_status_document_level(monkeypatch, tmp_path):
     from sqlalchemy.orm import sessionmaker
     from sqlmodel import SQLModel
 
-    from foundation.graph_pipeline import status_service as gss
+    from foundation.domains.graph.services import status_service as gss
     from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
 
     engine = create_engine(f"sqlite:///{tmp_path / 'status.db'}")
@@ -450,7 +450,7 @@ def test_build_graph_status_document_level(monkeypatch, tmp_path):
         "schema_version": "v1", "entity_count": 2, "relation_count": 1,
     }}}
     monkeypatch.setattr(
-        "foundation.graph_pipeline.state.build_state.get_all_build_states",
+        "foundation.domains.graph.services.state.build_state.get_all_build_states",
         lambda: states_payload,
     )
     st.upsert_node("kb", "e1", {"name": "x", "sources": [{"doc_id": "d1", "chunk_id": "c1"}]})
@@ -495,14 +495,14 @@ class _FakeExtractService:
 
 @pytest.mark.asyncio
 async def test_cleanup_keeps_cache_on_update_clears_on_delete(monkeypatch):
-    from foundation.graph_pipeline.build.sync import (
+    from foundation.domains.graph.services.build.sync import (
         GraphSyncService,
         SyncItem,
     )
 
     state_deletes: list = []
     monkeypatch.setattr(
-        "foundation.graph_pipeline.state.build_state.delete_build_state",
+        "foundation.domains.graph.services.state.build_state.delete_build_state",
         lambda gid, doc_id: state_deletes.append(doc_id),
     )
 

@@ -52,7 +52,7 @@ def client(monkeypatch):
     # 索引联动：stub 为「索引未构建」口径，验证纠偏主流程不被阻塞
     monkeypatch.setattr(gdr, "_sync_vector_upsert", _noop)
     monkeypatch.setattr(
-        "foundation.graph_pipeline.vector_index.GraphVectorIndex.remove_vector_rows",
+        "foundation.domains.graph.services.vector_index.GraphVectorIndex.remove_vector_rows",
         lambda self, graph_id, ref_ids: 0,
     )
 

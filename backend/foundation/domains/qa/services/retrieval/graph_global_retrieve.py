@@ -20,7 +20,7 @@ import os
 import time
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
-from foundation.graph_pipeline.vector_index import (
+from foundation.domains.graph.services.vector_index import (
     graph_vector_collection_name,
 )
 from foundation.domains.qa.services.retrieval.graph_retrieve import (

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from foundation.provider_registry import protocols, runtime, vendors
+from foundation.engine.providers import protocols, runtime, vendors
 
 
 class ModelProviderRegistry:

@@ -7,7 +7,7 @@ import ast
 from pathlib import Path
 from types import SimpleNamespace
 
-from server.graph.flow_layout import (
+from foundation.domains.qa.flow_layout import (
     GROUP_DEFS,
     NODE_META,
     RECALL_CHAIN,

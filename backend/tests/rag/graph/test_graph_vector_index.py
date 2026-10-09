@@ -1,6 +1,6 @@
 """图检索索引向量单测：行组装 / 关系正文 / 集合命名。"""
 from foundation.engine.graph.models import Entity, Relation, Source
-from foundation.graph_pipeline.vector_index import (
+from foundation.domains.graph.services.vector_index import (
     build_index_rows,
     entity_vector_content,
     graph_vector_collection_name,
@@ -148,7 +148,7 @@ class _FakeStore:
 
 
 def _index_with(store: _FakeStore):
-    from foundation.graph_pipeline.vector_index import GraphVectorIndex
+    from foundation.domains.graph.services.vector_index import GraphVectorIndex
 
     async def _embed(texts):
         return [[0.1] * 4 for _ in texts]

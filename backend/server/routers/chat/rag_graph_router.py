@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.infra.database import get_session
-from server.graph.flow_layout import build_flow_data
+from foundation.domains.qa.flow_layout import build_flow_data
 from foundation.domains.qa.schemas.retrieval_mode import MODE_PATH_SETS, mode_availability
 from foundation.domains.qa.models.qa_config_defaults import QAConfigDefaults
 

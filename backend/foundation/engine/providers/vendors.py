@@ -1,6 +1,6 @@
 """厂商层（vendor）：provider 身份归一 + 鉴权（API Key 环境变量）默认值。
 
-目录层（``provider_registry.catalog``）提供厂商的能力元数据（模型清单/上下文窗口/
+目录层（``engine.providers.catalog``）提供厂商的能力元数据（模型清单/上下文窗口/
 维度/成本等）；本层只回答"这个 provider 是谁、API Key 从哪个环境变量读"。
 协议层（``protocols``）负责"这个 provider 走哪种接入协议"；运行时层
 （``runtime``）负责"用哪个适配器类实例化、超时/重试/缓存如何配置"。

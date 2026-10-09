@@ -43,7 +43,7 @@ async def cleanup_graph_for_collection(
     storage = None
     doc_ids = []
     try:
-        from foundation.graph_pipeline.state.build_state import get_build_states
+        from foundation.domains.graph.services.state.build_state import get_build_states
 
         states = get_build_states(scope) or {}
         doc_ids = [
@@ -85,7 +85,7 @@ async def cleanup_graph_for_collection(
     try:
         if doc_ids:
             from foundation.infra.database import AsyncSessionLocal
-            from foundation.graph_pipeline.build.llm_cache import (
+            from foundation.domains.graph.services.build.llm_cache import (
                 LlmResponseCache,
             )
 

@@ -96,7 +96,7 @@ async def get_graph_status(
     （未构建/未变/内容已变更/图谱缺失/产物已删除），附各知识库图谱规模统计
     （Neo4j 实查）。事实源为图：文档落点由 doc_presence 反查。
     """
-    from foundation.graph_pipeline.status_service import (
+    from foundation.domains.graph.services.status_service import (
         build_graph_status,
     )
 
@@ -124,7 +124,7 @@ async def get_graph_status(
 @router.get("/graph-schema-defaults", summary="图谱抽取默认实体类型 / 关系引导词")
 async def get_graph_schema_defaults():
     """构建页类型表默认值（去领域预设后只保留实体 / 关系两张表）。"""
-    from foundation.graph_pipeline.ontology.loader import load_ontology_defaults
+    from foundation.domains.graph.services.ontology.loader import load_ontology_defaults
 
     return {"success": True, "data": load_ontology_defaults()}
 
@@ -141,7 +141,7 @@ async def list_graph_schema(
     search: Optional[str] = Query(None, description="关键字过滤 label/description/examples（仅分页模式）"),
 ):
     def _query():
-        from foundation.graph_pipeline.ontology.schema_service import (
+        from foundation.domains.graph.services.ontology.schema_service import (
             list_schema_types,
             to_public,
         )
@@ -149,7 +149,7 @@ async def list_graph_schema(
         sync_db = get_sync_db()
         try:
             if page is not None:
-                from foundation.graph_pipeline.ontology.schema_service import (
+                from foundation.domains.graph.services.ontology.schema_service import (
                     list_schema_views,
                 )
 
@@ -184,7 +184,7 @@ async def list_graph_schema(
 @router.post("/graph-schema", summary="新增/更新图谱词条（逻辑删除行 revive）")
 async def upsert_graph_schema(payload: GraphSchemaTypeUpsert):
     def _query():
-        from foundation.graph_pipeline.ontology.schema_service import (
+        from foundation.domains.graph.services.ontology.schema_service import (
             to_public,
             upsert_schema_type,
         )
@@ -208,7 +208,7 @@ async def upsert_graph_schema(payload: GraphSchemaTypeUpsert):
 @router.delete("/graph-schema/{type_id}", summary="逻辑删除图谱词条")
 async def delete_graph_schema(type_id: int):
     def _query():
-        from foundation.graph_pipeline.ontology.schema_service import (
+        from foundation.domains.graph.services.ontology.schema_service import (
             soft_delete_schema_type,
         )
 
@@ -229,7 +229,7 @@ async def delete_graph_schema(type_id: int):
 @router.post("/graph-schema/{type_id}/promote", summary="观测类型提升为启用（observed → promoted）")
 async def promote_graph_schema(type_id: int):
     def _query():
-        from foundation.graph_pipeline.ontology.schema_service import (
+        from foundation.domains.graph.services.ontology.schema_service import (
             promote_schema_type,
             to_public,
         )
@@ -250,7 +250,7 @@ async def promote_graph_schema(type_id: int):
 @router.get("/graph-build-states", summary="图内 :BuildState 明细（可视化）")
 async def get_graph_build_states():
     """图内全部 :BuildState 节点明细：内容哈希 / schema 版本 / 计数 / 构建时间。"""
-    from foundation.graph_pipeline.status_service import (
+    from foundation.domains.graph.services.status_service import (
         list_graph_build_states,
     )
 

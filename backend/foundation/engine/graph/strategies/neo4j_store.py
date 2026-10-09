@@ -6,7 +6,7 @@
 - 实体/关系的业务字段（quote/description/keywords/strength/置信度等）全部为
   一等属性（SET e += $props），不再打包 props_json。
 - 构建状态不入图：BuildState 由 PostgreSQL graph_build_state 表承载
-  （foundation/graph_pipeline/state/build_state.py）。
+  （foundation/domains/graph/services/state/build_state.py）。
 """
 from __future__ import annotations
 

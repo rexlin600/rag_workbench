@@ -21,11 +21,11 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy import select
 
-from foundation.graph_pipeline.build.sync import (
+from foundation.domains.graph.services.build.sync import (
     BuildState,
     content_hash_of_chunk_artifact,
 )
-from foundation.graph_pipeline.state.stage_status import (
+from foundation.domains.graph.services.state.stage_status import (
     DOC_STATE_LABELS,
     GRAPH_STAGE_STATUSES,
     STAGE_STATUS_LABELS,
@@ -63,7 +63,7 @@ def _get_storage():
 def _load_build_states() -> Dict[str, List[BuildState]]:
     """全部构建状态（PG graph_build_state 表）→ {doc_id: [BuildState, ...]}（一文档可建入多库）。"""
     try:
-        from foundation.graph_pipeline.state.build_state import get_all_build_states
+        from foundation.domains.graph.services.state.build_state import get_all_build_states
 
         raw = get_all_build_states() or {}
     except Exception as e:
@@ -480,7 +480,7 @@ def _build_stage_status(sync_db, items, states_by_id, stat_collections, live_sta
 
     from pathlib import Path as _P
 
-    from foundation.graph_pipeline.state.stage_status import derive_index_stage
+    from foundation.domains.graph.services.state.stage_status import derive_index_stage
 
     out: Dict[str, Dict[str, Any]] = {}
     for col in sorted(collections):
@@ -522,7 +522,7 @@ def _build_stage_status(sync_db, items, states_by_id, stat_collections, live_sta
 def list_graph_build_states() -> Dict[str, Any]:
     """全部构建状态明细（PG graph_build_state 表，可视化用）。"""
     try:
-        from foundation.graph_pipeline.state.build_state import get_all_build_states
+        from foundation.domains.graph.services.state.build_state import get_all_build_states
 
         raw = get_all_build_states() or {}
     except Exception as e:

@@ -75,7 +75,7 @@ def _merge_request(
 
 
 def _ontology_terms() -> Dict[str, List[Dict[str, Any]]]:
-    from foundation.graph_pipeline.ontology.loader import load_ontology_terms
+    from foundation.domains.graph.services.ontology.loader import load_ontology_terms
 
     return load_ontology_terms()
 

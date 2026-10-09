@@ -41,8 +41,8 @@ _O_SERIES_PATTERN = re.compile(r"^o\d", re.IGNORECASE)
 # 阿里云 DashScope provider 别名
 _ALIBABA_PROVIDERS = frozenset({"alibaba", "aliyun", "dashscope", "qwen", "tongyi"})
 
-# provider → 默认环境变量名 已收敛到 provider_registry.vendors（厂商层单一数据源）
-from foundation.provider_registry.vendors import api_key_env as _api_key_env_default  # noqa: E402
+# provider → 默认环境变量名 已收敛到 engine.providers.vendors（厂商层单一数据源）
+from foundation.engine.providers.vendors import api_key_env as _api_key_env_default  # noqa: E402
 
 
 def _is_o_series(model_name: str) -> bool:
@@ -122,7 +122,7 @@ def _resolve_api_key(llm_config: LLMConfigLike) -> str:
 
     优先级：
     1. llm_config.api_key_env 显式指定的环境变量名
-    2. 按 provider 自动推断的默认环境变量名（见 provider_registry.vendors）
+    2. 按 provider 自动推断的默认环境变量名（见 engine.providers.vendors）
     """
     env_var = (getattr(llm_config, "api_key_env", None) or "").strip()
 
@@ -204,7 +204,7 @@ def _get_or_build_chat_model(llm_config: LLMConfigLike, fresh: bool = False) -> 
         )
         # 显式钉死 SDK 重试与超时预算，避免依赖升级改变默认值。90s×2 次尝试
         # （max_retries=1）约 181s，给题级总预算留下检索和降级空间。
-        from foundation.provider_registry import runtime as _runtime
+        from foundation.engine.providers import runtime as _runtime
 
         request_timeout = _runtime.request_timeout(llm_config)
         ctor_kwargs.setdefault("request_timeout", request_timeout)
