@@ -16,7 +16,7 @@ from tests.engine.graph.storage_fake import InMemoryGraphStorage
 
 # 包 __init__ 里 `import router as graph_data_router` 遮蔽了同名子模块属性，
 # 必须经 importlib 取真实模块对象
-gdr = importlib.import_module("server.routers.pipeline.graph_data_router")
+gdr = importlib.import_module("server.routers.graph.graph_data_router")
 router = gdr.router
 
 SRC = Source(doc_id="d1", chunk_id="c1", quote="韩立放雷灭掉墨大夫")

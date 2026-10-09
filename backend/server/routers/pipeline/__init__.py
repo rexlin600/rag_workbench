@@ -6,8 +6,13 @@ from server.routers.pipeline.chunk_document_records_router import (
 from server.routers.pipeline.chunk_document_router import (
     router as chunk_document_router,
 )
+from server.routers.pipeline.chunk_strategy_router import (
+    router as chunk_strategy_router,
+)
 from server.routers.pipeline.collection_router import router as collection_router
-from server.routers.pipeline.graph_data_router import router as graph_data_router
+from server.routers.pipeline.document_loader_router import (
+    router as document_loader_router,
+)
 from server.routers.pipeline.embed_document_records_router import (
     router as embed_document_records_router,
 )
@@ -27,6 +32,7 @@ router.include_router(chunk_document_records_router)
 router.include_router(embed_document_records_router)
 router.include_router(vector_store_vectors_router)
 router.include_router(collection_router)
-router.include_router(graph_data_router)
+router.include_router(document_loader_router)
+router.include_router(chunk_strategy_router)
 
 __all__ = ["router"]
