@@ -154,7 +154,7 @@ def test_launched_modes_unaffected_by_gating():
 
 
 def test_request_retrieval_mode_validation():
-    from server.schemas.chat.req.document_qa_req import DocumentQARequest
+    from foundation.domains.qa.schemas.chat.req.document_qa_req import DocumentQARequest
 
     base = dict(provider="p", vector_db_name="db", collection_name="c",
                 question="q", embedding_provider="ep", embedding_model="em")

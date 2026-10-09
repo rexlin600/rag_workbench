@@ -6,7 +6,7 @@ from server.services.chat import qa_service as qa_module
 from server.services.retrieval import graph_orchestrator
 from server.services.chat.qa_service import DocumentQAService
 from server.services.retrieval.search_types import VectorSearchResultItem
-from server.schemas.chat.req.document_qa_req import DocumentQARequest
+from foundation.domains.qa.schemas.chat.req.document_qa_req import DocumentQARequest
 
 from tests.rag.chat.test_qa_local_mode import (
     _request,

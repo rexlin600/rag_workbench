@@ -9,8 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.infra.database import get_session
 from server.services.chat.qa_service import DocumentQAService
-from server.schemas.chat.req.document_qa_req import DocumentQARequest
-from server.schemas.chat.resp.document_qa_resp import DocumentQAResponse, StreamChunk
+from foundation.domains.qa.schemas.chat.req.document_qa_req import DocumentQARequest
+from foundation.domains.qa.schemas.chat.resp.document_qa_resp import DocumentQAResponse, StreamChunk
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/document-qa", tags=["知识问答"])

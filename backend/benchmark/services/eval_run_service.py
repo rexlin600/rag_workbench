@@ -1707,7 +1707,7 @@ def build_eval_qa_request(
     retrieval_snapshot: Optional[Dict[str, Any]] = None,
 ) -> Any:
     """构造与正常问答一致的评测请求：禁用自适应直答路由，检索编排按 run 快照覆盖。"""
-    from server.schemas.chat.req.document_qa_req import DocumentQARequest
+    from foundation.domains.qa.schemas.chat.req.document_qa_req import DocumentQARequest
 
     return DocumentQARequest(
         question=question,

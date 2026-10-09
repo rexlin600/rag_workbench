@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from server.schemas.chat.req.document_qa_req import DocumentQARequest
+from foundation.domains.qa.schemas.chat.req.document_qa_req import DocumentQARequest
 
 
 def _payload(**extra):

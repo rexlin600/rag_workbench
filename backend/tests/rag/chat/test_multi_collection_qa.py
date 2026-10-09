@@ -10,7 +10,7 @@ from server.services.retrieval.search_types import (
     VectorSearchResultItem,
     VectorSearchResponseData,
 )
-from server.schemas.chat.req.document_qa_req import DocumentQARequest
+from foundation.domains.qa.schemas.chat.req.document_qa_req import DocumentQARequest
 
 
 def _retrieval_config(**overrides):

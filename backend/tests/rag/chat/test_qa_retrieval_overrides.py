@@ -18,7 +18,7 @@ from server.services.chat.qa_service import (
     _merge_retrieval_overrides,
 )
 from server.services.retrieval.search_types import VectorSearchResultItem
-from server.schemas.chat.req.document_qa_req import DocumentQARequest
+from foundation.domains.qa.schemas.chat.req.document_qa_req import DocumentQARequest
 
 
 def _retrieval_config(**overrides):

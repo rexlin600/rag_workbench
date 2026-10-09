@@ -2,7 +2,7 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, Field
 
-from server.schemas.chat.dto.document_qa_dto import (
+from foundation.domains.qa.schemas.chat.dto.document_qa_dto import (
     DocumentQAStats,
     StreamChunkType,
 )

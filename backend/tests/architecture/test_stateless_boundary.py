@@ -18,6 +18,6 @@ def test_fresh_schema_has_no_stateful_tables():
 
 
 def test_query_contract_has_no_identity_fields():
-    source = (ROOT / "server/schemas/chat/req/document_qa_req.py").read_text()
+    source = (ROOT / "foundation/domains/qa/schemas/chat/req/document_qa_req.py").read_text()
     assert "session_id:" not in source
     assert "user_id:" not in source

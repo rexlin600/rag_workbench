@@ -51,15 +51,15 @@ from server.services.retrieval.search_types import (
     SimilaritySearchRequest,
     VectorSearchResponseData,
 )
-from server.schemas.chat.dto.document_qa_dto import (
+from foundation.domains.qa.schemas.chat.dto.document_qa_dto import (
     DocumentQAStats,
     EffectiveContextItem,
     PipelineTraceStep,
     PromptUsed,
     StreamChunkType,
 )
-from server.schemas.chat.req.document_qa_req import DocumentQARequest
-from server.schemas.chat.resp.document_qa_resp import StreamChunk
+from foundation.domains.qa.schemas.chat.req.document_qa_req import DocumentQARequest
+from foundation.domains.qa.schemas.chat.resp.document_qa_resp import StreamChunk
 from foundation.domains.ai_config.schemas.runtime_config import LLMRuntimeConfig, PromptTemplateRuntime
 from foundation.utils.logging_ctx_util import request_id_var
 
