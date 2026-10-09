@@ -70,7 +70,7 @@
 **评测与治理**
 
 - 🟢 **RAGAS 四指标** + 综合分 + P95 + 引用覆盖率；评测与问答**同链路**（同一个 `qa()`）
-- 🟢 **独立 eval worker**：`FOR UPDATE SKIP LOCKED` 原子领取 + 心跳租约 + 超时回收
+- 🟢 **独立 worker 进程**：`ingest`（图谱构建）与 `benchmark`（评测）各自 `FOR UPDATE SKIP LOCKED` 原子领取 + 心跳租约 + 超时回收
 - 🟢 **配置驱动提示词**：提示词走库表，代码禁止内置语义补丁（见[工程宪法 §08](./docs/工程介绍.html#s8)）
 
 ---
@@ -124,11 +124,11 @@ flowchart TB
 ### 安装
 
 ```bash
-./scripts/install.sh
+./backend/scripts/install.sh
 
 # 只同步后端 / 前端依赖
-./scripts/install.sh ensure-backend
-./scripts/install.sh ensure-frontend
+./backend/scripts/install.sh ensure-backend
+./backend/scripts/install.sh ensure-frontend
 ```
 
 完整安装会同步后端 `.venv` 和 `web/` 前端依赖；前后端启动脚本只同步各自的依赖。
@@ -136,10 +136,10 @@ flowchart TB
 ### 启动基础设施
 
 ```bash
-./scripts/infra.sh up         # 启动全部组件并等待健康就绪
-./scripts/infra.sh status     # 查看容器状态与端口健康度
-./scripts/infra.sh logs milvus
-./scripts/infra.sh down
+./backend/scripts/infra.sh up         # 启动全部组件并等待健康就绪
+./backend/scripts/infra.sh status     # 查看容器状态与端口健康度
+./backend/scripts/infra.sh logs milvus
+./backend/scripts/infra.sh down
 ```
 
 | 服务 | 镜像 | 端口 | 说明 |
@@ -151,18 +151,18 @@ flowchart TB
 | Attu | `zilliz/attu:v3.0.0` | 8005 | Milvus Web 控制台 |
 | MinIO | `minio/minio` | 9001 | Milvus 对象存储 |
 
-数据库账号、密码与端口与 `backend/.env` 对齐（`infra.sh` 通过 `--env-file` 显式传入）。容器运行中如需重置种子数据：`./scripts/infra.sh init-db`。
+数据库账号、密码与端口与 `backend/.env` 对齐（`infra.sh` 通过 `--env-file` 显式传入）。容器运行中如需重置种子数据：`./backend/scripts/infra.sh init-db`。
 
 > [!NOTE]
-> 请统一用 `./scripts/infra.sh` 管理容器 —— 它会读取 `backend/.env` 并把凭据交给 Compose。
+> 请统一用 `./backend/scripts/infra.sh` 管理容器 —— 它会读取 `backend/.env` 并把凭据交给 Compose。
 > 若绕过脚本直接执行裸 `docker compose up`，Compose 会改用 `docker-compose.yml` 里的**内置默认值**（当前与 `.env` 一致，均为 `postgres/123456`、5432、19530 等）。一旦你在 `.env` 里自定义过密码或端口，裸跑就会与后端配置不一致，此时务必改用脚本。
 
 **不使用 Docker 时**，手工建库：
 
 ```bash
 createdb rag_workbench
-psql -d rag_workbench -f sql/schema.sql
-psql -d rag_workbench -f sql/init.sql
+psql -d rag_workbench -f backend/sql/schema.sql
+psql -d rag_workbench -f backend/sql/init.sql
 ```
 
 ### 启动
@@ -170,7 +170,7 @@ psql -d rag_workbench -f sql/init.sql
 开两个终端：
 
 ```bash
-# 终端 1 — 后端 API（:8080），同时拉起 eval worker
+# 终端 1 — 后端 API（:8080）+ ingest / benchmark worker
 backend/start-local.sh
 
 # 终端 2 — 前端（:9999）
@@ -279,25 +279,42 @@ npm run lint
 ```
 rag_workbench/
 ├── docker-compose.yml       # 基础环境（PostgreSQL / Redis / Neo4j / Milvus / Attu）
-├── scripts/                 # install / infra / backup
-├── sql/
-│   ├── schema.sql           # 仅 DDL（业务表统一在 public）
-│   └── init.sql             # 仅目录型种子
-├── backend/
-│   ├── core/                # 配置、数据库、缓存、限流、中间件、日志
-│   ├── engine/              # 加载 / 切块 / 嵌入 / 向量 / 精排 / 稀疏 / 图 / LLM / 评测
-│   ├── models/              # 共享 ORM
-│   ├── studio/              # 文档加工流水线与集合管理
-│   ├── rag/                 # 问答、评测、编排步骤注册表
-│   ├── eval_worker/         # 后台任务进程（评测领取 + 图谱构建领取执行）
-│   ├── main.py
+├── backend/                 # 后端 uv workspace（四个包，可独立部署）
+│   ├── foundation/          # 共享基座（叶子包，不依赖任何服务）
+│   │   ├── config/ database/ cache/ logger/ rate_limit/
+│   │   ├── engine/          # 加载 / 切块 / 嵌入 / 向量 / 精排 / BM25 / 图 / LLM / 联网检索
+│   │   ├── graph_pipeline/  # 图谱流水线：build（抽取/同步/清理）· ontology（词表）· state（状态）
+│   │   ├── provider_registry/      # 模型厂商注册：协议 / 厂商 / 目录 / 运行时
+│   │   ├── vector_store_registry/  # 向量库类型目录与连通探针
+│   │   ├── models/          # 共享 ORM
+│   │   ├── schemas/ services/ repository/
+│   │   └── pipeline_steps.py       # RAG 执行链路步骤与检索模式契约
+│   ├── server/              # 唯一 HTTP 网关：AI 配置 / 流水线编排 / 问答 / 检索
+│   │   ├── middleware.py openapi.py
+│   │   └── routers/ schemas/ services/ graph/
+│   ├── ingest/              # 文档加工与图谱构建 worker（python -m ingest）
+│   ├── benchmark/           # 评测与 RAGAS 评分 worker（python -m benchmark）
+│   ├── tests/               # 后端测试树
+│   ├── sql/                 # schema.sql（仅 DDL）+ init.sql（仅目录型种子）
+│   ├── scripts/             # install / infra / backup
 │   └── start-local.sh
 ├── web/                     # Vue 3 SPA
 ├── README.md                # 项目说明
-├── docs/                    # 工程介绍（含架构图、指标条与语义配色）等文档
+├── docs/                    # 工程介绍、后端结构优化方案
 ├── LICENSE                  # MIT
 └── CHANGELOG.md              # 变更历史 / 迭代计划 / 模式基线 / 决策备忘
 ```
+
+**四包依赖方向**（由 `backend/tests/architecture/test_dependency_boundaries.py` 静态强制）：
+
+```
+server / ingest / benchmark  →  foundation     （foundation 是共享基座叶子，且不得依赖 Web 框架）
+server  →  ingest / benchmark                  （网关负责入队与管理 worker）
+ingest / benchmark  →  server                  （worker 进程内复用检索 / 问答能力）
+```
+
+**入口约定**：`server` 由 `python -m uvicorn server.main:app` 启动（ASGI 需要模块级 `app` 对象）；
+`ingest` / `benchmark` 是轮询守护进程，各以 `__main__.py` 提供 `python -m <包名>` 入口。
 
 **数据库表名按域加前缀**：`cfg_` 共享配置、`studio_` 文档加工、`rag_` 问答、`eval_` 评测。`schema.sql` 会重建本应用业务表（不 `DROP SCHEMA public`，也不动其它 schema）。
 
@@ -326,7 +343,7 @@ rag_workbench/
 评测与问答**同链路**，只额外置 `force_rag=True` 禁止自适应路由把评测题分流到直答。
 
 - 指标：`faithfulness`、`answer_relevancy`、`context_precision`、`context_recall` + RAGAS 综合分 + P95 + 引用覆盖率
-- 执行：独立 `eval_worker` 进程（兼领图谱构建），`FOR UPDATE SKIP LOCKED` 原子领取 + 心跳租约
+- 执行：独立 `benchmark` worker 进程（`python -m benchmark`，图谱构建已拆至 `ingest`），`FOR UPDATE SKIP LOCKED` 原子领取 + 心跳租约
 - 裁判提示词由 `cfg_prompt_template`（type 20）驱动，**代码零硬编码**；Judge 模型与参数在创建 run 时快照落库
 
 **最新运营点（Golden_News_V12，2026-09-24）**
@@ -372,7 +389,7 @@ Linux 对应 `~/.local/share/rag-workbench`、`~/.cache/rag-workbench`、`~/.loc
 
 其它已知限制：
 
-- **`mix` 门禁基线未跑**：模式已可用（API 请求级 + UI），但「单跳题质量不低于 `hybrid`」的 Golden 同尺门禁与六模式基线回归待执行（需重启 eval worker 后跑）；图作用域内无图谱/图索引产物或图路未产出证据时 fail-open 回退 `hybrid`
+- **`mix` 门禁基线未跑**：模式已可用（API 请求级 + UI），但「单跳题质量不低于 `hybrid`」的 Golden 同尺门禁与六模式基线回归待执行（需重启 benchmark worker 后跑）；图作用域内无图谱/图索引产物或图路未产出证据时 fail-open 回退 `hybrid`
 - **规划器路由默认关闭**：规则路由已落地（宏观 → global、关系多跳 → graph），编排 `mode_routing.enabled` 开启才生效
 - **Milvus 写入非幂等**：集合主键 `auto_id=True` + `insert`，重跑「嵌入 + 写入」会重复写入，需要先清空集合
 - **加工任务没有 pause / cancel / resume**：中断即丢失任务，无 single-job 去重

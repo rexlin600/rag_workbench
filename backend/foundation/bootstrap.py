@@ -2,7 +2,7 @@
 进程引导：API 服务与后台 worker 进程共用的环境预备。
 
 main.py 在 import 本模块前已自行完成 sys.path 注入（支持直接
-`python main.py` 运行）；worker 入口（eval_worker/__main__.py 等）
+`python main.py` 运行）；worker 入口（ingest/__main__.py、benchmark/__main__.py）
 则完全依赖本函数。保持两边的环境变量语义一致，避免漂移。
 """
 

@@ -13,11 +13,8 @@ from dotenv import load_dotenv
 # backend/foundation/config/config.py -> foundation/ -> backend/ -> 仓库根
 _THIS_FILE = Path(__file__).resolve()
 PKG_DIR = _THIS_FILE.parents[1]           # foundation/
-BACKEND_DIR = _THIS_FILE.parents[2]       # backend/（后端 workspace 根）
-REPO_DIR = _THIS_FILE.parents[3]          # rag_workbench/ 仓库根
-SERVICE_DIR = BACKEND_DIR                 # .env 位于 backend/（多服务共享）
+BACKEND_DIR = _THIS_FILE.parents[2]       # backend/（后端 workspace 根，.env 所在）
 WORKSPACE_DIR = _THIS_FILE.parents[4]     # 上级 git 仓库（若有）
-SRC_DIR = BACKEND_DIR                     # 兼容旧引用（不再有 src/）
 BASE_DIR = BACKEND_DIR                    # backward-compatible export
 
 # 加载 .env：backend/（四个服务共享一份）

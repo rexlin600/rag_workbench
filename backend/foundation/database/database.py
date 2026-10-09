@@ -79,7 +79,7 @@ class _MigrationLockBusy(RuntimeError):
     """启动迁移锁被其他实例持有（快速失败后由 init_db 退避重试）"""
 
 
-# 启动迁移咨询锁键（API 与 eval_worker 同时启动时串行化 init_db）
+# 启动迁移咨询锁键（API 与 ingest/benchmark worker 同时启动时串行化 init_db）
 _PG_MIGRATION_LOCK_KEY = 94002
 _MIGRATION_MAX_ATTEMPTS = 6
 _MIGRATION_BACKOFF_SECONDS = 5
@@ -135,7 +135,7 @@ async def init_db() -> None:
     """建表 + 幂等增量迁移 + 默认数据种子。
 
     PostgreSQL 下带三重自愈：
-    1. 咨询锁（pg_try_advisory_lock）串行化 API / eval_worker 双实例并发初始化；
+    1. 咨询锁（pg_try_advisory_lock）串行化 API / ingest / benchmark 并发初始化；
     2. 事务级 lock_timeout=3s：拿不到表锁快速失败，绝不在锁队列里无限排队；
     3. 列存在性预检：无新迁移的常规启动零 ALTER，从源头消除锁竞争。
     拿不到锁时按 backoff 重试，多次失败后抛错由调用方记录并继续启动。
