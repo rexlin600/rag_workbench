@@ -10,7 +10,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from foundation.models.collection_metadata import CollectionMetadata
+from foundation.domains.pipeline.models.collection_metadata import CollectionMetadata
 from foundation.utils.datahub.collection_metadata_util import build_collection_metadata_payload
 
 

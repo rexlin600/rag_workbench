@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy import func, select
 
-from foundation.models.vector_database import VectorDatabase
+from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.repository.base import BaseRepository
 
 logger = logging.getLogger(__name__)

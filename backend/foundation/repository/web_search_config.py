@@ -5,7 +5,7 @@ from typing import List, Optional
 
 from sqlalchemy import select
 
-from foundation.models.web_search_config import WebSearchConfig
+from foundation.domains.ai_config.models.web_search_config import WebSearchConfig
 from foundation.repository.base import BaseRepository
 
 

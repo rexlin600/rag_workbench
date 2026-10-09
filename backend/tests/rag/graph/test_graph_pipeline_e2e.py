@@ -21,7 +21,7 @@ async def cache_session_factory():
 
     返回 session_factory（LlmResponseCache 现按工厂注入，每操作独立短会话）。
     """
-    from foundation.models.rag_llm_cache import RagLlmCache
+    from foundation.domains.graph.models.rag_llm_cache import RagLlmCache
 
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     async with engine.begin() as conn:

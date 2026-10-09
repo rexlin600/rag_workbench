@@ -31,7 +31,7 @@ def mock_session():
 
 class TestSoftDeleteMixin:
     def test_filter_not_deleted_adds_condition_for_model_with_flag(self):
-        from foundation.models.llm_config import LLMConfig
+        from foundation.domains.ai_config.models.llm_config import LLMConfig
         mixin = SoftDeleteMixin()
         stmt = select(LLMConfig)
         result = mixin.filter_not_deleted(stmt, LLMConfig)
@@ -97,7 +97,7 @@ class TestSoftDeleteMixin:
 
 class TestBaseService:
     async def test_get_by_id_found(self, mock_session):
-        from foundation.models.llm_config import LLMConfig
+        from foundation.domains.ai_config.models.llm_config import LLMConfig
         service = BaseService(mock_session)
         expected = MagicMock(spec=LLMConfig)
         mock_result = MagicMock()
@@ -108,7 +108,7 @@ class TestBaseService:
         assert result is expected
 
     async def test_get_by_id_not_found_returns_none(self, mock_session):
-        from foundation.models.llm_config import LLMConfig
+        from foundation.domains.ai_config.models.llm_config import LLMConfig
         service = BaseService(mock_session)
         mock_result = MagicMock()
         mock_result.scalar_one_or_none.return_value = None
@@ -118,7 +118,7 @@ class TestBaseService:
         assert result is None
 
     async def test_get_by_id_include_deleted_executes_query(self, mock_session):
-        from foundation.models.llm_config import LLMConfig
+        from foundation.domains.ai_config.models.llm_config import LLMConfig
         service = BaseService(mock_session)
         expected = MagicMock(spec=LLMConfig)
         mock_result = MagicMock()
@@ -130,7 +130,7 @@ class TestBaseService:
         mock_session.execute.assert_awaited_once()
 
     async def test_get_count_returns_correct_number(self, mock_session):
-        from foundation.models.llm_config import LLMConfig
+        from foundation.domains.ai_config.models.llm_config import LLMConfig
         service = BaseService(mock_session)
         mock_result = MagicMock()
         mock_result.scalar.return_value = 42
@@ -140,7 +140,7 @@ class TestBaseService:
         assert count == 42
 
     async def test_get_count_returns_zero_when_none(self, mock_session):
-        from foundation.models.llm_config import LLMConfig
+        from foundation.domains.ai_config.models.llm_config import LLMConfig
         service = BaseService(mock_session)
         mock_result = MagicMock()
         mock_result.scalar.return_value = None
@@ -150,7 +150,7 @@ class TestBaseService:
         assert count == 0
 
     async def test_exists_returns_true_when_found(self, mock_session):
-        from foundation.models.llm_config import LLMConfig
+        from foundation.domains.ai_config.models.llm_config import LLMConfig
         service = BaseService(mock_session)
         mock_result = MagicMock()
         mock_result.scalar_one_or_none.return_value = MagicMock()
@@ -160,7 +160,7 @@ class TestBaseService:
         assert result is True
 
     async def test_exists_returns_false_when_not_found(self, mock_session):
-        from foundation.models.llm_config import LLMConfig
+        from foundation.domains.ai_config.models.llm_config import LLMConfig
         service = BaseService(mock_session)
         mock_result = MagicMock()
         mock_result.scalar_one_or_none.return_value = None
@@ -170,7 +170,7 @@ class TestBaseService:
         assert result is False
 
     async def test_get_by_id_raises_on_db_error(self, mock_session):
-        from foundation.models.llm_config import LLMConfig
+        from foundation.domains.ai_config.models.llm_config import LLMConfig
         service = BaseService(mock_session)
         mock_session.execute = AsyncMock(side_effect=RuntimeError("db connection lost"))
 
@@ -178,7 +178,7 @@ class TestBaseService:
             await service.get_by_id(LLMConfig, 1)
 
     async def test_get_count_raises_on_db_error(self, mock_session):
-        from foundation.models.llm_config import LLMConfig
+        from foundation.domains.ai_config.models.llm_config import LLMConfig
         service = BaseService(mock_session)
         mock_session.execute = AsyncMock(side_effect=RuntimeError("db timeout"))
 
@@ -186,7 +186,7 @@ class TestBaseService:
             await service.get_count(LLMConfig)
 
     async def test_exists_raises_on_db_error(self, mock_session):
-        from foundation.models.llm_config import LLMConfig
+        from foundation.domains.ai_config.models.llm_config import LLMConfig
         service = BaseService(mock_session)
         mock_session.execute = AsyncMock(side_effect=RuntimeError("query failed"))
 

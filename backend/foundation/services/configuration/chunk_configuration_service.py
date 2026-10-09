@@ -17,7 +17,7 @@ from foundation.schemas.configuration.req.chunk_strategy_req import (
 )
 from foundation.schemas.configuration.resp.chunk_strategy_resp import ChunkingStrategyRead
 from foundation.services.base_service import BaseService
-from foundation.models.chunking_strategy import ChunkingStrategy
+from foundation.domains.pipeline.models.chunking_strategy import ChunkingStrategy
 
 logger = logging.getLogger(__name__)
 

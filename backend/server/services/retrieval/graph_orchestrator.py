@@ -105,7 +105,7 @@ async def graph_paths_available(
     登记为准、不运行时查图——登记存在但产物被清的极端情况由检索空结果
     按 no_link / fail-open 兜底，不算错误。登记表异常返回空集（不阻塞主链）。
     """
-    from foundation.models.pipeline_artifact import PipelineArtifact
+    from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
 
     collection = str((kb_snapshot or {}).get("collection_name") or "").strip()
     if not collection:

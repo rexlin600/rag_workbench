@@ -745,7 +745,7 @@ class EmbeddingDocumentService:
 
     def _get_embedding_model(self, db: Session, provider: str, model_name: str):
         """从数据库获取嵌入模型配置"""
-        from foundation.models.embedding_config import EmbeddingConfig
+        from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
 
         try:
             stmt = select(EmbeddingConfig).where(

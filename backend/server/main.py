@@ -30,7 +30,7 @@ from fastapi.exceptions import RequestValidationError  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
 
-import foundation.models  # noqa: F401, E402
+import foundation.domains  # noqa: F401, E402
 from foundation.infra.config import APP_NAME, APP_VERSION, CORS_ORIGINS  # noqa: E402
 from foundation.infra.database import check_db_connection, close_database, engine, init_db  # noqa: E402
 from foundation.infra.logger import configure_third_party_loggers, setup_logger  # noqa: E402

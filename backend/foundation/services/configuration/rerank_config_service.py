@@ -7,7 +7,7 @@ from typing import Dict, Optional, Tuple
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.models.rerank_config import RerankConfig
+from foundation.domains.ai_config.models.rerank_config import RerankConfig
 from foundation.schemas.common.runtime_config import RerankRuntimeConfig
 
 logger = logging.getLogger(__name__)

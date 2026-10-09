@@ -17,7 +17,7 @@ from foundation.schemas.configuration.req.load_strategy_req import (
 )
 from foundation.schemas.configuration.resp.load_strategy_resp import DocumentLoaderRead
 from foundation.services.base_service import BaseService
-from foundation.models.document_loader import DocumentLoader
+from foundation.domains.pipeline.models.document_loader import DocumentLoader
 
 logger = logging.getLogger(__name__)
 

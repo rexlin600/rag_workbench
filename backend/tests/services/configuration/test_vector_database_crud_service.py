@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from foundation.models.vector_database import VectorDatabase
+from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.repository.vector_database import _canonical_provider
 from server.services.configuration.vector_database_crud_service import (
     VectorDatabaseCRUDService,

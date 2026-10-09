@@ -402,7 +402,7 @@ class DocumentQAService:
                 )
             from sqlalchemy import select as _select
 
-            from foundation.models.prompt_template import PromptTemplate
+            from foundation.domains.ai_config.models.prompt_template import PromptTemplate
 
             stmt = (
                 _select(PromptTemplate)

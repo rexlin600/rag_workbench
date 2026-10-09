@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from foundation.models.embedding_config import EmbeddingConfig
+from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
 from server.services.configuration.embedding_config_crud_service import (
     EmbeddingConfigCRUDService,
 )

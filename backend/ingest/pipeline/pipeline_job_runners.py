@@ -583,7 +583,7 @@ async def _run_graph_sync(
             else:
                 from sqlalchemy import delete as sa_delete
 
-                from foundation.models.rag_llm_cache import RagLlmCache
+                from foundation.domains.graph.models.rag_llm_cache import RagLlmCache
 
                 async with session_factory() as session:
                     await session.execute(
@@ -673,7 +673,7 @@ def _chain_graph_index_delta(
     try:
         from sqlalchemy import select as sa_select
 
-        from foundation.models.pipeline_artifact import PipelineArtifact
+        from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
 
         graph_id = params.get("graph_id") or collection
         row = sync_db.execute(

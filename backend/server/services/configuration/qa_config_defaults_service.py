@@ -9,8 +9,8 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.models.prompt_template import PromptTemplate
-from foundation.models.qa_config_defaults import QAConfigDefaults
+from foundation.domains.ai_config.models.prompt_template import PromptTemplate
+from foundation.domains.qa.models.qa_config_defaults import QAConfigDefaults
 from foundation.services.configuration.llm_config_service import LLMConfigService
 from foundation.services.configuration.qa_config_resolver import invalidate_qa_config_cache
 from foundation.services.configuration.required_prompt_template_service import (

@@ -23,7 +23,7 @@ from foundation.infra.bootstrap import prepare_environment, prewarm_jieba  # noq
 
 prepare_environment()
 
-import foundation.models  # noqa: F401, E402
+import foundation.domains  # noqa: F401, E402
 from foundation.infra.database import get_sync_db, init_db  # noqa: E402
 from foundation.infra.logger import configure_third_party_loggers, setup_logger  # noqa: E402
 from foundation.services.worker_lock import (  # noqa: E402

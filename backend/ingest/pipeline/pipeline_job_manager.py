@@ -97,7 +97,7 @@ def claim_next_graph_job(session, owner_id: str, job_type: str = "graph") -> Opt
     """
     from sqlalchemy import select, update
 
-    from foundation.models.pipeline_job import PipelineJob as JobRow
+    from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
 
     base_stmt = (
         select(JobRow)
@@ -139,7 +139,7 @@ def mark_graph_jobs_interrupted(session, job_ids, *, requeue: bool, message: str
     """
     if not job_ids:
         return 0
-    from foundation.models.pipeline_job import PipelineJob as JobRow
+    from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
 
     now = _now()
     changed = 0
@@ -189,7 +189,7 @@ class PipelineJobManager:
         return get_sync_db()
 
     def _insert_row(self, job: PipelineJob) -> None:
-        from foundation.models.pipeline_job import PipelineJob as JobRow
+        from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
 
         session = self._session()
         try:
@@ -211,7 +211,7 @@ class PipelineJobManager:
             session.close()
 
     def _update_row(self, job: PipelineJob, force: bool) -> None:
-        from foundation.models.pipeline_job import PipelineJob as JobRow
+        from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
 
         now = time.monotonic()
         if not force and now - job.last_flush_at < FLUSH_INTERVAL_SECONDS:
@@ -247,7 +247,7 @@ class PipelineJobManager:
         """
         from sqlalchemy import select
 
-        from foundation.models.pipeline_job import PipelineJob as JobRow
+        from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
 
         stale_before = _now() - ORPHAN_TTL
         session = self._session()
@@ -294,7 +294,7 @@ class PipelineJobManager:
     def _heartbeat_loop(self) -> None:
         from sqlalchemy import update
 
-        from foundation.models.pipeline_job import PipelineJob as JobRow
+        from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
 
         while not self._stop_heartbeat.wait(HEARTBEAT_INTERVAL_SECONDS):
             with self._lock:
@@ -331,7 +331,7 @@ class PipelineJobManager:
         return self._load_from_db(job_id)
 
     def _load_from_db(self, job_id: str) -> Optional[PipelineJob]:
-        from foundation.models.pipeline_job import PipelineJob as JobRow
+        from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
 
         session = self._session()
         try:
@@ -348,7 +348,7 @@ class PipelineJobManager:
     ) -> List[PipelineJob]:
         from sqlalchemy import select
 
-        from foundation.models.pipeline_job import PipelineJob as JobRow
+        from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
 
         stmt = select(JobRow)
         if job_type:
@@ -376,7 +376,7 @@ class PipelineJobManager:
         """
         from sqlalchemy import func, select
 
-        from foundation.models.pipeline_job import PipelineJob as JobRow
+        from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
 
         filters = []
         if job_types:

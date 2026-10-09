@@ -9,7 +9,7 @@ from foundation.engine.vector.base import (
     VectorDataQueryResult,
 )
 from foundation.engine.vector.factory import VectorStoreStrategyFactory
-from foundation.models.vector_database import VectorDatabase
+from foundation.domains.ai_config.models.vector_database import VectorDatabase
 
 logger = logging.getLogger(__name__)
 

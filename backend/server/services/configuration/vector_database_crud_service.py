@@ -8,7 +8,7 @@ from typing import Any, Dict, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.models.vector_database import VectorDatabase
+from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.repository.vector_database import VectorDatabaseRepository
 
 logger = logging.getLogger(__name__)

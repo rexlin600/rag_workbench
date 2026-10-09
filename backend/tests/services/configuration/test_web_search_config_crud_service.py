@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from foundation.models.web_search_config import WebSearchConfig
+from foundation.domains.ai_config.models.web_search_config import WebSearchConfig
 from server.services.configuration.web_search_config_crud_service import (
     WebSearchConfigCRUDService,
 )

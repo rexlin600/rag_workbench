@@ -18,8 +18,8 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlmodel import SQLModel
 
-from foundation.models.pipeline_artifact import PipelineArtifact
-from foundation.models.pipeline_job import PipelineJob as JobRow
+from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
+from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
 from foundation.services.pipeline import artifact_registry_service as registry_service
 from ingest.pipeline.pipeline_job_manager import (
     PipelineJobManager,

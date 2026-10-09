@@ -27,8 +27,8 @@ async def cleanup_graph_for_collection(
     任一环节失败仅告警不阻塞 collection 删除主流程。
     """
     from foundation.engine.graph.factory import GraphStorageFactory
-    from foundation.models.rag_llm_cache import RagLlmCache
-    from foundation.models.pipeline_artifact import PipelineArtifact
+    from foundation.domains.graph.models.rag_llm_cache import RagLlmCache
+    from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
 
     result: Dict[str, Any] = {
         "graph_cleared": False, "artifacts_deleted": 0,

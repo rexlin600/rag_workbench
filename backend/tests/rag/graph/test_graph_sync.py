@@ -273,7 +273,7 @@ def test_build_state_roundtrip_in_pg(tmp_path, monkeypatch):
     from sqlalchemy.orm import sessionmaker
     from sqlmodel import SQLModel
 
-    from foundation.models.graph_build_state import GraphBuildState
+    from foundation.domains.graph.models.graph_build_state import GraphBuildState
     from foundation.graph_pipeline.state.build_state import GraphBuildStateService
 
     engine = create_engine(f"sqlite:///{tmp_path / 'gbs.db'}")
@@ -433,7 +433,7 @@ def test_build_graph_status_document_level(monkeypatch, tmp_path):
     from sqlmodel import SQLModel
 
     from foundation.graph_pipeline import status_service as gss
-    from foundation.models.pipeline_artifact import PipelineArtifact
+    from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
 
     engine = create_engine(f"sqlite:///{tmp_path / 'status.db'}")
     SQLModel.metadata.create_all(engine, tables=[PipelineArtifact.__table__])

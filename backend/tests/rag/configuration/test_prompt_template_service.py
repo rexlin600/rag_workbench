@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from foundation.models.prompt_template import PromptTemplate
+from foundation.domains.ai_config.models.prompt_template import PromptTemplate
 from server.services.configuration.prompt_template_service import (
     PromptTemplateManageService,
 )

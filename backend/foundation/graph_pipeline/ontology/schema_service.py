@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy import select
 
-from foundation.models.graph_schema_type import GraphSchemaType
+from foundation.domains.graph.models.graph_schema_type import GraphSchemaType
 
 logger = logging.getLogger(__name__)
 

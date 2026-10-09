@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.models.eval_set import EvalSet, EvalSetItem
+from foundation.domains.eval.models.eval_set import EvalSet, EvalSetItem
 from foundation.schemas.eval.eval_set_schema import EvalSetResp
 from foundation.services.base_service import BaseService
 

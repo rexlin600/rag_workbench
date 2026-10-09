@@ -9,7 +9,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.engine.vector.collection.factory import CollectionStrategyFactory
-from foundation.models.vector_database import VectorDatabase
+from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.schemas.configuration.req.collection_req import CollectionCreate
 from foundation.schemas.configuration.resp.collection_resp import (
     CollectionInfo,

@@ -19,7 +19,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlmodel import SQLModel
 
-from foundation.models.pipeline_artifact import PipelineArtifact
+from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
 from foundation.utils.datahub.file_util import (
     read_jsonl_metadata,
     write_jsonl_file,

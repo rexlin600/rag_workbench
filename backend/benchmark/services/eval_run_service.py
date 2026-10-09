@@ -46,8 +46,8 @@ from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Tup
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.models.eval_run import EvalRun, EvalRunItem
-from foundation.models.eval_set import EvalSetItem
+from foundation.domains.eval.models.eval_run import EvalRun, EvalRunItem
+from foundation.domains.eval.models.eval_set import EvalSetItem
 from foundation.services.base_service import BaseService
 
 logger = logging.getLogger(__name__)
@@ -348,8 +348,8 @@ async def resolve_judge_config(session: AsyncSession) -> Tuple[int, Dict[str, An
     创建 run 时快照 llm_config_id + 参数覆盖 + prompt_template_id，保证 run 档案可复现
     （V7 教训：跨 run 对比必须钉死同一 judge 与评测 prompt，严禁代码硬编码）。
     """
-    from foundation.models.llm_config import LLMConfig
-    from foundation.models.qa_config_defaults import QAConfigDefaults
+    from foundation.domains.ai_config.models.llm_config import LLMConfig
+    from foundation.domains.qa.models.qa_config_defaults import QAConfigDefaults
     from foundation.services.configuration.required_prompt_template_service import (
         PromptTemplateConfigurationError,
         require_prompt_template,
@@ -1034,8 +1034,8 @@ async def _inner_do_execute_run(
         RagasSandboxTimeout,
         aevaluate_in_sandbox,
     )
-    from foundation.models.embedding_config import EmbeddingConfig
-    from foundation.models.llm_config import LLMConfig
+    from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
+    from foundation.domains.ai_config.models.llm_config import LLMConfig
     from foundation.services.configuration.required_prompt_template_service import (
         require_prompt_template,
     )

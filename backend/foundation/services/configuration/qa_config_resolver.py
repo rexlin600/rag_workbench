@@ -15,7 +15,7 @@ from typing import Any, Dict, Optional, Tuple
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.models.qa_config_defaults import QAConfigDefaults
+from foundation.domains.qa.models.qa_config_defaults import QAConfigDefaults
 from foundation.services.configuration.llm_config_service import LLMConfigService
 from foundation.services.configuration.required_prompt_template_service import (
     require_prompt_template,
@@ -244,7 +244,7 @@ class QAConfigResolver(BaseService):
                 if ws_config_id:
                     from sqlalchemy import select as _select
 
-                    from foundation.models.web_search_config import WebSearchConfig
+                    from foundation.domains.ai_config.models.web_search_config import WebSearchConfig
                     _ws_stmt = _select(WebSearchConfig).where(
                         WebSearchConfig.id == ws_config_id,
                         WebSearchConfig.deleted_flag.is_(False),

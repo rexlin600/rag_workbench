@@ -13,7 +13,7 @@ import uuid
 from datetime import datetime
 
 import pytest
-from foundation.models.pipeline_job import PipelineJob as JobRow
+from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
 from ingest.pipeline.pipeline_job_manager import (
     claim_next_graph_job,
     mark_graph_jobs_interrupted,

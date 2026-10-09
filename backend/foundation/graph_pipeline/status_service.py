@@ -31,7 +31,7 @@ from foundation.graph_pipeline.state.stage_status import (
     STAGE_STATUS_LABELS,
     derive_graph_stage,
 )
-from foundation.models.pipeline_artifact import PipelineArtifact
+from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
 from foundation.services.pipeline.artifact_registry_service import (
     ArtifactRegistryService,
 )
@@ -393,7 +393,7 @@ def _build_stage_status(sync_db, items, states_by_id, stat_collections, live_sta
     """
     from datetime import datetime
 
-    from foundation.models.pipeline_job import PipelineJob as JobRow
+    from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
 
     collections = set(stat_collections or [])
     # 在跑任务 → 按库标记 building（graph / graph_index 双阶段）

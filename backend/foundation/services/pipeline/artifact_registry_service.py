@@ -20,7 +20,7 @@ from sqlalchemy import delete as sa_delete
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from foundation.models.pipeline_artifact import PipelineArtifact
+from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
 
 logger = logging.getLogger(__name__)
 

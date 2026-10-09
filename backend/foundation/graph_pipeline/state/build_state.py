@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from foundation.infra.database import get_sync_db
-from foundation.models.graph_build_state import GraphBuildState
+from foundation.domains.graph.models.graph_build_state import GraphBuildState
 
 logger = logging.getLogger(__name__)
 

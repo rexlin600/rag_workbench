@@ -16,7 +16,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
-from foundation.models.rag_llm_cache import RagLlmCache
+from foundation.domains.graph.models.rag_llm_cache import RagLlmCache
 
 logger = logging.getLogger(__name__)
 

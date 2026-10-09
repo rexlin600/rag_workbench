@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.models.prompt_template import PromptTemplate
+from foundation.domains.ai_config.models.prompt_template import PromptTemplate
 from foundation.schemas.common.runtime_config import PromptTemplateRuntime
 from foundation.utils.template_params import (
     TEMPLATE_TYPE_SPECS,

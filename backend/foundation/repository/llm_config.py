@@ -5,7 +5,7 @@ from typing import List, Optional
 
 from sqlalchemy import select
 
-from foundation.models.llm_config import LLMConfig
+from foundation.domains.ai_config.models.llm_config import LLMConfig
 from foundation.repository.base import BaseRepository
 
 

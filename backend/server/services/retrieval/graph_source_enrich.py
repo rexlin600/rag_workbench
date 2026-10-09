@@ -314,7 +314,7 @@ async def build_source_store(    provider: Optional[str], vector_db_name: str, s
                 # （milvus）可能不一致——策略选择只看 vector_db_name，按名兜底
                 from sqlalchemy import select
 
-                from foundation.models.vector_database import VectorDatabase
+                from foundation.domains.ai_config.models.vector_database import VectorDatabase
 
                 db_config = (
                     await session.execute(

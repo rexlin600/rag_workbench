@@ -5,7 +5,7 @@ from typing import List, Optional
 
 from sqlalchemy import select
 
-from foundation.models.embedding_config import EmbeddingConfig
+from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
 from foundation.repository.base import BaseRepository
 
 

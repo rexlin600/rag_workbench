@@ -7,7 +7,7 @@ from foundation.schemas.configuration.req.load_strategy_req import (
     DocumentLoaderUpdate,
 )
 from foundation.schemas.configuration.resp.load_strategy_resp import DocumentLoaderRead
-from foundation.models.document_loader import DocumentLoader
+from foundation.domains.pipeline.models.document_loader import DocumentLoader
 from foundation.services.configuration.load_configuration_service import (
     LoadConfigurationService,
 )

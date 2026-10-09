@@ -1,7 +1,7 @@
 """流水线产物登记服务测试：登记/列表/下游校验/级联删除/存量回填"""
 
 import pytest
-from foundation.models.pipeline_artifact import PipelineArtifact
+from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
 from foundation.services.pipeline.artifact_registry_service import (
     ArtifactRegistryService,
     register_artifact_safely,

@@ -18,10 +18,10 @@ from sqlalchemy.orm import sessionmaker
 from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from foundation.models.embedding_config import EmbeddingConfig  # noqa: F401
-from foundation.models.llm_config import LLMConfig  # noqa: F401
-from foundation.models.vector_database import VectorDatabase  # noqa: F401
-from foundation.models.web_search_config import WebSearchConfig  # noqa: F401
+from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig  # noqa: F401
+from foundation.domains.ai_config.models.llm_config import LLMConfig  # noqa: F401
+from foundation.domains.ai_config.models.vector_database import VectorDatabase  # noqa: F401
+from foundation.domains.ai_config.models.web_search_config import WebSearchConfig  # noqa: F401
 
 
 @pytest.fixture

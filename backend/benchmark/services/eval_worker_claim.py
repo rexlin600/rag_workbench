@@ -19,7 +19,7 @@ from typing import Optional, Sequence
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from foundation.models.eval_run import EvalRun
+from foundation.domains.eval.models.eval_run import EvalRun
 
 logger = logging.getLogger(__name__)
 
