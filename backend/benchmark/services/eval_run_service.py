@@ -967,7 +967,7 @@ async def _do_execute_run(
 
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-    from foundation.config import (
+    from foundation.infra.config import (
         DATABASE_URL,
         DB_ECHO,
         DB_POOL_RECYCLE,
@@ -1026,7 +1026,7 @@ async def _inner_do_execute_run(
     sample_method: Optional[str],
     sample_size: Optional[int],
 ) -> None:
-    from foundation.rate_limit import (
+    from foundation.infra.rate_limit import (
         get_concurrency_limit,
         get_process_semaphore_pool,
     )

@@ -10,8 +10,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.database import get_session
-from foundation.logger import log_api_call
+from foundation.infra.database import get_session
+from foundation.infra.logger import log_api_call
 from server.services.configuration.prompt_optimize_service import PromptOptimizeService
 from server.services.configuration.prompt_template_service import (
     PromptTemplateManageService,

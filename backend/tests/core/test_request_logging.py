@@ -101,7 +101,7 @@ def test_quiet_path_skips_access_line_but_keeps_rid_header(client, caplog):
 
 def test_queue_listener_delivers_records_with_request_id():
     """业务日志经 QueueHandler 入队 → 监听线程落到真实 handler（零丢）。"""
-    from foundation.logger import logging as rw_logging
+    from foundation.infra.logger import logging as rw_logging
     from foundation.utils.logging_ctx_util import request_id_var
 
     received: list[logging.LogRecord] = []
@@ -144,7 +144,7 @@ class QueueListenerCollector(logging.handlers.QueueListener):
 def test_shared_listener_handlers_have_no_request_filter():
     """监听器内部 handler 不得挂 rid 过滤器——消费线程无请求上下文，
     会把生产侧注入的请求 ID 覆写回 "-"（rid 列全空缺陷的根因）。"""
-    from foundation.logger import logging as rw_logging
+    from foundation.infra.logger import logging as rw_logging
 
     for handler_factory in (
         rw_logging._build_stream_handler,
@@ -163,7 +163,7 @@ def test_queue_end_to_end_request_id_reaches_file(tmp_path, monkeypatch):
     """端到端：contextvar → 生产侧过滤器 → 队列 → 监听线程 → 文件列注入。"""
     import queue as _q
 
-    from foundation.logger import logging as rw_logging
+    from foundation.infra.logger import logging as rw_logging
     from foundation.utils.logging_ctx_util import request_id_var
     from foundation.utils.runtime_paths_util import LOG_DIR
 
@@ -208,7 +208,7 @@ def _make_access_record(status: int) -> logging.LogRecord:
 
 def test_uvicorn_access_filter_demotes_by_default(monkeypatch):
     """默认整体降 DEBUG：INFO 级 handler 丢弃——与 [访问日志] 不再双行。"""
-    from foundation.logger.logging import _UvicornAccessFilter
+    from foundation.infra.logger.logging import _UvicornAccessFilter
 
     monkeypatch.delenv("LOG_UVICORN_ACCESS", raising=False)
     f = _UvicornAccessFilter()
@@ -218,7 +218,7 @@ def test_uvicorn_access_filter_demotes_by_default(monkeypatch):
 
 
 def test_uvicorn_access_filter_restores_native_when_env_info(monkeypatch):
-    from foundation.logger.logging import _UvicornAccessFilter
+    from foundation.infra.logger.logging import _UvicornAccessFilter
 
     monkeypatch.setenv("LOG_UVICORN_ACCESS", "INFO")
     f = _UvicornAccessFilter()
@@ -233,7 +233,7 @@ def test_uvicorn_access_filter_restores_native_when_env_info(monkeypatch):
 
 
 def test_uvicorn_access_filter_ignores_other_loggers(monkeypatch):
-    from foundation.logger.logging import _UvicornAccessFilter
+    from foundation.infra.logger.logging import _UvicornAccessFilter
 
     monkeypatch.delenv("LOG_UVICORN_ACCESS", raising=False)
     rec = logging.LogRecord(
@@ -249,7 +249,7 @@ def test_uvicorn_access_demotion_suppressed_by_info_gate(monkeypatch):
     """
     import logging as _l
 
-    from foundation.logger.logging import _UvicornAccessFilter
+    from foundation.infra.logger.logging import _UvicornAccessFilter
 
     collected: list[_l.LogRecord] = []
 
@@ -287,8 +287,8 @@ def test_uvicorn_access_demotion_suppressed_by_info_gate(monkeypatch):
 
 def test_configure_attaches_access_filter_to_logger():
     """装配断言：uvicorn.access 的过滤器在 logger 上，handler 上没有。"""
-    from foundation.logger import logging as rw_logging
-    from foundation.logger.logging import (
+    from foundation.infra.logger import logging as rw_logging
+    from foundation.infra.logger.logging import (
         _UvicornAccessFilter,
         configure_third_party_loggers,
     )

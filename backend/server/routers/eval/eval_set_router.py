@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.database import get_session
+from foundation.infra.database import get_session
 from foundation.services.eval.eval_set_service import EvalSetService
 from foundation.schemas.eval.eval_set_schema import (
     BulkAddItemsReq,

@@ -3,14 +3,14 @@ import weakref
 
 import redis.asyncio as redis
 
-from foundation.config import (
+from foundation.infra.config import (
     REDIS_DB,
     REDIS_HOST,
     REDIS_MAX_CONNECTIONS,
     REDIS_PASSWORD,
     REDIS_PORT,
 )
-from foundation.logger import setup_logger
+from foundation.infra.logger import setup_logger
 
 logger = setup_logger(__name__)
 

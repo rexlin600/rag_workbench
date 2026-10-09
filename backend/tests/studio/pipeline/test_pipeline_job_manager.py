@@ -39,7 +39,7 @@ def sync_db(monkeypatch, tmp_path):
     )
     SQLModel.metadata.create_all(engine, tables=[JobRow.__table__, PipelineArtifact.__table__])
     factory = sessionmaker(bind=engine)
-    monkeypatch.setattr("foundation.database.get_sync_db", factory)
+    monkeypatch.setattr("foundation.infra.database.get_sync_db", factory)
     session = factory()
     yield session
     session.close()
@@ -65,7 +65,7 @@ def manager(sync_db, monkeypatch):
 def _row(sync_db, job_id: str) -> JobRow:
     # 独立短会话读，读完即关：测试断言会话若持有长事务，
     # sqlite 读锁会阻塞 worker 线程的 UPDATE 到 busy-timeout
-    from foundation.database import get_sync_db
+    from foundation.infra.database import get_sync_db
 
     session = get_sync_db()
     try:

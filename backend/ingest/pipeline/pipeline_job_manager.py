@@ -185,7 +185,7 @@ class PipelineJobManager:
 
     @staticmethod
     def _session():
-        from foundation.database import get_sync_db
+        from foundation.infra.database import get_sync_db
         return get_sync_db()
 
     def _insert_row(self, job: PipelineJob) -> None:

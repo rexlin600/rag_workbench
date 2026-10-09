@@ -33,7 +33,7 @@ def registry_session(monkeypatch, tmp_path):
     SQLModel.metadata.create_all(engine, tables=[PipelineArtifact.__table__])
     factory = sessionmaker(bind=engine)
     session = factory()
-    monkeypatch.setattr("foundation.database.get_sync_db", lambda: session)
+    monkeypatch.setattr("foundation.infra.database.get_sync_db", lambda: session)
     yield session
     session.close()
     engine.dispose()

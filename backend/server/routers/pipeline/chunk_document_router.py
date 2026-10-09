@@ -9,8 +9,8 @@ import json
 from fastapi import APIRouter, Depends, Form, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.database import get_session, get_sync_db
-from foundation.logger import setup_logger
+from foundation.infra.database import get_session, get_sync_db
+from foundation.infra.logger import setup_logger
 from foundation.services.pipeline.chunk_pipeline_service import ChunkDocumentService
 
 logger = setup_logger(__name__)

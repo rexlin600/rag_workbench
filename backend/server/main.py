@@ -31,9 +31,9 @@ from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
 
 import foundation.models  # noqa: F401, E402
-from foundation.config import APP_NAME, APP_VERSION, CORS_ORIGINS  # noqa: E402
-from foundation.database import check_db_connection, close_database, engine, init_db  # noqa: E402
-from foundation.logger import configure_third_party_loggers, setup_logger  # noqa: E402
+from foundation.infra.config import APP_NAME, APP_VERSION, CORS_ORIGINS  # noqa: E402
+from foundation.infra.database import check_db_connection, close_database, engine, init_db  # noqa: E402
+from foundation.infra.logger import configure_third_party_loggers, setup_logger  # noqa: E402
 from server.middleware import RequestIdMiddleware  # noqa: E402
 from server.openapi import (  # noqa: E402
     OPENAPI_DESCRIPTION,
@@ -87,7 +87,7 @@ async def lifespan(app: FastAPI):
 
                 # 内置默认向量库（PostgreSQL/pgvector）：启动期探测 + 配置行保障（幂等）
                 try:
-                    from foundation.database import AsyncSessionLocal as _session_local
+                    from foundation.infra.database import AsyncSessionLocal as _session_local
                     from foundation.vector_store_registry.bootstrap import (
                         ensure_builtin_vector_database,
                         probe_and_ensure_pgvector,
@@ -145,8 +145,8 @@ async def lifespan(app: FastAPI):
     await _asyncio.to_thread(_prewarm_jieba_sync)
     logger.info("[启动] jieba 分词器预热完成")
 
-    from foundation.cache import get_redis as _get_redis
-    from foundation.database import AsyncSessionLocal as _AsyncSessionLocal
+    from foundation.infra.cache import get_redis as _get_redis
+    from foundation.infra.database import AsyncSessionLocal as _AsyncSessionLocal
 
     configure_app_context(
         async_session_local=_AsyncSessionLocal,

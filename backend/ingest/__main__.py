@@ -19,13 +19,13 @@ import asyncio  # noqa: E402
 import signal  # noqa: E402
 import threading  # noqa: E402
 
-from foundation.bootstrap import prepare_environment, prewarm_jieba  # noqa: E402
+from foundation.infra.bootstrap import prepare_environment, prewarm_jieba  # noqa: E402
 
 prepare_environment()
 
 import foundation.models  # noqa: F401, E402
-from foundation.database import get_sync_db, init_db  # noqa: E402
-from foundation.logger import configure_third_party_loggers, setup_logger  # noqa: E402
+from foundation.infra.database import get_sync_db, init_db  # noqa: E402
+from foundation.infra.logger import configure_third_party_loggers, setup_logger  # noqa: E402
 from foundation.services.worker_lock import (  # noqa: E402
     acquire_scheduler_lock,
     release_scheduler_lock,
@@ -54,8 +54,8 @@ def main() -> None:
     asyncio.run(init_db())
     threading.Thread(target=prewarm_jieba, daemon=True).start()
 
-    from foundation.cache import get_redis
-    from foundation.database import AsyncSessionLocal
+    from foundation.infra.cache import get_redis
+    from foundation.infra.database import AsyncSessionLocal
     from ingest.pipeline.pipeline_job_manager import get_pipeline_job_manager
 
     configure_app_context(async_session_local=AsyncSessionLocal, redis_factory=get_redis)

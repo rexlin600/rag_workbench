@@ -11,9 +11,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.database import get_session
-from foundation.logger import setup_logger
-from foundation.logger.api_logger import log_api_call
+from foundation.infra.database import get_session
+from foundation.infra.logger import setup_logger
+from foundation.infra.logger.api_logger import log_api_call
 from foundation.services.pipeline.load_resource_service import LoadedDocumentService
 
 logger = setup_logger(__name__)

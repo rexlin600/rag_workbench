@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from foundation.logger import setup_logger
+from foundation.infra.logger import setup_logger
 from foundation.engine.graph.factory import GraphStorageFactory
 from foundation.engine.graph.models import Entity, Relation
 
@@ -268,7 +268,7 @@ async def _sync_vector_upsert(
     index = _vector_index(graph_store, vector_db_name)
     if index.embed_fn is None:
         try:
-            from foundation.database import AsyncSessionLocal
+            from foundation.infra.database import AsyncSessionLocal
             from server.services.retrieval.search_service import create_embed_fn
 
             async with AsyncSessionLocal() as session:

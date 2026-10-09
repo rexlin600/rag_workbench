@@ -8,8 +8,8 @@ import time
 from functools import wraps
 from typing import Any, Callable, List, Set, Union
 
-from foundation.config import API_LOG_MAX_LENGTH
-from foundation.logger.logging import setup_logger
+from foundation.infra.config import API_LOG_MAX_LENGTH
+from foundation.infra.logger.logging import setup_logger
 
 logger = setup_logger(__name__)
 

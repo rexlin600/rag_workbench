@@ -128,7 +128,7 @@ def insert_processing_placeholder_safely(
     占位行 doc_id/file_path 为空、artifact_id 用 pending:{job_id} 哨兵；
     失败只告警——任务照常执行，完成登记走 register 回退路径。
     """
-    from foundation.database import get_sync_db
+    from foundation.infra.database import get_sync_db
 
     sync_db = get_sync_db()
     try:
@@ -147,7 +147,7 @@ def insert_processing_placeholder_safely(
 
 def fail_placeholder_safely(job_id: str, error_message: str) -> None:
     """任务失败时把 processing 占位行置为 failed（自建会话，幂等）"""
-    from foundation.database import get_sync_db
+    from foundation.infra.database import get_sync_db
 
     sync_db = get_sync_db()
     try:
@@ -169,7 +169,7 @@ def with_registry(fn, session: Optional[Session] = None):
     session 为空时自建临时会话（get_sync_db）并负责关闭；
     测试或调用方持有会话时直接传入，由调用方管理生命周期。
     """
-    from foundation.database import get_sync_db
+    from foundation.infra.database import get_sync_db
 
     if session is not None:
         return fn(ArtifactRegistryService(session))
@@ -190,7 +190,7 @@ def backfill_artifacts_from_dirs(dirs: Optional[Dict[str, Path]] = None) -> int:
     if dirs is None:
         from foundation.utils.runtime_paths_util import CHUNK_DIR, EMBED_DIR, LOAD_DIR
         dirs = {"load": LOAD_DIR, "chunk": CHUNK_DIR, "embed": EMBED_DIR}
-    from foundation.database import get_sync_db
+    from foundation.infra.database import get_sync_db
 
     sync_db = get_sync_db()
     try:

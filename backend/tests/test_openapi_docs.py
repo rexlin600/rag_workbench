@@ -4,7 +4,7 @@ import re
 
 from fastapi.testclient import TestClient
 
-from foundation.config import APP_NAME
+from foundation.infra.config import APP_NAME
 from server.openapi import DOCS_URL, OPENAPI_DESCRIPTION, OPENAPI_TAGS, OPENAPI_URL
 from server.main import app
 

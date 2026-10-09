@@ -31,7 +31,7 @@ def build_connect_kwargs(config: Dict[str, Any]) -> Dict[str, Any]:
     """由配置行参数构造 psycopg2 连接参数；留空则回退本服务 DATABASE_URL。"""
     host = str(config.get("host") or "").strip()
     if not host:
-        from foundation.config import DATABASE_URL
+        from foundation.infra.config import DATABASE_URL
 
         parsed = urlparse(DATABASE_URL.replace("postgresql+asyncpg://", "postgresql://"))
         return {

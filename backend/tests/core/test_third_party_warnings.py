@@ -1,7 +1,7 @@
 """第三方库良性 UserWarning 静默过滤的回归测试。"""
 import warnings
 
-from foundation.logger.logging import _filter_third_party_warnings
+from foundation.infra.logger.logging import _filter_third_party_warnings
 
 
 class TestThirdPartyWarningFilter:

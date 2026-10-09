@@ -84,7 +84,7 @@ async def cleanup_graph_for_collection(
     # 3. 缓存失效：有 doc_ids 精确删；无参照回退场景全清（一次性历史兜底）
     try:
         if doc_ids:
-            from foundation.database import AsyncSessionLocal
+            from foundation.infra.database import AsyncSessionLocal
             from foundation.graph_pipeline.build.llm_cache import (
                 LlmResponseCache,
             )

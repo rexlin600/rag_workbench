@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.database import get_session
+from foundation.infra.database import get_session
 from server.services.configuration.vector_database_crud_service import (
     VectorDatabaseCRUDService,
 )

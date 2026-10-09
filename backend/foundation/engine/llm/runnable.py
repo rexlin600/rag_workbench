@@ -7,7 +7,7 @@ LLMRunnable — 项目内 LLM 门面类
   可通过环境变量 LLM_GLOBAL_RATE_LIMIT_ENABLED=false 关闭。
   开启后，每个 LLM API 调用自动受 Provider-Aware Semaphore 门控，
   防止多用户并发请求叠加打爆厂商限速（429）。
-  各厂商默认并发数见 foundation.rate_limit.provider_concurrency。
+  各厂商默认并发数见 foundation.infra.rate_limit。
   单独覆盖：LLM_CONCURRENCY_{PROVIDER}=N（如 LLM_CONCURRENCY_ALIBABA=8）
 """
 
@@ -22,7 +22,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 
-from foundation.rate_limit import get_process_semaphore_pool
+from foundation.infra.rate_limit import get_process_semaphore_pool
 from foundation.engine.llm.factory import (
     _ALIBABA_PROVIDERS,
     _get_or_build_chat_model,

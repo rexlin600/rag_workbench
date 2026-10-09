@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from foundation.database import get_sync_db
+from foundation.infra.database import get_sync_db
 from foundation.services.pipeline.chunk_pipeline_service import ChunkDocumentService
 from foundation.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
 from foundation.services.pipeline.load_pipeline_service import LoadDocumentService
@@ -192,7 +192,7 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
         from sqlalchemy import create_engine as _create_sync_engine
         from sqlalchemy.pool import NullPool as _SyncNullPool
 
-        from foundation.config import config as _config
+        from foundation.infra.config import config as _config
 
         sync_engine = _create_sync_engine(
             _config.DATABASE_URL.replace("+asyncpg", ""),
@@ -208,7 +208,7 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
             from sqlalchemy.pool import NullPool
             from sqlmodel.ext.asyncio.session import AsyncSession as _AsyncSession
 
-            from foundation.config import config as _config
+            from foundation.infra.config import config as _config
 
             engine = create_async_engine(
                 _config.DATABASE_URL,
@@ -370,7 +370,7 @@ def _run_graph_index(manager: PipelineJobManager, job: PipelineJob) -> None:
         started = time.time()
         from sqlalchemy.orm import sessionmaker
 
-        from foundation.config import config as _config
+        from foundation.infra.config import config as _config
         from foundation.engine.graph.factory import GraphStorageFactory
         from foundation.graph_pipeline.vector_index import GraphVectorIndex
         from server.services.retrieval.search_service import create_embed_fn

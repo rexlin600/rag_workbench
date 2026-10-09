@@ -1,6 +1,6 @@
 import logging
 
-from foundation.logger.logging import (
+from foundation.infra.logger.logging import (
     DATE_FORMAT,
     _AlignedFormatter,
     _ColorFormatter,

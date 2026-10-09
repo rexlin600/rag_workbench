@@ -14,7 +14,7 @@ from typing import Any, Dict
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
-from foundation.database import get_sync_db
+from foundation.infra.database import get_sync_db
 from foundation.models.graph_build_state import GraphBuildState
 
 logger = logging.getLogger(__name__)

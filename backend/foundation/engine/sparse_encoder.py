@@ -142,7 +142,7 @@ def _normalize_sparse(raw) -> Dict[int, float]:
 def _dashtext_model_source() -> str:
     """读取 .env 中的模型地址；空值回退官方 OSS。"""
     try:
-        from foundation.config import DASHTEXT_BM25_MODEL_URL
+        from foundation.infra.config import DASHTEXT_BM25_MODEL_URL
         configured = (DASHTEXT_BM25_MODEL_URL or "").strip()
     except Exception:
         configured = (os.getenv("DASHTEXT_BM25_MODEL_URL") or "").strip()

@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional, Union
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.rate_limit import get_process_semaphore_pool
+from foundation.infra.rate_limit import get_process_semaphore_pool
 from foundation.engine.embed.factory import EmbeddingStrategyFactory
 from foundation.engine.embed.query_executor import run_query_embedding
 from foundation.engine.rerank.factory import RerankStrategyFactory

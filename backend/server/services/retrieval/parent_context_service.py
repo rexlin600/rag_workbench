@@ -21,8 +21,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.cache.cache import get_redis
-from foundation.config import (
+from foundation.infra.cache import get_redis
+from foundation.infra.config import (
     PARENT_CACHE_NEGATIVE_TTL_SECONDS,
     PARENT_CACHE_TTL_SECONDS,
 )

@@ -8,9 +8,9 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.database import get_session
-from foundation.logger import setup_logger
-from foundation.logger.api_logger import log_api_call
+from foundation.infra.database import get_session
+from foundation.infra.logger import setup_logger
+from foundation.infra.logger.api_logger import log_api_call
 from foundation.schemas.pipeline.req.vector_data_req import VectorDataDeleteRequest
 from foundation.services.pipeline.vector_store_resource_service import (
     VectorDataManageService,

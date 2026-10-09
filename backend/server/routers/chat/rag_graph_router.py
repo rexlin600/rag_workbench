@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.database import get_session
+from foundation.infra.database import get_session
 from server.graph.flow_layout import build_flow_data
 from foundation.pipeline_steps import MODE_PATH_SETS, mode_availability
 from foundation.models.qa_config_defaults import QAConfigDefaults

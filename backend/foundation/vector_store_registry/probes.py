@@ -56,7 +56,7 @@ def _split_host_port(addr: str, default_port: int) -> Tuple[str, int]:
 
 def _app_database_url() -> str:
     """本服务连接的 PostgreSQL URL（内置默认库继承该配置）。"""
-    from foundation.config import DATABASE_URL  # 延迟导入避免环
+    from foundation.infra.config import DATABASE_URL  # 延迟导入避免环
 
     return DATABASE_URL
 

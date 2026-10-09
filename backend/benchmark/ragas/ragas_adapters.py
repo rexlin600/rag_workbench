@@ -20,7 +20,7 @@ ensure_ragas_importable()  # 必须先于 ragas 导入（langchain-community ver
 from ragas.embeddings import LangchainEmbeddingsWrapper  # noqa: E402
 from ragas.llms import LangchainLLMWrapper  # noqa: E402
 
-from foundation.rate_limit import get_process_semaphore_pool  # noqa: E402
+from foundation.infra.rate_limit import get_process_semaphore_pool  # noqa: E402
 from foundation.engine.embed.base import BaseEmbeddingStrategy  # noqa: E402
 from foundation.engine.embed.query_executor import run_query_embedding  # noqa: E402
 from foundation.engine.llm.factory import _get_or_build_chat_model  # noqa: E402

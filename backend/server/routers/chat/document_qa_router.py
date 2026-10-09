@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.database import get_session
+from foundation.infra.database import get_session
 from server.services.chat.qa_service import DocumentQAService
 from server.schemas.chat.req.document_qa_req import DocumentQARequest
 from server.schemas.chat.resp.document_qa_resp import DocumentQAResponse, StreamChunk

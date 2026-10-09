@@ -2,7 +2,7 @@ import asyncio
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from foundation.rate_limit.provider_concurrency import (
+from foundation.infra.rate_limit import (
     ProcessSemaphorePool,
     get_concurrency_limit,
 )

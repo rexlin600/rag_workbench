@@ -10,8 +10,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.database import get_session
-from foundation.logger import log_api_call
+from foundation.infra.database import get_session
+from foundation.infra.logger import log_api_call
 from server.services.configuration.qa_config_defaults_service import (
     QAConfigDefaultsService,
 )

@@ -18,7 +18,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from functools import partial
 from typing import Any, Callable, TypeVar
 
-from foundation.rate_limit import get_process_semaphore_pool
+from foundation.infra.rate_limit import get_process_semaphore_pool
 
 _T = TypeVar("_T")
 

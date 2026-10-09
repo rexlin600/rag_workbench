@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.schema import CreateSchema
 from sqlmodel import SQLModel
 
-from foundation.config import (
+from foundation.infra.config import (
     DATABASE_URL,
     DB_ECHO,
     DB_MAX_OVERFLOW,
@@ -26,7 +26,7 @@ from foundation.config import (
     DB_POOL_SIZE,
     DB_POOL_TIMEOUT,
 )
-from foundation.logger import setup_logger
+from foundation.infra.logger import setup_logger
 
 logger = setup_logger(__name__)
 
