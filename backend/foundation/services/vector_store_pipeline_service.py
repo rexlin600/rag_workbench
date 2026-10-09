@@ -12,7 +12,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from foundation.engine.structured.record_util import apply_field_map
-from foundation.engine.vector.store.factory import VectorStoreStrategyFactory
+from foundation.engine.vector.factory import VectorStoreStrategyFactory
 from foundation.models.vector_database import VectorDatabase
 from foundation.services.collection_resource_service import (
     SyncCollectionMetadataService,

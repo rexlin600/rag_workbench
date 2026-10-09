@@ -107,7 +107,7 @@ class TestSearchServicePureVector:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=mock_embed_strategy),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", new_callable=AsyncMock) as mock_to_thread,
         ):
@@ -133,7 +133,7 @@ class TestSearchServicePureVector:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
@@ -158,7 +158,7 @@ class TestSearchServicePureVector:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
@@ -215,7 +215,7 @@ class TestSearchServiceWithRerank:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
@@ -275,7 +275,7 @@ class TestSearchServiceWithRerank:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
@@ -306,7 +306,7 @@ class TestSearchServiceHybrid:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", new_callable=AsyncMock) as mock_to_thread,
         ):
@@ -330,7 +330,7 @@ class TestSearchServiceHybrid:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", new_callable=AsyncMock) as mock_to_thread,
         ):
@@ -416,7 +416,7 @@ class TestSearchServiceWithSession:
                   return_value=mock_vdb_svc),
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
@@ -450,7 +450,7 @@ class TestSearchServiceWithSession:
                   return_value=MagicMock(get_by_provider_and_name=AM(return_value=None))),
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
@@ -484,7 +484,7 @@ class TestSearchServiceWithSession:
                   return_value=mock_vdb_svc),
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
@@ -558,7 +558,7 @@ class TestSearchServiceWithSession:
                   return_value=mock_vdb_svc),
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
@@ -609,7 +609,7 @@ class TestSearchServiceHybridNative:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
@@ -647,7 +647,7 @@ class TestSearchServiceHybridNative:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
@@ -678,7 +678,7 @@ class TestSearchServiceHybridNative:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread_fn),
         ):
@@ -711,7 +711,7 @@ class TestSearchServiceHybridNative:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
@@ -766,7 +766,7 @@ class TestSearchServiceRerankThreshold:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
@@ -844,7 +844,7 @@ class TestSearchServiceHybridRerank:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("server.services.retrieval.search_service.RerankStrategyFactory.create",
                   return_value=mock_rerank_strategy),
@@ -880,7 +880,7 @@ class TestSearchServiceSparseOnly:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=mock_embed),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
@@ -928,7 +928,7 @@ class TestSparseQuota:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
@@ -962,7 +962,7 @@ class TestSparseQuota:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
@@ -1014,7 +1014,7 @@ class TestSparseQuota:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
@@ -1052,7 +1052,7 @@ class TestSparseQuota:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
@@ -1093,7 +1093,7 @@ class TestSparseQuota:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
@@ -1128,7 +1128,7 @@ class TestSparseQuota:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
@@ -1197,7 +1197,7 @@ class TestSparseQuotaWithRerank:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("server.services.retrieval.search_service.RerankStrategyFactory.create",
                   return_value=mock_rerank_strategy),
@@ -1272,7 +1272,7 @@ class TestSparseQuotaWithRerank:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("server.services.retrieval.search_service.RerankStrategyFactory.create",
                   return_value=mock_rerank_strategy),
@@ -1344,7 +1344,7 @@ class TestExternalMustRecallItems:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("server.services.retrieval.search_service.RerankStrategyFactory.create",
                   return_value=mock_rerank_strategy),
@@ -1385,7 +1385,7 @@ class TestExternalMustRecallItems:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
@@ -1425,7 +1425,7 @@ class TestExternalMustRecallItems:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
@@ -1502,7 +1502,7 @@ class TestSearchServiceParentChild:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
@@ -1539,7 +1539,7 @@ class TestSearchServiceParentChild:
             ),
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
@@ -1579,7 +1579,7 @@ class TestSearchServiceParentChild:
             ),
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
@@ -1653,7 +1653,7 @@ class TestMixGraphInjectQuota:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
@@ -1705,7 +1705,7 @@ class TestMixGraphInjectQuota:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=MagicMock(
                       similarity_search=MagicMock(return_value=store_result),
                       get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
@@ -1744,7 +1744,7 @@ class TestSubQueryFusion:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):
@@ -1813,7 +1813,7 @@ class TestSubQueryFamilyWeights:
         with (
             patch("server.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
-            patch("server.services.retrieval.search_service.VectorStoreStrategyFactory.get_strategy",
+            patch("server.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
                   return_value=mock_store),
             patch("asyncio.to_thread", side_effect=mock_to_thread),
         ):

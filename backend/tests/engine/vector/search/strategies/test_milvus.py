@@ -14,10 +14,10 @@ def _build_strategy(config=None):
     import sys
     sys.modules.setdefault("pymilvus", mock_pymilvus)
 
-    from foundation.engine.vector.search.strategies.milvus_standalone import (
-        MilvusStandaloneVectorStoreStrategy,
+    from foundation.engine.vector.providers.milvus_standalone import (
+        MilvusStandaloneSearchStrategy,
     )
-    strategy = MilvusStandaloneVectorStoreStrategy.__new__(MilvusStandaloneVectorStoreStrategy)
+    strategy = MilvusStandaloneSearchStrategy.__new__(MilvusStandaloneSearchStrategy)
     strategy.config = cfg
     strategy._sparse_field_cache = {}
     strategy._is_connected = True
@@ -29,7 +29,7 @@ def _build_strategy(config=None):
     return strategy, mock_pymilvus
 
 
-class TestMilvusStandaloneVectorStoreStrategy:
+class TestMilvusStandaloneSearchStrategy:
     def test_ensure_connected_success(self):
         strategy, mock_pymilvus = _build_strategy()
         strategy._is_connected = False

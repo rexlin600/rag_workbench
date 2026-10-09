@@ -11,7 +11,7 @@ _CLEAN_ENV = {
 
 
 def _build_strategy(api_key="test-api-key", endpoint="https://test.dashvector.com"):
-    from foundation.engine.vector.store.strategies.dashvector import (
+    from foundation.engine.vector.providers.dashvector import (
         DashVectorVectorStoreStrategy,
     )
 
@@ -392,7 +392,7 @@ class TestDashVectorSimilaritySearch:
 
 class TestDashVectorInitClient:
     def test_init_client_raises_when_missing_api_key(self):
-        from foundation.engine.vector.store.strategies.dashvector import (
+        from foundation.engine.vector.providers.dashvector import (
             DashVectorVectorStoreStrategy,
         )
 
@@ -409,7 +409,7 @@ class TestDashVectorInitClient:
                 strategy._init_client()
 
     def test_init_client_raises_when_missing_endpoint(self):
-        from foundation.engine.vector.store.strategies.dashvector import (
+        from foundation.engine.vector.providers.dashvector import (
             DashVectorVectorStoreStrategy,
         )
 
@@ -426,7 +426,7 @@ class TestDashVectorInitClient:
                 strategy._init_client()
 
     def test_init_client_reads_api_key_from_env(self):
-        from foundation.engine.vector.store.strategies.dashvector import (
+        from foundation.engine.vector.providers.dashvector import (
             DashVectorVectorStoreStrategy,
         )
 

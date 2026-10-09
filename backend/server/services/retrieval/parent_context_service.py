@@ -27,7 +27,7 @@ from foundation.config import (
     PARENT_CACHE_TTL_SECONDS,
 )
 from foundation.engine.tokenizer.tokenizer_util import count_tokens, truncate_by_tokens
-from foundation.engine.vector.search.factory import VectorStoreStrategyFactory
+from foundation.engine.vector.factory import VectorSearchStrategyFactory
 from server.services.configuration.vector_database_crud_service import (
     VectorDatabaseCRUDService,
 )
@@ -414,7 +414,7 @@ class ParentContextService:
             except Exception as e:
                 logger.warning("[父块注入] 加载向量库配置失败 错误=%s", str(e))
 
-        store = VectorStoreStrategyFactory.get_strategy(
+        store = VectorSearchStrategyFactory.get_strategy(
             vector_db_name=vector_db_name,
             provider_config=provider_config,
         )

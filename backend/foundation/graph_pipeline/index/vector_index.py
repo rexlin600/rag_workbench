@@ -160,7 +160,7 @@ class GraphVectorIndex:
 
     def _store(self) -> Any:
         if self._store_strategy is None:
-            from foundation.engine.vector.store.factory import (
+            from foundation.engine.vector.factory import (
                 VectorStoreStrategyFactory,
             )
 

@@ -2,6 +2,7 @@
 Milvus Standalone 向量存储策略 (Docker 部署)
 """
 import logging
+import time
 from typing import Any, Dict, List, Optional
 
 from foundation.engine.sparse_encoder import get_dashvector_sparse_encoder
@@ -10,15 +11,18 @@ from foundation.engine.vector.milvus_client_adapter import (
     MilvusClientCollection,
     register_milvus_client,
 )
-from foundation.engine.vector.store.base import (
+from foundation.engine.vector.base import (
     PARENT_CHILD_OFFSET_FIELD_NAMES,
     RESERVED_FIELD_NAMES,
     BaseVectorStoreStrategy,
+    CollectionInfo,
     VectorDataListResponse,
     VectorDataQueryResult,
+    VectorDBCapability,
     VectorSearchResponse,
     VectorSearchResult,
     build_base_metadata_from_fields,
+    custom_field_names_from_schema,
 )
 
 logger = logging.getLogger(__name__)
@@ -85,6 +89,45 @@ def get_field_type_name(field) -> str:
     return 'UNKNOWN'
 
 
+def normalize_milvus_filter_expression(expr: Optional[str]) -> Optional[str]:
+    """将通用过滤表达式的等号改为 Milvus 要求的 ``==``。
+
+    检索服务使用 SQL 风格的 ``field = 'value'`` 注入父子切块过滤条件，
+    但 Milvus 表达式仅接受 ``field == 'value'``。只转换引号外、且不属于
+    ``>=``、``<=``、``!=`` 或已有 ``==`` 的单等号，以保留字符串字面量内容。
+    """
+    if not expr:
+        return expr
+
+    normalized: List[str] = []
+    quote: Optional[str] = None
+    escaped = False
+    for index, char in enumerate(expr):
+        if quote:
+            normalized.append(char)
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == quote:
+                quote = None
+            continue
+
+        if char in ("'", '"'):
+            quote = char
+            normalized.append(char)
+            continue
+
+        previous = expr[index - 1] if index else ""
+        following = expr[index + 1] if index + 1 < len(expr) else ""
+        if char == "=" and previous not in "<>=!" and following != "=":
+            normalized.append("==")
+        else:
+            normalized.append(char)
+
+    return "".join(normalized)
+
+
 class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
     """Milvus Standalone 向量存储策略 (Docker 部署)"""
 
@@ -95,6 +138,8 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
     def __init__(self, provider_config: Dict[str, Any]):
         super().__init__(provider_config)
+        # 稀疏向量字段名缓存：实例级，避免集合重建后类级缓存读到陈旧值
+        self._sparse_field_cache: Dict[str, Optional[str]] = {}
         host = self.config.get("host", "localhost")
         port = self.config.get("port", 19530)
         user = self.config.get("user", "")
@@ -331,12 +376,6 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             # 获取 Collection 的 schema 字段信息
             schema_fields = collection.schema.fields
 
-            # 找出 schema 中定义的自定义字段（排除基础字段和 metadata）
-            [
-                field.name for field in schema_fields
-                if field.name not in RESERVED_FIELD_NAMES
-            ]
-
             # 组装插入数据 - 使用行式格式（每行一个字典）
             # 扁平化架构：不再包含 metadata 字段，所有字段都是顶层字段
             insert_data = []
@@ -562,10 +601,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                     logger.warning("检测到重复的主键！总共有 %s 条结果，但只有 %s 个唯一主键", len(all_primary_keys), len(unique_keys))
                     logger.warning("重复的主键值 %s", [k for k in unique_keys if all_primary_keys.count(k) > 1])
 
-            custom_field_names = [
-                field.name for field in schema_fields
-                if field.name not in RESERVED_FIELD_NAMES
-            ]
+            custom_field_names = custom_field_names_from_schema(schema_fields)
 
             # 转换结果
             items = []
@@ -715,10 +751,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             # 取第一条结果
             result = results[0]
 
-            custom_field_names = [
-                field.name for field in schema_fields
-                if field.name not in RESERVED_FIELD_NAMES
-            ]
+            custom_field_names = custom_field_names_from_schema(schema_fields)
 
             # 从字典中获取 ID，优先使用主键字段
             item_id = None
@@ -886,6 +919,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
         try:
             collection = Collection(collection_name, using=self.connection_alias)
+            expr = normalize_milvus_filter_expression(expr)
 
             # 加载 Collection 到内存（Milvus 要求搜索前必须加载）
             collection.load()
@@ -975,10 +1009,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                 search_result = results[0]  # 获取第一次搜索的结果
 
                 # 提取自定义字段名（扁平化架构：排除保留字段）
-                custom_field_names = [
-                    field.name for field in schema_fields
-                    if field.name not in RESERVED_FIELD_NAMES
-                ]
+                custom_field_names = custom_field_names_from_schema(schema_fields)
 
                 # 转换结果
                 vector_results = []
@@ -1086,3 +1117,452 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         except Exception as e:
             logger.error("向量检索失败 错误=%s", e, exc_info=True)
             raise RuntimeError(f"向量检索失败: {str(e)}") from None
+
+
+class MilvusStandaloneSearchStrategy(MilvusStandaloneVectorStoreStrategy):
+    """Milvus 检索侧策略：写入与读回实现继承自存储策略，仅补充检索专属能力。
+
+    与存储策略同源（同一 provider_config 走同一连接别名），补充集合列举、
+    能力声明、按业务键反查与混合/稀疏检索。
+    """
+
+    def list_collections(self, page: int = 1, page_size: int = 20) -> List[CollectionInfo]:
+        """获取 Milvus 集合列表"""
+        try:
+            from pymilvus import Collection
+            self._ensure_connected()
+            all_names = self._client.list_collections()
+
+            # 分页处理
+            start = (page - 1) * page_size
+            end = start + page_size
+            page_names = all_names[start:end]
+
+            results = []
+            for name in page_names:
+                try:
+                    coll = Collection(name, using=self.connection_alias)
+                    # 获取维度
+                    dimension = None
+                    metric_type = None
+
+                    # 遍历字段查找向量字段
+                    for field in coll.schema.fields:
+                        # 检查是否是向量字段 (100: FLOAT_VECTOR, 101: BINARY_VECTOR, 102: FLOAT16_VECTOR, 103: BFLOAT16_VECTOR)
+                        if field.dtype in [100, 101, 102, 103] or field.name == "vector":
+                            dimension = getattr(field, 'dim', getattr(field, 'params', {}).get('dim'))
+                            break
+
+                    # 查找索引获取度量类型
+                    for index in coll.indexes:
+                        if index.field_name == "vector" or index.params.get("metric_type"):
+                            metric_type = index.params.get("metric_type")
+                            break
+
+                    visible_count = count_visible_entities(coll)
+                    results.append(CollectionInfo(
+                        name=name,
+                        dimension=dimension,
+                        metric_type=metric_type,
+                        count=visible_count if visible_count is not None else coll.num_entities
+                    ))
+                except Exception as e:
+                    logger.warning("获取 Milvus 集合 %s 详情失败 错误=%s", name, e)
+                    results.append(CollectionInfo(name=name))
+
+            return results
+        except Exception as e:
+            logger.error("获取 Milvus 集合列表失败 错误=%s", e)
+            raise RuntimeError(f"获取 Milvus 集合列表失败: {e}")
+
+    def get_capabilities(self) -> VectorDBCapability:
+        capability = super().get_capabilities()
+        capability.fetch_by_doc_id = True
+        capability.metadata_filter = "native"
+        return capability
+
+    def get_vectors_by_doc_ids(
+        self,
+        collection_name: str,
+        doc_ids: List[str],
+    ) -> Dict[str, VectorDataQueryResult]:
+        """
+        按 embedding_id（业务主键）批量反查记录
+
+        Milvus 的物理主键是自增 INT64，业务侧（父子切块 parent_id 等）统一使用
+        embedding_id 字段定位记录，故用 `embedding_id in [...]` 过滤查询。
+        """
+        if not doc_ids:
+            return {}
+        try:
+            from pymilvus import Collection
+        except ImportError:
+            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
+
+        try:
+            collection = Collection(collection_name, using=self.connection_alias)
+            collection.load()
+
+            schema_fields = collection.schema.fields
+            custom_field_names = custom_field_names_from_schema(schema_fields)
+
+            id_list = ", ".join(f'"{doc_id}"' for doc_id in doc_ids)
+            results = collection.query(
+                expr=f"embedding_id in [{id_list}]",
+                output_fields=["*"],
+            )
+
+            mapping: Dict[str, VectorDataQueryResult] = {}
+            for result in results:
+                embedding_id = str(result.get("embedding_id", ""))
+                if not embedding_id:
+                    continue
+
+                content = str(result.get("content", ""))
+                vector = convert_numpy_to_python(result.get("vector", []))
+
+                flattened_fields = {}
+                for field_name in RESERVED_FIELD_NAMES:
+                    if field_name in ["id", "content", "vector"]:
+                        continue
+                    if field_name in result:
+                        flattened_fields[field_name] = convert_numpy_to_python(result[field_name])
+                for field_name in custom_field_names:
+                    if field_name in result and result[field_name] is not None:
+                        flattened_fields[field_name] = convert_numpy_to_python(result[field_name])
+
+                metadata = build_base_metadata_from_fields(flattened_fields, vector)
+                mapping[embedding_id] = VectorDataQueryResult(
+                    id=embedding_id,
+                    content=content,
+                    vector=vector,
+                    metadata=metadata,
+                    custom_fields=flattened_fields,
+                )
+            return mapping
+        except Exception as e:
+            logger.error("按 embedding_id 批量反查失败 错误=%s", e, exc_info=True)
+            raise RuntimeError(f"按 embedding_id 批量反查失败: {str(e)}")
+
+    def get_vectors_by_ref_chunk_ids(
+        self,
+        collection_name: str,
+        ref_chunk_ids: List[str],
+    ) -> Dict[str, VectorDataQueryResult]:
+        """
+        按来源切块 ID（ref_chunk_id）批量反查记录
+
+        图检索的溯源键是切块产物行 ID，与嵌入产物行 ID（embedding_id）不同源
+        （同一文档两次产物 md5 前缀不同）；嵌入入库时把原始切块 ID 保留在
+        ref_chunk_id 字段，跨产物连接走本接口。集合未声明该字段时返回空映射
+        （调用方按 fail-open 跳过富化）。
+        """
+        if not ref_chunk_ids:
+            return {}
+        try:
+            from pymilvus import Collection
+        except ImportError:
+            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
+
+        try:
+            collection = Collection(collection_name, using=self.connection_alias)
+            if not any(f.name == "ref_chunk_id" for f in collection.schema.fields):
+                return {}
+            collection.load()
+
+            id_list = ", ".join(f'"{cid}"' for cid in ref_chunk_ids)
+            results = collection.query(
+                expr=f"ref_chunk_id in [{id_list}]",
+                output_fields=["ref_chunk_id", "content", "embedding_id"],
+            )
+            mapping: Dict[str, VectorDataQueryResult] = {}
+            for result in results:
+                ref = str(result.get("ref_chunk_id", ""))
+                content = str(result.get("content", ""))
+                if not ref or not content:
+                    continue
+                mapping[ref] = VectorDataQueryResult(
+                    id=ref,
+                    content=content,
+                    vector=[],
+                    metadata={},
+                    custom_fields={"embedding_id": str(result.get("embedding_id", ""))},
+                )
+            return mapping
+        except Exception as e:
+            logger.error("按 ref_chunk_id 批量反查失败 错误=%s", e, exc_info=True)
+            raise RuntimeError(f"按 ref_chunk_id 批量反查失败: {str(e)}")
+
+    def hybrid_search(
+        self,
+        collection_name: str,
+        query_vector: List[float],
+        query_text: str,
+        top_k: int = 10,
+        sparse_top_k: int = 100,
+        expr: Optional[str] = None,
+        metric_type: str = "COSINE",
+        dense_search_params: Optional[Dict[str, Any]] = None,
+        **kwargs: Any,
+    ) -> VectorSearchResponse:
+        """
+        Milvus 原生混合检索：密集向量 ANN + BM25 稀疏向量，RRFRanker 融合（单次 RPC）。
+
+        前置条件：集合须包含 SPARSE_FLOAT_VECTOR 字段（由入库流程创建）。
+        若集合无稀疏字段，抛出 RuntimeError；调用层根据 hybrid_fallback_strategy 决定是否降级。
+        """
+        try:
+            from pymilvus import AnnSearchRequest, Collection, MilvusException, RRFRanker
+        except ImportError:
+            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
+
+        try:
+            collection = Collection(collection_name, using=self.connection_alias)
+            expr = normalize_milvus_filter_expression(expr)
+            collection.load()
+
+            sparse_field = self._detect_sparse_field(collection)
+            if not sparse_field:
+                raise RuntimeError(
+                    f"集合 '{collection_name}' 不含 SPARSE_FLOAT_VECTOR 字段，"
+                    f"无法执行混合检索。请确认入库时已启用稀疏向量。"
+                )
+
+            sparse_schema = next(field for field in collection.schema.fields if field.name == sparse_field)
+            client_side_sparse = not getattr(sparse_schema, "is_function_output", False)
+            sparse_query: Any = query_text
+            sparse_metric = "BM25"
+            if client_side_sparse:
+                sparse_query = get_dashvector_sparse_encoder().encode_query(query_text)
+                sparse_metric = "IP"
+
+            logger.info(
+                "[Milvus 混合检索] 开始 collection=%s sparse_field=%s top_k=%d sparse_top_k=%d",
+                collection_name, sparse_field, top_k, sparse_top_k,
+            )
+
+            dense_req = AnnSearchRequest(
+                data=[query_vector],
+                anns_field="vector",
+                param={
+                    "metric_type": metric_type,
+                    "params": dense_search_params or {"nprobe": 10},
+                },
+                limit=sparse_top_k,
+                expr=expr,
+            )
+            sparse_req = AnnSearchRequest(
+                data=[sparse_query],
+                anns_field=sparse_field,
+                param={"metric_type": sparse_metric},
+                limit=sparse_top_k,
+                expr=expr,
+            )
+
+            start = time.time()
+            results = collection.hybrid_search(
+                reqs=[dense_req, sparse_req],
+                ranker=RRFRanker(),
+                limit=top_k,
+                output_fields=["*"],
+            )
+            latency_ms = (time.time() - start) * 1000
+
+            if not results or len(results) == 0:
+                logger.warning("[Milvus 混合检索] 无结果 collection=%s", collection_name)
+                return VectorSearchResponse(results=[], total=0, query_vector=query_vector)
+
+            hit_list = results[0]
+            logger.info(
+                "[Milvus 混合检索] 完成 collection=%s 耗时=%.1fms 结果数=%d",
+                collection_name, latency_ms, len(hit_list),
+            )
+
+            vector_results = self._convert_hybrid_hits(
+                hit_list, collection.schema.fields, query_vector
+            )
+            return VectorSearchResponse(
+                results=vector_results,
+                total=len(vector_results),
+                query_vector=query_vector,
+            )
+
+        except MilvusException as e:
+            logger.error("[Milvus 混合检索] MilvusException: %s", e, exc_info=True)
+            raise RuntimeError(f"Milvus 混合检索失败: {e}")
+        except RuntimeError:
+            raise
+        except Exception as e:
+            logger.error("[Milvus 混合检索] 异常: %s", e, exc_info=True)
+            raise RuntimeError(f"Milvus 混合检索失败: {e}")
+
+    def sparse_search(
+        self,
+        collection_name: str,
+        query_text: str,
+        top_k: int = 10,
+        expr: Optional[str] = None,
+        **kwargs: Any,
+    ) -> VectorSearchResponse:
+        """Milvus 全库 BM25 稀疏召回（不走稠密 ANN）。"""
+        try:
+            from pymilvus import Collection, MilvusException
+        except ImportError:
+            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
+
+        try:
+            collection = Collection(collection_name, using=self.connection_alias)
+            expr = normalize_milvus_filter_expression(expr)
+            collection.load()
+            sparse_field = self._detect_sparse_field(collection)
+            if not sparse_field:
+                raise RuntimeError(
+                    f"集合 '{collection_name}' 不含 SPARSE_FLOAT_VECTOR 字段，无法执行稀疏检索。"
+                )
+
+            sparse_schema = next(field for field in collection.schema.fields if field.name == sparse_field)
+            client_side_sparse = not getattr(sparse_schema, "is_function_output", False)
+            sparse_query: Any = query_text
+            sparse_metric = "BM25"
+            if client_side_sparse:
+                sparse_query = get_dashvector_sparse_encoder().encode_query(query_text)
+                sparse_metric = "IP"
+
+            logger.debug(
+                "[Milvus 稀疏检索] collection=%s field=%s top_k=%d 查询=%r",
+                collection_name, sparse_field, top_k, (query_text or "")[:60],
+            )
+            results = collection.search(
+                data=[sparse_query],
+                anns_field=sparse_field,
+                param={"metric_type": sparse_metric},
+                limit=top_k,
+                expr=expr,
+                output_fields=["*"],
+            )
+            hit_list = results[0] if results else []
+            vector_results = self._convert_hybrid_hits(
+                hit_list, collection.schema.fields, [],
+            )
+            logger.info(
+                "[Milvus 稀疏检索] 完成 collection=%s 结果数=%d",
+                collection_name, len(vector_results),
+            )
+            return VectorSearchResponse(
+                results=vector_results,
+                total=len(vector_results),
+                query_vector=[],
+            )
+        except MilvusException as e:
+            logger.error("[Milvus 稀疏检索] MilvusException: %s", e, exc_info=True)
+            raise RuntimeError(f"Milvus 稀疏检索失败: {e}")
+        except RuntimeError:
+            raise
+        except Exception as e:
+            logger.error("[Milvus 稀疏检索] 异常: %s", e, exc_info=True)
+            raise RuntimeError(f"Milvus 稀疏检索失败: {e}")
+
+    def _detect_sparse_field(self, collection) -> Optional[str]:
+        """检测集合是否有 SPARSE_FLOAT_VECTOR 字段，返回字段名；结果缓存避免重复遍历 schema。"""
+        collection_name = collection.name
+        if collection_name in self._sparse_field_cache:
+            return self._sparse_field_cache[collection_name]
+
+        sparse_field: Optional[str] = None
+        try:
+            from pymilvus import DataType
+            for f in collection.schema.fields:
+                if hasattr(f, "dtype") and f.dtype == DataType.SPARSE_FLOAT_VECTOR:
+                    sparse_field = f.name
+                    break
+        except Exception as e:
+            logger.warning("[Milvus] 稀疏向量字段探测失败 collection=%s: %s", collection_name, e)
+
+        self._sparse_field_cache[collection_name] = sparse_field
+        if sparse_field:
+            logger.info("[Milvus] 探测到稀疏向量字段 collection=%s field=%s", collection_name, sparse_field)
+        else:
+            logger.debug("[Milvus] 集合无稀疏向量字段 collection=%s", collection_name)
+        return sparse_field
+
+    def _convert_hybrid_hits(
+        self,
+        search_result,
+        schema_fields,
+        query_vector: List[float],
+    ) -> List[VectorSearchResult]:
+        """将 hybrid_search 返回的 hit 列表转换为 VectorSearchResult 列表。"""
+        primary_field = None
+        primary_field_type = "UNKNOWN"
+        for f in schema_fields:
+            if hasattr(f, "is_primary") and f.is_primary:
+                primary_field = f.name
+                primary_field_type = get_field_type_name(f)
+                break
+        if not primary_field:
+            primary_field = "id"
+
+        custom_field_names = custom_field_names_from_schema(schema_fields)
+
+        results = []
+        for rank, hit in enumerate(search_result, start=1):
+            score = hit.distance
+            entity = hit.entity
+
+            item_id = None
+            try:
+                raw_id = getattr(entity, primary_field, None)
+                if raw_id is not None:
+                    raw_id = convert_numpy_to_python(raw_id)
+                    if primary_field_type == "VARCHAR":
+                        try:
+                            item_id = int(str(raw_id))
+                        except (ValueError, TypeError):
+                            item_id = None
+                    else:
+                        item_id = raw_id
+            except Exception:
+                pass
+            if item_id is None:
+                item_id = rank
+
+            content = ""
+            vector: List[float] = []
+            try:
+                if hasattr(entity, "content"):
+                    raw_content = convert_numpy_to_python(entity.content)
+                    content = str(raw_content) if raw_content else ""
+                if hasattr(entity, "vector"):
+                    vector = convert_numpy_to_python(entity.vector)
+            except Exception as e:
+                logger.error("[Milvus 混合检索] 提取 content/vector 出错: %s", e)
+
+            flattened_fields: Dict[str, Any] = {}
+            for field_name in RESERVED_FIELD_NAMES:
+                if field_name in ("id", "content", "vector"):
+                    continue
+                try:
+                    val = getattr(entity, field_name, None)
+                    if val is not None:
+                        flattened_fields[field_name] = convert_numpy_to_python(val)
+                except Exception:
+                    pass
+            for field_name in custom_field_names:
+                try:
+                    val = getattr(entity, field_name, None)
+                    if val is not None:
+                        flattened_fields[field_name] = convert_numpy_to_python(val)
+                except Exception:
+                    pass
+
+            metadata = build_base_metadata_from_fields(flattened_fields, vector)
+            results.append(VectorSearchResult(
+                id=str(convert_numpy_to_python(item_id)),
+                content=content,
+                vector=vector,
+                metadata=metadata,
+                custom_fields=flattened_fields,
+                score=float(convert_numpy_to_python(score)),
+                rank=rank,
+            ))
+        return results

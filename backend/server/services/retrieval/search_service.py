@@ -16,7 +16,7 @@ from foundation.engine.embed.factory import EmbeddingStrategyFactory
 from foundation.engine.embed.query_executor import run_query_embedding
 from foundation.engine.rerank.factory import RerankStrategyFactory
 from foundation.engine.sparse_encoder import _tokenize, pick_quota_terms
-from foundation.engine.vector.search.factory import VectorStoreStrategyFactory
+from foundation.engine.vector.factory import VectorSearchStrategyFactory
 from foundation.pipeline_steps import PipelineTraceRecorder
 from server.services.retrieval.rrf import merge_required_candidates, rrf_fuse
 from server.services.retrieval.search_types import (
@@ -266,7 +266,7 @@ async def search(
             except Exception as exc:
                 logger.debug("[检索] 读取父子切块标志失败，按请求参数处理 错误=%s", exc)
 
-    store = VectorStoreStrategyFactory.get_strategy(
+    store = VectorSearchStrategyFactory.get_strategy(
         vector_db_name=request.vector_db_name,
         provider_config=provider_config,
     )

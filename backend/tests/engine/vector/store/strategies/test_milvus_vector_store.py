@@ -4,7 +4,7 @@ import pytest
 
 
 def _build_strategy(host="localhost", port=19530):
-    from foundation.engine.vector.store.strategies.milvus_standalone import (
+    from foundation.engine.vector.providers.milvus_standalone import (
         MilvusStandaloneVectorStoreStrategy,
     )
 
@@ -414,7 +414,7 @@ class TestMilvusFlush:
 
 class TestMilvusConnectionAlias:
     def test_ensure_connected_raises_when_no_pymilvus(self):
-        from foundation.engine.vector.store.strategies.milvus_standalone import (
+        from foundation.engine.vector.providers.milvus_standalone import (
             MilvusStandaloneVectorStoreStrategy,
         )
 

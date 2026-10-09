@@ -329,11 +329,11 @@ async def build_source_store(    provider: Optional[str], vector_db_name: str, s
             if db_config:
                 provider_config = parameters_to_dict(db_config.parameters)
                 provider_config["hybrid_support"] = db_config.hybrid_support
-        from foundation.engine.vector.search.factory import (
-            VectorStoreStrategyFactory,
+        from foundation.engine.vector.factory import (
+            VectorSearchStrategyFactory,
         )
 
-        return VectorStoreStrategyFactory.get_strategy(
+        return VectorSearchStrategyFactory.get_strategy(
             vector_db_name=vector_db_name, provider_config=provider_config
         )
     except Exception as e:

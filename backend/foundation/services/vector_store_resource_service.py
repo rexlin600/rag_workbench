@@ -4,11 +4,11 @@ from typing import Optional
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.engine.vector.store.base import (
+from foundation.engine.vector.base import (
     VectorDataListResponse,
     VectorDataQueryResult,
 )
-from foundation.engine.vector.store.factory import VectorStoreStrategyFactory
+from foundation.engine.vector.factory import VectorStoreStrategyFactory
 from foundation.models.vector_database import VectorDatabase
 
 logger = logging.getLogger(__name__)

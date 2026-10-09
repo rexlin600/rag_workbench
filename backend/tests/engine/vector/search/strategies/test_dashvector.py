@@ -13,10 +13,10 @@ def _build_strategy():
     sys.modules.setdefault("dashvector", mock_dashvector)
 
     with patch.dict(os.environ, {"DASHVECTOR_API_KEY": "test-dv-key", "DASHVECTOR_ENDPOINT": "test-endpoint"}):
-        from foundation.engine.vector.search.strategies.dashvector import (
-            DashVectorVectorStoreStrategy,
+        from foundation.engine.vector.providers.dashvector import (
+            DashVectorSearchStrategy,
         )
-        strategy = DashVectorVectorStoreStrategy.__new__(DashVectorVectorStoreStrategy)
+        strategy = DashVectorSearchStrategy.__new__(DashVectorSearchStrategy)
         strategy.config = {"api_key": "test-key", "endpoint": "test-endpoint"}
         strategy.dashvector = mock_dashvector
         strategy.client = mock_client
@@ -25,18 +25,18 @@ def _build_strategy():
     return strategy, mock_dashvector, mock_client
 
 
-class TestDashVectorVectorStoreStrategy:
+class TestDashVectorSearchStrategy:
     def test_init_raises_without_api_key(self):
         import sys
         mock_dv = MagicMock()
         sys.modules["dashvector"] = mock_dv
 
         with patch.dict(os.environ, {}, clear=True):
-            from foundation.engine.vector.search.strategies.dashvector import (
-                DashVectorVectorStoreStrategy,
+            from foundation.engine.vector.providers.dashvector import (
+                DashVectorSearchStrategy,
             )
             with pytest.raises(ValueError, match="Api-Key"):
-                DashVectorVectorStoreStrategy({"endpoint": "ep"})
+                DashVectorSearchStrategy({"endpoint": "ep"})
 
     def test_similarity_search_success(self):
         strategy, mock_dv, mock_client = _build_strategy()
@@ -128,7 +128,7 @@ class TestDashVectorVectorStoreStrategy:
         fake = MagicMock()
         fake.encode_query.return_value = {1: 0.5, 2: 0.5}
         with patch(
-            "foundation.engine.vector.search.strategies.dashvector.get_dashvector_sparse_encoder",
+            "foundation.engine.vector.providers.dashvector.get_dashvector_sparse_encoder",
             return_value=fake,
         ):
             result = strategy.hybrid_search("col", [0.1] * 4, "test query", top_k=5)
@@ -161,7 +161,7 @@ class TestDashVectorVectorStoreStrategy:
         fake = MagicMock()
         fake.encode_query.return_value = {42: 1.0}
         with patch(
-            "foundation.engine.vector.search.strategies.dashvector.get_dashvector_sparse_encoder",
+            "foundation.engine.vector.providers.dashvector.get_dashvector_sparse_encoder",
             return_value=fake,
         ):
             result = strategy.sparse_search("col", "天哭", top_k=5)
@@ -185,7 +185,7 @@ class TestDashVectorVectorStoreStrategy:
         fake = MagicMock()
         fake.encode_query.return_value = {1: 1.0}
         with patch(
-            "foundation.engine.vector.search.strategies.dashvector.get_dashvector_sparse_encoder",
+            "foundation.engine.vector.providers.dashvector.get_dashvector_sparse_encoder",
             return_value=fake,
         ):
             with pytest.raises(RuntimeError, match="维度"):
@@ -214,7 +214,7 @@ class TestDashVectorVectorStoreStrategy:
         fake = MagicMock()
         fake.encode_query.return_value = {7: 1.0}
         with patch(
-            "foundation.engine.vector.search.strategies.dashvector.get_dashvector_sparse_encoder",
+            "foundation.engine.vector.providers.dashvector.get_dashvector_sparse_encoder",
             return_value=fake,
         ):
             strategy.sparse_search("col", "天哭", top_k=5)

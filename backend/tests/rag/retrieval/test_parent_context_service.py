@@ -60,7 +60,7 @@ def _patch_env(fake_redis, store):
     return (
         patch("server.services.retrieval.parent_context_service.get_redis", return_value=fake_redis),
         patch(
-            "server.services.retrieval.parent_context_service.VectorStoreStrategyFactory.get_strategy",
+            "server.services.retrieval.parent_context_service.VectorSearchStrategyFactory.get_strategy",
             return_value=store,
         ),
     )

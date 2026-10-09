@@ -279,7 +279,7 @@ async def retrieve_global_evidence(
                 "graph_id": graph_id,
             }
         if store is None:
-            from foundation.engine.vector.store.factory import (
+            from foundation.engine.vector.factory import (
                 VectorStoreStrategyFactory,
             )
 

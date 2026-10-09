@@ -1,110 +1,49 @@
-"""
-向量存储策略基类
+"""向量策略基类与共享数据类（store 与 search 两轴的唯一来源）。
+
+历史上写入侧（原 ``vector/store/base.py``）与检索侧（原 ``vector/search/base.py``）
+各持一份基类与字段常量，两侧的 ``RESERVED_FIELD_NAMES`` 已漂移出 6 个字段差集，
+写侧可见的 ``ref_chunk_id`` 等在读回时被吞掉。现合并为一处：
+
+- 字段契约与装配逻辑 → ``foundation.engine.vector.fields``
+- 读写统一接口 → 本模块 ``BaseVectorStoreStrategy``
+
+本模块同时从 ``fields`` 转出字段常量，兼容既有的 ``from ...base import
+RESERVED_FIELD_NAMES`` 引用写法。
 """
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
-# 扁平化架构的保留字段名（Milvus Collection 预定义字段）
-RESERVED_FIELD_NAMES = {
-    "id",            # 主键字段
-    "content",       # 文本内容
-    "vector",        # 向量数据
-    "embedding_id",  # 嵌入 ID
-    "word_count",    # 字数统计
-    "dimension",     # 向量维度
-    "doc_id",        # 来源文档 ID（GraphRAG 溯源）
-}
+from foundation.engine.vector.fields import (
+    BASE_METADATA_FIELDS,
+    IDENTITY_FIELD_NAMES,
+    PARENT_CHILD_FIELD_NAMES,
+    PARENT_CHILD_OFFSET_FIELD_NAMES,
+    READ_NON_CUSTOM_FIELDS,
+    RESERVED_FIELD_NAMES,
+    build_base_metadata_from_fields,
+    custom_field_names_from_schema,
+    flatten_metadata,
+)
 
-
-def flatten_metadata(metadata: Dict[str, Any], dimension: int) -> Dict[str, Any]:
-    """
-    将 metadata 扁平化为字段字典
-
-    将嵌套的 metadata 结构转换为扁平化的字段字典，
-    所有自定义字段（来自 metadata.schema.fields）都会被提取到顶层。
-
-    Args:
-        metadata: 原始 metadata，包含基础字段和 schema.fields
-        dimension: 向量维度（用于填充默认值）
-
-    Returns:
-        扁平化的字段字典，包含：
-        - embedding_id: str
-        - word_count: int
-        - dimension: int
-        - 以及所有自定义字段
-
-    Example:
-        输入:
-        {
-            "embedding_id": "xxx",
-            "word_count": 100,
-            "dimension": 1536,
-            "schema": {
-                "fields": [
-                    {"name": "title", "value": "文档标题"},
-                    {"name": "tags", "value": ["tag1", "tag2"]}
-                ]
-            }
-        }
-
-        输出:
-        {
-            "embedding_id": "xxx",
-            "word_count": 100,
-            "dimension": 1536,
-            "title": "文档标题",
-            "tags": ["tag1", "tag2"]
-        }
-    """
-    # 基础字段
-    flattened = {
-        "embedding_id": metadata.get("embedding_id", ""),
-        "word_count": metadata.get("word_count", 0),
-        "dimension": metadata.get("dimension", dimension),
-    }
-
-    # 提取自定义字段（从 schema.fields 中）
-    schema = metadata.get("schema", {})
-    schema_fields = schema.get("fields", [])
-
-    for field in schema_fields:
-        if isinstance(field, dict) and "name" in field and "value" in field:
-            field_name = field["name"]
-            field_value = field["value"]
-
-            # 验证字段名不与保留字段冲突
-            if field_name in RESERVED_FIELD_NAMES:
-                raise ValueError(
-                    f"自定义字段名 '{field_name}' 与保留字段冲突。"
-                    f"保留字段: {RESERVED_FIELD_NAMES}"
-                )
-
-            flattened[field_name] = field_value
-
-    return flattened
-
-
-def build_base_metadata_from_fields(fields: Dict[str, Any], vector: List[float]) -> Dict[str, Any]:
-    """
-    从扁平化字段构建基础 metadata
-
-    只提取基础字段（embedding_id, word_count, dimension），
-    自定义字段直接在 custom_fields 中返回。
-
-    Args:
-        fields: 扁平化字段字典
-        vector: 向量数据（用于获取维度）
-
-    Returns:
-        基础 metadata，只包含基础字段
-    """
-    return {
-        "embedding_id": fields.get("embedding_id", ""),
-        "word_count": fields.get("word_count", 0),
-        "dimension": fields.get("dimension", len(vector)),
-    }
+__all__ = [
+    "RESERVED_FIELD_NAMES",
+    "PARENT_CHILD_FIELD_NAMES",
+    "PARENT_CHILD_OFFSET_FIELD_NAMES",
+    "BASE_METADATA_FIELDS",
+    "IDENTITY_FIELD_NAMES",
+    "READ_NON_CUSTOM_FIELDS",
+    "flatten_metadata",
+    "build_base_metadata_from_fields",
+    "custom_field_names_from_schema",
+    "VectorDataQueryResult",
+    "VectorDataListResponse",
+    "VectorSearchResult",
+    "VectorSearchResponse",
+    "CollectionInfo",
+    "VectorDBCapability",
+    "BaseVectorStoreStrategy",
+]
 
 
 @dataclass
@@ -174,7 +113,11 @@ class VectorDBCapability:
 
 
 class BaseVectorStoreStrategy(ABC):
-    """向量存储策略基类"""
+    """向量库策略统一接口：写入 / 读回 / 检索能力声明三合一。
+
+    一个后端（Milvus / DashVector / PostgreSQL）实现本接口一次即可同时服务
+    入库侧与检索侧，不再各自复制一份实现。
+    """
 
     def __init__(self, provider_config: Dict[str, Any]):
         """
@@ -185,10 +128,12 @@ class BaseVectorStoreStrategy(ABC):
         """
         self.config = provider_config
 
-    @abstractmethod
     def list_collections(self, page: int = 1, page_size: int = 20) -> List[CollectionInfo]:
         """
-        获取集合列表
+        获取集合列表（可选能力）
+
+        集合生命周期的权威入口是 ``engine.vector.collection`` 轴；本方法只服务
+        检索侧需要自行列举集合的场景，未提供该能力的实现抛 NotImplementedError。
 
         Args:
             page: 页码
@@ -197,14 +142,17 @@ class BaseVectorStoreStrategy(ABC):
         Returns:
             List[CollectionInfo]: 集合信息列表
         """
-        pass
+        raise NotImplementedError(
+            f"{self.__class__.__name__} 未实现集合列举（list_collections）。"
+        )
 
     @abstractmethod
     def batch_insert_vectors(
         self,
         collection_name: str,
         vectors: List[Dict[str, Any]],
-        dimension: int
+        dimension: int,
+        enable_hybrid_search: bool = False,
     ) -> int:
         """
         批量插入向量到指定 Collection
@@ -310,7 +258,22 @@ class BaseVectorStoreStrategy(ABC):
         """
         pass
 
-    def flush(self, collection_name: str) -> None:
+    def supports_parent_child_fields(self, collection_name: str) -> bool:
+        """
+        入库预检：目标 Collection 能否接受父子切块字段（chunk_level / parent_id）
+
+        Chroma / DashVector 的 metadata 为 schema-free，默认放行；
+        Milvus 需显式字段或开启 dynamic field，由子类覆盖检查。
+
+        Args:
+            collection_name: Collection 名称
+
+        Returns:
+            bool: 是否支持
+        """
+        return True
+
+    def flush(self, collection_name: str) -> None:  # noqa: B027
         """
         刷新数据到持久化存储（可选方法）
 
