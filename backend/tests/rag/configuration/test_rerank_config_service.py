@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from foundation.models.rerank_config import RerankConfig
-from foundation.services import rerank_config_service as _module
-from foundation.services.rerank_config_service import RerankConfigService
+from foundation.services.configuration import rerank_config_service as _module
+from foundation.services.configuration.rerank_config_service import RerankConfigService
 from foundation.schemas.common.runtime_config import RerankRuntimeConfig
 
 

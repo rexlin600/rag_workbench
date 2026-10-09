@@ -244,7 +244,7 @@ async def search(
         async with _get_session_lock(session):
             await _load_db_configs()
             try:
-                from foundation.services.collection_resource_service import (
+                from foundation.services.pipeline.collection_resource_service import (
                     CollectionMetadataService,
                 )
                 _pc_enabled = await CollectionMetadataService(session).is_parent_child_enabled(

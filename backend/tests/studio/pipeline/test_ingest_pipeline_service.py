@@ -14,7 +14,7 @@ import pytest
 
 class TestIngestService:
     def test_ingest_service_instantiation(self):
-        from foundation.services.ingest_pipeline_service import IngestService
+        from foundation.services.pipeline.ingest_pipeline_service import IngestService
 
         mock_session = AsyncMock()
         svc = IngestService(session=mock_session)
@@ -22,7 +22,7 @@ class TestIngestService:
 
     @pytest.mark.asyncio
     async def test_run_pipeline_returns_stats_dict(self):
-        from foundation.services.ingest_pipeline_service import IngestService
+        from foundation.services.pipeline.ingest_pipeline_service import IngestService
 
         mock_session = AsyncMock()
         svc = IngestService(session=mock_session)
@@ -42,7 +42,7 @@ class TestIngestService:
 
     @pytest.mark.asyncio
     async def test_run_pipeline_stats_initial_values(self):
-        from foundation.services.ingest_pipeline_service import IngestService
+        from foundation.services.pipeline.ingest_pipeline_service import IngestService
 
         mock_session = AsyncMock()
         svc = IngestService(session=mock_session)
@@ -61,7 +61,7 @@ class TestIngestService:
 
     @pytest.mark.asyncio
     async def test_run_pipeline_accepts_optional_params(self):
-        from foundation.services.ingest_pipeline_service import IngestService
+        from foundation.services.pipeline.ingest_pipeline_service import IngestService
 
         mock_session = AsyncMock()
         svc = IngestService(session=mock_session)

@@ -350,7 +350,7 @@ async def resolve_judge_config(session: AsyncSession) -> Tuple[int, Dict[str, An
     """
     from foundation.models.llm_config import LLMConfig
     from foundation.models.qa_config_defaults import QAConfigDefaults
-    from foundation.services.required_prompt_template_service import (
+    from foundation.services.configuration.required_prompt_template_service import (
         PromptTemplateConfigurationError,
         require_prompt_template,
     )
@@ -1036,7 +1036,7 @@ async def _inner_do_execute_run(
     )
     from foundation.models.embedding_config import EmbeddingConfig
     from foundation.models.llm_config import LLMConfig
-    from foundation.services.required_prompt_template_service import (
+    from foundation.services.configuration.required_prompt_template_service import (
         require_prompt_template,
     )
     from foundation.utils.app_context_util import get_async_session_local

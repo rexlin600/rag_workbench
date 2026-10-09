@@ -10,7 +10,7 @@ from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.models.prompt_template import PromptTemplate
-from foundation.services.qa_config_resolver import invalidate_qa_config_cache
+from foundation.services.configuration.qa_config_resolver import invalidate_qa_config_cache
 from foundation.schemas.configuration.dto.prompt_template_dto import (
     LANGUAGE_CHOICES,
     TEMPLATE_TYPE_CHOICES,

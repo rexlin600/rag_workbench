@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.models.web_search_config import WebSearchConfig
 from foundation.repository.web_search_config import WebSearchConfigRepository
-from foundation.services.qa_config_resolver import invalidate_qa_config_cache
+from foundation.services.configuration.qa_config_resolver import invalidate_qa_config_cache
 
 logger = logging.getLogger(__name__)
 

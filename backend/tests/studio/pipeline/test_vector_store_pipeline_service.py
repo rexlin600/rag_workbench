@@ -57,7 +57,7 @@ def _write_embed_jsonl(path: Path, item_count: int) -> Path:
 
 class TestParseVectorDbParameters:
     def test_parse_list_parameters(self):
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
@@ -70,7 +70,7 @@ class TestParseVectorDbParameters:
         assert result == {"host": "localhost", "port": "19530"}
 
     def test_parse_dict_parameters_returns_as_is(self):
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
@@ -80,7 +80,7 @@ class TestParseVectorDbParameters:
         assert result == {"host": "remote", "port": 19530}
 
     def test_parse_empty_list_returns_empty_dict(self):
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
@@ -93,7 +93,7 @@ class TestReadMetadataFromFile:
     def test_reads_metadata_from_first_line(self, tmp_path):
         file = _write_embed_jsonl(tmp_path, item_count=2)
 
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
@@ -109,7 +109,7 @@ class TestReadMetadataFromFile:
         file = tmp_path / "empty.jsonl"
         file.write_text("")
 
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
@@ -123,7 +123,7 @@ class TestReadEmbeddedDocumentInBatches:
     def test_yields_correct_batch_count(self, tmp_path):
         file = _write_embed_jsonl(tmp_path, item_count=10)
 
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
@@ -138,7 +138,7 @@ class TestReadEmbeddedDocumentInBatches:
     def test_yields_all_items(self, tmp_path):
         file = _write_embed_jsonl(tmp_path, item_count=5)
 
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
@@ -152,7 +152,7 @@ class TestReadEmbeddedDocumentInBatches:
     def test_each_item_contains_content_and_vector(self, tmp_path):
         file = _write_embed_jsonl(tmp_path, item_count=2)
 
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
@@ -175,14 +175,14 @@ class TestStoreVectors:
         mock_strategy.batch_insert_vectors.return_value = 2
         mock_strategy.flush.return_value = None
 
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db), \
-             patch("foundation.services.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
-             patch("foundation.services.vector_store_pipeline_service.SyncCollectionMetadataService") as mock_meta_svc, \
-             patch("foundation.services.vector_store_pipeline_service.write_jsonl_file"):
+             patch("foundation.services.pipeline.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
+             patch("foundation.services.pipeline.vector_store_pipeline_service.SyncCollectionMetadataService") as mock_meta_svc, \
+             patch("foundation.services.pipeline.vector_store_pipeline_service.write_jsonl_file"):
             mock_factory.get_strategy.return_value = mock_strategy
             meta_instance = MagicMock()
             meta_instance.is_hybrid_enabled.return_value = False
@@ -234,14 +234,14 @@ class TestStoreVectors:
         mock_strategy.flush.return_value = None
         mock_db = MagicMock()
 
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=_make_vector_db()), \
-             patch("foundation.services.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
-             patch("foundation.services.vector_store_pipeline_service.SyncCollectionMetadataService") as mock_meta_svc, \
-             patch("foundation.services.vector_store_pipeline_service.write_jsonl_file"):
+             patch("foundation.services.pipeline.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
+             patch("foundation.services.pipeline.vector_store_pipeline_service.SyncCollectionMetadataService") as mock_meta_svc, \
+             patch("foundation.services.pipeline.vector_store_pipeline_service.write_jsonl_file"):
             mock_factory.get_strategy.return_value = mock_strategy
             meta_instance = MagicMock()
             meta_instance.is_hybrid_enabled.return_value = False
@@ -269,7 +269,7 @@ class TestStoreVectors:
     def test_store_vectors_raises_when_db_not_found(self, tmp_path):
         mock_db = MagicMock()
 
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
@@ -289,7 +289,7 @@ class TestStoreVectors:
         mock_db = MagicMock()
         vector_db = _make_vector_db(enabled=False)
 
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
@@ -309,7 +309,7 @@ class TestStoreVectors:
         mock_db = MagicMock()
         vector_db = _make_vector_db()
 
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
@@ -336,14 +336,14 @@ class TestStoreVectorsStream:
         mock_strategy.batch_insert_vectors.return_value = 2
         mock_strategy.flush.return_value = None
 
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db), \
-             patch("foundation.services.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
-             patch("foundation.services.vector_store_pipeline_service.SyncCollectionMetadataService") as mock_meta_svc, \
-             patch("foundation.services.vector_store_pipeline_service.write_jsonl_file"):
+             patch("foundation.services.pipeline.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
+             patch("foundation.services.pipeline.vector_store_pipeline_service.SyncCollectionMetadataService") as mock_meta_svc, \
+             patch("foundation.services.pipeline.vector_store_pipeline_service.write_jsonl_file"):
             mock_factory.get_strategy.return_value = mock_strategy
             meta_instance = MagicMock()
             meta_instance.is_hybrid_enabled.return_value = False
@@ -376,14 +376,14 @@ class TestStoreVectorsStream:
         mock_strategy.batch_insert_vectors.return_value = 3
         mock_strategy.flush.return_value = None
 
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db), \
-             patch("foundation.services.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
-             patch("foundation.services.vector_store_pipeline_service.SyncCollectionMetadataService") as mock_meta_svc, \
-             patch("foundation.services.vector_store_pipeline_service.write_jsonl_file"):
+             patch("foundation.services.pipeline.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
+             patch("foundation.services.pipeline.vector_store_pipeline_service.SyncCollectionMetadataService") as mock_meta_svc, \
+             patch("foundation.services.pipeline.vector_store_pipeline_service.write_jsonl_file"):
             mock_factory.get_strategy.return_value = mock_strategy
             meta_instance = MagicMock()
             meta_instance.is_hybrid_enabled.return_value = False
@@ -412,7 +412,7 @@ class TestStoreVectorsEdgeCases:
         wrong_file = tmp_path / "embed.txt"
         wrong_file.write_text("some content")
 
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
@@ -435,7 +435,7 @@ class TestStoreVectorsEdgeCases:
         bad_file = tmp_path / "bad_meta.jsonl"
         bad_file.write_text(json.dumps({"type": "other", "data": {}}) + "\n")
 
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
@@ -460,14 +460,14 @@ class TestStoreVectorsEdgeCases:
         mock_strategy.batch_insert_vectors.side_effect = RuntimeError("insert failed")
         mock_strategy.flush.return_value = None
 
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db), \
-             patch("foundation.services.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
-             patch("foundation.services.vector_store_pipeline_service.SyncCollectionMetadataService") as mock_meta_svc, \
-             patch("foundation.services.vector_store_pipeline_service.write_jsonl_file"):
+             patch("foundation.services.pipeline.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
+             patch("foundation.services.pipeline.vector_store_pipeline_service.SyncCollectionMetadataService") as mock_meta_svc, \
+             patch("foundation.services.pipeline.vector_store_pipeline_service.write_jsonl_file"):
             mock_factory.get_strategy.return_value = mock_strategy
             meta_instance = MagicMock()
             meta_instance.is_hybrid_enabled.return_value = False
@@ -496,14 +496,14 @@ class TestStoreVectorsEdgeCases:
         mock_strategy.batch_insert_vectors.return_value = 2
         mock_strategy.flush.return_value = None
 
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db), \
-             patch("foundation.services.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
-             patch("foundation.services.vector_store_pipeline_service.SyncCollectionMetadataService") as mock_meta_svc, \
-             patch("foundation.services.vector_store_pipeline_service.write_jsonl_file"):
+             patch("foundation.services.pipeline.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
+             patch("foundation.services.pipeline.vector_store_pipeline_service.SyncCollectionMetadataService") as mock_meta_svc, \
+             patch("foundation.services.pipeline.vector_store_pipeline_service.write_jsonl_file"):
             mock_factory.get_strategy.return_value = mock_strategy
             meta_instance = MagicMock()
             meta_instance.is_hybrid_enabled.return_value = False
@@ -531,13 +531,13 @@ class TestStoreVectorsEdgeCases:
         mock_strategy.batch_insert_vectors.return_value = 2
         mock_strategy.flush.return_value = None
 
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db), \
-             patch("foundation.services.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
-             patch("foundation.services.vector_store_pipeline_service.write_jsonl_file"):
+             patch("foundation.services.pipeline.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
+             patch("foundation.services.pipeline.vector_store_pipeline_service.write_jsonl_file"):
             mock_factory.get_strategy.return_value = mock_strategy
 
             svc = VectorStoreService(embed_dir=tmp_path, log_dir=tmp_path)
@@ -556,7 +556,7 @@ class TestStoreVectorsEdgeCases:
 
 class TestVectorStoreInit:
     def test_init_without_args_uses_defaults(self, tmp_path):
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
@@ -572,7 +572,7 @@ class TestStoreVectorsStreamEdgeCases:
     def test_stream_raises_when_db_not_found(self, tmp_path):
         mock_db = MagicMock()
 
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
@@ -592,7 +592,7 @@ class TestStoreVectorsStreamEdgeCases:
         mock_db = MagicMock()
         vector_db = _make_vector_db(enabled=False)
 
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
@@ -612,7 +612,7 @@ class TestStoreVectorsStreamEdgeCases:
         mock_db = MagicMock()
         vector_db = _make_vector_db()
 
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
@@ -636,13 +636,13 @@ class TestStoreVectorsStreamEdgeCases:
         mock_strategy = MagicMock()
         mock_strategy.batch_insert_vectors.side_effect = RuntimeError("insert failed")
 
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db), \
-             patch("foundation.services.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
-             patch("foundation.services.vector_store_pipeline_service.SyncCollectionMetadataService") as mock_meta_svc:
+             patch("foundation.services.pipeline.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
+             patch("foundation.services.pipeline.vector_store_pipeline_service.SyncCollectionMetadataService") as mock_meta_svc:
             mock_factory.get_strategy.return_value = mock_strategy
             meta_instance = MagicMock()
             meta_instance.is_hybrid_enabled.return_value = False
@@ -670,7 +670,7 @@ class TestStoreVectorsStreamEdgeCases:
         bad_file = tmp_path / "bad_meta.jsonl"
         bad_file.write_text(json.dumps({"type": "other", "data": {}}) + "\n")
 
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
@@ -689,7 +689,7 @@ class TestStoreVectorsStreamEdgeCases:
 
 class TestParseVectorDbParametersEdgeCases:
     def test_parse_list_with_none_value_skips_entry(self):
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 
@@ -702,7 +702,7 @@ class TestParseVectorDbParametersEdgeCases:
         assert "host" in result
 
     def test_parse_none_input_returns_empty_dict(self):
-        from foundation.services.vector_store_pipeline_service import (
+        from foundation.services.pipeline.vector_store_pipeline_service import (
             VectorStoreService,
         )
 

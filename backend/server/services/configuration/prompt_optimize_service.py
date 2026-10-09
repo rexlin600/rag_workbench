@@ -15,11 +15,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.engine.llm.runnable import LLMRunnable
 from foundation.engine.llm.types import build_messages
-from foundation.services.llm_config_service import LLMConfigService
+from foundation.services.configuration.llm_config_service import LLMConfigService
 from server.services.configuration.qa_config_defaults_service import (
     QAConfigDefaultsService,
 )
-from foundation.services.required_prompt_template_service import (
+from foundation.services.configuration.required_prompt_template_service import (
     render_required_template,
     require_prompt_template,
 )

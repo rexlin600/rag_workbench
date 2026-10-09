@@ -58,7 +58,7 @@ def _make_collection_metadata_record(
 
 class TestRecordToPayload:
     def test_converts_record_to_dict(self):
-        from foundation.services.collection_resource_service import (
+        from foundation.services.pipeline.collection_resource_service import (
             _record_to_payload,
         )
 
@@ -72,7 +72,7 @@ class TestRecordToPayload:
         assert payload["embedding_models"]["primary"]["provider"] == "test"
 
     def test_merges_primary_model_fields(self):
-        from foundation.services.collection_resource_service import (
+        from foundation.services.pipeline.collection_resource_service import (
             _record_to_payload,
         )
 
@@ -83,11 +83,11 @@ class TestRecordToPayload:
 
 class TestBuildUpsertPayload:
     def test_without_metadata_calls_builder(self):
-        from foundation.services.collection_resource_service import (
+        from foundation.services.pipeline.collection_resource_service import (
             _build_upsert_payload,
         )
 
-        with patch("foundation.services.collection_resource_service.build_collection_metadata_payload") as mock_build:
+        with patch("foundation.services.pipeline.collection_resource_service.build_collection_metadata_payload") as mock_build:
             mock_build.return_value = {"built": True}
             result = _build_upsert_payload(
                 provider="Milvus",
@@ -103,7 +103,7 @@ class TestBuildUpsertPayload:
         assert result == {"built": True}
 
     def test_with_existing_metadata_returns_merged(self):
-        from foundation.services.collection_resource_service import (
+        from foundation.services.pipeline.collection_resource_service import (
             _build_upsert_payload,
         )
 
@@ -136,7 +136,7 @@ class TestCollectionMetadataService:
         record = _make_collection_metadata_record()
         session = self._make_session_with_record(record)
 
-        from foundation.services.collection_resource_service import (
+        from foundation.services.pipeline.collection_resource_service import (
             CollectionMetadataService,
         )
 
@@ -150,7 +150,7 @@ class TestCollectionMetadataService:
     async def test_get_collection_metadata_not_found(self):
         session = self._make_session_with_record(None)
 
-        from foundation.services.collection_resource_service import (
+        from foundation.services.pipeline.collection_resource_service import (
             CollectionMetadataService,
         )
 
@@ -165,11 +165,11 @@ class TestCollectionMetadataService:
         session.flush = AsyncMock()
         session.add = MagicMock()
 
-        from foundation.services.collection_resource_service import (
+        from foundation.services.pipeline.collection_resource_service import (
             CollectionMetadataService,
         )
 
-        with patch("foundation.services.collection_resource_service._build_upsert_payload") as mock_payload:
+        with patch("foundation.services.pipeline.collection_resource_service._build_upsert_payload") as mock_payload:
             mock_payload.return_value = {"embedding_models": {}}
 
             svc = CollectionMetadataService(session=session)
@@ -192,11 +192,11 @@ class TestCollectionMetadataService:
         session = self._make_session_with_record(existing)
         session.flush = AsyncMock()
 
-        from foundation.services.collection_resource_service import (
+        from foundation.services.pipeline.collection_resource_service import (
             CollectionMetadataService,
         )
 
-        with patch("foundation.services.collection_resource_service._build_upsert_payload") as mock_payload:
+        with patch("foundation.services.pipeline.collection_resource_service._build_upsert_payload") as mock_payload:
             mock_payload.return_value = {"embedding_models": {}}
 
             svc = CollectionMetadataService(session=session)
@@ -220,7 +220,7 @@ class TestCollectionMetadataService:
         session = self._make_session_with_record(record)
         session.flush = AsyncMock()
 
-        from foundation.services.collection_resource_service import (
+        from foundation.services.pipeline.collection_resource_service import (
             CollectionMetadataService,
         )
 
@@ -235,7 +235,7 @@ class TestCollectionMetadataService:
         session.flush = AsyncMock()
         session.add = MagicMock()
 
-        from foundation.services.collection_resource_service import (
+        from foundation.services.pipeline.collection_resource_service import (
             CollectionMetadataService,
         )
 
@@ -251,7 +251,7 @@ class TestCollectionMetadataService:
         session.flush = AsyncMock()
         session.delete = AsyncMock()
 
-        from foundation.services.collection_resource_service import (
+        from foundation.services.pipeline.collection_resource_service import (
             CollectionMetadataService,
         )
 
@@ -265,7 +265,7 @@ class TestCollectionMetadataService:
     async def test_delete_nonexistent_returns_false(self):
         session = self._make_session_with_record(None)
 
-        from foundation.services.collection_resource_service import (
+        from foundation.services.pipeline.collection_resource_service import (
             CollectionMetadataService,
         )
 
@@ -283,7 +283,7 @@ class TestCollectionMetadataService:
         }
         session = AsyncMock()
 
-        from foundation.services.collection_resource_service import (
+        from foundation.services.pipeline.collection_resource_service import (
             CollectionMetadataService,
         )
 
@@ -309,7 +309,7 @@ class TestCollectionMetadataService:
         mock_result.scalars.return_value.all.return_value = []
         session.execute.return_value = mock_result
 
-        from foundation.services.collection_resource_service import (
+        from foundation.services.pipeline.collection_resource_service import (
             CollectionMetadataService,
         )
 

@@ -10,7 +10,7 @@ from foundation.database import get_session
 from foundation.logger import setup_logger
 from foundation.logger.api_logger import log_api_call
 from foundation.schemas.configuration.req.collection_req import CollectionCreate
-from foundation.services.collection_pipeline_service import CollectionService
+from foundation.services.pipeline.collection_pipeline_service import CollectionService
 
 logger = setup_logger(__name__)
 

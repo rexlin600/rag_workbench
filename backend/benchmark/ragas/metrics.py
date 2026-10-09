@@ -24,7 +24,7 @@ from ragas.metrics._context_precision import (  # noqa: E402
 from ragas.metrics.base import ensembler  # noqa: E402
 from ragas.prompt import PydanticPrompt  # noqa: E402
 from foundation.schemas.common.runtime_config import PromptTemplateRuntime  # noqa: E402
-from foundation.services.required_prompt_template_service import (  # noqa: E402
+from foundation.services.configuration.required_prompt_template_service import (  # noqa: E402
     render_required_template,
 )
 

@@ -52,7 +52,7 @@ def _make_parent_child_source(parent_vector_mode="mean"):
 
 
 def _run_embed(source, embed_side_effect):
-    from foundation.services.embed_pipeline_service import (
+    from foundation.services.pipeline.embed_pipeline_service import (
         EmbeddingDocumentService,
     )
 
@@ -65,7 +65,7 @@ def _run_embed(source, embed_side_effect):
     with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=_make_embedding_model()), \
          patch.object(EmbeddingDocumentService, "_load_chunked_document", return_value=source), \
          patch("foundation.engine.embed.factory.EmbeddingStrategyFactory", mock_factory), \
-         patch("foundation.services.embed_pipeline_service.write_jsonl_file_streaming", create=True), \
+         patch("foundation.services.pipeline.embed_pipeline_service.write_jsonl_file_streaming", create=True), \
          patch("foundation.utils.datahub.file_util.write_jsonl_file_streaming"):
         service = EmbeddingDocumentService(embed_dir="/tmp/test_embed_pc")
         result = service.embed_document(
@@ -80,7 +80,7 @@ def _run_embed(source, embed_side_effect):
 
 class TestL2NormalizedMean:
     def test_mean_and_normalization(self):
-        from foundation.services.embed_pipeline_service import (
+        from foundation.services.pipeline.embed_pipeline_service import (
             _l2_normalized_mean,
         )
         result = _l2_normalized_mean([[1.0, 0.0], [0.0, 1.0]])
@@ -89,7 +89,7 @@ class TestL2NormalizedMean:
         assert result[0] == pytest.approx(result[1])
 
     def test_single_vector(self):
-        from foundation.services.embed_pipeline_service import (
+        from foundation.services.pipeline.embed_pipeline_service import (
             _l2_normalized_mean,
         )
         result = _l2_normalized_mean([[3.0, 4.0]])
@@ -178,7 +178,7 @@ class TestEdgeCases:
 
 class TestStreamTotals:
     def test_started_total_excludes_mean_parents(self):
-        from foundation.services.embed_pipeline_service import (
+        from foundation.services.pipeline.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
 

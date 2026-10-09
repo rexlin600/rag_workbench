@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.models.rerank_config import RerankConfig
-from foundation.services.qa_config_resolver import invalidate_qa_config_cache
+from foundation.services.configuration.qa_config_resolver import invalidate_qa_config_cache
 from foundation.services.base_service import BaseService
 
 logger = logging.getLogger(__name__)

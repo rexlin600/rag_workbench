@@ -290,7 +290,7 @@ class ChunkDocumentService:
         chunk_duration = round(end_time - start_time, 2)
         result_metadata.chunk.chunk_duration = chunk_duration
 
-        from foundation.services.artifact_registry_service import (
+        from foundation.services.pipeline.artifact_registry_service import (
             register_artifact_safely,
         )
         register_artifact_safely(

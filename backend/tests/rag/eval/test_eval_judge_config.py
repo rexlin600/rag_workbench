@@ -1,7 +1,7 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from foundation.services.required_prompt_template_service import (
+from foundation.services.configuration.required_prompt_template_service import (
     PromptTemplateConfigurationError,
 )
 from benchmark.services.eval_run_service import (
@@ -119,7 +119,7 @@ async def test_raises_when_eval_prompt_template_fails_contract():
         ]
     )
     with patch(
-        "foundation.services.required_prompt_template_service.require_prompt_template",
+        "foundation.services.configuration.required_prompt_template_service.require_prompt_template",
         side_effect=PromptTemplateConfigurationError("模板不存在"),
     ):
         with pytest.raises(EvalJudgeNotConfiguredError, match="模板不存在"):
@@ -136,7 +136,7 @@ async def test_resolves_enabled_llm_with_params_and_prompt_snapshot():
         ]
     )
     with patch(
-        "foundation.services.required_prompt_template_service.require_prompt_template",
+        "foundation.services.configuration.required_prompt_template_service.require_prompt_template",
         return_value=_prompt_template_runtime(71),
     ):
         llm_id, snapshot, prompt_template_id = await resolve_judge_config(session)
@@ -156,7 +156,7 @@ async def test_two_level_params_shape_kept_as_is():
         ]
     )
     with patch(
-        "foundation.services.required_prompt_template_service.require_prompt_template",
+        "foundation.services.configuration.required_prompt_template_service.require_prompt_template",
         return_value=_prompt_template_runtime(71),
     ):
         llm_id, snapshot, prompt_template_id = await resolve_judge_config(session)

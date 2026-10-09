@@ -10,14 +10,14 @@ from pathlib import Path
 from typing import Optional
 
 from foundation.database import get_sync_db
-from foundation.services.chunk_pipeline_service import ChunkDocumentService
-from foundation.services.embed_pipeline_service import EmbeddingDocumentService
-from foundation.services.load_pipeline_service import LoadDocumentService
+from foundation.services.pipeline.chunk_pipeline_service import ChunkDocumentService
+from foundation.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+from foundation.services.pipeline.load_pipeline_service import LoadDocumentService
 from ingest.pipeline.pipeline_job_manager import (
     PipelineJob,
     PipelineJobManager,
 )
-from foundation.services.vector_store_pipeline_service import VectorStoreService
+from foundation.services.pipeline.vector_store_pipeline_service import VectorStoreService
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +37,7 @@ def run_pipeline_job(manager: PipelineJobManager, job: PipelineJob) -> None:
 
     # 任务上下文透传给产物登记：完成登记据此回填占位行。
     # 在 asyncio.run 之前设置，load 的内部事件循环同样可见。
-    from foundation.services.artifact_registry_service import current_job_id
+    from foundation.services.pipeline.artifact_registry_service import current_job_id
 
     token = current_job_id.set(job.id)
     try:
@@ -174,7 +174,7 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
         from sqlalchemy.orm import sessionmaker
 
         from foundation.engine.graph.factory import GraphStorageFactory
-        from foundation.services.qa_config_resolver import (
+        from foundation.services.configuration.qa_config_resolver import (
             QAConfigResolver,
         )
         from foundation.graph_pipeline.build.extract import (
@@ -223,7 +223,7 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
                 resolved = await QAConfigResolver(session).resolve_active()
                 llm = None
                 if params.get("llm_config_id"):
-                    from foundation.services.llm_config_crud_service import (
+                    from foundation.services.configuration.llm_config_crud_service import (
                         LLMConfigCRUDService,
                     )
 
@@ -310,7 +310,7 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
             # 不得登记（否则错误激活图路可用性，甚至覆盖全量构建的登记行）
             if not params.get("dry_run"):
                 try:
-                    from foundation.services.artifact_registry_service import (
+                    from foundation.services.pipeline.artifact_registry_service import (
                         ArtifactRegistryService,
                     )
 
@@ -374,7 +374,7 @@ def _run_graph_index(manager: PipelineJobManager, job: PipelineJob) -> None:
         from foundation.engine.graph.factory import GraphStorageFactory
         from foundation.graph_pipeline.index.vector_index import GraphVectorIndex
         from server.services.retrieval.search_service import create_embed_fn
-        from foundation.services.artifact_registry_service import (
+        from foundation.services.pipeline.artifact_registry_service import (
             ArtifactRegistryService,
         )
 
@@ -547,7 +547,7 @@ async def _run_graph_sync(
         load_build_states,
         plan_sync,
     )
-    from foundation.services.artifact_registry_service import (
+    from foundation.services.pipeline.artifact_registry_service import (
         ArtifactRegistryService,
     )
 

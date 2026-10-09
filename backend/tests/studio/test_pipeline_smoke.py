@@ -2,11 +2,11 @@
 
 from unittest.mock import AsyncMock, MagicMock
 
-from foundation.services.chunk_pipeline_service import ChunkDocumentService
-from foundation.services.collection_pipeline_service import CollectionService
-from foundation.services.embed_pipeline_service import EmbeddingDocumentService
-from foundation.services.load_pipeline_service import LoadDocumentService
-from foundation.services.vector_store_pipeline_service import VectorStoreService
+from foundation.services.pipeline.chunk_pipeline_service import ChunkDocumentService
+from foundation.services.pipeline.collection_pipeline_service import CollectionService
+from foundation.services.pipeline.embed_pipeline_service import EmbeddingDocumentService
+from foundation.services.pipeline.load_pipeline_service import LoadDocumentService
+from foundation.services.pipeline.vector_store_pipeline_service import VectorStoreService
 
 
 def test_pipeline_services_instantiate(tmp_path):

@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from foundation.database import get_session
 from foundation.logger import setup_logger
 from foundation.logger.api_logger import log_api_call
-from foundation.services.embed_resource_service import EmbeddedDocumentService
+from foundation.services.pipeline.embed_resource_service import EmbeddedDocumentService
 
 logger = setup_logger(__name__)
 

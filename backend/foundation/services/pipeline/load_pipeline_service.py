@@ -195,7 +195,7 @@ class LoadDocumentService:
             item_type="document"
         )
 
-        from foundation.services.artifact_registry_service import (
+        from foundation.services.pipeline.artifact_registry_service import (
             register_artifact_safely,
         )
         register_artifact_safely(db, "load", result_metadata.model_dump(), output_path)
@@ -379,7 +379,7 @@ class LoadDocumentService:
 
             result_metadata.loading.loading_duration = load_duration
 
-            from foundation.services.artifact_registry_service import (
+            from foundation.services.pipeline.artifact_registry_service import (
                 register_artifact_safely,
             )
             register_artifact_safely(db, "load", result_metadata.model_dump(), output_path)

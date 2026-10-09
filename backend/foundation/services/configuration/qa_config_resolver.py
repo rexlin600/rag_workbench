@@ -16,11 +16,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.models.qa_config_defaults import QAConfigDefaults
-from foundation.services.llm_config_service import LLMConfigService
-from foundation.services.required_prompt_template_service import (
+from foundation.services.configuration.llm_config_service import LLMConfigService
+from foundation.services.configuration.required_prompt_template_service import (
     require_prompt_template,
 )
-from foundation.services.rerank_config_service import RerankConfigService
+from foundation.services.configuration.rerank_config_service import RerankConfigService
 from foundation.schemas.common.runtime_config import (
     LLMRuntimeConfig,
     PromptTemplateRuntime,

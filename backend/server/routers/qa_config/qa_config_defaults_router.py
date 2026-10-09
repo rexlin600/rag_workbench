@@ -18,7 +18,7 @@ from server.services.configuration.qa_config_defaults_service import (
 from server.services.configuration.qa_config_presets import (
     list_retrieval_presets,
 )
-from foundation.services.qa_config_resolver import invalidate_qa_config_cache
+from foundation.services.configuration.qa_config_resolver import invalidate_qa_config_cache
 
 logger = logging.getLogger(__name__)
 

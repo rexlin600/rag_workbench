@@ -1,5 +1,5 @@
 """embed 产物携带 doc_id（GraphRAG 溯源）。"""
-from foundation.services.embed_pipeline_service import (
+from foundation.services.pipeline.embed_pipeline_service import (
     EmbeddingDocumentService,
 )
 

@@ -20,7 +20,7 @@ from sqlmodel import SQLModel
 
 from foundation.models.pipeline_artifact import PipelineArtifact
 from foundation.models.pipeline_job import PipelineJob as JobRow
-from foundation.services import artifact_registry_service as registry_service
+from foundation.services.pipeline import artifact_registry_service as registry_service
 from ingest.pipeline.pipeline_job_manager import (
     PipelineJobManager,
     TERMINAL_STATUSES,

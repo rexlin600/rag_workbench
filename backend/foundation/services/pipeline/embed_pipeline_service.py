@@ -297,7 +297,7 @@ class EmbeddingDocumentService:
             item_type="document"
         )
 
-        from foundation.services.artifact_registry_service import (
+        from foundation.services.pipeline.artifact_registry_service import (
             register_artifact_safely,
         )
         register_artifact_safely(
@@ -594,7 +594,7 @@ class EmbeddingDocumentService:
             item_type="document",
         )
 
-        from foundation.services.artifact_registry_service import (
+        from foundation.services.pipeline.artifact_registry_service import (
             register_artifact_safely,
         )
         register_artifact_safely(

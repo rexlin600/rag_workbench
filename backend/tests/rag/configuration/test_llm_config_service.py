@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from foundation.models.llm_config import LLMConfig
-from foundation.services import llm_config_service as _module
-from foundation.services.llm_config_service import LLMConfigService
+from foundation.services.configuration import llm_config_service as _module
+from foundation.services.configuration.llm_config_service import LLMConfigService
 from foundation.schemas.common.runtime_config import LLMRuntimeConfig
 
 

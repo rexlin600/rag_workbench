@@ -63,7 +63,7 @@ class ChunkedDocumentService:
         self, page: int = 1, page_size: int = 20, search: Optional[str] = None
     ) -> Dict[str, Any]:
         """分页查询切块文档列表（数据源：产物登记表，DB 查询放线程池避免阻塞 event loop）"""
-        from foundation.services.artifact_registry_service import (
+        from foundation.services.pipeline.artifact_registry_service import (
             with_registry,
         )
 
@@ -132,7 +132,7 @@ class ChunkedDocumentService:
         self, chunk_file_id: str, page: int = 1, page_size: int = 20
     ) -> Optional[Dict[str, Any]]:
         try:
-            from foundation.services.artifact_registry_service import (
+            from foundation.services.pipeline.artifact_registry_service import (
                 with_registry,
             )
             from foundation.utils.datahub.file_util import count_jsonl_items, read_jsonl_items
@@ -203,7 +203,7 @@ class ChunkedDocumentService:
         self, chunk_file_id: str, cascade: bool = False
     ) -> Dict[str, Any]:
         """删除切块文档（登记表校验下游嵌入产物，cascade=True 时级联删除）"""
-        from foundation.services.artifact_registry_service import (
+        from foundation.services.pipeline.artifact_registry_service import (
             with_registry,
         )
 

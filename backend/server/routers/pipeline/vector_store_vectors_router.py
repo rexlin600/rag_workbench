@@ -12,7 +12,7 @@ from foundation.database import get_session
 from foundation.logger import setup_logger
 from foundation.logger.api_logger import log_api_call
 from foundation.schemas.pipeline.req.vector_data_req import VectorDataDeleteRequest
-from foundation.services.vector_store_resource_service import (
+from foundation.services.pipeline.vector_store_resource_service import (
     VectorDataManageService,
 )
 
