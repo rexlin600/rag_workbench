@@ -38,15 +38,15 @@ def _number_or_none(value: Any) -> float | None:
 async def _evaluate_payload(payload: Mapping[str, Any]) -> dict[str, float | None]:
     # 此函数在 spawn 子进程中运行，所有 RAGAS/HTTP 客户端均在此创建，禁止从
     # 父进程继承跨 event loop 的连接池或 semaphore 状态。
-    from benchmark.ragas.compat import ensure_ragas_importable
+    from foundation.domains.eval.services.ragas.compat import ensure_ragas_importable
 
     ensure_ragas_importable()
     from ragas import EvaluationDataset, aevaluate
     from ragas.run_config import RunConfig
 
     from foundation.engine.embed.factory import EmbeddingStrategyFactory
-    from benchmark.ragas.metrics import build_offline_metrics
-    from benchmark.ragas.ragas_adapters import (
+    from foundation.domains.eval.services.ragas.metrics import build_offline_metrics
+    from foundation.domains.eval.services.ragas.ragas_adapters import (
         build_ragas_embeddings,
         build_ragas_llm,
     )
@@ -140,7 +140,7 @@ async def aevaluate_in_sandbox(
         path for path in sys.path if path and os.path.isdir(path)
     )
     process = subprocess.Popen(
-        [sys.executable, "-m", "benchmark.ragas.ragas_sandbox_runner"],
+        [sys.executable, "-m", "foundation.domains.eval.services.ragas.ragas_sandbox_runner"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,

@@ -29,7 +29,7 @@ def _make_loader(loader_id=1, loader_code="pdf_loader", enabled=True, deleted=Fa
     loader.loader_code = loader_code
     loader.display_name = "PDF Loader"
     loader.description = "Load PDF files"
-    loader.class_path = "ingest.pipeline.loader.pdf.PDFLoader"
+    loader.class_path = "foundation.domains.pipeline.services.loader.pdf.PDFLoader"
     loader.is_enable = enabled
     loader.deleted_flag = deleted
     loader.parameters = []
@@ -55,7 +55,7 @@ class TestLoadConfigurationService:
         data = DocumentLoaderCreate(
             loader_code="pdf_loader",
             display_name="PDF Loader",
-            class_path="ingest.pipeline.loader.pdf.PDFLoader",
+            class_path="foundation.domains.pipeline.services.loader.pdf.PDFLoader",
         )
         with patch.object(DocumentLoaderRead, 'model_validate', return_value=MagicMock()):
             result = await service.create_document_loader(data)

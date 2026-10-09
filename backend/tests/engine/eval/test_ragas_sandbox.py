@@ -2,7 +2,7 @@ import io
 import json
 
 import pytest
-from benchmark.ragas import ragas_sandbox
+from foundation.domains.eval.services.ragas import ragas_sandbox
 
 
 @pytest.mark.asyncio

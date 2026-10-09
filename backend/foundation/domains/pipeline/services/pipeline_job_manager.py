@@ -565,7 +565,7 @@ class PipelineJobManager:
         job.updated_at = _now().isoformat()
         self._update_row(job, force=True)
         try:
-            from ingest.pipeline.pipeline_job_runners import run_pipeline_job
+            from foundation.domains.pipeline.services.pipeline_job_runners import run_pipeline_job
             run_pipeline_job(self, job)
             if job.status not in TERMINAL_STATUSES:
                 self.publish(job.id, {"type": "error", "message": "任务结束但未返回完成事件"})

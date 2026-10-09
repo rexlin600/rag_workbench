@@ -13,7 +13,7 @@ from typing import Any, List
 
 from langchain_core.embeddings import Embeddings
 
-from benchmark.ragas.compat import ensure_ragas_importable
+from foundation.domains.eval.services.ragas.compat import ensure_ragas_importable
 
 ensure_ragas_importable()  # 必须先于 ragas 导入（langchain-community vertexai 兼容）
 

@@ -1,6 +1,6 @@
 import pytest
 from foundation.domains.eval.models.eval_run import EvalRun, EvalRunItem
-from benchmark.services.eval_run_service import (
+from foundation.domains.eval.services.eval_run_service import (
     ORPHAN_INTERRUPT_MESSAGE,
     EvalRunNotRetryableError,
     EvalRunService,

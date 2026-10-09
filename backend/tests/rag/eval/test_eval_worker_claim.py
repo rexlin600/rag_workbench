@@ -12,7 +12,7 @@ from datetime import timedelta
 
 import pytest
 from foundation.domains.eval.models.eval_run import EvalRun
-from benchmark.services.eval_worker_claim import (
+from foundation.domains.eval.services.eval_worker_claim import (
     _now,
     acquire_scheduler_lock,
     claim_next_run,

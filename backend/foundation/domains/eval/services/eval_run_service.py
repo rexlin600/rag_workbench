@@ -1030,7 +1030,7 @@ async def _inner_do_execute_run(
         get_concurrency_limit,
         get_process_semaphore_pool,
     )
-    from benchmark.ragas.ragas_sandbox import (
+    from foundation.domains.eval.services.ragas.ragas_sandbox import (
         RagasSandboxTimeout,
         aevaluate_in_sandbox,
     )

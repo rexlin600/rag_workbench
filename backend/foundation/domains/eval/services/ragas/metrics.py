@@ -7,7 +7,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 
-from benchmark.ragas.compat import ensure_ragas_importable
+from foundation.domains.eval.services.ragas.compat import ensure_ragas_importable
 
 ensure_ragas_importable()  # 必须先于 ragas 导入（langchain-community vertexai 兼容）
 

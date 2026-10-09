@@ -3,18 +3,18 @@ import asyncio
 import pytest
 from types import SimpleNamespace
 
-from benchmark.ragas.compat import ensure_ragas_importable
+from foundation.domains.eval.services.ragas.compat import ensure_ragas_importable
 
 ensure_ragas_importable()
 
 from ragas.metrics._context_precision import QAC, Verification
-from benchmark.ragas.metrics import (
+from foundation.domains.eval.services.ragas.metrics import (
     ConfiguredContextPrecision,
     ConfiguredContextPrecisionPrompt,
     PartialUsefulContextPrecision,
     build_offline_metrics,
 )
-from benchmark.ragas.ragas_adapters import _RagasLLMConfig
+from foundation.domains.eval.services.ragas.ragas_adapters import _RagasLLMConfig
 from foundation.domains.ai_config.schemas.runtime_config import PromptTemplateRuntime
 
 

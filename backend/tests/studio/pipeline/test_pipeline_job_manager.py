@@ -21,7 +21,7 @@ from sqlmodel import SQLModel
 from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
 from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
 from foundation.domains.pipeline.services import artifact_registry_service as registry_service
-from ingest.pipeline.pipeline_job_manager import (
+from foundation.domains.pipeline.services.pipeline_job_manager import (
     PipelineJobManager,
     TERMINAL_STATUSES,
     _now,
@@ -53,7 +53,7 @@ def manager(sync_db, monkeypatch):
         mgr.publish(job.id, {"type": "done", "summary": "ok"})
 
     monkeypatch.setattr(
-        "ingest.pipeline.pipeline_job_runners.run_pipeline_job",
+        "foundation.domains.pipeline.services.pipeline_job_runners.run_pipeline_job",
         _fake_runner,
     )
     mgr = PipelineJobManager(max_workers=2)
@@ -78,7 +78,7 @@ def _row(sync_db, job_id: str) -> JobRow:
 
 def _put(manager: PipelineJobManager, job_id: str = "job-x", job_type: str = "chunk"):
     """直插内存任务并落库（不经过 executor），用于精确控制事件序列"""
-    from ingest.pipeline.pipeline_job_manager import PipelineJob
+    from foundation.domains.pipeline.services.pipeline_job_manager import PipelineJob
 
     job = PipelineJob(id=job_id, job_type=job_type, label="demo", params={})
     manager._insert_row(job)

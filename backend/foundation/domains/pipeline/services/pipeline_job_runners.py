@@ -13,7 +13,7 @@ from foundation.infra.database import get_sync_db
 from foundation.domains.pipeline.services.chunk_pipeline_service import ChunkDocumentService
 from foundation.domains.pipeline.services.embed_pipeline_service import EmbeddingDocumentService
 from foundation.domains.pipeline.services.load_pipeline_service import LoadDocumentService
-from ingest.pipeline.pipeline_job_manager import (
+from foundation.domains.pipeline.services.pipeline_job_manager import (
     PipelineJob,
     PipelineJobManager,
 )

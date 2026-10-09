@@ -30,7 +30,7 @@ def _make_strategy(strategy_id=1, strategy_code="fixed_size", enabled=True, dele
     s.display_name = "Fixed Size"
     s.category = "basic"
     s.description = "Split by fixed size"
-    s.class_path = "ingest.pipeline.chunk.fixed.FixedSizeChunker"
+    s.class_path = "foundation.domains.pipeline.services.chunk.fixed.FixedSizeChunker"
     s.parameters = []
     s.is_enable = enabled
     s.deleted_flag = deleted
@@ -58,7 +58,7 @@ class TestChunkConfigurationService:
         data = ChunkingStrategyCreate(
             strategy_code="fixed_size",
             display_name="Fixed Size",
-            class_path="ingest.pipeline.chunk.fixed.FixedSizeChunker",
+            class_path="foundation.domains.pipeline.services.chunk.fixed.FixedSizeChunker",
         )
         with patch.object(ChunkingStrategyRead, 'model_validate', return_value=MagicMock()):
             result = await service.create_chunk_strategy(data)

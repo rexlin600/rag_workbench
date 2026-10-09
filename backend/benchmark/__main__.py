@@ -30,7 +30,7 @@ prepare_environment()
 import foundation.domains  # noqa: F401, E402
 from foundation.infra.database import get_sync_db, init_db  # noqa: E402
 from foundation.infra.logger import configure_third_party_loggers, setup_logger  # noqa: E402
-from benchmark.services.eval_worker_claim import (  # noqa: E402
+from foundation.domains.eval.services.eval_worker_claim import (  # noqa: E402
     acquire_scheduler_lock,
     claim_next_run,
     fail_stale_runs,
@@ -57,7 +57,7 @@ def _worker_id() -> str:
 
 def _execute_run(run_id: int, sample_method, sample_size) -> None:
     """线程体：复用 API 侧的评测执行体（自建 loop + 专属连接池 + ContextVar 隔离）"""
-    from benchmark.services.eval_run_service import execute_run
+    from foundation.domains.eval.services.eval_run_service import execute_run
 
     asyncio.run(execute_run(run_id, sample_method, sample_size))
 

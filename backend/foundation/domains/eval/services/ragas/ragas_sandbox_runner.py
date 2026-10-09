@@ -8,7 +8,7 @@ import logging
 import sys
 import warnings
 
-from benchmark.ragas.ragas_sandbox import _evaluate_payload
+from foundation.domains.eval.services.ragas.ragas_sandbox import _evaluate_payload
 
 
 def main() -> None:

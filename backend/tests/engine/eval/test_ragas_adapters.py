@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from langchain_core.outputs import Generation, LLMResult
-from benchmark.ragas import compat
-from benchmark.ragas.ragas_adapters import (
+from foundation.domains.eval.services.ragas import compat
+from foundation.domains.eval.services.ragas.ragas_adapters import (
     StrategyEmbeddingsAdapter,
     _attach_async_provider_limiter,
     _RagasLLMConfig,
@@ -38,7 +38,7 @@ async def test_async_query_embedding_uses_bounded_executor_with_provider():
     adapter = StrategyEmbeddingsAdapter(strategy, 1024)
 
     with patch(
-        "benchmark.ragas.ragas_adapters.run_query_embedding",
+        "foundation.domains.eval.services.ragas.ragas_adapters.run_query_embedding",
         new_callable=AsyncMock,
         return_value=[0.1] * 1024,
     ) as run:
@@ -58,7 +58,7 @@ async def test_async_document_embedding_uses_bounded_executor_with_provider():
     adapter = StrategyEmbeddingsAdapter(strategy, 1024)
 
     with patch(
-        "benchmark.ragas.ragas_adapters.run_query_embedding",
+        "foundation.domains.eval.services.ragas.ragas_adapters.run_query_embedding",
         new_callable=AsyncMock,
         return_value=[[0.1] * 1024],
     ) as run:

@@ -1,15 +1,16 @@
 """依赖方向禁环架构测试。
 
-依赖图（模块化单体的唯一允许方向）：
+依赖图（模块化单体的唯一允许方向，星形）：
 
-    server / ingest / benchmark  →  foundation      （foundation 是共享基座叶子）
+    server / ingest / benchmark  →  foundation
 
-    server  →  ingest / benchmark                  （app 是唯一 HTTP 网关，负责入队/管理各 worker）
-    ingest / benchmark  →  server                  （worker 进程内复用 server 的 embed/QA 能力）
+领域化重构后，跨服务编排依赖已全部下沉到 foundation/domains：
+- 各 worker 的领域服务（pipeline_job_* / eval_run_service / ragas）在 domains/{pipeline,eval}
+- 问答与检索编排在 domains/qa
+- server 瘦身为纯 HTTP 适配器（main / middleware / openapi / routers）
 
-被禁止的只有一类：foundation 反向依赖任何服务（foundation → server/ingest/benchmark），
-以及 worker 之间互依（ingest ↔ benchmark）。服务间若引入新的横跨耦合，请先评估
-是否应下沉到 foundation（共享能力）还是保持编排依赖（网关管理 / 能力复用）。
+因此 server ⇄ ingest / benchmark 之间不再有任何 import，本测试把依赖方向从
+「记录耦合」收紧为「禁止耦合」：任何服务间横跨耦合都视为违规。
 
 另有一条同向约束：foundation 不得依赖 Web 框架（fastapi / starlette / uvicorn），
 网关关注点（中间件、OpenAPI）一律归 server/。
@@ -22,9 +23,9 @@ PACKAGES = ("foundation", "server", "ingest", "benchmark")
 
 ALLOWED = {
     "foundation": set(),
-    "server": {"foundation", "ingest", "benchmark"},
-    "ingest": {"foundation", "server"},
-    "benchmark": {"foundation", "server"},
+    "server": {"foundation"},
+    "ingest": {"foundation"},
+    "benchmark": {"foundation"},
 }
 
 

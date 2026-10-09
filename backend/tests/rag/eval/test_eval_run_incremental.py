@@ -3,7 +3,7 @@ import math
 from types import SimpleNamespace
 
 import pytest
-from benchmark.services.eval_run_service import (
+from foundation.domains.eval.services.eval_run_service import (
     _bounded_async_map,
     _build_run_item,
     _compute_qa_error_rate,
@@ -418,7 +418,7 @@ class TestRetrievalSnapshotValidation:
 
 class TestOfflineMetricSelection:
     def test_answer_only_evaluation_excludes_context_metrics(self, monkeypatch):
-        eval_metrics = pytest.importorskip("benchmark.ragas.metrics")
+        eval_metrics = pytest.importorskip("foundation.domains.eval.services.ragas.metrics")
         monkeypatch.setattr(eval_metrics, "AnswerRelevancy", lambda **_: "answer")
         monkeypatch.setattr(eval_metrics, "Faithfulness", lambda **_: "faithfulness")
         monkeypatch.setattr(eval_metrics, "ConfiguredContextPrecision", lambda **_: "precision")

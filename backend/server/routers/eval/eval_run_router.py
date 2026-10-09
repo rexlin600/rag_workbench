@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.infra.database import get_session
-from benchmark.services.eval_run_service import (
+from foundation.domains.eval.services.eval_run_service import (
     EvalJudgeNotConfiguredError,
     EvalRunNotRetryableError,
     EvalRunService,

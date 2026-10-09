@@ -56,7 +56,7 @@ def main() -> None:
 
     from foundation.infra.cache import get_redis
     from foundation.infra.database import AsyncSessionLocal
-    from ingest.pipeline.pipeline_job_manager import get_pipeline_job_manager
+    from foundation.domains.pipeline.services.pipeline_job_manager import get_pipeline_job_manager
 
     configure_app_context(async_session_local=AsyncSessionLocal, redis_factory=get_redis)
 

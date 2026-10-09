@@ -4,7 +4,7 @@ import pytest
 from foundation.domains.ai_config.services.required_prompt_template_service import (
     PromptTemplateConfigurationError,
 )
-from benchmark.services.eval_run_service import (
+from foundation.domains.eval.services.eval_run_service import (
     EvalJudgeNotConfiguredError,
     resolve_judge_config,
 )
