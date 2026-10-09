@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from foundation.engine.tokenizer.tokenizer_util import (
+from foundation.utils.tokenizer_util import (
     _estimate_tokens_char_based,
     _get_cached_tokenizer_dir,
     _is_special_tiktoken_encoding,
@@ -18,7 +18,7 @@ from foundation.engine.tokenizer.tokenizer_util import (
     update_tokenizer_index,
 )
 
-_MODULE = "foundation.engine.tokenizer.tokenizer_util"
+_MODULE = "foundation.utils.tokenizer_util"
 
 
 class TestEstimateTokensCharBased:

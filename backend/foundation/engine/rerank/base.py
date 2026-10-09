@@ -9,7 +9,7 @@ from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
 
 from foundation.engine.rerank.types import RerankResponse, RerankResult
-from foundation.engine.tokenizer import count_llm_tokens
+from foundation.utils.tokenizer_util import count_llm_tokens
 
 
 class BaseRerankStrategy(ABC):

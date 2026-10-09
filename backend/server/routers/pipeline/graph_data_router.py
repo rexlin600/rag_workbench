@@ -61,7 +61,7 @@ def _relation_to_dict(rel: Relation, name_map: Dict[str, str]) -> Dict[str, Any]
 def _vector_index(graph_store: str, vector_db_name: str):
     """纠偏联动的图检索索引（embed_fn 未配则返回 embed=None 的实例——
     上游同步方法对「索引未构建」静默跳过，编辑本身不受影响）。"""
-    from foundation.graph_pipeline.index.vector_index import GraphVectorIndex
+    from foundation.graph_pipeline.vector_index import GraphVectorIndex
 
     return GraphVectorIndex(vector_db_name=vector_db_name or "Milvus", embed_fn=None)
 

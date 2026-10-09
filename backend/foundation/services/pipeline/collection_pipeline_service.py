@@ -151,7 +151,7 @@ class CollectionService:
         result = strategy.list_collections(page, page_size, include_stats=include_stats)
 
         if exclude_graph_derived:
-            from foundation.graph_pipeline.index.vector_index import (
+            from foundation.graph_pipeline.vector_index import (
                 is_graph_derived_collection,
             )
 

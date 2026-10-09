@@ -26,7 +26,7 @@ from foundation.config import (
     PARENT_CACHE_NEGATIVE_TTL_SECONDS,
     PARENT_CACHE_TTL_SECONDS,
 )
-from foundation.engine.tokenizer.tokenizer_util import count_tokens, truncate_by_tokens
+from foundation.utils.tokenizer_util import count_tokens, truncate_by_tokens
 from foundation.engine.vector.factory import VectorSearchStrategyFactory
 from server.services.configuration.vector_database_crud_service import (
     VectorDatabaseCRUDService,

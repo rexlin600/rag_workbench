@@ -19,6 +19,9 @@ from typing import List, Tuple
 
 logger = logging.getLogger(__name__)
 
+# 原 foundation/engine/bm25/ 包的公开接口（目录上提为模块后保持不变）
+__all__ = ["BM25Scorer", "tokenize"]
+
 # CJK 单字 + 连续的英文/数字串
 _TOKEN_RE = re.compile(r"[一-鿿]|[a-zA-Z0-9]+")
 

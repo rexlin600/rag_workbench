@@ -1,4 +1,4 @@
-from foundation.engine.structured.record_util import (
+from foundation.engine.structured import (
     apply_field_map,
     coerce_field_value,
     extract_record_from_item,

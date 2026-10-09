@@ -1,6 +1,6 @@
 """BM25Scorer 单元测试"""
 
-from foundation.engine.bm25.scorer import BM25Scorer, tokenize
+from foundation.engine.bm25 import BM25Scorer, tokenize
 
 
 def test_tokenize_chinese_and_english():

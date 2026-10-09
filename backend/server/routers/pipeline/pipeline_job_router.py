@@ -13,7 +13,7 @@ from pydantic import Field as PydanticField
 
 from foundation.database import get_sync_db
 from foundation.logger import setup_logger
-from foundation.engine.structured.record_util import parse_json_object
+from foundation.engine.structured import parse_json_object
 from ingest.pipeline.pipeline_job_manager import get_pipeline_job_manager
 
 logger = setup_logger(__name__)

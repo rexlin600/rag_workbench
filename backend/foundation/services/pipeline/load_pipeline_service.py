@@ -14,7 +14,7 @@ from typing import Any, AsyncGenerator, Callable, Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from foundation.engine.loader.factory import LoaderFactory
-from foundation.engine.structured.record_util import extract_record_from_metadata
+from foundation.engine.structured import extract_record_from_metadata
 from foundation.schemas.pipeline.dto.load_structure_dto import (
     LoadingInfo,
     LoadingMetadata,

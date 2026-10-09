@@ -372,7 +372,7 @@ def _run_graph_index(manager: PipelineJobManager, job: PipelineJob) -> None:
 
         from foundation.config import config as _config
         from foundation.engine.graph.factory import GraphStorageFactory
-        from foundation.graph_pipeline.index.vector_index import GraphVectorIndex
+        from foundation.graph_pipeline.vector_index import GraphVectorIndex
         from server.services.retrieval.search_service import create_embed_fn
         from foundation.services.pipeline.artifact_registry_service import (
             ArtifactRegistryService,

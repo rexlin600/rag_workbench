@@ -5,7 +5,7 @@
 from typing import List
 
 from foundation.engine.chunk.base import BaseChunkStrategy
-from foundation.engine.structured.record_util import (
+from foundation.engine.structured import (
     RECORD_UNSUPPORTED_MESSAGE,
     extract_record_from_metadata,
     sanitize_record,

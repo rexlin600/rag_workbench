@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from foundation.engine.llm.runnable import LLMRunnable
 from foundation.engine.llm.types import StreamChunkType as _LLMStreamChunkType
 from foundation.engine.llm.types import build_messages as _build_messages
-from foundation.engine.tokenizer import count_llm_tokens
+from foundation.utils.tokenizer_util import count_llm_tokens
 from foundation.pipeline_steps import (
     DEFAULT_RETRIEVAL_MODE,
     PipelineTraceRecorder,
@@ -1759,7 +1759,7 @@ class DocumentQAService:
 
         tokenizer = None
         try:
-            from foundation.engine.tokenizer.tokenizer_util import get_llm_tokenizer_path
+            from foundation.utils.tokenizer_util import get_llm_tokenizer_path
 
             tokenizer_path = llm_config.tokenizer_path or get_llm_tokenizer_path(
                 llm_config.provider, llm_config.model_name

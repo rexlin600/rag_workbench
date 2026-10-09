@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from foundation.engine.chunk.factory import ChunkStrategyFactory
-from foundation.engine.structured.record_util import (
+from foundation.engine.structured import (
     RECORD_STRATEGY_CODE,
     RECORD_UNSUPPORTED_MESSAGE,
     extract_record_from_item,

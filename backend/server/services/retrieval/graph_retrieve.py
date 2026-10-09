@@ -241,7 +241,7 @@ def fetch_relation_row_vectors(
     """
     if store is None or not rel_ids:
         return {}
-    from foundation.graph_pipeline.index.vector_index import (
+    from foundation.graph_pipeline.vector_index import (
         graph_vector_collection_name,
     )
 
