@@ -21,10 +21,12 @@ from foundation.engine.llm.runnable import LLMRunnable
 from foundation.engine.llm.types import StreamChunkType as _LLMStreamChunkType
 from foundation.engine.llm.types import build_messages as _build_messages
 from foundation.utils.tokenizer_util import count_llm_tokens
-from foundation.pipeline_steps import (
+from foundation.schemas.retrieval_mode import (
     DEFAULT_RETRIEVAL_MODE,
-    PipelineTraceRecorder,
     build_mode_context,
+)
+from server.services.pipeline_steps import (
+    PipelineTraceRecorder,
     build_pipeline_plan,
 )
 from server.services.chat.query_plan import (

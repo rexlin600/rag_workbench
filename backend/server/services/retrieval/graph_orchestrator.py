@@ -17,7 +17,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-from foundation.pipeline_steps import (
+from foundation.schemas.retrieval_mode import (
     DEFAULT_RETRIEVAL_MODE,
     build_mode_context,
 )

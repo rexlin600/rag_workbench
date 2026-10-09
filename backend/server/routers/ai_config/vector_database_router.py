@@ -11,11 +11,11 @@ from foundation.infra.database import get_session
 from server.services.configuration.vector_database_crud_service import (
     VectorDatabaseCRUDService,
 )
-from foundation.vector_store_registry import (
+from server.services.configuration.vector_store_registry import (
     get_vector_store_catalog_service,
     test_vector_store_connection,
 )
-from foundation.vector_store_registry.catalog import REMOVED_TYPES
+from server.services.configuration.vector_store_registry.catalog import REMOVED_TYPES
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/vector-databases", tags=["向量数据库配置管理"])

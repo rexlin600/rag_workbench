@@ -19,7 +19,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
-from foundation.pipeline_steps import MODE_MILESTONES, MODE_PATH_SETS, STEP_BY_ID
+from foundation.schemas.retrieval_mode import MODE_MILESTONES, MODE_PATH_SETS
+from server.services.pipeline_steps import STEP_BY_ID
 
 # ── 布局常量 ──────────────────────────────────────────────
 NODE_W = 256       # 节点宽度（须与 RagFlowNode.vue 一致）

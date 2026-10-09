@@ -3,7 +3,7 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
-from foundation.pipeline_steps import RetrievalMode
+from foundation.schemas.retrieval_mode import RetrievalMode
 
 
 class EvalRunResp(BaseModel):

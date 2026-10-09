@@ -4,8 +4,13 @@
 
 - 本层 = **进程级基础设施**：配置装载、数据库、缓存、日志、供应商并发限流、进程引导。
   与业务领域无关，被 API 与各 worker 共同依赖。
-- `engine/` `graph_pipeline/` `provider_registry/` `vector_store_registry/` = 领域能力。
-- `models/` `schemas/` `services/` `repository/` `utils/` `pipeline_steps.py` = 共享契约与工具。
+- `engine/` `graph_pipeline/` `provider_registry/` = 领域能力。
+- `models/` `schemas/` `services/` `repository/` `utils/` = 共享契约与工具。
+  其中检索模式契约见 `schemas/retrieval_mode.py`（被 schemas 与 server 共同消费）。
+
+注：RAG 执行链路步骤注册表在 `server/services/pipeline_steps.py`（仅 API 进程消费）；
+向量库类型目录在 `server/services/configuration/vector_store_registry/`（同上）。
+两者都因「无任何 foundation 消费者」而上移到 server。
 
 子模块：
 - `bootstrap.py` 进程引导（sys.path / HF 缓存 / jieba 预热）

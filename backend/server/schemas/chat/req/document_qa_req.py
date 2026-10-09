@@ -2,7 +2,7 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from foundation.pipeline_steps import RetrievalMode
+from foundation.schemas.retrieval_mode import RetrievalMode
 
 
 class ConversationMessage(BaseModel):

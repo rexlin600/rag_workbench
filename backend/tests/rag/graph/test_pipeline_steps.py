@@ -12,7 +12,7 @@ from server.graph.flow_layout import (
     NODE_META,
     RECALL_CHAIN,
 )
-from foundation.pipeline_steps import (
+from server.services.pipeline_steps import (
     EXECUTION_STEP_IDS,
     STEP_BY_ID,
     STEPS,

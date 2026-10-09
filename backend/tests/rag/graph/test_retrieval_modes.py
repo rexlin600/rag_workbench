@@ -9,16 +9,18 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from foundation.pipeline_steps import (
+from foundation.schemas.retrieval_mode import (
     DEFAULT_RETRIEVAL_MODE,
     MODE_MILESTONES,
     MODE_PATH_SETS,
     RETRIEVAL_MODES,
-    STEPS,
     build_mode_context,
-    build_pipeline_plan,
     mode_availability,
     normalize_retrieval_mode,
+)
+from server.services.pipeline_steps import (
+    STEPS,
+    build_pipeline_plan,
 )
 
 
