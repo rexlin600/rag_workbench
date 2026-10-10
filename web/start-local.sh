@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # RAG Workbench 前端本地启动（只起 Vite）
 # 用法: ./start-local.sh
-# 后端请另开终端: src/rag_workbench/start-local.sh
+# 后端请另开终端: backend/start-local.sh
 #
 # 可选:
 #   SKIP_SYNC=1          跳过 install.sh
-#   FRONTEND_PORT        覆盖 src/rag_workbench/.env 的 FRONTEND_PORT
+#   FRONTEND_PORT        覆盖 backend/.env 的 FRONTEND_PORT
 
 set -euo pipefail
 
@@ -14,7 +14,7 @@ export LC_ALL="${LC_ALL:-C.UTF-8}"
 
 WEB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$WEB_DIR/.." && pwd)"
-INSTALL_SH="$ROOT_DIR/scripts/install.sh"
+INSTALL_SH="$ROOT_DIR/backend/scripts/install.sh"
 DEFAULT_FRONTEND_PORT=9999
 
 export FORCE_COLOR="${FORCE_COLOR:-1}"
@@ -124,7 +124,7 @@ if [[ ! -f "$WEB_DIR/package.json" ]]; then
     exit 1
 fi
 
-FRONTEND_PORT="${FRONTEND_PORT:-$(read_dotenv "$ROOT_DIR/src/rag_workbench/.env" FRONTEND_PORT "$DEFAULT_FRONTEND_PORT")}"
+FRONTEND_PORT="${FRONTEND_PORT:-$(read_dotenv "$ROOT_DIR/backend/.env" FRONTEND_PORT "$DEFAULT_FRONTEND_PORT")}"
 
 trap cleanup INT TERM EXIT
 
@@ -155,7 +155,7 @@ info "前端已启动  http://127.0.0.1:${FRONTEND_PORT}"
 echo ""
 echo "=========================================="
 echo "  打开页面: http://127.0.0.1:${FRONTEND_PORT}"
-echo "  后端请另开终端: $ROOT_DIR/src/rag_workbench/start-local.sh"
+echo "  后端请另开终端: $ROOT_DIR/backend/start-local.sh"
 echo "=========================================="
 echo ""
 
