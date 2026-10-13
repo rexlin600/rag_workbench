@@ -9,7 +9,7 @@ OPENAPI_URL = "/openapi.json"
 
 OPENAPI_TAGS = [
     {"name": "health", "description": "进程探活"},
-    {"name": "model_management", "description": "模型管理：目录快照/凭据库/LLM/嵌入/重排/向量库/联网检索/提示词（54 操作）"},
+    {"name": "model_management", "description": "模型管理：同步目录/厂商级联/凭据库/LLM/嵌入/重排/向量库/联网检索/图数据库/提示词（58 操作）"},
     {"name": "pipeline", "description": "知识加工：任务/文档到达态/加载器/切块策略/阶段记录/集合与向量（30 操作）"},
     {"name": "graph", "description": "图谱：实体/关系/子图/词表/构建状态/清理（15 操作）"},
     {"name": "qa", "description": "问答：主链（SSE 五事件）/会话/模版/配置/编排（17 操作）"},

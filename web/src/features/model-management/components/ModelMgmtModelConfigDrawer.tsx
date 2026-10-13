@@ -603,7 +603,7 @@ export function ModelMgmtModelConfigDrawer({
                 <div className="callout info" style={{ marginTop: 10 }}>
                   <Info className="ic" style={{ color: 'var(--info)' }} />
                   <span>
-                    目录手工条目写入端点待后端契约提供；当前自定义模型字段随本地配置保存，价格仅作展示参考（cfg_model_catalog · source=manual）
+                    目录手工条目写入端点待后端契约提供；当前自定义模型字段随本地配置保存，价格仅作展示参考（sync_model_catalog · source=manual）
                   </span>
                 </div>
               </>

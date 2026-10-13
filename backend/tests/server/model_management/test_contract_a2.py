@@ -99,8 +99,6 @@ def test_response_models_declared(contract_app):
                 "listModels",
                 "getModel",
                 "listModelProviders",
-                "createCatalogSync",
-                "getLatestCatalogSync",
                 "listCredentials",
                 "createCredential",
                 "updateCredential",

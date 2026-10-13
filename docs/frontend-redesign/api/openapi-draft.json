@@ -11268,52 +11268,6 @@
         ],
         "additionalProperties": false
       },
-      "CatalogSync": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "queued",
-              "running",
-              "done",
-              "error"
-            ]
-          },
-          "started_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "finished_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "model_count": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "warnings": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "id",
-          "status"
-        ],
-        "additionalProperties": false
-      },
       "CatalogModelPage": {
         "type": "object",
         "properties": {

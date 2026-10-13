@@ -10,7 +10,7 @@ from urllib.request import urlopen
 
 METHODS = {"get", "post", "put", "patch", "delete"}
 EXPECTED = {
-    "model_management": 46,
+    "model_management": 50,
     "pipeline": 28,
     "graph": 15,
     "qa": 6,
@@ -23,7 +23,7 @@ EXPECTED = {
     "G6 · 系统监控": 3,
 }
 DOMAINS = {
-    "model_management": 54,
+    "model_management": 58,
     "pipeline": 30,
     "graph": 15,
     "qa": 17,
@@ -82,8 +82,8 @@ def main():
     canonical_paths = [re.sub(r"\{[^{}]+\}", "{}", path) for path in paths]
     assert len(canonical_paths) == len(set(canonical_paths)), \
         "OpenAPI paths must not differ only by placeholder names"
-    assert len(paths) == 85, f"Expected 85 paths, found {len(paths)}"
-    assert len(operations) == 132, f"Expected 132 operations, found {len(operations)}"
+    assert len(paths) == 86, f"Expected 86 paths, found {len(paths)}"
+    assert len(operations) == 136, f"Expected 136 operations, found {len(operations)}"
     assert counts == EXPECTED, f"Domain operation mismatch: {counts - Counter(EXPECTED)}; missing: {Counter(EXPECTED) - counts}"
     assert domains == DOMAINS, f"Six-domain distribution mismatch: {domains}"
     assert {tag["name"] for tag in spec["tags"]} == set(DOMAINS), "OpenAPI tags must be the six domains"

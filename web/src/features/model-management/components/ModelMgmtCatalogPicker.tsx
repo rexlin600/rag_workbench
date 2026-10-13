@@ -202,7 +202,7 @@ export function CatalogPicker({
         </span>
       </div>
 
-      {/* 模型信息卡：目录快照自动带出（cfg_model_catalog） */}
+      {/* 模型信息卡：目录快照自动带出（sync_model_catalog） */}
       <div className="card" style={{ margin: '-4px 0 14px' }}>
         <div className="card-b" style={{ padding: '12px 14px' }}>
           <div className="spread" style={{ marginBottom: 10 }}>
