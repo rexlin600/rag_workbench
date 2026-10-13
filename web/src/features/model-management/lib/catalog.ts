@@ -133,9 +133,9 @@ export function capabilityValue(model: CatalogModel | undefined, key: Capability
     case 'reasoning':
       return !!model.supports_reasoning || !!model.reasoning
     case 'json':
-      return !!model.supports_json_output
+      return false // 同步目录不再提供 json_output 能力位
     case 'function':
-      return !!model.supports_function
+      return false // 同步目录不再提供 function_calling 能力位
   }
 }
 

@@ -1,7 +1,7 @@
 /**
- * ConfigsPage — /models/configs/:kind（kind ∈ llm·embedding·rerank·vector·web-search）。
- * 原型 model-configs.html：五类 Tab 一页切换（路由参数驱动），每 Tab CRUD 表格 +
- * 新建/编辑抽屉；顶部目录同步状态条（useGetLatestCatalogSync + 手动同步）。
+ * ConfigsPage — /models/configs/:kind（kind ∈ llm·embedding·rerank·vector·web-search·graph）。
+ * 原型 model-configs.html：六类 Tab 一页切换（路由参数驱动），每 Tab CRUD 表格 +
+ * 新建/编辑抽屉；厂商/模型目录为同步数据（sync_* 表），不在页面暴露同步台账。
  */
 import '@/features/model-management/model-mgmt.css'
 import { Eye, Pencil, PlugZap, Plus, Power, Search, Trash2 } from 'lucide-react'
@@ -14,13 +14,16 @@ import {
   useDeleteLlmConfig,
   useDeleteRerankConfig,
   useDeleteVectorStore,
+  useDeleteGraphStore,
   useDeleteWebSearchConfig,
   useListEmbeddingConfigs,
+  useListGraphStores,
   useListLlmConfigs,
   useListModels,
   useListRerankConfigs,
   useListVectorStores,
   useListWebSearchConfigs,
+  useTestGraphStoreConnection,
   useSetEmbeddingConfigStatus,
   useSetLlmConfigStatus,
   useSetRerankConfigStatus,
@@ -32,6 +35,7 @@ import {
 import { useListVectorCollections } from '@/api/generated/pipeline/pipeline'
 import type {
   EmbeddingConfigView,
+  GraphStoreView,
   LLMConfigView,
   RerankConfigView,
   VectorStoreView,
@@ -52,16 +56,11 @@ import type { SnapshotCard } from '../components/ModelMgmtCatalogPicker'
 import { ModelMgmtVectorDrawer, vectorParamsToRecord, vectorUri } from '../components/ModelMgmtVectorDrawer'
 import { ModelMgmtWebSearchDrawer } from '../components/ModelMgmtWebSearchDrawer'
 import { ModelMgmtVectorCollectionsDrawer } from '../components/ModelMgmtVectorCollectionsDrawer'
+import { ModelMgmtGraphStoreDrawer } from '../components/ModelMgmtGraphStoreDrawer'
 import { ModelMgmtConnBadge, ModelMgmtCapabilityPills, ModelMgmtPill } from '../components/ModelMgmtPills'
 import { ModelMgmtPager } from '../components/ModelMgmtPager'
 import { ModelMgmtProviderIcon } from '../components/ModelMgmtProviderIcon'
-import {
-  ModelMgmtSyncBadge,
-  ModelMgmtSyncButton,
-  useModelMgmtCatalogSync,
-} from '../components/ModelMgmtSyncBadge'
-
-type PageKind = 'llm' | 'embedding' | 'rerank' | 'vector' | 'web-search'
+type PageKind = 'llm' | 'embedding' | 'rerank' | 'vector' | 'web-search' | 'graph'
 
 const KIND_TABS: Array<{ kind: PageKind; label: string; create: string }> = [
   { kind: 'llm', label: '大模型', create: '新建大模型' },
@@ -69,6 +68,7 @@ const KIND_TABS: Array<{ kind: PageKind; label: string; create: string }> = [
   { kind: 'rerank', label: '重排序模型', create: '新建重排模型' },
   { kind: 'vector', label: '向量库', create: '新建向量库' },
   { kind: 'web-search', label: '网络搜索', create: '新建搜索配置' },
+  { kind: 'graph', label: '图数据库', create: '新建图数据库连接' },
 ]
 
 type ConnState = 'ok' | 'err' | 'untested' | 'testing'
@@ -84,12 +84,14 @@ export function Component() {
   const rerankCount = useListRerankConfigs({ page: 1, size: 1 }).data?.data?.total
   const vectorCount = useListVectorStores({ page: 1, size: 1 }).data?.data?.total
   const webCount = useListWebSearchConfigs({ page: 1, size: 1 }).data?.data?.total
+  const graphCount = useListGraphStores({ page: 1, size: 1 }).data?.data?.total
   const counts: Record<PageKind, number | undefined> = {
     llm: llmCount,
     embedding: embedCount,
     rerank: rerankCount,
     vector: vectorCount,
     'web-search': webCount,
+    graph: graphCount,
   }
 
   /* 目录索引（LLM/嵌入/重排 表格价格列 + 行详情快照兜底匹配） */
@@ -104,10 +106,9 @@ export function Component() {
   const [modelDrawer, setModelDrawer] = useState<{ kind: ModelConfigKind; initial: ModelConfigInitial | null } | null>(null)
   const [vectorDrawer, setVectorDrawer] = useState<{ editing: VectorStoreView | null } | null>(null)
   const [webDrawer, setWebDrawer] = useState<{ editing: WebSearchConfigView | null } | null>(null)
+  const [graphDrawer, setGraphDrawer] = useState<{ editing: GraphStoreView | null } | null>(null)
   const [snapshot, setSnapshot] = useState<{ mode: ModelConfigKind; modelKey?: string; fallback: SnapshotCard } | null>(null)
   const [collections, setCollections] = useState<{ provider: string; db: string; displayName: string } | null>(null)
-
-  const sync = useModelMgmtCatalogSync()
 
   return (
     <div className="app-page mm">
@@ -120,16 +121,10 @@ export function Component() {
             </div>
             <h1>模型配置</h1>
           </div>
-          {/* 反馈③：新建入口统一至各 Tab toolbar 最右端；页头只保留手动同步 */}
-          <div className="actions">
-            <ModelMgmtSyncButton state={sync} />
-          </div>
         </div>
       </header>
 
       <main className="content">
-        <ModelMgmtSyncBadge state={sync} />
-
         <div className="tabs">
           {KIND_TABS.map((t) => (
             <button
@@ -180,6 +175,13 @@ export function Component() {
         {active === 'web-search' ? (
           <WebSearchTab onOpenDrawer={(editing) => setWebDrawer({ editing })} />
         ) : null}
+        {active === 'graph' ? (
+          <GraphTab
+            connState={connState}
+            setConn={setConn}
+            onOpenDrawer={(editing) => setGraphDrawer({ editing })}
+          />
+        ) : null}
       </main>
 
       <ModelMgmtModelConfigDrawer
@@ -197,6 +199,11 @@ export function Component() {
         open={!!webDrawer}
         editing={webDrawer?.editing ?? null}
         onClose={() => setWebDrawer(null)}
+      />
+      <ModelMgmtGraphStoreDrawer
+        open={!!graphDrawer}
+        editing={graphDrawer?.editing ?? null}
+        onClose={() => setGraphDrawer(null)}
       />
       <ModelMgmtSnapshotDrawer
         open={!!snapshot}
@@ -1164,6 +1171,126 @@ function WebSearchTab({ onOpenDrawer }: { onOpenDrawer: (editing: WebSearchConfi
             </div>
             <div className="e-t">无匹配的搜索配置</div>
             <p>可调整筛选条件，或新建一个搜索配置。</p>
+          </div>
+        ) : null}
+      </div>
+      <ModelMgmtPager total={total} page={page} onPageChange={setPage} />
+    </section>
+  )
+}
+
+/* ================= 图数据库 Tab ================= */
+
+function GraphTab({
+  connState,
+  setConn,
+  onOpenDrawer,
+}: {
+  connState: (key: string) => ConnState
+  setConn: React.Dispatch<React.SetStateAction<Record<string, 'ok' | 'err' | 'testing'>>>
+  onOpenDrawer: (editing: GraphStoreView | null) => void
+}) {
+  const queryClient = useQueryClient()
+  const [page, setPage] = useState(1)
+  const [q, setQ] = useState('')
+
+  const list = useListGraphStores({ page, size: 20 })
+  const rows = useMemo(() => list.data?.data?.items ?? [], [list.data])
+  const total = list.data?.data?.total ?? 0
+
+  const del = useDeleteGraphStore()
+  const test = useTestGraphStoreConnection()
+
+  const filtered = rows.filter((r) => !q || `${r.name} ${r.uri}`.toLowerCase().includes(q.toLowerCase()))
+
+  const runTest = (row: GraphStoreView) => {
+    const key = `graph:${row.id}`
+    setConn((c) => ({ ...c, [key]: 'testing' }))
+    test.mutate({ id: row.id }, {
+      onSuccess: (resp) => {
+        const result = resp.data
+        setConn((c) => ({ ...c, [key]: result.ok ? 'ok' : 'err' }))
+        if (result.ok) toast.success(`连接测试通过${result.latency_ms != null ? ` · 延迟 ${result.latency_ms}ms` : ''}`)
+        else toast.error(`连接测试失败：${result.message}`)
+      },
+      onError: () => setConn((c) => ({ ...c, [key]: 'err' })),
+    })
+  }
+
+  return (
+    <section>
+      <div className="toolbar" style={{ marginTop: 'var(--sp-4)' }}>
+        <ToolbarSearch value={q} onChange={(v) => { setQ(v); setPage(1) }} placeholder="按连接名筛选" />
+        <span className="spacer" />
+        <button type="button" className="btn primary" onClick={() => onOpenDrawer(null)}>
+          <Plus className="ic ic-sm" />
+          新建图数据库连接
+        </button>
+      </div>
+
+      <div className="table-wrap">
+        <table className="tbl">
+          <thead>
+            <tr>
+              <th>连接</th>
+              <th>地址</th>
+              <th>数据库</th>
+              <th>角色</th>
+              <th>连通状态</th>
+              <th style={{ width: 240 }}>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.map((r) => (
+              <tr key={r.id}>
+                <td>
+                  <div className="cell-main">{r.name}</div>
+                  <div className="cell-sub">{r.is_default ? '默认' : '—'}</div>
+                </td>
+                <td className="mono">{r.uri}</td>
+                <td className="mono">{r.database || '—'}</td>
+                <td>{r.is_default ? <span className="badge ok">主</span> : <span className="badge neutral">备</span>}</td>
+                <td>
+                  <ModelMgmtConnBadge status={connState(`graph:${r.id}`)} />
+                </td>
+                <td>
+                  <div className="row wrap" style={{ gap: 8 }}>
+                    <OpLink
+                      title="连接测试"
+                      icon={<PlugZap className="ic ic-sm" />}
+                      label="测试"
+                      disabled={connState(`graph:${r.id}`) === 'testing'}
+                      onClick={() => runTest(r)}
+                    />
+                    <OpLink title="编辑" icon={<Pencil className="ic ic-sm" />} label="编辑" onClick={() => onOpenDrawer(r)} />
+                    <OpLink
+                      danger
+                      title="删除"
+                      icon={<Trash2 className="ic ic-sm" />}
+                      label="删除"
+                      onClick={() => {
+                        if (!confirmDelete(r.name)) return
+                        del.mutate({ id: r.id }, {
+                          onSuccess: () => {
+                            toast.success(`已删除：${r.name}`)
+                            void queryClient.invalidateQueries({ queryKey: ['/api/v1/graph-stores'] })
+                          },
+                        })
+                      }}
+                    />
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {filtered.length === 0 ? (
+          <div className="empty">
+            <div className="e-ic">
+              <Search className="ic" />
+            </div>
+            <div className="e-t">无图数据库连接</div>
+            <p>可新建一个 Neo4j 连接用于图谱构建。</p>
           </div>
         ) : null}
       </div>

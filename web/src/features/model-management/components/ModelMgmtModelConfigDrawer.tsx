@@ -227,8 +227,8 @@ export function ModelMgmtModelConfigDrawer({
         maxOutput: model.max_output_tokens != null ? String(model.max_output_tokens) : '',
         vision: !!model.supports_vision,
         reasoning: !!model.supports_reasoning || !!model.reasoning,
-        json: !!model.supports_json_output,
-        func: !!model.supports_function,
+        json: false,
+        func: false,
         params: { temperature: 0.7, top_p: 1, reasoning_effort: 'medium' },
       })
     } else if (kind === 'embedding') {
@@ -457,6 +457,7 @@ export function ModelMgmtModelConfigDrawer({
           mode={kind as CatalogPickerMode}
           provider={draft.provider}
           onProviderChange={(provider, displayName) => patch({ provider, providerDisplayName: displayName })}
+          onApiBaseChange={(apiBase) => patch({ baseUrl: apiBase })}
           modelId={draft.modelId}
           onModelChange={onModelChange}
           manualModelName={draft.manualModelName}

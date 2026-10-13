@@ -49,8 +49,8 @@ LEGACY_TABLES = [
 ]
 
 NEW_TABLES = [
-    "cfg_credential", "cfg_model_catalog", "cfg_model_catalog_sync_log", "cfg_catalog_alerts",
-    "cfg_provider_profile", "cfg_graph_store", "gw_usage_ledger",
+    "cfg_credential", "sync_model_catalog", "sync_provider_profile",
+    "cfg_graph_store", "gw_usage_ledger",
     "qa_chat_sessions", "qa_chat_messages",
 ]
 

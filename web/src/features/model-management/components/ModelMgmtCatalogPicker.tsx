@@ -1,13 +1,15 @@
 /**
- * CatalogPicker · 新建/编辑抽屉内的「厂商 → 模型」联动选择（useListModelProviders +
- * useListModels 按 provider/mode 过滤），选中后信息卡自动带出价格/上下文/能力徽章/支持参数；
- * 「手动输入…」兜底（原型反馈②），自定义厂商直通手动字段。
+ * CatalogPicker · 新建/编辑抽屉内的「厂商 → 模型」联动选择。厂商唯一数据源为
+ * sync_provider_profile（useListModelProviders 按 mode 过滤：该类型下无目录模型的
+ * 厂商不出现），模型经 sync_model_catalog 级联；选中厂商自动带出 api_base，
+ * 选中模型自动带出价格/上下文/能力徽章/支持参数；「手动输入…」兜底（原型反馈②），
+ * 自定义厂商直通手动字段。
  */
 import { Layers } from 'lucide-react'
 import { useEffect, useMemo } from 'react'
 import { useListModels, useListModelProviders } from '@/api/generated/model-management/model-management'
 import type { CatalogModel } from '@/api/generated/model'
-import { PROVIDER_BRANDS, extractCatalogCost } from '../lib/catalog'
+import { extractCatalogCost } from '../lib/catalog'
 import { ModelMgmtCapabilityPills, ModelMgmtPill } from './ModelMgmtPills'
 import { formatPricePerMillion } from '@/lib/format'
 
@@ -90,10 +92,17 @@ export function buildCatalogSnapshotCard(model: CatalogModel, mode: CatalogPicke
   }
 }
 
+const MODE_QUERY: Record<CatalogPickerMode, string> = {
+  llm: 'chat',
+  embedding: 'embedding',
+  rerank: 'rerank',
+}
+
 export function CatalogPicker({
   mode,
   provider,
   onProviderChange,
+  onApiBaseChange,
   modelId,
   onModelChange,
   manualModelName,
@@ -103,6 +112,8 @@ export function CatalogPicker({
   mode: CatalogPickerMode
   provider: string
   onProviderChange: (provider: string, displayName: string) => void
+  /** 选中厂商后自动带出的默认 API 地址（可被手动覆盖） */
+  onApiBaseChange?: (apiBase: string) => void
   modelId: string
   /** 选中目录模型时回传条目（手动输入 / 无命中为 undefined） */
   onModelChange: (modelId: string, model: CatalogModel | undefined) => void
@@ -112,7 +123,7 @@ export function CatalogPicker({
   snapshot: SnapshotCard
   onOpenFullSnapshot: () => void
 }) {
-  const providersQuery = useListModelProviders()
+  const providersQuery = useListModelProviders({ mode: MODE_QUERY[mode] })
   const providers = useMemo(() => providersQuery.data?.data ?? [], [providersQuery.data])
   const isCustom = provider === CUSTOM_PROVIDER
   const modelsQuery = useListModels(
@@ -129,19 +140,13 @@ export function CatalogPicker({
     }
   }, [isCustom, models, modelId, onModelChange])
 
-  const providerOptions = useMemo(() => {
-    const relevant = providers.filter(
-      (p) => !p.model_types?.length || p.model_types.some((t) => t.toLowerCase().includes(mode)),
-    )
-    const list = relevant.length ? relevant : providers
-    return [
-      ...list.map((p) => ({ value: p.value, label: p.label, iconUrl: p.icon_url })),
-      ...PROVIDER_BRANDS.filter(
-        (b) => b.value !== 'custom' && !list.some((p) => p.value === b.value),
-      ).map((b) => ({ value: b.value, label: b.label, iconUrl: undefined })),
+  const providerOptions = useMemo(
+    () => [
+      ...providers.map((p) => ({ value: p.value, label: p.label, iconUrl: p.icon_url })),
       { value: CUSTOM_PROVIDER, label: '自定义（OpenAI 兼容）', iconUrl: undefined as string | undefined },
-    ]
-  }, [providers, mode])
+    ],
+    [providers],
+  )
 
   return (
     <>
@@ -153,7 +158,10 @@ export function CatalogPicker({
           value={provider}
           onChange={(e) => {
             const opt = providerOptions.find((o) => o.value === e.target.value)
+            const catalogProvider = providers.find((p) => p.value === e.target.value)
             onProviderChange(e.target.value, opt?.label ?? e.target.value)
+            // 选厂商自动带出 api_base（sync_provider_profile），可被手动覆盖
+            onApiBaseChange?.(catalogProvider?.api_base ?? '')
             onModelChange(
               e.target.value === CUSTOM_PROVIDER ? MANUAL_MODEL : (models[0]?.id ?? MANUAL_MODEL),
               e.target.value === CUSTOM_PROVIDER ? undefined : models[0],

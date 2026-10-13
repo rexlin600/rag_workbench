@@ -89,7 +89,9 @@ _MIGRATION_INFO_ATTEMPTS = 2
 # 启动模式版本戳：_init_schema 内的迁移/种子逻辑有任何变更（新增表/列/索引/种子）时必须 +1，
 # 否则命中快路径的实例会跳过新迁移。运维逃生口：DELETE FROM db_schema_version 可强制下次启动全量重迁移。
 # v2（20261013）：M2a/M2d 模型配置凭据列 + 目录/凭据/厂商档案/图库连接/台账/会话消息新表（create_all）。
-_SCHEMA_VERSION = 2
+# v3（20261013）：模型维度收敛——cfg_model_catalog/cfg_provider_profile 改名 sync_model_catalog/
+#   sync_provider_profile 并精简字段；cfg_model_catalog_sync_log / cfg_catalog_alerts 废弃删除。
+_SCHEMA_VERSION = 3
 
 # 启动增量迁移涉及的表：init_db 每次启动先做列存在性预检，
 # 列已存在（绝大多数重启）时完全跳过对应 ALTER，避免 ACCESS EXCLUSIVE 锁排队
@@ -521,6 +523,44 @@ async def _init_schema(is_pg: bool) -> None:
                 except Exception as e:
                     degraded.append("模型配置凭据列")
                     logger.warning("[数据库] 补齐模型配置凭据列失败 错误=%s", e)
+
+                # v3（模型维度收敛）：目录/厂商表改名 sync_*（新表由 create_all 建立），
+                # 旧表数据迁移后删除；sync_log / alerts 两表废弃，直接删。
+                # create_all 在 sqlite（测试）不会建出旧表，改名迁移仅对 PG 有意义。
+                if is_pg:
+                    try:
+                        for old_t, new_t in (
+                            ("cfg_model_catalog", "sync_model_catalog"),
+                            ("cfg_provider_profile", "sync_provider_profile"),
+                        ):
+                            # 列差异（v3 精简掉的字段/后续新增列）按名拷贝，忽略报错列
+                            cols = (
+                                await conn.execute(text(
+                                    "SELECT column_name FROM information_schema.columns "
+                                    "WHERE table_name = :t AND table_schema = 'public'"
+                                ), {"t": new_t})
+                            ).scalars().all()
+                            old_cols = (
+                                await conn.execute(text(
+                                    "SELECT column_name FROM information_schema.columns "
+                                    "WHERE table_name = :t AND table_schema = 'public'"
+                                ), {"t": old_t})
+                            ).scalars().all()
+                            common = [c for c in cols if c in old_cols]
+                            if not common:
+                                continue
+                            col_list = ", ".join(common)
+                            await conn.execute(text(
+                                f"INSERT INTO public.{new_t} ({col_list}) "
+                                f"SELECT {col_list} FROM public.{old_t} "
+                                f"WHERE NOT EXISTS (SELECT 1 FROM public.{new_t})"
+                            ))
+                            await conn.execute(text(f"DROP TABLE IF EXISTS public.{old_t}"))
+                        await conn.execute(text("DROP TABLE IF EXISTS public.cfg_model_catalog_sync_log"))
+                        await conn.execute(text("DROP TABLE IF EXISTS public.cfg_catalog_alerts"))
+                    except Exception as e:
+                        degraded.append("目录表改名 sync_*")
+                        logger.warning("[数据库] 目录/厂商表改名迁移失败 错误=%s", e)
 
                 # 落版本戳（与迁移同事务原子提交）；失败不拖垮启动，下次启动重跑迁移自愈
                 try:

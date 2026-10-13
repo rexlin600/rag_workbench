@@ -1,4 +1,4 @@
-"""模型目录响应模型（对齐 openapi-draft：CatalogModel / CatalogProvider / CatalogSync）。
+"""模型目录响应模型（对齐 openapi-draft：CatalogModel / CatalogProvider）。
 
 supports_* 布尔直出（D5 口径）：目录快照明确为 true 才是 true，缺失一律 false，
 不由厂商名猜测。
@@ -9,8 +9,6 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import BaseModel, Field
-
-from foundation.domains.ai_config.schemas.common import UtcDatetime
 
 
 class CatalogModelItem(BaseModel):
@@ -32,8 +30,6 @@ class CatalogModelItem(BaseModel):
     capabilities: dict[str, bool] = Field(default_factory=dict, description="能力徽章集合")
     supports_vision: bool = Field(False, description="支持视觉；目录未明确即 false")
     supports_reasoning: bool = Field(False, description="支持思考；目录未明确即 false")
-    supports_json_output: bool = Field(False, description="支持 JSON 输出；目录未明确即 false")
-    supports_function: bool = Field(False, description="支持函数调用；目录未明确即 false")
 
 
 class CatalogModelPage(BaseModel):
@@ -52,17 +48,7 @@ class CatalogProviderItem(BaseModel):
     label: str = Field(..., description="显示名")
     description: str = Field("", description="厂商说明")
     website: str = Field("", description="官方平台地址")
+    api_base: str = Field("", description="默认 API 地址（选厂商后自动带出）")
     icon_url: str = Field("", description="图标地址")
     model_types: list[str] = Field(default_factory=list, description="支持的模型类型")
     models: list[CatalogModelItem] = Field(default_factory=list, description="目录模型清单")
-
-
-class CatalogSyncItem(BaseModel):
-    """目录同步任务（draft: CatalogSync）。"""
-
-    id: str = Field(..., description="同步记录 ID")
-    status: str = Field(..., description="状态: queued | running | done | error")
-    started_at: UtcDatetime | None = Field(None, description="开始时间")
-    finished_at: UtcDatetime | None = Field(None, description="结束时间")
-    model_count: int = Field(0, description="同步后目录内在库模型数")
-    warnings: list[str] = Field(default_factory=list, description="同步告警")

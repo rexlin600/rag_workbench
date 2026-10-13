@@ -19,12 +19,9 @@ from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 import foundation.domains.ai_config.models  # noqa: F401  触发模型包聚合注册
-from foundation.domains.ai_config.models.catalog_sync import (
-    CatalogAlert,
-    ModelCatalogSyncLog,
-)
 from foundation.domains.ai_config.models.credential import Credential
 from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
+from foundation.domains.ai_config.models.graph_store import GraphStore
 from foundation.domains.ai_config.models.llm_config import LLMConfig
 from foundation.domains.ai_config.models.model_catalog import ModelCatalog
 from foundation.domains.ai_config.models.prompt_template import PromptTemplate
@@ -50,13 +47,12 @@ def _bigint_sqlite(type_, compiler, **kw):
 _DOMAIN_TABLES = [
     LLMConfig.__table__,
     EmbeddingConfig.__table__,
+    GraphStore.__table__,
     RerankConfig.__table__,
     VectorDatabase.__table__,
     WebSearchConfig.__table__,
     Credential.__table__,
     ModelCatalog.__table__,
-    ModelCatalogSyncLog.__table__,
-    CatalogAlert.__table__,
     ProviderProfile.__table__,
     PromptTemplate.__table__,
 ]

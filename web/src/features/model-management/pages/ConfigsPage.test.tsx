@@ -77,8 +77,6 @@ const catalogPage = {
   size: 100,
 }
 
-const sync = { id: 's1', status: 'done', finished_at: '2026-10-10T14:02:00Z', model_count: 1847 }
-
 vi.mock('@/api/generated/model-management/model-management', () => {
 const query = (body: unknown) => ({ data: { data: body }, isLoading: false, isFetching: false })
 const mutation = () => ({ isPending: false, mutate: vi.fn(), mutateAsync: vi.fn() })
@@ -91,9 +89,8 @@ return ({
   useListModels: vi.fn(() => query(catalogPage)),
   useListModelProviders: vi.fn(() => query([])),
   useListCredentials: vi.fn(() => query({ items: [], total: 0, page: 1, size: 100 })),
-  useGetLatestCatalogSync: vi.fn(() => query(sync)),
+  useListGraphStores: vi.fn(() => query({ items: [], total: 2, page: 1, size: 1 })),
   useGetModel: vi.fn(() => ({ data: undefined, isLoading: false })),
-  useCreateCatalogSync: mutation,
   useSetLlmConfigStatus: mutation,
   useSetEmbeddingConfigStatus: mutation,
   useSetRerankConfigStatus: mutation,
@@ -115,6 +112,10 @@ return ({
   useCreateVectorStore: mutation,
   useListVectorStoreTypes: vi.fn(() => query([])),
   useCreateWebSearchConfig: mutation,
+  useCreateGraphStore: mutation,
+  useUpdateGraphStore: mutation,
+  useDeleteGraphStore: mutation,
+  useTestGraphStoreConnection: mutation,
   useUpdateCredentialBindings: mutation,
   useUpdateVectorStore: mutation,
 })
@@ -143,15 +144,13 @@ function renderPage() {
 describe('ConfigsPage', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('渲染五类 Tab（路由参数驱动）与目录同步状态条', () => {
+  it('渲染六类 Tab（路由参数驱动）', () => {
     renderPage()
     expect(screen.getByRole('heading', { name: '模型配置' })).toBeInTheDocument()
-    for (const label of ['大模型', '嵌入模型', '重排序模型', '向量库', '网络搜索']) {
+    for (const label of ['大模型', '嵌入模型', '重排序模型', '向量库', '网络搜索', '图数据库']) {
       const tabs = screen.getAllByRole('button', { name: new RegExp(`^${label}`) })
       expect(tabs.length).toBeGreaterThanOrEqual(1)
     }
-    expect(screen.getByText(/上次目录同步/)).toBeInTheDocument()
-    expect(screen.getByText('1,847')).toBeInTheDocument()
   })
 
   it('大模型表格：目录快照带出 $/1M 价格、能力中文胶囊与操作列', () => {

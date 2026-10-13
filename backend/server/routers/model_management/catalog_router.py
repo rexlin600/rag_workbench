@@ -1,7 +1,7 @@
-"""模型目录路由（tag=model_management）：目录列表 / 详情 / 厂商级联 / 目录同步。
+"""模型目录路由（tag=model_management）：目录列表 / 详情 / 厂商级联。
 
 行为来源：``server/routers_legacy/ai_config/model_catalog_router.py``（WeKnora
-对齐的内置目录），改造为读写 cfg_model_catalog 三表（快照 / 同步台账 / 预警）。
+对齐的内置目录），改造为读写 sync_model_catalog / sync_provider_profile 两表。
 """
 
 from __future__ import annotations
@@ -15,13 +15,11 @@ from foundation.domains.ai_config.schemas.resp.catalog_resp import (
     CatalogModelItem,
     CatalogModelPage,
     CatalogProviderItem,
-    CatalogSyncItem,
 )
 from foundation.domains.ai_config.services.catalog_sync_service import (
     CAPABILITY_COLUMNS,
     CatalogSyncService,
     to_catalog_item,
-    to_sync_item,
 )
 from foundation.infra.database import get_session
 from server.routers.model_management.common_schemas import ErrorBody as ErrorResponse
@@ -51,7 +49,7 @@ async def listModels(
     paging: PaginationParams = Depends(pagination_deps(("model_key", "provider", "mode"))),
     session: AsyncSession = Depends(get_session),
 ) -> CatalogModelPage:
-    """分页查询目录快照（cfg_model_catalog，默认仅 active 条目）。"""
+    """分页查询目录快照（sync_model_catalog，默认仅 active 条目）。"""
     await CatalogSyncService(session).ensure_seeded()
 
     stmt = select(ModelCatalog).where(
@@ -121,50 +119,19 @@ async def getModel(
 @router.get(
     "/models/providers",
     operation_id="listModelProviders",
-    summary="模型厂商级联（cfg_provider_profile + 目录模型聚合）",
+    summary="模型厂商级联（sync_provider_profile + 目录模型聚合）",
     response_model=list[CatalogProviderItem],
     responses={"200": {"description": "成功"}, "default": _ERR},
 )
 async def listModelProviders(
+    mode: str | None = Query(None, description="模型类型过滤：只返回该类型下有可选模型的厂商"),
     session: AsyncSession = Depends(get_session),
 ) -> list[CatalogProviderItem]:
-    """厂商档案 → 「服务商 → 模型」级联数据（含目录首灌）。"""
+    """厂商档案 → 「服务商 → 模型」级联数据（含目录首灌）。
+
+    mode 给定时（llm/embedding/rerank），只返回该类型下确有目录模型的厂商；
+    每个厂商项带 api_base，供新建配置页选择厂商后自动带出。
+    """
     service = CatalogSyncService(session)
     await service.ensure_seeded()
-    return await service.list_providers()
-
-
-@router.post(
-    "/catalog/syncs",
-    operation_id="createCatalogSync",
-    summary="触发目录同步（内置 LiteLLM 目录，无网络依赖）",
-    status_code=202,
-    response_model=CatalogSyncItem,
-    responses={"202": {"description": "成功"}, "default": _ERR},
-)
-async def createCatalogSync(
-    session: AsyncSession = Depends(get_session),
-) -> CatalogSyncItem:
-    """从仓库内置目录同步 cfg_model_catalog；统计写 sync_log，缺口写 alerts。"""
-    service = CatalogSyncService(session)
-    log = await service.sync_catalog()
-    model_count = await service.model_count()
-    return to_sync_item(log, model_count=model_count)
-
-
-@router.get(
-    "/catalog/syncs/latest",
-    operation_id="getLatestCatalogSync",
-    summary="最近一次目录同步",
-    response_model=CatalogSyncItem,
-    responses={"200": {"description": "成功"}, "default": _ERR},
-)
-async def getLatestCatalogSync(
-    session: AsyncSession = Depends(get_session),
-) -> CatalogSyncItem:
-    """读取 cfg_model_catalog_sync_log 最新一条。"""
-    service = CatalogSyncService(session)
-    log = await service.latest_log()
-    if log is None:
-        raise not_found("目录同步记录", "latest")
-    return to_sync_item(log, model_count=(log.detail or {}).get("model_count", 0))
+    return await service.list_providers(mode=mode)

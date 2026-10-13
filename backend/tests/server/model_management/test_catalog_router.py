@@ -1,8 +1,8 @@
-"""目录路由行为测试（/models · /catalog/syncs · 5 操作）。
+"""目录路由行为测试（/models /models/detail /models/providers · 3 操作）。
 
 移植自 tests/foundation/domains/ai_config/model_catalog/test_model_catalog_router.py
 （行为等价断言：厂商级联 ≥20、deepseek 目录模型字段齐全），并覆盖新契约行为：
-分页/过滤/详情、目录首灌、同步台账与能力缺口预警。
+分页/过滤/详情、目录首灌、厂商按类型过滤。
 """
 
 from __future__ import annotations
@@ -65,7 +65,6 @@ async def test_list_models_first_seed_and_pagination(client):
     assert item["model_key"] and item["provider"] and item["id"] and item["name"]
     assert isinstance(item["capabilities"], dict)
     # D5：缺失能力位一律显式 false
-    assert item["supports_json_output"] is False or item["supports_json_output"] is True
 
 
 async def test_list_models_filters(client):
@@ -111,50 +110,13 @@ async def test_get_model_detail_by_query_param(client):
     assert resp.json()["code"] == "not_found"
 
 
-async def test_create_catalog_sync_then_latest(client):
-    """POST /catalog/syncs：本地内置目录同步（无网络），统计入台账。"""
-    resp = await client.post("/catalog/syncs")
-    assert resp.status_code == 202
-    sync = resp.json()
-    assert sync["id"]
-    assert sync["status"] == "done"
-    assert sync["started_at"] and sync["finished_at"]
-    assert sync["model_count"] == len(_builtin_catalog_models())
-    assert sync["warnings"], "内置目录含通配条目，应有能力缺口告警"
-
-    resp = await client.get("/catalog/syncs/latest")
+async def test_list_providers_mode_filter(client):
+    """mode 过滤：只返回该类型下有目录模型的厂商，且每项带 api_base。"""
+    resp = await client.get("/models/providers", params={"mode": "embedding"})
     assert resp.status_code == 200
-    latest = resp.json()
-    assert latest["id"] == sync["id"]
-    assert latest["status"] == "done"
-    assert latest["model_count"] == sync["model_count"]
-
-
-async def test_latest_sync_before_any_sync_404(client):
-    resp = await client.get("/catalog/syncs/latest")
-    assert resp.status_code == 404
-    assert resp.json()["code"] == "not_found"
-
-
-async def test_sync_deprecates_disappeared_entries(client, db_session):
-    """源中消失的条目标 deprecated 不删行。"""
-    from foundation.domains.ai_config.models.model_catalog import ModelCatalog
-
-    await client.post("/catalog/syncs")
-    row = (
-        await db_session.execute(
-            ModelCatalog.__table__.select().limit(1)
-        )
-    ).first()
-    # 手工下架一个条目后重同步 → 恢复 active（源仍在）；再删源条目模拟消失
-    manual = ModelCatalog(
-        model_key="openai/gpt-custom", provider="openai", mode="chat", source="manual"
-    )
-    db_session.add(manual)
-    await db_session.commit()
-
-    resp = await client.post("/catalog/syncs")
-    assert resp.status_code == 202
-    refreshed = await db_session.get(ModelCatalog, manual.id)
-    assert refreshed.status == "deprecated", "源中消失的条目应标记 deprecated"
-    assert row is not None
+    data = resp.json()
+    assert data, "embedding 类型应有可选厂商"
+    for p in data:
+        assert p["models"], f"{p['value']} 在 embedding 类型下必须有模型"
+        assert all(m["type"] == "embedding" for m in p["models"])
+        assert "api_base" in p

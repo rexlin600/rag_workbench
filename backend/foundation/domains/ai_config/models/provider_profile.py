@@ -1,7 +1,8 @@
-"""厂商档案 cfg_provider_profile（本地维护，不从渠道同步）。
+"""厂商档案 sync_provider_profile（同步数据，系统选厂商的唯一数据源）。
 
 种子 = 现 providers.json + 26 SVG；icon 列存 SVG 文件名，接口经
-``GET /models/providers`` 提供展示信息。
+``GET /models/providers`` 提供展示信息；api_base 等参数在选择厂商后
+由页面自动带出。
 """
 
 from datetime import datetime
@@ -15,7 +16,7 @@ from sqlmodel import Column, Field, SQLModel
 class ProviderProfile(SQLModel, table=True):
     """厂商档案表"""
 
-    __tablename__ = "cfg_provider_profile"
+    __tablename__ = "sync_provider_profile"
 
     provider: str = Field(
         max_length=128, primary_key=True, description="厂商标识（与 catalog.provider 对齐）"

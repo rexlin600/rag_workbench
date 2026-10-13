@@ -1,4 +1,4 @@
-"""model_management 域契约测试（BE-A2：目录/凭据/提示词，21 操作）。
+"""model_management 域契约测试（BE-A2：目录/凭据/提示词，19 操作）。
 
 口径同 ``scripts/check_contract_alignment.py``：占位符变量名忽略，
 显式状态码 + default 全量比对，operationId 一一对应。
@@ -61,7 +61,7 @@ def _draft_ops() -> dict[tuple[str, str], dict]:
 
 
 def test_domain_operation_count():
-    assert len(_draft_ops()) == 21
+    assert len(_draft_ops()) == 19
 
 
 def test_operations_match_draft(contract_app):

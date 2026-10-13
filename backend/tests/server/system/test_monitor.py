@@ -7,7 +7,6 @@
 - 事件：任务终态 + 目录同步台账 + 目录预警三源聚合，断言 level 过滤、排序、
   分页与 id 稳定性。
 
-目录两表（cfg_model_catalog_sync_log / cfg_catalog_alerts）为 JSONB 列，不能经
 SQLModel create_all 落 sqlite → 用原生 DDL 建表（事件服务也按原生 SQL 读）。
 """
 
@@ -38,22 +37,6 @@ def sync_db(monkeypatch, tmp_path):
         connect_args={"check_same_thread": False},
     )
     SQLModel.metadata.create_all(engine, tables=[PipelineJob.__table__, EvalRun.__table__])
-    # 目录两表：JSONB 列 → 原生 DDL（与生产 PG 列名一致）
-    with engine.begin() as conn:
-        conn.execute(text(
-            "CREATE TABLE IF NOT EXISTS cfg_model_catalog_sync_log ("
-            "id INTEGER PRIMARY KEY AUTOINCREMENT, source VARCHAR(64), "
-            "started_at TIMESTAMP, finished_at TIMESTAMP, status VARCHAR(32) DEFAULT 'running', "
-            "created_count INTEGER DEFAULT 0, updated_count INTEGER DEFAULT 0, "
-            "deprecated_count INTEGER DEFAULT 0, total_count INTEGER DEFAULT 0, "
-            "error TEXT, detail TEXT)"
-        ))
-        conn.execute(text(
-            "CREATE TABLE IF NOT EXISTS cfg_catalog_alerts ("
-            "id INTEGER PRIMARY KEY AUTOINCREMENT, kind VARCHAR(64), "
-            "model_key VARCHAR(256), severity VARCHAR(16), message TEXT, "
-            "detail TEXT, resolved BOOLEAN DEFAULT 0, resolved_at TIMESTAMP, created_at TIMESTAMP)"
-        ))
     factory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
     monkeypatch.setattr("foundation.infra.database.get_sync_db", factory)
     session = factory()
@@ -226,24 +209,6 @@ def _seed_events(sync_db):
         "job-fail", status="error",
         error="LLM 超时", updated_at=_NOW.replace(tzinfo=None) - timedelta(minutes=2),
     ))
-    sync_db.execute(text(
-        "INSERT INTO cfg_model_catalog_sync_log "
-        "(source, status, started_at, finished_at, created_count, updated_count) "
-        "VALUES ('litellm_json', 'success', :t1, :t1, 3, 5)"
-    ), {"t1": (_NOW - timedelta(minutes=5)).replace(tzinfo=None)})
-    sync_db.execute(text(
-        "INSERT INTO cfg_model_catalog_sync_log "
-        "(source, status, started_at, finished_at, created_count, error) "
-        "VALUES ('import_file', 'failed', :t1, :t1, 0, '文件解析失败')"
-    ), {"t1": (_NOW - timedelta(minutes=1)).replace(tzinfo=None)})
-    sync_db.execute(text(
-        "INSERT INTO cfg_catalog_alerts (kind, severity, message, created_at) "
-        "VALUES ('protocol_gap', 'warning', '缺少 tool_call 能力', :t)"
-    ), {"t": (_NOW - timedelta(minutes=4)).replace(tzinfo=None)})
-    sync_db.execute(text(
-        "INSERT INTO cfg_catalog_alerts (kind, severity, message, created_at) "
-        "VALUES ('source_down', 'error', '渠道不可达', :t)"
-    ), {"t": (_NOW - timedelta(seconds=30)).replace(tzinfo=None)})
     sync_db.commit()
 
 
@@ -253,15 +218,13 @@ async def test_events_merged_sorted_paginated(client, sync_db):
     resp = await client.get("/api/v1/system/events")
     assert resp.status_code == 200
     body = resp.json()
-    assert body["total"] == 6 and body["page"] == 1 and body["size"] == 20
+    assert body["total"] == 2 and body["page"] == 1 and body["size"] == 20
     events = body["items"]
-    assert len(events) == 6
-    # created_at 倒序（最新在前：30s 前的预警）
-    assert events[0]["source"] == "catalog:source_down"
+    assert len(events) == 2
+    # created_at 倒序（最新在前：2 分钟前的失败任务）
     assert events[0]["level"] == "error"
-    # 三源齐全
     sources = {e["source"] for e in events}
-    assert "pipeline" in sources and "catalog" in sources
+    assert sources == {"pipeline"}
     # 任务事件 level 映射：done → info / error → error
     levels = {e["message"]: e["level"] for e in events if e["source"] == "pipeline"}
     assert any(k.startswith("[graph]") and v == "info" for k, v in levels.items())
@@ -275,15 +238,15 @@ async def test_events_level_filter_and_paging(client, sync_db):
     resp = await client.get("/api/v1/system/events", params={"level": "error"})
     assert resp.status_code == 200
     body = resp.json()
-    assert body["total"] == 3
+    assert body["total"] == 1
     assert all(e["level"] == "error" for e in body["items"])
 
     resp = await client.get(
-        "/api/v1/system/events", params={"page": 2, "size": 2}
+        "/api/v1/system/events", params={"page": 2, "size": 1}
     )
     assert resp.status_code == 200
     body = resp.json()
-    assert body["total"] == 6 and body["page"] == 2 and len(body["items"]) == 2
+    assert body["total"] == 2 and body["page"] == 2 and len(body["items"]) == 1
 
 
 async def test_events_ids_stable_across_pages(client, sync_db):

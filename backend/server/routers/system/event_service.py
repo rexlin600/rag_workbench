@@ -1,12 +1,9 @@
 """系统事件派生（G6：无专表，从三个既有事实源聚合）。
 
 来源（BACKEND-DOMAIN-BRIEF §6 G6 裁决）：
-- studio_pipeline_jobs：终态任务（done → info / error → error）；
-- cfg_model_catalog_sync_log：目录同步台账（success → info / failed → error）；
-- cfg_catalog_alerts：目录预警（severity info/warning/error → info/warn/error）。
+- studio_pipeline_jobs：终态任务（done → info / error → error）。
 
 id 口径：来源键的 crc32 稳定散列（uuid 主键的事件需要整数 id，同一事件跨分页稳定）。
-目录两表用原生 SQL 读取（JSONB 列不落 sqlite 测试库，ORM 映射会在 sqlite DDL 失败）。
 """
 
 from __future__ import annotations
@@ -82,77 +79,8 @@ def _collect_job_events(sync_db, window: int) -> list[SystemEvent]:
     return out
 
 
-def _collect_sync_log_events(sync_db, window: int) -> list[SystemEvent]:
-    """目录同步事件（cfg_model_catalog_sync_log，原生 SQL）。"""
-    out: list[SystemEvent] = []
-    try:
-        rows = sync_db.execute(
-            text(
-                "SELECT id, source, status, created_count, updated_count, "
-                "deprecated_count, error, COALESCE(finished_at, started_at) AS at "
-                "FROM cfg_model_catalog_sync_log "
-                "ORDER BY COALESCE(finished_at, started_at) DESC LIMIT :window"
-            ),
-            {"window": window},
-        ).mappings().all()
-    except Exception as e:
-        logger.warning("[系统事件] 目录同步事件读取失败: %s", e)
-        return out
-    for row in rows:
-        message = (
-            f"[catalog] 目录同步 {row['source']} {row['status']}"
-            f"（+{row['created_count']} ~{row['updated_count']} -{row['deprecated_count']}）"
-        )
-        if row["status"] == "failed" and row["error"]:
-            message += f"：{str(row['error'])[:200]}"
-        at = _as_utc(row["at"])
-        out.append(
-            SystemEvent(
-                id=_event_id("catalog-sync", row["id"]),
-                level="error" if row["status"] == "failed" else "info",
-                source="catalog",
-                message=message,
-                created_at=at or datetime.now(timezone.utc),
-            )
-        )
-    return out
-
-
-def _collect_alert_events(sync_db, window: int) -> list[SystemEvent]:
-    """目录预警事件（cfg_catalog_alerts，原生 SQL）。"""
-    severity_map = {"info": "info", "warning": "warn", "error": "error"}
-    out: list[SystemEvent] = []
-    try:
-        rows = sync_db.execute(
-            text(
-                "SELECT id, kind, severity, message, created_at "
-                "FROM cfg_catalog_alerts ORDER BY created_at DESC LIMIT :window"
-            ),
-            {"window": window},
-        ).mappings().all()
-    except Exception as e:
-        logger.warning("[系统事件] 目录预警事件读取失败: %s", e)
-        return out
-    for row in rows:
-        at = _as_utc(row["created_at"])
-        out.append(
-            SystemEvent(
-                id=_event_id("catalog-alert", row["id"]),
-                level=severity_map.get(str(row["severity"]), "warn"),
-                source=f"catalog:{row['kind']}",
-                message=str(row["message"]),
-                created_at=at or datetime.now(timezone.utc),
-            )
-        )
-    return out
-
-
 def _collect_events(sync_db, window: int) -> list[SystemEvent]:
-    events = (
-        _collect_job_events(sync_db, window)
-        + _collect_sync_log_events(sync_db, window)
-        + _collect_alert_events(sync_db, window)
-    )
+    events = _collect_job_events(sync_db, window)
     events.sort(key=lambda e: (e.created_at, e.id), reverse=True)
     return events
 
