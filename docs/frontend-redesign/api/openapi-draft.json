@@ -6558,8 +6558,7 @@
           "is_current",
           "retrieval_config",
           "context_config",
-          "created_at",
-          "knowledge_bases"
+          "created_at"
         ],
         "properties": {
           "id": {
@@ -6596,12 +6595,16 @@
             "format": "date-time",
             "description": "创建时间"
           },
-          "knowledge_bases": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LibraryRef"
-            },
-            "description": "挂接知识库（组合标识，召回时多库分组 RRF 融合）"
+          "kb_filter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PresetKBFilter"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "知识库能力过滤；null = 任意知识库"
           }
         }
       },
@@ -6631,12 +6634,16 @@
           "context_config": {
             "$ref": "#/components/schemas/PresetContextConfig"
           },
-          "knowledge_bases": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LibraryRef"
-            },
-            "description": "挂接知识库（组合标识，召回时多库分组 RRF 融合）"
+          "kb_filter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PresetKBFilter"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "知识库能力过滤；null = 任意知识库"
           }
         }
       },
@@ -6646,8 +6653,7 @@
         "required": [
           "name",
           "retrieval_config",
-          "context_config",
-          "knowledge_bases"
+          "context_config"
         ],
         "properties": {
           "name": {
@@ -6668,12 +6674,16 @@
           "context_config": {
             "$ref": "#/components/schemas/PresetContextConfig"
           },
-          "knowledge_bases": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LibraryRef"
-            },
-            "description": "挂接知识库（组合标识，召回时多库分组 RRF 融合）"
+          "kb_filter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PresetKBFilter"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "知识库能力过滤；null = 任意知识库"
           }
         }
       },
@@ -6704,14 +6714,19 @@
           "context_config": {
             "$ref": "#/components/schemas/PresetContextConfig"
           },
-          "knowledge_bases": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LibraryRef"
-            },
-            "description": "挂接知识库（组合标识，召回时多库分组 RRF 融合）"
+          "kb_filter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PresetKBFilter"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "知识库能力过滤；null = 任意知识库"
           }
-        }
+        },
+        "required": []
       },
       "MiddlewareStatus": {
         "type": "object",
@@ -11072,6 +11087,17 @@
                   "null"
                 ],
                 "format": "date-time"
+              },
+              "id": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "studio_collection_metadata.id（登记缺失为 null）"
+              },
+              "graph_built": {
+                "type": "boolean",
+                "description": "该集合是否已有已完成的图谱产物（kb_filter 能力位）"
               }
             }
           }
@@ -12346,6 +12372,46 @@
             "description": "缓存读单价 $/1M tokens"
           }
         }
+      },
+      "PresetKBFilter": {
+        "type": "object",
+        "description": "知识库能力过滤（WeKnora kb_filter 口径）：预设不钦定具体知识库，只约束可搭配库的能力位。能力位：hybrid（混合索引）、graph（已完成图谱产物）。全部谓词为空 = 任意知识库。",
+        "properties": {
+          "any_of": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "hybrid",
+                "graph"
+              ]
+            },
+            "description": "至少具备其中一项能力"
+          },
+          "all_of": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "hybrid",
+                "graph"
+              ]
+            },
+            "description": "必须具备全部能力"
+          },
+          "none_of": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "hybrid",
+                "graph"
+              ]
+            },
+            "description": "不得具备其中任何能力"
+          }
+        },
+        "additionalProperties": false
       }
     }
   },

@@ -195,6 +195,34 @@ services:
     networks:
       - rag-network
 
+  # ---------------------------------------------------------------------------
+  # 文档解析对象存储（档 B：PARSING__MODE=grpc 时的 storage_key 来源；
+  # 档 A 默认不启动——属 compose profile "tier-b"，--profile tier-b 时启用。
+  # 与 Milvus 内部 minio 相互独立：独立实例、独立端口与数据卷）
+  # ---------------------------------------------------------------------------
+  doc-storage:
+    image: quay.io/minio/minio:RELEASE.2024-12-18T13-15-44Z
+    container_name: rag-doc-storage
+    restart: unless-stopped
+    profiles:
+      - tier-b
+    environment:
+      MINIO_ROOT_USER: ${PARSING__STORAGE_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${PARSING__STORAGE_SECRET_KEY:-minioadmin}
+    ports:
+      - "${PARSING__STORAGE_PORT:-9000}:9000"
+      - "${PARSING__STORAGE_CONSOLE_PORT:-9002}:9001"
+    volumes:
+      - doc_storage_data:/data
+    command: minio server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - rag-network
+
 volumes:
   postgres_data:
     name: rag_postgres_data
@@ -212,6 +240,8 @@ volumes:
     name: rag_milvus_minio_data
   milvus_data:
     name: rag_milvus_data
+  doc_storage_data:
+    name: rag_doc_storage_data
 
 networks:
   rag-network:
