@@ -13,8 +13,8 @@ EXPECTED = {
     "model_management": 50,
     "pipeline": 28,
     "graph": 15,
-    "qa": 6,
-    "eval": 13,
+    "qa": 5,
+    "eval": 14,
     "G1 · qa 会话": 5,
     "G2 · 凭据库": 8,
     "G3 · 文档统一视图": 1,
@@ -26,8 +26,8 @@ DOMAINS = {
     "model_management": 58,
     "pipeline": 30,
     "graph": 15,
-    "qa": 17,
-    "eval": 13,
+    "qa": 16,
+    "eval": 14,
     "system": 3,
 }
 P0_DOMAINS = {
@@ -95,7 +95,6 @@ def main():
     assert len(ids) == len(set(ids)), "Duplicate operationId"
     assert all(not operation_id.startswith("base_") for operation_id in ids), \
         "Base operations must have stable, semantic operationIds"
-    assert paths["/qa/orchestration/flow"]["get"].get("deprecated") is True
     model_detail = paths["/models/detail"]["get"]
     assert any(parameter.get("name") == "model_key"
                and parameter.get("in") == "query"
@@ -117,7 +116,7 @@ def main():
     }, "QA JSON response must expose answer and session IDs"
     qa_request = spec["components"]["schemas"]["QaAnswerRequest"]
     assert set(qa_request["required"]) == {"question"}
-    assert {"session_id", "preset_id", "library_ids", "model_key", "runtime_overrides",
+    assert {"session_id", "preset_id", "libraries", "model_key", "runtime_overrides",
             "attachment_file_ids"} <= set(
         qa_request["properties"]
     ), "QA request is missing workbench selections"

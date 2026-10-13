@@ -87,5 +87,5 @@ class QAConfigDefaults(QAConfigDefaultsBase, table=True):
     )
 
     __table_args__ = (
-        UniqueConstraint("name", name="uk_rag_qa_config_name"),
+        UniqueConstraint("name", name="uk_cfg_qa_config_name"),
     )

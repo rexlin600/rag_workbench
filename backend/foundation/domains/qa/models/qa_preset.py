@@ -1,4 +1,4 @@
-"""问答模版表 rag_qa_presets（R2 迭代：模版独立存储，脱离 answer_llm_config JSONB）。
+"""问答模版表 cfg_qa_presets（R2 迭代：模版独立存储，脱离 cfg_qa_config.answer_llm_config JSONB）。
 
 - is_system：系统预置模版（迁移种子生成），不可编辑、不可删除（服务层 409）
 - is_current：全局唯一当前模版（同事务内互斥切换）
@@ -17,7 +17,7 @@ from sqlmodel import Column, Field, SQLModel
 class QaPreset(SQLModel, table=True):
     """问答模版（行即全量四节配置：基本信息 / 知识库 / 检索 / 上下文）"""
 
-    __tablename__ = "rag_qa_presets"
+    __tablename__ = "cfg_qa_presets"
 
     id: Optional[int] = Field(
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)

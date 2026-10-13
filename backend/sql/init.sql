@@ -2,8 +2,8 @@
 -- 由 scripts/backup.sh 根据当前数据库生成
 -- 先跑 schema.sql，再跑本文件。
 -- 仅纳入目录/配置类表：cfg_*、studio_document_loaders、studio_chunking_strategies、
---   rag_qa_config_defaults、graph_schema_type。
--- 不含 eval_*、rag_llm_cache、studio_pipeline_*、studio_collection_metadata、
+--   cfg_qa_config、graph_schema_type。
+-- 不含 eval_*、graph_llm_cache、studio_pipeline_*、studio_collection_metadata、
 --   graph_build_state 及 rag_vectors 集合表等运行时/易失数据。
 -- graph_schema_type 仅导出预设词表包（collection_name=''），
 --   按集合维护的用户词表属于运行态数据，不入种子。
@@ -303,8 +303,6 @@ INSERT INTO public.cfg_web_search_config (id, provider, provider_display_name, c
 
 INSERT INTO public.cfg_web_search_config (id, provider, provider_display_name, config_name, api_key_env, base_url, parameters, is_enabled, description, created_at, updated_at, deleted_flag, credential_id, api_key_cipher) VALUES (5, 'Bailian', '阿里云百炼 (IQS)', '阿里云 IQS 默认', 'BAILIAN_IQS_API_KEY', 'https://cloud-iqs.aliyuncs.com/search/genericSearch', '{"timeRange": "NoLimit"}', false, '阿里云百炼 IQS 通用搜索 - 阿里云提供的企业级 Web搜索能力，适合生产环境', '2026-01-01 08:00:00', '2026-01-01 08:00:00', false, NULL, NULL);
 
-INSERT INTO public.db_schema_version (version, updated_at) VALUES (3, '2026-10-13 14:39:06.711897+08');
-
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at) VALUES (16, '', 'entity', '机构部门', '组织的内设机构或下属单位', '["外交部", "国家发改委"]', '[]', '[]', 'preset', false, false, 'news', false, 16, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at) VALUES (17, '', 'entity', '政策法规', '政策、法规、通知、意见', '["《关于促进民营经济发展壮大的意见》"]', '[]', '[]', 'preset', false, false, 'news', false, 17, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
@@ -429,8 +427,6 @@ INSERT INTO public.graph_schema_type (id, collection_name, kind, label, descript
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at) VALUES (85, '', 'entity', '依赖库', '第三方库、框架、中间件', '["FastAPI", "Milvus"]', '[]', '[]', 'preset', false, false, 'tech', false, 94, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
-INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at) VALUES (86, '', 'entity', '数据表', '数据库表或数据结构', '["rag_llm_cache"]', '[]', '[]', 'preset', false, false, 'tech', false, 95, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
-
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at) VALUES (87, '', 'entity', '部署环境', '运行环境、集群、区域', '["生产环境"]', '[]', '[]', 'preset', false, false, 'tech', false, 96, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at) VALUES (88, '', 'relation', '依赖', '组件依赖组件或依赖库', '[]', '["组件服务"]', '["组件服务", "依赖库"]', 'preset', false, false, 'tech', false, 98, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
@@ -521,13 +517,13 @@ INSERT INTO public.graph_schema_type (id, collection_name, kind, label, descript
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at) VALUES (15, '', 'relation', '处于', '事件/物品/人物所属时期', '[]', '["事件", "物品", "人物"]', '["时期"]', 'preset', true, false, 'base', true, 15, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.930831');
 
+INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at) VALUES (86, '', 'entity', '数据表', '数据库表或数据结构', '["graph_llm_cache"]', '[]', '[]', 'preset', false, false, 'tech', false, 95, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
+
 INSERT INTO public.qa_chat_sessions (id, title, pinned, message_count, created_at, updated_at, deleted_flag) VALUES (1, '冒烟测试', false, 0, '2026-10-13 12:55:03.374396', '2026-10-13 12:55:30.19958', true);
 
 INSERT INTO public.qa_chat_sessions (id, title, pinned, message_count, created_at, updated_at, deleted_flag) VALUES (2, '测试联调：请用一句话说明什么是知识图谱。', false, 0, '2026-10-13 13:35:54.471035', '2026-10-13 13:36:28.894393', true);
 
 INSERT INTO public.qa_chat_sessions (id, title, pinned, message_count, created_at, updated_at, deleted_flag) VALUES (3, '你是谁', false, 0, '2026-10-13 13:54:59.360074', '2026-10-13 13:54:59.360074', false);
-
-INSERT INTO public.rag_qa_config_defaults (id, name, description, answer_llm_config, fast_llm_config, retrieval_config, rewrite_scene, is_active, created_at, updated_at, deleted_flag, knowledge_base) VALUES (3, '默认配置', NULL, '{"llm_config_id": 16, "llm_parameters": {}, "prompt_template_id": 5, "prompt_template_mode": "system"}', '{"eval": {"llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {"enable_thinking": true, "thinking_budget": 8192, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 128000, "temperature": 0}}, "prompt_template_id": 71}, "intent": {"llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "prompt_template_id": 64}, "graph_extract": {"llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {"enable_thinking": false, "thinking_budget": 4096, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 128000, "temperature": 0}}, "prompt_template_id": 72}, "prompt_optimize": {"llm_config_id": 15, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "prompt_template_id": 68}}', '{"top_k": 20, "graph_id": null, "retrieve_n": 50, "graph_store": "neo4j", "dense_weight": 1.0, "mode_routing": null, "rerank_top_n": 20, "enable_rerank": true, "rewrite_scene": {"enabled": true, "llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "max_query_chars": 1000, "prompt_template_id": 65, "prompt_template_mode": "system"}, "sparse_weight": 1.0, "graph_max_hops": 2, "retrieval_mode": "mix", "query_decompose": null, "rerank_model_id": 1, "adaptive_routing": null, "rerank_threshold": 0.5, "parent_max_tokens": 8000, "graph_result_limit": 20, "parent_inject_mode": "full", "sparse_quota_terms": 3, "sparse_quota_top_k": 3, "graph_source_enrich": true, "web_search_fallback": null, "enable_hybrid_search": true, "parent_window_tokens": 600, "similarity_threshold": 0.3, "enable_graph_retrieve": true, "enable_parent_context": false, "graph_text_unit_top_k": 6, "inject_parent_content": true, "graph_mix_inject_quota": 8, "graph_bridge_embed_rank": true, "hybrid_fallback_strategy": "dense_only", "graph_edge_type_allowlist": [], "graph_global_inject_quota": 6, "graph_global_result_limit": 16, "graph_global_vector_top_k": 32, "graph_source_enrich_top_k": 12, "graph_bridge_candidate_limit": 200, "graph_source_enrich_max_chars": 800}', '{"enabled": true, "llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {}, "default_parameters": {}}, "max_query_chars": 1000, "prompt_template_id": 65, "prompt_template_mode": "system"}', true, '2026-06-10 17:10:56.348406', '2026-10-08 17:12:16.280221', false, '{"provider": "milvus", "dimension": 1024, "vector_db_name": "Milvus", "collection_name": "story_fanren", "collection_names": ["knowledge_news"], "embedding_config_id": 1}');
 
 INSERT INTO public.studio_chunking_strategies (id, strategy_code, category, display_name, icon, class_path, description, use_cases, parameters, is_enable, created_at, updated_at, deleted_flag) VALUES (2, 'semantic', 'semantic', '语义切块', '🧠', 'langchain_experimental.text_splitter.SemanticChunker', '基于语义相似度进行智能切块，自动识别语义边界，保持内容连贯性。', '["长篇文章", "学术论文", "技术文档", "法律文书"]', '[{"name": "embedding_model", "type": "string", "label": "嵌入模型", "widget": "select", "default": null, "required": true}]', true, '2026-01-10 22:25:28', '2026-01-11 18:01:54', false);
 
@@ -1183,10 +1179,8 @@ SELECT setval(pg_get_serial_sequence('public.cfg_prompt_template', 'id'), COALES
 SELECT setval(pg_get_serial_sequence('public.cfg_rerank_config', 'id'), COALESCE((SELECT MAX(id) FROM public.cfg_rerank_config), 1), true);
 SELECT setval(pg_get_serial_sequence('public.cfg_vector_database', 'id'), COALESCE((SELECT MAX(id) FROM public.cfg_vector_database), 1), true);
 SELECT setval(pg_get_serial_sequence('public.cfg_web_search_config', 'id'), COALESCE((SELECT MAX(id) FROM public.cfg_web_search_config), 1), true);
-SELECT setval(pg_get_serial_sequence('public.db_schema_version', 'id'), COALESCE((SELECT MAX(id) FROM public.db_schema_version), 1), true);
 SELECT setval(pg_get_serial_sequence('public.graph_schema_type', 'id'), COALESCE((SELECT MAX(id) FROM public.graph_schema_type), 1), true);
 SELECT setval(pg_get_serial_sequence('public.qa_chat_sessions', 'id'), COALESCE((SELECT MAX(id) FROM public.qa_chat_sessions), 1), true);
-SELECT setval(pg_get_serial_sequence('public.rag_qa_config_defaults', 'id'), COALESCE((SELECT MAX(id) FROM public.rag_qa_config_defaults), 1), true);
 SELECT setval(pg_get_serial_sequence('public.studio_chunking_strategies', 'id'), COALESCE((SELECT MAX(id) FROM public.studio_chunking_strategies), 1), true);
 SELECT setval(pg_get_serial_sequence('public.studio_document_loaders', 'id'), COALESCE((SELECT MAX(id) FROM public.studio_document_loaders), 1), true);
 SELECT setval(pg_get_serial_sequence('public.sync_model_catalog', 'id'), COALESCE((SELECT MAX(id) FROM public.sync_model_catalog), 1), true);

@@ -91,7 +91,10 @@ _MIGRATION_INFO_ATTEMPTS = 2
 
 # 启动增量迁移涉及的表：init_db 每次启动先做列存在性预检，
 # 列已存在（绝大多数重启）时完全跳过对应 ALTER，避免 ACCESS EXCLUSIVE 锁排队
-_MIGRATION_TABLES = ("eval_runs", "eval_run_items", "studio_pipeline_artifacts")
+_MIGRATION_TABLES = (
+    "eval_runs", "eval_run_items", "studio_pipeline_artifacts",
+    "graph_schema_type",
+)
 
 
 async def _load_column_guard(conn):
@@ -272,9 +275,20 @@ async def _init_schema(is_pg: bool) -> None:
                                          "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS claimed_at timestamp")
                     await _ensure_column(conn, column_guard, "public.eval_runs", "heartbeat_at",
                                          "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS heartbeat_at timestamp")
+                    # 评测运行取消（用户决策 #7）：POST /eval/runs/{id}/cancel 置位，
+                    # worker 在题间/评分前检查该标志并落 canceled 终态
+                    await _ensure_column(conn, column_guard, "public.eval_runs", "cancel_requested",
+                                         "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS cancel_requested boolean NOT NULL DEFAULT false")
                 except Exception as e:
                     degraded.append("评测领取列")
                     logger.warning("[数据库] 补齐评测 worker 领取列失败 错误=%s", e)
+                # 图谱词表展示配置（P1-10）：类型颜色/形状入库，跨设备一致
+                try:
+                    await _ensure_column(conn, column_guard, "public.graph_schema_type", "display_config",
+                                         "ALTER TABLE public.graph_schema_type ADD COLUMN IF NOT EXISTS display_config jsonb")
+                except Exception as e:
+                    degraded.append("词表展示配置列")
+                    logger.warning("[数据库] 补齐 graph_schema_type.display_config 失败 错误=%s", e)
                 # 登记表"进行中"行：status/job_id/error_message；doc_id/file_path 放宽可空
                 # （processing 占位行尚无产物文件与 doc_id，完成时回填）
                 try:
@@ -430,6 +444,45 @@ async def _init_schema(is_pg: bool) -> None:
                 except Exception as e:
                     degraded.append("图谱种子")
                     logger.warning("[数据库] 初始化图谱抽取提示词种子或补齐绑定失败 错误=%s", e)
+
+                # 系统预置问答模版种子（cfg_qa_presets；is_system=1 不可编辑删除，幂等 NOT EXISTS）
+                # 注意：JSON 字面量含 ":10" 会被 text() 误判绑定参数，用 exec_driver_sql 直通
+                try:
+                    await conn.exec_driver_sql("""
+                        INSERT INTO public.cfg_qa_presets
+                            (name, description, enabled, is_current, is_system,
+                             knowledge_bases, retrieval_config, context_config, deleted_flag)
+                        SELECT * FROM (VALUES
+                            ('通用问答', '日常知识问答默认模版：hybrid 混合检索，精度与召回均衡', true, true, true,
+                             '[{"provider":"","db":"","collection":""}]'::jsonb,
+                             '{"retrieve_n":10,"top_k":5,"similarity_threshold":0.5,"retrieval_mode":"hybrid","enable_rerank":true}'::jsonb,
+                             '{"enable_parent_context":true,"inject_parent_content":true,"parent_inject_mode":"window","parent_window_tokens":600,"parent_max_tokens":8000}'::jsonb,
+                             false),
+                            ('幻觉敏感', '对抗性与桥接类问题推荐：mix 全路径检索，图证据抗幻觉（新闻/事实类语料定论）', true, false, true,
+                             '[]'::jsonb,
+                             '{"retrieve_n":12,"top_k":6,"similarity_threshold":0.4,"retrieval_mode":"mix","enable_rerank":true}'::jsonb,
+                             '{"enable_parent_context":true,"inject_parent_content":true,"parent_inject_mode":"window","parent_window_tokens":600,"parent_max_tokens":8000}'::jsonb,
+                             false),
+                            ('快速问答', '低延迟优先：vector 稠密直检，关闭重排', true, false, true,
+                             '[]'::jsonb,
+                             '{"retrieve_n":8,"top_k":4,"similarity_threshold":0.5,"retrieval_mode":"vector","enable_rerank":false}'::jsonb,
+                             '{"enable_parent_context":false,"inject_parent_content":true,"parent_inject_mode":"window","parent_window_tokens":600,"parent_max_tokens":8000}'::jsonb,
+                             false)
+                        ) AS seed(name, description, enabled, is_current, is_system,
+                                  knowledge_bases, retrieval_config, context_config, deleted_flag)
+                        WHERE NOT EXISTS (
+                            SELECT 1 FROM public.cfg_qa_presets WHERE is_system = true
+                        )
+                    """)
+                    # 恰好一个当前模版：无任何 is_current 时回退到「通用问答」系统模版
+                    await conn.execute(text("""
+                        UPDATE public.cfg_qa_presets SET is_current = true
+                        WHERE is_system = true AND name = '通用问答'
+                          AND NOT EXISTS (SELECT 1 FROM public.cfg_qa_presets WHERE is_current = true)
+                    """))
+                except Exception as e:
+                    degraded.append("系统问答模版种子")
+                    logger.warning("[数据库] 初始化系统问答模版种子失败 错误=%s", e)
 
                 # M2a/M2d（v2）：模型配置表凭据列——api_key_cipher / model_key / protocol / credential_id。
                 # 新表（目录三表、凭据、厂商档案、图库连接、用量台账、会话/消息）由 create_all 建表。

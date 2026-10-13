@@ -664,15 +664,6 @@
             "$ref": "#/components/parameters/Sort"
           },
           {
-            "name": "library_id",
-            "in": "query",
-            "required": false,
-            "description": "按知识库过滤",
-            "schema": {
-              "type": "integer"
-            }
-          },
-          {
             "name": "status",
             "in": "query",
             "required": false,
@@ -688,6 +679,33 @@
                 "failed"
               ]
             }
+          },
+          {
+            "name": "provider",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "按向量库供应商标识过滤"
+          },
+          {
+            "name": "db",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "按向量库数据库名过滤"
+          },
+          {
+            "name": "collection",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "按 collection 名过滤"
           }
         ],
         "responses": {
@@ -733,9 +751,8 @@
                     "format": "binary",
                     "description": "上传文件（15 类 loader 支持格式）"
                   },
-                  "library_id": {
-                    "type": "integer",
-                    "description": "归属知识库（可选）"
+                  "library": {
+                    "$ref": "#/components/schemas/LibraryRef"
                   }
                 }
               }
@@ -4791,33 +4808,6 @@
         "x-source": "rag_graph_router.py mode_availability"
       }
     },
-    "/qa/orchestration/flow": {
-      "get": {
-        "tags": [
-          "qa"
-        ],
-        "operationId": "getQaOrchestrationFlow",
-        "summary": "编排图数据",
-        "x-contract-status": "proposed",
-        "deprecated": true,
-        "responses": {
-          "200": {
-            "description": "成功",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OrchestrationFlow"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/ValidationError"
-          }
-        },
-        "x-source": "backend/server/routers/qa/rag_graph_router.py build_flow_data；deprecated"
-      }
-    },
     "/eval/sets": {
       "get": {
         "tags": [
@@ -5533,6 +5523,62 @@
         ],
         "x-contract-status": "proposed",
         "x-source": "server/routers/model_management/graph_store_router.py + 模型维度收敛（图数据库 Tab）"
+      }
+    },
+    "/eval/runs/{run_id}/cancel": {
+      "post": {
+        "tags": [
+          "eval"
+        ],
+        "summary": "取消评测运行",
+        "description": "请求取消评测运行（用户决策 #7，P1）：pending 立即置 canceled；执行中由 worker 在题间/评分前检查 cancel_requested 落 canceled 终态；终态运行返回 409。",
+        "operationId": "cancelEvalRun",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "取消请求已受理（或已是 canceled）"
+          },
+          "404": {
+            "description": "未找到",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "运行已终态，无法取消",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
       }
     }
   },
@@ -6317,8 +6363,8 @@
           "chunk_count",
           "vector_count",
           "entity_count",
-          "library_id",
-          "created_at"
+          "created_at",
+          "library"
         ],
         "properties": {
           "id": {
@@ -6402,10 +6448,6 @@
             ],
             "description": "Milvus collection 指针（最新 artifact），未入库为 null"
           },
-          "library_id": {
-            "type": "integer",
-            "description": "归属知识库 ID"
-          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -6459,6 +6501,9 @@
             },
             "additionalProperties": true,
             "description": "瞬时任务进度；列表聚合时覆盖静态到达态的显示进度"
+          },
+          "library": {
+            "$ref": "#/components/schemas/LibraryRef"
           }
         }
       },
@@ -6513,8 +6558,8 @@
           "is_current",
           "retrieval_config",
           "context_config",
-          "knowledge_base_ids",
-          "created_at"
+          "created_at",
+          "knowledge_bases"
         ],
         "properties": {
           "id": {
@@ -6546,17 +6591,17 @@
           "context_config": {
             "$ref": "#/components/schemas/PresetContextConfig"
           },
-          "knowledge_base_ids": {
-            "type": "array",
-            "items": {
-              "type": "integer"
-            },
-            "description": "挂接知识库 ID 列表"
-          },
           "created_at": {
             "type": "string",
             "format": "date-time",
             "description": "创建时间"
+          },
+          "knowledge_bases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryRef"
+            },
+            "description": "挂接知识库（组合标识，召回时多库分组 RRF 融合）"
           }
         }
       },
@@ -6586,12 +6631,12 @@
           "context_config": {
             "$ref": "#/components/schemas/PresetContextConfig"
           },
-          "knowledge_base_ids": {
+          "knowledge_bases": {
             "type": "array",
             "items": {
-              "type": "integer"
+              "$ref": "#/components/schemas/LibraryRef"
             },
-            "default": []
+            "description": "挂接知识库（组合标识，召回时多库分组 RRF 融合）"
           }
         }
       },
@@ -6602,7 +6647,7 @@
           "name",
           "retrieval_config",
           "context_config",
-          "knowledge_base_ids"
+          "knowledge_bases"
         ],
         "properties": {
           "name": {
@@ -6623,11 +6668,12 @@
           "context_config": {
             "$ref": "#/components/schemas/PresetContextConfig"
           },
-          "knowledge_base_ids": {
+          "knowledge_bases": {
             "type": "array",
             "items": {
-              "type": "integer"
-            }
+              "$ref": "#/components/schemas/LibraryRef"
+            },
+            "description": "挂接知识库（组合标识，召回时多库分组 RRF 融合）"
           }
         }
       },
@@ -6658,11 +6704,12 @@
           "context_config": {
             "$ref": "#/components/schemas/PresetContextConfig"
           },
-          "knowledge_base_ids": {
+          "knowledge_bases": {
             "type": "array",
             "items": {
-              "type": "integer"
-            }
+              "$ref": "#/components/schemas/LibraryRef"
+            },
+            "description": "挂接知识库（组合标识，召回时多库分组 RRF 融合）"
           }
         }
       },
@@ -11196,11 +11243,7 @@
             ]
           },
           "cost": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "additionalProperties": true
+            "$ref": "#/components/schemas/CatalogModelCost"
           },
           "source": {
             "type": "string"
@@ -11572,6 +11615,30 @@
               "promoted",
               "deprecated"
             ]
+          },
+          "display_config": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "展示配置（P1-10）：图谱探索页类型颜色/形状，入库跨设备一致",
+            "properties": {
+              "color": {
+                "type": "string",
+                "description": "节点/边颜色（CSS 颜色值）"
+              },
+              "shape": {
+                "type": "string",
+                "enum": [
+                  "circle",
+                  "rect",
+                  "diamond",
+                  "triangle",
+                  "none"
+                ],
+                "description": "节点形状；关系类型为 none"
+              }
+            }
           }
         },
         "required": [
@@ -11677,6 +11744,30 @@
             "type": "integer",
             "title": "Sort Order",
             "default": 0
+          },
+          "display_config": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "展示配置（P1-10）：图谱探索页类型颜色/形状，入库跨设备一致",
+            "properties": {
+              "color": {
+                "type": "string",
+                "description": "节点/边颜色（CSS 颜色值）"
+              },
+              "shape": {
+                "type": "string",
+                "enum": [
+                  "circle",
+                  "rect",
+                  "diamond",
+                  "triangle",
+                  "none"
+                ],
+                "description": "节点形状；关系类型为 none"
+              }
+            }
           }
         },
         "type": "object",
@@ -11903,16 +11994,6 @@
             "minimum": 1,
             "description": "所选模版 ID；省略时使用当前模版"
           },
-          "library_ids": {
-            "type": "array",
-            "items": {
-              "type": "integer",
-              "minimum": 1
-            },
-            "minItems": 1,
-            "uniqueItems": true,
-            "description": "本次覆盖模版知识库列表；ID 为 studio_collection_metadata.id"
-          },
           "model_key": {
             "type": "string",
             "minLength": 1,
@@ -11938,6 +12019,13 @@
             },
             "uniqueItems": true,
             "description": "P1-01：复用 POST /pipeline/files/uploads 返回的 file_id；服务端校验上传者及允许的文件类型后作为本次问答附件。"
+          },
+          "libraries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryRef"
+            },
+            "description": "本次覆盖模版知识库（组合标识）；省略时用模版挂接或默认编排"
           }
         },
         "additionalProperties": false
@@ -11982,7 +12070,7 @@
           }
         },
         "additionalProperties": false,
-        "description": "原型上下文节；持久化时并入 rag_qa_config_defaults.retrieval_config 对应字段。"
+        "description": "原型上下文节；持久化时并入 cfg_qa_config.retrieval_config 对应字段。"
       },
       "PresetRetrievalConfig": {
         "type": "object",
@@ -12208,6 +12296,54 @@
           },
           "size": {
             "type": "integer"
+          }
+        }
+      },
+      "LibraryRef": {
+        "type": "object",
+        "description": "库组合标识（D2：向量库 + collection 组合，非单一 id）；ref_key = provider::db::collection",
+        "required": [
+          "collection"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "default": "",
+            "description": "向量库供应商标识（空 = 内置 pgvector）"
+          },
+          "db": {
+            "type": "string",
+            "default": "",
+            "description": "向量库数据库名"
+          },
+          "collection": {
+            "type": "string",
+            "description": "collection 名"
+          }
+        }
+      },
+      "CatalogModelCost": {
+        "type": "object",
+        "description": "目录计费快照（单位统一 $/1M tokens 单源，用户决策 #5；由 per-token 原生单价 ×1e6 换算）",
+        "required": [
+          "input_per_1m",
+          "output_per_1m"
+        ],
+        "properties": {
+          "input_per_1m": {
+            "type": "number",
+            "description": "输入单价 $/1M tokens"
+          },
+          "output_per_1m": {
+            "type": "number",
+            "description": "输出单价 $/1M tokens"
+          },
+          "cache_read_per_1m": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "缓存读单价 $/1M tokens"
           }
         }
       }

@@ -3,7 +3,7 @@
 # 用法: ./scripts/backup.sh
 # 读取 .env 的 DB_*，覆盖写入:
 #   sql/schema.sql  全部用户 schema 的完整 DDL（public / rag_vectors 及未来新增 schema 自动纳入）
-#   sql/init.sql    目录/配置类种子数据（不含 eval_*、rag_llm_cache、pipeline 任务、集合实例等运行时数据）
+#   sql/init.sql    目录/配置类种子数据（不含 eval_*、graph_llm_cache、pipeline 任务、集合实例等运行时数据）
 #
 # 可选环境变量 DB_HOST / DB_PORT / DB_USER / DB_PASSWORD / DB_NAME 可覆盖 .env。
 # 宿主机没有 pg_dump 时，自动复用 docker compose 中 PostgreSQL 容器的客户端。
@@ -310,7 +310,7 @@ def scrub_cfg_vector_db(stmt: str) -> str:
 
 # init.sql 不纳入运行时/易失数据表；其余目录/配置类照常导出。
 EXCLUDED_SEED_TABLES = {
-    "rag_llm_cache",
+    "graph_llm_cache",
     "studio_pipeline_artifacts",
     "studio_pipeline_jobs",
     "studio_collection_metadata",
@@ -377,8 +377,8 @@ def process_init(raw: str) -> str:
         "-- 由 scripts/backup.sh 根据当前数据库生成",
         "-- 先跑 schema.sql，再跑本文件。",
         "-- 仅纳入目录/配置类表：cfg_*、studio_document_loaders、studio_chunking_strategies、",
-        "--   rag_qa_config_defaults、graph_schema_type。",
-        "-- 不含 eval_*、rag_llm_cache、studio_pipeline_*、studio_collection_metadata、",
+        "--   cfg_qa_config、graph_schema_type。",
+        "-- 不含 eval_*、graph_llm_cache、studio_pipeline_*、studio_collection_metadata、",
         "--   graph_build_state 及 rag_vectors 集合表等运行时/易失数据。",
         "-- graph_schema_type 仅导出预设词表包（collection_name=''），",
         "--   按集合维护的用户词表属于运行态数据，不入种子。",
