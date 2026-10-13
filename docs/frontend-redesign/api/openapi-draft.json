@@ -5349,7 +5349,9 @@
           {
             "$ref": "#/components/parameters/Size"
           }
-        ]
+        ],
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/graph_store_router.py + 模型维度收敛（图数据库 Tab）"
       },
       "post": {
         "tags": [
@@ -5381,7 +5383,9 @@
           "default": {
             "$ref": "#/components/responses/ValidationError"
           }
-        }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/graph_store_router.py + 模型维度收敛（图数据库 Tab）"
       }
     },
     "/graph-stores/{id}": {
@@ -5416,7 +5420,9 @@
               "minimum": 1
             }
           }
-        ]
+        ],
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/graph_store_router.py + 模型维度收敛（图数据库 Tab）"
       },
       "put": {
         "tags": [
@@ -5459,7 +5465,9 @@
               "minimum": 1
             }
           }
-        ]
+        ],
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/graph_store_router.py + 模型维度收敛（图数据库 Tab）"
       },
       "delete": {
         "tags": [
@@ -5485,7 +5493,9 @@
               "minimum": 1
             }
           }
-        ]
+        ],
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/graph_store_router.py + 模型维度收敛（图数据库 Tab）"
       }
     },
     "/graph-stores/{id}/connection-tests": {
@@ -5520,7 +5530,9 @@
               "minimum": 1
             }
           }
-        ]
+        ],
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/graph_store_router.py + 模型维度收敛（图数据库 Tab）"
       }
     }
   },
@@ -12168,25 +12180,33 @@
             "type": "string"
           },
           "user": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "database": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "is_default": {
             "type": "boolean"
           },
           "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -12204,8 +12224,10 @@
             "type": "string"
           },
           "latency_ms": {
-            "type": "integer",
-            "nullable": true
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         }
       },
