@@ -7,7 +7,8 @@
  */
 import { Layers } from 'lucide-react'
 import { useEffect, useMemo } from 'react'
-import { useListModels, useListModelProviders } from '@/api/generated/model-management/model-management'
+import { useListModels, useListModelProviders, listModelProviders, getListModelProvidersQueryKey } from '@/api/generated/model-management/model-management'
+import { useStableQuery } from '@/hooks/useStableQuery'
 import type { CatalogModel } from '@/api/generated/model'
 import { extractCatalogCost } from '../lib/catalog'
 import { ModelMgmtCapabilityPills, ModelMgmtPill } from './ModelMgmtPills'
@@ -123,7 +124,10 @@ export function CatalogPicker({
   snapshot: SnapshotCard
   onOpenFullSnapshot: () => void
 }) {
-  const providersQuery = useListModelProviders({ mode: MODE_QUERY[mode] })
+  const providersQuery = useStableQuery(
+    getListModelProvidersQueryKey({ mode: MODE_QUERY[mode] }),
+    ({ signal }) => listModelProviders({ mode: MODE_QUERY[mode] }, { signal }),
+  )
   const providers = useMemo(() => providersQuery.data?.data ?? [], [providersQuery.data])
   const isCustom = provider === CUSTOM_PROVIDER
   const modelsQuery = useListModels(

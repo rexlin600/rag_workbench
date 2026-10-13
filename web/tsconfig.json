@@ -16,10 +16,10 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "useDefineForClassFields": true,
-    "types": ["vite/client", "vitest/globals"],
+    "types": ["vite/client", "vitest/globals", "node"],
     "baseUrl": ".",
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src", "vite.config.ts", "eslint.config.js"],
+  "include": ["src", "tests/e2e", "playwright.config.ts", "vite.config.ts", "eslint.config.js"],
   "exclude": ["src/api/generated", "legacy", "node_modules", "dist"]
 }

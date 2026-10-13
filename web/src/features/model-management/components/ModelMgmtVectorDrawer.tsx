@@ -8,10 +8,12 @@ import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
   useCreateVectorStore,
-  useListVectorStoreTypes,
   useTestVectorStoreConnection,
   useUpdateVectorStore,
+  listVectorStoreTypes,
+  getListVectorStoreTypesQueryKey,
 } from '@/api/generated/model-management/model-management'
+import { useStableQuery } from '@/hooks/useStableQuery'
 import type { VectorStoreView } from '@/api/generated/model'
 import { ModelMgmtDrawer } from './ModelMgmtOverlay'
 import { ModelMgmtConnBadge } from './ModelMgmtPills'
@@ -86,7 +88,10 @@ export function ModelMgmtVectorDrawer({
   editing: VectorStoreView | null
 }) {
   const queryClient = useQueryClient()
-  const typesQuery = useListVectorStoreTypes()
+  const typesQuery = useStableQuery(
+    getListVectorStoreTypesQueryKey(),
+    ({ signal }) => listVectorStoreTypes({ signal }),
+  )
   const types = typesQuery.data?.data ?? []
   const create = useCreateVectorStore()
   const update = useUpdateVectorStore()

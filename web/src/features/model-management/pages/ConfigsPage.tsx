@@ -20,7 +20,6 @@ import {
   useListEmbeddingConfigs,
   useListGraphStores,
   useListLlmConfigs,
-  useListModels,
   useListRerankConfigs,
   useListVectorStores,
   useListWebSearchConfigs,
@@ -32,7 +31,10 @@ import {
   useTestLlmConfigConnection,
   useTestVectorStoreConnection,
   useUpdateWebSearchConfig,
+  listModels,
+  getListModelsQueryKey,
 } from '@/api/generated/model-management/model-management'
+import { useStableQuery } from '@/hooks/useStableQuery'
 import { useListVectorCollections } from '@/api/generated/pipeline/pipeline'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type {
@@ -96,8 +98,12 @@ export function Component() {
     graph: graphCount,
   }
 
-  /* 目录索引（LLM/嵌入/重排 表格价格列 + 行详情快照兜底匹配） */
-  const catalogQ = useListModels({ page: 1, size: 100 })
+  /* 目录索引（LLM/嵌入/重排 表格价格列 + 行详情快照兜底匹配）——目录快照为稳定公共数据，
+     走 localStorage SWR；size=100 服务端单页上限，分页拉全量改为按需游标（价格列兜底匹配即可）。 */
+  const catalogQ = useStableQuery(
+    getListModelsQueryKey({ page: 1, size: 100 }),
+    ({ signal }) => listModels({ page: 1, size: 100 }, { signal }),
+  )
   const catalogModels = catalogQ.data?.data?.items ?? []
 
   /* 连通测试结果（kind:id → ok/err；默认未测试） */

@@ -7,12 +7,15 @@ import {
   getListPipelineDocumentsQueryKey,
   getListPipelineJobsQueryKey,
   useCreatePipelineJob,
-  useListChunkStrategies,
   useListLoaderFileTypes,
-  useListLoaders,
   usePreviewChunkStrategy,
   useUploadPipelineFile,
+  listLoaders,
+  getListLoadersQueryKey,
+  listChunkStrategies,
+  getListChunkStrategiesQueryKey,
 } from '@/api/generated/pipeline/pipeline'
+import { useStableQuery } from '@/hooks/useStableQuery'
 import {
   DEFAULT_PIPELINE_CONFIG,
   PipelineChunkFields,
@@ -61,8 +64,15 @@ export function PipelineUploadDrawer({
     5: false,
   })
 
-  const loaders = useListLoaders({ size: 100 }).data?.data?.items ?? []
-  const strategies = useListChunkStrategies({ size: 100 }).data?.data?.items ?? []
+  // 稳定公共数据（loaders/分块策略）走 localStorage SWR：秒开 + 离线回退
+  const loaders = useStableQuery(
+    getListLoadersQueryKey({ size: 100 }),
+    ({ signal }) => listLoaders({ size: 100 }, { signal }),
+  ).data?.data?.items ?? []
+  const strategies = useStableQuery(
+    getListChunkStrategiesQueryKey({ size: 100 }),
+    ({ signal }) => listChunkStrategies({ size: 100 }, { signal }),
+  ).data?.data?.items ?? []
   const fileTypes = useListLoaderFileTypes().data?.data ?? []
   const uploadMutation = useUploadPipelineFile()
   const previewMutation = usePreviewChunkStrategy()

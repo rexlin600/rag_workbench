@@ -7,9 +7,12 @@ import {
   getListPipelineDocumentsQueryKey,
   getListPipelineJobsQueryKey,
   useCreatePipelineJob,
-  useListChunkStrategies,
-  useListLoaders,
+  listLoaders,
+  getListLoadersQueryKey,
+  listChunkStrategies,
+  getListChunkStrategiesQueryKey,
 } from '@/api/generated/pipeline/pipeline'
+import { useStableQuery } from '@/hooks/useStableQuery'
 import {
   DEFAULT_PIPELINE_CONFIG,
   PipelineChunkFields,
@@ -50,8 +53,15 @@ export function PipelineRerunDrawer({
   const [config, setConfig] = useState<PipelineConfigAll>(DEFAULT_PIPELINE_CONFIG)
   const [openSteps, setOpenSteps] = useState<Record<number, boolean>>({})
 
-  const loaders = useListLoaders({ size: 100 }).data?.data?.items ?? []
-  const strategies = useListChunkStrategies({ size: 100 }).data?.data?.items ?? []
+  // 稳定公共数据（loaders/分块策略）走 localStorage SWR：秒开 + 离线回退
+  const loaders = useStableQuery(
+    getListLoadersQueryKey({ size: 100 }),
+    ({ signal }) => listLoaders({ size: 100 }, { signal }),
+  ).data?.data?.items ?? []
+  const strategies = useStableQuery(
+    getListChunkStrategiesQueryKey({ size: 100 }),
+    ({ signal }) => listChunkStrategies({ size: 100 }, { signal }),
+  ).data?.data?.items ?? []
   const jobMutation = useCreatePipelineJob()
 
   if (!doc) return null
