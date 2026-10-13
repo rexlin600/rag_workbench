@@ -39,7 +39,7 @@ from foundation.domains.qa.models.qa_config_defaults import (
 from foundation.infra.database import get_session
 from foundation.utils import app_context_util
 from server.routers.qa import router as qa_router
-from server.web.errors import register_exception_handlers
+from server.bootstrap.errors import register_exception_handlers
 
 _REQUIRED_TABLES = (
     "qa_chat_sessions",

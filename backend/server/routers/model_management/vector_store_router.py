@@ -36,7 +36,7 @@ from server.routers.model_management.common_schemas import (
     EnabledPatch,
     as_utc_datetime,
 )
-from server.web.errors import conflict, invalid_request, not_found
+from server.bootstrap.errors import conflict, invalid_request, not_found
 from server.web.pagination import Page, PaginationParams, pagination_deps
 
 logger = logging.getLogger(__name__)

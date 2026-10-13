@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi import FastAPI
 
 from server.routers.qa import router as qa_router
-from server.web.errors import register_exception_handlers
+from server.bootstrap.errors import register_exception_handlers
 
 DRAFT = (
     Path(__file__).resolve().parents[4]
@@ -43,6 +43,8 @@ def test_qa_domain_has_exactly_draft_operations():
     live: dict[tuple[str, str], dict] = {}
     for path, methods in schema["paths"].items():
         for method, op in methods.items():
+            if op.get("deprecated"):
+                continue  # /qa/orchestration/flow 已下线评审，兼容保留不计操作面
             live[(_normalize(path), method.upper())] = op
 
     draft_ops = {

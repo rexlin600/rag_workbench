@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { TooltipProvider } from '@radix-ui/react-tooltip'
-import { Toaster } from 'sonner'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { Toaster } from '@/components/ui/sonner'
 import type { ReactNode } from 'react'
 import { queryClient } from '@/app/queryClient'
 import { ThemeProvider } from '@/app/layout/ThemeProvider'

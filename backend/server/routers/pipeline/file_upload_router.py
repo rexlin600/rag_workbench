@@ -15,7 +15,7 @@ from fastapi import APIRouter, File, Form, UploadFile
 
 from foundation.infra.logger import setup_logger
 from server.routers.pipeline.schemas import FileUploadResult
-from server.web.errors import invalid_request
+from server.bootstrap.errors import invalid_request
 
 logger = setup_logger(__name__)
 
@@ -29,7 +29,7 @@ MAX_UPLOAD_SIZE_BYTES = 512 * 1024 * 1024
 def _supported_file_types() -> set[str]:
     """全部已注册加载器支持的扩展名（与旧 /document-loaders/supported-file-types 同源；
     LoaderFactory 返回带点形式如 ``.txt``，统一归一为无点小写）"""
-    from foundation.engine.loader.factory import LoaderFactory
+    from foundation.engine.processing.loader.factory import LoaderFactory
 
     types: set[str] = set()
     for loader_id in LoaderFactory.list_loaders():

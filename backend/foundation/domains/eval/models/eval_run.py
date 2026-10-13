@@ -65,7 +65,12 @@ class EvalRun(SQLModel, table=True):
     status: str = Field(
         default="pending",
         max_length=32,
-        description="pending / running / done / failed",
+        description="pending / running / done / failed / canceled",
+    )
+    cancel_requested: bool = Field(
+        default=False,
+        sa_column=Column(Boolean, nullable=False, default=False, server_default="false"),
+        description="取消请求（POST /eval/runs/{id}/cancel 置位）；worker 在题间/评分前检查并落 canceled 终态",
     )
     priority: int = Field(
         default=0,

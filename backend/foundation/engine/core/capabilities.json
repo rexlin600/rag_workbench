@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "engine 能力矩阵：llm/embed/rerank 三能力的接入协议、端点映射与支持参数。归纳自 provider/vendors（provider 归一与鉴权）、provider/adapters 各工厂（参数白名单）与厂商策略实现（端点）。provider 级默认 Base URL 数据见 provider/data/providers.json。",
+  "version": 1,
+  "protocol_default": "openai_compatible",
+  "capabilities": {
+    "llm": {
+      "label": "对话补全",
+      "adapter_package": "foundation.engine.provider.adapters.llm",
+      "transport": "openai_sdk",
+      "endpoint": "/chat/completions",
+      "streaming": true,
+      "standard_parameters": [
+        "temperature",
+        "top_p",
+        "stop",
+        "reasoning_effort",
+        "max_tokens",
+        "max_completion_tokens"
+      ],
+      "model_kwargs_parameters": [
+        "presence_penalty",
+        "frequency_penalty",
+        "seed",
+        "response_format",
+        "n",
+        "logprobs",
+        "top_logprobs",
+        "logit_bias"
+      ],
+      "provider_extra_channel": "extra_body",
+      "header_override_channel": "extra_headers",
+      "notes": "o-系列（o1/o3/o4…）不支持 streaming 与 temperature/top_p/presence_penalty/frequency_penalty/stop，工厂自动降级单次调用"
+    },
+    "embed": {
+      "label": "向量嵌入",
+      "adapter_package": "foundation.engine.provider.adapters.embed",
+      "transport": "vendor_sdk_or_openai_compatible",
+      "endpoint": "/embeddings",
+      "streaming": false,
+      "parameters": [
+        "dimensions",
+        "is_local",
+        "max_input_length",
+        "tokenizer_path",
+        "base_url",
+        "api_key_env",
+        "request_timeout",
+        "max_retries"
+      ],
+      "strategies_by_provider": {
+        "alibaba": "AlibabaCloudEmbeddingStrategy (dashscope sdk)",
+        "zhipu": "ZhipuAIEmbeddingStrategy (zai sdk)",
+        "huggingface": "HuggingFaceEmbeddingStrategy (local transformers)"
+      },
+      "notes": "维度白名单 dimensions 为空时跳过校验；在线查询嵌入经隔离线程池（query_executor）执行"
+    },
+    "rerank": {
+      "label": "重排",
+      "adapter_package": "foundation.engine.provider.adapters.rerank",
+      "transport": "httpx",
+      "streaming": false,
+      "endpoint": "/rerank",
+      "endpoints_by_provider": {
+        "alibaba": "https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank",
+        "zhipu": "https://open.bigmodel.cn/api/paas/v4/rerank"
+      },
+      "parameters": [
+        "top_n",
+        "base_url",
+        "timeout",
+        "score_scale",
+        "truncate_prompt_tokens",
+        "score_direction",
+        "score_min",
+        "score_max",
+        "tokenizer_path"
+      ],
+      "strategies_by_provider": {
+        "alibaba": "AlibabaRerank (dashscope HTTP)",
+        "zhipu": "ZhipuAIRerank (httpx)",
+        "local": "LocalRerank (本地/兼容端点)"
+      },
+      "notes": "huggingface 别名归一到 Local 策略；分数默认归一到 [0,1]"
+    }
+  },
+  "providers": {
+    "$comment": "规范 provider → 默认 API Key 环境变量（归纳自 provider/vendors.API_KEY_ENV_DEFAULTS 的规范名）",
+    "alibaba": "DASHSCOPE_API_KEY",
+    "bytedance": "ARK_API_KEY",
+    "openai": "OPENAI_API_KEY",
+    "azure_openai": "AZURE_OPENAI_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+    "gemini": "GEMINI_API_KEY",
+    "zhipu": "ZHIPUAI_API_KEY",
+    "huggingface": "HUGGINGFACE_API_KEY",
+    "baidu": "QIANFAN_API_KEY",
+    "deepseek": "DEEPSEEK_API_KEY",
+    "mistral": "MISTRAL_API_KEY",
+    "cohere": "COHERE_API_KEY",
+    "siliconflow": "SILICONFLOW_API_KEY",
+    "moonshot": "MOONSHOT_API_KEY",
+    "minimax": "MINIMAX_API_KEY",
+    "modelscope": "MODELSCOPE_API_KEY",
+    "hunyuan": "HUNYUAN_API_KEY",
+    "lkeap": "LKEAP_API_KEY",
+    "longcat": "LONGCAT_API_KEY",
+    "mimo": "MIMO_API_KEY",
+    "jina": "JINA_API_KEY",
+    "novita": "NOVITA_API_KEY",
+    "nvidia": "NVIDIA_API_KEY",
+    "openrouter": "OPENROUTER_API_KEY",
+    "requesty": "REQUESTY_API_KEY",
+    "qiniu": "QINIU_API_KEY",
+    "gpustack": "GPUSTACK_API_KEY",
+    "litellm": "LITELLM_API_KEY"
+  }
+}

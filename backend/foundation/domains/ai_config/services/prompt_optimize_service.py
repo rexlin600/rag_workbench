@@ -21,8 +21,8 @@ from foundation.domains.ai_config.services.required_prompt_template_service impo
 from foundation.domains.qa.services.qa_config_defaults_service import (
     QAConfigDefaultsService,
 )
-from foundation.engine.llm.runnable import LLMRunnable
-from foundation.engine.llm.types import build_messages
+from foundation.engine.provider.adapters.llm.runnable import LLMRunnable
+from foundation.engine.provider.adapters.llm.types import build_messages
 from foundation.utils.template_params import TEMPLATE_TYPE_SPECS
 
 logger = logging.getLogger(__name__)

@@ -6,7 +6,7 @@
 - ``POST /eval/sets`` 合并旧 create + upload 两个端点为双内容类型
   （application/json 建集 / multipart 导入文件建集，orval 生成两个函数）；
 - ``POST /eval/sets/{set_id}/items`` 合并旧 bulk + upload 为双内容类型；
-- 删除操作成功返回 204 无响应体；错误统一走 ``server/web/errors.py``；
+- 删除操作成功返回 204 无响应体；错误统一走 ``server/bootstrap/errors.py``；
 - 题集/题目列表改为统一分页信封（items/total/page/size）。
 """
 
@@ -19,11 +19,11 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import UploadFile
 
-from foundation.domains.eval.schemas.eval_set_schema import (
+from foundation.domains.eval import api as eval_api
+from foundation.domains.eval.api import (
     BulkAddItemsReq,
     EvalSetCreateReq,
 )
-from foundation.domains.eval.services.eval_set_service import EvalSetService
 from foundation.infra.database import get_session
 from server.routers.eval.schemas import (
     ERROR_RESPONSES,
@@ -35,7 +35,7 @@ from server.routers.eval.schemas import (
     json_payload,
     validation_detail,
 )
-from server.web.errors import invalid_request, not_found
+from server.bootstrap.errors import invalid_request, not_found
 from server.web.pagination import Page, PaginationParams, pagination_deps
 
 router = APIRouter(prefix="/eval/sets", tags=["eval"])
@@ -76,7 +76,7 @@ async def _parse_upload_rows(file: UploadFile) -> list[dict[str, Any]]:
     if len(file_bytes) > _MAX_UPLOAD_BYTES:
         raise invalid_request("文件大小不能超过 10 MB")
     try:
-        return EvalSetService._parse_file(file_bytes, file.filename)
+        return eval_api.parse_set_file(file_bytes, file.filename)
     except Exception as exc:
         raise invalid_request(f"文件解析失败：{exc}") from exc
 
@@ -90,7 +90,7 @@ async def _parse_upload_rows(file: UploadFile) -> list[dict[str, Any]]:
 async def download_eval_set_template() -> Response:
     """题集导入模板（含示例行）；沿用旧实现的 openpyxl 生成逻辑。"""
     return Response(
-        content=EvalSetService.build_template_xlsx(),
+        content=eval_api.build_set_template_xlsx(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": 'attachment; filename="eval_set_template.xlsx"'},
     )
@@ -107,8 +107,7 @@ async def list_eval_sets(
     paging: PaginationParams = Depends(pagination_deps(list(_SET_SORT_FIELDS))),
     session: AsyncSession = Depends(get_session),
 ) -> Page[EvalSetView]:
-    svc = EvalSetService(session)
-    rows = await svc.list_sets()
+    rows = await eval_api.list_sets(session)
     rows = _sort_rows(rows, paging.sort_specs)
     total = len(rows)
     page_rows = rows[paging.offset : paging.offset + paging.size]
@@ -128,16 +127,15 @@ async def create_eval_set(
     session: AsyncSession = Depends(get_session),
 ) -> EvalSetView:
     """双内容类型：JSON 建空集 / multipart 文件导入（同名覆盖，行为同旧 upload）。"""
-    svc = EvalSetService(session)
     content_type = (request.headers.get("content-type") or "").lower()
     if content_type.startswith("multipart/form-data"):
-        es = await _create_set_from_upload(request, svc)
+        es = await _create_set_from_upload(request, session)
     else:
-        es = await _create_set_from_json(request, svc)
+        es = await _create_set_from_json(request, session)
     return eval_set_view(es)
 
 
-async def _create_set_from_json(request: Request, svc: EvalSetService):
+async def _create_set_from_json(request: Request, session: AsyncSession):
     payload = await json_payload(request)
     try:
         data = EvalSetCreateReq.model_validate(payload)
@@ -145,10 +143,10 @@ async def _create_set_from_json(request: Request, svc: EvalSetService):
         raise invalid_request(
             "创建评测集参数非法", detail=validation_detail(exc)
         ) from exc
-    return await svc.create_set(name=data.name, description=data.description)
+    return await eval_api.create_set(session, name=data.name, description=data.description)
 
 
-async def _create_set_from_upload(request: Request, svc: EvalSetService):
+async def _create_set_from_upload(request: Request, session: AsyncSession):
     form = await request.form()
     file = form.get("file")
     name = str(form.get("name") or "").strip()
@@ -161,7 +159,8 @@ async def _create_set_from_upload(request: Request, svc: EvalSetService):
         raise invalid_request("数据集名称长度不能超过 128 字符")
     rows = await _parse_upload_rows(file)
     description_text = str(description).strip() if description else ""
-    es, _added, _overwritten = await svc.upload_set(
+    es, _added, _overwritten = await eval_api.upload_set(
+        session,
         name=name,
         description=description_text or None,
         rows=rows,
@@ -181,8 +180,7 @@ async def delete_eval_set(
     session: AsyncSession = Depends(get_session),
 ) -> None:
     """软删评测集（沿用旧口径：不级联软删题目行，item_count 随集合一起隐藏）。"""
-    svc = EvalSetService(session)
-    if not await svc.delete_set(set_id):
+    if not await eval_api.delete_set(session, set_id):
         raise not_found("评测集", set_id)
 
 
@@ -198,11 +196,10 @@ async def list_eval_set_items(
     paging: PaginationParams = Depends(pagination_deps()),
     session: AsyncSession = Depends(get_session),
 ) -> Page[EvalSetItemView]:
-    svc = EvalSetService(session)
-    if not await svc.get_set(set_id):
+    if not await eval_api.get_set(session, set_id):
         raise not_found("评测集", set_id)
-    rows, total = await svc.list_items(
-        set_id=set_id, page=paging.page, page_size=paging.size
+    rows, total = await eval_api.list_set_items(
+        session, set_id=set_id, page=paging.page, page_size=paging.size
     )
     return Page.build([eval_set_item_view(r) for r in rows], total, paging)
 
@@ -220,8 +217,7 @@ async def add_eval_set_items(
     session: AsyncSession = Depends(get_session),
 ) -> EvalItemsImportResult:
     """双内容类型：JSON 批量添加 / multipart 文件导入（xlsx/xls/csv/jsonl）。"""
-    svc = EvalSetService(session)
-    if not await svc.get_set(set_id):
+    if not await eval_api.get_set(session, set_id):
         raise not_found("评测集", set_id)
 
     content_type = (request.headers.get("content-type") or "").lower()
@@ -231,7 +227,7 @@ async def add_eval_set_items(
         if not isinstance(file, UploadFile):
             raise invalid_request("导入题目必须提供 file 文件字段")
         rows = await _parse_upload_rows(file)
-        added = await svc.bulk_add_items(set_id=set_id, items=rows)
+        added = await eval_api.bulk_add_items(session, set_id=set_id, items=rows)
     else:
         payload = await json_payload(request)
         try:
@@ -240,8 +236,8 @@ async def add_eval_set_items(
             raise invalid_request(
                 "批量导入评测题目参数非法", detail=validation_detail(exc)
             ) from exc
-        added = await svc.bulk_add_items(
-            set_id=set_id, items=[i.model_dump() for i in data.items]
+        added = await eval_api.bulk_add_items(
+            session, set_id=set_id, items=[i.model_dump() for i in data.items]
         )
     return EvalItemsImportResult(added=added)
 
@@ -259,6 +255,5 @@ async def delete_eval_set_item(
     session: AsyncSession = Depends(get_session),
 ) -> None:
     """软删题目并同步扣减集合 item_count；题目不属于该集合视为不存在。"""
-    svc = EvalSetService(session)
-    if not await svc.delete_item_in_set(set_id, item_id):
+    if not await eval_api.delete_item_in_set(session, set_id, item_id):
         raise not_found("评测题目", item_id)

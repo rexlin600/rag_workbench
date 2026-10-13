@@ -1,6 +1,14 @@
+// R2-D: 已迁移 shadcn 标准件
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, ChevronRight, Info, Save, Search, SlidersHorizontal, X } from 'lucide-react'
+import { AlertTriangle, ChevronRight, Info, Save, SlidersHorizontal } from 'lucide-react'
 import type { Preset } from '@/api/generated/model'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
 
 export type RetrievalMode = 'vector' | 'hybrid' | 'local' | 'global' | 'graph' | 'mix'
 
@@ -36,8 +44,7 @@ export interface PresetFormValues {
   name: string
   description: string
   enabled: boolean
-  knowledge_base_ids: number[]
-  kbWithoutId: number
+  kb_filter: { any_of?: string[]; all_of?: string[]; none_of?: string[] } | null
   retrieval_config: Preset['retrieval_config']
   context_config: Preset['context_config']
 }
@@ -57,8 +64,9 @@ interface FormState {
   name: string
   description: string
   enabled: boolean
-  kbKeys: string[]
-  retainedKbIds: number[]
+  kbRequireHybrid: boolean
+  kbRequireGraph: boolean
+  kbExcludeGraph: boolean
   topN: number
   topK: number
   threshold: number
@@ -77,8 +85,9 @@ function initialState(preset: Preset | null): FormState {
     name: preset?.name ?? '',
     description: preset?.description ?? '',
     enabled: preset?.enabled ?? true,
-    kbKeys: [],
-    retainedKbIds: preset?.knowledge_base_ids ?? [],
+    kbRequireHybrid: (preset?.kb_filter?.all_of ?? []).includes('hybrid'),
+    kbRequireGraph: (preset?.kb_filter?.all_of ?? []).includes('graph'),
+    kbExcludeGraph: (preset?.kb_filter?.none_of ?? []).includes('graph'),
     topN: preset?.retrieval_config.top_k ?? 8,
     topK: preset?.retrieval_config.retrieve_n ?? 24,
     threshold: preset?.retrieval_config.similarity_threshold ?? 0.35,
@@ -95,69 +104,17 @@ function initialState(preset: Preset | null): FormState {
 
 /** 模版配置抽屉（新建 / 编辑复用）：①基本信息 ②知识库 ③检索 ④上下文，四节折叠。 */
 export function PresetDrawer(props: PresetDrawerProps) {
-  const { open, mode, preset, kbOptions, rerankModels, onClose } = props
+  const { open, mode, preset, rerankModels, onClose } = props
   const [form, setForm] = useState<FormState>(() => initialState(preset))
-  const [kbSearch, setKbSearch] = useState('')
 
   useEffect(() => {
     if (open) {
       setForm(initialState(preset))
-      setKbSearch('')
     }
   }, [open, preset])
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }))
-
-  // 知识库：选项与既有 id 的匹配（列表暂缺元数据 id 时保留原 id 行）
-  const optionById = useMemo(() => {
-    const map = new Map<number, KbOption>()
-    for (const o of kbOptions) if (o.id != null) map.set(o.id, o)
-    return map
-  }, [kbOptions])
-
-  useEffect(() => {
-    if (!open) return
-    setForm((f) => {
-      const retained = f.retainedKbIds.filter((id) => !optionById.has(id))
-      const kbKeys = [
-        ...f.retainedKbIds.flatMap((id) => {
-          const o = optionById.get(id)
-          return o ? [o.key] : []
-        }),
-        ...f.kbKeys.filter((k) => !f.retainedKbIds.some((id) => optionById.get(id)?.key === k)),
-      ]
-      return retained.length !== f.retainedKbIds.length || kbKeys.length !== f.kbKeys.length
-        ? { ...f, retainedKbIds: retained, kbKeys }
-        : f
-    })
-  }, [open, optionById])
-
-  const selectedOptions = kbOptions.filter((o) => form.kbKeys.includes(o.key))
-  const selectedRows: KbOption[] = [
-    ...form.retainedKbIds.map((id) => ({
-      id,
-      key: `id:${id}`,
-      name: `知识库 #${id}`,
-      embedding: '—',
-      dimension: null,
-      provider: '',
-      db: '',
-    })),
-    ...selectedOptions,
-  ]
-  const selectedWithoutId = selectedOptions.filter((o) => o.id == null).length
-  const mixedEmbeddings = [...new Set(selectedOptions.map((o) => o.embedding))].filter((e) => e && e !== '—')
-
-  const q = kbSearch.trim().toLowerCase()
-  const visibleOptions = q
-    ? kbOptions.filter(
-        (o) => o.name.toLowerCase().includes(q) || o.embedding.toLowerCase().includes(q),
-      )
-    : kbOptions
-  const visibleRows = q
-    ? selectedRows.filter((r) => r.name.toLowerCase().includes(q) || r.embedding.toLowerCase().includes(q))
-    : selectedRows
 
   // 校验：top_k ≤ rerank_top_n ≤ retrieve_n（前端提示，后端 422 兜底）
   const orderError =
@@ -183,8 +140,14 @@ export function PresetDrawer(props: PresetDrawerProps) {
       name: form.name.trim(),
       description: form.description.trim(),
       enabled: form.enabled,
-      knowledge_base_ids: [...form.retainedKbIds, ...selectedOptions.flatMap((o) => (o.id != null ? [o.id] : []))],
-      kbWithoutId: selectedWithoutId,
+      kb_filter: (() => {
+        const all_of = [
+          ...(form.kbRequireHybrid ? ['hybrid'] : []),
+          ...(form.kbRequireGraph ? ['graph'] : []),
+        ]
+        const none_of = form.kbExcludeGraph ? ['graph'] : []
+        return all_of.length || none_of.length ? { ...(all_of.length ? { all_of } : {}), ...(none_of.length ? { none_of } : {}) } : null
+      })(),
       retrieval_config: {
         ...(preset?.retrieval_config ?? {}),
         top_k: form.topN,
@@ -205,34 +168,26 @@ export function PresetDrawer(props: PresetDrawerProps) {
     })
   }
 
-  const toggleKb = (key: string) => {
-    setForm((f) => ({
-      ...f,
-      kbKeys: f.kbKeys.includes(key) ? f.kbKeys.filter((k) => k !== key) : [...f.kbKeys, key],
-    }))
-  }
-
   return (
-    <>
-      <div className="mask" style={{ opacity: 1, pointerEvents: 'auto' }} onClick={props.onClose} aria-hidden="true" />
-      <div className="drawer w-lg" data-open role="dialog" aria-label="问答模板配置">
-        <div className="drawer-h">
+    <Sheet open onOpenChange={(v) => !v && props.onClose()}>
+      <SheetContent
+        side="right"
+        aria-label="问答模板配置"
+        className="flex w-[min(760px,94vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(760px,94vw)]"
+      >
+        <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
           <SlidersHorizontal className="ic-lg" style={{ color: 'var(--primary)' }} />
-          <div>
-            <h3>{mode === 'create' ? '新建模板' : '模板配置'}</h3>
-            <div className="cell-sub" style={{ fontSize: 12, color: 'var(--muted-fg)' }}>
+          <div className="min-w-0 flex-1">
+            <SheetTitle className="text-[15px] leading-snug">{mode === 'create' ? '新建模板' : '模板配置'}</SheetTitle>
+            <SheetDescription className="cell-sub" style={{ fontSize: 12 }}>
               {mode === 'edit'
                 ? `当前编辑：${preset?.name ?? ''}；保存后即时生效于问答页下拉`
                 : '配置知识库、检索与上下文；保存后出现在问答页下拉'}
-            </div>
+            </SheetDescription>
           </div>
-          <span className="spacer" />
-          <button type="button" className="btn ghost icon" onClick={props.onClose} title="关闭" aria-label="关闭">
-            <X className="ic" />
-          </button>
-        </div>
+        </SheetHeader>
 
-        <div className="drawer-b">
+        <div className="drawer-b flex-1 overflow-y-auto p-[18px]">
           {/* ── ① 基本信息（默认展开） ── */}
           <details className="sec" open>
             <Summary no={1} title="基本信息" />
@@ -294,130 +249,64 @@ export function PresetDrawer(props: PresetDrawerProps) {
             </div>
           </details>
 
-          {/* ── ② 知识库（默认展开） ── */}
+          {/* ── ② 知识库能力约束（对齐 WeKnora kb_filter） ── */}
           <details className="sec" open>
-            <Summary no={2} title="知识库" cnt={`已选 ${selectedRows.length} 个`} />
+            <Summary no={2} title="知识库" cnt={form.kbRequireHybrid || form.kbRequireGraph || form.kbExcludeGraph ? '有约束' : '任意库'} />
             <div className="sec-b">
-              <div className="field" style={{ marginBottom: 10 }}>
-                <div className="search-wrap">
-                  <Search className="ic" />
+              <span className="help" style={{ display: 'block', marginBottom: 8 }}>
+                模板不绑定具体知识库（对齐 WeKnora 预设口径）：问答时在会话中选择知识库，这里只约束「什么样的知识库可以搭配本模板」。全部留空 = 任意知识库可用。
+              </span>
+              <div className="field" style={{ marginBottom: 8 }}>
+                <label className="row" style={{ gap: 8, cursor: 'pointer' }}>
                   <input
-                    className="input with-ic"
-                    placeholder="搜索知识库名称 / 嵌入模型…"
-                    autoComplete="off"
-                    value={kbSearch}
-                    onChange={(e) => setKbSearch(e.target.value)}
+                    type="checkbox"
+                    checked={form.kbRequireHybrid}
+                    onChange={(e) => set('kbRequireHybrid', e.target.checked)}
                   />
-                </div>
+                  <span>
+                    要求<b>混合索引</b>（hybrid）
+                    <span className="muted" style={{ marginLeft: 6, fontSize: 12 }}>
+                      知识库需启用 BM25+向量混合检索
+                    </span>
+                  </span>
+                </label>
               </div>
-
-              <div>
-                {visibleRows.map((r) => (
-                  <div
-                    key={r.key}
-                    className="kb-sel"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 10,
-                      minWidth: 0,
-                      border: '1px solid var(--border)',
-                      borderRadius: 'var(--radius-sm)',
-                      padding: '8px 10px',
-                      marginTop: 8,
-                      background: 'var(--card)',
+              <div className="field" style={{ marginBottom: 8 }}>
+                <label className="row" style={{ gap: 8, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={form.kbRequireGraph}
+                    onChange={(e) => {
+                      const on = e.target.checked
+                      setForm((f) => ({ ...f, kbRequireGraph: on, kbExcludeGraph: on ? false : f.kbExcludeGraph }))
                     }}
-                  >
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 500, fontSize: 13 }} className="truncate">
-                        {r.name}
-                      </div>
-                      {r.provider ? (
-                        <div className="muted" style={{ fontSize: 11.5, marginTop: 1 }}>
-                          {r.provider}/{r.db}
-                        </div>
-                      ) : null}
-                    </div>
-                    {r.embedding !== '—' ? <span className="badge neutral mono">{r.embedding}</span> : null}
-                    <span className="num dim">{r.dimension != null ? `${r.dimension} 维` : '—'}</span>
-                    <button
-                      type="button"
-                      className="btn ghost icon sm"
-                      title="移除该知识库"
-                      aria-label={`移除 ${r.name}`}
-                      onClick={() => {
-                        if (r.id != null && !optionById.has(r.id)) {
-                          set('retainedKbIds', form.retainedKbIds.filter((id) => id !== r.id))
-                        } else {
-                          setForm((f) => ({ ...f, kbKeys: f.kbKeys.filter((k) => k !== r.key) }))
-                        }
-                      }}
-                    >
-                      <X className="ic-sm ic" />
-                    </button>
-                  </div>
-                ))}
-                {selectedRows.length === 0 && (
-                  <p className="muted" style={{ fontSize: 12, margin: '4px 0 0' }}>
-                    未选择知识库时按模版默认（全库检索）。
-                  </p>
-                )}
+                  />
+                  <span>
+                    要求<b>图谱产物</b>（graph）
+                    <span className="muted" style={{ marginLeft: 6, fontSize: 12 }}>
+                      知识库需完成图谱构建（图证据检索前提）
+                    </span>
+                  </span>
+                </label>
               </div>
-
-              <div className="field" style={{ marginTop: 12, marginBottom: 0 }}>
-                <span className="label">添加知识库</span>
-                {kbOptions.length === 0 ? (
-                  <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-                    暂无可用知识库（向量库 collection 列表为空或服务未就绪）。
-                  </p>
-                ) : (
-                  <div className="row wrap">
-                    {visibleOptions.map((o) => {
-                      const on = form.kbKeys.includes(o.key)
-                      return (
-                        <button
-                          key={o.key}
-                          type="button"
-                          className={'chip' + (on ? ' on' : '')}
-                          onClick={() => toggleKb(o.key)}
-                          aria-pressed={on}
-                        >
-                          {o.name}
-                          <span className="muted">· {o.embedding}</span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                )}
-                <span className="help">
-                  点击选中 / 取消；不选则按模版默认。已选库使用不同嵌入模型时将按库分组召回后 RRF 融合。
-                </span>
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label className="row" style={{ gap: 8, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={form.kbExcludeGraph}
+                    onChange={(e) => {
+                      const on = e.target.checked
+                      setForm((f) => ({ ...f, kbExcludeGraph: on, kbRequireGraph: on ? false : f.kbRequireGraph }))
+                    }}
+                  />
+                  <span>
+                    排除<b>图谱产物</b>（none_of: graph）
+                    <span className="muted" style={{ marginLeft: 6, fontSize: 12 }}>
+                      纯文本知识库场景（不使用图路径）
+                    </span>
+                  </span>
+                </label>
               </div>
-
-              {mixedEmbeddings.length >= 2 && (
-                <div className="callout warn" style={{ marginTop: 12, padding: '8px 12px', fontSize: 12.5 }}>
-                  <AlertTriangle className="ic-sm ic" style={{ color: 'var(--warn)', flex: 'none', marginTop: 2 }} />
-                  <div className="flex1">
-                    <b>嵌入一致性</b>：所选 {selectedRows.length} 个库使用不同嵌入模型（
-                    {mixedEmbeddings.map((e) => (
-                      <span key={e} className="mono">
-                        {e}{' '}
-                      </span>
-                    ))}
-                    ）——混合检索时将按库分组召回后融合（RRF），图谱检索不受影响；建议优先选择同嵌入族的库。
-                  </div>
-                </div>
-              )}
-
-              {selectedWithoutId > 0 && (
-                <div className="callout info" style={{ marginTop: 12, padding: '8px 12px', fontSize: 12.5 }}>
-                  <Info className="ic-sm ic" style={{ color: 'var(--info)', flex: 'none', marginTop: 2 }} />
-                  <div className="flex1">
-                    {selectedWithoutId} 个所选知识库暂无元数据 ID（collection 列表契约待补充 id 字段），保存时不会计入
-                    knowledge_base_ids。
-                  </div>
-                </div>
-              )}
             </div>
           </details>
 
@@ -682,7 +571,7 @@ export function PresetDrawer(props: PresetDrawerProps) {
           </div>
         </div>
 
-        <div className="drawer-f">
+        <div className="drawer-f mt-auto flex justify-end gap-2 border-t border-border px-[18px] py-3">
           <button type="button" className="btn" onClick={props.onClose} disabled={props.saving}>
             取消
           </button>
@@ -697,8 +586,8 @@ export function PresetDrawer(props: PresetDrawerProps) {
             {props.saving ? '保存中…' : '保存模板'}
           </button>
         </div>
-      </div>
-    </>
+      </SheetContent>
+    </Sheet>
   )
 }
 

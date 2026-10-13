@@ -3,12 +3,12 @@ import asyncio
 from types import SimpleNamespace
 from typing import Any, Dict, List
 
-from foundation.engine.graph.domain_adapter import GraphDomainAdapter
-from foundation.engine.graph.models import Entity, Relation, Source
+from foundation.engine.provider.graph.domain_adapter import GraphDomainAdapter
+from foundation.engine.provider.graph.models import Entity, Relation, Source
 from foundation.domains.qa.services.retrieval.graph_global_retrieve import (
     retrieve_global_evidence,
 )
-from tests.foundation.engine.graph.storage_fake import InMemoryGraphStorage
+from tests.foundation.engine.provider.graph.storage_fake import InMemoryGraphStorage
 
 SRC = Source(doc_id="d1", chunk_id="c1", quote="韩立放出辟邪神雷灭掉了墨大夫")
 

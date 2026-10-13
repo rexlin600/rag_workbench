@@ -77,16 +77,16 @@ describe('DocumentDetailPage · 到达态驱动的内容 Tabs', () => {
 
   it('chunked 到达态：分块列表 tab 可用且默认激活，向量信息 / 向量集合 / 图谱 disabled', () => {
     renderPage()
-    const chunksTab = screen.getByRole('button', { name: /分块列表/ })
+    const chunksTab = screen.getByRole('tab', { name: /分块列表/ })
     expect(chunksTab).toBeEnabled()
     // 默认 tab = chunks（DEFAULT_TAB.chunked）→ 分块记录卡可见
     expect(screen.getAllByText(/朴素 RAG 依赖向量近邻召回/).length).toBeGreaterThanOrEqual(1)
     // 未到达阶段 → disabled + title 提示
-    const graphTab = screen.getByRole('button', { name: /图谱/ })
+    const graphTab = screen.getByRole('tab', { name: /图谱/ })
     expect(graphTab).toBeDisabled()
     expect(graphTab).toHaveAttribute('title', '尚未到达该阶段')
     // 失败信息 tab 隐藏（非 failed → tab-hidden display:none，DOM 保留）
-    const failedTab = screen.getByRole('button', { name: /失败信息/ })
+    const failedTab = screen.getByRole('tab', { name: /失败信息/ })
     expect(failedTab.className).toContain('tab-hidden')
   })
 

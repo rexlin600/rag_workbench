@@ -156,19 +156,78 @@ async def _assert_reasoning_support(
         )
 
 
+def _assert_kb_filter_satisfied(
+    preset: dict[str, Any],
+    kb_filter: dict[str, Any],
+    caps: set[str],
+    primary: Any,
+) -> None:
+    """WeKnora kb_filter 谓词（any_of/all_of/none_of）校验，失败 422。
+
+    能力位口径：hybrid = enable_hybrid_search；graph = 该集合存在已完成的
+    graph / graph_index 产物登记（与运行时 graph_paths_available 同源）。
+    """
+    label = f"知识库 {primary.id}（{primary.collection_name}）"
+    any_of = kb_filter.get("any_of") or []
+    all_of = kb_filter.get("all_of") or []
+    none_of = kb_filter.get("none_of") or []
+    if any_of and not (caps & set(any_of)):
+        raise QaInvalidRequestError(
+            f"预设「{preset.get('name')}」要求知识库具备 {'/'.join(any_of)} 能力，"
+            f"{label} 不满足（实际：{'/'.join(sorted(caps)) or '无'}）"
+        )
+    missing = [cap for cap in all_of if cap not in caps]
+    if missing:
+        raise QaInvalidRequestError(
+            f"预设「{preset.get('name')}」要求知识库具备全部 {'/'.join(all_of)} 能力，"
+            f"{label} 缺少 {'/'.join(missing)}"
+        )
+    clash = [cap for cap in none_of if cap in caps]
+    if clash:
+        raise QaInvalidRequestError(
+            f"预设「{preset.get('name')}」要求知识库不具备 {'/'.join(none_of)} 能力，"
+            f"{label} 具备 {'/'.join(clash)}"
+        )
+
+
+async def _collection_capabilities(
+    session: AsyncSession, primary: Any, secondary_collections: list[str]
+) -> set[str]:
+    """集合能力位（kb_filter 校验口径；与运行时图路径判定同源）。"""
+    caps: set[str] = set()
+    if primary.enable_hybrid_search:
+        caps.add("hybrid")
+    from foundation.domains.qa.services.retrieval.graph_orchestrator import (
+        graph_paths_available,
+    )
+
+    for collection in [primary.collection_name, *secondary_collections]:
+        graph_paths = await graph_paths_available(
+            session, {"collection_name": collection}
+        )
+        if graph_paths:
+            caps.add("graph")
+            break
+    return caps
+
+
 async def resolve_answer_target(
     session: AsyncSession, payload: QaAnswerRequest
 ) -> AnswerTarget:
-    """按模版/当前模版/请求覆盖解析知识库与检索配置。"""
+    """按请求/模版解析知识库与检索配置。
+
+    预设不钦定具体知识库（WeKnora agent_type_presets 口径）：知识库由请求
+    library_ids 指定；预设只通过 kb_filter 能力约束校验所选库是否合法。
+    """
     from foundation.domains.qa.services.qa_presets_service import QaPresetsService
 
     preset = await QaPresetsService(session).resolve_effective_preset(payload.preset_id)
 
-    # 知识库：请求覆盖 > 模版挂接
-    library_ids = payload.library_ids or (preset or {}).get("knowledge_base_ids") or []
+    # 知识库：仅请求指定（模版不再挂接具体库）
+    library_ids = payload.library_ids or []
     if not library_ids:
         raise QaInvalidRequestError(
-            "未指定知识库：请求 library_ids、模版挂接与默认编排均未提供"
+            "未指定知识库：请求 library_ids 未提供（模版不再绑定具体知识库）"
         )
     stmt = (
         select(CollectionMetadata)
@@ -185,6 +244,12 @@ async def resolve_answer_target(
         raise QaInvalidRequestError(f"知识库不存在或已删除: {missing}")
     primary = rows[0]
     secondary = [row.collection_name for row in rows[1:] if row.collection_name != primary.collection_name]
+
+    # 预设 kb_filter 能力约束校验（不满足 → 422，与 WeKnora 运行时权威过滤同思想）
+    kb_filter = (preset or {}).get("kb_filter")
+    if kb_filter:
+        caps = await _collection_capabilities(session, primary, secondary)
+        _assert_kb_filter_satisfied(preset, kb_filter, caps, primary)
 
     # 检索覆盖：编排实时值 ← 模版四节（检索节 + 上下文节合并字段）← 评测快照
     retrieval_overrides: dict[str, Any] = {}

@@ -1,0 +1,22 @@
+[project]
+name = "model_gateway"
+version = "0.1.0"
+description = "RAG Workbench 模型网关服务（gRPC 承载：Chat/Embed/Rerank 转发 + 预算/审计/熔断治理）"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    "foundation",
+    # gRPC（proto 编译与运行时）
+    "grpcio>=1.60",
+    "grpcio-tools>=1.60",
+    "protobuf>=4.25",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["."]
+
+[tool.uv.sources]
+foundation = { workspace = true }

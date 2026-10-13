@@ -17,7 +17,7 @@ from sqlmodel import SQLModel
 
 from foundation.domains.graph.models.graph_schema_type import GraphSchemaType
 from server.routers.graph import router as graph_router
-from server.web.errors import register_exception_handlers
+from server.bootstrap.errors import register_exception_handlers
 
 
 @pytest.fixture

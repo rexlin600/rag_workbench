@@ -16,7 +16,7 @@ from foundation.domains.pipeline.schemas.resp.collection_resp import (
 from foundation.domains.pipeline.services.collection_resource_service import (
     CollectionMetadataService,
 )
-from foundation.engine.vector.collection.factory import CollectionStrategyFactory
+from foundation.engine.provider.vector.collection.factory import CollectionStrategyFactory
 
 logger = logging.getLogger(__name__)
 

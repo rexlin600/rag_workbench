@@ -17,7 +17,8 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 
-from foundation.domains.graph.schemas import (
+from foundation.domains.graph import api as graph_api
+from foundation.domains.graph.api import (
     GraphBuildState,
     GraphBuildStatePage,
     GraphCleanupRequest,
@@ -25,7 +26,7 @@ from foundation.domains.graph.schemas import (
     GraphStatus,
 )
 from foundation.infra.logger import setup_logger
-from server.web.errors import ApiError
+from server.bootstrap.errors import ApiError
 from server.web.pagination import PaginationParams, pagination_deps
 
 logger = setup_logger(__name__)
@@ -47,11 +48,7 @@ def _parse_built_at(raw: Any) -> datetime | None:
 def _ledger_scopes() -> list[str]:
     """台账已知作用域（best-effort）。"""
     try:
-        from foundation.domains.graph.services.state.build_state import (
-            get_all_build_states,
-        )
-
-        raw = get_all_build_states() or {}
+        raw = graph_api.all_build_states() or {}
     except Exception as e:
         logger.warning("[图谱状态] 台账读取失败: %s", e)
         return []
@@ -68,9 +65,7 @@ def _ledger_scopes() -> list[str]:
 async def listGraphBuildStates(
     paging: PaginationParams = Depends(pagination_deps()),
 ) -> GraphBuildStatePage:
-    from foundation.domains.graph.services.status_service import list_graph_build_states
-
-    data = await asyncio.to_thread(list_graph_build_states)
+    data = await asyncio.to_thread(graph_api.graph_build_states_page)
     rows: list[dict[str, Any]] = list(data.get("items") or [])
     total = int(data.get("total") or len(rows))
 
@@ -100,8 +95,6 @@ async def getGraphStatus(
     collection: str | None = Query(None, description="集合筛选"),
     graph_store: str = Query("neo4j"),
 ) -> GraphStatus:
-    from foundation.engine.graph.factory import GraphStorageFactory
-
     scopes = [collection] if collection else _ledger_scopes()
     entity_count = relation_count = document_count = 0
     ready = False
@@ -109,7 +102,7 @@ async def getGraphStatus(
 
     storage = None
     try:
-        storage = GraphStorageFactory.get_storage(graph_store, {})
+        storage = graph_api.get_storage(graph_store)
     except Exception as e:  # pragma: no cover - 未知存储名
         logger.warning("[图谱状态] 存储工厂不可用: %s", e)
 
@@ -150,9 +143,7 @@ async def getGraphStatus(
 def _ledger_counts(scope: str) -> dict[str, int]:
     """台账口径的规模计数（图不可达时的兜底）。"""
     try:
-        from foundation.domains.graph.services.state.build_state import get_build_states
-
-        rows = get_build_states(scope) or {}
+        rows = graph_api.build_states(scope) or {}
     except Exception as e:
         logger.warning("[图谱状态] 台账计数失败 scope=%s: %s", scope, e)
         return {"entities": 0, "relations": 0, "docs": 0}
@@ -171,10 +162,8 @@ def _ledger_counts(scope: str) -> dict[str, int]:
     responses={"default": {"description": "错误"}},
 )
 async def createGraphCleanup(req: GraphCleanupRequest) -> GraphCleanupResult:
-    from foundation.engine.graph.factory import GraphStorageFactory
-
     def _cleanup() -> GraphCleanupResult:
-        adapter = GraphStorageFactory.get_adapter("neo4j", {})
+        adapter = graph_api.get_adapter("neo4j")
         try:
             presence = adapter.doc_presence([req.doc_id]) or {}
         except Exception as e:

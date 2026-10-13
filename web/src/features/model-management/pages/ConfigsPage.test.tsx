@@ -148,7 +148,7 @@ describe('ConfigsPage', () => {
     renderPage()
     expect(screen.getByRole('heading', { name: '模型配置' })).toBeInTheDocument()
     for (const label of ['大模型', '嵌入模型', '重排序模型', '向量库', '网络搜索', '图数据库']) {
-      const tabs = screen.getAllByRole('button', { name: new RegExp(`^${label}`) })
+      const tabs = screen.getAllByRole('tab', { name: new RegExp(`^${label}`) })
       expect(tabs.length).toBeGreaterThanOrEqual(1)
     }
   })

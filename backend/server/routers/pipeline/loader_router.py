@@ -26,7 +26,7 @@ from server.routers.pipeline.schemas import (
     LoaderView,
     default_error_responses,
 )
-from server.web.errors import conflict, not_found
+from server.bootstrap.errors import conflict, not_found
 from server.web.pagination import Page, PaginationParams, pagination_deps
 
 logger = setup_logger(__name__)

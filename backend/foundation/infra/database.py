@@ -445,31 +445,33 @@ async def _init_schema(is_pg: bool) -> None:
                     degraded.append("图谱种子")
                     logger.warning("[数据库] 初始化图谱抽取提示词种子或补齐绑定失败 错误=%s", e)
 
-                # 系统预置问答模版种子（cfg_qa_presets；is_system=1 不可编辑删除，幂等 NOT EXISTS）
+                # 系统预置问答模版种子（cfg_qa_presets；is_system=1 不可编辑删除，幂等 NOT EXISTS）。
+                # WeKnora agent_type_presets 口径：预设不钦定具体知识库，只带 kb_filter 能力约束——
+                # 初始无知识库时种子依然成立，建库后自动适配。
                 # 注意：JSON 字面量含 ":10" 会被 text() 误判绑定参数，用 exec_driver_sql 直通
                 try:
                     await conn.exec_driver_sql("""
                         INSERT INTO public.cfg_qa_presets
                             (name, description, enabled, is_current, is_system,
-                             knowledge_bases, retrieval_config, context_config, deleted_flag)
+                             kb_filter, retrieval_config, context_config, deleted_flag)
                         SELECT * FROM (VALUES
-                            ('通用问答', '日常知识问答默认模版：hybrid 混合检索，精度与召回均衡', true, true, true,
-                             '[{"provider":"","db":"","collection":""}]'::jsonb,
+                            ('通用问答', '日常知识问答默认模版：hybrid 混合检索，精度与召回均衡；要求知识库已启用混合索引', true, true, true,
+                             '{"all_of":["hybrid"]}'::jsonb,
                              '{"retrieve_n":10,"top_k":5,"similarity_threshold":0.5,"retrieval_mode":"hybrid","enable_rerank":true}'::jsonb,
                              '{"enable_parent_context":true,"inject_parent_content":true,"parent_inject_mode":"window","parent_window_tokens":600,"parent_max_tokens":8000}'::jsonb,
                              false),
-                            ('幻觉敏感', '对抗性与桥接类问题推荐：mix 全路径检索，图证据抗幻觉（新闻/事实类语料定论）', true, false, true,
-                             '[]'::jsonb,
+                            ('幻觉敏感', '对抗性与桥接类问题推荐：mix 全路径检索，图证据抗幻觉（新闻/事实类语料定论）；要求知识库已构建图谱', true, false, true,
+                             '{"all_of":["graph"]}'::jsonb,
                              '{"retrieve_n":12,"top_k":6,"similarity_threshold":0.4,"retrieval_mode":"mix","enable_rerank":true}'::jsonb,
                              '{"enable_parent_context":true,"inject_parent_content":true,"parent_inject_mode":"window","parent_window_tokens":600,"parent_max_tokens":8000}'::jsonb,
                              false),
-                            ('快速问答', '低延迟优先：vector 稠密直检，关闭重排', true, false, true,
-                             '[]'::jsonb,
+                            ('快速问答', '低延迟优先：vector 稠密直检，关闭重排；任意知识库可用', true, false, true,
+                             NULL,
                              '{"retrieve_n":8,"top_k":4,"similarity_threshold":0.5,"retrieval_mode":"vector","enable_rerank":false}'::jsonb,
                              '{"enable_parent_context":false,"inject_parent_content":true,"parent_inject_mode":"window","parent_window_tokens":600,"parent_max_tokens":8000}'::jsonb,
                              false)
                         ) AS seed(name, description, enabled, is_current, is_system,
-                                  knowledge_bases, retrieval_config, context_config, deleted_flag)
+                                  kb_filter, retrieval_config, context_config, deleted_flag)
                         WHERE NOT EXISTS (
                             SELECT 1 FROM public.cfg_qa_presets WHERE is_system = true
                         )
@@ -479,6 +481,22 @@ async def _init_schema(is_pg: bool) -> None:
                         UPDATE public.cfg_qa_presets SET is_current = true
                         WHERE is_system = true AND name = '通用问答'
                           AND NOT EXISTS (SELECT 1 FROM public.cfg_qa_presets WHERE is_current = true)
+                    """))
+                    # 一次性列收敛：knowledge_bases（具体绑定，已废弃）→ kb_filter（能力约束）
+                    await conn.execute(text(
+                        "ALTER TABLE public.cfg_qa_presets DROP COLUMN IF EXISTS knowledge_bases"
+                    ))
+                    await conn.execute(text(
+                        "ALTER TABLE public.cfg_qa_presets ADD COLUMN IF NOT EXISTS kb_filter jsonb"
+                    ))
+                    # 存量系统预设按名回填能力约束（种子 NOT EXISTS 只管首次；此处幂等按 NULL 判定）
+                    await conn.execute(text("""
+                        UPDATE public.cfg_qa_presets SET kb_filter = '{"all_of":["hybrid"]}'::jsonb
+                        WHERE is_system = true AND name = '通用问答' AND kb_filter IS NULL
+                    """))
+                    await conn.execute(text("""
+                        UPDATE public.cfg_qa_presets SET kb_filter = '{"all_of":["graph"]}'::jsonb
+                        WHERE is_system = true AND name = '幻觉敏感' AND kb_filter IS NULL
                     """))
                 except Exception as e:
                     degraded.append("系统问答模版种子")

@@ -1,7 +1,15 @@
+// R2-D: 已迁移 shadcn 标准件
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Braces, Check, GitFork, Info, Network, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
 import {
   getListGraphVocabularyQueryKey,
   useCreateGraphVocabularyType,
@@ -438,25 +446,23 @@ export function GraphSchemaDrawer({ open, onClose, collection, libraryName, type
   )
 
   return (
-    <>
-      <aside className="drawer w-lg" data-open="" role="dialog" aria-label="图谱 Schema 管理">
-        <div className="drawer-h">
+    <Sheet open onOpenChange={(v) => !v && onClose()}>
+      <SheetContent
+        side="right"
+        aria-label="图谱 Schema 管理"
+        className="flex w-[min(760px,94vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(760px,94vw)]"
+      >
+        <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
           <Braces className="ic ic-sm" aria-hidden />
-          <div>
-            <div className="row" style={{ gap: 8 }}>
-              <h3 style={{ margin: 0 }}>
-                图谱 Schema · {libraryName}
-              </h3>
+          <div className="min-w-0 flex-1">
+            <SheetTitle className="row text-[15px] leading-snug" style={{ gap: 8 }}>
+              图谱 Schema · {libraryName}
               <code>graph_schema_type</code>
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--muted-fg)' }}>实体 / 关系类型定义：颜色 · 形状 · 属性 · 启用，应用后同步图例</div>
+            </SheetTitle>
+            <SheetDescription style={{ fontSize: 12 }}>实体 / 关系类型定义：颜色 · 形状 · 属性 · 启用，应用后同步图例</SheetDescription>
           </div>
-          <span className="spacer" />
-          <button className="btn ghost icon sm" title="关闭" aria-label="关闭 Schema 管理" onClick={onClose}>
-            <X className="ic ic-sm" aria-hidden />
-          </button>
-        </div>
-        <div className="drawer-b">
+        </SheetHeader>
+        <div className="drawer-b flex-1 overflow-y-auto p-[18px]">
           {items.length === 0 && defaults.length > 0 ? (
             <div className="callout info" style={{ marginBottom: 14 }}>
               <Info className="ic" style={{ color: 'var(--info)', marginTop: 2 }} aria-hidden />
@@ -510,7 +516,7 @@ export function GraphSchemaDrawer({ open, onClose, collection, libraryName, type
             <span>Schema 变更不追溯已有图数据，重新构建图谱后生效。</span>
           </div>
         </div>
-        <div className="drawer-f">
+        <div className="drawer-f mt-auto flex justify-end gap-2 border-t border-border px-[18px] py-3">
           <button className="btn" onClick={onClose}>
             取消
           </button>
@@ -525,17 +531,16 @@ export function GraphSchemaDrawer({ open, onClose, collection, libraryName, type
             应用变更
           </button>
         </div>
-      </aside>
-
-      <GraphConfirmDialog
-        open={confirmDel !== null}
-        title="删除类型"
-        message={`确定删除类型「${confirmDel?.label ?? ''}」？已抽取的实体不受影响，但新构建将不再使用该类型。`}
-        onConfirm={() => {
-          if (confirmDel) handleDelete(confirmDel)
-        }}
-        onClose={() => setConfirmDel(null)}
-      />
-    </>
+        <GraphConfirmDialog
+          open={confirmDel !== null}
+          title="删除类型"
+          message={`确定删除类型「${confirmDel?.label ?? ''}」？已抽取的实体不受影响，但新构建将不再使用该类型。`}
+          onConfirm={() => {
+            if (confirmDel) handleDelete(confirmDel)
+          }}
+          onClose={() => setConfirmDel(null)}
+        />
+      </SheetContent>
+    </Sheet>
   )
 }

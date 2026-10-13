@@ -1,3 +1,4 @@
+// R2-D: 已迁移 shadcn 标准件（局部 overlay 锁滚动改由 Radix Dialog 接管）
 /** DatasetsPage — /eval/datasets（?edit=:id 直达条目管理）。
  *  原型 eval-datasets.html 两态：数据集列表 → 条目管理（逐题增删改 + CSV/JSONL 导入 + 模板下载 + AI 抽取生成入口）。 */
 import { useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
@@ -43,7 +44,6 @@ import {
   EvalDrawer,
   EvalEmpty,
   EvalPager,
-  useLockBodyScroll,
 } from '../components/EvalBits'
 
 const SETS_KEY = ['/api/v1/eval/sets']
@@ -338,8 +338,6 @@ export function Component() {
   const [upDesc, setUpDesc] = useState('')
   const [upFile, setUpFile] = useState<File | null>(null)
   const [upParse, setUpParse] = useState<ImportParseResult | null>(null)
-
-  useLockBodyScroll(drawerNew || dlgUpload || !!editTarget || !!delTarget)
   const editingSet = useMemo(() => sets.find((s) => s.id === editTarget?.id) ?? editTarget, [sets, editTarget])
 
   /* ---- 态 2 · 条目管理 ---- */

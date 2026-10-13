@@ -1,3 +1,4 @@
+// R2-D: Tab 轮子已迁移 shadcn 标准件
 /**
  * ConfigsPage — /models/configs/:kind（kind ∈ llm·embedding·rerank·vector·web-search·graph）。
  * 原型 model-configs.html：六类 Tab 一页切换（路由参数驱动），每 Tab CRUD 表格 +
@@ -33,6 +34,7 @@ import {
   useUpdateWebSearchConfig,
 } from '@/api/generated/model-management/model-management'
 import { useListVectorCollections } from '@/api/generated/pipeline/pipeline'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type {
   EmbeddingConfigView,
   GraphStoreView,
@@ -125,19 +127,23 @@ export function Component() {
       </header>
 
       <main className="content">
-        <div className="tabs">
-          {KIND_TABS.map((t) => (
-            <button
-              key={t.kind}
-              type="button"
-              className={`tab${active === t.kind ? ' active' : ''}`}
-              onClick={() => navigate(`/models/configs/${t.kind}`)}
-            >
-              {t.label}
-              <span className="cnt">{counts[t.kind] ?? '—'}</span>
-            </button>
-          ))}
-        </div>
+        {/* R2-D: Tab 轮子换 shadcn Tabs（路由参数驱动 value） */}
+        <Tabs value={active} onValueChange={(v) => navigate(`/models/configs/${v}`)}>
+          <TabsList className="tabs h-auto w-full justify-start gap-0.5 rounded-none border-b border-border bg-transparent p-0">
+            {KIND_TABS.map((t) => (
+              <TabsTrigger
+                key={t.kind}
+                value={t.kind}
+                className="tab rounded-b-none border-0 border-b-2 border-transparent px-3 py-2 text-[13px] font-medium text-muted-foreground shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-primary"
+              >
+                {t.label}
+                <span className="cnt ml-1.5 rounded-full bg-muted px-1.5 text-[11px] text-muted-foreground">
+                  {counts[t.kind] ?? '—'}
+                </span>
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
 
         {active === 'llm' ? (
           <LlmTab

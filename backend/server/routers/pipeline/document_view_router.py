@@ -30,7 +30,7 @@ from server.routers.pipeline.schemas import (
     DocumentStatusPage,
     job_type_from_db,
 )
-from server.web.errors import invalid_request
+from server.bootstrap.errors import invalid_request
 from server.web.pagination import Page, PaginationParams, pagination_deps
 
 logger = setup_logger(__name__)

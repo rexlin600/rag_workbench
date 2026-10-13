@@ -1,14 +1,46 @@
-"""G5 问答模版 schema（四节：基本信息 / 知识库 / 检索 / 上下文；D3 口径）。"""
+"""G5 问答模版 schema（三节：基本信息 / 检索 / 上下文 + 知识库能力约束；对齐 WeKnora
+agent_type_presets 的 kb_filter 口径——预设不钦定具体知识库，只约束其能力位）。"""
 
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
 RetrievalModeLiteral = Literal[
     "vector", "hybrid", "local", "global", "graph", "mix"
 ]
+
+
+class PresetKBFilter(BaseModel):
+    """知识库能力过滤（WeKnora kb_filter 口径）：约束预设可搭配的知识库能力位，
+    不指定任何具体库。谓词为空 = 任意知识库均可。
+
+    能力位：hybrid（BM25+向量混合索引，studio_collection_metadata.enable_hybrid_search）、
+    graph（已完成图谱产物，pipeline_artifacts 有 graph/graph_index 登记）。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    any_of: list[Literal["hybrid", "graph"]] = Field(
+        default_factory=list, description="知识库至少具备其中一项能力"
+    )
+    all_of: list[Literal["hybrid", "graph"]] = Field(
+        default_factory=list, description="知识库必须具备全部能力"
+    )
+    none_of: list[Literal["hybrid", "graph"]] = Field(
+        default_factory=list, description="知识库不得具备其中任何能力"
+    )
+
+    @model_validator(mode="after")
+    def _require_any_predicate(self) -> "PresetKBFilter":
+        if not (self.any_of or self.all_of or self.none_of):
+            # 全空 = 不过滤，允许省略整个 kb_filter；序列化时规约为 None
+            return self
+        return self
+
+    def is_empty(self) -> bool:
+        return not (self.any_of or self.all_of or self.none_of)
 
 
 class PresetRetrievalConfig(BaseModel):
@@ -61,8 +93,21 @@ class Preset(BaseModel):
     is_current: bool = Field(..., description="是否当前模版（全局唯一；切换走 PATCH）")
     retrieval_config: PresetRetrievalConfig
     context_config: PresetContextConfig
-    knowledge_base_ids: list[int] = Field(default_factory=list, description="挂接知识库 ID 列表")
+    kb_filter: dict[str, list[str]] | None = Field(
+        None, description="知识库能力过滤（kb_filter）；null = 任意知识库"
+    )
     created_at: datetime
+
+    @field_validator("kb_filter", mode="before")
+    @classmethod
+    def _empty_filter_to_none(cls, v):
+        """空谓词统一输出 null（任意知识库）；出参只含非空谓词键。"""
+        if isinstance(v, PresetKBFilter):
+            v = v.model_dump()
+        if isinstance(v, dict):
+            cleaned = {k: vals for k, vals in v.items() if vals}
+            return cleaned or None
+        return v
 
 
 class PresetCreate(BaseModel):
@@ -75,7 +120,7 @@ class PresetCreate(BaseModel):
     enabled: bool = True
     retrieval_config: PresetRetrievalConfig
     context_config: PresetContextConfig
-    knowledge_base_ids: list[int] = Field(default_factory=list)
+    kb_filter: PresetKBFilter | None = None
 
 
 class PresetUpdate(BaseModel):
@@ -88,7 +133,7 @@ class PresetUpdate(BaseModel):
     enabled: bool | None = None
     retrieval_config: PresetRetrievalConfig
     context_config: PresetContextConfig
-    knowledge_base_ids: list[int]
+    kb_filter: PresetKBFilter | None = None
 
 
 class PresetPatch(BaseModel):
@@ -102,7 +147,7 @@ class PresetPatch(BaseModel):
     is_current: bool | None = Field(None, description="设为当前模版（原当前行自动回退）")
     retrieval_config: PresetRetrievalConfig | None = None
     context_config: PresetContextConfig | None = None
-    knowledge_base_ids: list[int] | None = None
+    kb_filter: PresetKBFilter | None = None
 
     @model_validator(mode="after")
     def _require_any_field(self) -> "PresetPatch":

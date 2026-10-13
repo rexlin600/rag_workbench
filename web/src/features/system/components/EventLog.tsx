@@ -1,3 +1,4 @@
+// R2-D: 下拉轮子已迁移 shadcn 标准件
 import { useState } from 'react'
 import { keepPreviousData } from '@tanstack/react-query'
 import { AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, Clock, Filter, Info, XCircle } from 'lucide-react'
@@ -6,6 +7,12 @@ import {
 } from '@/api/generated/system/system'
 import type { ListSystemEventsParams, SystemEvent } from '@/api/generated/model'
 import { formatDate } from '@/lib/format'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 
 /** 事件级别 → 时间线点/文案配色（原型 system.html 口径）。 */
 const LEVEL_COLOR: Record<SystemEvent['level'], string> = {
@@ -48,7 +55,6 @@ function EventRow({ event }: { event: SystemEvent }) {
 export function EventLog() {
   const [level, setLevel] = useState<LevelFilter>(undefined)
   const [page, setPage] = useState(1)
-  const [menuOpen, setMenuOpen] = useState(false)
 
   const query = useListSystemEvents(
     { page, size: PAGE_SIZE, level, sort: '-created_at' },
@@ -84,21 +90,22 @@ export function EventLog() {
           </span>
         )}
         <span className="spacer" />
-        <div className={`dropdown${menuOpen ? ' open' : ''}`}>
-          <button className="btn ghost sm" onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen}>
+        {/* R2-D: 下拉轮子换 shadcn DropdownMenu */}
+        <DropdownMenu>
+          <DropdownMenuTrigger className="btn ghost sm inline-flex">
             <Filter className="ic ic-sm" aria-hidden />
             {LEVEL_LABELS.find((l) => l.value === level)?.label ?? '全部级别'}
             <ChevronDown className="ic ic-sm" aria-hidden />
-          </button>
-          <div className="menu">
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="menu min-w-[9rem]">
             {LEVEL_LABELS.map(({ value, label, icon: Icon }) => (
-              <button className="item" key={label} onClick={() => pickLevel(value)}>
+              <DropdownMenuItem className="item cursor-pointer" key={label} onSelect={() => pickLevel(value)}>
                 {Icon ? <Icon className="ic ic-sm" aria-hidden /> : <span style={{ width: 14 }} />}
                 {label}
-              </button>
+              </DropdownMenuItem>
             ))}
-          </div>
-        </div>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
       <div className="card-b">
         {query.isLoading ? (

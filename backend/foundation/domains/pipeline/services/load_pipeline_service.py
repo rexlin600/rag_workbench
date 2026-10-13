@@ -21,8 +21,8 @@ from foundation.domains.pipeline.schemas.dto.load_structure_dto import (
 from foundation.domains.pipeline.services.load_configuration_service import (
     LoadConfigurationService,
 )
-from foundation.engine.loader.factory import LoaderFactory
-from foundation.engine.structured import extract_record_from_metadata
+from foundation.engine.processing.loader.factory import LoaderFactory
+from foundation.engine.processing.structured import extract_record_from_metadata
 from foundation.utils.identity_util import content_hash_of_texts, derive_doc_id
 from foundation.utils.parameter_util import extract_default_values
 

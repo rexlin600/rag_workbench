@@ -96,8 +96,8 @@ class GraphKeywordService:
                     "hl_keywords": _normalize_keywords(cached.get("hl_keywords")),
                 }
 
-        from foundation.engine.llm.factory import split_runtime_overrides
-        from foundation.engine.llm.runnable import LLMRunnable
+        from foundation.engine.provider.adapters.llm.factory import split_runtime_overrides
+        from foundation.engine.provider.adapters.llm.runnable import LLMRunnable
 
         defaults, provider_extra, extra_headers = split_runtime_overrides(self.llm_parameters)
         defaults = {**defaults, "response_format": {"type": "json_object"}}

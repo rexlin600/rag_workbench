@@ -3,21 +3,16 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.domains.qa.schemas.retrieval_mode import mode_availability
-from foundation.domains.qa.schemas.workspace.config import (
+from foundation.domains.qa import api as qa_api
+from foundation.domains.qa.api import (
     QaConfig,
     RetrievalModes,
     RetrievalPreset,
     UpdateQAConfigRequest,
 )
-from foundation.domains.qa.services.qa_config_defaults_service import (
-    QAConfigDefaultsService,
-)
-from foundation.domains.qa.services.qa_config_presets import list_retrieval_presets
-from foundation.domains.qa.services.qa_config_resolver import invalidate_qa_config_cache
 from foundation.infra.database import get_session
 from server.routers.qa._common import translate_qa_errors
-from server.web.errors import invalid_request, not_found
+from server.bootstrap.errors import invalid_request, not_found
 
 
 def _qa_config_view(config: dict) -> QaConfig:
@@ -40,7 +35,7 @@ _DEFAULT = {"default": {"description": "错误（统一错误体）"}}
 )
 async def get_qa_config(db: AsyncSession = Depends(get_session)) -> QaConfig:
     with translate_qa_errors():
-        config = await QAConfigDefaultsService(db).get_active_config()
+        config = await qa_api.get_active_config(db)
     if not config:
         raise not_found("问答编排配置（激活行）", "active")
     return _qa_config_view(config)
@@ -63,8 +58,8 @@ async def update_qa_config(
     if not update_data:
         raise invalid_request("没有提供任何更新数据")
     with translate_qa_errors():
-        config = await QAConfigDefaultsService(db).update_config(update_data)
-        invalidate_qa_config_cache()
+        config = await qa_api.update_config(db, update_data)
+        qa_api.invalidate_config_cache()
     if not config:
         raise not_found("问答编排配置（激活行）", "active")
     return _qa_config_view(config)
@@ -78,7 +73,7 @@ async def update_qa_config(
     responses=_DEFAULT,
 )
 async def list_qa_config_presets() -> list[dict]:
-    return list_retrieval_presets()
+    return qa_api.retrieval_presets()
 
 
 @router.get(
@@ -89,4 +84,4 @@ async def list_qa_config_presets() -> list[dict]:
     responses=_DEFAULT,
 )
 async def list_qa_retrieval_modes() -> RetrievalModes:
-    return RetrievalModes.model_validate({"modes": mode_availability()})
+    return RetrievalModes.model_validate({"modes": qa_api.mode_availability()})

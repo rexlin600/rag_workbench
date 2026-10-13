@@ -30,6 +30,8 @@ import asyncio
 import os
 import threading
 
+from foundation.infra.settings.gateway import concurrency_env_key
+
 # provider_lower → {llm, embed, rerank}
 # 0 = 该 provider 不提供此类接口，跳过限流
 _DEFAULT_CONCURRENCY: dict[str, dict[str, int]] = {
@@ -128,14 +130,11 @@ def get_concurrency_limit(provider: str, call_type: str) -> int:
     Returns:
         允许的最大并发协程数（最小为 1）
     """
-    # 1. 环境变量覆盖（最高优先级）
+    # 1. 环境变量覆盖（最高优先级；键构造统一走 settings.gateway）
     normalized = (provider or "unknown").strip().lower()
     canonical = _canonical_provider(normalized)
     for env_provider in dict.fromkeys((normalized, canonical)):
-        env_key = (
-            f"{call_type.upper()}_CONCURRENCY_"
-            f"{env_provider.upper().replace('.', '_').replace('-', '_')}"
-        )
+        env_key = concurrency_env_key(call_type, env_provider)
         env_val = os.getenv(env_key)
         if env_val:
             try:

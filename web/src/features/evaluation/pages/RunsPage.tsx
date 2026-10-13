@@ -1,3 +1,4 @@
+// R2-D: 已迁移 shadcn 标准件（局部 overlay 锁滚动改由 Radix Dialog 接管）
 /** RunsPage — /eval/runs 评测任务。
  *  原型 eval-runs.html：13 列大表 + 模式 Tab + 三过滤器 + 终止/删除/重试 + 导出 CSV（待排期）
  *  + 新建评测任务分节抽屉（数据集 / 检索模式胶囊 / judge 模型 / 题集抽样 / 运行环境 / 高级检索参数）
@@ -71,7 +72,6 @@ import {
   EvalModePill,
   EvalPager,
   EvalStatusBadge,
-  useLockBodyScroll,
 } from '../components/EvalBits'
 import { useBackoffPolling } from '../hooks/useBackoffPolling'
 
@@ -503,8 +503,6 @@ export function Component() {
   const [retryTarget, setRetryTarget] = useState<EvalRunResp | null>(null)
   const [delTarget, setDelTarget] = useState<EvalRunResp | null>(null)
   const [itemPage, setItemPage] = useState(1)
-
-  useLockBodyScroll(drawerCreate || detailId != null || !!retryTarget || !!delTarget)
 
   /* ---- 列表（运行中退避轮询 1s→10s） ---- */
   const hasActiveRun = useCallback((data: unknown) => {

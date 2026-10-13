@@ -2,8 +2,8 @@
 
 - is_system：系统预置模版（迁移种子生成），不可编辑、不可删除（服务层 409）
 - is_current：全局唯一当前模版（同事务内互斥切换）
-- knowledge_bases：LibraryRef 组合标识数组 [{provider, db, collection}]（D2 口径：
-  库标识 = 向量库 + collection 组合，不再是单一数字 id）
+- kb_filter：知识库能力约束（WeKnora agent_type_presets 口径）——预设不钦定
+  具体知识库，只约束可搭配库的能力位（any_of/all_of/none_of；空 = 任意库）
 """
 
 from datetime import datetime
@@ -37,10 +37,10 @@ class QaPreset(SQLModel, table=True):
         sa_column=Column(Boolean, nullable=False, default=False),
         description="系统预置模版：不可编辑、不可删除",
     )
-    knowledge_bases: list[dict[str, Any]] = Field(
-        default_factory=list,
-        sa_column=Column(JSONB, nullable=False, server_default="[]"),
-        description="挂接知识库（LibraryRef：provider/db/collection 组合标识）",
+    kb_filter: dict[str, Any] | None = Field(
+        default=None,
+        sa_column=Column(JSONB),
+        description="知识库能力过滤（any_of/all_of/none_of；NULL = 任意知识库）",
     )
     retrieval_config: dict[str, Any] = Field(
         default_factory=dict,

@@ -104,7 +104,7 @@ export function Component() {
             enabled: values.enabled,
             retrieval_config: values.retrieval_config,
             context_config: values.context_config,
-            knowledge_base_ids: values.knowledge_base_ids,
+            kb_filter: values.kb_filter as import('@/api/generated/model').PresetKBFilter | null,
           },
         },
         {
@@ -125,7 +125,7 @@ export function Component() {
           enabled: values.enabled,
           retrieval_config: values.retrieval_config,
           context_config: values.context_config,
-          knowledge_base_ids: values.knowledge_base_ids.length > 0 ? values.knowledge_base_ids : undefined,
+          kb_filter: values.kb_filter as import('@/api/generated/model').PresetKBFilter | null,
         },
       },
       {
@@ -147,7 +147,7 @@ export function Component() {
           enabled: true,
           retrieval_config: p.retrieval_config,
           context_config: p.context_config,
-          knowledge_base_ids: p.knowledge_base_ids.length > 0 ? p.knowledge_base_ids : undefined,
+          kb_filter: p.kb_filter,
         },
       },
       {
@@ -238,7 +238,7 @@ export function Component() {
               <SlidersHorizontal className="ic-lg" />
             </div>
             <div className="e-t">暂无问答模板</div>
-            <p>新建一个模板，配置知识库与检索策略后即可在问答页使用。</p>
+            <p>新建一个模板，配置知识库能力约束与检索策略后即可在问答页使用。</p>
           </div>
         ) : (
           <div className="grid g3" id="preset-grid">
@@ -296,7 +296,7 @@ export function Component() {
                   </div>
                   <div className="pc-b" style={{ padding: '10px 16px 0' }}>
                     <p className="line-clamp-2" style={{ margin: 0, fontSize: 12.5, color: 'var(--muted-fg)', lineHeight: 1.6 }}>
-                      {p.description || '在配置中选择知识库与检索策略'}
+                      {p.description || '约束知识库能力并配置检索策略'}
                     </p>
                   </div>
                   <div
@@ -385,7 +385,7 @@ export function Component() {
         <div className="callout info" style={{ marginTop: 24 }}>
           <Info className="ic" style={{ color: 'var(--info)', flex: 'none' }} />
           <div className="flex1">
-            问答页仅显示此处已<b>启用</b>的模板。每个模板独立配置知识库、检索和上下文；应答模型与思考强度在问答页选择。
+            问答页仅显示此处已<b>启用</b>的模板。每个模板配置知识库能力约束、检索和上下文；知识库在问答页按会话选择，应答模型与思考强度同页即时选择。
             <a href="/workbench/chat" className="row nowrap" style={{ display: 'inline-flex', gap: 4, marginLeft: 4 }}>
               前往知识问答
               <ArrowRight className="ic-sm ic" />

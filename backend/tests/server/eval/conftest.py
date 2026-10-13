@@ -26,7 +26,7 @@ from foundation.domains.eval.models.eval_set import EvalSet, EvalSetItem
 from foundation.domains.qa.models.qa_config_defaults import QAConfigDefaults
 from foundation.infra.database import get_session
 from server.routers.eval import router as eval_router
-from server.web.errors import register_exception_handlers
+from server.bootstrap.errors import register_exception_handlers
 
 
 @compiles(JSONB, "sqlite")

@@ -6,7 +6,7 @@
 2. HTTP 200 视为「可达且鉴权通过」，401/403 视为「可达但认证失败」；
 3. API Key 解析优先级与运行时一致：``api_key_cipher``（AES-256-GCM 密文）
    → ``api_key_env`` 环境变量 → provider 默认环境变量映射
-   （见 ``foundation.engine.providers.vendors``）。
+   （见 ``foundation.engine.provider.vendors``）。
 
 与 ``vector_store_registry/probes.py`` 的定位相同：只做探测，不做任何业务调用。
 """
@@ -39,7 +39,7 @@ def resolve_llm_api_key(config) -> tuple[str | None, str]:
 
     env_var = (getattr(config, "api_key_env", None) or "").strip()
     if not env_var:
-        from foundation.engine.providers.vendors import (
+        from foundation.engine.provider.vendors import (
             api_key_env as _default_env_var,
         )
 

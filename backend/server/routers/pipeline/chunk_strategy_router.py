@@ -33,7 +33,7 @@ from server.routers.pipeline.schemas import (
     EnabledPatch,
     default_error_responses,
 )
-from server.web.errors import conflict, invalid_request, not_found
+from server.bootstrap.errors import conflict, invalid_request, not_found
 from server.web.pagination import Page, PaginationParams, pagination_deps
 
 logger = setup_logger(__name__)

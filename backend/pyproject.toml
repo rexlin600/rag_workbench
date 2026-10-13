@@ -1,7 +1,14 @@
 # RAG Workbench — uv workspace 根（虚拟根，无自身代码）
-# 四个服务包平铺在仓库根：foundation / server / ingest / benchmark
+# 服务包平铺在仓库根：foundation / server / ingest / eval_runner / model_gateway / doc_parsing
 [tool.uv.workspace]
-members = ["foundation", "server", "ingest", "benchmark"]
+members = [
+    "foundation",
+    "server",
+    "ingest",
+    "eval_runner",
+    "model_gateway",
+    "doc_parsing",
+]
 
 [[tool.uv.index]]
 name = "tuna"

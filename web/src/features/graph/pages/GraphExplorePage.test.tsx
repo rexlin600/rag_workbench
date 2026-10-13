@@ -190,7 +190,7 @@ describe('GraphExplorePage', () => {
     await screen.findByText('GraphRAG')
 
     fireEvent.click(screen.getByRole('button', { name: /Schema 管理/ }))
-    const drawer = await screen.findByRole('dialog', { name: '图谱 Schema 管理' })
+    const drawer = await screen.findByRole('dialog', { name: /图谱 Schema/ })
     expect(within(drawer).getByText('实体类型')).toBeVisible()
     expect(within(drawer).getByText('关系类型')).toBeVisible()
     // 词表行：技术 / 产品 / 对比（observed 徽章）
@@ -201,7 +201,7 @@ describe('GraphExplorePage', () => {
 
   it('/graph/schema/:libraryId 路由默认打开 Schema 抽屉', async () => {
     renderPage('/graph/schema/lib-demo')
-    expect(await screen.findByRole('dialog', { name: '图谱 Schema 管理' })).toBeVisible()
+    expect(await screen.findByRole('dialog', { name: /图谱 Schema/ })).toBeVisible()
   })
 
   it('图谱未就绪时展示空态并引导前往知识库', async () => {

@@ -1,5 +1,5 @@
 """图检索索引向量单测：行组装 / 关系正文 / 集合命名。"""
-from foundation.engine.graph.models import Entity, Relation, Source
+from foundation.engine.provider.graph.models import Entity, Relation, Source
 from foundation.domains.graph.services.vector_index import (
     build_index_rows,
     entity_vector_content,

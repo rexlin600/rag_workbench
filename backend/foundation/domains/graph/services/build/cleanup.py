@@ -28,7 +28,7 @@ async def cleanup_graph_for_collection(
     """
     from foundation.domains.graph.models.graph_llm_cache import GraphLlmCache
     from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
-    from foundation.engine.graph.factory import GraphStorageFactory
+    from foundation.engine.provider.graph.factory import GraphStorageFactory
 
     result: dict[str, Any] = {
         "graph_cleared": False, "artifacts_deleted": 0,

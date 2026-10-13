@@ -388,21 +388,25 @@ async def test_preset_resolution_and_model_override(
                 "parent_window_tokens": 600,
                 "parent_max_tokens": 8000,
             },
-            "knowledge_base_ids": [second_lib.id, 1],
+            "kb_filter": None,
         },
     )
     assert preset_resp.status_code == 200
     preset_id = preset_resp.json()["id"]
 
-    # 请求不传 library_ids / preset_id 之外的字段：知识库与检索配置来自模版
+    # 知识库由请求 library_ids 指定（模版不再绑定具体库）；检索配置来自模版
     resp = await client.post(
         "/qa/answers",
-        json={"question": "什么是 GraphRAG？", "preset_id": preset_id},
+        json={
+            "question": "什么是 GraphRAG？",
+            "preset_id": preset_id,
+            "library_ids": [second_lib.id, 1],
+        },
         headers={"Accept": "application/json"},
     )
     assert resp.status_code == 200
     request = stub_engine.requests[-1]
-    # 模版挂接库按 ID 升序取主集合，其余作为副集合并行召回
+    # 请求库按 ID 升序取主集合，其余作为副集合并行召回
     assert request.collection_name == "qa_docs"
     assert request.collection_names == ["qa_docs_2"]
     # 检索节 + 上下文节按 D3 合并进旧引擎覆盖

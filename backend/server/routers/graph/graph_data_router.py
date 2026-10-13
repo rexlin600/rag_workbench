@@ -23,7 +23,9 @@ import random
 
 from fastapi import APIRouter, Depends, Path, Query
 
-from foundation.domains.graph.schemas import (
+from foundation.domains.graph import api as graph_api
+from foundation.domains.graph.api import (
+    Entity,
     EntityEditReq,
     EntityMergeReq,
     GraphEntity,
@@ -31,11 +33,10 @@ from foundation.domains.graph.schemas import (
     GraphMergeResult,
     GraphRelation,
     GraphSubgraph,
+    Relation,
 )
-from foundation.engine.graph.factory import GraphStorageFactory
-from foundation.engine.graph.models import Entity, Relation
 from foundation.infra.logger import setup_logger
-from server.web.errors import ApiError, invalid_request, not_found
+from server.bootstrap.errors import ApiError, invalid_request, not_found
 from server.web.pagination import PaginationParams, pagination_deps
 
 logger = setup_logger(__name__)
@@ -51,15 +52,13 @@ _SEARCH_FETCH_CAP = 200
 
 
 def _adapter(graph_store: str = "neo4j"):
-    return GraphStorageFactory.get_adapter(graph_store or "neo4j", {})
+    return graph_api.get_adapter(graph_store or "neo4j")
 
 
 def _vector_index(graph_store: str, vector_db_name: str):
     """纠偏联动的图检索索引（embed_fn 未配则返回 embed=None 的实例——
     上游同步方法对「索引未构建」静默跳过，编辑本身不受影响）。"""
-    from foundation.domains.graph.services.vector_index import GraphVectorIndex
-
-    return GraphVectorIndex(vector_db_name=vector_db_name or "Milvus", embed_fn=None)
+    return graph_api.graph_vector_index(vector_db_name=vector_db_name or "Milvus")
 
 
 def _known_graph_scopes() -> list[str]:
@@ -68,11 +67,7 @@ def _known_graph_scopes() -> list[str]:
     PG 不可用 / 无台账时返回空——调用方按「未知作用域」处理（返回空结果）。
     """
     try:
-        from foundation.domains.graph.services.state.build_state import (
-            get_all_build_states,
-        )
-
-        raw = get_all_build_states() or {}
+        raw = graph_api.all_build_states() or {}
     except Exception as e:  # pragma: no cover - PG 不可用路径
         logger.warning("[图谱纠偏] 已知作用域读取失败: %s", e)
         return []
@@ -169,13 +164,11 @@ async def _sync_vector_upsert(
     index = _vector_index(graph_store, vector_db_name)
     if index.embed_fn is None:
         try:
-            from foundation.domains.qa.services.retrieval.search_service import (
-                create_embed_fn,
-            )
+            from foundation.domains.qa import api as qa_api
             from foundation.infra.database import AsyncSessionLocal
 
             async with AsyncSessionLocal() as session:
-                index.embed_fn = await create_embed_fn(None, None, None, session)
+                index.embed_fn = await qa_api.create_embed_fn(None, None, None, session)
         except Exception as e:
             logger.warning("[图谱纠偏] 嵌入通道装配失败，跳过索引同步: %s", e)
             return

@@ -1,5 +1,12 @@
-import { useEffect, useRef } from 'react'
+// R2-D: 已迁移 shadcn 标准件
 import { AlertTriangle } from 'lucide-react'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 
 export interface ConfirmDialogProps {
   open: boolean
@@ -12,7 +19,7 @@ export interface ConfirmDialogProps {
   onCancel: () => void
 }
 
-/** 危险操作确认弹窗（tokens .dialog/.mask 直译；Esc / 遮罩关闭）。 */
+/** 危险操作确认弹窗（决策 #10：shadcn Dialog；Esc / 遮罩关闭由 Radix 接管）。 */
 export function ConfirmDialog({
   open,
   title,
@@ -22,39 +29,35 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
-  const confirmRef = useRef<HTMLButtonElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    confirmRef.current?.focus()
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCancel()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open, onCancel])
-
-  if (!open) return null
   return (
-    <>
-      <div className="mask" style={{ opacity: 1, pointerEvents: 'auto' }} onClick={onCancel} aria-hidden="true" />
-      <div className="dialog" role="alertdialog" aria-modal="true" aria-label={title} data-open>
-        <div className="dialog-h">
+    <Dialog open={open} onOpenChange={(v) => !v && onCancel()}>
+      <DialogContent
+        showCloseButton={false}
+        aria-label={title}
+        onEscapeKeyDown={(e) => {
+          if (busy) e.preventDefault()
+        }}
+        onInteractOutside={(e) => {
+          if (busy) e.preventDefault()
+        }}
+        className="top-[14vh] left-1/2 translate-x-[-50%] translate-y-0 rounded-[10px] border border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(520px,92vw)]"
+      >
+        <DialogHeader className="dialog-h flex items-center gap-2.5 px-[18px] pt-3.5 pr-12">
           <AlertTriangle className="ic" style={{ color: 'var(--destructive)' }} />
-          <h3>{title}</h3>
-        </div>
-        <div className="dialog-b">
-          <p style={{ color: 'var(--foreground)' }}>{message}</p>
-        </div>
-        <div className="dialog-f">
+          <DialogTitle className="text-[15px]">{title}</DialogTitle>
+        </DialogHeader>
+        <DialogDescription className="dialog-b px-[18px] pb-1 pt-3 text-[13px] text-foreground">
+          {message}
+        </DialogDescription>
+        <div className="dialog-f flex justify-end gap-2 px-[18px] py-3.5">
           <button type="button" className="btn" onClick={onCancel} disabled={busy}>
             取消
           </button>
-          <button type="button" ref={confirmRef} className="btn danger" onClick={onConfirm} disabled={busy}>
+          <button type="button" className="btn danger" onClick={onConfirm} disabled={busy}>
             {busy ? '处理中…' : confirmLabel}
           </button>
         </div>
-      </div>
-    </>
+      </DialogContent>
+    </Dialog>
   )
 }

@@ -3,13 +3,13 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.domains.qa.schemas.workspace.preset import (
+from foundation.domains.qa import api as qa_api
+from foundation.domains.qa.api import (
     Preset,
     PresetCreate,
     PresetPatch,
     PresetUpdate,
 )
-from foundation.domains.qa.services.qa_presets_service import QaPresetsService
 from foundation.infra.database import get_session
 from server.routers.qa._common import translate_qa_errors
 
@@ -35,7 +35,7 @@ _422 = {"422": {"description": "校验失败"}}
 )
 async def list_presets(db: AsyncSession = Depends(get_session)) -> list[dict]:
     with translate_qa_errors():
-        return [_preset_view(item) for item in await QaPresetsService(db).list_presets()]
+        return [_preset_view(item) for item in await qa_api.list_presets(db)]
 
 
 @router.post(
@@ -49,7 +49,7 @@ async def create_preset(
     payload: PresetCreate, db: AsyncSession = Depends(get_session)
 ) -> dict:
     with translate_qa_errors():
-        return _preset_view(await QaPresetsService(db).create_preset(payload))
+        return _preset_view(await qa_api.create_preset(db, payload))
 
 
 @router.get(
@@ -61,7 +61,7 @@ async def create_preset(
 )
 async def get_preset(id: int, db: AsyncSession = Depends(get_session)) -> dict:
     with translate_qa_errors():
-        return _preset_view(await QaPresetsService(db).get_preset(id))
+        return _preset_view(await qa_api.get_preset(db, id))
 
 
 @router.put(
@@ -75,7 +75,7 @@ async def update_preset(
     id: int, payload: PresetUpdate, db: AsyncSession = Depends(get_session)
 ) -> dict:
     with translate_qa_errors():
-        return _preset_view(await QaPresetsService(db).update_preset(id, payload))
+        return _preset_view(await qa_api.update_preset(db, id, payload))
 
 
 @router.patch(
@@ -90,7 +90,7 @@ async def patch_preset(
     id: int, payload: PresetPatch, db: AsyncSession = Depends(get_session)
 ) -> dict:
     with translate_qa_errors():
-        return _preset_view(await QaPresetsService(db).patch_preset(id, payload))
+        return _preset_view(await qa_api.patch_preset(db, id, payload))
 
 
 @router.delete(
@@ -102,4 +102,4 @@ async def patch_preset(
 )
 async def delete_preset(id: int, db: AsyncSession = Depends(get_session)) -> None:
     with translate_qa_errors():
-        await QaPresetsService(db).delete_preset(id)
+        await qa_api.delete_preset(db, id)

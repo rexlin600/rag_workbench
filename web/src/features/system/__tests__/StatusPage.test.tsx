@@ -102,9 +102,9 @@ describe('StatusPage', () => {
     expect(screen.getByText('model-gateway', { selector: '.tl-svc' })).toBeInTheDocument()
     expect(screen.getByText(/文档解析失败/)).toHaveClass('err-c')
 
-    // 打开级别下拉并选择「错误」（触发按钮与菜单首项同名，取 DOM 序第一个）
-    fireEvent.click(screen.getAllByRole('button', { name: /全部级别/ })[0])
-    fireEvent.click(screen.getByRole('button', { name: '错误' }))
+    // 打开级别下拉并选择「错误」（R2-D：shadcn DropdownMenu；jsdom 无 PointerEvent，用 Enter 键打开）
+    fireEvent.keyDown(screen.getByRole('button', { name: /全部级别/ }), { key: 'Enter' })
+    fireEvent.click(screen.getByRole('menuitemradio', { name: '错误' }))
     const { useListSystemEvents } = await import('@/api/generated/system/system')
     expect(vi.mocked(useListSystemEvents)).toHaveBeenLastCalledWith(
       expect.objectContaining({ level: 'error', page: 1 }),

@@ -1,6 +1,13 @@
-import { useEffect } from 'react'
-import { FileText, ExternalLink, X } from 'lucide-react'
+// R2-D: 已迁移 shadcn 标准件
+import { FileText, ExternalLink } from 'lucide-react'
 import type { Citation } from '@/api/generated/model'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { citeNo } from '../lib/markdown'
 
 export interface ChunkViewerProps {
@@ -8,42 +15,29 @@ export interface ChunkViewerProps {
   onClose: () => void
 }
 
-/** 引用分块查看弹窗（原型 #cite-dialog：来源名 + 相关度 + 分块元信息 + 原文引述）。 */
+/** 引用分块查看弹窗（原型 #cite-dialog：来源名 + 相关度 + 分块元信息 + 原文引述；shadcn Dialog 承载）。 */
 export function ChunkViewerDialog({ citation, onClose }: ChunkViewerProps) {
   const c: Citation | undefined = citation?.citation
   const no = citation && c ? citeNo(c, citation.order) : 0
 
-  useEffect(() => {
-    if (!c) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [c, onClose])
-
   if (!c) return null
   const quote = c.snippet || c.preview
   return (
-    <>
-      <div className="mask" style={{ opacity: 1, pointerEvents: 'auto' }} onClick={onClose} aria-hidden="true" />
-      <div
-        className="dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="cite-dialog-title"
-        data-open
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent
+        showCloseButton
+        aria-label={`引用 ${no}`}
         style={{ top: '18vh', width: 'min(620px, 92vw)' }}
+        className="top-[18vh] left-1/2 translate-x-[-50%] translate-y-0 rounded-[10px] border border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(620px,92vw)]"
       >
-        <div className="dialog-h" style={{ paddingBottom: 12, borderBottom: '1px solid var(--border)' }}>
+        <DialogHeader
+          className="dialog-h flex items-center gap-2.5 px-[18px] pt-3.5 pr-12"
+          style={{ paddingBottom: 12, borderBottom: '1px solid var(--border)' }}
+        >
           <span className="cite-ref">{no}</span>
-          <h3 id="cite-dialog-title">引用 {no}</h3>
-          <span className="spacer flex1" />
-          <button type="button" className="btn ghost icon sm" onClick={onClose} title="关闭引用" aria-label="关闭引用">
-            <X className="ic" />
-          </button>
-        </div>
-        <div className="dialog-b" style={{ padding: '16px 18px 8px', color: 'var(--foreground)' }}>
+          <DialogTitle>引用 {no}</DialogTitle>
+        </DialogHeader>
+        <DialogDescription className="dialog-b px-[18px] pb-2 pt-4 text-[13px] text-foreground">
           <div
             className="cite-source"
             style={{
@@ -88,8 +82,8 @@ export function ChunkViewerDialog({ citation, onClose }: ChunkViewerProps) {
               </p>
             )}
           </div>
-        </div>
-        <div className="dialog-f">
+        </DialogDescription>
+        <div className="dialog-f flex justify-end gap-2 px-[18px] py-3.5">
           <button type="button" className="btn" onClick={onClose}>
             关闭
           </button>
@@ -98,7 +92,7 @@ export function ChunkViewerDialog({ citation, onClose }: ChunkViewerProps) {
             打开来源
           </a>
         </div>
-      </div>
-    </>
+      </DialogContent>
+    </Dialog>
   )
 }

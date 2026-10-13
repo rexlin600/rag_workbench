@@ -16,8 +16,8 @@ from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.domains.pipeline.services.collection_resource_service import (
     SyncCollectionMetadataService,
 )
-from foundation.engine.structured import apply_field_map
-from foundation.engine.vector.factory import VectorStoreStrategyFactory
+from foundation.engine.processing.structured import apply_field_map
+from foundation.engine.provider.vector.factory import VectorStoreStrategyFactory
 from foundation.utils.datahub.file_util import write_jsonl_file
 
 logger = logging.getLogger(__name__)

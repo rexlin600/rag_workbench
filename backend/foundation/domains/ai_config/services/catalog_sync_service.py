@@ -1,6 +1,6 @@
 """同步目录服务：内置目录 → sync_model_catalog / sync_provider_profile。
 
-数据源为仓库内置目录（``foundation/engine/providers/catalog/data``，WeKnora
+数据源为仓库内置目录（``foundation/engine/provider/data``，WeKnora
 对齐的 LiteLLM 风格模型清单），纯本地读取、无网络依赖：
 
 - ``model_key`` 归一化为 ``provider/model``（provider 即目录 JSON 的一级键）；
@@ -26,11 +26,11 @@ from foundation.domains.ai_config.schemas.resp.catalog_resp import (
     CatalogModelItem,
     CatalogProviderItem,
 )
-from foundation.engine.providers.catalog.catalog_service import normalize_model_type
+from foundation.engine.provider.catalog_service import normalize_model_type
 
 logger = logging.getLogger(__name__)
 
-_DATA_DIR = Path(__file__).resolve().parents[3] / "engine" / "providers" / "catalog" / "data"
+_DATA_DIR = Path(__file__).resolve().parents[3] / "engine" / "provider" / "data"
 SYNC_SOURCE = "litellm_json"
 
 # capability 筛选参数 → 目录快照布尔列（D5 口径的显式能力位）

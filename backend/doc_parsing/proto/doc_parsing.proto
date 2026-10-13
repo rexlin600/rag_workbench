@@ -1,0 +1,63 @@
+// DocParsing gRPC 契约（档 B 承载：PARSING__MODE=grpc 时部署 :50052）。
+//
+// 解析执行复用 foundation.engine.processing.loader（Wave1-A 新路径，延迟
+// import + 旧路径 foundation.engine.loader 回退）；文档来源支持两种：
+// storage_key（对象存储，档 B MinIO）与 shared_path（共享卷/本地盘，档 A）。
+// 解析分块流式回传（批次），进度百分比随批次推进。
+
+syntax = "proto3";
+
+package doc_parsing;
+
+// ── Parse（server-streaming）─────────────────────────────────────────────────
+
+message ParseRequest {
+  string job_ref = 1;        // 关联的加工任务 id（进度幂等/追踪口径）
+  string loader_id = 2;      // engine loader 注册 id（如 text_loader / pymupdf_loader）
+  string params_json = 3;    // loader 参数（JSON 对象：separators、encoding 等）
+  oneof source {
+    string storage_key = 4;  // 对象存储键（MinIO；档 B）
+    string shared_path = 5;  // 共享卷/本地绝对路径（档 A）
+  }
+}
+
+message DocumentChunk {
+  string content = 1;
+  map<string, string> metadata = 2;  // 展平 metadata（复杂值 JSON 字符串化）
+}
+
+enum ParsePhase {
+  PARSE_PHASE_UNSPECIFIED = 0;
+  PARSE_PHASE_RUNNING = 1;
+  PARSE_PHASE_DONE = 2;
+  PARSE_PHASE_ERROR = 3;
+}
+
+message ParseProgress {
+  ParsePhase phase = 1;
+  int32 percent = 2;                  // 0-100，随批次推进
+  string message = 3;
+  repeated DocumentChunk chunks = 4;  // 本批分块（RUNNING 中间批 / DONE 末批）
+  string error = 5;                   // ERROR 时的失败描述
+}
+
+// ── Capabilities（loader 目录）───────────────────────────────────────────────
+
+message LoaderInfo {
+  string loader_id = 1;
+  string name = 2;
+  repeated string extensions = 3;  // 支持的扩展名（"pdf" / "docx" 形态，无点）
+}
+
+message CapabilitiesRequest {}
+
+message CapabilitiesReply {
+  repeated LoaderInfo loaders = 1;
+  string version = 2;
+}
+
+service DocParsing {
+  // 解析：RUNNING(chunks*)* → DONE(chunks*) | ERROR
+  rpc Parse(ParseRequest) returns (stream ParseProgress);
+  rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesReply);
+}

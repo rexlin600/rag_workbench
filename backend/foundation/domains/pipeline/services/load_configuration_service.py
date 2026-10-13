@@ -94,7 +94,7 @@ class LoadConfigurationService(BaseService):
             包含按文件类型分组的加载器列表的字典
         """
         try:
-            from foundation.engine.loader.factory import LoaderFactory
+            from foundation.engine.processing.loader.factory import LoaderFactory
 
             stmt = select(DocumentLoader).order_by(DocumentLoader.id)
             result = await self.session.execute(stmt)
@@ -156,7 +156,7 @@ class LoadConfigurationService(BaseService):
             包含文件类型列表的字典
         """
         try:
-            from foundation.engine.loader.factory import LoaderFactory
+            from foundation.engine.processing.loader.factory import LoaderFactory
 
             all_file_types = set()
             for loader_id in LoaderFactory.list_loaders():
@@ -407,7 +407,7 @@ class LoadConfigurationService(BaseService):
             包含加载器列表的字典
         """
         try:
-            from foundation.engine.loader.factory import LoaderFactory
+            from foundation.engine.processing.loader.factory import LoaderFactory
 
             matching_ids = LoaderFactory.get_loaders_for_extension(file_extension)
 

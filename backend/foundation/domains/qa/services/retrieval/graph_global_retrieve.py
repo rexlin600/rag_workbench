@@ -198,7 +198,7 @@ def _collect_sync(
     selected = [kv[0] for _, kv in ranked]
     score_by_rel = {rid: kv[1] for rid, kv in ranked}
 
-    from foundation.engine.graph.models import Subgraph
+    from foundation.engine.provider.graph.models import Subgraph
 
     blocks = adapter.serialize_subgraph(
         graph_id, Subgraph(entities=list(ent_map.values()), relations=selected)
@@ -279,13 +279,13 @@ async def retrieve_global_evidence(
                 "graph_id": graph_id,
             }
         if store is None:
-            from foundation.engine.vector.factory import (
+            from foundation.engine.provider.vector.factory import (
                 VectorStoreStrategyFactory,
             )
 
             store = VectorStoreStrategyFactory.get_strategy(vector_db_name, {})
         if adapter is None:
-            from foundation.engine.graph.factory import GraphStorageFactory
+            from foundation.engine.provider.graph.factory import GraphStorageFactory
 
             adapter = GraphStorageFactory.get_adapter(
                 getattr(retrieval_config, "graph_store", None) or "neo4j", {}

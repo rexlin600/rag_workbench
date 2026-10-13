@@ -73,7 +73,7 @@ async def probe_and_ensure_pgvector(session) -> tuple[bool, str]:
     config = _parse_pg_parameters(row.parameters if row is not None else None)
 
     def _probe() -> tuple[bool, str]:
-        from foundation.engine.vector.pgvector_common import connect
+        from foundation.engine.provider.vector.pgvector_common import connect
 
         try:
             conn = connect(config)

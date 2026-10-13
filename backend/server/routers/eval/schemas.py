@@ -18,7 +18,7 @@ from typing import Annotated, Any
 from fastapi import Request
 from pydantic import AfterValidator, BaseModel, Field, ValidationError
 
-from server.web.errors import invalid_request
+from server.bootstrap.errors import invalid_request
 
 # ─── 公共工具 ────────────────────────────────────────────────────────────────
 
@@ -34,7 +34,7 @@ UtcDateTime = Annotated[datetime | None, AfterValidator(_ensure_utc)]
 
 
 class ErrorBody(BaseModel):
-    """统一错误体（全局唯一结构，见 ``server/web/errors.py``）。"""
+    """统一错误体（全局唯一结构，见 ``server/bootstrap/errors.py``）。"""
 
     code: str
     message: str
@@ -61,7 +61,7 @@ async def json_payload(request: Request) -> Any:
 def validation_detail(exc: ValidationError) -> list[dict[str, Any]]:
     """pydantic 校验错误 → JSON 可序列化 detail。
 
-    全局处理器直接 ``json.dumps`` 错误体（server/web/errors.py），而
+    全局处理器直接 ``json.dumps`` 错误体（server/bootstrap/errors.py），而
     field_validator 抛出的 ValueError 会留在 ``ctx`` 里不可序列化，
     故这里逐项兜底转字符串。
     """

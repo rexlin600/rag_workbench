@@ -61,7 +61,7 @@ def _service(llm_config, cache=None):
 
 async def test_extract_parses_llm_json(llm_config, monkeypatch):
     monkeypatch.setattr(
-        "foundation.engine.llm.runnable.LLMRunnable", _FakeRunnable)
+        "foundation.engine.provider.adapters.llm.runnable.LLMRunnable", _FakeRunnable)
     _FakeRunnable.reset(responses=[
         _Resp('{"ll_keywords": ["韩立", "辟邪神雷"], "hl_keywords": ["击杀", "斗法结果"]}'),
     ])
@@ -72,7 +72,7 @@ async def test_extract_parses_llm_json(llm_config, monkeypatch):
 
 async def test_extract_normalizes_and_dedupes(llm_config, monkeypatch):
     monkeypatch.setattr(
-        "foundation.engine.llm.runnable.LLMRunnable", _FakeRunnable)
+        "foundation.engine.provider.adapters.llm.runnable.LLMRunnable", _FakeRunnable)
     _FakeRunnable.reset(responses=[
         _Resp('{"ll_keywords": "韩立，韩立、墨大夫", "hl_keywords": ["斗法"]}'),
     ])
@@ -82,7 +82,7 @@ async def test_extract_normalizes_and_dedupes(llm_config, monkeypatch):
 
 async def test_extract_caps_six_keywords_per_level(llm_config, monkeypatch):
     monkeypatch.setattr(
-        "foundation.engine.llm.runnable.LLMRunnable", _FakeRunnable)
+        "foundation.engine.provider.adapters.llm.runnable.LLMRunnable", _FakeRunnable)
     _FakeRunnable.reset(responses=[
         _Resp('{"ll_keywords": ["a","b","c","d","e","f","g"], "hl_keywords": ["x"]}'),
     ])
@@ -96,21 +96,21 @@ async def test_extract_empty_question_returns_empty(llm_config):
 
 async def test_extract_llm_failure_fails_open(llm_config, monkeypatch):
     monkeypatch.setattr(
-        "foundation.engine.llm.runnable.LLMRunnable", _FakeRunnable)
+        "foundation.engine.provider.adapters.llm.runnable.LLMRunnable", _FakeRunnable)
     _FakeRunnable.reset(raise_exc=RuntimeError("供应商超时"))
     assert await _service(llm_config).extract("韩立如何击杀天哭") == {}
 
 
 async def test_extract_invalid_json_returns_empty(llm_config, monkeypatch):
     monkeypatch.setattr(
-        "foundation.engine.llm.runnable.LLMRunnable", _FakeRunnable)
+        "foundation.engine.provider.adapters.llm.runnable.LLMRunnable", _FakeRunnable)
     _FakeRunnable.reset(responses=[_Resp("这不是 JSON")])
     assert await _service(llm_config).extract("q") == {}
 
 
 async def test_extract_all_empty_groups_returns_empty(llm_config, monkeypatch):
     monkeypatch.setattr(
-        "foundation.engine.llm.runnable.LLMRunnable", _FakeRunnable)
+        "foundation.engine.provider.adapters.llm.runnable.LLMRunnable", _FakeRunnable)
     _FakeRunnable.reset(responses=[_Resp('{"ll_keywords": [], "hl_keywords": []}')])
     assert await _service(llm_config).extract("q") == {}
 
@@ -125,7 +125,7 @@ async def test_cache_hit_skips_llm(llm_config):
 
 async def test_cache_put_after_success(llm_config, monkeypatch):
     monkeypatch.setattr(
-        "foundation.engine.llm.runnable.LLMRunnable", _FakeRunnable)
+        "foundation.engine.provider.adapters.llm.runnable.LLMRunnable", _FakeRunnable)
     _FakeRunnable.reset(responses=[
         _Resp('{"ll_keywords": ["a"], "hl_keywords": ["b"]}'),
     ])

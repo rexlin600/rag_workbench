@@ -1,0 +1,448 @@
+"""ai_config 域门面（跨域与 server 访问本域的唯一入口）。
+
+架构约定（tests/architecture 强制）：域间互引与 server 只准 import
+``foundation.domains.ai_config.api`` + ``foundation.contracts``；本模块聚合：
+
+- 公开操作：各 CRUD 服务公开方法的一行委托门面（``ai_config_api.xxx(db, ...)``，
+  签名等价；资源前缀消歧——本域六套 CRUD 服务方法名同名）；
+- 目录/探测：engine 内置目录（catalog_service）与向量库类型目录/探针经这里转出
+  （server 不准直接 import foundation.engine）；
+- 契约视图：server 路由签名所需的 schema / 模型 / 常量再导出；
+- 事件接线：``register_event_handlers(bus)``（订阅关系见 ``ai_config.events``）。
+
+本域 services 的既有实现不变；新增跨域操作先在这里挂门面再使用。
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from foundation.domains.ai_config.events import register_event_handlers  # noqa: F401
+from foundation.domains.ai_config.models.model_catalog import ModelCatalog  # noqa: F401
+from foundation.domains.ai_config.services import llm_connection_probe
+from foundation.domains.ai_config.services.catalog_sync_service import (
+    CAPABILITY_COLUMNS,  # noqa: F401
+    CatalogSyncService,
+    to_catalog_item,  # noqa: F401
+)
+from foundation.domains.ai_config.services.credential_service import CredentialService
+from foundation.domains.ai_config.services.embedding_config_crud_service import (
+    EmbeddingConfigCRUDService,
+)
+from foundation.domains.ai_config.services.graph_store_crud_service import (
+    GraphStoreCRUDService,
+)
+from foundation.domains.ai_config.services.llm_config_crud_service import (
+    LLMConfigCRUDService,
+)
+from foundation.domains.ai_config.services.prompt_optimize_service import (
+    PromptOptimizeService,
+)
+from foundation.domains.ai_config.services.prompt_template_service import (
+    PromptTemplateManageService,
+)
+from foundation.domains.ai_config.services.rerank_config_crud_service import (
+    RerankConfigCRUDService,
+)
+from foundation.domains.ai_config.services.vector_database_crud_service import (
+    VectorDatabaseCRUDService,
+)
+from foundation.domains.ai_config.services.web_search_config_crud_service import (
+    WebSearchConfigCRUDService,
+)
+from foundation.domains.ai_config.vector_store_registry import (
+    get_vector_store_catalog_service,  # noqa: F401
+)
+from foundation.domains.ai_config.vector_store_registry import probes as vs_store_probes
+from foundation.domains.ai_config.vector_store_registry.catalog import (  # noqa: F401
+    REMOVED_TYPES,
+)
+from foundation.domains.ai_config.vector_store_registry.bootstrap import (
+    ensure_builtin_vector_database as _ensure_builtin_vector_database,
+    probe_and_ensure_pgvector as _probe_and_ensure_pgvector,
+)
+from foundation.engine.provider.catalog_service import get_model_catalog_service  # noqa: F401
+
+__all__ = [
+    "CAPABILITY_COLUMNS", "ModelCatalog", "REMOVED_TYPES",
+    "get_model_catalog_service", "get_vector_store_catalog_service",
+    "llm_connection_probe", "register_event_handlers", "to_catalog_item",
+    "vs_store_probes",
+    # catalog
+    "ensure_catalog_seeded", "get_catalog_model", "list_catalog_providers", "sync_catalog",
+    # credential
+    "credential_bindings", "credential_bound_config_ids", "credential_create",
+    "credential_delete", "credential_get", "credential_list", "credential_rotate",
+    "credential_to_item", "credential_update", "apply_credential_bindings",
+    "unbind_stale_credential_slots",
+    # llm
+    "create_llm_config", "get_llm_config", "list_llm_configs", "soft_delete_llm_config",
+    "toggle_llm_config", "update_llm_config",
+    # embedding
+    "create_embedding_config", "get_embedding_config", "list_embedding_configs",
+    "soft_delete_embedding_config", "toggle_embedding_config", "update_embedding_config",
+    # rerank
+    "create_rerank_config", "get_rerank_config", "list_rerank_configs",
+    "soft_delete_rerank_config", "toggle_rerank_config", "update_rerank_config",
+    # vector database
+    "create_vector_database", "get_any_vector_database", "get_vector_database",
+    "get_vector_database_by_provider_and_name", "list_vector_databases",
+    "resurrect_vector_database", "soft_delete_vector_database", "toggle_vector_database",
+    "update_vector_database",
+    # graph store
+    "create_graph_store", "get_graph_store", "list_graph_stores", "reveal_graph_store_password",
+    "soft_delete_graph_store", "test_graph_store_connection", "update_graph_store",
+    # web search
+    "create_web_search_config", "get_web_search_config", "list_web_search_configs",
+    "soft_delete_web_search_config", "toggle_web_search_config", "update_web_search_config",
+    # prompt
+    "create_prompt_template", "delete_prompt_template", "get_prompt_template",
+    "list_prompt_templates", "optimize_prompt", "toggle_prompt_template",
+    "update_prompt_template",
+    # vector store bootstrap（server lifespan 用）
+    "ensure_builtin_vector_database", "probe_and_ensure_pgvector",
+]
+
+# ─── 模型目录（/models）─────────────────────────────────────────────────────
+
+
+async def ensure_catalog_seeded(db: AsyncSession) -> None:
+    """目录首灌（幂等；sync_model_catalog / sync_provider_profile）。"""
+    await CatalogSyncService(db).ensure_seeded()
+
+
+async def get_catalog_model(db: AsyncSession, model_key: str) -> ModelCatalog | None:
+    return await CatalogSyncService(db).get_model(model_key)
+
+
+async def list_catalog_providers(db: AsyncSession, mode: str | None = None) -> list[Any]:
+    """厂商级联（服务商 → 模型，含目录首灌）。"""
+    return await CatalogSyncService(db).list_providers(mode=mode)
+
+
+async def sync_catalog(db: AsyncSession) -> dict[str, int]:
+    return await CatalogSyncService(db).sync_catalog()
+
+
+# ─── 凭据库（/credentials）──────────────────────────────────────────────────
+
+
+async def credential_get(db: AsyncSession, credential_id: int) -> Any | None:
+    return await CredentialService(db).get(credential_id)
+
+
+async def credential_list(
+    db: AsyncSession,
+    *,
+    offset: int = 0,
+    limit: int = 20,
+    provider: str | None = None,
+    credential_type: str | None = None,
+    sort_specs: list[tuple[str, bool]] | None = None,
+) -> tuple[list[Any], int]:
+    return await CredentialService(db).list(
+        offset=offset,
+        limit=limit,
+        provider=provider,
+        credential_type=credential_type,
+        sort_specs=sort_specs,
+    )
+
+
+async def credential_create(db: AsyncSession, req: Any) -> Any:
+    return await CredentialService(db).create(req)
+
+
+async def credential_update(db: AsyncSession, row: Any, req: Any) -> Any:
+    return await CredentialService(db).update(row, req)
+
+
+async def credential_rotate(db: AsyncSession, row: Any, req: Any) -> Any:
+    return await CredentialService(db).rotate(row, req)
+
+
+async def credential_delete(db: AsyncSession, row: Any) -> list[tuple[str, int]]:
+    return await CredentialService(db).delete(row)
+
+
+async def credential_bindings(db: AsyncSession, credential_id: int) -> list[Any]:
+    return await CredentialService(db).bindings(credential_id)
+
+
+async def credential_bound_config_ids(db: AsyncSession, credential_id: int) -> list[int]:
+    return await CredentialService(db).bound_config_ids(credential_id)
+
+
+async def apply_credential_bindings(db: AsyncSession, req: Any) -> None:
+    await CredentialService(db).apply_bindings(req)
+
+
+async def unbind_stale_credential_slots(
+    db: AsyncSession, credential_id: int, touched: set[tuple[str, int]]
+) -> int:
+    return await CredentialService(db).unbind_stale_slots(credential_id, touched)
+
+
+def credential_to_item(row: Any, bound_config_ids: list[int]) -> Any:
+    return CredentialService.to_item(row, bound_config_ids)
+
+
+# ─── LLM 配置（/llm/configs）────────────────────────────────────────────────
+
+
+async def list_llm_configs(db: AsyncSession, provider: str | None = None) -> list[Any]:
+    return await LLMConfigCRUDService(db).list_all(provider=provider)
+
+
+async def get_llm_config(db: AsyncSession, config_id: int) -> Any | None:
+    return await LLMConfigCRUDService(db).get_by_id(config_id)
+
+
+async def create_llm_config(db: AsyncSession, data: dict[str, Any]) -> Any:
+    return await LLMConfigCRUDService(db).create(data)
+
+
+async def update_llm_config(
+    db: AsyncSession, config_id: int, data: dict[str, Any]
+) -> Any | None:
+    return await LLMConfigCRUDService(db).update(config_id, data)
+
+
+async def toggle_llm_config(db: AsyncSession, config_id: int, enable: bool) -> Any | None:
+    return await LLMConfigCRUDService(db).toggle_enable(config_id, enable)
+
+
+async def soft_delete_llm_config(db: AsyncSession, config_id: int) -> bool:
+    return await LLMConfigCRUDService(db).soft_delete(config_id)
+
+
+# ─── 嵌入配置（/embedding/configs）──────────────────────────────────────────
+
+
+async def list_embedding_configs(db: AsyncSession, provider: str | None = None) -> list[Any]:
+    return await EmbeddingConfigCRUDService(db).list_all(provider=provider)
+
+
+async def get_embedding_config(db: AsyncSession, config_id: int) -> Any | None:
+    return await EmbeddingConfigCRUDService(db).get_by_id(config_id)
+
+
+async def create_embedding_config(db: AsyncSession, data: dict[str, Any]) -> Any:
+    return await EmbeddingConfigCRUDService(db).create(data)
+
+
+async def update_embedding_config(
+    db: AsyncSession, config_id: int, data: dict[str, Any]
+) -> Any | None:
+    return await EmbeddingConfigCRUDService(db).update(config_id, data)
+
+
+async def toggle_embedding_config(db: AsyncSession, config_id: int, enable: bool) -> Any | None:
+    return await EmbeddingConfigCRUDService(db).toggle_enable(config_id, enable)
+
+
+async def soft_delete_embedding_config(db: AsyncSession, config_id: int) -> bool:
+    return await EmbeddingConfigCRUDService(db).soft_delete(config_id)
+
+
+# ─── 重排配置（/rerank/configs）─────────────────────────────────────────────
+
+
+async def list_rerank_configs(db: AsyncSession, provider: str | None = None) -> list[Any]:
+    return await RerankConfigCRUDService(db).list_all(provider=provider)
+
+
+async def get_rerank_config(db: AsyncSession, config_id: int) -> Any | None:
+    return await RerankConfigCRUDService(db).get_by_id(config_id)
+
+
+async def create_rerank_config(db: AsyncSession, data: dict[str, Any]) -> Any:
+    return await RerankConfigCRUDService(db).create(data)
+
+
+async def update_rerank_config(
+    db: AsyncSession, config_id: int, data: dict[str, Any]
+) -> Any | None:
+    return await RerankConfigCRUDService(db).update(config_id, data)
+
+
+async def toggle_rerank_config(db: AsyncSession, config_id: int, enable: bool) -> Any | None:
+    return await RerankConfigCRUDService(db).toggle_enable(config_id, enable)
+
+
+async def soft_delete_rerank_config(db: AsyncSession, config_id: int) -> bool:
+    return await RerankConfigCRUDService(db).soft_delete(config_id)
+
+
+# ─── 向量库配置（/vector/stores 配置行）─────────────────────────────────────
+
+
+async def list_vector_databases(
+    db: AsyncSession,
+    provider: str | None = None,
+    *,
+    page: int = 1,
+    page_size: int = 20,
+) -> dict[str, Any]:
+    return await VectorDatabaseCRUDService(db).list_all(
+        provider=provider, page=page, page_size=page_size
+    )
+
+
+async def get_vector_database(db: AsyncSession, db_id: int) -> Any | None:
+    return await VectorDatabaseCRUDService(db).get_by_id(db_id)
+
+
+async def get_vector_database_by_provider_and_name(
+    db: AsyncSession, provider: str, vector_db_name: str
+) -> Any | None:
+    return await VectorDatabaseCRUDService(db).get_by_provider_and_name(
+        provider, vector_db_name
+    )
+
+
+async def get_any_vector_database(
+    db: AsyncSession, provider: str, vector_db_name: str
+) -> Any | None:
+    """含软删行（创建时唯一键占用判定用）。"""
+    return await VectorDatabaseCRUDService(db).get_any_by_provider_and_name(
+        provider, vector_db_name
+    )
+
+
+async def resurrect_vector_database(db: AsyncSession, db_id: int, data: dict[str, Any]) -> Any:
+    return await VectorDatabaseCRUDService(db).resurrect(db_id, data)
+
+
+async def create_vector_database(db: AsyncSession, data: dict[str, Any]) -> Any:
+    return await VectorDatabaseCRUDService(db).create(data)
+
+
+async def update_vector_database(
+    db: AsyncSession, db_id: int, data: dict[str, Any]
+) -> Any | None:
+    return await VectorDatabaseCRUDService(db).update(db_id, data)
+
+
+async def toggle_vector_database(db: AsyncSession, db_id: int, enable: bool) -> Any | None:
+    return await VectorDatabaseCRUDService(db).toggle_enable(db_id, enable)
+
+
+async def soft_delete_vector_database(db: AsyncSession, db_id: int) -> bool:
+    return await VectorDatabaseCRUDService(db).soft_delete(db_id)
+
+
+# ─── 图数据库配置（/graph/stores）───────────────────────────────────────────
+
+
+async def list_graph_stores(db: AsyncSession) -> list[Any]:
+    return await GraphStoreCRUDService(db).list_all()
+
+
+async def get_graph_store(db: AsyncSession, store_id: int) -> Any | None:
+    return await GraphStoreCRUDService(db).get_by_id(store_id)
+
+
+async def create_graph_store(db: AsyncSession, data: dict[str, Any]) -> Any:
+    return await GraphStoreCRUDService(db).create(data)
+
+
+async def update_graph_store(
+    db: AsyncSession, store_id: int, data: dict[str, Any]
+) -> Any | None:
+    return await GraphStoreCRUDService(db).update(store_id, data)
+
+
+async def soft_delete_graph_store(db: AsyncSession, store_id: int) -> bool:
+    return await GraphStoreCRUDService(db).soft_delete(store_id)
+
+
+async def reveal_graph_store_password(db: AsyncSession, store_id: int) -> str:
+    return await GraphStoreCRUDService(db).reveal_password(store_id)
+
+
+async def test_graph_store_connection(db: AsyncSession, store_id: int) -> dict[str, Any]:
+    return await GraphStoreCRUDService(db).test_connection(store_id)
+
+
+# ─── 联网检索配置（/web-search/configs）─────────────────────────────────────
+
+
+async def list_web_search_configs(db: AsyncSession, provider: str | None = None) -> list[Any]:
+    return await WebSearchConfigCRUDService(db).list_all(provider=provider)
+
+
+async def get_web_search_config(db: AsyncSession, config_id: int) -> Any | None:
+    return await WebSearchConfigCRUDService(db).get_by_id(config_id)
+
+
+async def create_web_search_config(db: AsyncSession, data: dict[str, Any]) -> Any:
+    return await WebSearchConfigCRUDService(db).create(data)
+
+
+async def update_web_search_config(
+    db: AsyncSession, config_id: int, data: dict[str, Any]
+) -> Any | None:
+    return await WebSearchConfigCRUDService(db).update(config_id, data)
+
+
+async def toggle_web_search_config(db: AsyncSession, config_id: int, enable: bool) -> Any | None:
+    return await WebSearchConfigCRUDService(db).toggle_enable(config_id, enable)
+
+
+async def soft_delete_web_search_config(db: AsyncSession, config_id: int) -> bool:
+    return await WebSearchConfigCRUDService(db).soft_delete(config_id)
+
+
+# ─── 提示词（/prompts）──────────────────────────────────────────────────────
+
+
+async def list_prompt_templates(db: AsyncSession, *args: Any, **kwargs: Any) -> Any:
+    return await PromptTemplateManageService(db).list_templates(*args, **kwargs)
+
+
+async def get_prompt_template(db: AsyncSession, template_id: int) -> Any | None:
+    return await PromptTemplateManageService(db).get_template(template_id)
+
+
+async def create_prompt_template(db: AsyncSession, data: Any) -> Any:
+    return await PromptTemplateManageService(db).create_template(data)
+
+
+async def update_prompt_template(db: AsyncSession, template_id: int, data: Any) -> Any | None:
+    return await PromptTemplateManageService(db).update_template(template_id, data)
+
+
+async def toggle_prompt_template(
+    db: AsyncSession, template_id: int, is_enabled: bool
+) -> Any | None:
+    return await PromptTemplateManageService(db).toggle_template(template_id, is_enabled)
+
+
+async def delete_prompt_template(db: AsyncSession, template_id: int) -> bool:
+    return await PromptTemplateManageService(db).delete_template(template_id)
+
+
+async def optimize_prompt(db: AsyncSession, *args: Any, **kwargs: Any) -> Any:
+    return await PromptOptimizeService(db).optimize(*args, **kwargs)
+
+
+# ─── 向量库启动保障（server lifespan；幂等）─────────────────────────────────
+
+
+async def ensure_builtin_vector_database(session: Any, *, pgvector_available: bool) -> None:
+    """内置默认向量库（PostgreSQL/pgvector）配置行保障。"""
+    await _ensure_builtin_vector_database(session, pgvector_available=pgvector_available)
+
+
+async def probe_and_ensure_pgvector(session: Any) -> tuple[bool, str]:
+    """pgvector 扩展探测 + 内置库保障（返回 (可用, 说明)）。"""
+    return await _probe_and_ensure_pgvector(session)
+
+
+# 门面对象：模块自身（消费方 ``ai_config_api.xxx`` 属性访问与模块函数同源，避免重复维护清单）
+import sys as _sys
+
+ai_config_api = _sys.modules[__name__]

@@ -19,7 +19,7 @@ from server.web.pagination import SortSpec
 
 
 class ErrorBody(BaseModel):
-    """统一错误体（全局唯一结构，见 ``server/web/errors.py``）。"""
+    """统一错误体（全局唯一结构，见 ``server/bootstrap/errors.py``）。"""
 
     code: str
     message: str

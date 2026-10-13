@@ -20,9 +20,9 @@ ensure_ragas_importable()  # 必须先于 ragas 导入（langchain-community ver
 from ragas.embeddings import LangchainEmbeddingsWrapper
 from ragas.llms import LangchainLLMWrapper
 
-from foundation.engine.embed.base import BaseEmbeddingStrategy
-from foundation.engine.embed.query_executor import run_query_embedding
-from foundation.engine.llm.factory import _get_or_build_chat_model
+from foundation.engine.provider.adapters.embed.base import BaseEmbeddingStrategy
+from foundation.engine.provider.adapters.embed.query_executor import run_query_embedding
+from foundation.engine.provider.adapters.llm.factory import _get_or_build_chat_model
 from foundation.infra.rate_limit import get_process_semaphore_pool
 
 # RAGAS 评分任务不需要 thinking 模式，且需要足够的 max_tokens 以完整输出评分结果。

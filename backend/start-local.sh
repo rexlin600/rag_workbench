@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# RAG Workbench 后端本地启动（API + 评测 worker + 图谱构建 worker）
+# RAG Workbench 后端本地启动（API + 评测 worker + 文档加工 worker）
 # 用法: ./start-local.sh
 # 前端请另开终端: web/start-local.sh
 #
@@ -8,7 +8,7 @@
 #   HOST / PORT          覆盖监听地址与端口
 #   WORKERS=N            N>1 时以多 worker 无热重载启动（稳定模式）；
 #                        默认 1 = 单 worker + --reload
-#   SKIP_WORKERS=1       不启动评测 / 图谱构建 worker（调试用）
+#   SKIP_WORKERS=1       不启动评测 / 文档加工 worker（调试用）
 
 set -euo pipefail
 
@@ -172,7 +172,7 @@ echo ""
 if [[ "${SKIP_WORKERS:-0}" != "1" ]]; then
     (
         cd "$ROOT_DIR"
-        PYTHONUNBUFFERED=1 "$VENV_PYTHON" -m benchmark
+        PYTHONUNBUFFERED=1 "$VENV_PYTHON" -m eval_runner
     ) &
     EVAL_WORKER_PID=$!
     info "评测 worker 已启动（PID ${EVAL_WORKER_PID}）"

@@ -17,9 +17,9 @@ from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple, Union
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.engine.llm.runnable import LLMRunnable
-from foundation.engine.llm.types import StreamChunkType as _LLMStreamChunkType
-from foundation.engine.llm.types import build_messages as _build_messages
+from foundation.engine.provider.adapters.llm.runnable import LLMRunnable
+from foundation.engine.provider.adapters.llm.types import StreamChunkType as _LLMStreamChunkType
+from foundation.engine.provider.adapters.llm.types import build_messages as _build_messages
 from foundation.utils.tokenizer_util import count_llm_tokens
 from foundation.domains.qa.schemas.retrieval_mode import (
     DEFAULT_RETRIEVAL_MODE,

@@ -14,9 +14,9 @@ import re
 import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from foundation.engine.graph.domain_adapter import GraphDomainAdapter
-from foundation.engine.graph.factory import GraphStorageFactory
-from foundation.engine.graph.models import Subgraph
+from foundation.engine.provider.graph.domain_adapter import GraphDomainAdapter
+from foundation.engine.provider.graph.factory import GraphStorageFactory
+from foundation.engine.provider.graph.models import Subgraph
 from foundation.domains.qa.services.retrieval.search_types import (
     VectorSearchResultItem,
 )

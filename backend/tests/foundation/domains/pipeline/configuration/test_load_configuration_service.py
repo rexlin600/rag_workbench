@@ -179,7 +179,7 @@ class TestLoadConfigurationService:
         mock_loader_cls.file_types = MagicMock(return_value=[".pdf"])
 
         with patch(
-            "foundation.engine.loader.factory.LoaderFactory"
+            "foundation.engine.processing.loader.factory.LoaderFactory"
         ) as mock_factory:
             mock_factory.is_registered.return_value = True
             mock_factory.get_loader_class.return_value = mock_loader_cls
@@ -197,7 +197,7 @@ class TestLoadConfigurationService:
         mock_loader_cls.file_types.return_value = [".pdf", ".docx"]
 
         with patch(
-            "foundation.engine.loader.factory.LoaderFactory"
+            "foundation.engine.processing.loader.factory.LoaderFactory"
         ) as mock_factory:
             mock_factory.list_loaders.return_value = ["pdf_loader"]
             mock_factory.get_loader_class.return_value = mock_loader_cls
@@ -214,7 +214,7 @@ class TestLoadConfigurationService:
         mock_session.execute = AsyncMock(return_value=r)
 
         with patch(
-            "foundation.engine.loader.factory.LoaderFactory"
+            "foundation.engine.processing.loader.factory.LoaderFactory"
         ) as mock_factory:
             mock_factory.get_loaders_for_extension.return_value = ["pdf_loader"]
             with patch.object(DocumentLoaderRead, 'model_validate') as mock_validate:
@@ -227,7 +227,7 @@ class TestLoadConfigurationService:
     async def test_get_document_loaders_by_file_extension_no_match(self, mock_session):
         service = LoadConfigurationService(mock_session)
         with patch(
-            "foundation.engine.loader.factory.LoaderFactory"
+            "foundation.engine.processing.loader.factory.LoaderFactory"
         ) as mock_factory:
             mock_factory.get_loaders_for_extension.return_value = []
             result = await service.get_document_loaders_by_file_extension(".xyz")
@@ -322,7 +322,7 @@ class TestLoadConfigurationService:
         mock_loader_cls.file_types.return_value = [".pdf", ".pdf", ".docx"]
 
         with patch(
-            "foundation.engine.loader.factory.LoaderFactory"
+            "foundation.engine.processing.loader.factory.LoaderFactory"
         ) as mock_factory:
             mock_factory.list_loaders.return_value = ["pdf_loader", "pdf_loader2"]
             mock_factory.get_loader_class.return_value = mock_loader_cls

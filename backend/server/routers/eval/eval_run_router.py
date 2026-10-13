@@ -13,19 +13,19 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Path, Query, Request, status
+from fastapi import APIRouter, Depends, Path, Query, Request, Response, status
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.domains.eval.schemas.eval_run_schema import EvalRunCreateReq
-from foundation.domains.eval.services.eval_run_service import (
+from foundation.domains.eval import api as eval_api
+from foundation.domains.eval.api import (
     EvalJudgeNotConfiguredError,
+    EvalRunCreateReq,
+    EvalRunNotCancelableError,
     EvalRunNotRetryableError,
-    EvalRunService,
-    build_sample_config,
-    resolve_judge_config,
 )
-from foundation.domains.qa.schemas.retrieval_mode import RetrievalMode
+from server.routers.eval.schemas import ErrorBody
+from foundation.domains.qa.api import RetrievalMode
 from foundation.infra.database import get_session
 from server.routers.eval.schemas import (
     ERROR_RESPONSES,
@@ -36,7 +36,7 @@ from server.routers.eval.schemas import (
     json_payload,
     validation_detail,
 )
-from server.web.errors import conflict, invalid_request, not_found
+from server.bootstrap.errors import conflict, invalid_request, not_found
 from server.web.pagination import Page, PaginationParams, pagination_deps
 
 router = APIRouter(prefix="/eval/runs", tags=["eval"])
@@ -65,8 +65,8 @@ async def list_eval_runs(
     retrieval_mode 过滤沿用旧 paged 口径：未归档模式的历史 run 按 hybrid 回填
     参与匹配；响应中的 retrieval_mode 列仍为归档原值（未归档为 null）。
     """
-    svc = EvalRunService(session)
-    entries, total = await svc.list_runs_page(
+    entries, total = await eval_api.list_runs_page(
+        session,
         page=paging.page,
         page_size=paging.size,
         retrieval_mode=retrieval_mode,
@@ -104,12 +104,11 @@ async def create_eval_run(
     # 请求体中的 llm_config_id 已废弃，忽略（V7 教训：judge 必须统一收口）。
     try:
         judge_llm_id, judge_llm_parameters, judge_prompt_template_id = (
-            await resolve_judge_config(session)
+            await eval_api.resolve_judge(session)
         )
     except EvalJudgeNotConfiguredError as exc:
         raise invalid_request(str(exc)) from exc
 
-    svc = EvalRunService(session)
     # 模式归档（H10）：run 档案记录 retrieval_mode，QA 请求按此覆盖编排默认
     collection_config = dict(data.collection_config)
     if data.retrieval_mode:
@@ -120,18 +119,19 @@ async def create_eval_run(
     if retrieval_snapshot is not None and data.retrieval_mode:
         retrieval_snapshot["retrieval_mode"] = data.retrieval_mode
     # 只落库 pending：执行由独立 eval worker 进程领取
-    run = await svc.create_run(
+    run = await eval_api.create_run(
+        session,
         eval_set_id=data.eval_set_id,
         name=data.name,
         priority=data.priority,
         llm_config_id=judge_llm_id,
         collection_config=collection_config,
-        sample_config=build_sample_config(data.sample_method, data.sample_size),
+        sample_config=eval_api.sample_config(data.sample_method, data.sample_size),
         judge_llm_parameters=judge_llm_parameters,
         judge_prompt_template_id=judge_prompt_template_id,
         retrieval_snapshot=retrieval_snapshot,
     )
-    entry = await svc.get_run_with_meta(run.id)
+    entry = await eval_api.get_run_with_meta(session, run.id)
     assert entry is not None, "run 刚落库，联表查询不应为空"
     return eval_run_view(entry)
 
@@ -148,7 +148,7 @@ async def get_eval_run(
     session: AsyncSession = Depends(get_session),
 ) -> EvalRunView:
     """详情含 judge_model 展示名与归档检索快照。"""
-    entry = await EvalRunService(session).get_run_with_meta(run_id)
+    entry = await eval_api.get_run_with_meta(session, run_id)
     if entry is None:
         raise not_found("评估运行", run_id)
     return eval_run_view(entry)
@@ -166,7 +166,7 @@ async def delete_eval_run(
     session: AsyncSession = Depends(get_session),
 ) -> None:
     """软删评测运行；pending 任务因 deleted_flag 过滤不再被 worker 认领。"""
-    if not await EvalRunService(session).delete_run(run_id):
+    if not await eval_api.delete_run(session, run_id):
         raise not_found("评估运行", run_id)
 
 
@@ -187,14 +187,14 @@ async def list_eval_run_items(
     ),
     session: AsyncSession = Depends(get_session),
 ) -> Page[EvalRunItemView]:
-    svc = EvalRunService(session)
-    if not await svc.get_run(run_id):
+    if not await eval_api.get_run(session, run_id):
         raise not_found("评估运行", run_id)
     if status_filter is not None and status_filter not in _RUN_ITEM_STATUSES:
         raise invalid_request(
             f"不支持的题目状态: {status_filter}（允许: {', '.join(_RUN_ITEM_STATUSES)}）"
         )
-    rows, total = await svc.get_run_items(
+    rows, total = await eval_api.get_run_items(
+        session,
         run_id=run_id,
         page=paging.page,
         page_size=paging.size,
@@ -215,14 +215,39 @@ async def retry_eval_run(
     session: AsyncSession = Depends(get_session),
 ) -> EvalRunView:
     """复用同一条 run 记录重跑：清空答案与分数，保留题目明细。"""
-    svc = EvalRunService(session)
     try:
-        run = await svc.retry_run(run_id)
+        run = await eval_api.retry_run(session, run_id)
     except EvalRunNotRetryableError as exc:
         raise conflict(str(exc)) from exc
     if run is None:
         raise not_found("评估运行", run_id)
     # retry 已把状态复位为 pending，由 eval worker 领取重跑
-    entry = await svc.get_run_with_meta(run.id)
+    entry = await eval_api.get_run_with_meta(session, run.id)
     assert entry is not None, "run 刚复位，联表查询不应为空"
     return eval_run_view(entry)
+
+
+@router.post(
+    "/{run_id}/cancel",
+    operation_id="cancelEvalRun",
+    status_code=204,
+    responses={
+        "204": {"description": "取消请求已受理（或已是 canceled）"},
+        "404": {"model": ErrorBody, "description": "未找到"},
+        "409": {"model": ErrorBody, "description": "运行已终态，无法取消"},
+        **ERROR_RESPONSES,
+    },
+    summary="取消评测运行",
+)
+async def cancel_eval_run(
+    run_id: int = Path(ge=1),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    """取消评测运行（用户决策 #7）：pending 立即 canceled；running 置取消请求由 worker 在题间落终态；终态 409。"""
+    try:
+        run = await eval_api.cancel_run(session, run_id)
+    except EvalRunNotCancelableError as exc:
+        raise conflict(str(exc)) from exc
+    if run is None:
+        raise not_found("评估运行", run_id)
+    return Response(status_code=204)

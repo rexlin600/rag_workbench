@@ -64,7 +64,7 @@ def _run_embed(source, embed_side_effect):
 
     with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=_make_embedding_model()), \
          patch.object(EmbeddingDocumentService, "_load_chunked_document", return_value=source), \
-         patch("foundation.engine.embed.factory.EmbeddingStrategyFactory", mock_factory), \
+         patch("foundation.engine.provider.adapters.embed.factory.EmbeddingStrategyFactory", mock_factory), \
          patch("foundation.domains.pipeline.services.embed_pipeline_service.write_jsonl_file_streaming", create=True), \
          patch("foundation.utils.datahub.file_util.write_jsonl_file_streaming"):
         service = EmbeddingDocumentService(embed_dir="/tmp/test_embed_pc")
@@ -194,7 +194,7 @@ class TestStreamTotals:
 
         with patch.object(EmbeddingDocumentService, "_get_embedding_model", return_value=_make_embedding_model()), \
              patch.object(EmbeddingDocumentService, "_load_chunked_document", return_value=source), \
-             patch("foundation.engine.embed.factory.EmbeddingStrategyFactory", mock_factory), \
+             patch("foundation.engine.provider.adapters.embed.factory.EmbeddingStrategyFactory", mock_factory), \
              patch("foundation.utils.datahub.file_util.write_jsonl_file_streaming"):
             service = EmbeddingDocumentService(embed_dir="/tmp/test_embed_pc_stream")
             events = list(service.embed_document_stream(

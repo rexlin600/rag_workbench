@@ -30,6 +30,7 @@ DRAFT_PATH = (
 
 # 无 JSON 实体的操作：三个 204 删除 + 文件下载
 _NO_CONTENT_OK = {
+    "cancelEvalRun",
     "deleteEvalSet",
     "deleteEvalSetItem",
     "deleteEvalRun",
@@ -73,7 +74,7 @@ def _draft_ops() -> dict[tuple[str, str], dict]:
 
 
 def test_domain_operation_count():
-    assert len(_draft_ops()) == 13
+    assert len(_draft_ops()) == 14  # R2：+cancelEvalRun（用户决策 #7）
 
 
 def test_operations_match_draft(contract_app):

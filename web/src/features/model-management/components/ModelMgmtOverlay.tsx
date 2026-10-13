@@ -1,9 +1,26 @@
+// R2-D: 已迁移 shadcn 标准件
 /**
- * 模型管理域 · 浮层原语（tokens.css 的 .mask/.drawer/.dialog 直译）。
- * 与原型一致：抽屉右侧滑出（w-lg 760px），弹窗居中；body:has() 驱动遮罩。
+ * 模型管理域 · 浮层原语（决策 #10）。
+ * 抽屉 = shadcn Sheet（右侧滑入），弹窗 = shadcn Dialog（居中）；遮罩/Esc/焦点圈由 Radix 接管。
+ * 内层保留 tokens.css 契约类（.drawer-h/.drawer-b/.drawer-f/.dialog-h/…）以复用既有样式与页面级 CSS。
  */
-import { X } from 'lucide-react'
 import type { ReactNode } from 'react'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
+
+const SHEET_BASE =
+  'flex flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop'
 
 export function ModelMgmtDrawer({
   open,
@@ -24,37 +41,33 @@ export function ModelMgmtDrawer({
   children: ReactNode
   label?: string
 }) {
-  if (!open) return null
   return (
-    <>
-      <div className="mask" />
-      <div className={`drawer${wide ? ' w-lg' : ''}`} data-open="" role="dialog" aria-label={label ?? (typeof title === 'string' ? title : '抽屉')}>
-        <div className="drawer-h">
-          <div>
+    <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
+      <SheetContent
+        side="right"
+        aria-label={label ?? (typeof title === 'string' ? title : '抽屉')}
+        className={`${SHEET_BASE} w-[min(560px,92vw)] sm:max-w-[min(560px,92vw)]${wide ? ' w-[min(760px,94vw)] sm:max-w-[min(760px,94vw)]' : ''}`}
+      >
+        <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
+          <div className="min-w-0 flex-1">
+            <SheetTitle className="text-[15px] leading-snug">{title}</SheetTitle>
             {subtitle ? (
-              <>
-                <h3>{title}</h3>
-                <div className="cell-sub">{subtitle}</div>
-              </>
-            ) : (
-              <h3>{title}</h3>
-            )}
+              <SheetDescription className="cell-sub">{subtitle}</SheetDescription>
+            ) : null}
           </div>
-          <span className="spacer" />
-          <button type="button" className="btn ghost icon" onClick={onClose} aria-label="关闭">
-            <X className="ic" />
-          </button>
-        </div>
-        <div className="drawer-b">{children}</div>
-        {footer ? <div className="drawer-f">{footer}</div> : null}
-      </div>
-    </>
+        </SheetHeader>
+        <div className="drawer-b flex-1 overflow-y-auto p-[18px]">{children}</div>
+        {footer ? (
+          <div className="drawer-f mt-auto flex justify-end gap-2 border-t border-border px-[18px] py-3">{footer}</div>
+        ) : null}
+      </SheetContent>
+    </Sheet>
   )
 }
 
 export function ModelMgmtDialog({
   open,
-  onClose: _onClose,
+  onClose,
   title,
   icon,
   footer,
@@ -71,24 +84,21 @@ export function ModelMgmtDialog({
   label?: string
   width?: number
 }) {
-  if (!open) return null
   return (
-    <>
-      <div className="mask" />
-      <div
-        className="dialog"
-        data-open=""
-        role="dialog"
+    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent
+        showCloseButton={false}
         aria-label={label ?? (typeof title === 'string' ? title : '弹窗')}
         style={width ? { width: `min(${width}px, 92vw)` } : undefined}
+        className="top-[14vh] left-1/2 translate-x-[-50%] translate-y-0 rounded-[10px] border border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(520px,92vw)]"
       >
-        <div className="dialog-h">
+        <DialogHeader className="dialog-h flex items-center gap-2.5 px-[18px] pt-3.5 pr-12">
           {icon}
-          <h3>{title}</h3>
-        </div>
-        <div className="dialog-b">{children}</div>
-        {footer ? <div className="dialog-f">{footer}</div> : null}
-      </div>
-    </>
+          <DialogTitle className="text-[15px]">{title}</DialogTitle>
+        </DialogHeader>
+        <div className="dialog-b px-[18px] pb-1 pt-3 text-[13.5px] text-muted-foreground">{children}</div>
+        {footer ? <div className="dialog-f flex justify-end gap-2 px-[18px] py-3.5">{footer}</div> : null}
+      </DialogContent>
+    </Dialog>
   )
 }

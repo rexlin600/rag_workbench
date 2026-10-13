@@ -116,7 +116,7 @@ describe('PresetsPage', () => {
     renderPage()
 
     fireEvent.click(screen.getByText('新建模板'))
-    expect(screen.getByText('新建模板', { selector: '.drawer h3' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '新建模板' })).toBeInTheDocument()
     expect(screen.queryByText(/当前编辑：/)).not.toBeInTheDocument()
     expect(screen.getByLabelText(/模板名/)).toHaveValue('')
   })

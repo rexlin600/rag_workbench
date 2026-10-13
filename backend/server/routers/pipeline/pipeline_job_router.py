@@ -1,9 +1,9 @@
 """加工任务路由（六类任务合一 + 取消）。
 
-行为来源：``server/routers_legacy/pipeline/pipeline_job_router.py``——
-load/chunk/embed/store 走进程内执行（manager.submit），graph_extract/graph_index
-只入库排队由独立 worker 领取（manager.enqueue）；load/chunk/embed/graph 提交时
-插入 processing 占位行保证列表页即时可见。
+R2 起 load/chunk/embed/store 与 graph_extract/graph_index 一致：只入库排队
+（queued 占位行），由 ingest worker（``python -m ingest``）统一领取执行，
+长任务负载彻底移出 API 进程；load/chunk/embed/graph 提交时插入 processing
+占位行保证列表页即时可见。
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ from server.routers.pipeline.schemas import (
     job_type_from_db,
     job_type_to_db,
 )
-from server.web.errors import conflict, invalid_request, not_found
+from server.bootstrap.errors import conflict, invalid_request, not_found
 from server.web.pagination import Page, PaginationParams, pagination_deps
 
 logger = setup_logger(__name__)
@@ -238,11 +238,13 @@ async def create_pipeline_job(body: PipelineJobRequest) -> PipelineJobView:
     db_type = job_type_to_db(body.job_type)
     manager = get_pipeline_job_manager()
     label = body.label or default_label
+    # R2：六类任务全部出 API 进程——load/chunk/embed/store 也只建 queued 行，
+    # 由 ingest worker（python -m ingest）统一领取执行；graph_extract/graph_index
+    # 维持既有纯入队行为。
     if db_type in ("graph", "graph_index"):
-        # 图谱构建耗时长：只入库排队，由独立 worker 进程领取执行
         job = manager.enqueue(db_type, job_params, label=label)
     else:
-        job = manager.submit(db_type, job_params, label=label)
+        job = manager.submit(db_type, job_params, label=label, enqueue_only=True)
 
     if db_type in _PLACEHOLDER_STAGES:
         insert_processing_placeholder_safely(

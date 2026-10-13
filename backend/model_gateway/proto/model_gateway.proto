@@ -1,0 +1,120 @@
+// ModelGateway gRPC 契约（档 B 承载：GATEWAY__MODE=grpc 时部署 :50051）。
+//
+// 与 foundation/contracts/gateway.py 的进程内契约一一对应：
+// - ChatChunk.kind ↔ StreamChunkType（token/reasoning/usage/error/done）
+// - ConfigRef(kind, config_id) ↔ gateway.ConfigRef（只带 id，密钥是网关实现细节）
+// - Capabilities ↔ gateway.Capabilities（healthy / budget_remaining / version）
+//
+// 密钥经网关侧凭据链解析（cfg_credential 解密 → api_key_cipher → api_key_env
+// 兜底），调用方永不传密钥。预算扣减与审计统一落 gw_usage_ledger。
+
+syntax = "proto3";
+
+package model_gateway;
+
+// ── 公共 ─────────────────────────────────────────────────────────────────────
+
+// 流式分块类型（与 foundation.contracts.gateway.StreamChunkType 对齐；
+// progress 类型属管线语义，模型网关不产生，协议保留编号 6）。
+enum ChunkKind {
+  CHUNK_KIND_UNSPECIFIED = 0;
+  CHUNK_KIND_TOKEN = 1;
+  CHUNK_KIND_REASONING = 2;
+  CHUNK_KIND_USAGE = 3;
+  CHUNK_KIND_ERROR = 4;
+  CHUNK_KIND_DONE = 5;
+  CHUNK_KIND_PROGRESS = 6;
+}
+
+// 模型配置引用：cfg_llm_config / cfg_embedding_config / cfg_rerank_config 行主键。
+message ConfigRef {
+  string kind = 1;      // "llm" | "embedding" | "rerank"
+  int64 config_id = 2;
+}
+
+message ChatMessage {
+  string role = 1;      // system | user | assistant
+  string content = 2;
+}
+
+// ── Chat（server-streaming）──────────────────────────────────────────────────
+
+message ChatRequest {
+  ConfigRef config_ref = 1;
+  repeated ChatMessage messages = 2;
+  string runtime_overrides_json = 3;   // LLM 参数覆盖（JSON 对象；空串 = 无覆盖）
+  string purpose = 4;                  // qa | eval | graph_extract | …（审计口径）
+  string trace_id = 5;                 // 贯穿 gw_usage_ledger.trace_id
+}
+
+message ChatChunk {
+  ChunkKind kind = 1;
+  string text = 2;          // TOKEN / REASONING 增量文本
+  string usage_json = 3;    // USAGE：prompt/completion/total tokens（JSON 对象）
+  string error = 4;         // ERROR：错误描述（此后流终止）
+}
+
+// ── Embed ────────────────────────────────────────────────────────────────────
+
+message EmbedRequest {
+  ConfigRef config_ref = 1;
+  repeated string texts = 2;
+  string purpose = 3;       // index | query
+  string trace_id = 4;
+}
+
+message EmbedVector {
+  repeated float values = 1;
+}
+
+message EmbedReply {
+  repeated EmbedVector vectors = 1;
+  string usage_json = 2;    // 消耗汇总（tokens / duration_ms，JSON 对象）
+}
+
+// ── Rerank ───────────────────────────────────────────────────────────────────
+
+message RerankRequest {
+  ConfigRef config_ref = 1;
+  string query = 2;
+  repeated string documents = 3;
+  int32 top_n = 4;
+  string trace_id = 5;
+}
+
+message RerankReply {
+  repeated float scores = 1;   // 与 documents 等长、按相关性排序的分数序列
+}
+
+// ── Capabilities（健康与预算余量；grpc_client 熔断判据）────────────────────────
+
+message CapabilitiesRequest {}
+
+message CapabilitiesReply {
+  bool healthy = 1;
+  double budget_remaining = 2;   // -1 = 未启用预算上限
+  string version = 3;
+}
+
+// ── Invoke（通用透传：engine 能力的兜底通道，endpoint 注册制）─────────────────
+
+message InvokeRequest {
+  string endpoint = 1;       // 注册的端点名（如 "websearch.search"）
+  string payload_json = 2;   // 任意 JSON payload
+  string trace_id = 3;
+}
+
+message InvokeReply {
+  bool ok = 1;
+  string result_json = 2;
+  string error = 3;
+}
+
+service ModelGateway {
+  // 流式对话补全：TOKEN/REASONING* → USAGE? → DONE | ERROR
+  rpc Chat(ChatRequest) returns (stream ChatChunk);
+  rpc Embed(EmbedRequest) returns (EmbedReply);
+  rpc Rerank(RerankRequest) returns (RerankReply);
+  rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesReply);
+  rpc Invoke(InvokeRequest) returns (InvokeReply);
+}

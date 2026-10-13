@@ -27,7 +27,7 @@ from foundation.infra.config import (
     PARENT_CACHE_TTL_SECONDS,
 )
 from foundation.utils.tokenizer_util import count_tokens, truncate_by_tokens
-from foundation.engine.vector.factory import VectorSearchStrategyFactory
+from foundation.engine.provider.vector.factory import VectorSearchStrategyFactory
 from foundation.domains.ai_config.services.vector_database_crud_service import (
     VectorDatabaseCRUDService,
 )

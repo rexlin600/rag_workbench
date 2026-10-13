@@ -1,8 +1,36 @@
+// R2-D: 已迁移 shadcn 标准件
 /** evaluation 域通用小组件：模式 pill / 状态徽章 / 分页器 / 确认弹窗 / 抽屉与弹窗外壳。
- * 交互与 tokens.css 同名类对齐（.drawer[data-open] / .dialog[data-open] / .pager …）。 */
-import { useEffect, type ReactNode } from 'react'
-import { CheckCircle2, Info, LoaderCircle, TriangleAlert, X, XCircle } from 'lucide-react'
+ *  决策 #10：抽屉=shadcn Sheet、弹窗=shadcn Dialog、分页=shadcn Pagination；遮罩/Esc 由 Radix 接管。 */
+import { type ReactNode } from 'react'
+import { CheckCircle2, Info, LoaderCircle, TriangleAlert, XCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationEllipsis,
+  PaginationItem,
+  PaginationLink,
+} from '@/components/ui/pagination'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
 import { modeLabel, statusMeta, type EvalMode } from '../lib'
 
 /* ---------------- 检索模式 pill（色 + 圆点 + 文字） ---------------- */
@@ -40,7 +68,7 @@ export function EvalStatusBadge({ status }: { status: string | null | undefined 
   )
 }
 
-/* ---------------- 分页器（每页 select · 共 N 条 · 窗口页码 + 省略号） ---------------- */
+/* ---------------- 分页器（每页 select · 共 N 条 · shadcn Pagination 页码窗口 + 省略号） ---------------- */
 export function EvalPager({
   page,
   size,
@@ -66,46 +94,81 @@ export function EvalPager({
       .filter((n, i, arr) => arr.indexOf(n) === i)
       .sort((a, b) => a - b)
   }
+  const go = (p: number) => (e: { preventDefault: () => void }) => {
+    e.preventDefault()
+    onPage(p)
+  }
+  const linkCls =
+    'size-[28px] min-w-[30px] border px-2 font-mono text-[12.5px] disabled:pointer-events-none disabled:opacity-45'
   return (
-    <div className="pager">
-      <span className="info">
+    <Pagination className="pager mx-0 mt-3.5 mb-0.5 w-auto flex-wrap" aria-label="分页">
+      <span className="info mr-2.5 flex items-center gap-1 text-xs text-muted-foreground">
         每页
-        <select
-          className="select"
-          style={{ width: 62, height: 26, padding: '0 16px 0 6px', fontSize: 12, margin: '0 4px' }}
-          aria-label="每页行数"
-          value={size}
-          onChange={(e) => onSize?.(Number(e.target.value))}
-        >
-          {sizeOptions.map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </select>
+        <Select value={String(size)} onValueChange={(v) => onSize?.(Number(v))}>
+          <SelectTrigger className="h-[26px] w-[62px] px-1.5 text-xs" aria-label="每页行数">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {sizeOptions.map((s) => (
+              <SelectItem key={s} value={String(s)}>
+                {s}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         · 共 <span className="num">{total}</span> 条
       </span>
-      <button type="button" title="上一页" disabled={page <= 1} onClick={() => onPage(page - 1)}>
-        ‹
-      </button>
-      <span className="row" style={{ gap: 4 }}>
+      <PaginationContent>
+        <PaginationItem>
+          <PaginationLink
+            href="#"
+            aria-label="上一页"
+            size="default"
+            className={cn(linkCls, 'border-border bg-card hover:bg-secondary')}
+            aria-disabled={page <= 1 || undefined}
+            onClick={page <= 1 ? (e) => e.preventDefault() : go(page - 1)}
+          >
+            ‹
+          </PaginationLink>
+        </PaginationItem>
         {visible.map((p, i) => (
-          <span key={p} className="row" style={{ gap: 4 }}>
-            {i > 0 && p - visible[i - 1] > 1 ? <span className="gap">…</span> : null}
-            <button type="button" className={cn(p === page && 'on')} onClick={() => onPage(p)}>
+          <PaginationItem key={p} className="contents">
+            {i > 0 && p - visible[i - 1] > 1 ? (
+              <PaginationEllipsis className="gap size-7 text-muted-foreground" />
+            ) : null}
+            <PaginationLink
+              href="#"
+              isActive={p === page}
+              className={cn(
+                linkCls,
+                p === page
+                  ? 'border-primary bg-primary font-semibold text-primary-fg hover:bg-primary/90'
+                  : 'border-border bg-card hover:bg-secondary',
+              )}
+              onClick={go(p)}
+            >
               {p}
-            </button>
-          </span>
+            </PaginationLink>
+          </PaginationItem>
         ))}
-      </span>
-      <button type="button" title="下一页" disabled={page >= pages} onClick={() => onPage(page + 1)}>
-        ›
-      </button>
-    </div>
+        <PaginationItem>
+          <PaginationLink
+            href="#"
+            aria-label="下一页"
+            size="default"
+            className={cn(linkCls, 'border-border bg-card hover:bg-secondary')}
+            aria-disabled={page >= pages || undefined}
+            onClick={page >= pages ? (e) => e.preventDefault() : go(page + 1)}
+          >
+            ›
+          </PaginationLink>
+        </PaginationItem>
+      </PaginationContent>
+    </Pagination>
   )
 }
 
-/* ---------------- 抽屉 / 弹窗外壳（data-open 由 tokens.css 接管过渡与遮罩） ---------------- */
+/* ---------------- 抽屉外壳（shadcn Sheet；显隐过渡由 Radix 接管） ---------------- */
 export function EvalDrawer({
   open,
   onClose,
@@ -130,26 +193,31 @@ export function EvalDrawer({
   children: ReactNode
 }) {
   return (
-    <>
-      <div className="mask" />
-      <div className={cn('drawer', wide && 'w-lg')} role="dialog" aria-label={typeof title === 'string' ? title : '抽屉'} {...(open ? { 'data-open': '' } : {})}>
-        <div className="drawer-h">
+    <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
+      <SheetContent
+        side="right"
+        aria-label={typeof title === 'string' ? title : '抽屉'}
+        className={cn(
+          'flex flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop',
+          'w-[min(560px,92vw)] sm:max-w-[min(560px,92vw)]',
+          wide && 'w-[min(760px,94vw)] sm:max-w-[min(760px,94vw)]',
+        )}
+      >
+        <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
           {icon}
-          <div className="flex1" style={{ minWidth: 0 }}>
-            <h3 className="truncate">{title}</h3>
-            {sub ? <div className="cell-sub" style={{ fontSize: 12 }}>{sub}</div> : null}
+          <div className="min-w-0 flex-1">
+            <SheetTitle className="truncate text-[15px] leading-snug">{title}</SheetTitle>
+            {sub ? <SheetDescription className="cell-sub text-xs">{sub}</SheetDescription> : null}
           </div>
           {badge}
           {headerExtra}
-          <span className="spacer" />
-          <button type="button" className="btn ghost icon" onClick={onClose} title="关闭">
-            <X className="ic" />
-          </button>
-        </div>
-        <div className="drawer-b">{children}</div>
-        {footer ? <div className="drawer-f">{footer}</div> : null}
-      </div>
-    </>
+        </SheetHeader>
+        <div className="drawer-b flex-1 overflow-y-auto p-[18px]">{children}</div>
+        {footer ? (
+          <div className="drawer-f mt-auto flex justify-end gap-2 border-t border-border px-[18px] py-3">{footer}</div>
+        ) : null}
+      </SheetContent>
+    </Sheet>
   )
 }
 
@@ -170,29 +238,22 @@ export function EvalDialog({
   footer?: ReactNode
   children: ReactNode
 }) {
-  if (!open) return null
   return (
-    <>
-      <div className="mask" />
-      <div
-        className="dialog"
-        role="dialog"
+    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent
+        showCloseButton={false}
         aria-label={typeof title === 'string' ? title : '弹窗'}
-        data-open=""
+        className="top-[14vh] left-1/2 translate-x-[-50%] translate-y-0 rounded-[10px] border border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(520px,92vw)]"
       >
-        <div className="dialog-h">
+        <DialogHeader className="dialog-h flex items-center gap-2.5 px-[18px] pt-3.5 pr-12">
           {icon}
-          <h3 style={{ margin: 0 }}>{title}</h3>
+          <DialogTitle className="text-[15px]">{title}</DialogTitle>
           {badge}
-          <span className="flex1" />
-          <button type="button" className="btn ghost icon sm" onClick={onClose} title="关闭">
-            <X className="ic ic-sm" />
-          </button>
-        </div>
-        <div className="dialog-b">{children}</div>
-        {footer ? <div className="dialog-f">{footer}</div> : null}
-      </div>
-    </>
+        </DialogHeader>
+        <div className="dialog-b px-[18px] pb-1 pt-3 text-[13.5px] text-muted-foreground">{children}</div>
+        {footer ? <div className="dialog-f flex justify-end gap-2 px-[18px] py-3.5">{footer}</div> : null}
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -259,18 +320,6 @@ export function EvalEmpty({ title, hint, icon }: { title: string; hint?: string;
 /* ---------------- 成功提示小图标 ---------------- */
 export function EvalOkIcon({ className }: { className?: string }) {
   return <CheckCircle2 className={cn('ic', className)} />
-}
-
-/** 打开抽屉/弹窗时锁 body 滚动（与原型 data-open 行为一致）。 */
-export function useLockBodyScroll(locked: boolean) {
-  useEffect(() => {
-    if (!locked) return
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.body.style.overflow = prev
-    }
-  }, [locked])
 }
 
 export type { EvalMode }

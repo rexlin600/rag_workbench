@@ -19,11 +19,11 @@ from sqlmodel import SQLModel
 import server.routers.graph.status_router as graph_status
 from foundation.domains.graph.models.graph_build_state import GraphBuildState
 from foundation.domains.graph.services.state import build_state as build_state_service
-from foundation.engine.graph.domain_adapter import GraphDomainAdapter
-from foundation.engine.graph.models import Relation, Source
+from foundation.engine.provider.graph.domain_adapter import GraphDomainAdapter
+from foundation.engine.provider.graph.models import Relation, Source
 from server.routers.graph import router as graph_router
-from server.web.errors import register_exception_handlers
-from tests.foundation.engine.graph.storage_fake import InMemoryGraphStorage
+from server.bootstrap.errors import register_exception_handlers
+from tests.foundation.engine.provider.graph.storage_fake import InMemoryGraphStorage
 
 SRC = Source(doc_id="doc-1", chunk_id="c1", quote="依据")
 
@@ -71,11 +71,11 @@ async def client(monkeypatch, sync_db):
     monkeypatch.setattr(graph_status, "_ledger_scopes", lambda: ["kb"])
     # 状态聚合与清理动作都从工厂取存储/适配器 → 指向 fake
     monkeypatch.setattr(
-        "foundation.engine.graph.factory.GraphStorageFactory.get_adapter",
+        "foundation.engine.provider.graph.factory.GraphStorageFactory.get_adapter",
         classmethod(lambda cls, name, config=None: adapter),
     )
     monkeypatch.setattr(
-        "foundation.engine.graph.factory.GraphStorageFactory.get_storage",
+        "foundation.engine.provider.graph.factory.GraphStorageFactory.get_storage",
         classmethod(lambda cls, name, config=None: storage),
     )
     # build_state 服务在模块顶层绑定了 get_sync_db → 需替换其绑定
@@ -146,7 +146,7 @@ async def test_graph_status_ledger_fallback(client, sync_db, monkeypatch):
         raise RuntimeError("neo4j down")
 
     monkeypatch.setattr(
-        "foundation.engine.graph.factory.GraphStorageFactory.get_storage",
+        "foundation.engine.provider.graph.factory.GraphStorageFactory.get_storage",
         classmethod(lambda cls, name, config=None: SimpleNamespace(graph_stats=_boom)),
     )
     resp = await client.get("/api/v1/graph/status", params={"collection": "kb"})

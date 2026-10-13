@@ -124,7 +124,7 @@ async def probe_milvus() -> MiddlewareStatus:
 
 def _neo4j_stats_probe() -> dict:
     """Neo4j 轻量探测：对空作用域跑一次统计查询（等价连接探活）。"""
-    from foundation.engine.graph.factory import GraphStorageFactory
+    from foundation.engine.provider.graph.factory import GraphStorageFactory
 
     storage = GraphStorageFactory.get_storage("neo4j", {})
     stats = storage.graph_stats("__healthcheck__") or {}

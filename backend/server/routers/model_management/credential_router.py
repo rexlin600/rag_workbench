@@ -27,13 +27,13 @@ from foundation.domains.ai_config.schemas.resp.credential_resp import (
     CredentialPage,
 )
 from foundation.domains.ai_config.services.credential_service import CredentialService
-from foundation.engine.providers.catalog.catalog_service import (
+from foundation.engine.provider.catalog_service import (
     get_model_catalog_service,
 )
 from foundation.infra.database import get_session
 from foundation.infra.secrets import try_decrypt
 from server.routers.model_management.common_schemas import ErrorBody as ErrorResponse
-from server.web.errors import ApiError, conflict, invalid_request, not_found
+from server.bootstrap.errors import ApiError, conflict, invalid_request, not_found
 from server.web.pagination import PaginationParams, pagination_deps
 
 router = APIRouter(

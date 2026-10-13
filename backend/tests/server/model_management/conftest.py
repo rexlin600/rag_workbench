@@ -31,7 +31,7 @@ from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.domains.ai_config.models.web_search_config import WebSearchConfig
 from foundation.infra.database import get_session
 from server.routers.model_management import router as model_management_router
-from server.web.errors import register_exception_handlers
+from server.bootstrap.errors import register_exception_handlers
 
 
 @compiles(JSONB, "sqlite")

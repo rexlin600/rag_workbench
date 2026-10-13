@@ -1,0 +1,25 @@
+"""
+不切块策略实现
+"""
+
+
+from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
+from foundation.engine.processing.chunker.base import BaseChunkStrategy
+
+
+class NoChunk(BaseChunkStrategy):
+    """不切块策略 - 保持文档原样，不进行切块"""
+
+    def _chunk_impl(self, documents: list[Document], **kwargs) -> list[Document]:
+        """
+        不切块的具体实现
+
+        Args:
+            documents: 文档列表
+            **kwargs: 切块参数
+
+        Returns:
+            List[Document]: 原样返回的文档列表
+        """
+        # 实现不切块逻辑（直接返回原文档）
+        return documents

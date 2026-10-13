@@ -86,7 +86,7 @@ async def test_ensure_creates_row_with_availability_flag():
 async def test_probe_ok_when_connect_succeeds():
     session = _session_returning(_make_row())
     conn = MagicMock()
-    with patch("foundation.engine.vector.pgvector_common.connect", return_value=conn) as mock_connect:
+    with patch("foundation.engine.provider.vector.pgvector_common.connect", return_value=conn) as mock_connect:
         ok, msg = await probe_and_ensure_pgvector(session)
     assert ok is True
     assert "就绪" in msg
@@ -98,7 +98,7 @@ async def test_probe_ok_when_connect_succeeds():
 async def test_probe_false_when_connect_fails():
     session = _session_returning(None)
     with patch(
-        "foundation.engine.vector.pgvector_common.connect",
+        "foundation.engine.provider.vector.pgvector_common.connect",
         side_effect=RuntimeError("could not open extension control file"),
     ):
         ok, msg = await probe_and_ensure_pgvector(session)

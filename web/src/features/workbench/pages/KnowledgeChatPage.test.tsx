@@ -69,6 +69,7 @@ vi.mock('@/api/generated/qa/qa', () => ({
 }))
 
 vi.mock('@/api/generated/model-management/model-management', () => ({
+  useListVectorStores: vi.fn(() => ({ data: { data: { items: [{ provider: 'milvus', vector_db_name: 'default' }] } } })),
   useListLlmConfigs: vi.fn(() => ({
     data: {
       data: {
@@ -78,6 +79,13 @@ vi.mock('@/api/generated/model-management/model-management', () => ({
         ],
       },
     },
+  })),
+}))
+
+vi.mock('@/api/generated/pipeline/pipeline', () => ({
+  getListVectorCollectionsQueryOptions: vi.fn(() => ({
+    queryKey: ['collections'],
+    queryFn: async () => ({ data: { items: [{ id: 3, name: 'news_kb', enable_hybrid_search: true }] } }),
   })),
 }))
 
@@ -140,6 +148,13 @@ describe('KnowledgeChatPage', () => {
     })
     renderPage()
 
+    // 先选择知识库（模板不再绑定具体库，请求需携带 library_ids）
+    const kbSelect = (await screen.findByLabelText('知识库')) as HTMLSelectElement
+    await waitFor(() => {
+      expect(Array.from(kbSelect.options).some((o) => o.value === '3')).toBe(true)
+    })
+    fireEvent.change(kbSelect, { target: { value: '3' } })
+
     const textarea = screen.getByPlaceholderText(/输入问题/)
     fireEvent.change(textarea, { target: { value: 'LightRAG 与 GraphRAG 的成本差异？' } })
     fireEvent.keyDown(textarea, { key: 'Enter' })
@@ -156,6 +171,7 @@ describe('KnowledgeChatPage', () => {
       session_id: 9,
       preset_id: 11,
       model_key: 'openai/gpt-4o',
+      library_ids: [3],
     })
     expect(body!.runtime_overrides).toBeUndefined()
 

@@ -2,15 +2,17 @@
 
 依赖图（模块化单体的唯一允许方向，星形）：
 
-    server / ingest / benchmark  →  foundation
+    server / ingest / eval_runner / model_gateway / doc_parsing  →  foundation
 
 领域化重构后，跨服务编排依赖已全部下沉到 foundation/domains：
 - 各 worker 的领域服务（pipeline_job_* / eval_run_service / ragas）在 domains/{pipeline,eval}
 - 问答与检索编排在 domains/qa
 - server 瘦身为纯 HTTP 适配器（main / middleware / openapi / routers）
+- R2 新增独立服务包：eval_runner（评测 worker，替代 benchmark）、
+  model_gateway（模型网关 gRPC，档 B）、doc_parsing（解析 gRPC，档 B）
 
-因此 server ⇄ ingest / benchmark 之间不再有任何 import，本测试把依赖方向从
-「记录耦合」收紧为「禁止耦合」：任何服务间横跨耦合都视为违规。
+因此服务包之间不再有任何 import，本测试把依赖方向从「记录耦合」收紧为
+「禁止耦合」：任何服务间横跨耦合都视为违规。
 
 另有一条同向约束：foundation 不得依赖 Web 框架（fastapi / starlette / uvicorn），
 网关关注点（中间件、OpenAPI）一律归 server/。
@@ -19,13 +21,22 @@ import ast
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PACKAGES = ("foundation", "server", "ingest", "benchmark")
+PACKAGES = (
+    "foundation",
+    "server",
+    "ingest",
+    "eval_runner",
+    "model_gateway",
+    "doc_parsing",
+)
 
 ALLOWED = {
     "foundation": set(),
     "server": {"foundation"},
     "ingest": {"foundation"},
-    "benchmark": {"foundation"},
+    "eval_runner": {"foundation"},
+    "model_gateway": {"foundation"},
+    "doc_parsing": {"foundation"},
 }
 
 

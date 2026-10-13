@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-from foundation.engine.graph.models import Entity, Relation, Source
+from foundation.engine.provider.graph.models import Entity, Relation, Source
 from foundation.domains.graph.services.build.extract import (
     DRY_RUN_CHUNKS,
     GraphExtractService,
@@ -66,7 +66,7 @@ class FakeRunnable:
 @pytest.fixture
 def fake_llm():
     FakeRunnable.calls = 0
-    with patch("foundation.engine.llm.runnable.LLMRunnable", FakeRunnable):
+    with patch("foundation.engine.provider.adapters.llm.runnable.LLMRunnable", FakeRunnable):
         yield FakeRunnable
 
 
@@ -434,8 +434,8 @@ async def test_time_fields_parsed_and_stored():
 
 
 def test_adapter_extracts_native_time_props():
-    from foundation.engine.graph.domain_adapter import GraphDomainAdapter
-    from tests.foundation.engine.graph.storage_fake import InMemoryGraphStorage
+    from foundation.engine.provider.graph.domain_adapter import GraphDomainAdapter
+    from tests.foundation.engine.provider.graph.storage_fake import InMemoryGraphStorage
 
     st = InMemoryGraphStorage()
     GraphDomainAdapter(st).upsert_entities("kb", [
@@ -535,7 +535,7 @@ async def test_rate_limit_retry_recovers(tmp_path, monkeypatch):
     FlakyRateLimitRunnable.calls = 0
     FlakyRateLimitRunnable.fail_next = 4
     import asyncio as _aio
-    with patch("foundation.engine.llm.runnable.LLMRunnable", FlakyRateLimitRunnable), \
+    with patch("foundation.engine.provider.adapters.llm.runnable.LLMRunnable", FlakyRateLimitRunnable), \
          monkeypatch.context() as m:
         m.setattr(_aio, "sleep", _fast_sleep)
         result = await service.run(str(file_path), "kb_test")
@@ -578,7 +578,7 @@ async def test_concurrency_respects_semaphore(tmp_path):
         adapter=None, concurrency=3, dry_run=True,
     )
     SlowRunnable.state = {"current": 0, "max": 0, "seq": 0}
-    with patch("foundation.engine.llm.runnable.LLMRunnable", SlowRunnable):
+    with patch("foundation.engine.provider.adapters.llm.runnable.LLMRunnable", SlowRunnable):
         result = await service.run(str(file_path), "kb_test")
     assert result["windows_done"] == 10  # dry-run 上限 10 块
     assert SlowRunnable.state["max"] <= 3, f"并发峰值超限: {SlowRunnable.state['max']}"

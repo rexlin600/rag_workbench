@@ -1,5 +1,13 @@
-import { useState } from 'react'
-import { ChevronDown, SendHorizontal, Settings2, SlidersHorizontal, Square } from 'lucide-react'
+// R2-D: 下拉轮子已迁移 shadcn 标准件
+import { ChevronDown, SendHorizontal, Settings2, SlidersHorizontal, Square, X } from 'lucide-react'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 
 export type ReasoningEffort = 'off' | 'minimal' | 'low' | 'medium' | 'high'
 
@@ -20,6 +28,15 @@ export interface ComposerModelOption {
   label: string
 }
 
+export interface ComposerKbOption {
+  /** studio_collection_metadata.id */
+  id: number
+  name: string
+  /** 能力位（kb_filter 过滤用） */
+  hybrid: boolean
+  graph: boolean
+}
+
 export interface ChatComposerProps {
   value: string
   onChange: (value: string) => void
@@ -34,13 +51,14 @@ export interface ChatComposerProps {
   onModelChange: (key: string | undefined) => void
   effort: ReasoningEffort
   onEffortChange: (effort: ReasoningEffort) => void
-  kbCount: number
+  kbOptions: ComposerKbOption[]
+  libraryIds: number[]
+  onLibraryIdsChange: (ids: number[]) => void
 }
 
 /** 底部输入区：Enter 发送 · Shift+Enter 换行；左下预设下拉，右下模型与思考强度合并下拉。 */
 export function ChatComposer(props: ChatComposerProps) {
   const { value, onChange, streaming } = props
-  const [runtimeOpen, setRuntimeOpen] = useState(false)
   const modelLabel = props.models.find((m) => m.key === props.modelKey)?.label ?? props.modelKey ?? '默认模型'
 
   const send = () => {
@@ -128,84 +146,102 @@ export function ChatComposer(props: ChatComposerProps) {
           <a className="btn icon sm ghost" href="/workbench/presets" title="问答模板管理" aria-label="问答模板管理">
             <Settings2 className="ic-sm ic" />
           </a>
-          <span className="flex1" />
-          <div className="dropdown qa-runtime" style={{ position: 'relative' }}>
+          <select
+            className="select"
+            id="q-libraries"
+            aria-label="知识库"
+            title="本次会话检索的知识库（模板只约束能力，具体库在此选择）"
+            style={{ width: 170, height: 28, fontSize: 10.5 }}
+            value=""
+            onChange={(e) => {
+              const id = Number(e.target.value)
+              if (id && !props.libraryIds.includes(id)) props.onLibraryIdsChange([...props.libraryIds, id])
+            }}
+            disabled={props.kbOptions.length === 0}
+          >
+            <option value="">{props.libraryIds.length ? `已选 ${props.libraryIds.length} 个知识库` : '选择知识库…'}</option>
+            {props.kbOptions
+              .filter((kb) => !props.libraryIds.includes(kb.id))
+              .map((kb) => (
+                <option key={kb.id} value={String(kb.id)}>
+                  {kb.name}
+                  {kb.hybrid ? ' · 混合' : ''}
+                  {kb.graph ? ' · 图谱' : ''}
+                </option>
+              ))}
+          </select>
+          {props.libraryIds.length > 0 && (
             <button
               type="button"
-              className="btn sm"
+              className="btn icon sm ghost"
+              title="清空已选知识库"
+              aria-label="清空已选知识库"
+              onClick={() => props.onLibraryIdsChange([])}
+            >
+              <X className="ic-sm ic" />
+            </button>
+          )}
+          <span className="flex1" />
+          {/* R2-D: 下拉轮子换 shadcn DropdownMenu（radio 组：模型 / 思考强度） */}
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              className="btn sm inline-flex"
               style={{ minWidth: 210, justifyContent: 'flex-start', borderColor: 'transparent', background: 'var(--secondary)', fontFamily: 'var(--font-mono)', fontSize: 10.5 }}
-              aria-haspopup="menu"
-              aria-expanded={runtimeOpen}
               title="选择模型与思考强度"
-              onClick={() => setRuntimeOpen((v) => !v)}
             >
               <SlidersHorizontal className="ic-sm ic" />
               <span className="truncate">{modelLabel}</span>
               <span className="muted">·</span>
               <span>思考{effortLabel(props.effort)}</span>
               <ChevronDown className="ic-sm ic" style={{ marginLeft: 'auto' }} />
-            </button>
-            {runtimeOpen && (
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              side="top"
+              align="end"
+              aria-label="模型与思考设置"
+              className="menu w-[270px] p-1.5"
+            >
               <div
-                className="menu"
-                role="menu"
-                aria-label="模型与思考设置"
-                style={{ width: 270, top: 'auto', bottom: 'calc(100% + 6px)', padding: 6 }}
-                onClick={() => setRuntimeOpen(false)}
+                className="menu-label"
+                style={{ padding: '6px 9px 3px', color: 'var(--muted-fg)', font: '700 9.5px/1.4 var(--font-mono)', letterSpacing: '.08em', textTransform: 'uppercase' }}
               >
-                <div
-                  className="menu-label"
-                  style={{ padding: '6px 9px 3px', color: 'var(--muted-fg)', font: '700 9.5px/1.4 var(--font-mono)', letterSpacing: '.08em', textTransform: 'uppercase' }}
-                >
-                  模型
-                </div>
-                {props.models.length === 0 && <div className="item" style={{ color: 'var(--muted-fg)' }}>暂无可用模型</div>}
+                模型
+              </div>
+              {props.models.length === 0 && <div className="item px-2 py-1.5 text-muted-foreground">暂无可用模型</div>}
+              <DropdownMenuRadioGroup value={props.modelKey ?? ''} onValueChange={(v) => props.onModelChange(v)}>
                 {props.models.map((m) => (
-                  <button
-                    type="button"
+                  <DropdownMenuRadioItem
                     key={m.key}
-                    role="menuitemradio"
-                    aria-checked={m.key === props.modelKey}
-                    className={'item' + (m.key === props.modelKey ? ' on' : '')}
-                    style={{
-                      minHeight: 30,
-                      fontFamily: 'var(--font-mono)',
-                      fontSize: 11.5,
-                      color: m.key === props.modelKey ? 'var(--primary)' : undefined,
-                    }}
-                    onClick={() => props.onModelChange(m.key)}
+                    value={m.key}
+                    className="item cursor-pointer font-mono text-[11.5px] data-[highlighted]:text-primary data-[state=checked]:text-primary"
                   >
                     {m.label}
-                  </button>
+                  </DropdownMenuRadioItem>
                 ))}
-                <div className="sep" />
-                <div
-                  className="menu-label"
-                  style={{ padding: '6px 9px 3px', color: 'var(--muted-fg)', font: '700 9.5px/1.4 var(--font-mono)', letterSpacing: '.08em', textTransform: 'uppercase' }}
-                >
-                  思考强度
-                </div>
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator className="sep" />
+              <div
+                className="menu-label"
+                style={{ padding: '6px 9px 3px', color: 'var(--muted-fg)', font: '700 9.5px/1.4 var(--font-mono)', letterSpacing: '.08em', textTransform: 'uppercase' }}
+              >
+                思考强度
+              </div>
+              <DropdownMenuRadioGroup
+                value={props.effort}
+                onValueChange={(v) => props.onEffortChange(v as ReasoningEffort)}
+              >
                 {EFFORT_OPTIONS.map((o) => (
-                  <button
-                    type="button"
+                  <DropdownMenuRadioItem
                     key={o.value}
-                    role="menuitemradio"
-                    aria-checked={o.value === props.effort}
-                    className={'item' + (o.value === props.effort ? ' on' : '')}
-                    style={{
-                      minHeight: 30,
-                      fontFamily: 'var(--font-mono)',
-                      fontSize: 11.5,
-                      color: o.value === props.effort ? 'var(--primary)' : undefined,
-                    }}
-                    onClick={() => props.onEffortChange(o.value)}
+                    value={o.value}
+                    className="item cursor-pointer font-mono text-[11.5px] data-[highlighted]:text-primary data-[state=checked]:text-primary"
                   >
                     {o.label}
-                  </button>
+                  </DropdownMenuRadioItem>
                 ))}
-              </div>
-            )}
-          </div>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
           {streaming ? (
             <button type="button" className="btn icon" id="q-stop" title="停止生成（Esc）" aria-label="停止生成" onClick={props.onStop}>
               <Square className="ic" />
@@ -228,7 +264,7 @@ export function ChatComposer(props: ChatComposerProps) {
               思考 {effortLabel(props.effort)}
             </span>
             <span>·</span>
-            <span>{props.kbCount} 个知识库</span>
+            <span>{props.libraryIds.length} 个知识库</span>
           </span>
           <span className="nowrap">/ 命令 · @ 文档 · ⏎ 发送</span>
         </span>

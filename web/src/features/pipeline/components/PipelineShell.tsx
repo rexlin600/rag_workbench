@@ -1,25 +1,37 @@
-import { ChevronRight, Lock, X } from 'lucide-react'
+// R2-D: 已迁移 shadcn 标准件
+/**
+ * pipeline 域 · 浮层原语（决策 #10）：
+ * PipelineDrawer = shadcn Sheet · PipelineDialog = shadcn Dialog · PipelineDropdown = shadcn DropdownMenu。
+ * 遮罩/Esc/焦点圈/点外关闭由 Radix 接管；内层保留 tokens.css 契约类（.drawer-h/.drawer-b/…）。
+ */
+import { ChevronRight, Lock } from 'lucide-react'
 import {
-  useEffect,
-  useRef,
-  useState,
   type ReactNode,
 } from 'react'
 import { cn } from '@/lib/utils'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
 
-/* 原型 .drawer/.dialog/.mask/.dropdown 的 DOM 直译（tokens.css 承载样式，
- * data-open 属性驱动显隐；Esc 关闭，遮罩点击关闭）。 */
-
-function useEscapeClose(open: boolean, onClose: () => void) {
-  useEffect(() => {
-    if (!open) return
-    const handler = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
-  }, [open, onClose])
-}
+const SHEET_BASE =
+  'flex flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop'
 
 export interface PipelineDrawerProps {
   open: boolean
@@ -43,29 +55,30 @@ export function PipelineDrawer({
   children,
   footer,
 }: PipelineDrawerProps) {
-  useEscapeClose(open, onClose)
   return (
-    <>
-      <div className="mask" data-open={open || undefined} onClick={onClose} />
-      <aside
-        className={cn('drawer', wide && 'w-lg')}
-        data-open={open || undefined}
-        role="dialog"
+    <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
+      <SheetContent
+        side="right"
         aria-label={title}
+        className={cn(
+          SHEET_BASE,
+          'w-[min(560px,92vw)] sm:max-w-[min(560px,92vw)]',
+          wide && 'w-[min(760px,94vw)] sm:max-w-[min(760px,94vw)]',
+        )}
       >
-        <div className="drawer-h">
+        <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
           {icon}
-          <h3 className="truncate">{title}</h3>
+          <div className="min-w-0 flex-1">
+            <SheetTitle className="truncate text-[15px] leading-snug">{title}</SheetTitle>
+          </div>
           {badges}
-          <span className="spacer flex1" />
-          <button className="btn ghost icon sm" onClick={onClose} aria-label="关闭">
-            <X className="ic-sm ic" />
-          </button>
-        </div>
-        <div className="drawer-b">{children}</div>
-        {footer != null && <div className="drawer-f">{footer}</div>}
-      </aside>
-    </>
+        </SheetHeader>
+        <div className="drawer-b flex-1 overflow-y-auto p-[18px]">{children}</div>
+        {footer != null && (
+          <div className="drawer-f mt-auto flex justify-end gap-2 border-t border-border px-[18px] py-3">{footer}</div>
+        )}
+      </SheetContent>
+    </Sheet>
   )
 }
 
@@ -79,19 +92,21 @@ export interface PipelineDialogProps {
 }
 
 export function PipelineDialog({ open, onClose, title, icon, children, footer }: PipelineDialogProps) {
-  useEscapeClose(open, onClose)
   return (
-    <>
-      <div className="mask" data-open={open || undefined} onClick={onClose} />
-      <div className="dialog" data-open={open || undefined} role="dialog" aria-label={title}>
-        <div className="dialog-h">
+    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent
+        showCloseButton={false}
+        aria-label={title}
+        className="top-[14vh] left-1/2 translate-x-[-50%] translate-y-0 rounded-[10px] border border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(520px,92vw)]"
+      >
+        <DialogHeader className="dialog-h flex items-center gap-2.5 px-[18px] pt-3.5 pr-12">
           {icon}
-          <h3>{title}</h3>
-        </div>
-        <div className="dialog-b">{children}</div>
-        {footer != null && <div className="dialog-f">{footer}</div>}
-      </div>
-    </>
+          <DialogTitle className="text-[15px]">{title}</DialogTitle>
+        </DialogHeader>
+        <div className="dialog-b px-[18px] pb-1 pt-3 text-[13.5px] text-muted-foreground">{children}</div>
+        {footer != null && <div className="dialog-f flex justify-end gap-2 px-[18px] py-3.5">{footer}</div>}
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -104,7 +119,7 @@ export interface PipelineMenuItem {
   onSelect: () => void
 }
 
-/** 原型 .dropdown > button[data-dropdown] + .menu > .item 直译（点外关闭）。 */
+/** 行内「更多操作」菜单：shadcn DropdownMenu（点外/Esc 关闭，方向键导航）。 */
 export function PipelineDropdown({
   button,
   items,
@@ -114,47 +129,30 @@ export function PipelineDropdown({
   items: PipelineMenuItem[]
   title?: string
 }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const onDocClick = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
-    }
-    document.addEventListener('click', onDocClick)
-    return () => document.removeEventListener('click', onDocClick)
-  }, [open])
-
   return (
-    <div className={cn('dropdown', open && 'open')} ref={ref}>
-      <button
-        className="btn sm ghost icon"
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        className="btn ghost icon sm inline-flex"
         title={title ?? '更多操作'}
         aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
       >
         {button}
-      </button>
-      <div className="menu">
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="menu min-w-[10rem]">
         {items.map((item) => (
           <div key={item.key}>
-            {item.sepBefore && <div className="sep" />}
-            <button
-              className={cn('item', item.danger && 'danger')}
-              onClick={() => {
-                setOpen(false)
-                item.onSelect()
-              }}
+            {item.sepBefore && <DropdownMenuSeparator asChild><div className="sep" /></DropdownMenuSeparator>}
+            <DropdownMenuItem
+              className={cn('item cursor-pointer', item.danger && 'danger')}
+              onSelect={() => item.onSelect()}
             >
               {item.icon}
               {item.label}
-            </button>
+            </DropdownMenuItem>
           </div>
         ))}
-      </div>
-    </div>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 

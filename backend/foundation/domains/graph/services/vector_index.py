@@ -17,7 +17,7 @@ import re
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
-from foundation.engine.graph.models import Entity, Relation
+from foundation.engine.provider.graph.models import Entity, Relation
 
 logger = logging.getLogger(__name__)
 
@@ -150,7 +150,7 @@ class GraphVectorIndex:
 
     def _collection(self) -> Any:
         if self._collection_strategy is None:
-            from foundation.engine.vector.collection.factory import (
+            from foundation.engine.provider.vector.collection.factory import (
                 CollectionStrategyFactory,
             )
 
@@ -161,7 +161,7 @@ class GraphVectorIndex:
 
     def _store(self) -> Any:
         if self._store_strategy is None:
-            from foundation.engine.vector.factory import (
+            from foundation.engine.provider.vector.factory import (
                 VectorStoreStrategyFactory,
             )
 

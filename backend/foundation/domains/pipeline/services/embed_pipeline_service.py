@@ -77,7 +77,7 @@ class EmbeddingDocumentService:
         Returns:
             Dict[str, Any]: 嵌入结果
         """
-        from foundation.engine.embed.factory import EmbeddingStrategyFactory
+        from foundation.engine.provider.adapters.embed.factory import EmbeddingStrategyFactory
 
         start_time = time.time()
 
@@ -339,7 +339,7 @@ class EmbeddingDocumentService:
         Yields:
             Dict: 进度事件或完成事件
         """
-        from foundation.engine.embed.factory import EmbeddingStrategyFactory
+        from foundation.engine.provider.adapters.embed.factory import EmbeddingStrategyFactory
 
         start_time = time.time()
 

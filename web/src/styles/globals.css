@@ -11,6 +11,9 @@
 @import 'tailwindcss';
 @import './tokens.css';
 
+/* dark: 变体走 class 策略（ThemeProvider 切换 html.dark，见 tokens.css 的 html.dark 作用域） */
+@custom-variant dark (&:is(.dark *));
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -41,6 +44,17 @@
   --font-mono: var(--font-mono);
   --radius-lg: var(--radius);
   --radius-sm: var(--radius-sm);
+
+  /* ---- shadcn/ui 标准件的语义变量（R2-D 决策 #10）：映射到 tokens.css 现有 OKLCH 变量 ---- */
+  --color-card-foreground: var(--card-fg);
+  --color-popover-foreground: var(--foreground);
+  --color-primary-foreground: var(--primary-fg);
+  --color-secondary-foreground: var(--secondary-fg);
+  --color-muted-foreground: var(--muted-fg);
+  --color-accent-foreground: var(--accent-fg);
+  --color-destructive-foreground: var(--destructive-fg);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-xl: calc(var(--radius) + 4px);
 }
 
 /* React 挂载根：与原型 body 同口径 */

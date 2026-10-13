@@ -28,7 +28,7 @@ RECORD_CHUNK_STRATEGY_SEED = {
     "category": "basic",
     "display_name": "按记录切分",
     "icon": "🗂️",
-    "class_path": "foundation.engine.chunk.strategies.record_chunk.RecordChunk",
+    "class_path": "foundation.engine.processing.chunker.strategies.record_chunk.RecordChunk",
     "description": (
         "一条结构化记录切成一块，不按字数再切。"
         "正文来自加载时的内容键，其余字段原样保留，供入库时映射到集合列。"

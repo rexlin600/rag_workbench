@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Response
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.pipeline.schemas.req.collection_req import CollectionCreate
@@ -32,7 +33,7 @@ from server.routers.pipeline.schemas import (
     VectorItemPage,
     default_error_responses,
 )
-from server.web.errors import ApiError, invalid_request, not_found
+from server.bootstrap.errors import ApiError, invalid_request, not_found
 from server.web.pagination import Page, PaginationParams, pagination_deps
 
 logger = setup_logger(__name__)
@@ -85,6 +86,64 @@ def _collection_view(info: Any, provider: str, db: str) -> VectorCollectionView:
     )
 
 
+async def _enrich_with_metadata(
+    session: AsyncSession, provider: str, db: str, items: list[VectorCollectionView]
+) -> None:
+    """集合视图补充 studio_collection_metadata.id 与图谱产物能力位（kb 选择场景）。
+
+    登记缺失（集合未走平台建库）时 id 保持 null；graph_built 以 pipeline_artifacts
+    中该集合已完成的 graph / graph_index 登记为准（与问答运行时同源）。
+    """
+    if not items:
+        return
+    try:
+        from foundation.domains.pipeline.models.collection_metadata import (
+            CollectionMetadata,
+        )
+
+        names = [item.name for item in items]
+        rows = (
+            (
+                await session.execute(
+                    select(CollectionMetadata).where(
+                        CollectionMetadata.provider == provider,
+                        CollectionMetadata.vector_db_name == db,
+                        CollectionMetadata.collection_name.in_(names),
+                        CollectionMetadata.deleted_flag.is_(False),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        meta_by_name = {row.collection_name: row for row in rows}
+        for item in items:
+            meta = meta_by_name.get(item.name)
+            if meta is not None:
+                item.id = meta.id
+                item.enable_hybrid_search = bool(meta.enable_hybrid_search)
+        # 图谱能力位：按集合名查已完成产物登记
+        from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
+
+        graph_names = set(
+            (
+                await session.execute(
+                    select(PipelineArtifact.metadata_json["collection_name"].as_string())
+                    .where(
+                        PipelineArtifact.stage.in_(["graph", "graph_index"]),
+                        PipelineArtifact.status == "completed",
+                        PipelineArtifact.metadata_json["collection_name"].as_string().in_(names),
+                    )
+                    .distinct()
+                )
+            ).scalars().all()
+        )
+        for item in items:
+            item.graph_built = item.name in graph_names
+    except Exception as exc:  # noqa: BLE001 — 能力位补充失败不影响列表主流程
+        logger.warning("[集合查询] 元数据能力位补充失败 错误=%s", exc)
+
+
 @router.get(
     "/{provider}/{db}/collections",
     summary="向量集合列表",
@@ -121,6 +180,7 @@ async def list_vector_collections(
             return Page(items=[], total=0, page=paging.page, size=paging.size)
         raise _provider_error(exc) from exc
     items = [_collection_view(info, provider, db) for info in result.items]
+    await _enrich_with_metadata(session, provider, db, items)
     return Page(
         items=items,
         total=int(result.pagination.total),

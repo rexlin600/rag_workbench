@@ -338,6 +338,14 @@ class EvalRunNotRetryableError(Exception):
         super().__init__(f"仅失败的评测任务可以重试，当前状态为 {status}")
 
 
+class EvalRunNotCancelableError(Exception):
+    """当前状态不允许取消（终态 done/failed/canceled 不可取消）。"""
+
+    def __init__(self, status: str) -> None:
+        self.status = status
+        super().__init__(f"评测任务已终态（{status}），无法取消")
+
+
 class EvalJudgeNotConfiguredError(Exception):
     """评测 LLM 未配置或不可用（发起评测前置条件）。"""
 
@@ -1003,6 +1011,28 @@ class EvalRunService(BaseService):
         await self.session.refresh(run)
         return run
 
+    async def cancel_run(self, run_id: int) -> EvalRun | None:
+        """取消评测运行（用户决策 #7）。
+
+        - pending：立即置 canceled（worker claim 已排除 canceled，不再被领取）
+        - running：置 cancel_requested=true，worker 在题间/评分前检查后落 canceled
+        - done/failed/canceled：抛 EvalRunNotCancelableError（409）
+        """
+        run = await self.get_run(run_id)
+        if not run:
+            return None
+        if run.status in ("done", "failed", "canceled"):
+            raise EvalRunNotCancelableError(run.status)
+        if run.status == "pending":
+            run.status = "canceled"
+            run.finished_at = datetime.now()
+            run.error_message = "用户取消"
+        else:  # running
+            run.cancel_requested = True
+        await self.session.commit()
+        await self.session.refresh(run)
+        return run
+
 
 # ─── Background execution ─────────────────────────────────────────────────────
 
@@ -1618,7 +1648,7 @@ async def _inner_do_execute_run(
                 stage = exhausted.tracker.last_stage()
                 trace = exhausted.tracker.snapshot()
                 try:
-                    from foundation.engine.embed.query_executor import (
+                    from foundation.engine.provider.adapters.embed.query_executor import (
                         query_embedding_executor_stats,
                     )
 

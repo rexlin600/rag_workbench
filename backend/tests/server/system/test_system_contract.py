@@ -9,7 +9,7 @@ import pytest
 from fastapi import FastAPI
 
 from server.routers.system import router as system_router
-from server.web.errors import register_exception_handlers
+from server.bootstrap.errors import register_exception_handlers
 
 REPO_DIR = Path(__file__).resolve().parents[4]
 DRAFT_PATH = REPO_DIR / "docs" / "frontend-redesign" / "api" / "openapi-draft.json"

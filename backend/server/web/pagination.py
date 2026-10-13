@@ -61,7 +61,7 @@ class PaginationParams:
             descending = token.startswith("-")
             field = token[1:] if descending else token.lstrip("+")
             if field not in allowed_sort_fields:
-                from server.web.errors import invalid_request
+                from server.bootstrap.errors import invalid_request
 
                 raise invalid_request(
                     f"不支持的排序字段: {field}（允许: {', '.join(allowed_sort_fields)}）"

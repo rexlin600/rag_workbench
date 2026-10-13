@@ -7,12 +7,12 @@ from contextlib import contextmanager
 
 from pydantic import ValidationError
 
-from foundation.domains.qa.services.qa_workspace_errors import (
+from foundation.domains.qa.api import (
     QaConfigMissingError,
     QaInvalidRequestError,
     QaNotFoundError,
 )
-from server.web.errors import ApiError, invalid_request, not_found
+from server.bootstrap.errors import ApiError, invalid_request, not_found
 
 _404 = "not_found"
 _422 = "invalid_request"

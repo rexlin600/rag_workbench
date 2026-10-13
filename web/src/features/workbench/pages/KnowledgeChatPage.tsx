@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Download, Moon, PanelLeft, Pencil, Settings2 } from 'lucide-react'
 import type { Citation, Preset, Session } from '@/api/generated/model'
@@ -15,7 +15,8 @@ import {
   useListSessions,
   useUpdateSession,
 } from '@/api/generated/qa/qa'
-import { useListLlmConfigs } from '@/api/generated/model-management/model-management'
+import { getListVectorCollectionsQueryOptions } from '@/api/generated/pipeline/pipeline'
+import { useListLlmConfigs, useListVectorStores } from '@/api/generated/model-management/model-management'
 import { useSSE } from '@/api/sse'
 import { useTheme } from '@/app/layout/ThemeProvider'
 import { ChatComposer, effortLabel as effortText, type ReasoningEffort } from '../components/ChatComposer'
@@ -95,6 +96,31 @@ export function Component() {
   const [modelKey, setModelKey] = useState<string | undefined>(undefined)
   const [effort, setEffort] = useState<ReasoningEffort>('off')
 
+  // ── 知识库选择（WeKnora 口径：会话选库，模板只约束能力位） ──
+  const [libraryIds, setLibraryIds] = useState<number[]>([])
+  const storesQuery = useListVectorStores({ page: 1, size: 50 })
+  const stores = storesQuery.data?.data.items ?? []
+  const collectionQueries = useQueries({
+    queries: stores
+      .filter((st) => st.provider && st.vector_db_name)
+      .map((st) => getListVectorCollectionsQueryOptions(st.provider, st.vector_db_name, { page: 1, size: 100 })),
+  })
+  const kbOptions = useMemo(
+    () =>
+      collectionQueries.flatMap((q) => {
+        const items = (q.data?.data?.items ?? []) as unknown as Array<Record<string, unknown>>
+        return items
+          .map((c) => ({
+            id: typeof c.id === 'number' ? c.id : undefined,
+            name: String(c.name ?? ''),
+            hybrid: Boolean(c.enable_hybrid_search),
+            graph: Boolean(c.graph_built),
+          }))
+          .filter((c): c is { id: number; name: string; hybrid: boolean; graph: boolean } => c.id != null)
+      }),
+    [collectionQueries],
+  )
+
   useEffect(() => {
     if (presetId == null) {
       const current = presets.find((p) => p.is_current && p.enabled) ?? enabledPresets[0]
@@ -107,7 +133,19 @@ export function Component() {
   }, [models, modelKey])
 
   const currentPreset: Preset | undefined = presets.find((p) => p.id === presetId)
-  const kbCount = currentPreset?.knowledge_base_ids.length ?? 0
+  // 模板 kb_filter 能力约束：过滤可选知识库（请求侧后端仍权威校验）
+  const filter = currentPreset?.kb_filter ?? null
+  const selectableKbs = useMemo(() => {
+    const anyOf = filter?.any_of ?? []
+    const allOf = filter?.all_of ?? []
+    const noneOf = filter?.none_of ?? []
+    return kbOptions.filter((kb) => {
+      if (anyOf.length && !anyOf.some((cap) => (cap === 'hybrid' ? kb.hybrid : kb.graph))) return false
+      if (allOf.length && !allOf.every((cap) => (cap === 'hybrid' ? kb.hybrid : kb.graph))) return false
+      if (noneOf.length && noneOf.some((cap) => (cap === 'hybrid' ? kb.hybrid : kb.graph))) return false
+      return true
+    })
+  }, [kbOptions, filter])
 
   // ── Mutations ──
   const createSession = useCreateSession()
@@ -161,6 +199,10 @@ export function Component() {
       return
     }
     if (liveRef.current) return
+    if (libraryIds.length === 0) {
+      toast.error('请先在底部工具栏选择要检索的知识库')
+      return
+    }
 
     let sid = activeIdRef.current
     if (sid == null) {
@@ -198,6 +240,7 @@ export function Component() {
       {
         question: text,
         session_id: sid,
+        library_ids: libraryIds,
         ...(presetId != null ? { preset_id: presetId } : {}),
         ...(modelKey != null ? { model_key: modelKey } : {}),
         ...(effort !== 'off' ? { runtime_overrides: { reasoning_effort: effort } } : {}),
@@ -576,7 +619,9 @@ export function Component() {
               onModelChange={setModelKey}
               effort={effort}
               onEffortChange={setEffort}
-              kbCount={kbCount}
+              kbOptions={selectableKbs}
+              libraryIds={libraryIds}
+              onLibraryIdsChange={setLibraryIds}
             />
           </section>
 

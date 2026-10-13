@@ -4,7 +4,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from foundation.engine.graph.strategies.neo4j_store import Neo4jGraphStorage
+from foundation.engine.provider.graph.strategies.neo4j_store import Neo4jGraphStorage
 from foundation.domains.graph.services.build.extract import (
     GraphExtractService,
     load_chunk_rows,
@@ -15,7 +15,7 @@ from foundation.domains.graph.services.build.sync import (
     load_build_states,
     plan_sync,
 )
-from tests.foundation.engine.graph.storage_fake import InMemoryGraphStorage
+from tests.foundation.engine.provider.graph.storage_fake import InMemoryGraphStorage
 
 
 def _write_chunk_jsonl(path, rows, doc_id="docsrc1", artifact_id="artifact1", extra_meta=None):
@@ -216,7 +216,7 @@ async def test_cache_put_source_refs_include_doc_id(tmp_path):
         cache=cache,
         dry_run=True,
     )
-    with patch("foundation.engine.llm.runnable.LLMRunnable", FakeRunnable):
+    with patch("foundation.engine.provider.adapters.llm.runnable.LLMRunnable", FakeRunnable):
         await service.extract_window(rows, doc_id="docsrc1")
     assert cache.puts, "缓存未写入"
     refs = cache.puts[0]["source_refs"]

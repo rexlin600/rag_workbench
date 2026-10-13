@@ -1,3 +1,4 @@
+// R2-D: Tab 轮子已迁移 shadcn 标准件
 import { Link, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -43,6 +44,7 @@ import { PipelineDeleteDocDialog } from '@/features/pipeline/components/Pipeline
 import { PipelineExtChip } from '@/features/pipeline/components/PipelineDocStatus'
 import { PipelineRerunDrawer } from '@/features/pipeline/components/PipelineRerunDrawer'
 import { PipelineDialog, PipelineDropdown } from '@/features/pipeline/components/PipelineShell'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useJobPolling } from '@/features/pipeline/hooks/useJobPolling'
 import { usePipelineVectorTarget } from '@/features/pipeline/hooks/usePipelineVectorTarget'
 import {
@@ -271,29 +273,33 @@ export function Component() {
           {/* 内容 Tabs */}
           <section className="card" id="doc-body">
             <div className="doc-tabs-wrap">
-              <div className="tabs doc-tabs" role="tablist" aria-label="文档内容视图">
-                {DOC_TABS.map(({ key, label }) => {
-                  const enabled = tabEnabled(key, doc.status)
-                  return (
-                    <button
-                      key={key}
-                      className={cn(
-                        'tab',
-                        tab === key && 'active',
-                        key === 'failed' && !isFailed && 'tab-hidden',
-                      )}
-                      disabled={!enabled}
-                      title={enabled ? undefined : '尚未到达该阶段'}
-                      onClick={() => enabled && setTab(key)}
-                    >
-                      {label}
-                      {key === 'chunks' && doc.chunk_count > 0 && (
-                        <span className="cnt">{doc.chunk_count}</span>
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
+              {/* R2-D: Tab 轮子换 shadcn Tabs（到达态驱动 value/disabled） */}
+              <Tabs value={tab ?? undefined} onValueChange={(v) => setTab(v as DocTabKey)}>
+                <TabsList aria-label="文档内容视图" className="doc-tabs tabs h-auto w-full justify-start gap-0.5 rounded-none border-b border-border bg-transparent p-0">
+                  {DOC_TABS.map(({ key, label }) => {
+                    const enabled = tabEnabled(key, doc.status)
+                    return (
+                      <TabsTrigger
+                        key={key}
+                        value={key}
+                        disabled={!enabled}
+                        title={enabled ? undefined : '尚未到达该阶段'}
+                        className={cn(
+                          'tab rounded-b-none border-0 border-b-2 border-transparent px-3 py-2 text-[13px] font-medium text-muted-foreground shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-primary',
+                          key === 'failed' && !isFailed && 'tab-hidden',
+                        )}
+                      >
+                        {label}
+                        {key === 'chunks' && doc.chunk_count > 0 && (
+                          <span className="cnt ml-1.5 rounded-full bg-muted px-1.5 text-[11px] text-muted-foreground">
+                            {doc.chunk_count}
+                          </span>
+                        )}
+                      </TabsTrigger>
+                    )
+                  })}
+                </TabsList>
+              </Tabs>
             </div>
             <div className="card-b" style={{ paddingTop: 14 }}>
               {/* 概览 */}

@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+// R2-D: 下拉轮子已迁移 shadcn 标准件
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { MoreHorizontal, Play } from 'lucide-react'
 import type { LLMConfigView, PromptView } from '@/api/generated/model'
 import type { RoleBinding, RoleDef } from '@/features/system/llmRoles'
@@ -23,18 +29,7 @@ export function RoleCard({
   onToggle: (next: boolean) => void
   onTest: () => void
 }) {
-  const [menuOpen, setMenuOpen] = useState(false)
-  const menuRef = useRef<HTMLDivElement | null>(null)
   const Icon = def.icon
-
-  useEffect(() => {
-    if (!menuOpen) return
-    const onDocClick = (e: globalThis.MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false)
-    }
-    document.addEventListener('click', onDocClick)
-    return () => document.removeEventListener('click', onDocClick)
-  }, [menuOpen])
 
   const llm = binding.llmConfigId != null ? llmById.get(binding.llmConfigId) : undefined
   const prompt = binding.promptTemplateId != null ? promptById.get(binding.promptTemplateId) : undefined
@@ -88,32 +83,22 @@ export function RoleCard({
         <button className="btn sm" onClick={onOpen}>
           配置
         </button>
-        <div className={`dropdown${menuOpen ? ' open' : ''}`} ref={menuRef}>
-          <button
-            className="btn sm ghost icon"
-            onClick={(e) => {
-              e.stopPropagation()
-              setMenuOpen((o) => !o)
-            }}
+        {/* R2-D: 下拉轮子换 shadcn DropdownMenu */}
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            className="btn ghost icon sm inline-flex"
+            onClick={(e) => e.stopPropagation()}
             aria-label={`${def.name} 更多操作`}
-            aria-expanded={menuOpen}
           >
             <MoreHorizontal className="ic" aria-hidden />
-          </button>
-          <div className="menu">
-            <button
-              className="item"
-              onClick={(e) => {
-                e.stopPropagation()
-                setMenuOpen(false)
-                onTest()
-              }}
-            >
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()} className="menu min-w-[8rem]">
+            <DropdownMenuItem className="item cursor-pointer" onSelect={onTest}>
               <Play className="ic ic-sm" aria-hidden />
               测试角色
-            </button>
-          </div>
-        </div>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </div>
   )

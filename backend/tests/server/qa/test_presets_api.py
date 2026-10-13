@@ -18,6 +18,7 @@ VALID_CONTEXT = {
     "parent_window_tokens": 600,
     "parent_max_tokens": 8000,
 }
+VALID_KB_FILTER = {"all_of": ["hybrid"]}
 
 
 def _create_body(**overrides):
@@ -25,7 +26,7 @@ def _create_body(**overrides):
         "name": "通用问答",
         "retrieval_config": dict(VALID_RETRIEVAL),
         "context_config": dict(VALID_CONTEXT),
-        "knowledge_base_ids": [1, 2],
+        "kb_filter": dict(VALID_KB_FILTER),
     }
     body.update(overrides)
     return body
@@ -45,7 +46,7 @@ async def test_create_get_list_preset_roundtrip(client, seed_active_config):
     # 首个模版自动成为当前模版
     assert body["is_current"] is True
     assert body["enabled"] is True
-    assert body["knowledge_base_ids"] == [1, 2]
+    assert body["kb_filter"] == {"all_of": ["hybrid"]}
     assert body["retrieval_config"]["top_k"] == 5
     assert body["context_config"]["parent_inject_mode"] == "window"
     assert body["created_at"]
@@ -95,7 +96,7 @@ async def test_update_preset_full_sections(client, seed_active_config):
         "name": "改名模版",
         "retrieval_config": {**VALID_RETRIEVAL, "top_k": 8},
         "context_config": {**VALID_CONTEXT, "parent_max_tokens": 12000},
-        "knowledge_base_ids": [7],
+        "kb_filter": {"any_of": ["graph"]},
     }
     resp = await client.put(f"/qa/presets/{preset_id}", json=updated)
     assert resp.status_code == 200
@@ -103,7 +104,7 @@ async def test_update_preset_full_sections(client, seed_active_config):
     assert body["name"] == "改名模版"
     assert body["retrieval_config"]["top_k"] == 8
     assert body["context_config"]["parent_max_tokens"] == 12000
-    assert body["knowledge_base_ids"] == [7]
+    assert body["kb_filter"] == {"any_of": ["graph"]}
 
 
 async def test_patch_preset_switch_is_current_exclusive(client, seed_active_config):
@@ -178,6 +179,7 @@ async def test_legacy_presets_row_is_read_with_defaults(client, db_session):
     assert item["name"]  # 补默认名
     assert item["retrieval_config"]["retrieve_n"] > 0  # 补默认检索节
     assert item["context_config"]["parent_inject_mode"] == "window"
+    assert item["kb_filter"] is None  # 旧行无能力约束 → 任意知识库
 
 
 @pytest.mark.parametrize(

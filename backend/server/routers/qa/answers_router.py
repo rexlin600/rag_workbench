@@ -5,16 +5,8 @@ from collections.abc import AsyncIterator
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.domains.qa.schemas.workspace.answer import (
-    QaAnswerRequest,
-    QaAnswerResult,
-)
-from foundation.domains.qa.services.qa_answer_service import (
-    ensure_session,
-    resolve_answer_target,
-    run_json_answer,
-    stream_answer_events,
-)
+from foundation.domains.qa import api as qa_api
+from foundation.domains.qa.api import QaAnswerRequest, QaAnswerResult
 from foundation.infra.database import get_session
 from server.routers.qa._common import translate_qa_errors
 from server.web.sse import SseEvent, sse_response
@@ -61,14 +53,14 @@ async def submit_qa_answer(
 ):
     accept = (request.headers.get("accept") or "").lower()
     with translate_qa_errors():
-        target = await resolve_answer_target(db, payload)
-        session_id, _created = await ensure_session(db, payload)
+        target = await qa_api.resolve_answer_target(db, payload)
+        session_id, _created = await qa_api.ensure_session(db, payload)
 
     if "text/event-stream" in accept:
         return sse_response(_answer_event_stream(request, payload, target, session_id, db))
 
     with translate_qa_errors():
-        result = await run_json_answer(payload, target, session_id, db)
+        result = await qa_api.run_json_answer(payload, target, session_id, db)
     return QaAnswerResult.model_validate(result)
 
 
@@ -82,7 +74,7 @@ def _answer_event_stream(
     """把领域事件元组流包装为 SSE 事件（progress/delta/usage/done/error）。"""
 
     async def _stream() -> AsyncIterator[SseEvent]:
-        async for event_name, data in stream_answer_events(
+        async for event_name, data in qa_api.stream_answer_events(
             request, payload, target, session_id, db
         ):
             yield SseEvent(event=event_name, data=data)

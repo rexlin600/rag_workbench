@@ -34,6 +34,13 @@ import {
 } from '@/features/graph/graphStyle'
 import type { TypeStyle } from '@/features/graph/graphStyle'
 import { useTheme } from '@/app/layout/ThemeProvider'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { formatNumber } from '@/lib/format'
 import '@/features/graph/graph-explore.css'
 
@@ -512,23 +519,24 @@ export function Component() {
               <Download className="ic ic-sm" aria-hidden />
               导出
             </button>
-            <div className="dropdown">
-              <button className="btn icon" data-dropdown title="更多" aria-label="更多操作">
+            {/* R2-D: 下拉轮子换 shadcn DropdownMenu */}
+            <DropdownMenu>
+              <DropdownMenuTrigger className="btn icon" title="更多" aria-label="更多操作">
                 <MoreHorizontal className="ic" aria-hidden />
-              </button>
-              <div className="menu">
-                <button className="item" onClick={exportGraphML}>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="menu min-w-[10rem]">
+                <DropdownMenuItem className="item cursor-pointer" onSelect={exportGraphML}>
                   <Braces className="ic ic-sm" aria-hidden />
                   导出 GraphML
-                </button>
-                <button className="item" onClick={toggleFullscreen}>
+                </DropdownMenuItem>
+                <DropdownMenuItem className="item cursor-pointer" onSelect={toggleFullscreen}>
                   <Maximize2 className="ic ic-sm" aria-hidden />
                   全屏画布
-                </button>
-                <div className="sep"></div>
-                <button
-                  className="item"
-                  onClick={() => {
+                </DropdownMenuItem>
+                <DropdownMenuSeparator className="sep" />
+                <DropdownMenuItem
+                  className="item cursor-pointer"
+                  onSelect={() => {
                     try {
                       localStorage.setItem('grwb-graph-layout', 'force-2x')
                     } catch {
@@ -539,9 +547,9 @@ export function Component() {
                 >
                   <Settings2 className="ic ic-sm" aria-hidden />
                   默认布局设置
-                </button>
-              </div>
-            </div>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             <button className="btn ghost icon" onClick={toggle} title="切换 Light / Dark" aria-label="切换 Light / Dark">
               {theme === 'dark' ? <Sun className="ic" aria-hidden /> : <Moon className="ic" aria-hidden />}
             </button>
@@ -635,9 +643,7 @@ export function Component() {
         )}
       </main>
 
-      <div className="mask" onClick={() => setSchemaOpen(false)} />
-
-      <GraphSchemaDrawer
+            <GraphSchemaDrawer
         open={schemaOpen}
         onClose={() => setSchemaOpen(false)}
         collection={collection}

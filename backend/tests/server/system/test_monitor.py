@@ -25,7 +25,7 @@ from foundation.domains.eval.models.eval_run import EvalRun
 from foundation.domains.pipeline.models.pipeline_job import PipelineJob
 from server.routers.system import heartbeat_service, probe_service
 from server.routers.system import router as system_router
-from server.web.errors import register_exception_handlers
+from server.bootstrap.errors import register_exception_handlers
 
 _NOW = datetime(2026, 10, 13, 12, 0, 0, tzinfo=timezone.utc)
 

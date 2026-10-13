@@ -10,10 +10,13 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.domains.qa.flow_layout import build_flow_data
-from foundation.domains.qa.models.qa_config_defaults import QAConfigDefaults
-from foundation.domains.qa.schemas.retrieval_mode import MODE_PATH_SETS
-from foundation.domains.qa.schemas.workspace.config import OrchestrationFlow
+from foundation.domains.qa import api as qa_api
+from foundation.domains.qa.api import (
+    MODE_PATH_SETS,
+    OrchestrationFlow,
+    QAConfigDefaults,
+    build_flow_data,
+)
 from foundation.infra.database import get_session
 
 router = APIRouter(prefix="/qa", tags=["qa"])

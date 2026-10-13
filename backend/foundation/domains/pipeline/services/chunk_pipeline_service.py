@@ -20,8 +20,8 @@ from foundation.domains.pipeline.schemas.dto.load_structure_dto import (
 from foundation.domains.pipeline.services.chunk_configuration_service import (
     ChunkConfigurationService,
 )
-from foundation.engine.chunk.factory import ChunkStrategyFactory
-from foundation.engine.structured import (
+from foundation.engine.processing.chunker.factory import ChunkStrategyFactory
+from foundation.engine.processing.structured import (
     RECORD_STRATEGY_CODE,
     RECORD_UNSUPPORTED_MESSAGE,
     extract_record_from_item,

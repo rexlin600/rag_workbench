@@ -197,7 +197,7 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
         from foundation.domains.qa.services.qa_config_resolver import (
             QAConfigResolver,
         )
-        from foundation.engine.graph.factory import GraphStorageFactory
+        from foundation.engine.provider.graph.factory import GraphStorageFactory
         from foundation.infra.config import config as _config
 
         sync_engine = _create_sync_engine(
@@ -388,7 +388,7 @@ def _run_graph_index(manager: PipelineJobManager, job: PipelineJob) -> None:
         from foundation.domains.qa.services.retrieval.search_service import (
             create_embed_fn,
         )
-        from foundation.engine.graph.factory import GraphStorageFactory
+        from foundation.engine.provider.graph.factory import GraphStorageFactory
         from foundation.infra.config import config as _config
 
         # sync：产物登记（AUTOCOMMIT 专用引擎，同图谱构建理由）
@@ -556,7 +556,7 @@ async def _run_graph_sync(
     from foundation.domains.pipeline.services.artifact_registry_service import (
         ArtifactRegistryService,
     )
-    from foundation.engine.graph.factory import GraphStorageFactory
+    from foundation.engine.provider.graph.factory import GraphStorageFactory
 
     collection = params["collection_name"]
     mode = params.get("mode") or "incremental"

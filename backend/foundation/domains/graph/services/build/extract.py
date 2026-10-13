@@ -28,8 +28,8 @@ from typing import Any
 
 from sqlalchemy import select
 
-from foundation.engine.graph.domain_adapter import GraphDomainAdapter
-from foundation.engine.graph.models import Entity, Relation, Source
+from foundation.engine.provider.graph.domain_adapter import GraphDomainAdapter
+from foundation.engine.provider.graph.models import Entity, Relation, Source
 from foundation.utils.identity_util import content_hash_of_texts
 from foundation.utils.runtime_paths_util import GRAPH_DIR
 
@@ -477,7 +477,7 @@ class GraphExtractService:
         关系谓词：不设闸门，越界谓词保留原始 type；端点缺失时回填兜底实体。
         chunk_refs 映射回真实切块 id。
         """
-        from foundation.engine.llm.runnable import LLMRunnable
+        from foundation.engine.provider.adapters.llm.runnable import LLMRunnable
 
         system, user = self.render_prompts(window)
         ref_map = self.chunk_ref_map(window)
@@ -497,7 +497,7 @@ class GraphExtractService:
             # 场景参数（问答编排 → 工具配置 → 抽取 LLM）与内置抽取约束合并：
             # response_format=json_object 从结构上保证合法 JSON（新闻标题内的
             # 引号不再打断解析），max_tokens 兜底大输出；repair_json_text 作双保险
-            from foundation.engine.llm.factory import split_runtime_overrides
+            from foundation.engine.provider.adapters.llm.factory import split_runtime_overrides
 
             defaults, provider_extra, extra_headers = split_runtime_overrides(
                 self.llm_parameters

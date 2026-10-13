@@ -13,9 +13,9 @@ import logging
 import os
 import warnings
 
-logger = logging.getLogger(__name__)
+from foundation.infra.settings.gateway import MASTER_KEY_ENV as _MASTER_KEY_ENV
 
-_MASTER_KEY_ENV = "MASTER_KEY"
+logger = logging.getLogger(__name__)
 # 单机开发回退密钥（与 .env 未配置时的行为一致；生产必须显式配置）
 _DEV_FALLBACK_SECRET = b"rag-workbench-dev-master-key-do-not-use-in-prod"
 

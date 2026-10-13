@@ -1,4 +1,12 @@
-import { X, CircleAlert } from 'lucide-react'
+// R2-D: 已迁移 shadcn 标准件
+import { CircleAlert } from 'lucide-react'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 
 interface GraphConfirmDialogProps {
   open: boolean
@@ -9,7 +17,7 @@ interface GraphConfirmDialogProps {
   onClose: () => void
 }
 
-/** 危险操作确认弹窗（tokens .dialog 契约直译；.mask 由页面根统一渲染）。 */
+/** 危险操作确认弹窗（决策 #10：shadcn Dialog；遮罩由 Radix 接管，页面级 .mask 已移除）。 */
 export function GraphConfirmDialog({
   open,
   title,
@@ -18,32 +26,35 @@ export function GraphConfirmDialog({
   onConfirm,
   onClose,
 }: GraphConfirmDialogProps) {
-  if (!open) return null
   return (
-    <div className="dialog" data-open="" role="dialog" aria-label={title}>
-      <div className="dialog-h">
-        <CircleAlert className="ic" style={{ color: 'var(--destructive)' }} aria-hidden />
-        <h3 style={{ margin: 0 }}>{title}</h3>
-        <span className="flex1" />
-        <button className="btn ghost icon sm" onClick={onClose} title="关闭" aria-label="关闭">
-          <X className="ic ic-sm" aria-hidden />
-        </button>
-      </div>
-      <div className="dialog-b">{message}</div>
-      <div className="dialog-f">
-        <button className="btn" onClick={onClose}>
-          取消
-        </button>
-        <button
-          className="btn danger"
-          onClick={() => {
-            onConfirm()
-            onClose()
-          }}
-        >
-          {confirmText}
-        </button>
-      </div>
-    </div>
+    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent
+        showCloseButton={false}
+        aria-label={title}
+        className="top-[14vh] left-1/2 translate-x-[-50%] translate-y-0 rounded-[10px] border border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(520px,92vw)]"
+      >
+        <DialogHeader className="dialog-h flex items-center gap-2.5 px-[18px] pt-3.5 pr-12">
+          <CircleAlert className="ic" style={{ color: 'var(--destructive)' }} aria-hidden />
+          <DialogTitle className="text-[15px]">{title}</DialogTitle>
+        </DialogHeader>
+        <DialogDescription className="dialog-b px-[18px] pb-1 pt-3 text-[13.5px] text-foreground">
+          {message}
+        </DialogDescription>
+        <div className="dialog-f flex justify-end gap-2 px-[18px] py-3.5">
+          <button className="btn" onClick={onClose}>
+            取消
+          </button>
+          <button
+            className="btn danger"
+            onClick={() => {
+              onConfirm()
+              onClose()
+            }}
+          >
+            {confirmText}
+          </button>
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }

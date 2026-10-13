@@ -266,7 +266,7 @@ async def test_credential_connection_test(client, monkeypatch):
     """连通探测：成功 200 ok=true；网络不可达 → 统一错误体 503；无端点厂商 422。"""
     import importlib
 
-    from server.web.errors import ApiError
+    from server.bootstrap.errors import ApiError
 
     # 包 __init__ 的同名 import 遮蔽了子模块属性，须走 importlib 取真实模块
     credential_router = importlib.import_module(

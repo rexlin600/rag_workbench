@@ -1,8 +1,8 @@
 """G5 问答模版服务（持久化于 cfg_qa_config.answer_llm_config.presets JSONB）。
 
-存储口径（D3）：
-- 模版四节（基本信息 / 知识库 knowledge_base_ids / 检索 retrieval_config /
-  上下文 context_config）合并写入激活配置行的 ``presets`` 列表结构——该结构
+存储口径（对齐 WeKnora agent_type_presets）：
+- 模版三节 + 能力约束（基本信息 / 检索 retrieval_config / 上下文 context_config /
+  知识库能力过滤 kb_filter）合并写入激活配置行的 ``presets`` 列表结构——该结构
   承接旧应答模型预设（``llm_config_id/prompt_template_id/is_default``）所在
   JSONB 键，读旧行时补默认值、保留旧键不丢失（``AnswerLLMConfig`` 读取时
   整体弹出 presets，互不干扰）。
@@ -25,6 +25,7 @@ from foundation.domains.qa.schemas.dto.qa_config_sections_dto import RetrievalCo
 from foundation.domains.qa.schemas.workspace.preset import (
     PresetContextConfig,
     PresetCreate,
+    PresetKBFilter,
     PresetPatch,
     PresetRetrievalConfig,
     PresetUpdate,
@@ -57,6 +58,17 @@ def _default_retrieval_dict() -> dict[str, Any]:
 
 def _default_context_dict() -> dict[str, Any]:
     return PresetContextConfig().model_dump()
+
+
+def _normalize_kb_filter(raw: Any) -> dict[str, list[str]] | None:
+    """旧行兼容：knowledge_base_ids 时代的数据无 kb_filter → None（任意库）；
+    非法结构一律回退 None，不让历史脏数据炸列表。"""
+    if not isinstance(raw, dict):
+        return None
+    keys = ("any_of", "all_of", "none_of")
+    if not any(isinstance(raw.get(k), list) and raw.get(k) for k in keys):
+        return None
+    return {k: [str(v) for v in raw[k] if v] for k in keys if isinstance(raw.get(k), list) and raw.get(k)}
 
 
 def _utcnow_iso() -> str:
@@ -121,9 +133,7 @@ class QaPresetsService(BaseService):
             "description": raw.get("description"),
             "enabled": bool(raw.get("enabled", True)),
             "is_current": bool(raw.get("is_current") or raw.get("is_default")),
-            "knowledge_base_ids": [
-                int(lib) for lib in (raw.get("knowledge_base_ids") or []) if lib is not None
-            ],
+            "kb_filter": _normalize_kb_filter(raw.get("kb_filter")),
             "retrieval_config": retrieval,
             "context_config": context,
             "created_at": _parse_created_at(raw.get("created_at")),
@@ -178,6 +188,15 @@ class QaPresetsService(BaseService):
                     f"模版「{item.get('name')}」上下文节配置不合法",
                     detail=exc.errors(include_url=False),
                 ) from exc
+            raw_filter = item.get("kb_filter")
+            if raw_filter is not None:
+                try:
+                    PresetKBFilter.model_validate(raw_filter)
+                except ValidationError as exc:
+                    raise QaInvalidRequestError(
+                        f"模版「{item.get('name')}」知识库能力过滤配置不合法",
+                        detail=exc.errors(include_url=False),
+                    ) from exc
 
     @staticmethod
     def _strip_item(item: dict[str, Any]) -> dict[str, Any]:
@@ -237,7 +256,9 @@ class QaPresetsService(BaseService):
             "enabled": payload.enabled,
             # 首个模版自动成为当前模版（否则永远没有当前模版可切）
             "is_current": (not has_current),
-            "knowledge_base_ids": list(payload.knowledge_base_ids or []),
+            "kb_filter": (
+                payload.kb_filter.model_dump() if payload.kb_filter and not payload.kb_filter.is_empty() else None
+            ),
             "retrieval_config": payload.retrieval_config.model_dump(),
             "context_config": payload.context_config.model_dump(),
             "created_at": _parse_created_at(None),
@@ -268,7 +289,11 @@ class QaPresetsService(BaseService):
                 "name": payload.name,
                 "description": payload.description,
                 "enabled": payload.enabled if payload.enabled is not None else item["enabled"],
-                "knowledge_base_ids": list(payload.knowledge_base_ids or []),
+                "kb_filter": (
+                    payload.kb_filter.model_dump()
+                    if payload.kb_filter and not payload.kb_filter.is_empty()
+                    else None
+                ),
                 "retrieval_config": payload.retrieval_config.model_dump(),
                 "context_config": payload.context_config.model_dump(),
             }
@@ -292,8 +317,12 @@ class QaPresetsService(BaseService):
             item["retrieval_config"] = payload.retrieval_config.model_dump()
         if payload.context_config is not None:
             item["context_config"] = payload.context_config.model_dump()
-        if payload.knowledge_base_ids is not None:
-            item["knowledge_base_ids"] = list(payload.knowledge_base_ids)
+        if "kb_filter" in payload.model_fields_set:
+            item["kb_filter"] = (
+                payload.kb_filter.model_dump()
+                if payload.kb_filter and not payload.kb_filter.is_empty()
+                else None
+            )
         if payload.is_current is True:
             # 同一事务内保证全局唯一当前模版：其余行自动回退
             for other in items:

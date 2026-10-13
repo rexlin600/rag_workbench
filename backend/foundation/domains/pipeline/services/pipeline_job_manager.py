@@ -23,6 +23,9 @@ logger = logging.getLogger(__name__)
 
 JOB_TYPES = ("load", "chunk", "embed", "store", "graph", "graph_index")
 TERMINAL_STATUSES = frozenset({"done", "error"})
+# 图谱族（构建/索引）：长任务，全 worker 共享串行额度；其余四类短任务
+# 可并行领取（受 manager 线程池 max_workers 约束）
+GRAPH_JOB_TYPES = frozenset({"graph", "graph_index"})
 # 进度写库节流：活跃期间至多每秒一次，终态强制落库
 FLUSH_INTERVAL_SECONDS = 1.0
 # 心跳刷新间隔与孤儿判定阈值：执行进程死亡后，其他 worker 至多 ORPHAN_TTL 内回收
@@ -168,6 +171,7 @@ def mark_graph_jobs_interrupted(session, job_ids, *, requeue: bool, message: str
 class PipelineJobManager:
     def __init__(self, max_workers: int = 4):
         self.owner_id = f"{uuid.uuid4().hex[:12]}:{os.getpid()}"
+        self.max_workers = max_workers
         self._lock = threading.RLock()
         # 本进程提交的任务的写穿缓存；跨 worker 读取直接查库
         self._jobs: dict[str, PipelineJob] = {}
@@ -264,11 +268,10 @@ class PipelineJobManager:
                     (JobRow.heartbeat_at.is_(None)) | (JobRow.heartbeat_at < stale_before),
                 )
             ).scalars().all()
-            # graph/graph_index 的 queued 是合法长态（等待独立 worker 领取），不按孤儿回收
-            rows = [
-                r for r in rows
-                if not (r.job_type in ("graph", "graph_index") and r.status == "queued")
-            ]
+            # 六类任务的 queued 都是合法长态（等待 ingest worker 领取——
+            # R2 起全部任务出 API 进程，见 submit(enqueue_only)），不按孤儿回收；
+            # 只有 running 且心跳过期的行才判定执行进程死亡。
+            rows = [r for r in rows if r.status != "queued"]
             for row in rows:
                 row.status = "error"
                 row.error = "服务重启，后台任务已中断，请重新提交"
@@ -453,7 +456,21 @@ class PipelineJobManager:
         finally:
             session.close()
 
-    def submit(self, job_type: str, params: dict[str, Any], label: str = "") -> PipelineJob:
+    def submit(
+        self,
+        job_type: str,
+        params: dict[str, Any],
+        label: str = "",
+        *,
+        enqueue_only: bool = False,
+    ) -> PipelineJob:
+        """提交任务。
+
+        enqueue_only=False（默认）：入库后在**本进程**线程池执行（R2 之前的
+        load/chunk/embed/store 行为，兼容单进程部署与既有调用方）。
+        enqueue_only=True：纯入队——只建 queued 占位行，由 ingest worker
+        领取执行（R2 六类任务全部出 API 进程）。
+        """
         if job_type not in JOB_TYPES:
             raise ValueError(f"不支持的任务类型: {job_type}")
         job = PipelineJob(
@@ -463,6 +480,11 @@ class PipelineJobManager:
             params=params,
         )
         self._insert_row(job)
+        if enqueue_only:
+            logger.info(
+                "[流水线任务] 已入队待领取 type=%s id=%s label=%s", job_type, job.id, job.label
+            )
+            return job
         with self._lock:
             self._jobs[job.id] = job
         self._executor.submit(self._run_job, job.id)
@@ -520,6 +542,76 @@ class PipelineJobManager:
     def try_claim_graph_index_job(self) -> str | None:
         """领取图检索索引构建任务（graph_index）；与图谱构建共享串行额度。"""
         return self.try_claim_graph_job(job_type="graph_index")
+
+    def try_claim_job(self, job_type: str) -> str | None:
+        """领取任意一类任务到本进程执行（ingest worker 调用，R2 起六类全出进程）。
+
+        - graph / graph_index：沿用图谱串行额度（全 worker 同时至多 1 个）；
+        - load / chunk / embed / store：短任务，按 manager 线程池容量并行。
+
+        领取后纳入内存写穿缓存，进度落库与心跳由本 manager 既有机制接管；
+        无可领取任务或额度已满返回 None。
+        """
+        if job_type not in JOB_TYPES:
+            raise ValueError(f"不支持的任务类型: {job_type}")
+        if job_type in GRAPH_JOB_TYPES:
+            return self.try_claim_graph_job(job_type=job_type)
+
+        with self._lock:
+            active_short = sum(
+                1 for job in self._jobs.values()
+                if job.job_type not in GRAPH_JOB_TYPES
+                and job.status not in TERMINAL_STATUSES
+            )
+        if active_short >= self.max_workers:
+            return None
+
+        session = self._session()
+        try:
+            claimed_job = claim_next_graph_job(session, self.owner_id, job_type=job_type)
+        finally:
+            session.close()
+        if claimed_job is None:
+            return None
+
+        with self._lock:
+            self._jobs[claimed_job.id] = claimed_job
+        self._executor.submit(self._run_job, claimed_job.id)
+        logger.info(
+            "[流水线任务] worker 已领取任务 type=%s id=%s label=%s owner=%s",
+            job_type, claimed_job.id, claimed_job.label, self.owner_id,
+        )
+        return claimed_job.id
+
+    def stop_active_jobs(self, *, requeue: bool, message: str) -> int:
+        """进程退出前处置本进程在跑的**全部类型**任务，返回实际处置数。
+
+        worker 排水语义：requeue=True 置回 queued 由下一个 worker 续跑，
+        False 置 error；被处置后调用方应 os._exit 强退（见 WorkerLoop）。
+        图谱族沿用 stop_active_graph_builds（历史调用方不变）。
+        """
+        with self._lock:
+            active_ids = [
+                job.id for job in self._jobs.values()
+                if job.status not in TERMINAL_STATUSES
+            ]
+            for job_id in active_ids:
+                self._jobs.pop(job_id, None)
+        if not active_ids:
+            return 0
+        session = self._session()
+        try:
+            changed = mark_graph_jobs_interrupted(
+                session, active_ids, requeue=requeue, message=message
+            )
+        finally:
+            session.close()
+        if changed:
+            logger.warning(
+                "[流水线任务] 进程退出处置在跑任务 requeue=%s 数量=%d ids=%s",
+                requeue, changed, active_ids,
+            )
+        return changed
 
     def has_active_graph_job(self) -> bool:
         """当前 worker 是否正在执行图谱构建/索引任务（供全局串行调度判定）。"""

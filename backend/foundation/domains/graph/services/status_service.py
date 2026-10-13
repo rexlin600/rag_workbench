@@ -53,7 +53,7 @@ def _ledger_valid(state: BuildState) -> bool:
 
 def _get_storage():
     try:
-        from foundation.engine.graph.factory import GraphStorageFactory
+        from foundation.engine.provider.graph.factory import GraphStorageFactory
 
         return GraphStorageFactory.get_storage("neo4j", {})
     except Exception as e:  # pragma: no cover - 兜底路径

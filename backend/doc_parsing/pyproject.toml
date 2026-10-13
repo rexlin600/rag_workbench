@@ -1,0 +1,24 @@
+[project]
+name = "doc_parsing"
+version = "0.1.0"
+description = "RAG Workbench 文档解析服务（gRPC 承载：engine loader 流式解析回传 + loader 目录）"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    "foundation[parsing]",
+    # gRPC（proto 编译与运行时）
+    "grpcio>=1.60",
+    "grpcio-tools>=1.60",
+    "protobuf>=4.25",
+    # 档 B 对象存储（storage_key 来源；档 A 不启用）
+    "minio>=7.2",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["."]
+
+[tool.uv.sources]
+foundation = { workspace = true }

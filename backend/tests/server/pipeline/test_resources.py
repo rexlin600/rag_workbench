@@ -140,7 +140,7 @@ async def test_loader_crud_and_status(app, client, sync_db):
     payload = {
         "loader_code": "my_txt",
         "display_name": "我的文本加载器",
-        "class_path": "foundation.engine.loader.strategies.langchain.TextLoader",
+        "class_path": "foundation.engine.processing.loader.strategies.langchain.TextLoader",
         "description": "测试",
         "parameters": [{"name": "encoding", "type": "string"}],
     }
@@ -185,7 +185,7 @@ async def test_loader_list_group_and_file_types(app, client, sync_db):
         json={
             "loader_code": "text_loader",
             "display_name": "文本",
-            "class_path": "foundation.engine.loader.strategies.langchain.TextLoader",
+            "class_path": "foundation.engine.processing.loader.strategies.langchain.TextLoader",
         },
     )
     resp = await client.get("/api/v1/loaders")
@@ -399,7 +399,7 @@ def fake_vector_services(monkeypatch):
             self.session = session
 
         async def query_vectors(self, provider, db, collection, page, page_size, expr=None):
-            from foundation.engine.vector.base import VectorDataListResponse
+            from foundation.engine.provider.vector.base import VectorDataListResponse
 
             return VectorDataListResponse(
                 items=list(self.vectors), total=len(self.vectors),

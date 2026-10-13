@@ -12,11 +12,11 @@ from typing import Any, Dict, List, Optional, Union
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.infra.rate_limit import get_process_semaphore_pool
-from foundation.engine.embed.factory import EmbeddingStrategyFactory
-from foundation.engine.embed.query_executor import run_query_embedding
-from foundation.engine.rerank.factory import RerankStrategyFactory
-from foundation.engine.sparse_encoder import _tokenize, pick_quota_terms
-from foundation.engine.vector.factory import VectorSearchStrategyFactory
+from foundation.engine.provider.adapters.embed.factory import EmbeddingStrategyFactory
+from foundation.engine.provider.adapters.embed.query_executor import run_query_embedding
+from foundation.engine.provider.adapters.rerank.factory import RerankStrategyFactory
+from foundation.engine.retrieval.sparse import _tokenize, pick_quota_terms
+from foundation.engine.provider.vector.factory import VectorSearchStrategyFactory
 from foundation.domains.qa.pipeline_steps import PipelineTraceRecorder
 from foundation.domains.qa.services.retrieval.rrf import merge_required_candidates, rrf_fuse
 from foundation.domains.qa.services.retrieval.search_types import (

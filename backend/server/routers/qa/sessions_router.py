@@ -4,20 +4,18 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.domains.qa.models.chat_session import ChatSession
-from foundation.domains.qa.schemas.workspace.session import (
+from foundation.domains.qa import api as qa_api
+from foundation.domains.qa.api import (
+    ChatSession,
     Session,
     SessionCreate,
     SessionDetail,
     SessionUpdate,
-)
-from foundation.domains.qa.services.chat_session_service import (
-    ChatSessionService,
     session_view,
 )
 from foundation.infra.database import get_session as get_db_session
 from server.routers.qa._common import translate_qa_errors
-from server.web.errors import not_found
+from server.bootstrap.errors import not_found
 from server.web.pagination import Page, PaginationParams, pagination_deps
 
 router = APIRouter(prefix="/qa", tags=["qa"])
@@ -60,7 +58,8 @@ async def list_sessions(
     ),
     db: AsyncSession = Depends(get_db_session),
 ) -> Page[Session]:
-    items, total = await ChatSessionService(db).list_sessions(
+    items, total = await qa_api.list_sessions(
+        db,
         offset=paging.offset,
         limit=paging.size,
         order_by=_order_by(paging),
@@ -79,7 +78,7 @@ async def list_sessions(
 async def create_session(
     payload: SessionCreate, db: AsyncSession = Depends(get_db_session)
 ) -> Session:
-    row = await ChatSessionService(db).create_session(title=payload.title)
+    row = await qa_api.create_session(db, title=payload.title)
     return Session.model_validate(session_view(row))
 
 
@@ -93,7 +92,7 @@ async def create_session(
 async def get_session(
     id: int, db: AsyncSession = Depends(get_db_session)
 ) -> SessionDetail:
-    detail = await ChatSessionService(db).get_session_detail(id)
+    detail = await qa_api.get_session_detail(db, id)
     if detail is None:
         raise not_found("问答会话", id)
     return SessionDetail.model_validate(detail)
@@ -112,8 +111,8 @@ async def update_session(
     db: AsyncSession = Depends(get_db_session),
 ) -> Session:
     with translate_qa_errors():
-        row = await ChatSessionService(db).update_session(
-            id, title=payload.title, pinned=payload.pinned
+        row = await qa_api.update_session(
+            db, id, title=payload.title, pinned=payload.pinned
         )
     if row is None:
         raise not_found("问答会话", id)
@@ -128,6 +127,6 @@ async def update_session(
     responses={"404": {"description": "会话不存在"}},
 )
 async def delete_session(id: int, db: AsyncSession = Depends(get_db_session)) -> None:
-    deleted = await ChatSessionService(db).delete_session(id)
+    deleted = await qa_api.delete_session(db, id)
     if not deleted:
         raise not_found("问答会话", id)

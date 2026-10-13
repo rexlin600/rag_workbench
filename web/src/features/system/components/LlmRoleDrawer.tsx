@@ -1,9 +1,17 @@
+// R2-D: 已迁移 shadcn 标准件
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useTestLlmConfigConnection } from '@/api/generated/model-management/model-management'
 import type { ConnectionTestResult, LLMConfigView, PromptView } from '@/api/generated/model'
-import { Bot, ChevronRight, Info, Play, X } from 'lucide-react'
+import { Bot, ChevronRight, Info, Play } from 'lucide-react'
 import { toast } from 'sonner'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
 import type { RoleBinding, RoleBindingInput, RoleDef } from '@/features/system/llmRoles'
 
 /** 数字入参解析：空/非法回退 null（保存时跳过该键）。 */
@@ -138,21 +146,20 @@ export function LlmRoleDrawer({
   if (!open) return null
 
   return (
-    <>
-      <div className="mask" onClick={onClose} aria-hidden />
-      <div className="drawer w-lg" role="dialog" aria-label="角色配置" data-open="">
-        <div className="drawer-h">
+    <Sheet open onOpenChange={(v) => !v && onClose()}>
+      <SheetContent
+        side="right"
+        aria-label="角色配置"
+        className="flex w-[min(760px,94vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(760px,94vw)]"
+      >
+        <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
           <Bot className="ic-lg" style={{ color: 'var(--primary)' }} aria-hidden />
-          <div>
-            <h3>角色配置</h3>
-            <div className="cell-sub">当前编辑：{def.name}；保存后即时生效于问答链路</div>
+          <div className="min-w-0 flex-1">
+            <SheetTitle className="text-[15px] leading-snug">角色配置</SheetTitle>
+            <SheetDescription className="cell-sub">当前编辑：{def.name}；保存后即时生效于问答链路</SheetDescription>
           </div>
-          <span className="spacer" />
-          <button className="btn ghost icon" title="关闭" onClick={onClose} aria-label="关闭">
-            <X className="ic" aria-hidden />
-          </button>
-        </div>
-        <div className="drawer-b">
+        </SheetHeader>
+        <div className="drawer-b flex-1 overflow-y-auto p-[18px]">
           {/* 角色职责（只读） */}
           <div className="callout info compact" style={{ marginBottom: 'var(--sp-3)' }}>
             <Info className="ic ic-sm" style={{ color: 'var(--info)', flex: 'none', marginTop: 2 }} aria-hidden />
@@ -347,7 +354,7 @@ export function LlmRoleDrawer({
             </div>
           </details>
         </div>
-        <div className="drawer-f">
+        <div className="drawer-f mt-auto flex justify-end gap-2 border-t border-border px-[18px] py-3">
           <button className="btn" onClick={onClose}>
             取消
           </button>
@@ -355,7 +362,7 @@ export function LlmRoleDrawer({
             保存
           </button>
         </div>
-      </div>
-    </>
+      </SheetContent>
+    </Sheet>
   )
 }

@@ -24,7 +24,7 @@ from server.routers.pipeline.schemas import (
     RecordContent,
     default_error_responses,
 )
-from server.web.errors import conflict, not_found
+from server.bootstrap.errors import conflict, not_found
 from server.web.pagination import Page, PaginationParams, pagination_deps
 from server.web.sse import SseEvent, sse_response
 

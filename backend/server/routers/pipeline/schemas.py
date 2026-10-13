@@ -247,8 +247,14 @@ class ChunkPreviewResult(BaseModel):
 
 
 class VectorCollectionView(BaseModel):
-    """向量集合视图（draft: VectorCollectionView = CollectionCreate + provider/db/created_at）"""
+    """向量集合视图（draft: VectorCollectionView = CollectionCreate + provider/db/created_at）。
 
+    id / graph_built 从 studio_collection_metadata + 图谱产物登记补充（知识库
+    选择场景用；登记缺失时 id 为 null、graph_built 为 false）。
+    """
+
+    id: int | None = None
+    graph_built: bool = False
     name: str
     description: str | None = None
     parameters: dict[str, Any] = Field(default_factory=dict)

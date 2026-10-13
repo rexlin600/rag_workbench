@@ -13,13 +13,14 @@ from typing import Any
 
 from fastapi import APIRouter, Path, Query
 
-from foundation.domains.graph.schemas import (
+from foundation.domains.graph import api as graph_api
+from foundation.domains.graph.api import (
     GraphSchemaTypeUpsert,
     GraphVocabularyItem,
     VocabularyStatusPatch,
 )
 from foundation.infra.logger import setup_logger
-from server.web.errors import conflict, invalid_request, not_found
+from server.bootstrap.errors import conflict, invalid_request, not_found
 
 logger = setup_logger(__name__)
 
@@ -36,9 +37,7 @@ def _vocab_status(row) -> str:
 
 
 def _row_to_item(row) -> dict[str, Any]:
-    from foundation.domains.graph.services.ontology.schema_service import to_public
-
-    return {**to_public(row), "status": _vocab_status(row)}
+    return {**graph_api.schema_type_public(row), "status": _vocab_status(row)}
 
 
 def _run_db(fn):
@@ -67,16 +66,12 @@ async def listGraphVocabulary(
     kind: str | None = Query(None, description="entity | relation"),
 ) -> list[GraphVocabularyItem]:
     def _query(sync_db) -> list[dict[str, Any]]:
-        from foundation.domains.graph.services.ontology.schema_service import (
-            list_schema_types,
-        )
-
         if collection_name == "__all__":
-            rows = list_schema_types(sync_db, collection_name=None, kind=kind)
+            rows = graph_api.schema_types(sync_db, collection_name=None, kind=kind)
         else:
-            rows = list_schema_types(sync_db, collection_name="", kind=kind)
+            rows = graph_api.schema_types(sync_db, collection_name="", kind=kind)
             if collection_name:
-                rows = rows + list_schema_types(
+                rows = rows + graph_api.schema_types(
                     sync_db, collection_name=collection_name, kind=kind
                 )
         return [_row_to_item(r) for r in rows]
@@ -97,9 +92,7 @@ async def listGraphVocabulary(
     responses={"default": {"description": "错误"}},
 )
 async def getGraphVocabularyDefaults() -> list[GraphVocabularyItem]:
-    from foundation.domains.graph.services.ontology.loader import load_ontology_terms
-
-    terms = await asyncio.to_thread(load_ontology_terms)
+    terms = await asyncio.to_thread(graph_api.ontology_terms)
     items: list[dict[str, Any]] = []
     for kind in ("entity", "relation"):
         for term in terms.get(f"{kind}_types") or []:
@@ -128,11 +121,7 @@ async def getGraphVocabularyDefaults() -> list[GraphVocabularyItem]:
 )
 async def createGraphVocabularyType(payload: GraphSchemaTypeUpsert) -> GraphVocabularyItem:
     def _query(sync_db) -> dict[str, Any]:
-        from foundation.domains.graph.services.ontology.schema_service import (
-            upsert_schema_type,
-        )
-
-        row = upsert_schema_type(sync_db, **payload.model_dump())
+        row = graph_api.upsert_schema(sync_db, **payload.model_dump())
         return _row_to_item(row)
 
     try:
@@ -156,16 +145,11 @@ async def deleteGraphVocabularyType(
     type_id: int = Path(..., ge=1, description="词条 id"),
 ) -> None:
     def _query(sync_db) -> bool:
-        from foundation.domains.graph.models.graph_schema_type import GraphSchemaType
-        from foundation.domains.graph.services.ontology.schema_service import (
-            soft_delete_schema_type,
-        )
-
         # 已软删的行按不存在处理（幂等 404）
-        row = sync_db.get(GraphSchemaType, int(type_id))
+        row = graph_api.get_schema_type(sync_db, type_id)
         if row is None or bool(row.deleted_flag):
             return False
-        return soft_delete_schema_type(sync_db, type_id)
+        return graph_api.soft_delete_schema(sync_db, type_id)
 
     try:
         ok = await asyncio.to_thread(_run_db, _query)
@@ -187,11 +171,7 @@ async def setGraphVocabularyTypeStatus(
     type_id: int = Path(..., ge=1, description="词条 id"),
 ) -> GraphVocabularyItem:
     def _query(sync_db):
-        from foundation.domains.graph.services.ontology.schema_service import (
-            promote_schema_type,
-        )
-
-        row = promote_schema_type(sync_db, type_id)
+        row = graph_api.promote_schema(sync_db, type_id)
         return _row_to_item(row) if row is not None else None
 
     row = await asyncio.to_thread(_run_db, _query)

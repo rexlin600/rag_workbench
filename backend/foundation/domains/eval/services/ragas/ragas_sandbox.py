@@ -53,7 +53,7 @@ async def _evaluate_payload(payload: Mapping[str, Any]) -> dict[str, float | Non
         build_ragas_embeddings,
         build_ragas_llm,
     )
-    from foundation.engine.embed.factory import EmbeddingStrategyFactory
+    from foundation.engine.provider.adapters.embed.factory import EmbeddingStrategyFactory
 
     llm_config = SimpleNamespace(**dict(payload["llm_config"]))
     ragas_llm = build_ragas_llm(
