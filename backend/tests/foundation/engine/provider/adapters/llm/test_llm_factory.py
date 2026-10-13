@@ -11,6 +11,8 @@ def _make_config(**kwargs):
     cfg.provider = kwargs.get("provider", "openai")
     cfg.base_url = kwargs.get("base_url", None)
     cfg.api_key_env = kwargs.get("api_key_env", "")
+    cfg.api_key_cipher = kwargs.get("api_key_cipher", None)
+    cfg.credential_id = kwargs.get("credential_id", None)
     cfg.default_parameters = kwargs.get("default_parameters", {})
     cfg.provider_extra = kwargs.get("provider_extra", {})
     cfg.extra_headers = kwargs.get("extra_headers", None)
@@ -57,11 +59,12 @@ class TestLLMFactory:
         from foundation.engine.provider.adapters.llm.factory import _normalize_base_url
         assert _normalize_base_url(None) is None
 
-    def test_resolve_api_key_from_env(self):
+    def test_resolve_api_key_from_cipher(self):
+        # R2 终版：env 不是密钥来源，改从配置行密文解析
         from foundation.engine.provider.adapters.llm.factory import _resolve_api_key
-        cfg = _make_config(provider="openai")
-        with patch.dict(os.environ, {"OPENAI_API_KEY": "sk-test123"}):
-            key = _resolve_api_key(cfg)
+        from foundation.infra.secrets import encrypt_secret
+        cfg = _make_config(provider="openai", api_key_cipher=encrypt_secret("sk-test123"))
+        key = _resolve_api_key(cfg)
         assert key == "sk-test123"
 
     def test_resolve_api_key_missing_raises(self):
@@ -71,10 +74,10 @@ class TestLLMFactory:
             with pytest.raises(ValueError):
                 _resolve_api_key(cfg)
 
-    def test_resolve_api_key_unknown_provider_raises(self):
+    def test_resolve_api_key_unknown_provider_raises(self):  # R2 终版：一律提示绑定凭据
         from foundation.engine.provider.adapters.llm.factory import _resolve_api_key
         cfg = _make_config(provider="unknown_provider_xyz", api_key_env="")
-        with pytest.raises(ValueError, match="无法确定"):
+        with pytest.raises(ValueError, match="请为该配置绑定凭据"):
             _resolve_api_key(cfg)
 
     def test_clear_cache_removes_entries(self):
@@ -110,8 +113,8 @@ class TestLLMFactory:
         cfg = _make_config(provider="openai", model_name="gpt-4o")
 
         mock_chat = MagicMock()
-        with patch.dict(os.environ, {"OPENAI_API_KEY": "sk-test"}), \
-             patch("foundation.engine.provider.transport.openai_sdk.ChatOpenAIExtended", mock_chat):
+        cfg.api_key_cipher = __import__("foundation.infra.secrets", fromlist=["encrypt_secret"]).encrypt_secret("sk-test")
+        with patch("foundation.engine.provider.transport.openai_sdk.ChatOpenAIExtended", mock_chat):
             result = LLMFactory.create(cfg)
 
         assert result is mock_chat.return_value
@@ -126,7 +129,8 @@ class TestLLMFactory:
         cfg = _make_config(provider="Alibaba", model_name="qwen-test")
         cfg.disable_incremental_output = True
         mock_chat = MagicMock()
-        with patch.dict(os.environ, {"DASHSCOPE_API_KEY": "test"}), patch(
+        cfg.api_key_cipher = __import__("foundation.infra.secrets", fromlist=["encrypt_secret"]).encrypt_secret("test")
+        with patch(
             "foundation.engine.provider.transport.openai_sdk.ChatOpenAIExtended", mock_chat
         ):
             _get_or_build_chat_model(cfg, fresh=True)
@@ -140,7 +144,8 @@ class TestLLMFactory:
         cfg.request_timeout_override = 30
         cfg.max_retries_override = 0
         mock_chat = MagicMock()
-        with patch.dict(os.environ, {"OPENAI_API_KEY": "sk-test"}), patch(
+        cfg.api_key_cipher = __import__("foundation.infra.secrets", fromlist=["encrypt_secret"]).encrypt_secret("sk-test")
+        with patch(
             "foundation.engine.provider.transport.openai_sdk.ChatOpenAIExtended", mock_chat
         ):
             _get_or_build_chat_model(cfg, fresh=True)

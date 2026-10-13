@@ -1,8 +1,8 @@
-"""运行时 API Key 解析（凭据优先链，R2 用户决策 #12）。
+"""运行时 API Key 解析（凭据唯一依据，R2 用户决策 #12/#1 终版口径）。
 
 engine 层统一的密钥解析入口：LLM / Embedding / Rerank / WebSearch /
 VectorDatabase 的运行时构建处全部经 ``resolve_runtime_api_key`` 收口，
-不再各自直接 ``os.getenv``。
+**只从凭据体系取钥**——环境变量不再是运行时密钥来源。
 
 解析优先级（命中即返回，全部为空返回 ``None``——抛错口径由调用方决定）：
   a) ``credential_id`` 非空 → 查 ``cfg_credential`` 行（同步 Session，
@@ -11,11 +11,8 @@ VectorDatabase 的运行时构建处全部经 ``resolve_runtime_api_key`` 收口
      只读 SQL）→ ``decrypt_secret`` 解密 ``api_key_cipher``（ak_sk 类型则
      ``access_key + ":" + secret_key`` 拼接）→ 命中即返回
   b) 配置行自带 ``api_key_cipher`` → ``try_decrypt`` 解密；解密失败
-     （格式损坏 / MASTER_KEY 不匹配）静默降级到下一级，仅留 debug 日志
-  c) ``api_key_env`` 显式指定的环境变量名 → ``os.getenv``
-  d) provider 默认环境变量映射（``engine.provider.vendors.api_key_env``）
-     → ``os.getenv``
-  e) 全空 → ``None``
+     （格式损坏 / MASTER_KEY 不匹配）静默降级，仅留 debug 日志
+  c) 全空 → ``None``
 
 安全约定：
 - **不做任何缓存**（密钥安全优先，单行主键查询足够轻量）；凭据轮换后
@@ -23,12 +20,14 @@ VectorDatabase 的运行时构建处全部经 ``resolve_runtime_api_key`` 收口
 - 解析失败链路全部静默降级（try/except + debug 日志），绝不抛库异常
   打断模型构建——最终缺钥时报错口径仍归调用方。
 - 配置对象兼容属性式（``getattr``）与映射式（``dict.get``）两种读取。
+- 环境变量（api_key_env / <PROVIDER>_API_KEY）不再是运行时密钥来源：
+  存量配置行若只绑定了 api_key_env，需经「凭据库」页补建凭据并绑定
+  （或在配置行写入 api_key_cipher）。
 """
 
 from __future__ import annotations
 
 import logging
-import os
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -103,19 +102,19 @@ def _lookup_credential_plaintext(
         if plaintext:
             return plaintext
     except Exception as e:  # noqa: BLE001 — 密文解不开走下级
-        logger.debug("[credentials] 凭据解密失败 id=%s: %s", credential_id, e)
+        logger.debug("[credentials] 凭据解密失败 id=%s", credential_id)
     return None
 
 
 def resolve_runtime_api_key(
     config_like: Any, session_factory: Any = None
 ) -> str | None:
-    """按「凭据优先链」解析运行时 API Key。
+    """按「凭据唯一依据」解析运行时 API Key。
 
     Args:
         config_like: 配置对象（LLMConfig / SimpleNamespace / dict 均可），
-            依次读取 ``credential_id``、``api_key_cipher``、``api_key_env``、
-            ``provider`` 字段（属性式或映射式）。
+            依次读取 ``credential_id``、``api_key_cipher`` 字段
+            （属性式或映射式）。
         session_factory: 可选同步 Session 工厂（测试注入假工厂）；缺省用
             ``foundation.infra.database.get_sync_db``。
 
@@ -141,29 +140,6 @@ def resolve_runtime_api_key(
         if plaintext:
             logger.debug("[credentials] 命中配置行 api_key_cipher")
             return plaintext
-        logger.debug("[credentials] 配置行 api_key_cipher 解密失败，降级下一级")
-
-    # c) api_key_env 显式环境变量名
-    env_var = (_get(config_like, "api_key_env") or "").strip()
-    if isinstance(env_var, str) and env_var:
-        api_key = (os.getenv(env_var) or "").strip()
-        if api_key:
-            logger.debug("[credentials] 命中显式环境变量 %s", env_var)
-            return api_key
-
-    # d) provider 默认环境变量映射
-    provider = _get(config_like, "provider") or ""
-    if isinstance(provider, str) and provider:
-        from foundation.engine.provider.vendors import api_key_env as _default_env
-
-        env_var = _default_env(provider)
-        if env_var:
-            api_key = (os.getenv(env_var) or "").strip()
-            if api_key:
-                logger.debug(
-                    "[credentials] 命中 provider 默认环境变量 %s (provider=%s)",
-                    env_var, provider,
-                )
-                return api_key
+        logger.debug("[credentials] 配置行 api_key_cipher 解密失败")
 
     return None

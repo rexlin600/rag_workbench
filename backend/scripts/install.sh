@@ -87,41 +87,14 @@ ensure_env_file() {
     local dest="$1" example="$2" label="$3"
     if [[ -f "$dest" ]]; then
         info "${label} .env 已存在"
-    else
-        if [[ -f "$example" ]]; then
-            cp "$example" "$dest"
-            warn "已从 .env.example 生成 ${label} .env，请按需填写"
-        else
-            warn "${label} 缺少 .env 与 .env.example，跳过"
-            return
-        fi
-    fi
-    ensure_master_key "$dest"
-}
-
-# MASTER_KEY（凭据 AES-256-GCM 根密钥）：.env 缺失/为空时生成一次写入（用户决策 #8：
-# 简化管理——不做双活轮换；密文与密钥同机同文件，泄露面等同 .env 本身）
-ensure_master_key() {
-    local env_file="$1"
-    if grep -qE '^MASTER_KEY=.+' "$env_file" 2>/dev/null; then
         return
     fi
-    local generated
-    generated="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))' 2>/dev/null || openssl rand -base64 48 | tr -d '\n')"
-    if [[ -z "$generated" ]]; then
-        warn "无法生成 MASTER_KEY（缺 python3/openssl），请手动填写 $env_file"
-        return
-    fi
-    if grep -qE '^MASTER_KEY=' "$env_file" 2>/dev/null; then
-        if [[ "$(uname)" == "Darwin" ]]; then
-            sed -i '' "s|^MASTER_KEY=.*|MASTER_KEY=${generated}|" "$env_file"
-        else
-            sed -i "s|^MASTER_KEY=.*|MASTER_KEY=${generated}|" "$env_file"
-        fi
+    if [[ -f "$example" ]]; then
+        cp "$example" "$dest"
+        warn "已从 .env.example 生成 ${label} .env，请按需填写"
     else
-        printf '\n# 凭据加密根密钥（install 自动生成；轮换会使既有密文不可解）\nMASTER_KEY=%s\n' "$generated" >> "$env_file"
+        warn "${label} 缺少 .env 与 .env.example，跳过"
     fi
-    info "已生成 MASTER_KEY 写入 $env_file"
 }
 
 install_backend() {

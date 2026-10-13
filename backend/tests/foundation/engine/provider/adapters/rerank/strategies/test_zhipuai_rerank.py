@@ -7,9 +7,10 @@ import pytest
 
 
 def _build_strategy():
-    with patch.dict(os.environ, {"ZHIPUAI_API_KEY": "test-zhipu-key"}):
-        from foundation.engine.provider.adapters.rerank.strategies.zhipuai_rerank import ZhipuRerankStrategy
-        return ZhipuRerankStrategy("ZhipuAI", "rerank-2", {})
+    from foundation.engine.provider.adapters.rerank.strategies.zhipuai_rerank import ZhipuRerankStrategy
+    from foundation.infra.secrets import encrypt_secret
+    # R2 终版：env 不再是密钥来源，fixture 改用配置行密文
+    return ZhipuRerankStrategy("ZhipuAI", "rerank-2", {"api_key_cipher": encrypt_secret("test-zhipu-key")})
 
 
 class TestZhipuRerankStrategy:

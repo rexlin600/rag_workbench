@@ -110,14 +110,13 @@ from foundation.engine.provider.endpoints import normalize_base_url as _normaliz
 
 
 def _resolve_api_key(llm_config: LLMConfigLike) -> str:
-    """按「凭据优先链」解析 API Key（R2 用户决策 #12）。
+    """按「凭据唯一依据」解析 API Key（R2 用户决策 #12 + #1 终版口径）。
 
     解析链（命中即返回）：credential_id → cfg_credential 解密 →
-    配置行 api_key_cipher 解密 → api_key_env 显式环境变量 →
-    provider 默认环境变量映射（见 engine.provider.vendors）。
+    配置行 api_key_cipher 解密。环境变量不再是运行时密钥来源。
 
     实现收敛到 ``engine.provider.credentials.resolve_runtime_api_key``；
-    本函数保留函数签名与抛错文案风格（凭据链未命中时的报错口径不变）。
+    本函数保留函数签名，未命中时抛出指引绑定凭据的错误。
     """
     from foundation.engine.provider.credentials import resolve_runtime_api_key
 
@@ -131,15 +130,10 @@ def _resolve_api_key(llm_config: LLMConfigLike) -> str:
             )
         return api_key
 
-    env_var = (getattr(llm_config, "api_key_env", None) or "").strip()
-    if not env_var:
-        env_var = _api_key_env_default(getattr(llm_config, "provider", "") or "") or ""
-
-    if not env_var:
-        raise ValueError(
-            f"无法确定 API Key 环境变量：provider={llm_config.provider!r} 未在默认映射中，"
-            f"请在 LLM 配置中手动设置 api_key_env 字段"
-        )
+    raise ValueError(
+        "未找到可用的 API Key：请为该配置绑定凭据（凭据库页，credential_id / api_key_cipher）——"
+        f"环境变量不再是运行时密钥来源 (provider={llm_config.provider}, model={llm_config.model_name})"
+    )
 
     raise ValueError(
         f"环境变量 {env_var!r} 未设置或为空 "

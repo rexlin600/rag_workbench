@@ -7,9 +7,10 @@ import pytest
 
 
 def _build_strategy():
-    with patch.dict(os.environ, {"DASHSCOPE_API_KEY": "test-api-key"}):
-        from foundation.engine.provider.adapters.rerank.strategies.alibaba_rerank import AlibabaRerankStrategy
-        return AlibabaRerankStrategy("Alibaba", "gte-rerank", {})
+    from foundation.engine.provider.adapters.rerank.strategies.alibaba_rerank import AlibabaRerankStrategy
+    from foundation.infra.secrets import encrypt_secret
+    # R2 终版：env 不再是密钥来源，fixture 改用配置行密文
+    return AlibabaRerankStrategy("Alibaba", "gte-rerank", {"api_key_cipher": encrypt_secret("test-api-key")})
 
 
 class TestAlibabaRerankStrategy:

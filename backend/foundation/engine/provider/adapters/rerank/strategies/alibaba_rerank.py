@@ -24,24 +24,16 @@ class AlibabaRerankStrategy(BaseRerankStrategy):
     def __init__(self, provider: str, model_name: str, model_config: dict[str, Any]):
         super().__init__(provider, model_name, model_config)
 
-        # R2 决策 #12：凭据优先链（credential_id → api_key_cipher → api_key_env
-        # → provider 默认 DASHSCOPE_API_KEY）；保留旧 ALIBABA_* 环境变量兜底
+        # R2 终版口径（用户决策 #1）：凭据唯一依据（credential_id → api_key_cipher）；
+        # 环境变量不再是运行时密钥来源
         from foundation.engine.provider.credentials import resolve_runtime_api_key
 
         api_key = resolve_runtime_api_key({"provider": "alibaba", **(model_config or {})})
-        if not api_key:
-            api_key = (
-                os.getenv("ALIBABA_RERANK_API_KEY")
-                or os.getenv("ALIBABA_API_KEY")
-            )
 
         if not api_key:
             raise ValueError(
-                "阿里云 Rerank 需要 API Key。请绑定凭据（credential_id / api_key_cipher）"
-                "或设置环境变量：\n"
-                "  - DASHSCOPE_API_KEY（推荐，DashScope 专用）\n"
-                "  - ALIBABA_RERANK_API_KEY（用于 Rerank）\n"
-                "  - ALIBABA_API_KEY（阿里云通用）"
+                "阿里云 Rerank 需要 API Key。请绑定凭据（credential_id / api_key_cipher）——"
+                "环境变量不再是运行时密钥来源"
             )
 
         self.api_key = api_key.strip() if api_key else None

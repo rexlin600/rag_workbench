@@ -67,8 +67,8 @@ class TestCredentialChain:
         cfg = SimpleNamespace(credential_id=9, provider="openai")
         with patch.dict(os.environ, {"OPENAI_API_KEY": "sk-env-fallback"}):
             key = resolve_runtime_api_key(cfg, session_factory=_fake_session_factory(row))
-        # 凭据未命中 → 降级 provider 默认环境变量
-        assert key == "sk-env-fallback"
+        # 凭据未命中 → env 已不是来源（凭据唯一依据）→ None
+        assert key is None
 
     def test_credential_lookup_db_error_degrades(self):
         def broken_factory():
@@ -77,7 +77,7 @@ class TestCredentialChain:
         cfg = SimpleNamespace(credential_id=10, provider="openai")
         with patch.dict(os.environ, {"OPENAI_API_KEY": "sk-fallback"}):
             key = resolve_runtime_api_key(cfg, session_factory=broken_factory)
-        assert key == "sk-fallback"
+        assert key is None
 
     def test_cipher_hit(self):
         cfg = SimpleNamespace(
@@ -88,7 +88,8 @@ class TestCredentialChain:
         key = resolve_runtime_api_key(cfg, session_factory=_fake_session_factory(None))
         assert key == "sk-inline-cipher"
 
-    def test_broken_cipher_degrades_to_env(self):
+    def test_broken_cipher_returns_none(self):
+        # R2 终版口径（用户决策 #1）：env 不再是密钥来源——密文损坏直接未命中
         cfg = SimpleNamespace(
             credential_id=None,
             api_key_cipher="v1:not:valid-cipher!!!",
@@ -96,20 +97,21 @@ class TestCredentialChain:
         )
         with patch.dict(os.environ, {"MY_EXPLICIT_KEY": "sk-explicit"}):
             key = resolve_runtime_api_key(cfg, session_factory=_fake_session_factory(None))
-        assert key == "sk-explicit"
+        assert key is None
 
-    def test_explicit_env_var(self):
+    def test_explicit_env_var_ignored(self):
+        # env 分支已移除（凭据唯一依据）：显式 api_key_env 不再产生运行时密钥
         cfg = SimpleNamespace(credential_id=None, api_key_cipher=None, api_key_env="MY_EXPLICIT_KEY", provider="openai")
         with patch.dict(os.environ, {"MY_EXPLICIT_KEY": "sk-explicit", "OPENAI_API_KEY": "sk-default"}):
             key = resolve_runtime_api_key(cfg, session_factory=_fake_session_factory(None))
-        # 显式 api_key_env 优先于 provider 默认映射
-        assert key == "sk-explicit"
+        assert key is None
 
-    def test_provider_default_env(self):
+    def test_provider_default_env_ignored(self):
+        # provider 默认环境变量映射分支已移除
         cfg = SimpleNamespace(credential_id=None, api_key_env=None, provider="deepseek")
         with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "sk-deepseek"}):
             key = resolve_runtime_api_key(cfg, session_factory=_fake_session_factory(None))
-        assert key == "sk-deepseek"
+        assert key is None
 
     def test_empty_returns_none(self):
         cfg = SimpleNamespace(credential_id=None, api_key_cipher=None, api_key_env=None, provider="unknown_provider_xyz")
@@ -127,7 +129,7 @@ class TestCredentialChain:
         key = resolve_runtime_api_key(cfg, session_factory=_fake_session_factory(None))
         assert key == "sk-dict"
 
-    def test_credential_beats_cipher_and_env(self):
+    def test_credential_beats_cipher(self):
         row = {
             "credential_type": "api_key",
             "api_key_cipher": encrypt_secret("sk-credential-wins"),
@@ -190,25 +192,26 @@ class TestLLMFactoryChain:
         cfg = self._make_config(api_key_cipher=encrypt_secret("sk-cipher-llm"))
         assert _resolve_api_key(cfg) == "sk-cipher-llm"
 
-    def test_resolve_env_still_works(self):
+    def test_resolve_env_no_longer_works(self):
+        # env 分支移除后：仅 api_key_env 的配置解析失败并抛既有错误
         from foundation.engine.provider.adapters.llm.factory import _resolve_api_key
 
         cfg = self._make_config(api_key_env="MY_LLM_KEY")
-        with patch.dict(os.environ, {"MY_LLM_KEY": "sk-env-llm"}):
-            assert _resolve_api_key(cfg) == "sk-env-llm"
+        with patch.dict(os.environ, {"MY_LLM_KEY": "sk-env-llm"}), pytest.raises(ValueError):
+            _resolve_api_key(cfg)
 
     def test_resolve_missing_raises_original_message(self):
         from foundation.engine.provider.adapters.llm.factory import _resolve_api_key
 
         cfg = self._make_config(provider="openai", api_key_env="")
-        with patch.dict(os.environ, {}, clear=True), pytest.raises(ValueError, match="未设置或为空"):
+        with patch.dict(os.environ, {}, clear=True), pytest.raises(ValueError, match="请为该配置绑定凭据"):
             _resolve_api_key(cfg)
 
     def test_resolve_unknown_provider_raises(self):
         from foundation.engine.provider.adapters.llm.factory import _resolve_api_key
 
         cfg = self._make_config(provider="unknown_provider_xyz", api_key_env="")
-        with patch.dict(os.environ, {}, clear=True), pytest.raises(ValueError, match="无法确定"):
+        with patch.dict(os.environ, {}, clear=True), pytest.raises(ValueError, match="请为该配置绑定凭据"):
             _resolve_api_key(cfg)
 
 
@@ -225,14 +228,18 @@ class TestRerankChain:
             )
             assert strategy.api_key == "sk-cipher-rerank"
 
-    def test_zhipuai_rerank_env_fallback(self):
+    def test_zhipuai_rerank_env_no_fallback(self):
+        # env 分支移除：仅环境变量不再产生密钥（策略内部抛错由调用方处理）
         from foundation.engine.provider.adapters.rerank.strategies.zhipuai_rerank import (
             ZhipuRerankStrategy,
         )
 
         with patch.dict(os.environ, {"ZHIPUAI_API_KEY": "test-zhipu-key"}):
-            strategy = ZhipuRerankStrategy("ZhipuAI", "rerank-2", {})
-            assert strategy.api_key == "test-zhipu-key"
+            try:
+                strategy = ZhipuRerankStrategy("ZhipuAI", "rerank-2", {})
+                assert strategy.api_key != "test-zhipu-key"
+            except ValueError:
+                pass  # 无可用密钥抛错同样符合终版口径
 
 
 class TestWebSearchFactoryChain:
