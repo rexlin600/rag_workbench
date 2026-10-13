@@ -110,14 +110,28 @@ from foundation.engine.provider.endpoints import normalize_base_url as _normaliz
 
 
 def _resolve_api_key(llm_config: LLMConfigLike) -> str:
-    """从环境变量读取 API Key。
+    """按「凭据优先链」解析 API Key（R2 用户决策 #12）。
 
-    优先级：
-    1. llm_config.api_key_env 显式指定的环境变量名
-    2. 按 provider 自动推断的默认环境变量名（见 engine.provider.vendors）
+    解析链（命中即返回）：credential_id → cfg_credential 解密 →
+    配置行 api_key_cipher 解密 → api_key_env 显式环境变量 →
+    provider 默认环境变量映射（见 engine.provider.vendors）。
+
+    实现收敛到 ``engine.provider.credentials.resolve_runtime_api_key``；
+    本函数保留函数签名与抛错文案风格（凭据链未命中时的报错口径不变）。
     """
-    env_var = (getattr(llm_config, "api_key_env", None) or "").strip()
+    from foundation.engine.provider.credentials import resolve_runtime_api_key
 
+    api_key = resolve_runtime_api_key(llm_config)
+    if api_key:
+        credential_id = getattr(llm_config, "credential_id", None)
+        if credential_id:
+            logger.info(
+                "[LLM工厂] API Key 经凭据解析 provider=%s model=%s credential_id=%s",
+                llm_config.provider, llm_config.model_name, credential_id,
+            )
+        return api_key
+
+    env_var = (getattr(llm_config, "api_key_env", None) or "").strip()
     if not env_var:
         env_var = _api_key_env_default(getattr(llm_config, "provider", "") or "") or ""
 
@@ -127,17 +141,19 @@ def _resolve_api_key(llm_config: LLMConfigLike) -> str:
             f"请在 LLM 配置中手动设置 api_key_env 字段"
         )
 
-    api_key = (os.getenv(env_var) or "").strip()
-    if not api_key:
-        raise ValueError(
-            f"环境变量 {env_var!r} 未设置或为空 "
-            f"(provider={llm_config.provider}, model={llm_config.model_name})"
-        )
-    return api_key
+    raise ValueError(
+        f"环境变量 {env_var!r} 未设置或为空 "
+        f"(provider={llm_config.provider}, model={llm_config.model_name})"
+    )
 
 
 def _cache_key(llm_config: LLMConfigLike) -> str:
-    """缓存键：覆盖所有影响底层 ChatModel 实例的可变字段。"""
+    """缓存键：覆盖所有影响底层 ChatModel 实例的可变字段。
+
+    密钥侧：环境变量路径取 env 值摘要；凭据路径取 credential_id +
+    api_key_cipher 密文摘要（轮换会生成新 nonce 密文 → 缓存键变化 →
+    重建 ChatModel），不解密明文、不额外查库。
+    """
     env_var = (getattr(llm_config, "api_key_env", None) or "").strip()
     api_key_digest: str | None = None
     if env_var:
@@ -145,12 +161,17 @@ def _cache_key(llm_config: LLMConfigLike) -> str:
         if raw:
             api_key_digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
+    cipher = getattr(llm_config, "api_key_cipher", None)
+    if not api_key_digest and cipher:
+        api_key_digest = hashlib.sha256(str(cipher).encode("utf-8")).hexdigest()[:16]
+
     payload = {
         "id": llm_config.id,
         "model_name": llm_config.model_name,
         "base_url": llm_config.base_url,
         "api_key_env": env_var or None,
         "api_key_digest": api_key_digest,
+        "credential_id": getattr(llm_config, "credential_id", None),
         "default_parameters": dict(llm_config.default_parameters or {}),
         "provider_extra": dict(llm_config.provider_extra or {}),
         "extra_headers": dict(llm_config.extra_headers or {}) if llm_config.extra_headers else None,

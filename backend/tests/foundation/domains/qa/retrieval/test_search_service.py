@@ -1,5 +1,4 @@
 """graphrag_app search_service 单元测试"""
-from typing import List
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -70,7 +69,7 @@ def _make_rerank_result_item(doc_id: str, rerank_score: float) -> RerankResultIt
     )
 
 
-def _make_raw_store_results(items: List[VectorSearchResultItem]):
+def _make_raw_store_results(items: list[VectorSearchResultItem]):
     """构造 similarity_search 返回的原始结果对象"""
     result = MagicMock()
     raw_items = []
@@ -500,7 +499,9 @@ class TestSearchServiceWithSession:
 
     def test_embed_config_extra_does_not_override_dimensions(self):
         """model_config_extra 里的 dimensions 不能覆盖 ORM 列。"""
-        from foundation.domains.qa.services.retrieval.search_service import _embed_config_from_record
+        from foundation.domains.qa.services.retrieval.search_service import (
+            _embed_config_from_record,
+        )
 
         record = MagicMock()
         record.dimensions = [1024, 768]
@@ -724,7 +725,9 @@ class TestSearchServiceHybridNative:
 class TestSearchServiceRerankThreshold:
     async def test_rerank_threshold_filters_low_score_items(self):
         """rerank_threshold 过滤低分 rerank 结果"""
-        from foundation.domains.qa.services.retrieval.search_types import SimilaritySearchRequest
+        from foundation.domains.qa.services.retrieval.search_types import (
+            SimilaritySearchRequest,
+        )
         request = SimilaritySearchRequest(
             provider="milvus",
             vector_db_name="test_db",
@@ -1598,7 +1601,9 @@ class TestSearchServiceParentChild:
         assert any("父子切块配置不一致" in rec.getMessage() for rec in caplog.records)
 # 在线查询必须覆盖远端嵌入预算，但不能污染离线建库配置。
 def test_query_embed_config_is_provider_specific(monkeypatch):
-    from foundation.domains.qa.services.retrieval.search_service import _query_embed_config
+    from foundation.domains.qa.services.retrieval.search_service import (
+        _query_embed_config,
+    )
 
     monkeypatch.setenv("EMBED_QUERY_TIMEOUT_ALIBABA", "12")
     monkeypatch.setenv("EMBED_QUERY_MAX_RETRIES_ALIBABA", "1")

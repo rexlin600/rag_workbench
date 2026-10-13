@@ -1,13 +1,13 @@
 """graph_global 检索路径单测（轻图内核）：双路召回/扩展/降级/fail-open。"""
 import asyncio
 from types import SimpleNamespace
-from typing import Any, Dict, List
+from typing import Any
 
-from foundation.engine.provider.graph.domain_adapter import GraphDomainAdapter
-from foundation.engine.provider.graph.models import Entity, Relation, Source
 from foundation.domains.qa.services.retrieval.graph_global_retrieve import (
     retrieve_global_evidence,
 )
+from foundation.engine.provider.graph.domain_adapter import GraphDomainAdapter
+from foundation.engine.provider.graph.models import Entity, Relation, Source
 from tests.foundation.engine.provider.graph.storage_fake import InMemoryGraphStorage
 
 SRC = Source(doc_id="d1", chunk_id="c1", quote="韩立放出辟邪神雷灭掉了墨大夫")
@@ -30,14 +30,14 @@ def _setup_graph() -> GraphDomainAdapter:
 
 
 class _Hit:
-    def __init__(self, content: str, score: float, fields: Dict[str, Any]):
+    def __init__(self, content: str, score: float, fields: dict[str, Any]):
         self.content = content
         self.score = score
         self.custom_fields = fields
 
 
 class _Resp:
-    def __init__(self, results: List[_Hit]):
+    def __init__(self, results: list[_Hit]):
         self.results = results
 
 
@@ -47,7 +47,7 @@ class _FakeStore:
     def __init__(self, entity_hits=None, relation_hits=None):
         self.entity_hits = entity_hits or []
         self.relation_hits = relation_hits or []
-        self.queries: List[Dict[str, Any]] = []
+        self.queries: list[dict[str, Any]] = []
 
     def similarity_search(self, collection, vector, top_k=10, expr=None):
         self.queries.append({"collection": collection, "expr": expr})
@@ -59,12 +59,12 @@ class _FakeStore:
 
 
 class _KeywordService:
-    def __init__(self, result: Dict[str, List[str]] = None, raise_exc: Exception = None):
+    def __init__(self, result: dict[str, list[str]] = None, raise_exc: Exception = None):
         self.result = result if result is not None else {
             "ll_keywords": ["韩立"], "hl_keywords": ["击杀"],
         }
         self.raise_exc = raise_exc
-        self.calls: List[str] = []
+        self.calls: list[str] = []
 
     async def extract(self, query_text: str):
         self.calls.append(query_text)
@@ -73,7 +73,7 @@ class _KeywordService:
         return self.result
 
 
-async def _embed(texts: List[str]) -> List[List[float]]:
+async def _embed(texts: list[str]) -> list[list[float]]:
     return [[0.1, 0.2, 0.3, 0.4] for _ in texts]
 
 
@@ -129,7 +129,7 @@ async def test_keyword_failure_degrades_to_query_text():
         entity_hits=[_Hit("韩立（人物）", 0.9, {"ref_type": "entity", "ref_id": "e1"})],
     )
     kw = _KeywordService(raise_exc=RuntimeError("LLM 超时"))
-    embedded: List[List[str]] = []
+    embedded: list[list[str]] = []
 
     async def embed(texts):
         embedded.append(list(texts))

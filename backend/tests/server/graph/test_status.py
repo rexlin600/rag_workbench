@@ -21,8 +21,8 @@ from foundation.domains.graph.models.graph_build_state import GraphBuildState
 from foundation.domains.graph.services.state import build_state as build_state_service
 from foundation.engine.provider.graph.domain_adapter import GraphDomainAdapter
 from foundation.engine.provider.graph.models import Relation, Source
-from server.routers.graph import router as graph_router
 from server.bootstrap.errors import register_exception_handlers
+from server.routers.graph import router as graph_router
 from tests.foundation.engine.provider.graph.storage_fake import InMemoryGraphStorage
 
 SRC = Source(doc_id="doc-1", chunk_id="c1", quote="依据")

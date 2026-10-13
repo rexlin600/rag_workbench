@@ -17,10 +17,10 @@ S4 三路召回时 merge 落在中间列，左右侧路用 ell 汇入，避免�
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
-from foundation.domains.qa.schemas.retrieval_mode import MODE_MILESTONES, MODE_PATH_SETS
 from foundation.domains.qa.pipeline_steps import STEP_BY_ID
+from foundation.domains.qa.schemas.retrieval_mode import MODE_MILESTONES, MODE_PATH_SETS
 
 # ── 布局常量 ──────────────────────────────────────────────
 NODE_W = 256       # 节点宽度（须与 RagFlowNode.vue 一致）
@@ -63,14 +63,14 @@ S4_CHAIN_NODES = (
 # ── 节点元数据（id → 标题, VueFlow type）─────────────────
 # 标签与配色类型从步骤注册表派生；布局结构（分组/网格/连线）在本文件维护。
 # 契约测试保证两者的节点 id 集一致，新增检索路时只改注册表。
-NODE_META: Dict[str, Dict[str, str]] = {
+NODE_META: dict[str, dict[str, str]] = {
     sid: {"label": spec.label, "type": spec.kind} for sid, spec in STEP_BY_ID.items()
 }
 
 # ── 阶段分组 ──────────────────────────────────────────────
 # (id, 标题, 填充色, 边框色, 文字色, 行号, 列号, 节点网格)
 # __start__ / __end__ 作为独立节点，不放入分组
-GROUP_DEFS: List[Tuple[str, str, str, str, str, int, int, List[List[Optional[str]]]]] = [
+GROUP_DEFS: list[tuple[str, str, str, str, str, int, int, list[list[str | None]]]] = [
     ("S1", "① 配置解析",   "#f8fafc", "#cbd5e1", "#475569", 0, 0, [
         ["resolve_config"]
     ]),
@@ -101,7 +101,7 @@ GROUP_DEFS: List[Tuple[str, str, str, str, str, int, int, List[List[Optional[str
 
 # ── 边定义（文档用；运行时以 _build_edge_defs 为准）────────
 # (from, to, 标签|None, 是否虚线)  虚线 = 可选旁路
-EDGE_DEFS: List[Tuple[str, str, Optional[str], bool]] = [
+EDGE_DEFS: list[tuple[str, str, str | None, bool]] = [
     ("__start__",        "resolve_config",   None,         False),
     ("resolve_config",   "classify_intent",  None,         False),
     ("classify_intent",  "early_return",     "提前返回",   True),
@@ -145,7 +145,7 @@ RECALL_ALIGN_NODES = (
 )
 
 
-def _is_visible(nid: Optional[str], active_nodes: Optional[Dict[str, bool]]) -> bool:
+def _is_visible(nid: str | None, active_nodes: dict[str, bool] | None) -> bool:
     """配置开关是否启用该节点（未出现在 active_nodes 中视为启用）。"""
     if not nid:
         return False
@@ -154,7 +154,7 @@ def _is_visible(nid: Optional[str], active_nodes: Optional[Dict[str, bool]]) -> 
     return bool(active_nodes[nid])
 
 
-def _is_laid_out(nid: Optional[str], active_nodes: Optional[Dict[str, bool]]) -> bool:
+def _is_laid_out(nid: str | None, active_nodes: dict[str, bool] | None) -> bool:
     """拓扑是否占位：召回三路始终占位，其余跟开关走。"""
     if not nid:
         return False
@@ -164,8 +164,8 @@ def _is_laid_out(nid: Optional[str], active_nodes: Optional[Dict[str, bool]]) ->
 
 
 def _build_s4_node_rows(
-    active_nodes: Optional[Dict[str, bool]],
-) -> List[List[Optional[str]]]:
+    active_nodes: dict[str, bool] | None,
+) -> list[list[str | None]]:
     """按召回路径生成 S4 网格。
 
     稠密 / 稀疏 / 图三路在拓扑中始终占位（未启用灰显）；
@@ -184,10 +184,10 @@ def _build_s4_node_rows(
 
 
 def _filter_node_rows(
-    node_rows: List[List[Optional[str]]],
-    active_nodes: Optional[Dict[str, bool]],
-) -> List[List[Optional[str]]]:
-    rows: List[List[Optional[str]]] = []
+    node_rows: list[list[str | None]],
+    active_nodes: dict[str, bool] | None,
+) -> list[list[str | None]]:
+    rows: list[list[str | None]] = []
     for row in node_rows:
         filtered = [nid if _is_visible(nid, active_nodes) else None for nid in row]
         if not any(filtered):
@@ -199,8 +199,8 @@ def _filter_node_rows(
 
 
 def _iter_group_defs(
-    active_nodes: Optional[Dict[str, bool]] = None,
-) -> List[Tuple[str, str, str, str, str, int, int, List[List[Optional[str]]]]]:
+    active_nodes: dict[str, bool] | None = None,
+) -> list[tuple[str, str, str, str, str, int, int, list[list[str | None]]]]:
     groups = []
     for gid, title, fill, stroke, color, row, col, node_rows in GROUP_DEFS:
         if gid == "S4":
@@ -218,7 +218,7 @@ def _group_width(max_cols: int) -> int:
     return max_cols * NODE_W + (max_cols - 1) * NODE_GAP_X + GROUP_PAD_X * 2
 
 
-def _group_height(node_rows: List[List[Optional[str]]], extra_row_gap: int = 0) -> int:
+def _group_height(node_rows: list[list[str | None]], extra_row_gap: int = 0) -> int:
     """计算分组高度（含 padding）"""
     row_count = len(node_rows)
     if row_count <= 0:
@@ -228,8 +228,8 @@ def _group_height(node_rows: List[List[Optional[str]]], extra_row_gap: int = 0) 
 
 
 def _compute_layout(
-    active_nodes: Optional[Dict[str, bool]] = None,
-) -> Tuple[List[Dict[str, Any]], Dict[str, Dict[str, Any]]]:
+    active_nodes: dict[str, bool] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     """计算每个分组的 (x, y) 位置和每个节点的 (x, y) 位置。
 
     Returns:
@@ -262,16 +262,14 @@ def _compute_layout(
     col_widths = [0] * (max_col + 1)
     for info in group_info.values():
         c = info["col"]
-        if info["width"] > col_widths[c]:
-            col_widths[c] = info["width"]
+        col_widths[c] = max(col_widths[c], info["width"])
 
     # 3. 动态计算每一行的高度
     max_row = max(info["row"] for info in group_info.values())
     row_heights = [0] * (max_row + 1)
     for info in group_info.values():
         r = info["row"]
-        if info["height"] > row_heights[r]:
-            row_heights[r] = info["height"]
+        row_heights[r] = max(row_heights[r], info["height"])
 
     # 4. 计算行和列的起始坐标
     group_y_offset = 0
@@ -289,8 +287,8 @@ def _compute_layout(
         group_y_coords.append(current_y)
         current_y += h + ROW_GAP
 
-    groups: List[Dict[str, Any]] = []
-    node_positions: Dict[str, Dict[str, Any]] = {}
+    groups: list[dict[str, Any]] = []
+    node_positions: dict[str, dict[str, Any]] = {}
 
     for gid, info in group_info.items():
         row = info["row"]
@@ -362,7 +360,7 @@ def _compute_layout(
 
 # 边连线点硬编码映射字典，确保蛇形折行后走线规整
 # 召回汇入 merge 的 handle 按坐标动态决定（见 _merge_fan_in_handles）
-HANDLE_DEFS: Dict[Tuple[str, str], Tuple[str, str]] = {
+HANDLE_DEFS: dict[tuple[str, str], tuple[str, str]] = {
     ("__start__", "resolve_config"): ("s-right", "t-left"),
     ("resolve_config", "classify_intent"): ("s-right", "t-left"),
 
@@ -385,7 +383,7 @@ HANDLE_DEFS: Dict[Tuple[str, str], Tuple[str, str]] = {
 }
 
 
-def _fallback_handles(src_pos: Dict[str, Any], tgt_pos: Dict[str, Any]) -> Tuple[str, str]:
+def _fallback_handles(src_pos: dict[str, Any], tgt_pos: dict[str, Any]) -> tuple[str, str]:
     dx = tgt_pos["x"] - src_pos["x"]
     dy = tgt_pos["y"] - src_pos["y"]
     if abs(dx) >= abs(dy):
@@ -398,9 +396,9 @@ def _fallback_handles(src_pos: Dict[str, Any], tgt_pos: Dict[str, Any]) -> Tuple
 
 
 def _merge_fan_in_handles(
-    src_pos: Dict[str, Any],
-    tgt_pos: Dict[str, Any],
-) -> Tuple[str, str]:
+    src_pos: dict[str, Any],
+    tgt_pos: dict[str, Any],
+) -> tuple[str, str]:
     """召回节点 → merge：同列竖直，左侧进左柄，右侧进右柄。"""
     if abs(src_pos["x"] - tgt_pos["x"]) <= PLANE_EPS:
         return "s-bottom", "t-top"
@@ -409,7 +407,7 @@ def _merge_fan_in_handles(
     return "s-bottom", "t-right"
 
 
-LABEL_NUDGE: Dict[Tuple[str, str], Tuple[int, int]] = {
+LABEL_NUDGE: dict[tuple[str, str], tuple[int, int]] = {
     ("classify_intent", "early_return"): (-36, 0),
     ("classify_intent", "preload_memory"): (0, -22),
     ("vector_retrieve", "merge_results"): (-18, 8),
@@ -423,8 +421,8 @@ PLANE_EPS = 1
 def _edge_route(
     src: str,
     tgt: str,
-    src_pos: Dict[str, Any],
-    tgt_pos: Dict[str, Any],
+    src_pos: dict[str, Any],
+    tgt_pos: dict[str, Any],
 ) -> str:
     """同一水平面走水平直线，同一竖轴走垂直直线，否则直角折线。"""
     if (src, tgt) == ("early_return", "__end__"):
@@ -443,8 +441,8 @@ def _edge_route(
 
 
 def _build_edge_defs(
-    active_nodes: Optional[Dict[str, bool]],
-) -> List[Tuple[str, str, Optional[str], bool]]:
+    active_nodes: dict[str, bool] | None,
+) -> list[tuple[str, str, str | None, bool]]:
     """按当前启用节点生成边：未启用节点不占位，前后直连。
 
     召回三路（稠密/稀疏/图）在拓扑中始终保留：稀疏/图为虚线可选旁路。
@@ -456,7 +454,7 @@ def _build_edge_defs(
     def laid(nid: str) -> bool:
         return _is_laid_out(nid, active_nodes)
 
-    edges: List[Tuple[str, str, Optional[str], bool]] = [
+    edges: list[tuple[str, str, str | None, bool]] = [
         ("__start__", "resolve_config", None, False),
         ("resolve_config", "classify_intent", None, False),
         ("classify_intent", "early_return", "提前返回", True),
@@ -492,10 +490,10 @@ def _build_edge_defs(
 def _edge_visual_data(
     src: str,
     tgt: str,
-    src_pos: Optional[Dict[str, Any]] = None,
-    tgt_pos: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
-    data: Dict[str, Any] = {}
+    src_pos: dict[str, Any] | None = None,
+    tgt_pos: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    data: dict[str, Any] = {}
     nudge = LABEL_NUDGE.get((src, tgt))
     if nudge:
         data["nudgeX"] = float(nudge[0])
@@ -506,11 +504,11 @@ def _edge_visual_data(
 
 
 def build_flow_data(
-    active_nodes: Optional[Dict[str, bool]] = None,
-    disabled_reasons: Optional[Dict[str, str]] = None,
-    node_params: Optional[Dict[str, Dict[str, Any]]] = None,
-    llm_names: Optional[Dict[int, str]] = None,
-) -> Dict[str, Any]:
+    active_nodes: dict[str, bool] | None = None,
+    disabled_reasons: dict[str, str] | None = None,
+    node_params: dict[str, dict[str, Any]] | None = None,
+    llm_names: dict[int, str] | None = None,
+) -> dict[str, Any]:
     """构建 VueFlow 渲染所需的完整数据结构。
 
     Returns:
@@ -523,13 +521,13 @@ def build_flow_data(
     groups, node_positions = _compute_layout(active_nodes)
 
     # 模式归属反查：路径 → 包含该路径的模式名列表，作为节点徽标下发
-    path_modes: Dict[str, List[str]] = {}
+    path_modes: dict[str, list[str]] = {}
     for mode, paths in MODE_PATH_SETS.items():
         for path in paths:
             path_modes.setdefault(path, []).append(mode)
 
     # 组装业务节点
-    nodes: List[Dict[str, Any]] = []
+    nodes: list[dict[str, Any]] = []
     for nid, pos_info in node_positions.items():
         if not _is_laid_out(nid, active_nodes):
             continue
@@ -537,7 +535,7 @@ def build_flow_data(
         is_active = _is_visible(nid, active_nodes)
 
         # 副标题：参数 + 模型名
-        sub_parts: List[str] = []
+        sub_parts: list[str] = []
         if node_params:
             pmeta = node_params.get(nid, {})
             if pmeta.get("params"):
@@ -580,12 +578,12 @@ def build_flow_data(
         })
 
     # 组装边
-    edges: List[Dict[str, Any]] = []
+    edges: list[dict[str, Any]] = []
     for idx, (src, tgt, label, dashed) in enumerate(_build_edge_defs(active_nodes)):
         if src not in node_positions or tgt not in node_positions:
             continue
 
-        edge: Dict[str, Any] = {
+        edge: dict[str, Any] = {
             "id": f"e{idx}_{src}_{tgt}",
             "source": src,
             "target": tgt,

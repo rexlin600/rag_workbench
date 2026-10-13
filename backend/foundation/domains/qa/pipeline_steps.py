@@ -20,15 +20,15 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable, Dict, List, Optional
-
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
 
 # 进度回调：与既有 SSE progress 事件同形 (phase, status, detail)
-ProgressCallback = Callable[[str, str, Optional[str]], Awaitable[None]]
+ProgressCallback = Callable[[str, str, str | None], Awaitable[None]]
 
 
 def dig(cfg: Any, dotted: str, default: Any = None) -> Any:
@@ -58,16 +58,16 @@ class StepSpec:
     group: str = ""            # 拓扑分组 S1~S6；空 = 不占拓扑网格（纯执行步骤/伪节点）
     optional: bool = False     # 可选支路：计划按开路条件裁剪
     topology_only: bool = False  # 仅拓扑展示，不产生执行事件
-    lane: Optional[str] = None   # 并行泳道（稠密/稀疏/图同属 recall，并行召回）
+    lane: str | None = None   # 并行泳道（稠密/稀疏/图同属 recall，并行召回）
     # 检索路径原语（dense/sparse/graph_local/graph_global）：模式系统按
     # MODE_PATH_SETS[path] 决定开路；None = 非检索路径步骤，走 enabled_when。
-    path: Optional[str] = None
+    path: str | None = None
     # 开路条件谓词：入参为 retrieval 配置（DTO 或 dict），True 才进计划/事件
-    enabled_when: Optional[Callable[[Any], bool]] = None
+    enabled_when: Callable[[Any], bool] | None = None
 
 
 # 执行顺序即列表顺序；topology_only 条目按拓扑位置穿插。
-STEPS: List[StepSpec] = [
+STEPS: list[StepSpec] = [
     StepSpec(id="__start__", label="用户提问", kind="start", topology_only=True),
     StepSpec(id="resolve_config", label="解析配置", kind="config", group="S1"),
     StepSpec(id="classify_intent", label="意图分类", kind="intent", group="S2"),
@@ -138,16 +138,16 @@ STEPS: List[StepSpec] = [
 ]
 
 
-STEP_BY_ID: Dict[str, StepSpec] = {spec.id: spec for spec in STEPS}
+STEP_BY_ID: dict[str, StepSpec] = {spec.id: spec for spec in STEPS}
 
 
-EXECUTION_STEP_IDS: List[str] = [spec.id for spec in STEPS if not spec.topology_only]
+EXECUTION_STEP_IDS: list[str] = [spec.id for spec in STEPS if not spec.topology_only]
 
 
 def build_pipeline_plan(
     resolved: Any,
-    mode_ctx: Optional[Dict[str, Any]] = None,
-) -> List[Dict[str, Any]]:
+    mode_ctx: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     """由已解析的 QA 配置生成本次请求的执行计划（SSE pipeline_plan 事件载荷）。
 
     计划只包含当前执行链真实会走的步骤；rerank 还要求配置了可用的 rerank 模型。
@@ -157,7 +157,7 @@ def build_pipeline_plan(
     retrieval = dig(resolved, "retrieval_config", resolved)
     rerank_ready = dig(resolved, "rerank_model", None) is not None
     mode_paths = (mode_ctx or {}).get("mode_paths")
-    plan: List[Dict[str, Any]] = []
+    plan: list[dict[str, Any]] = []
     for spec in STEPS:
         if spec.topology_only:
             continue
@@ -183,16 +183,16 @@ class PipelineTraceRecorder:
       其中 ``data`` 携带步骤级结构化信息（如图检索的 hops / block_count）。
     """
 
-    def __init__(self, progress_callback: Optional[ProgressCallback] = None):
+    def __init__(self, progress_callback: ProgressCallback | None = None):
         self._callback = progress_callback
-        self._records: Dict[str, Dict[str, Any]] = {}
-        self._order: List[str] = []
+        self._records: dict[str, dict[str, Any]] = {}
+        self._order: list[str] = []
 
     def detach(self) -> None:
         """停止转发（流式路径在 prepare 结束后改由生成器直接 yield 事件）。"""
         self._callback = None
 
-    async def emit_plan(self, plan: List[Dict[str, Any]]) -> None:
+    async def emit_plan(self, plan: list[dict[str, Any]]) -> None:
         """转发本次请求的执行计划（SSE ``pipeline_plan`` 事件，detail 为 JSON 串）。"""
         if self._callback is not None:
             import json
@@ -202,8 +202,8 @@ class PipelineTraceRecorder:
             )
 
     async def start(
-        self, step_id: str, detail: Optional[str] = None
-    ) -> Dict[str, Optional[str]]:
+        self, step_id: str, detail: str | None = None
+    ) -> dict[str, str | None]:
         if step_id not in STEP_BY_ID:
             logger.warning("[执行链路] 未注册的步骤 id=%s（请在 pipeline_steps.STEPS 登记）", step_id)
         rec = self._records.get(step_id)
@@ -222,11 +222,11 @@ class PipelineTraceRecorder:
     async def end(
         self,
         step_id: str,
-        detail: Optional[str] = None,
+        detail: str | None = None,
         *,
         status: str = "ok",
-        data: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Optional[str]]:
+        data: dict[str, Any] | None = None,
+    ) -> dict[str, str | None]:
         """结束一个步骤。``status`` 仅限关键字传参（ok / error / 图检索失败等
         文案一律走 ``detail``），避免 ``end(id, 文案)`` 误把文案写进状态。"""
         rec = self._records.get(step_id)
@@ -246,7 +246,7 @@ class PipelineTraceRecorder:
             rec["data"] = {**(rec.get("data") or {}), **data}
         # SSE 状态词汇：ok → end；error 原样透出，前端渲染错误态
         sse_status = "end" if status == "ok" else status
-        payload: Dict[str, Optional[str]] = {
+        payload: dict[str, str | None] = {
             "phase": step_id, "status": sse_status, "detail": detail,
         }
         if sse_status == "end" and rec["elapsed_ms"]:
@@ -255,9 +255,9 @@ class PipelineTraceRecorder:
             await self._callback(step_id, sse_status, detail)
         return payload
 
-    def steps(self) -> List[Dict[str, Any]]:
+    def steps(self) -> list[dict[str, Any]]:
         """输出 pipeline_trace 明细（与 PipelineTraceStep 字段对齐）。"""
-        out: List[Dict[str, Any]] = []
+        out: list[dict[str, Any]] = []
         for step_id in self._order:
             rec = self._records[step_id]
             spec = STEP_BY_ID.get(step_id)

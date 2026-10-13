@@ -39,6 +39,7 @@ _DEFAULT_EMBED_DIMENSION = 1024
 _LLM_SELECT = text(
     """
     SELECT id, provider, model_name, base_url, api_key_env,
+           credential_id, api_key_cipher,
            default_parameters, provider_extra, extra_headers,
            supports_streaming, supports_reasoning
     FROM cfg_llm_config
@@ -48,7 +49,8 @@ _LLM_SELECT = text(
 _EMBED_SELECT = text(
     """
     SELECT id, provider, model_name, is_local, dimensions, max_input_length,
-           tokenizer_path, base_url, api_key_env, model_config_extra
+           tokenizer_path, base_url, api_key_env, credential_id, api_key_cipher,
+           model_config_extra
     FROM cfg_embedding_config
     WHERE id = :config_id AND deleted_flag = false AND is_enabled = true
     """
@@ -56,7 +58,7 @@ _EMBED_SELECT = text(
 _RERANK_SELECT = text(
     """
     SELECT id, provider, model_name, base_url, tokenizer_path,
-           parameters, score_min, score_max
+           parameters, score_min, score_max, credential_id, api_key_cipher
     FROM cfg_rerank_config
     WHERE id = :config_id AND deleted_flag = false AND is_enabled = true
     """
@@ -76,6 +78,8 @@ def _llm_row_to_view(row: Any) -> SimpleNamespace:
         model_name=row.model_name,
         base_url=row.base_url,
         api_key_env=row.api_key_env,
+        credential_id=getattr(row, "credential_id", None),
+        api_key_cipher=getattr(row, "api_key_cipher", None),
         default_parameters=dict(row.default_parameters or {}),
         provider_extra=dict(row.provider_extra or {}),
         extra_headers=dict(row.extra_headers) if row.extra_headers else None,
@@ -100,6 +104,8 @@ def _embed_row_to_config(row: Any) -> SimpleNamespace:
         "tokenizer_path": row.tokenizer_path,
         "base_url": row.base_url,
         "api_key_env": row.api_key_env,
+        "credential_id": getattr(row, "credential_id", None),
+        "api_key_cipher": getattr(row, "api_key_cipher", None),
     }
     view = SimpleNamespace(id=row.id, provider=row.provider, model_name=row.model_name)
     return view, model_config
@@ -116,6 +122,10 @@ def _rerank_row_to_config(row: Any) -> tuple[SimpleNamespace, dict[str, Any]]:
         model_config["base_url"] = row.base_url
     if row.tokenizer_path:
         model_config["tokenizer_path"] = row.tokenizer_path
+    if getattr(row, "credential_id", None):
+        model_config["credential_id"] = row.credential_id
+    if getattr(row, "api_key_cipher", None):
+        model_config["api_key_cipher"] = row.api_key_cipher
     if row.parameters:
         model_config["parameters"] = row.parameters
     if row.score_min is not None:

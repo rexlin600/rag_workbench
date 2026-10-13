@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import select
 
 import foundation.domains.qa.services.qa_answer_service as qa_answer_service_module
+from foundation.contracts.types import LibraryRef
 from foundation.domains.ai_config.models.llm_config import LLMConfig
 from foundation.domains.qa.models.chat_session import ChatMessage
 from foundation.domains.qa.schemas.chat.dto.document_qa_dto import DocumentQAStats
@@ -101,7 +102,10 @@ def stub_engine(monkeypatch):
 
 
 def _answer_body(**overrides) -> dict:
-    body = {"question": "什么是 GraphRAG？", "library_ids": [1]}
+    body = {
+        "question": "什么是 GraphRAG？",
+        "libraries": [{"provider": "Milvus", "db": "qa_db", "collection": "qa_docs"}],
+    }
     body.update(overrides)
     return body
 
@@ -282,10 +286,15 @@ async def test_engine_error_chunk_maps_to_failed(client, seed_active_config, see
 
 async def test_pre_flight_unknown_library_422(client, seed_active_config, seed_library):
     resp = await client.post(
-        "/qa/answers", json=_answer_body(library_ids=[999]), headers={"Accept": "application/json"}
+        "/qa/answers",
+        json=_answer_body(
+            libraries=[{"provider": "Milvus", "db": "qa_db", "collection": "nope"}]
+        ),
+        headers={"Accept": "application/json"},
     )
     assert resp.status_code == 422
     assert resp.json()["code"] == "invalid_request"
+    assert "Milvus::qa_db::nope" in resp.json()["message"]
 
 
 async def test_pre_flight_no_library_422(client, seed_active_config):
@@ -394,21 +403,24 @@ async def test_preset_resolution_and_model_override(
     assert preset_resp.status_code == 200
     preset_id = preset_resp.json()["id"]
 
-    # 知识库由请求 library_ids 指定（模版不再绑定具体库）；检索配置来自模版
+    # 知识库由请求 libraries 组合标识指定（模版不再绑定具体库）；检索配置来自模版
     resp = await client.post(
         "/qa/answers",
         json={
             "question": "什么是 GraphRAG？",
             "preset_id": preset_id,
-            "library_ids": [second_lib.id, 1],
+            "libraries": [
+                {"provider": "Milvus", "db": "qa_db", "collection": "qa_docs_2"},
+                {"provider": "Milvus", "db": "qa_db", "collection": "qa_docs"},
+            ],
         },
         headers={"Accept": "application/json"},
     )
     assert resp.status_code == 200
     request = stub_engine.requests[-1]
-    # 请求库按 ID 升序取主集合，其余作为副集合并行召回
-    assert request.collection_name == "qa_docs"
-    assert request.collection_names == ["qa_docs_2"]
+    # 主集合按请求顺序取第一个命中，其余作为副集合并行召回
+    assert request.collection_name == "qa_docs_2"
+    assert request.collection_names == ["qa_docs"]
     # 检索节 + 上下文节按 D3 合并进旧引擎覆盖
     assert request.retrieval_overrides["retrieve_n"] == 60
     assert request.retrieval_overrides["retrieval_mode"] == "graph"
@@ -449,7 +461,10 @@ async def test_stream_cancels_on_disconnect_and_persists_partial(
     stub_engine.qa_stream = _endless_chunks
 
     async with session_factory() as db:
-        payload = QaAnswerRequest(question="长问题", library_ids=[1])
+        payload = QaAnswerRequest(
+            question="长问题",
+            libraries=[LibraryRef(provider="Milvus", db="qa_db", collection="qa_docs")],
+        )
         target = await resolve_answer_target(db, payload)
         session_id, _ = await ensure_session(db, payload)
         fake_request = _FakeRequest(disconnect_after=0)
@@ -492,7 +507,10 @@ async def test_stream_persists_canceled_on_task_cancellation(
     stub_engine.qa_stream = _slow_chunks
 
     async with session_factory() as db:
-        payload = QaAnswerRequest(question="取消问题", library_ids=[1])
+        payload = QaAnswerRequest(
+            question="取消问题",
+            libraries=[LibraryRef(provider="Milvus", db="qa_db", collection="qa_docs")],
+        )
         target = await resolve_answer_target(db, payload)
         session_id, _ = await ensure_session(db, payload)
         fake_request = _FakeRequest(disconnect_after=10**6)

@@ -66,6 +66,7 @@ async def healthz() -> JSONResponse:
     summary="就绪探针（DB + Redis 短超时检查，失败标注 degraded）",
     operation_id="getReadiness",
     response_model=None,
+    include_in_schema=False,
     responses={"200": {"description": "就绪或降级（见 checks 标注）"}},
 )
 async def readyz() -> JSONResponse:

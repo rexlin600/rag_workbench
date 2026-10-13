@@ -30,8 +30,8 @@ from foundation.domains.ai_config.models.rerank_config import RerankConfig
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.domains.ai_config.models.web_search_config import WebSearchConfig
 from foundation.infra.database import get_session
-from server.routers.model_management import router as model_management_router
 from server.bootstrap.errors import register_exception_handlers
+from server.routers.model_management import router as model_management_router
 
 
 @compiles(JSONB, "sqlite")

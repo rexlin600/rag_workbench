@@ -7,6 +7,17 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class DisplayConfig(BaseModel):
+    """展示配置（P1-10）：图谱探索页类型颜色/形状，入库跨设备一致。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    color: str | None = Field(None, description="节点/边颜色（CSS 颜色值）")
+    shape: Literal["circle", "rect", "diamond", "triangle", "none"] | None = Field(
+        None, description="节点形状；关系类型为 none"
+    )
+
+
 class GraphVocabularyItem(BaseModel):
     """图谱词表项（draft additionalProperties=true：examples/pack 等扩展字段透传）。"""
 
@@ -20,6 +31,7 @@ class GraphVocabularyItem(BaseModel):
     origin: str
     enabled: bool
     status: Literal["observed", "promoted", "deprecated"]
+    display_config: DisplayConfig | None = None
 
 
 class GraphSchemaTypeUpsert(BaseModel):
@@ -37,6 +49,7 @@ class GraphSchemaTypeUpsert(BaseModel):
     pack: str = "base"
     required: bool = False
     sort_order: int = 0
+    display_config: DisplayConfig | None = None
 
 
 class VocabularyStatusPatch(BaseModel):

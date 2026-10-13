@@ -119,3 +119,31 @@ async def test_list_providers_mode_filter(client):
         assert p["models"], f"{p['value']} 在 embedding 类型下必须有模型"
         assert all(m["type"] == "embedding" for m in p["models"])
         assert "api_base" in p
+
+
+async def test_cost_unit_normalized_per_1m(client):
+    """成本 $/1M 单源（决策 #5）：出参统一为 $/1M，per-token ×1e6，$/1M 直值原样。"""
+    from foundation.domains.ai_config.services.catalog_sync_service import (
+        _cost_per_1m,
+    )
+
+    # $/1M 直值：原样透出
+    direct = _cost_per_1m({"cost": {"input": 2.5, "output": 7.5, "cache_read": 0.5}})
+    assert direct == {
+        "input_per_1m": 2.5, "output_per_1m": 7.5, "cache_read_per_1m": 0.5,
+    }
+    # per-token：×1e6 换算（v<0.001 判定）
+    per_token = _cost_per_1m({"cost": {"input": 2.5e-6, "output": 7.5e-6, "cache_read": 5e-7}})
+    assert per_token["input_per_1m"] == 2.5
+    assert per_token["output_per_1m"] == 7.5
+    assert per_token["cache_read_per_1m"] == 0.5
+    # 无 cost / 缺字段 → None
+    assert _cost_per_1m({}) is None
+    assert _cost_per_1m({"cost": {"input": 1}}) is None
+
+    # 接口出参：内置目录带 cost 的条目必须是 CatalogModelCost 形状且量级为 $/1M
+    resp = await client.get("/models/detail", params={"model_key": "anthropic/claude-opus-5"})
+    assert resp.status_code == 200
+    cost = resp.json()["cost"]
+    assert set(cost) == {"input_per_1m", "output_per_1m", "cache_read_per_1m"}
+    assert 0 < cost["input_per_1m"] < 1000

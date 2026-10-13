@@ -22,8 +22,8 @@ from foundation.domains.pipeline.models.document_loader import DocumentLoader
 from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
 from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
 from foundation.infra.database import get_session
-from server.routers.pipeline import router as pipeline_router
 from server.bootstrap.errors import register_exception_handlers
+from server.routers.pipeline import router as pipeline_router
 
 _TABLES = [
     JobRow.__table__,

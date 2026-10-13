@@ -54,6 +54,45 @@ def _load_builtin_docs() -> tuple[dict[str, Any], dict[str, list[dict[str, Any]]
     return providers_doc.get("providers", {}), models_doc.get("providers", {})
 
 
+def _cost_per_1m(pricing_raw: dict[str, Any]) -> dict[str, Any] | None:
+    """原始计费快照 → $/1M 单源出参（用户决策 #5）。
+
+    口径判断：v < 0.001 视为 per-token（×1e6），否则已是 $/1M 直值。
+    """
+    cost = pricing_raw.get("cost")
+    if not isinstance(cost, dict):
+        return None
+    raw_input = cost.get("input")
+    raw_output = cost.get("output")
+    if raw_input is None or raw_output is None:
+        return None
+    try:
+        unit_input, unit_output = float(raw_input), float(raw_output)
+    except (TypeError, ValueError):
+        return None
+    per_token = max(abs(unit_input), abs(unit_output)) < 0.001
+    factor = 1_000_000 if per_token else 1.0
+
+    def _conv(key: str) -> float | None:
+        v = cost.get(key)
+        if v is None:
+            return None
+        try:
+            return float(v) * factor
+        except (TypeError, ValueError):
+            return None
+
+    converted = _conv("input")
+    converted_out = _conv("output")
+    if converted is None or converted_out is None:
+        return None
+    return {
+        "input_per_1m": converted,
+        "output_per_1m": converted_out,
+        "cache_read_per_1m": _conv("cache_read"),
+    }
+
+
 def to_catalog_item(row: ModelCatalog) -> CatalogModelItem:
     """目录快照行 → CatalogModel 出参。"""
     model_name = row.model_key.split("/", 1)[1] if "/" in row.model_key else row.model_key
@@ -70,7 +109,7 @@ def to_catalog_item(row: ModelCatalog) -> CatalogModelItem:
         context_window=row.context_window,
         max_output_tokens=row.max_output_tokens,
         dimension=row.output_vector_size,
-        cost=pricing_raw.get("cost"),
+        cost=_cost_per_1m(pricing_raw),
         # 目录 `source` 出参为参数文档出处；快照表的 provenance 作为兜底
         source=str(pricing_raw.get("source") or row.source or ""),
         capabilities={

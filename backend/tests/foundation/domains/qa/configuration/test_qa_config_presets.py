@@ -1,10 +1,10 @@
 """检索预设（preset）注册表单测：幻觉敏感 preset 默认 mix 的产品化契约。"""
+from foundation.domains.qa.schemas.dto.qa_config_sections_dto import (
+    RetrievalConfig,
+)
 from foundation.domains.qa.services.qa_config_presets import (
     BUILTIN_RETRIEVAL_PRESETS,
     list_retrieval_presets,
-)
-from foundation.domains.qa.schemas.dto.qa_config_sections_dto import (
-    RetrievalConfig,
 )
 
 

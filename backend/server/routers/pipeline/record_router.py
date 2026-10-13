@@ -18,13 +18,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.infra.database import get_session
 from foundation.infra.logger import setup_logger
+from server.bootstrap.errors import conflict, not_found
 from server.routers.pipeline.schemas import (
     PipelineRecord,
     PipelineRecordPage,
     RecordContent,
     default_error_responses,
 )
-from server.bootstrap.errors import conflict, not_found
 from server.web.pagination import Page, PaginationParams, pagination_deps
 from server.web.sse import SseEvent, sse_response
 

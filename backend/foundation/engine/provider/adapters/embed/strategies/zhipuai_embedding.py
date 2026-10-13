@@ -32,8 +32,11 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
         try:
             from zai import ZhipuAiClient
             self.ZhipuAiClient = ZhipuAiClient
-            # 从环境变量获取 API Key
-            api_key = os.getenv("ZHIPUAI_API_KEY")
+            # R2 决策 #12：凭据优先链（credential_id → api_key_cipher →
+            # api_key_env → provider 默认 ZHIPUAI_API_KEY），不再直接 os.getenv
+            from foundation.engine.provider.credentials import resolve_runtime_api_key
+
+            api_key = resolve_runtime_api_key({"provider": "zhipu", **(model_config or {})})
             if api_key:
                 api_key = api_key.strip()
                 if api_key:
@@ -54,8 +57,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
                     self.logger.warning("API Key 为空字符串")
             else:
                 self.logger.warning(
-                    "未设置 API Key 环境变量。请设置环境变量：\n"
-                    "  - ZHIPUAI_API_KEY"
+                    "未能解析 API Key（凭据链未命中且环境变量 ZHIPUAI_API_KEY 未设置）"
                 )
         except ImportError:
             self.logger.error("未安装 zai-sdk 库，无法使用智谱 AI 嵌入策略")

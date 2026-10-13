@@ -1,6 +1,6 @@
 """graph_global 双层关键词抽取单测：解析/归一/缓存命中/fail-open。"""
 from types import SimpleNamespace
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import pytest
 
@@ -18,9 +18,9 @@ class _Resp:
 class _FakeRunnable:
     """记录调用并返回预设内容；可注入异常模拟 LLM 失败。"""
 
-    last_calls: List[Any] = []
-    responses: List[Any] = []
-    raise_exc: Optional[Exception] = None
+    last_calls: list[Any] = []
+    responses: list[Any] = []
+    raise_exc: Exception | None = None
 
     def __init__(self, llm_config, fresh_model=True, runtime_params=None):
         pass
@@ -39,9 +39,9 @@ class _FakeRunnable:
 
 
 class _FakeCache:
-    def __init__(self, stored: Optional[Dict[str, Any]] = None):
+    def __init__(self, stored: dict[str, Any] | None = None):
         self.stored = stored
-        self.puts: List[tuple] = []
+        self.puts: list[tuple] = []
 
     async def get(self, scene, model_identity, prompt):
         return self.stored

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from foundation.domains.graph.services.build.extract import parse_llm_json
 
@@ -39,7 +39,7 @@ DEFAULT_KEYWORD_EXTRACT_SYSTEM = (
 DEFAULT_KEYWORD_EXTRACT_USER = "用户问题：{{question}}\n\n抽取两组检索关键词。"
 
 
-def _normalize_keywords(raw: Any) -> List[str]:
+def _normalize_keywords(raw: Any) -> list[str]:
     """字符串/列表归一为去空去重的关键词列表，上限 6 个。"""
     if isinstance(raw, str):
         items = [p.strip() for p in raw.replace("，", ",").replace("、", ",").split(",")]
@@ -47,7 +47,7 @@ def _normalize_keywords(raw: Any) -> List[str]:
         items = [str(p).strip() for p in raw]
     else:
         items = []
-    out: List[str] = []
+    out: list[str] = []
     for item in items:
         if item and item not in out:
             out.append(item)
@@ -60,9 +60,9 @@ class GraphKeywordService:
     def __init__(
         self,
         llm_config: Any,
-        llm_parameters: Optional[Dict[str, Any]] = None,
-        template_system: Optional[str] = None,
-        template_user: Optional[str] = None,
+        llm_parameters: dict[str, Any] | None = None,
+        template_system: str | None = None,
+        template_user: str | None = None,
         cache: Any = None,
     ):
         self.llm_config = llm_config
@@ -81,7 +81,7 @@ class GraphKeywordService:
         user = render_template(22, self.template_user, question=query_text)
         return system, user
 
-    async def extract(self, query_text: str) -> Dict[str, List[str]]:
+    async def extract(self, query_text: str) -> dict[str, list[str]]:
         """抽取 {"ll_keywords", "hl_keywords"}；任何失败返回空 dict（fail-open）。"""
         text = (query_text or "").strip()
         if not text:
@@ -96,12 +96,14 @@ class GraphKeywordService:
                     "hl_keywords": _normalize_keywords(cached.get("hl_keywords")),
                 }
 
-        from foundation.engine.provider.adapters.llm.factory import split_runtime_overrides
+        from foundation.engine.provider.adapters.llm.factory import (
+            split_runtime_overrides,
+        )
         from foundation.engine.provider.adapters.llm.runnable import LLMRunnable
 
         defaults, provider_extra, extra_headers = split_runtime_overrides(self.llm_parameters)
         defaults = {**defaults, "response_format": {"type": "json_object"}}
-        runtime_overrides: Dict[str, Any] = {"default_parameters": defaults}
+        runtime_overrides: dict[str, Any] = {"default_parameters": defaults}
         if provider_extra:
             runtime_overrides["provider_extra"] = provider_extra
         if extra_headers:
@@ -143,9 +145,9 @@ class GraphKeywordService:
 async def resolve_graph_keywords_config(
     session,
     *,
-    llm_config_id: Optional[int] = None,
-    template_id: Optional[int] = None,
-) -> Dict[str, Any]:
+    llm_config_id: int | None = None,
+    template_id: int | None = None,
+) -> dict[str, Any]:
     """解析关键词抽取场景配置：任务/请求参数 > fast_llm_config.graph_keywords >
     graph_extract（模型回退）> 内置默认。返回 {llm_record, template, llm_parameters}。
     """
@@ -163,8 +165,8 @@ async def resolve_graph_keywords_config(
         await session.execute(
             select(QAConfigDefaults)
             .where(
-                QAConfigDefaults.deleted_flag == False,  # noqa: E712
-                QAConfigDefaults.is_active == True,  # noqa: E712
+                QAConfigDefaults.deleted_flag == False,
+                QAConfigDefaults.is_active == True,
             )
             .order_by(QAConfigDefaults.updated_at.desc())
             .limit(1)
@@ -190,7 +192,7 @@ async def resolve_graph_keywords_config(
             await session.execute(
                 select(LLMConfig).where(
                     LLMConfig.id == eff_llm_id,
-                    LLMConfig.deleted_flag == False,  # noqa: E712
+                    LLMConfig.deleted_flag == False,
                 )
             )
         ).scalar_one_or_none()
@@ -200,7 +202,7 @@ async def resolve_graph_keywords_config(
             await session.execute(
                 select(PromptTemplate).where(
                     PromptTemplate.id == eff_template_id,
-                    PromptTemplate.deleted_flag == False,  # noqa: E712
+                    PromptTemplate.deleted_flag == False,
                 )
             )
         ).scalar_one_or_none()

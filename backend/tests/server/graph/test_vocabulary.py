@@ -16,8 +16,8 @@ from sqlalchemy.orm import sessionmaker
 from sqlmodel import SQLModel
 
 from foundation.domains.graph.models.graph_schema_type import GraphSchemaType
-from server.routers.graph import router as graph_router
 from server.bootstrap.errors import register_exception_handlers
+from server.routers.graph import router as graph_router
 
 
 @pytest.fixture
@@ -138,3 +138,40 @@ async def test_vocabulary_defaults_from_ontology(client, sync_db):
     kinds = {it["kind"] for it in items}
     assert kinds == {"entity", "relation"}
     assert all(it["origin"] == "preset" and it["enabled"] for it in items)
+
+
+async def test_vocabulary_display_config_roundtrip(client, sync_db):
+    """display_config 往返（P1-10 / 决策 #9）：upsert 入库 → 列表出参 → PATCH 兼容。"""
+    resp = await client.post(
+        "/api/v1/graph/vocabulary",
+        json={
+            "kind": "entity",
+            "label": "灵石",
+            "display_config": {"color": "#ff8800", "shape": "diamond"},
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    item = resp.json()
+    assert item["display_config"] == {"color": "#ff8800", "shape": "diamond"}
+
+    # 列表出参带 display_config
+    resp = await client.get("/api/v1/graph/vocabulary")
+    found = next(it for it in resp.json() if it["label"] == "灵石")
+    assert found["display_config"]["color"] == "#ff8800"
+
+    # PATCH status 链路：display_config 保留
+    resp = await client.patch(
+        f"/api/v1/graph/vocabulary/{item['id']}/status", json={"status": "promoted"}
+    )
+    assert resp.json()["display_config"]["shape"] == "diamond"
+
+    # 无 display_config 的词条出参为 null；非法形状 → 422
+    resp = await client.post(
+        "/api/v1/graph/vocabulary", json={"kind": "entity", "label": "凡人"}
+    )
+    assert resp.json()["display_config"] is None
+    resp = await client.post(
+        "/api/v1/graph/vocabulary",
+        json={"kind": "entity", "label": "非法", "display_config": {"shape": "hex"}},
+    )
+    assert resp.status_code == 422

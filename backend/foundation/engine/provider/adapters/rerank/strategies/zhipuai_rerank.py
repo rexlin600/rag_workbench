@@ -3,7 +3,6 @@
 实现智谱 AI 的重排序功能
 """
 
-import os
 from typing import Any
 
 import httpx
@@ -23,11 +22,16 @@ class ZhipuRerankStrategy(BaseRerankStrategy):
     def __init__(self, provider: str, model_name: str, model_config: dict[str, Any]):
         super().__init__(provider, model_name, model_config)
 
-        api_key = os.getenv("ZHIPUAI_API_KEY")
+        # R2 决策 #12：凭据优先链（credential_id → api_key_cipher →
+        # api_key_env → provider 默认 ZHIPUAI_API_KEY），不再直接 os.getenv
+        from foundation.engine.provider.credentials import resolve_runtime_api_key
+
+        api_key = resolve_runtime_api_key({"provider": "zhipu", **(model_config or {})})
 
         if not api_key:
             raise ValueError(
-                "智谱 AI Rerank 需要 API Key。请设置环境变量：\n"
+                "智谱 AI Rerank 需要 API Key。请绑定凭据（credential_id / api_key_cipher）"
+                "或设置环境变量：\n"
                 "  - ZHIPUAI_API_KEY"
             )
 

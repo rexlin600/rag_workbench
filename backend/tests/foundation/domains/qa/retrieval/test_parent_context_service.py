@@ -268,7 +268,9 @@ class TestTokenBudget:
 
 class TestRerankItems:
     async def test_rerank_result_items_supported(self, fake_redis):
-        from foundation.domains.qa.services.retrieval.search_types import RerankResultItem
+        from foundation.domains.qa.services.retrieval.search_types import (
+            RerankResultItem,
+        )
 
         item = RerankResultItem(
             id="c1",

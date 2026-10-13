@@ -9,6 +9,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from foundation.domains.qa.pipeline_steps import (
+    STEPS,
+    build_pipeline_plan,
+)
 from foundation.domains.qa.schemas.retrieval_mode import (
     DEFAULT_RETRIEVAL_MODE,
     MODE_MILESTONES,
@@ -18,11 +22,6 @@ from foundation.domains.qa.schemas.retrieval_mode import (
     mode_availability,
     normalize_retrieval_mode,
 )
-from foundation.domains.qa.pipeline_steps import (
-    STEPS,
-    build_pipeline_plan,
-)
-
 
 # ── 不变式 1：模式路径 ⊆ 注册表 ─────────────────────────────────────────────
 
@@ -210,9 +209,9 @@ def _cfg_ns():
 
 
 def _build(mode_paths):
-    from foundation.domains.qa.services.chat.qa_service import DocumentQAService
-
     from types import SimpleNamespace as NS
+
+    from foundation.domains.qa.services.chat.qa_service import DocumentQAService
     rerank_model = NS(provider="Alibaba", model_name="qwen3-rerank")
     return DocumentQAService._build_search_request(
         None, _req_ns(), _cfg_ns(), "q", rerank_model, mode_paths=mode_paths

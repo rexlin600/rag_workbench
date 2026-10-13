@@ -7,18 +7,21 @@ import logging
 import os
 import time
 import weakref
-from typing import Any, Dict, List, Optional, Union
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.infra.rate_limit import get_process_semaphore_pool
-from foundation.engine.provider.adapters.embed.factory import EmbeddingStrategyFactory
-from foundation.engine.provider.adapters.embed.query_executor import run_query_embedding
-from foundation.engine.provider.adapters.rerank.factory import RerankStrategyFactory
-from foundation.engine.retrieval.sparse import _tokenize, pick_quota_terms
-from foundation.engine.provider.vector.factory import VectorSearchStrategyFactory
+from foundation.domains.ai_config.services.embedding_config_crud_service import (
+    EmbeddingConfigCRUDService,
+)
+from foundation.domains.ai_config.services.vector_database_crud_service import (
+    VectorDatabaseCRUDService,
+)
 from foundation.domains.qa.pipeline_steps import PipelineTraceRecorder
-from foundation.domains.qa.services.retrieval.rrf import merge_required_candidates, rrf_fuse
+from foundation.domains.qa.services.retrieval.rrf import (
+    merge_required_candidates,
+    rrf_fuse,
+)
 from foundation.domains.qa.services.retrieval.search_types import (
     RerankResultItem,
     RerankSearchResponseData,
@@ -26,12 +29,12 @@ from foundation.domains.qa.services.retrieval.search_types import (
     VectorSearchResponseData,
     VectorSearchResultItem,
 )
-from foundation.domains.ai_config.services.embedding_config_crud_service import (
-    EmbeddingConfigCRUDService,
-)
-from foundation.domains.ai_config.services.vector_database_crud_service import (
-    VectorDatabaseCRUDService,
-)
+from foundation.engine.provider.adapters.embed.factory import EmbeddingStrategyFactory
+from foundation.engine.provider.adapters.embed.query_executor import run_query_embedding
+from foundation.engine.provider.adapters.rerank.factory import RerankStrategyFactory
+from foundation.engine.provider.vector.factory import VectorSearchStrategyFactory
+from foundation.engine.retrieval.sparse import _tokenize, pick_quota_terms
+from foundation.infra.rate_limit import get_process_semaphore_pool
 from foundation.utils.parameter_util import parameters_to_dict
 
 logger = logging.getLogger(__name__)
@@ -102,9 +105,9 @@ def _get_session_lock(session: AsyncSession) -> asyncio.Lock:
 def _raw_to_items(
     raw_results,
     request: SimilaritySearchRequest,
-) -> List[VectorSearchResultItem]:
+) -> list[VectorSearchResultItem]:
     """将向量库原始命中转为检索条目，并按需丢掉父块。"""
-    results: List[VectorSearchResultItem] = []
+    results: list[VectorSearchResultItem] = []
     dropped = 0
     for r in getattr(raw_results, "results", []) or []:
         custom_fields = r.custom_fields if hasattr(r, "custom_fields") else {}
@@ -145,14 +148,14 @@ def _embed_config_from_record(emb_record) -> dict:
     }
 
 
-def _source_counts(items: List[VectorSearchResultItem]) -> Dict[str, int]:
+def _source_counts(items: list[VectorSearchResultItem]) -> dict[str, int]:
     """按召回来源统计条数（漏斗归因：vector / sparse / graph）。
 
     图检索块由 graph_retrieve 打 ``source=graph`` 标记；稀疏配额保底块带
     ``sparse_quota_term``；其余视为向量路命中。融合分不出身的条目计入
     ``unknown``，正常双路 RRF 命中均可归到 vector/sparse。
     """
-    counts: Dict[str, int] = {}
+    counts: dict[str, int] = {}
     for item in items:
         fields = item.custom_fields or {}
         if str(item.id).startswith("graph:") or fields.get("source") == "graph":
@@ -167,10 +170,10 @@ def _source_counts(items: List[VectorSearchResultItem]) -> Dict[str, int]:
 
 async def search(
     request: SimilaritySearchRequest,
-    session: Optional[AsyncSession] = None,
-    recorder: Optional[PipelineTraceRecorder] = None,
-    must_recall_items: Optional[List[VectorSearchResultItem]] = None,
-) -> Union[VectorSearchResponseData, RerankSearchResponseData]:
+    session: AsyncSession | None = None,
+    recorder: PipelineTraceRecorder | None = None,
+    must_recall_items: list[VectorSearchResultItem] | None = None,
+) -> VectorSearchResponseData | RerankSearchResponseData:
     """向量相似度检索（含可选 BM25 RRF 融合和可选 Rerank）。
 
     Args:
@@ -300,7 +303,7 @@ async def search(
             expr=_effective_filter,
         )
 
-    async def _collect_sparse_quota_candidates() -> List[VectorSearchResultItem]:
+    async def _collect_sparse_quota_candidates() -> list[VectorSearchResultItem]:
         """宽召回锚点词，并只返回正文中存在精确 token 的正分命中。
 
         返回值通过 must_recall_candidates 独立通道交给图融合层，不修改主稀疏
@@ -351,9 +354,9 @@ async def search(
 
         term_responses = await asyncio.gather(*[_quota_term_search(t) for t in quota_terms])
 
-        def _validate_and_merge() -> List[VectorSearchResultItem]:
+        def _validate_and_merge() -> list[VectorSearchResultItem]:
             # jieba 正文校验是持 GIL 的 CPU 段，整段下线程跑
-            must_recall: List[VectorSearchResultItem] = []
+            must_recall: list[VectorSearchResultItem] = []
             seen_ids: set[str] = set()
             raw_count = 0
             positive_count = 0
@@ -402,9 +405,9 @@ async def search(
     raw_results = None
     skip_similarity_threshold = False
     sparse_path_used = False
-    must_recall_candidates: List[VectorSearchResultItem] = []
+    must_recall_candidates: list[VectorSearchResultItem] = []
     # 配额补召回任务（混合检索路径与主检索并行启动，降级时取消）
-    quota_task: Optional[asyncio.Task] = None
+    quota_task: asyncio.Task | None = None
 
     if request.graph_only:
         # 纯图路（local 模式契约）：无向量/稀疏检索，主池为空；
@@ -442,7 +445,7 @@ async def search(
             model_config=embed_config,
         )
 
-        async def _embed_query(text: Optional[str] = None):
+        async def _embed_query(text: str | None = None):
             return await run_query_embedding(
                 embed_strategy.embed,
                 text if text is not None else request.query_text,
@@ -450,7 +453,7 @@ async def search(
                 provider=request.embedding_provider,
             )
 
-        async def _dense_chain(text: Optional[str] = None, track_vector: bool = True):
+        async def _dense_chain(text: str | None = None, track_vector: bool = True):
             # embed → 稠密检索的串行链。稀疏主查询与配额补召回不依赖
             # query_vector，可与本链并行执行。text 覆盖用于查询分解：子查询
             # 各跑一路稠密召回后融合（track_vector=False 的子链不回写
@@ -476,7 +479,7 @@ async def search(
 
         # 查询分解：主问句 + 子查询各一路稠密（子查询只挂稠密路——稀疏锚点
         # 与图谱作用域以主问句为准）；去重防同文重复召回
-        dense_texts: List[str] = [request.query_text] + [
+        dense_texts: list[str] = [request.query_text] + [
             t for t in (request.sub_query_texts or []) if t and t.strip() and t != request.query_text
         ]
 
@@ -491,7 +494,7 @@ async def search(
                 )
             )
 
-        def _fuse_dense_raws(dense_raws: List[Any]) -> List[Any]:
+        def _fuse_dense_raws(dense_raws: list[Any]) -> list[Any]:
             """纯向量路径的多路稠密融合（单查询时直接转换，不引入 RRF）。"""
             item_lists = [_raw_to_items(r, request) for r in dense_raws]
             if len(item_lists) == 1:
@@ -826,8 +829,8 @@ async def search(
 async def create_embed_fn(
     provider: str,
     model_name: str,
-    dimension: Optional[int] = None,
-    session: Optional[AsyncSession] = None,
+    dimension: int | None = None,
+    session: AsyncSession | None = None,
 ):
     """返回一个异步 embed callable，供调用方的检索扩展使用。"""
     embed_config = {}
@@ -854,7 +857,7 @@ async def create_embed_fn(
     )
     _dim = dimension or 1024
 
-    async def _embed(texts: List[str]) -> List[List[float]]:
+    async def _embed(texts: list[str]) -> list[list[float]]:
         # Provider 槽位由执行器持有到真实线程结束，协程取消不会提前释放。
         return await run_query_embedding(
             embed_strategy.embed_batch, texts, _dim, provider=provider

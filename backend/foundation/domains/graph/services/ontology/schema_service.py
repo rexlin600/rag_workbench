@@ -34,6 +34,7 @@ def to_public(row: GraphSchemaType) -> dict[str, Any]:
         "deleted_flag": bool(row.deleted_flag),
         "pack": row.pack,
         "required": bool(row.required),
+        "display_config": dict(row.display_config) if row.display_config else None,
         "sort_order": int(row.sort_order or 0),
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
@@ -174,6 +175,7 @@ def upsert_schema_type(
     pack: str = "base",
     required: bool = False,
     sort_order: int = 0,
+    display_config: dict[str, Any] | None = None,
 ) -> GraphSchemaType:
     if kind not in KINDS:
         raise ValueError(f"kind 必须是 {KINDS}")
@@ -203,6 +205,9 @@ def upsert_schema_type(
     row.pack = pack or "base"
     row.required = bool(required)
     row.sort_order = int(sort_order or 0)
+    # display_config：显式传 None 视为未设置（保留原值）；传 {} 清空
+    if display_config is not None:
+        row.display_config = dict(display_config) or None
     db.commit()
     db.refresh(row)
     return row

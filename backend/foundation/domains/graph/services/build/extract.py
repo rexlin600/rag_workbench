@@ -497,7 +497,9 @@ class GraphExtractService:
             # 场景参数（问答编排 → 工具配置 → 抽取 LLM）与内置抽取约束合并：
             # response_format=json_object 从结构上保证合法 JSON（新闻标题内的
             # 引号不再打断解析），max_tokens 兜底大输出；repair_json_text 作双保险
-            from foundation.engine.provider.adapters.llm.factory import split_runtime_overrides
+            from foundation.engine.provider.adapters.llm.factory import (
+                split_runtime_overrides,
+            )
 
             defaults, provider_extra, extra_headers = split_runtime_overrides(
                 self.llm_parameters

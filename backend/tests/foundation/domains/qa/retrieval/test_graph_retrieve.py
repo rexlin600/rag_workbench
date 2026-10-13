@@ -5,14 +5,14 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from foundation.engine.provider.graph.domain_adapter import GraphDomainAdapter
-from foundation.engine.provider.graph.models import Entity, Relation, Source
 from foundation.domains.qa.services.retrieval.graph_retrieve import (
     extract_entity_candidates,
     link_query_entities,
     resolve_graph_id,
     retrieve_graph_evidence,
 )
+from foundation.engine.provider.graph.domain_adapter import GraphDomainAdapter
+from foundation.engine.provider.graph.models import Entity, Relation, Source
 from tests.foundation.engine.provider.graph.storage_fake import InMemoryGraphStorage
 
 SRC = Source(doc_id="d1", chunk_id="c1", quote="原文依据")

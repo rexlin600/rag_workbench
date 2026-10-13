@@ -12,14 +12,15 @@ import logging
 import math
 import re
 import time
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from collections.abc import Sequence
+from typing import Any
 
-from foundation.engine.provider.graph.domain_adapter import GraphDomainAdapter
-from foundation.engine.provider.graph.factory import GraphStorageFactory
-from foundation.engine.provider.graph.models import Subgraph
 from foundation.domains.qa.services.retrieval.search_types import (
     VectorSearchResultItem,
 )
+from foundation.engine.provider.graph.domain_adapter import GraphDomainAdapter
+from foundation.engine.provider.graph.factory import GraphStorageFactory
+from foundation.engine.provider.graph.models import Subgraph
 
 logger = logging.getLogger(__name__)
 
@@ -32,13 +33,13 @@ _MAX_NAME_SPAN = 8
 _MAX_CANDIDATE_NAMES = 96
 
 
-def extract_entity_candidates(query_text: str) -> List[str]:
+def extract_entity_candidates(query_text: str) -> list[str]:
     """从检索句抽取候选实体名（子串去重，位置早者优先，最多 96 个）。"""
-    candidates: List[str] = []
+    candidates: list[str] = []
     seen: set[str] = set()
     for run in _NAME_PATTERN.findall(query_text or ""):
         max_len = min(len(run), _MAX_NAME_SPAN)
-        for start in range(0, len(run) - 1):
+        for start in range(len(run) - 1):
             for span_len in range(min(max_len, len(run) - start), 1, -1):
                 span = run[start : start + span_len]
                 if span not in seen:
@@ -47,7 +48,7 @@ def extract_entity_candidates(query_text: str) -> List[str]:
     return candidates[:_MAX_CANDIDATE_NAMES]
 
 
-def resolve_graph_id(retrieval_config: Any, kb_snapshot: Optional[Dict[str, Any]]) -> str:
+def resolve_graph_id(retrieval_config: Any, kb_snapshot: dict[str, Any] | None) -> str:
     """图作用域：显式 graph_id > 知识库快照的 collection 标识 > default。"""
     explicit = (getattr(retrieval_config, "graph_id", None) or "").strip()
     if explicit:
@@ -73,7 +74,7 @@ def link_query_entities(
     query_text: str,
     *,
     max_entities: int = _MAX_LINKED_ENTITIES,
-) -> Tuple[List[Any], Dict[str, Any]]:
+) -> tuple[list[Any], dict[str, Any]]:
     """问句实体链接：候选名精确匹配为主 + 跨度去重叠选优。
 
     链接策略：extract_entity_candidates 产出的候选名（无分隔中文问句依赖
@@ -103,11 +104,11 @@ def link_query_entities(
     # 命中别名「天哭先生」），完整别名不在问句中——改用被包含的候选子串
     # 在问句中的位置作跨度，保证该实体不被丢弃且参与去重叠
     candidate_pool = sorted({n.lower() for n in names if n}, key=len, reverse=True)
-    spans: List[Tuple[int, int, int, Any]] = []  # (start, -length, 匹配类, entity)
-    matched_variant: Dict[str, str] = {}  # entity_id -> 问句命中的变体/子串
+    spans: list[tuple[int, int, int, Any]] = []  # (start, -length, 匹配类, entity)
+    matched_variant: dict[str, str] = {}  # entity_id -> 问句命中的变体/子串
     for ent in linked:
         variants = [str(ent.name or "")] + [str(a) for a in (ent.aliases or []) if a]
-        best: Optional[Tuple[int, int]] = None  # (start, length)
+        best: tuple[int, int] | None = None  # (start, length)
         best_variant = ""
         exact_match = False
         for v in variants:
@@ -150,8 +151,8 @@ def link_query_entities(
     # 单遍位置贪心会让「别名 ⊇ 泛化词」的包含命中凭早位置挤掉靠后的精确
     # 锚点实体（向量难题集间接指代问句的主要污染路径）
     spans.sort(key=lambda s: (s[0], s[1], s[2]))
-    selected: List[Any] = []
-    intervals: List[Tuple[int, int]] = []  # 已占用的问句跨度 [start, end)
+    selected: list[Any] = []
+    intervals: list[tuple[int, int]] = []  # 已占用的问句跨度 [start, end)
 
     def _pick(start: int, length: int, ent: Any) -> bool:
         end = start + length
@@ -185,7 +186,7 @@ def link_query_entities(
 
 def _relation_score(
     rel: Any, linked_ids: set, query_text: str,
-    anchor_priority: Optional[Dict[str, int]] = None,
+    anchor_priority: dict[str, int] | None = None,
 ) -> int:
     """查询感知的关系选择打分（hub 实体 BFS 任意序截断的修复）。
 
@@ -231,8 +232,8 @@ def _cosine_similarity(a: Sequence[float], b: Sequence[float]) -> float:
 
 
 def fetch_relation_row_vectors(
-    store: Any, graph_id: str, rel_ids: List[str],
-) -> Dict[str, List[float]]:
+    store: Any, graph_id: str, rel_ids: list[str],
+) -> dict[str, list[float]]:
     """按关系 id 批量反查图检索索引（{graph_id}_graphrag）的关系行向量。
 
     查询期只读不嵌：桥边的关系行向量在图谱索引构建期已写入（content =
@@ -249,7 +250,7 @@ def fetch_relation_row_vectors(
         collection = graph_vector_collection_name(graph_id)
     except ValueError:
         return {}
-    vectors: Dict[str, List[float]] = {}
+    vectors: dict[str, list[float]] = {}
     for i in range(0, len(rel_ids), 50):
         part = rel_ids[i : i + 50]
         id_list = ", ".join(f'"{r}"' for r in part)
@@ -275,11 +276,11 @@ def fetch_relation_row_vectors(
 
 
 def rank_bridge_relations(
-    bridge_rels: List[Any],
+    bridge_rels: list[Any],
     query_vector: Sequence[float],
     store: Any,
     graph_id: str,
-) -> Tuple[List[Any], Dict[str, Any]]:
+) -> tuple[list[Any], dict[str, Any]]:
     """桥边专查结果按问句相似度排序（查询时嵌入评分选桥）。
 
     存储层专查是任意序 LIMIT——只保证「有桥边」，不保证「是问句想要的
@@ -294,7 +295,7 @@ def rank_bridge_relations(
     row_vectors = fetch_relation_row_vectors(
         store, graph_id, [r.id for r in bridge_rels]
     )
-    scored: List[Tuple[float, int, Any]] = []
+    scored: list[tuple[float, int, Any]] = []
     matched = 0
     for idx, rel in enumerate(bridge_rels):
         row_vec = row_vectors.get(rel.id)
@@ -321,11 +322,11 @@ def _collect_sync(
     query_text: str,
     hops: int,
     limit: int,
-    edge_types: Optional[List[str]],
-    bridge_query_vector: Optional[Sequence[float]] = None,
+    edge_types: list[str] | None,
+    bridge_query_vector: Sequence[float] | None = None,
     graphrag_store: Any = None,
-    bridge_candidate_limit: Optional[int] = None,
-) -> Tuple[List[VectorSearchResultItem], Dict[str, Any]]:
+    bridge_candidate_limit: int | None = None,
+) -> tuple[list[VectorSearchResultItem], dict[str, Any]]:
     """同步链路：link（去重叠选优）→ 直达边专查 + expand → 查询感知排序 → serialize。
 
     trace 携带分相耗时 timings（毫秒）：link / expand / serialize。
@@ -338,7 +339,7 @@ def _collect_sync(
     t0 = time.perf_counter()
     linked, link_trace = link_query_entities(adapter, graph_id, query_text)
     t_link = time.perf_counter() - t0
-    timings: Dict[str, float] = {"link_ms": round(t_link * 1000, 1)}
+    timings: dict[str, float] = {"link_ms": round(t_link * 1000, 1)}
     if not linked:
         return [], {**link_trace, "timings": timings}
 
@@ -348,7 +349,7 @@ def _collect_sync(
     # 新闻事实型问题的答案不在关系边上，而在实体出现的原文切块里。
     # 不做每实体截断（hub 实体上百源、答案块位置随机，任意截断即丢证据），
     # 总量上限 300 平衡 Milvus expr 长度与检索开销
-    entity_chunk_ids: List[str] = []
+    entity_chunk_ids: list[str] = []
     seen_cid: set[str] = set()
     for ent in linked:
         for s in ent.sources or []:
@@ -384,7 +385,7 @@ def _collect_sync(
     # 嵌入评分选桥：任意序 LIMIT 的候选按「关系行向量 × 问句嵌入」余弦
     # 相似度重排——保送席位（guaranteed_bridges 按序切前 N）优先给问句
     # 语义最相关的桥边；评分通道缺席/失败 fail-open 回退原序
-    bridge_rank_trace: Dict[str, Any] = {}
+    bridge_rank_trace: dict[str, Any] = {}
     if bridge_rels and bridge_query_vector is not None and graphrag_store is not None:
         try:
             bridge_rels, bridge_rank_trace = rank_bridge_relations(
@@ -405,7 +406,7 @@ def _collect_sync(
     timings["expand_ms"] = round((time.perf_counter() - t1) * 1000, 1)
 
     # 候选池 = 直达边 ∪ 桥接专查边 ∪ 展开边（按 id 去重，前两者优先入池）
-    pool: Dict[str, Any] = {}
+    pool: dict[str, Any] = {}
     for rel in pair_rels:
         pool[rel.id] = rel
     for rel in bridge_rels:
@@ -434,7 +435,7 @@ def _collect_sync(
 
     # 锚点优先级默认不启用（mega-hub 锚点淹没低优先锚点关键边的负结果，
     # 见 _relation_score 文档）；保留参数与计算供定向场景手工启用
-    anchor_priority: Optional[Dict[str, int]] = None
+    anchor_priority: dict[str, int] | None = None
 
     scored = sorted(
         pool.values(),
@@ -484,7 +485,7 @@ def _collect_sync(
     ent_map = {e.id: e for e in linked}
     for e in subgraph.entities:
         ent_map.setdefault(e.id, e)
-    missing_eps: List[str] = []
+    missing_eps: list[str] = []
     for rel in (*pair_rels, *bridge_rels):
         for eid in (rel.from_entity_id, rel.to_entity_id):
             if eid and eid not in ent_map:
@@ -515,7 +516,7 @@ def _collect_sync(
                     break
     timings["serialize_ms"] = round((time.perf_counter() - t2) * 1000, 1)
 
-    items: List[VectorSearchResultItem] = []
+    items: list[VectorSearchResultItem] = []
     for rank, block in enumerate(blocks, start=1):
         key = block.stable_key or block.chunk_id or str(rank)
         items.append(
@@ -557,13 +558,13 @@ def _collect_sync(
 async def retrieve_graph_evidence(
     query_text: str,
     retrieval_config: Any,
-    kb_snapshot: Optional[Dict[str, Any]] = None,
-    adapter: Optional[GraphDomainAdapter] = None,
+    kb_snapshot: dict[str, Any] | None = None,
+    adapter: GraphDomainAdapter | None = None,
     *,
     source_store: Any = None,
-    source_collection: Optional[str] = None,
+    source_collection: str | None = None,
     embed_fn: Any = None,
-) -> Tuple[List[VectorSearchResultItem], Dict[str, Any]]:
+) -> tuple[list[VectorSearchResultItem], dict[str, Any]]:
     """执行图检索并返回 (证据块列表, trace)。
 
     Args:
@@ -596,7 +597,7 @@ async def retrieve_graph_evidence(
 
         # 桥边嵌入评分的问句向量（一次嵌入，text units 补充另有同款通道）；
         # 通道缺席（embed_fn=None）/ 嵌入失败时 _collect_sync 按原序保送
-        bridge_query_vector: Optional[List[float]] = None
+        bridge_query_vector: list[float] | None = None
         if (
             bool(getattr(retrieval_config, "graph_bridge_embed_rank", True))
             and embed_fn is not None
@@ -621,7 +622,7 @@ async def retrieve_graph_evidence(
             ),
         )
         # ：top-K 图证据块回捞源 chunk 原文拼入（fail-open）
-        enrich_trace: Dict[str, Any] = {}
+        enrich_trace: dict[str, Any] = {}
         if items:
             from foundation.domains.qa.services.retrieval.graph_source_enrich import (
                 enrich_with_source_text,
@@ -633,7 +634,7 @@ async def retrieve_graph_evidence(
             )
         # text units 补充（MS local search 口径）——链接实体关联切块按
         # 问句语义相似度选入；已富化切块排除防同文重复
-        text_trace: Dict[str, Any] = {}
+        text_trace: dict[str, Any] = {}
         text_k = int(getattr(retrieval_config, "graph_text_unit_top_k", 0) or 0)
         entity_cids = list(link_trace.get("entity_chunk_ids") or [])
         if items and text_k > 0 and entity_cids:

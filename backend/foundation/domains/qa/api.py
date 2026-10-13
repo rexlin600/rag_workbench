@@ -17,11 +17,12 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.domains.qa.flow_layout import build_flow_data  # noqa: F401
+from foundation.domains.qa.events import register_event_handlers  # noqa: F401
 from foundation.domains.qa.models.chat_session import ChatSession  # noqa: F401
 from foundation.domains.qa.models.qa_config_defaults import (  # noqa: F401
     QAConfigDefaults,
 )
+from foundation.domains.qa.models.qa_preset import QaPreset  # noqa: F401
 from foundation.domains.qa.schemas.retrieval_mode import (  # noqa: F401
     MODE_PATH_SETS,
     RetrievalMode,
@@ -32,7 +33,6 @@ from foundation.domains.qa.schemas.workspace.answer import (  # noqa: F401
     QaAnswerResult,
 )
 from foundation.domains.qa.schemas.workspace.config import (  # noqa: F401
-    OrchestrationFlow,
     QaConfig,
     RetrievalModes,
     RetrievalPreset,
@@ -52,14 +52,7 @@ from foundation.domains.qa.schemas.workspace.session import (  # noqa: F401
 )
 from foundation.domains.qa.services.chat_session_service import (
     ChatSessionService,
-    session_view,
-)
-from foundation.domains.qa.services.qa_config_defaults_service import (
-    QAConfigDefaultsService,
-)
-from foundation.domains.qa.services.qa_config_presets import list_retrieval_presets
-from foundation.domains.qa.services.qa_config_resolver import (
-    invalidate_qa_config_cache,
+    session_view,  # noqa: F401
 )
 from foundation.domains.qa.services.qa_answer_service import (
     ensure_session as _ensure_session,
@@ -73,17 +66,24 @@ from foundation.domains.qa.services.qa_answer_service import (
 from foundation.domains.qa.services.qa_answer_service import (
     stream_answer_events as _stream_answer_events,
 )
+from foundation.domains.qa.services.qa_config_defaults_service import (
+    QAConfigDefaultsService,
+)
+from foundation.domains.qa.services.qa_config_presets import list_retrieval_presets
+from foundation.domains.qa.services.qa_config_resolver import (
+    invalidate_qa_config_cache,
+)
 from foundation.domains.qa.services.qa_presets_service import QaPresetsService
 from foundation.domains.qa.services.qa_workspace_errors import (  # noqa: F401
     QaConfigMissingError,
     QaInvalidRequestError,
     QaNotFoundError,
+    QaSystemPresetReadonlyError,
 )
 from foundation.domains.qa.services.retrieval.search_service import (  # noqa: F401
     ConfigLoadStrictError,
     create_embed_fn,
 )
-from foundation.domains.qa.events import register_event_handlers  # noqa: F401
 
 # ─── 问答主链（POST /qa/answers）────────────────────────────────────────────
 

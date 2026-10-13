@@ -74,8 +74,11 @@ class TestRouteShrinkIntegration:
 
 def test_bridging_reference_routes_to_mix():
     """桥接指代链 → mix：间接指代的多跳问句（实测向量难题集形态）。"""
-    from foundation.domains.qa.services.retrieval.mode_router import route_retrieval_mode
     from types import SimpleNamespace
+
+    from foundation.domains.qa.services.retrieval.mode_router import (
+        route_retrieval_mode,
+    )
 
     cfg = SimpleNamespace(enabled=True)
     hit = route_retrieval_mode("塔甘罗格市所在的国家上个月退出了哪项国际协议？", cfg)
@@ -86,8 +89,11 @@ def test_bridging_reference_routes_to_mix():
 
 def test_single_hop_not_captured_by_bridging():
     """单跳事实题不含桥接指代链，不路由（跟随默认 hybrid）。"""
-    from foundation.domains.qa.services.retrieval.mode_router import route_retrieval_mode
     from types import SimpleNamespace
+
+    from foundation.domains.qa.services.retrieval.mode_router import (
+        route_retrieval_mode,
+    )
 
     cfg = SimpleNamespace(enabled=True)
     assert route_retrieval_mode("汉光39号演习的实兵操演首度安排了哪两军对峙？", cfg) is None

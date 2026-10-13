@@ -18,7 +18,8 @@ import asyncio
 import logging
 import os
 import time
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 from foundation.domains.graph.services.vector_index import (
     graph_vector_collection_name,
@@ -37,7 +38,7 @@ _DEFAULT_VECTOR_TOP_K = 16
 _MAX_SEED_ENTITIES = 8
 _MAX_RELATION_ROWS = 120
 
-_EmbedFn = Callable[[List[str]], Awaitable[List[List[float]]]]
+_EmbedFn = Callable[[list[str]], Awaitable[list[list[float]]]]
 
 
 class _GraphGlobalStageTimeout(TimeoutError):
@@ -64,7 +65,7 @@ async def _await_stage(stage: str, awaitable: Awaitable[Any], timeout: float) ->
         raise _GraphGlobalStageTimeout(stage) from exc
 
 
-def _hit_fields(hit: Any) -> Dict[str, Any]:
+def _hit_fields(hit: Any) -> dict[str, Any]:
     fields = getattr(hit, "custom_fields", None) or {}
     return fields if isinstance(fields, dict) else {}
 
@@ -115,9 +116,9 @@ def _collect_sync(
     graph_id: str,
     query_text: str,
     limit: int,
-    entity_hits: List[Any],
-    relation_hits: List[Any],
-) -> Tuple[List[Any], Dict[str, Any]]:
+    entity_hits: list[Any],
+    relation_hits: list[Any],
+) -> tuple[list[Any], dict[str, Any]]:
     """同步图扩展段：种子 → expand/pair 直达边 → 候选合并与排序 → 序列化。
 
     候选 = 关系向量命中（带分） ∪ 种子 1-hop 展开 ∪ 种子对直达边（向量
@@ -125,7 +126,7 @@ def _collect_sync(
     打分（实体对 +40 / 谓词命中 +30 / 1-hop +20）。行数截断上限
     ``_MAX_RELATION_ROWS``（WeKnora 式：截断可见，trace 透出）。
     """
-    seed_ids: List[str] = []
+    seed_ids: list[str] = []
     seen_seed: set = set()
     for hit in entity_hits:
         rid = str(_hit_fields(hit).get("ref_id") or "")
@@ -142,14 +143,14 @@ def _collect_sync(
     seeds = seed_ids[:_MAX_SEED_ENTITIES]
 
     # 候选池：rel_id -> (relation|None, vector_score)；None = 仅向量命中
-    pool: Dict[str, Tuple[Any, float]] = {}
+    pool: dict[str, tuple[Any, float]] = {}
     for hit in relation_hits:
         rid = str(_hit_fields(hit).get("ref_id") or "")
         if rid and rid not in pool:
             pool[rid] = (None, float(getattr(hit, "score", 0.0) or 0.0))
 
     expanded = 0
-    ent_map: Dict[str, Any] = {}
+    ent_map: dict[str, Any] = {}
     if seeds:
         subgraph = adapter.expand(
             graph_id, seeds, hops=1, limit=_MAX_RELATION_ROWS,
@@ -215,16 +216,16 @@ def _collect_sync(
 async def retrieve_global_evidence(
     query_text: str,
     retrieval_config: Any,
-    kb_snapshot: Optional[Dict[str, Any]] = None,
+    kb_snapshot: dict[str, Any] | None = None,
     *,
     keyword_service: Any = None,
-    embed_fn: Optional[_EmbedFn] = None,
+    embed_fn: _EmbedFn | None = None,
     store: Any = None,
     vector_db_name: str = "Milvus",
     adapter: Any = None,
     source_store: Any = None,
-    source_collection: Optional[str] = None,
-) -> Tuple[List[VectorSearchResultItem], Dict[str, Any]]:
+    source_collection: str | None = None,
+) -> tuple[list[VectorSearchResultItem], dict[str, Any]]:
     """执行 global 图检索并返回 (证据块列表, trace)。
 
     开关/作用域与 graph_local 同款（enable_graph_retrieve、graph_id 解析）。
@@ -249,7 +250,7 @@ async def retrieve_global_evidence(
 
         # ── 1. 双层关键词（失败降级：检索句原文作双路查询）────────
         t_kw = time.perf_counter()
-        keywords_trace: Dict[str, Any] = {"ll": [], "hl": [], "degraded": False}
+        keywords_trace: dict[str, Any] = {"ll": [], "hl": [], "degraded": False}
         if keyword_service is not None:
             try:
                 kws = await _await_stage(
@@ -337,7 +338,7 @@ async def retrieve_global_evidence(
         expand_ms = round((time.perf_counter() - t_exp) * 1000, 1)
         score_by_rel = expand_trace.pop("score_by_rel", {})
 
-        items: List[VectorSearchResultItem] = []
+        items: list[VectorSearchResultItem] = []
         for block in blocks:
             rel_key = (block.relation_ids or [""])[0]
             items.append(_relation_item(block, len(items) + 1,
@@ -353,7 +354,7 @@ async def retrieve_global_evidence(
                 used.add(item.id)
 
         # 源文回捞（复用既有机制；fail-open）
-        enrich_trace: Dict[str, Any] = {}
+        enrich_trace: dict[str, Any] = {}
         if items:
             from foundation.domains.qa.services.retrieval.graph_source_enrich import (
                 enrich_with_source_text,

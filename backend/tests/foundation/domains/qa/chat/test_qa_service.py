@@ -4,6 +4,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from foundation.domains.ai_config.schemas.runtime_config import (
+    LLMRuntimeConfig,
+    PromptTemplateRuntime,
+)
 from foundation.domains.qa.services.chat.qa_service import (
     DocumentQAService,
     _get_answer_generation_time,
@@ -15,10 +19,6 @@ from foundation.domains.qa.services.chat.query_plan import DecisionOutputError
 from foundation.domains.qa.services.retrieval.search_types import (
     VectorSearchResponseData,
     VectorSearchResultItem,
-)
-from foundation.domains.ai_config.schemas.runtime_config import (
-    LLMRuntimeConfig,
-    PromptTemplateRuntime,
 )
 
 
@@ -115,17 +115,16 @@ class TestConfiguredIntentDecision:
             qa_service,
             "_call_llm",
             AsyncMock(return_value=_response('{"intent":"quick_reply"}')),
-        ):
-            with pytest.raises(DecisionOutputError, match="未启用"):
-                await qa_service._classify_intent(
-                    "hello",
-                    _llm(),
-                    {},
-                    _template(
-                        12,
-                        "{{question}} {{knowledge_base}} {{allowed_intents}}",
-                    ),
-                )
+        ), pytest.raises(DecisionOutputError, match="未启用"):
+            await qa_service._classify_intent(
+                "hello",
+                _llm(),
+                {},
+                _template(
+                    12,
+                    "{{question}} {{knowledge_base}} {{allowed_intents}}",
+                ),
+            )
 
 
 class TestConfiguredQueryPlan:
@@ -158,17 +157,16 @@ class TestConfiguredQueryPlan:
                     '{"retrieval_query":"query","use_history":true}'
                 )
             ),
-        ):
-            with pytest.raises(DecisionOutputError, match="历史参考开关未开启"):
-                await qa_service._rewrite_query(
-                    "question",
-                    "history must not leak",
-                    _llm(),
-                    {},
-                    _template(2, "{{history}} {{question}}"),
-                    history_enabled=False,
-                    max_query_chars=100,
-                )
+        ), pytest.raises(DecisionOutputError, match="历史参考开关未开启"):
+            await qa_service._rewrite_query(
+                "question",
+                "history must not leak",
+                _llm(),
+                {},
+                _template(2, "{{history}} {{question}}"),
+                history_enabled=False,
+                max_query_chars=100,
+            )
 
 
 class TestAnswerPromptAndBudget:

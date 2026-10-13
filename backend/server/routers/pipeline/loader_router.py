@@ -20,13 +20,13 @@ from foundation.domains.pipeline.services.load_configuration_service import (
 )
 from foundation.infra.database import get_session
 from foundation.infra.logger import setup_logger
+from server.bootstrap.errors import conflict, not_found
 from server.routers.pipeline.schemas import (
     EnabledPatch,
     LoaderPage,
     LoaderView,
     default_error_responses,
 )
-from server.bootstrap.errors import conflict, not_found
 from server.web.pagination import Page, PaginationParams, pagination_deps
 
 logger = setup_logger(__name__)

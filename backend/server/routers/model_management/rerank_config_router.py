@@ -17,13 +17,13 @@ from foundation.domains.ai_config.services.rerank_config_crud_service import (
     RerankConfigCRUDService,
 )
 from foundation.infra.database import get_session
+from server.bootstrap.errors import not_found
 from server.routers.model_management.common_schemas import (
     ERROR_RESPONSES,
     EnabledPatch,
     as_utc_datetime,
     sort_orm_rows,
 )
-from server.bootstrap.errors import not_found
 from server.web.pagination import Page, PaginationParams, pagination_deps
 
 logger = logging.getLogger(__name__)

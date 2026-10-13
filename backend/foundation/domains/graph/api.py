@@ -17,7 +17,7 @@ from __future__ import annotations
 from typing import Any
 
 from foundation.domains.graph.events import register_event_handlers  # noqa: F401
-from foundation.domains.graph.models.graph_schema_type import (  # noqa: F401
+from foundation.domains.graph.models.graph_schema_type import (
     GraphSchemaType,
 )
 from foundation.domains.graph.schemas import (  # noqa: F401

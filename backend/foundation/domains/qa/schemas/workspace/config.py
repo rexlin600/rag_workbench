@@ -65,12 +65,3 @@ class RetrievalModes(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     modes: list[RetrievalModeItem]
-
-
-class OrchestrationFlow(BaseModel):
-    """编排图数据（deprecated 兼容；行为照旧路由 rag_graph_router 的 flow 输出）。"""
-
-    model_config = ConfigDict(extra="allow")
-
-    nodes: list[dict[str, Any]] = Field(default_factory=list)
-    edges: list[dict[str, Any]] = Field(default_factory=list)

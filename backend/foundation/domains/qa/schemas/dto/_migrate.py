@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -13,16 +13,16 @@ class _FastPromptTemplateConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     category: int
     enabled: bool = True
-    summary_max_tokens: Optional[int] = None
-    summary_update: Optional[str] = None
-    prompt_template_id: Optional[int] = None
+    summary_max_tokens: int | None = None
+    summary_update: str | None = None
+    prompt_template_id: int | None = None
     prompt_template_mode: str = "system"
 
 
 class _FastLLMConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    llm_config_id: Optional[int] = None
-    llm_parameters: Dict[str, Any] = Field(default_factory=dict)
+    llm_config_id: int | None = None
+    llm_parameters: dict[str, Any] = Field(default_factory=dict)
     prompt_template_config: list[_FastPromptTemplateConfig] = Field(default_factory=list)
 
 
@@ -30,10 +30,10 @@ _NEW_FORMAT_KEYS = frozenset({"intent", "prompt_optimize"})
 
 
 def migrate_fast_llm_to_scenes(
-    memory_dict: Dict[str, Any],
-    retrieval_dict: Dict[str, Any],
-    fast_llm_dict: Optional[Dict[str, Any]],
-) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    memory_dict: dict[str, Any],
+    retrieval_dict: dict[str, Any],
+    fast_llm_dict: dict[str, Any] | None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
     """将旧格式 fast_llm_config 拆分到 summary_scene / rewrite_scene。
 
     仅在 memory_dict 不含 summary_scene 且 fast_llm_dict 有数据时执行迁移。
@@ -62,7 +62,7 @@ def migrate_fast_llm_to_scenes(
 
     for binding in fast.prompt_template_config:
         if binding.category == 1:
-            scene: Dict[str, Any] = {
+            scene: dict[str, Any] = {
                 "enabled": binding.enabled,
                 "llm_config_id": llm_id,
                 "llm_parameters": llm_params,

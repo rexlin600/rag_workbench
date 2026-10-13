@@ -1,7 +1,7 @@
 """QA 默认配置分区 JSONB 对象模型（服务层运行时内部 DTO）"""
 from __future__ import annotations
 
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -16,9 +16,9 @@ class SceneLLMConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool = Field(True, description="是否启用该场景")
-    llm_config_id: Optional[int] = Field(None, description="场景使用的 LLM 配置 ID")
-    llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="LLM 参数覆盖")
-    prompt_template_id: Optional[int] = Field(None, description="提示词模板 ID")
+    llm_config_id: int | None = Field(None, description="场景使用的 LLM 配置 ID")
+    llm_parameters: dict[str, Any] = Field(default_factory=dict, description="LLM 参数覆盖")
+    prompt_template_id: int | None = Field(None, description="提示词模板 ID")
     prompt_template_mode: str = Field("system", description="提示词模式: system")
 
     @field_validator("prompt_template_mode")
@@ -55,7 +55,7 @@ class AdaptiveRoutingConfig(BaseModel):
         default=False,
         description="启用自适应路由。关闭时所有非闲聊/超范围问题均走完整 RAG 流程。开启时：可能落在已绑定知识库中的问题默认检索；仅与库无关的计算/编程/翻译才允许跳过检索。",
     )
-    direct_generation_prompt_template_id: Optional[int] = Field(
+    direct_generation_prompt_template_id: int | None = Field(
         None,
         description="直接生成路径使用的提示词模板 ID；使用本次选择的应答模型",
     )
@@ -98,7 +98,7 @@ class QueryDecomposeConfig(BaseModel):
         default=200, ge=20, le=1000,
         description="单条子查询的最大字符数（超出截断）",
     )
-    prompt_template_id: Optional[int] = Field(
+    prompt_template_id: int | None = Field(
         None,
         description="类型 7（查询分解）提示词模板 ID；缺省自动取最新启用的类型 7 模板，无可用模板时分解静默跳过",
     )
@@ -110,7 +110,7 @@ class WebSearchFallbackConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool = Field(False, description="启用 Web Search 降级")
-    web_search_config_id: Optional[int] = Field(None, description="使用的 WebSearch 配置 ID")
+    web_search_config_id: int | None = Field(None, description="使用的 WebSearch 配置 ID")
     max_results: int = Field(5, ge=1, le=20, description="Web Search 返回最大结果数")
 
     @model_validator(mode="after")
@@ -126,10 +126,10 @@ class WebSearchFallbackConfig(BaseModel):
 class AnswerLLMConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    llm_config_id: Optional[int] = Field(None, description="默认应答 LLM 配置 ID")
-    llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="旧应答参数覆盖；新配置保持为空")
+    llm_config_id: int | None = Field(None, description="默认应答 LLM 配置 ID")
+    llm_parameters: dict[str, Any] = Field(default_factory=dict, description="旧应答参数覆盖；新配置保持为空")
     prompt_template_mode: str = Field("system", description="提示词模式: system")
-    prompt_template_id: Optional[int] = Field(None, description="所有应答模型共用的提示词模板 ID")
+    prompt_template_id: int | None = Field(None, description="所有应答模型共用的提示词模板 ID")
 
     @model_validator(mode="before")
     @classmethod
@@ -157,9 +157,9 @@ class IntentLLMConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    llm_config_id: Optional[int] = Field(None, description="意图识别 LLM 配置 ID")
-    llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="意图识别 LLM 参数")
-    prompt_template_id: Optional[int] = Field(None, description="意图识别专用提示词模板 ID（可选）")
+    llm_config_id: int | None = Field(None, description="意图识别 LLM 配置 ID")
+    llm_parameters: dict[str, Any] = Field(default_factory=dict, description="意图识别 LLM 参数")
+    prompt_template_id: int | None = Field(None, description="意图识别专用提示词模板 ID（可选）")
 
 
 class EvalLLMConfig(BaseModel):
@@ -172,12 +172,12 @@ class EvalLLMConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    llm_config_id: Optional[int] = Field(None, description="评测 Judge LLM 配置 ID（必填，仅限已启用模型）")
-    llm_parameters: Dict[str, Any] = Field(
+    llm_config_id: int | None = Field(None, description="评测 Judge LLM 配置 ID（必填，仅限已启用模型）")
+    llm_parameters: dict[str, Any] = Field(
         default_factory=dict,
         description="Judge LLM 参数覆盖（合并进模型 default_parameters 后供 RAGAS 评分链使用；如 temperature）",
     )
-    prompt_template_id: Optional[int] = Field(
+    prompt_template_id: int | None = Field(
         None,
         description="RAGAS 评测专用提示词模板 ID（必填，仅限已启用模板）",
     )
@@ -192,12 +192,12 @@ class GraphExtractLLMConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    llm_config_id: Optional[int] = Field(None, description="图谱抽取 LLM 配置 ID；缺省回退意图/规划 LLM")
-    llm_parameters: Dict[str, Any] = Field(
+    llm_config_id: int | None = Field(None, description="图谱抽取 LLM 配置 ID；缺省回退意图/规划 LLM")
+    llm_parameters: dict[str, Any] = Field(
         default_factory=dict,
         description="抽取 LLM 参数覆盖（合并进模型 default_parameters；如 temperature/max_tokens）",
     )
-    prompt_template_id: Optional[int] = Field(
+    prompt_template_id: int | None = Field(
         None,
         description="图谱抽取提示词模板 ID（类型 19）；缺省使用内置默认抽取提示词",
     )
@@ -213,14 +213,14 @@ class GraphKeywordsLLMConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    llm_config_id: Optional[int] = Field(
+    llm_config_id: int | None = Field(
         None, description="关键词抽取 LLM 配置 ID；缺省回退 graph_extract 场景 LLM"
     )
-    llm_parameters: Dict[str, Any] = Field(
+    llm_parameters: dict[str, Any] = Field(
         default_factory=dict,
         description="关键词抽取 LLM 参数覆盖（合并进模型 default_parameters；如 temperature）",
     )
-    prompt_template_id: Optional[int] = Field(
+    prompt_template_id: int | None = Field(
         None,
         description="关键词抽取提示词模板 ID（类型 22）；缺省使用内置默认提示词",
     )
@@ -236,9 +236,9 @@ class FastPromptTemplateConfig(BaseModel):
 
     category: int = Field(..., description="场景类别: 1-生成摘要, 2-查询重写")
     enabled: bool = Field(True, description="是否启用该场景")
-    summary_max_tokens: Optional[int] = Field(None, ge=0)
-    summary_update: Optional[str] = Field(None)
-    prompt_template_id: Optional[int] = None
+    summary_max_tokens: int | None = Field(None, ge=0)
+    summary_update: str | None = Field(None)
+    prompt_template_id: int | None = None
     prompt_template_mode: str = Field("system")
 
 
@@ -247,8 +247,8 @@ class FastLLMConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    llm_config_id: Optional[int] = Field(None, description="快速 LLM 配置 ID")
-    llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="快速 LLM 参数")
+    llm_config_id: int | None = Field(None, description="快速 LLM 配置 ID")
+    llm_parameters: dict[str, Any] = Field(default_factory=dict, description="快速 LLM 参数")
     prompt_template_config: list[FastPromptTemplateConfig] = Field(default_factory=list)
 
 
@@ -265,7 +265,7 @@ class RetrievalConfig(BaseModel):
         description="纯稠密路相似度阈值（混合检索时不对融合分生效）",
     )
     enable_rerank: bool = Field(False, description="是否启用 Rerank")
-    rerank_model_id: Optional[int] = Field(None, description="Rerank 模型 ID")
+    rerank_model_id: int | None = Field(None, description="Rerank 模型 ID")
     rerank_top_n: int = Field(
         10, ge=1, le=200,
         description="Rerank 后保留的候选数；须满足 top_k ≤ rerank_top_n ≤ retrieve_n",
@@ -331,11 +331,11 @@ class RetrievalConfig(BaseModel):
         6, ge=0, le=20,
         description="local 路文本单元补充数（MS GraphRAG local search 的 text units 口径）：链接实体关联切块按问句语义相似度选入 top-K，补足关系边外的事实型证据。0=关闭",
     )
-    graph_edge_type_allowlist: List[str] = Field(
+    graph_edge_type_allowlist: list[str] = Field(
         default_factory=list,
         description="可展开的关系 type 白名单；空=不按 type 过滤",
     )
-    graph_id: Optional[str] = Field(
+    graph_id: str | None = Field(
         None,
         description="图作用域；空则运行时从当前知识库/collection 解析",
     )
@@ -363,7 +363,7 @@ class RetrievalConfig(BaseModel):
         1.0, ge=0.0, le=10.0,
         description="加权 RRF：稀疏路融合权重；1.0=等权。图证据块走 must-recall 保送通道，不受此权重影响",
     )
-    rewrite_scene: Optional[RewriteSceneConfig] = Field(None, description="查询重写场景配置")
+    rewrite_scene: RewriteSceneConfig | None = Field(None, description="查询重写场景配置")
     enable_parent_context: bool = Field(
         False,
         description="父子切块 Small-to-Big：搜索时只召回子块；开启后可按模式注入父块上下文",
@@ -384,10 +384,10 @@ class RetrievalConfig(BaseModel):
         8000, ge=512, le=32000,
         description="full 模式单个父块注入的 token 上限，超出从章首截断",
     )
-    adaptive_routing: Optional[AdaptiveRoutingConfig] = Field(None, description="自适应路由配置（no_retrieval/web_search 意图）")
-    mode_routing: Optional[ModeRoutingConfig] = Field(None, description="规划器路由配置（按问题特征自动选检索模式；仅请求未显式指定时生效）")
-    query_decompose: Optional[QueryDecomposeConfig] = Field(None, description="查询分解配置（全局聚合题多轮检索；聚合问句触发，子查询各跑一路稠密召回后融合）")
-    web_search_fallback: Optional[WebSearchFallbackConfig] = Field(None, description="Mode A: Web Search 降级配置")
+    adaptive_routing: AdaptiveRoutingConfig | None = Field(None, description="自适应路由配置（no_retrieval/web_search 意图）")
+    mode_routing: ModeRoutingConfig | None = Field(None, description="规划器路由配置（按问题特征自动选检索模式；仅请求未显式指定时生效）")
+    query_decompose: QueryDecomposeConfig | None = Field(None, description="查询分解配置（全局聚合题多轮检索；聚合问句触发，子查询各跑一路稠密召回后融合）")
+    web_search_fallback: WebSearchFallbackConfig | None = Field(None, description="Mode A: Web Search 降级配置")
 
     @model_validator(mode="before")
     @classmethod

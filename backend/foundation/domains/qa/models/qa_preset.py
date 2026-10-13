@@ -7,7 +7,7 @@
 """
 
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
 from sqlalchemy import TIMESTAMP, BigInteger, Boolean, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
@@ -19,11 +19,11 @@ class QaPreset(SQLModel, table=True):
 
     __tablename__ = "cfg_qa_presets"
 
-    id: Optional[int] = Field(
+    id: int | None = Field(
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
     name: str = Field(max_length=200, description="模版名")
-    description: Optional[str] = Field(default=None, sa_column=Column(Text), description="模版描述")
+    description: str | None = Field(default=None, sa_column=Column(Text), description="模版描述")
     enabled: bool = Field(
         default=True, sa_column=Column(Boolean, nullable=False, default=True), description="是否启用"
     )
@@ -52,11 +52,11 @@ class QaPreset(SQLModel, table=True):
         sa_column=Column(JSONB, nullable=False, server_default="{}"),
         description="上下文节（父块注入等）",
     )
-    created_at: Optional[datetime] = Field(
+    created_at: datetime | None = Field(
         default=None,
         sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
     )
-    updated_at: Optional[datetime] = Field(
+    updated_at: datetime | None = Field(
         default=None,
         sa_column=Column(
             TIMESTAMP,

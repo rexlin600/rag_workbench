@@ -32,8 +32,8 @@ from foundation.engine.provider.catalog_service import (
 )
 from foundation.infra.database import get_session
 from foundation.infra.secrets import try_decrypt
-from server.routers.model_management.common_schemas import ErrorBody as ErrorResponse
 from server.bootstrap.errors import ApiError, conflict, invalid_request, not_found
+from server.routers.model_management.common_schemas import ErrorBody as ErrorResponse
 from server.web.pagination import PaginationParams, pagination_deps
 
 router = APIRouter(

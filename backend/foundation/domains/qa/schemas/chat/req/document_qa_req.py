@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -18,7 +18,7 @@ class DocumentQARequest(BaseModel):
     provider: str = Field(..., description="向量数据库提供商")
     vector_db_name: str = Field(..., description="向量数据库名称")
     collection_name: str = Field(..., description="集合名称（主集合：图检索作用域与引用默认来源）")
-    collection_names: Optional[List[str]] = Field(
+    collection_names: list[str] | None = Field(
         None,
         max_length=10,
         description="同租户多集合问答（路径 A）：额外集合并行召回（稠密/稀疏按模式）+ 客户端 RRF 融合 + "
@@ -28,33 +28,33 @@ class DocumentQARequest(BaseModel):
     question: str = Field(..., description="用户问题", min_length=1)
     embedding_provider: str = Field(..., description="嵌入模型提供商")
     embedding_model: str = Field(..., description="嵌入模型名称")
-    dimension: Optional[int] = Field(None, description="向量维度")
+    dimension: int | None = Field(None, description="向量维度")
     top_k: int = Field(5, ge=1, le=1000, description="召回数量 Top-K，上限与问答编排 retrieve_n 一致")
-    threshold: Optional[float] = Field(None, ge=0.0, le=1.0, description="相似度阈值")
-    filter_expression: Optional[str] = Field(None, description="过滤表达式")
-    metric_type: Optional[str] = Field("COSINE", description="相似度度量类型")
-    search_params: Optional[Dict[str, Any]] = Field(None, description="额外的搜索参数")
-    output_fields: Optional[List[str]] = Field(None, description="输出字段列表")
-    partition_names: Optional[List[str]] = Field(None, description="分区名称列表")
-    consistency_level: Optional[str] = Field(None, description="一致性级别")
-    timeout: Optional[float] = Field(None, ge=0, description="搜索超时时间（秒）")
-    offset: Optional[int] = Field(None, ge=0, description="分页偏移量")
-    rerank_provider: Optional[str] = Field(None, description="Rerank 模型供应商")
-    rerank_model: Optional[str] = Field(None, description="Rerank 模型名称")
-    recall_top_k: Optional[int] = Field(10, ge=1, le=1000, description="召回数量")
-    rerank_top_n: Optional[int] = Field(5, ge=1, le=200, description="Rerank 后返回的数量")
-    rerank_threshold: Optional[float] = Field(None, ge=0.0, le=1.0, description="Rerank 相似度阈值")
+    threshold: float | None = Field(None, ge=0.0, le=1.0, description="相似度阈值")
+    filter_expression: str | None = Field(None, description="过滤表达式")
+    metric_type: str | None = Field("COSINE", description="相似度度量类型")
+    search_params: dict[str, Any] | None = Field(None, description="额外的搜索参数")
+    output_fields: list[str] | None = Field(None, description="输出字段列表")
+    partition_names: list[str] | None = Field(None, description="分区名称列表")
+    consistency_level: str | None = Field(None, description="一致性级别")
+    timeout: float | None = Field(None, ge=0, description="搜索超时时间（秒）")
+    offset: int | None = Field(None, ge=0, description="分页偏移量")
+    rerank_provider: str | None = Field(None, description="Rerank 模型供应商")
+    rerank_model: str | None = Field(None, description="Rerank 模型名称")
+    recall_top_k: int | None = Field(10, ge=1, le=1000, description="召回数量")
+    rerank_top_n: int | None = Field(5, ge=1, le=200, description="Rerank 后返回的数量")
+    rerank_threshold: float | None = Field(None, ge=0.0, le=1.0, description="Rerank 相似度阈值")
     prompt_template_mode: str = Field("system", description="提示词模式")
-    prompt_template_id: Optional[int] = Field(None, description="系统模板 ID")
-    llm_provider: Optional[str] = Field(None, description="LLM 供应商（手动覆盖时提供，使用 preset 时可省略）")
-    llm_model: Optional[str] = Field(None, description="LLM 模型名称（手动覆盖时提供）")
-    llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="LLM 参数")
-    answer_llm_config_id: Optional[int] = Field(
+    prompt_template_id: int | None = Field(None, description="系统模板 ID")
+    llm_provider: str | None = Field(None, description="LLM 供应商（手动覆盖时提供，使用 preset 时可省略）")
+    llm_model: str | None = Field(None, description="LLM 模型名称（手动覆盖时提供）")
+    llm_parameters: dict[str, Any] = Field(default_factory=dict, description="LLM 参数")
+    answer_llm_config_id: int | None = Field(
         None,
         description="本次问答使用的已启用 LLM 配置 ID；为空时使用默认应答 LLM",
     )
-    thinking_enabled: Optional[bool] = Field(None, description="是否开启思考模式（None = 沿用模型默认值）")
-    conversation_history: List[ConversationMessage] = Field(
+    thinking_enabled: bool | None = Field(None, description="是否开启思考模式（None = 沿用模型默认值）")
+    conversation_history: list[ConversationMessage] = Field(
         default_factory=list,
         max_length=128,
         description="调用方提供的短期会话记忆（最近若干轮原文）：供规划检索改写出自包含检索句，并渲染进应答模板 {{history}}；"
@@ -68,12 +68,12 @@ class DocumentQARequest(BaseModel):
         True,
         description="应答生成是否参考 conversation_history；false 时应答只看当前问题与检索上下文",
     )
-    memory_context: Optional[str] = Field(
+    memory_context: str | None = Field(
         None,
         max_length=16_000,
         description="调用方提供的非知识库上下文，仅追加为回答语境，不是会话历史，不能作为引用证据",
     )
-    response_instructions: Optional[str] = Field(
+    response_instructions: str | None = Field(
         None,
         max_length=4_000,
         description="调用方提供的回答风格或格式要求",
@@ -86,12 +86,12 @@ class DocumentQARequest(BaseModel):
     max_references: int = Field(5, ge=0, le=20, description="最多返回的最终引用数")
     force_rag: bool = Field(False, description="强制走 RAG 检索路径，忽略自适应路由（评测场景使用，防止 no_retrieval 意图导致 contexts 为空）")
     eval_mode: bool = Field(False, description="评测轻量模式：跳过查询重写、查询扩展、生成自检，减少每题 LLM 调用次数，提升评测吞吐，同时避免触发 API 限流")
-    retrieval_overrides: Optional[Dict[str, Any]] = Field(
+    retrieval_overrides: dict[str, Any] | None = Field(
         None,
         description="检索编排按字段覆盖（评测按 run 快照传入；字段同 RetrievalConfig，优先于实时编排）。"
             "force_rag=true 时自适应路由同时被禁用，意图恒为 rag",
     )
-    retrieval_mode: Optional[RetrievalMode] = Field(
+    retrieval_mode: RetrievalMode | None = Field(
         None,
         description="检索模式覆盖（路径预设）：vector=纯向量；hybrid=稠密+稀疏；local/global/graph 为图路径预设；mix=全路径。"
             "缺省时使用问答编排的 retrieval_mode；图路径在作用域内无图谱产物时按治理规则收缩并 fail-open 到 hybrid",

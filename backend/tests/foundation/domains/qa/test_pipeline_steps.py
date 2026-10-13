@@ -19,6 +19,7 @@ from foundation.domains.qa.pipeline_steps import (
     PipelineTraceRecorder,
     build_pipeline_plan,
 )
+from foundation.domains.qa.schemas.retrieval_mode import MODE_PATH_SETS
 
 _SOURCES = [
     Path(__file__).parents[4] / "foundation" / "domains" / "qa" / "services" / "chat" / "qa_service.py",
@@ -117,10 +118,43 @@ def test_topology_metadata_derives_from_registry():
     assert "answer_generation" in STEP_BY_ID and "complete" not in STEP_BY_ID
 
 
-def test_graph_state_keys_covered_by_registry():
-    from server.routers.qa.flow_router import _graph_state
+def _graph_state(retrieval: dict, fast_llm: dict) -> dict[str, bool]:
+    """flow 下线前的纯函数内联版（R2 决策 #12：编排图 API 已删除）。
 
-    active, _reasons = _graph_state({}, {})
+    仅保留注册表覆盖断言所需的活跃节点键；adaptive_routing 是边标签用的
+    伪状态，不是节点。
+    """
+    enabled = bool
+    mode_paths = MODE_PATH_SETS.get((retrieval.get("retrieval_mode") or "").strip())
+    active = {
+        "resolve_config": True,
+        "classify_intent": True,
+        "early_return": enabled((retrieval.get("adaptive_routing") or {}).get("enabled")),
+        "preload_memory": enabled((fast_llm.get("memory") or {}).get("enabled")),
+        "rewrite_query": enabled((retrieval.get("rewrite_scene") or {}).get("enabled")),
+        "vector_retrieve": True,
+        "bm25_retrieve": enabled(retrieval.get("enable_hybrid_search")),
+        "graph_retrieve": enabled(retrieval.get("enable_graph_retrieve")),
+        "graph_global": False,
+        "merge_results": True,
+        "rerank": enabled(retrieval.get("enable_rerank")) and bool(retrieval.get("rerank_model_id")),
+        "top_k_filter": True,
+        "inject_parent": enabled(retrieval.get("enable_parent_context")),
+        "web_search_retrieve": enabled((retrieval.get("web_search_fallback") or {}).get("enabled")),
+        "answer_generation": True,
+        "session_summary": False,
+        "memory_extract": False,
+        "adaptive_routing": enabled((retrieval.get("adaptive_routing") or {}).get("enabled")),
+    }
+    if mode_paths is not None:
+        active["bm25_retrieve"] = "sparse" in mode_paths
+        active["graph_retrieve"] = "graph_local" in mode_paths
+        active["graph_global"] = "graph_global" in mode_paths
+    return active
+
+
+def test_graph_state_keys_covered_by_registry():
+    active = _graph_state({}, {})
     # adaptive_routing 是边标签用的伪状态，不是节点
     assert set(active) - {"adaptive_routing"} <= set(STEP_BY_ID)
 

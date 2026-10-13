@@ -14,6 +14,7 @@ from typing import Annotated, Any
 
 from pydantic import AfterValidator, BaseModel, Field
 
+from foundation.contracts.types import LibraryRef
 from server.web.pagination import Page
 
 # ─── 公共工具 ────────────────────────────────────────────────────────────────
@@ -120,7 +121,9 @@ class DocumentStatus(BaseModel):
     vector_count: int = Field(ge=0)
     entity_count: int = Field(ge=0)
     collection: str | None = Field(None, description="最新 artifact 的 collection 指针")
-    library_id: int = Field(description="归属知识库 ID（当前数据模型无库绑定，恒为 0）")
+    library: LibraryRef = Field(
+        description="归属库组合标识（D2）：provider/db 由 studio_collection_metadata 推导，未登记行为空串"
+    )
     created_at: datetime
     active_job_id: str | None = None
     active_stage: str | None = None

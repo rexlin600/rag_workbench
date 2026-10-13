@@ -17,21 +17,21 @@ import asyncio
 import json
 import logging
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from foundation.domains.ai_config.services.vector_database_crud_service import (
+    VectorDatabaseCRUDService,
+)
+from foundation.engine.provider.vector.factory import VectorSearchStrategyFactory
 from foundation.infra.cache import get_redis
 from foundation.infra.config import (
     PARENT_CACHE_NEGATIVE_TTL_SECONDS,
     PARENT_CACHE_TTL_SECONDS,
 )
-from foundation.utils.tokenizer_util import count_tokens, truncate_by_tokens
-from foundation.engine.provider.vector.factory import VectorSearchStrategyFactory
-from foundation.domains.ai_config.services.vector_database_crud_service import (
-    VectorDatabaseCRUDService,
-)
 from foundation.utils.parameter_util import parameters_to_dict
+from foundation.utils.tokenizer_util import count_tokens, truncate_by_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -46,20 +46,20 @@ def _cache_key(provider: str, vector_db_name: str, collection_name: str, parent_
 class ParentContextService:
     """检索后处理：父块替换 + 回补 + 缓存 + token 预算"""
 
-    def __init__(self, session: Optional[AsyncSession] = None):
+    def __init__(self, session: AsyncSession | None = None):
         self.session = session
 
     async def expand_for_rerank(
         self,
-        results: List[Any],
+        results: list[Any],
         *,
         provider: str,
         vector_db_name: str,
         collection_name: str,
         window_tokens: int,
-        llm_provider: Optional[str] = None,
-        llm_model: Optional[str] = None,
-    ) -> Tuple[List[Any], Dict[str, Any]]:
+        llm_provider: str | None = None,
+        llm_model: str | None = None,
+    ) -> tuple[list[Any], dict[str, Any]]:
         """为 Rerank 构造父块局部窗口副本，不改变原始召回结果。"""
         parent_ids = [
             parent_id
@@ -82,7 +82,7 @@ class ParentContextService:
                 "reason": f"parent_fetch_degraded: {exc}",
             }
 
-        expanded: List[Any] = []
+        expanded: list[Any] = []
         contextualized = 0
         head_fallback = 0
         for item in results:
@@ -136,8 +136,8 @@ class ParentContextService:
 
     async def inject(
         self,
-        results: List[Any],
-        candidates: Optional[List[Any]],
+        results: list[Any],
+        candidates: list[Any] | None,
         *,
         provider: str,
         vector_db_name: str,
@@ -146,9 +146,9 @@ class ParentContextService:
         parent_max_tokens: int,
         window_tokens: int = 600,
         inject_mode: str = "window",
-        llm_provider: Optional[str] = None,
-        llm_model: Optional[str] = None,
-    ) -> Tuple[List[Any], Dict[str, Any]]:
+        llm_provider: str | None = None,
+        llm_model: str | None = None,
+    ) -> tuple[list[Any], dict[str, Any]]:
         """
         将命中子块替换为父块。
 
@@ -167,7 +167,7 @@ class ParentContextService:
         if inject_mode not in {"window", "full"}:
             inject_mode = "window"
         start = time.time()
-        stats: Dict[str, Any] = {"parent_context_applied": False}
+        stats: dict[str, Any] = {"parent_context_applied": False}
 
         try:
             pool = self._build_pool(results, candidates)
@@ -224,7 +224,7 @@ class ParentContextService:
                 and not parent_contents.get(group["parent_id"])
                 and (group["item"].custom_fields or {}).get("ref_chunk_id")
             ]
-            ref_contents: Dict[str, str] = {}
+            ref_contents: dict[str, str] = {}
             if ref_fallback_ids:
                 ref_contents, _ = await self._fetch_parents(
                     ref_fallback_ids, provider, vector_db_name, collection_name
@@ -281,9 +281,9 @@ class ParentContextService:
     # ── 内部步骤 ─────────────────────────────────────────────────────────
 
     @staticmethod
-    def _build_pool(results: List[Any], candidates: Optional[List[Any]]) -> List[Any]:
+    def _build_pool(results: list[Any], candidates: list[Any] | None) -> list[Any]:
         """结果优先 + 候选池补尾（按 id 去重），并防御性剔除父块命中"""
-        pool: List[Any] = []
+        pool: list[Any] = []
         seen_ids = set()
         for item in list(results) + list(candidates or []):
             item_id = str(getattr(item, "id", ""))
@@ -296,7 +296,7 @@ class ParentContextService:
         return pool
 
     @staticmethod
-    def _group_by_parent(pool: List[Any], target_count: int) -> Tuple[List[Dict[str, Any]], int, int]:
+    def _group_by_parent(pool: list[Any], target_count: int) -> tuple[list[dict[str, Any]], int, int]:
         """
         按候选顺序 group-by parent_id：同父取首个（分数最高）子块作代表，
         直到凑满 target_count 个组或候选耗尽。
@@ -306,8 +306,8 @@ class ParentContextService:
         Returns:
             (组列表, 去重合并的子块数, 超出 results 范围回补的组数)
         """
-        groups: List[Dict[str, Any]] = []
-        group_index: Dict[str, Dict[str, Any]] = {}
+        groups: list[dict[str, Any]] = []
+        group_index: dict[str, dict[str, Any]] = {}
         dedup_merged = 0
         backfilled = 0
 
@@ -331,13 +331,13 @@ class ParentContextService:
 
     async def _fetch_parents(
         self,
-        parent_ids: List[str],
+        parent_ids: list[str],
         provider: str,
         vector_db_name: str,
         collection_name: str,
-    ) -> Tuple[Dict[str, str], Dict[str, Any]]:
+    ) -> tuple[dict[str, str], dict[str, Any]]:
         """Redis 读穿缓存批量取父块内容；miss 走向量库批量反查并回填缓存"""
-        contents: Dict[str, str] = {}
+        contents: dict[str, str] = {}
         cache_stats = {"cache_hits": 0, "fetched": 0, "fetch_missing": 0}
         if not parent_ids:
             return contents, cache_stats
@@ -346,7 +346,7 @@ class ParentContextService:
         keys = [_cache_key(provider, vector_db_name, collection_name, pid) for pid in unique_ids]
 
         redis = None
-        cached_values: List[Optional[str]] = [None] * len(unique_ids)
+        cached_values: list[str | None] = [None] * len(unique_ids)
         try:
             redis = get_redis()
             cached_values = await redis.mget(keys)
@@ -354,7 +354,7 @@ class ParentContextService:
             logger.warning("[父块注入] Redis 读取失败，直接走向量库 错误=%s", str(e))
             redis = None
 
-        miss_ids: List[str] = []
+        miss_ids: list[str] = []
         # mget 契约保证与 keys 等长；strict=True 防御长度不齐时静默截断导致丢 id
         for pid, raw in zip(unique_ids, cached_values, strict=True):
             if raw is None:
@@ -397,13 +397,13 @@ class ParentContextService:
 
     async def _fetch_from_vector_store(
         self,
-        parent_ids: List[str],
+        parent_ids: list[str],
         provider: str,
         vector_db_name: str,
         collection_name: str,
-    ) -> Dict[str, str]:
+    ) -> dict[str, str]:
         """按 embedding_id 批量反查父块记录（engine 能力矩阵分发）"""
-        provider_config: Dict[str, Any] = {}
+        provider_config: dict[str, Any] = {}
         if self.session is not None:
             try:
                 svc = VectorDatabaseCRUDService(self.session)
@@ -446,11 +446,11 @@ class ParentContextService:
         child_content: str,
         parent_content: str,
         window_tokens: int,
-        llm_provider: Optional[str] = None,
-        llm_model: Optional[str] = None,
-        child_start: Optional[int] = None,
-        child_end: Optional[int] = None,
-    ) -> Tuple[str, bool]:
+        llm_provider: str | None = None,
+        llm_model: str | None = None,
+        child_start: int | None = None,
+        child_end: int | None = None,
+    ) -> tuple[str, bool]:
         """
         从父块中提取以子块命中位置为中心的窗口片段（Sentence-Window）。
 
@@ -467,7 +467,7 @@ class ParentContextService:
         Returns:
             (窗口文本, 是否命中头部截断兜底)
         """
-        pos: Optional[Tuple[int, int]] = None
+        pos: tuple[int, int] | None = None
 
         if (
             child_start is not None
@@ -507,16 +507,16 @@ class ParentContextService:
 
     @staticmethod
     def _assemble(
-        groups: List[Dict[str, Any]],
-        parent_contents: Dict[str, str],
+        groups: list[dict[str, Any]],
+        parent_contents: dict[str, str],
         *,
         inject_mode: str = "window",
         window_tokens: int = 600,
         parent_max_tokens: int = 8000,
-        llm_provider: Optional[str],
-        llm_model: Optional[str],
-        ref_contents: Optional[Dict[str, str]] = None,
-    ) -> Tuple[List[Any], int, int, int, List[Dict[str, Any]]]:
+        llm_provider: str | None,
+        llm_model: str | None,
+        ref_contents: dict[str, str] | None = None,
+    ) -> tuple[list[Any], int, int, int, list[dict[str, Any]]]:
         """
         组装最终结果：父块内容替换子块内容。
 
@@ -527,11 +527,11 @@ class ParentContextService:
         Returns:
             (结果列表, 截取/截断数, 回退子块直出的组数, 头部截断兜底数, 截取详情列表)
         """
-        new_results: List[Any] = []
+        new_results: list[Any] = []
         truncated = 0
         fallback_children = 0
         head_fallback = 0
-        truncation_details: List[Dict[str, Any]] = []
+        truncation_details: list[dict[str, Any]] = []
 
         for group in groups:
             item = group["item"]

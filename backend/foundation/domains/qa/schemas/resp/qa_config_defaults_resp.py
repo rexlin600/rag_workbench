@@ -1,5 +1,4 @@
 from datetime import datetime
-from typing import Optional
 
 from pydantic import BaseModel
 
@@ -15,8 +14,8 @@ class PromptTemplateInfo(BaseModel):
     id: int
     template_name: str
     template_type: int
-    system_prompt: Optional[str] = None
-    user_prompt_template: Optional[str] = None
+    system_prompt: str | None = None
+    user_prompt_template: str | None = None
     is_default: bool = False
     is_enabled: bool = False
 
@@ -29,7 +28,7 @@ class LLMConfigInfo(BaseModel):
     provider_display_name: str
     model_name: str
     model_display_name: str
-    description: Optional[str] = None
+    description: str | None = None
 
 
 class RerankConfigInfo(BaseModel):
@@ -40,7 +39,7 @@ class RerankConfigInfo(BaseModel):
     provider_display_name: str
     model_name: str
     model_display_name: str
-    description: Optional[str] = None
+    description: str | None = None
 
 
 class QAConfigDefaultsRead(BaseModel):
@@ -48,7 +47,7 @@ class QAConfigDefaultsRead(BaseModel):
 
     id: int
     name: str
-    description: Optional[str] = None
+    description: str | None = None
     answer_llm_config: AnswerLLMConfig
     retrieval_config: RetrievalConfig
     is_active: bool
@@ -59,6 +58,6 @@ class QAConfigDefaultsRead(BaseModel):
 class QAConfigDefaultsWithRelations(QAConfigDefaultsRead):
     """带关联信息的知识问答默认配置响应模型"""
 
-    prompt_template: Optional[PromptTemplateInfo] = None
-    llm_config: Optional[LLMConfigInfo] = None
-    rerank_model: Optional[RerankConfigInfo] = None
+    prompt_template: PromptTemplateInfo | None = None
+    llm_config: LLMConfigInfo | None = None
+    rerank_model: RerankConfigInfo | None = None

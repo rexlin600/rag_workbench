@@ -14,8 +14,8 @@ from pathlib import Path
 from fastapi import APIRouter, File, Form, UploadFile
 
 from foundation.infra.logger import setup_logger
-from server.routers.pipeline.schemas import FileUploadResult
 from server.bootstrap.errors import invalid_request
+from server.routers.pipeline.schemas import FileUploadResult
 
 logger = setup_logger(__name__)
 

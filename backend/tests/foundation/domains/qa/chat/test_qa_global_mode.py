@@ -3,11 +3,9 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 from foundation.domains.qa.services.chat import qa_service as qa_module
-from foundation.domains.qa.services.retrieval import graph_orchestrator
 from foundation.domains.qa.services.chat.qa_service import DocumentQAService
+from foundation.domains.qa.services.retrieval import graph_orchestrator
 from foundation.domains.qa.services.retrieval.search_types import VectorSearchResultItem
-from foundation.domains.qa.schemas.chat.req.document_qa_req import DocumentQARequest
-
 from tests.foundation.domains.qa.chat.test_qa_local_mode import (
     _request,
     _retrieval_config,

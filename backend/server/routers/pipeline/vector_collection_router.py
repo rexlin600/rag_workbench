@@ -26,6 +26,7 @@ from foundation.domains.pipeline.services.vector_store_resource_service import (
 )
 from foundation.infra.database import get_session
 from foundation.infra.logger import setup_logger
+from server.bootstrap.errors import ApiError, invalid_request, not_found
 from server.routers.pipeline.schemas import (
     VectorCollectionPage,
     VectorCollectionView,
@@ -33,7 +34,6 @@ from server.routers.pipeline.schemas import (
     VectorItemPage,
     default_error_responses,
 )
-from server.bootstrap.errors import ApiError, invalid_request, not_found
 from server.web.pagination import Page, PaginationParams, pagination_deps
 
 logger = setup_logger(__name__)
@@ -123,7 +123,9 @@ async def _enrich_with_metadata(
                 item.id = meta.id
                 item.enable_hybrid_search = bool(meta.enable_hybrid_search)
         # 图谱能力位：按集合名查已完成产物登记
-        from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
+        from foundation.domains.pipeline.models.pipeline_artifact import (
+            PipelineArtifact,
+        )
 
         graph_names = set(
             (

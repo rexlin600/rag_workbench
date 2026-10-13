@@ -10,12 +10,12 @@ preset = ``retrieval_config`` 补丁 + 场景说明；应用方式为前端选�
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
 # 内置检索预设（顺序即前端展示序）
-BUILTIN_RETRIEVAL_PRESETS: List[Dict[str, Any]] = [
+BUILTIN_RETRIEVAL_PRESETS: list[dict[str, Any]] = [
     {
         "key": "hallucination_sensitive",
         "label": "幻觉敏感",
@@ -49,7 +49,7 @@ BUILTIN_RETRIEVAL_PRESETS: List[Dict[str, Any]] = [
 ]
 
 
-def list_retrieval_presets() -> List[Dict[str, Any]]:
+def list_retrieval_presets() -> list[dict[str, Any]]:
     """返回内置预设列表（注册表自检：补丁字段必须是 RetrievalConfig 合法键）。"""
     from foundation.domains.qa.schemas.dto.qa_config_sections_dto import (
         RetrievalConfig,

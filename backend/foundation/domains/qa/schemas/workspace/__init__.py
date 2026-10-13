@@ -11,7 +11,6 @@ from foundation.domains.qa.schemas.workspace.answer import (
     QaRuntimeOverrides,
 )
 from foundation.domains.qa.schemas.workspace.config import (
-    OrchestrationFlow,
     QaConfig,
     RetrievalModeItem,
     RetrievalModes,
@@ -40,7 +39,6 @@ __all__ = [
     "ChatMessage",
     "Citation",
     "MessageUsage",
-    "OrchestrationFlow",
     "Preset",
     "PresetContextConfig",
     "PresetCreate",

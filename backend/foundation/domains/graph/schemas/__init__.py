@@ -18,12 +18,14 @@ from foundation.domains.graph.schemas.status import (
     GraphStatus,
 )
 from foundation.domains.graph.schemas.vocabulary import (
+    DisplayConfig,
     GraphSchemaTypeUpsert,
     GraphVocabularyItem,
     VocabularyStatusPatch,
 )
 
 __all__ = [
+    "DisplayConfig",
     "EntityEditReq",
     "EntityMergeReq",
     "GraphBuildState",

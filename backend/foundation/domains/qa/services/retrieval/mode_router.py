@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 # 宏观/全局信号：语料级主题、概括、全景类问题 → global
 _MACRO_PATTERN = re.compile(
@@ -68,7 +68,7 @@ def is_macro_question(question: str) -> bool:
 
 def route_retrieval_mode(
     question: str, mode_routing: Any
-) -> Optional[ModeRoute]:
+) -> ModeRoute | None:
     """按问题特征路由检索模式。
 
     - ``mode_routing`` 未配置或 ``enabled=False`` → None（功能关闭）；

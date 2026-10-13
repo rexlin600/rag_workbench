@@ -334,13 +334,20 @@ async def test_documents_arrival_states(app, client, sync_db):
     assert by_name["b.txt"]["fail_stage"] == "chunk"
     assert by_name["b.txt"]["fail_reason"] == "切块失败原因"
     assert by_name["c.txt"]["status"] == "parsed"
-    assert by_name["c.txt"]["library_id"] == 0
+    assert by_name["c.txt"]["library"] == {"provider": "", "db": "", "collection": ""}
 
     resp = await client.get("/api/v1/pipeline/documents", params={"status": "failed"})
     assert resp.status_code == 200
     assert resp.json()["total"] == 1
 
-    resp = await client.get("/api/v1/pipeline/documents", params={"library_id": 3})
+    # provider/db/collection 组合过滤（决策 #4）：collection 未登记 → 空 provider/db
+    resp = await client.get(
+        "/api/v1/pipeline/documents", params={"provider": "milvus"}
+    )
+    assert resp.json()["total"] == 0
+    resp = await client.get(
+        "/api/v1/pipeline/documents", params={"collection": "no-such"}
+    )
     assert resp.json()["total"] == 0
 
 
@@ -369,3 +376,67 @@ async def test_documents_active_job_progress(app, client, sync_db):
     assert item["active_job_id"] == "job-1"
     assert item["active_stage"] == "chunk"
     assert item["progress"]["value"] == 40
+
+
+async def test_documents_library_ref_and_filters(app, client, sync_db):
+    """library 推导（决策 #4）：collection 命中配置表 → provider/db 带出；
+    provider/db/collection 三 query 组合过滤。"""
+    from foundation.domains.pipeline.models.collection_metadata import (
+        CollectionMetadata,
+    )
+
+    sync_db.add(CollectionMetadata(
+        provider="milvus", vector_db_name="default", collection_name="kb-books",
+        dimension=1024,
+    ))
+    sync_db.commit()
+
+    _seed_doc(sync_db, "doc-e", "e.txt", chunk_done=True, embed_done=True)
+    # 给产物补 collection_name（graph 阶段产物 metadata）
+    from sqlalchemy import select
+
+    row = sync_db.execute(
+        select(PipelineArtifact).where(PipelineArtifact.doc_id == "doc-e", PipelineArtifact.stage == "embed")
+    ).scalars().one()
+    row.metadata_json = {"collection_name": "kb-books"}
+    sync_db.add(PipelineArtifact(
+        stage="graph_index",
+        artifact_id="gi-doc-e",
+        doc_id="doc-e",
+        doc_name="e.txt",
+        status="completed",
+        metadata_json={"collection_name": "kb-books"},
+        item_count=3,
+    ))
+    sync_db.commit()
+
+    resp = await client.get("/api/v1/pipeline/documents")
+    item = next(i for i in resp.json()["items"] if i["file_name"] == "e.txt")
+    assert item["library"] == {
+        "provider": "milvus", "db": "default", "collection": "kb-books",
+    }
+
+    # 三 query 组合过滤
+    resp = await client.get("/api/v1/pipeline/documents", params={"provider": "milvus"})
+    assert resp.json()["total"] == 1
+    resp = await client.get("/api/v1/pipeline/documents", params={"db": "default"})
+    assert resp.json()["total"] == 1
+    resp = await client.get(
+        "/api/v1/pipeline/documents",
+        params={"provider": "milvus", "db": "default", "collection": "kb-books"},
+    )
+    assert resp.json()["total"] == 1
+    # 未登记 collection → provider/db 空串，只回 collection
+    _seed_doc(sync_db, "doc-f", "f.txt")
+    sync_db.add(PipelineArtifact(
+        stage="graph", artifact_id="g-doc-f", doc_id="doc-f", doc_name="f.txt",
+        status="completed", metadata_json={"collection_name": "unregistered"}, item_count=1,
+    ))
+    sync_db.commit()
+    resp = await client.get("/api/v1/pipeline/documents")
+    item = next(i for i in resp.json()["items"] if i["file_name"] == "f.txt")
+    assert item["library"] == {"provider": "", "db": "", "collection": "unregistered"}
+    resp = await client.get(
+        "/api/v1/pipeline/documents", params={"provider": "milvus", "db": "default", "collection": "unregistered"}
+    )
+    assert resp.json()["total"] == 0

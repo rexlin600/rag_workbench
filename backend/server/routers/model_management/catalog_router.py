@@ -22,8 +22,8 @@ from foundation.domains.ai_config.services.catalog_sync_service import (
     to_catalog_item,
 )
 from foundation.infra.database import get_session
-from server.routers.model_management.common_schemas import ErrorBody as ErrorResponse
 from server.bootstrap.errors import invalid_request, not_found
+from server.routers.model_management.common_schemas import ErrorBody as ErrorResponse
 from server.web.pagination import PaginationParams, pagination_deps
 
 router = APIRouter(

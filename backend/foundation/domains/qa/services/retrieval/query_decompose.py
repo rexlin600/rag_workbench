@@ -17,7 +17,8 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 from foundation.domains.ai_config.services.required_prompt_template_service import (
     render_required_template,
@@ -41,7 +42,7 @@ def parse_sub_queries(
     max_sub_queries: int,
     max_query_chars: int,
     question: str = "",
-) -> List[str]:
+) -> list[str]:
     """解析并校验分解输出：JSON 对象 ``{"sub_queries": [...]}``。
 
     校验规则：非空字符串、去首尾空白、与原问句不同（防复述占席）、
@@ -60,7 +61,7 @@ def parse_sub_queries(
         raise ValueError("sub_queries 必须是字符串数组")
 
     seen: set = set()
-    valid: List[str] = []
+    valid: list[str] = []
     for item in items:
         sub = item.strip()
         if not sub or sub == (question or "").strip():
@@ -82,12 +83,12 @@ async def decompose_query(
     question: str,
     *,
     llm: Any,
-    llm_parameters: Optional[Dict[str, Any]],
+    llm_parameters: dict[str, Any] | None,
     template: Any,
     max_sub_queries: int,
     max_query_chars: int,
     call_llm: Callable[..., Awaitable[Any]],
-) -> Tuple[List[str], Dict[str, Any]]:
+) -> tuple[list[str], dict[str, Any]]:
     """执行分解：模板渲染 → LLM 调用 → 契约解析。
 
     Args:

@@ -11,23 +11,34 @@ import logging
 import os
 import re
 import time
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
-from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple, Union
+from typing import Any, Optional
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.engine.provider.adapters.llm.runnable import LLMRunnable
-from foundation.engine.provider.adapters.llm.types import StreamChunkType as _LLMStreamChunkType
-from foundation.engine.provider.adapters.llm.types import build_messages as _build_messages
-from foundation.utils.tokenizer_util import count_llm_tokens
-from foundation.domains.qa.schemas.retrieval_mode import (
-    DEFAULT_RETRIEVAL_MODE,
-    build_mode_context,
+from foundation.domains.ai_config.schemas.runtime_config import (
+    LLMRuntimeConfig,
+    PromptTemplateRuntime,
+)
+from foundation.domains.ai_config.services.required_prompt_template_service import (
+    render_required_template,
 )
 from foundation.domains.qa.pipeline_steps import (
     PipelineTraceRecorder,
     build_pipeline_plan,
+)
+from foundation.domains.qa.schemas.chat.dto.document_qa_dto import (
+    DocumentQAStats,
+    EffectiveContextItem,
+    PipelineTraceStep,
+    PromptUsed,
+    StreamChunkType,
+)
+from foundation.domains.qa.schemas.chat.req.document_qa_req import DocumentQARequest
+from foundation.domains.qa.schemas.chat.resp.document_qa_resp import StreamChunk
+from foundation.domains.qa.schemas.retrieval_mode import (
+    build_mode_context,
 )
 from foundation.domains.qa.services.chat.query_plan import (
     QueryPlan,
@@ -35,11 +46,8 @@ from foundation.domains.qa.services.chat.query_plan import (
     parse_query_plan,
 )
 from foundation.domains.qa.services.qa_config_resolver import QAConfigResolver
-from foundation.domains.ai_config.services.required_prompt_template_service import (
-    render_required_template,
-)
-from foundation.domains.qa.services.retrieval import search_service as _search_service
 from foundation.domains.qa.services.retrieval import graph_orchestrator
+from foundation.domains.qa.services.retrieval import search_service as _search_service
 from foundation.domains.qa.services.retrieval.mode_router import route_retrieval_mode
 from foundation.domains.qa.services.retrieval.query_decompose import (
     decompose_query,
@@ -51,17 +59,15 @@ from foundation.domains.qa.services.retrieval.search_types import (
     SimilaritySearchRequest,
     VectorSearchResponseData,
 )
-from foundation.domains.qa.schemas.chat.dto.document_qa_dto import (
-    DocumentQAStats,
-    EffectiveContextItem,
-    PipelineTraceStep,
-    PromptUsed,
-    StreamChunkType,
+from foundation.engine.provider.adapters.llm.runnable import LLMRunnable
+from foundation.engine.provider.adapters.llm.types import (
+    StreamChunkType as _LLMStreamChunkType,
 )
-from foundation.domains.qa.schemas.chat.req.document_qa_req import DocumentQARequest
-from foundation.domains.qa.schemas.chat.resp.document_qa_resp import StreamChunk
-from foundation.domains.ai_config.schemas.runtime_config import LLMRuntimeConfig, PromptTemplateRuntime
+from foundation.engine.provider.adapters.llm.types import (
+    build_messages as _build_messages,
+)
 from foundation.utils.logging_ctx_util import request_id_var
+from foundation.utils.tokenizer_util import count_llm_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +109,7 @@ ANSWER_HISTORY_MAX_TURNS = 8
 ANSWER_HISTORY_MAX_CHARS = 6000
 
 
-def render_answer_history(messages: List[Any], *, enabled: bool) -> str:
+def render_answer_history(messages: list[Any], *, enabled: bool) -> str:
     """把调用方会话历史渲染成应答模板 {{history}} 的 Q/A 文本。
 
     只保留 user/assistant 轮次（system 视为调用方指令，不进历史），
@@ -111,8 +117,8 @@ def render_answer_history(messages: List[Any], *, enabled: bool) -> str:
     """
     if not enabled or not messages:
         return ""
-    turns: List[str] = []
-    pending_question: Optional[str] = None
+    turns: list[str] = []
+    pending_question: str | None = None
     for message in messages:
         role = getattr(message, "role", None)
         content = (getattr(message, "content", "") or "").strip()
@@ -138,17 +144,17 @@ def render_answer_history(messages: List[Any], *, enabled: bool) -> str:
     return "\n\n".join(turns)
 
 
-def _safe_duration(value: Optional[float]) -> float:
+def _safe_duration(value: float | None) -> float:
     """返回非负耗时，避免浮点误差导致出现负数。"""
     return max(value or 0.0, 0.0)
 
 
-def _get_pure_search_time(search_time: float, rerank_time: Optional[float]) -> float:
+def _get_pure_search_time(search_time: float, rerank_time: float | None) -> float:
     """返回不包含 rerank 的纯检索耗时。"""
     return max(_safe_duration(search_time) - _safe_duration(rerank_time), 0.0)
 
 
-def _get_answer_generation_time(total_llm_time: float, reasoning_time: Optional[float]) -> float:
+def _get_answer_generation_time(total_llm_time: float, reasoning_time: float | None) -> float:
     """返回不包含思考阶段的纯答案生成耗时。"""
     return max(_safe_duration(total_llm_time) - _safe_duration(reasoning_time), 0.0)
 
@@ -211,12 +217,12 @@ class _QAContext:
     resolved: Any
     memory_context: str
     memory_tokens: int
-    memory_stats: Dict[str, Any]
+    memory_stats: dict[str, Any]
     query_text: str
     search_results: Any
     search_time: float
-    rerank_time: Optional[float]
-    rerank_tokens: Optional[Any]
+    rerank_time: float | None
+    rerank_tokens: Any | None
     # 查询重写 debug 字段
     original_query: str = ""
     rewrite_applied: bool = False
@@ -228,17 +234,17 @@ class _QAContext:
     rewrite_time: float = 0.0
     # 意图路由：非 RAG 意图时携带早返回答案（chitchat / out_of_scope）
     intent: str = "rag"
-    early_answer: Optional[str] = None
-    early_reason: Optional[str] = None
+    early_answer: str | None = None
+    early_reason: str | None = None
     # 父子切块 Small-to-Big 注入统计（inject_parent 节点写入）
-    parent_stats: Dict[str, Any] = None  # type: ignore[assignment]
+    parent_stats: dict[str, Any] = None  # type: ignore[assignment]
     # 请求级追踪 ID — 与中间件注入的 request_id 保持一致，方便 API 响应中返回
     trace_id: str = ""
     # Mode A: Web Search 降级
     web_search_triggered: bool = False
     # 执行链路追踪：PipelineTraceRecorder 在 prepare / generation 各阶段累积，
     # _build_stats 时实时取 steps()（快照会漏掉生成阶段步骤）
-    pipeline_trace: Optional[List[Dict[str, Any]]] = None
+    pipeline_trace: list[dict[str, Any]] | None = None
     trace_recorder: Optional["PipelineTraceRecorder"] = None
     # 检索模式双口径：requested=请求/编排值，effective=可用集收缩后实际值
     requested_mode: str = ""
@@ -257,7 +263,7 @@ class DocumentQAService:
         self.session = session
         self.search_service = _search_service
 
-    async def _apply_session_kb_snapshot(self, request: "DocumentQARequest") -> Optional[Dict[str, Any]]:
+    async def _apply_session_kb_snapshot(self, request: "DocumentQARequest") -> dict[str, Any] | None:
         """无状态服务不保存或读取会话知识库快照。"""
         del request
         return None
@@ -279,7 +285,7 @@ class DocumentQAService:
     def _repair_answer_citations(
         cls,
         answer: str,
-        reasoning: Optional[str] = None,
+        reasoning: str | None = None,
         memory_used: bool = False,
     ) -> str:
         """仅规范化机器引用标记，不在代码中判断答案语义。"""
@@ -293,10 +299,10 @@ class DocumentQAService:
         self,
         question: str,
         intent_llm: LLMRuntimeConfig,
-        intent_llm_parameters: Dict[str, Any],
+        intent_llm_parameters: dict[str, Any],
         prompt_template: PromptTemplateRuntime,
-        adaptive_routing: Optional[Any] = None,
-        kb_snapshot: Optional[Dict[str, Any]] = None,
+        adaptive_routing: Any | None = None,
+        kb_snapshot: dict[str, Any] | None = None,
     ) -> str:
         """使用紧邻意图场景的模板分类，输出必须满足 JSON 契约。"""
         adaptive_enabled = adaptive_routing is not None and getattr(adaptive_routing, "enabled", False)
@@ -339,7 +345,7 @@ class DocumentQAService:
         question: str,
         memory_context: str,
         rewrite_llm: LLMRuntimeConfig,
-        rewrite_llm_parameters: Dict[str, Any],
+        rewrite_llm_parameters: dict[str, Any],
         prompt_template: PromptTemplateRuntime,
         *,
         history_enabled: bool,
@@ -381,7 +387,7 @@ class DocumentQAService:
 
     async def _resolve_decompose_template(
         self, decompose_cfg: Any
-    ) -> Optional[PromptTemplateRuntime]:
+    ) -> PromptTemplateRuntime | None:
         """懒解析类型 7（查询分解）模板：显式 id 优先，缺省取最新启用行。
 
         缺失/类型不符/校验失败返回 None——分解 fail-open 跳过，不阻塞主链
@@ -402,7 +408,9 @@ class DocumentQAService:
                 )
             from sqlalchemy import select as _select
 
-            from foundation.domains.ai_config.models.prompt_template import PromptTemplate
+            from foundation.domains.ai_config.models.prompt_template import (
+                PromptTemplate,
+            )
 
             stmt = (
                 _select(PromptTemplate)
@@ -445,7 +453,7 @@ class DocumentQAService:
             return None
 
     async def _decompose_llm_call(
-        self, system_prompt: str, user_prompt: str, llm, params: Dict[str, Any], *, purpose: str
+        self, system_prompt: str, user_prompt: str, llm, params: dict[str, Any], *, purpose: str
     ):
         """分解场景 LLM 调用闭包：复用 _call_llm 的预算与日志治理。"""
         return await self._call_llm(
@@ -462,24 +470,24 @@ class DocumentQAService:
     def _log_chain_stats(
         *,
         search_time: float,
-        rerank_time: Optional[float],
-        reasoning_time: Optional[float],
+        rerank_time: float | None,
+        reasoning_time: float | None,
         generation_time: float,
         total_time: float,
         input_tokens: int,
-        rerank_tokens: Optional[int],
-        reasoning_tokens: Optional[int],
+        rerank_tokens: int | None,
+        reasoning_tokens: int | None,
         output_tokens: int,
-        intent_time: Optional[float] = None,
-        rewrite_time: Optional[float] = None,
+        intent_time: float | None = None,
+        rewrite_time: float | None = None,
     ) -> None:
         """打印全链路耗时与 token 汇总。"""
-        def _fmt_k(n: Optional[int]) -> str:
+        def _fmt_k(n: int | None) -> str:
             if n is None:
                 return "-"
             return f"{n / 1000:.1f}K" if n >= 1000 else str(n)
 
-        def _fmt_t(t: Optional[float]) -> str:
+        def _fmt_t(t: float | None) -> str:
             return f"{t:.2f}s" if t is not None else "-"
 
         total_tokens = (input_tokens or 0) + (output_tokens or 0) + (rerank_tokens or 0) + (reasoning_tokens or 0)
@@ -502,8 +510,8 @@ class DocumentQAService:
         *,
         total_time: float,
         generation_time: float = 0.0,
-        reasoning_time: Optional[float] = None,
-        reasoning_tokens: Optional[int] = None,
+        reasoning_time: float | None = None,
+        reasoning_tokens: int | None = None,
         input_tokens: int = 0,
         output_tokens: int = 0,
         total_tokens: int = 0,
@@ -574,7 +582,7 @@ class DocumentQAService:
         request: "DocumentQARequest",
         ctx: "_QAContext",
         start_time: float,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """非检索意图：使用业务配置的直接生成模板回答。"""
         resolved = ctx.resolved
         answer_llm_config, _, answer_llm = self._select_answer_runtime(request, resolved)
@@ -733,7 +741,7 @@ class DocumentQAService:
     async def _prepare_qa_context(
         self,
         request: "DocumentQARequest",
-        recorder: Optional[PipelineTraceRecorder] = None,
+        recorder: PipelineTraceRecorder | None = None,
     ) -> _QAContext:
         """步骤 0-4：解析配置、意图分类、构建记忆、查询重写、执行检索（qa / qa_stream 共用）"""
         if recorder is None:
@@ -840,7 +848,7 @@ class DocumentQAService:
         # 重写上下文（纯本地计算，先备好，供并行分支共用）
         memory_context = request.memory_context or ""
         memory_tokens = _estimate_tokens_from_chars(memory_context)
-        memory_stats: Dict[str, Any] = {"source": "caller"} if memory_context else {}
+        memory_stats: dict[str, Any] = {"source": "caller"} if memory_context else {}
         memory_context_for_rewrite = "\n".join(
             f"{message.role}: {message.content}"
             for message in request.conversation_history
@@ -943,7 +951,7 @@ class DocumentQAService:
         # Step 2.5: 查询分解（聚合题多轮检索，可选增益场景）
         # 触发条件：开关开启 + 生效模式含稠密路（子查询只挂稠密召回）+
         # 问句命中聚合模式；任何失败 fail-open 回退单查询
-        sub_query_texts: Optional[List[str]] = None
+        sub_query_texts: list[str] | None = None
         decompose_cfg = getattr(retrieval_config, "query_decompose", None)
         if (
             decompose_cfg is not None
@@ -1038,7 +1046,7 @@ class DocumentQAService:
             primary_response = gathered[0]
             if isinstance(primary_response, BaseException):
                 raise primary_response
-            fusion_pairs: List[Tuple[str, List[Any]]] = [
+            fusion_pairs: list[tuple[str, list[Any]]] = [
                 (request.collection_name, list(primary_response.results or []))
             ]
             for coll, resp in zip(extra_collections, gathered[1:], strict=False):
@@ -1132,16 +1140,16 @@ class DocumentQAService:
     def _select_answer_runtime(
         request: "DocumentQARequest",
         resolved: Any,
-    ) -> Tuple[Any, Any, Any]:
+    ) -> tuple[Any, Any, Any]:
         return resolved.answer_llm_config, resolved.prompt_template, resolved.answer_llm
 
     @staticmethod
     def _answer_runtime_params(
-        llm_parameters: Optional[Dict[str, Any]],
-        thinking_enabled: Optional[bool],
+        llm_parameters: dict[str, Any] | None,
+        thinking_enabled: bool | None,
         *,
         stream: bool,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Copy answer-model parameters and apply the per-request thinking switch.
 
         The conversation composer already sends ``thinking_enabled``.  It must
@@ -1163,8 +1171,8 @@ class DocumentQAService:
     async def qa(
         self,
         request: DocumentQARequest,
-        progress_callback: Optional[Any] = None,
-    ) -> Dict[str, Any]:
+        progress_callback: Any | None = None,
+    ) -> dict[str, Any]:
         """
         知识问答完整流程（非流式）
 
@@ -1352,9 +1360,9 @@ class DocumentQAService:
         # 无状态路径不读取服务端会话、任务或记忆；请求本身就是完整上下文。
         # Run preparation in a task so its real progress callbacks can be emitted
         # before retrieval has completed instead of being reconstructed afterward.
-        progress_queue: asyncio.Queue[dict[str, Optional[str]]] = asyncio.Queue()
+        progress_queue: asyncio.Queue[dict[str, str | None]] = asyncio.Queue()
 
-        async def enqueue_progress(phase: str, status: str, detail: Optional[str] = None) -> None:
+        async def enqueue_progress(phase: str, status: str, detail: str | None = None) -> None:
             progress_queue.put_nowait({"phase": phase, "status": status, "detail": detail})
 
         recorder = PipelineTraceRecorder(progress_callback=enqueue_progress)
@@ -1595,9 +1603,9 @@ class DocumentQAService:
         retrieval_config,
         query_text: str,
         rerank_model,
-        mode_paths: Optional[set] = None,
-        sub_query_texts: Optional[List[str]] = None,
-        collection_override: Optional[str] = None,
+        mode_paths: set | None = None,
+        sub_query_texts: list[str] | None = None,
+        collection_override: str | None = None,
     ) -> SimilaritySearchRequest:
         """构建检索请求。
 
@@ -1729,14 +1737,14 @@ class DocumentQAService:
     def _build_prompts(
         self,
         question: str,
-        search_results: Union[VectorSearchResponseData, RerankSearchResponseData],
+        search_results: VectorSearchResponseData | RerankSearchResponseData,
         prompt_template: PromptTemplateRuntime,
         llm_config: LLMRuntimeConfig,
-        llm_parameters: Dict[str, Any],
+        llm_parameters: dict[str, Any],
         answer_history: str,
         memory_context: str,
         memory_tokens: int,
-        response_instructions: Optional[str] = None,
+        response_instructions: str | None = None,
         return_budget_stats: bool = False,
     ):
         """按应答模型真实输入上限构建最终 prompts；不使用固定兜底值。
@@ -1791,7 +1799,7 @@ class DocumentQAService:
             except Exception:
                 return _estimate_tokens_from_chars(text)
 
-        candidates: List[Dict[str, Any]] = []
+        candidates: list[dict[str, Any]] = []
         empty_content_count = 0
         context_limit = min(len(search_results.results), MAX_CONTEXT_DOCS)
         for idx, result in enumerate(search_results.results[:context_limit], 1):
@@ -1816,7 +1824,7 @@ class DocumentQAService:
                 }
             )
 
-        deduped: List[Dict[str, Any]] = []
+        deduped: list[dict[str, Any]] = []
         # 去重预筛：hash 精确去重 + 长度比悬殊的候选对直接跳过，
         # 把 O(n²) 的两两 SequenceMatcher 常数压下来（上限 50 候选 ≈ 1225 对）
         seen_hashes: set[int] = set()
@@ -1841,7 +1849,7 @@ class DocumentQAService:
                 deduped.append(candidate)
         candidates = deduped
 
-        def docs_context_for(docs: List[Dict[str, Any]]) -> str:
+        def docs_context_for(docs: list[dict[str, Any]]) -> str:
             return "\n\n".join(
                 f"[doc:{doc['idx']}] score={doc['score']:.4f}\n{doc['content']}"
                 for doc in docs
@@ -1867,7 +1875,7 @@ class DocumentQAService:
                 rendered += response_instructions
             return rendered
 
-        def messages_for(docs: List[Dict[str, Any]]) -> tuple[str, str, List[Dict[str, str]]]:
+        def messages_for(docs: list[dict[str, Any]]) -> tuple[str, str, list[dict[str, str]]]:
             system = build_system_prompt()
             user = build_user_prompt(docs_context_for(docs))
             messages = [
@@ -1876,7 +1884,7 @@ class DocumentQAService:
             ]
             return system, user, messages
 
-        def count_messages(messages: List[Dict[str, str]]) -> int:
+        def count_messages(messages: list[dict[str, str]]) -> int:
             # 额外计入每条消息的角色/分隔开销，避免只数正文导致边界超限。
             return 2 + sum(count_tokens(item.get("content") or "") + 4 for item in messages)
 
@@ -1889,7 +1897,7 @@ class DocumentQAService:
                 f"应答 LLM 最大输入 Token={max_input_tokens}，不足以容纳系统提示词、当前问题和历史消息"
             )
 
-        final_docs: List[Dict[str, Any]] = []
+        final_docs: list[dict[str, Any]] = []
         document_tokens = 0
         truncated_docs = 0
         stop_reason = "all_candidates_injected"
@@ -2006,8 +2014,8 @@ class DocumentQAService:
     def _sanitize_llm_parameters(
         cls,
         llm_config: LLMRuntimeConfig,
-        llm_parameters: Dict[str, Any],
-    ) -> Dict[str, Any]:
+        llm_parameters: dict[str, Any],
+    ) -> dict[str, Any]:
         """
         归一化 QA 层传入的 ``llm_parameters`` override。
 
@@ -2037,7 +2045,7 @@ class DocumentQAService:
             # 形式叠加单次 override 时不能被静默丢弃）
             # extra_headers 是 HTTP 请求头，不能折叠进 provider_extra（extra_body），
             # 须单独透传到顶层由 LLMRunnable 按 HTTP header 处理。
-            top_extra_headers: Optional[Dict[str, str]] = None
+            top_extra_headers: dict[str, str] | None = None
             for k, v in llm_parameters.items():
                 if k in {"default_parameters", "provider_extra"}:
                     continue
@@ -2083,7 +2091,7 @@ class DocumentQAService:
                         if int(defaults[tok_key]) <= int(budget):
                             defaults[tok_key] = int(budget) + 1024
 
-            out: Dict[str, Any] = {}
+            out: dict[str, Any] = {}
             if defaults:
                 out["default_parameters"] = defaults
             if extra:
@@ -2126,11 +2134,11 @@ class DocumentQAService:
         system_prompt: str,
         user_prompt: str,
         llm_config: LLMRuntimeConfig,
-        llm_parameters: Dict[str, Any],
+        llm_parameters: dict[str, Any],
         stream: bool = False,
         purpose: str = "",
         log: bool = True,
-        messages: Optional[List[Dict[str, str]]] = None,
+        messages: list[dict[str, str]] | None = None,
     ):
         """非流式调用 LLM，返回 LLMResponse。"""
         params = self._sanitize_llm_parameters(llm_config, llm_parameters)
@@ -2166,9 +2174,9 @@ class DocumentQAService:
         system_prompt: str,
         user_prompt: str,
         llm_config: LLMRuntimeConfig,
-        llm_parameters: Dict[str, Any],
+        llm_parameters: dict[str, Any],
         purpose: str = "",
-        messages: Optional[List[Dict[str, str]]] = None,
+        messages: list[dict[str, str]] | None = None,
     ):
         """流式调用 LLM，yield StreamChunk。"""
         params = self._sanitize_llm_parameters(llm_config, llm_parameters)
@@ -2195,9 +2203,9 @@ class DocumentQAService:
             yield chunk
 
     @staticmethod
-    def _collect_thinking_params(params: Dict[str, Any]) -> Dict[str, Any]:
+    def _collect_thinking_params(params: dict[str, Any]) -> dict[str, Any]:
         """收集所有名字带 thinking / reasoning 的参数（用于日志）。"""
-        out: Dict[str, Any] = {}
+        out: dict[str, Any] = {}
         if not params:
             return out
         # 双层 shape
@@ -2223,28 +2231,29 @@ async def _persist_background_assistant(
     user_id: int,
     session_id: int,
     request: "DocumentQARequest",
-    user_client_id: Optional[str],
+    user_client_id: str | None,
     persist_user: bool,
     answer: str,
     reasoning: str,
     search_results_obj: Any,
-    stats_obj: Optional[DocumentQAStats],
-    done_data: Optional[dict[str, Any]],
+    stats_obj: DocumentQAStats | None,
+    done_data: dict[str, Any] | None,
     cancelled: bool = False,
     generation_failed: bool = False,
-    error: Optional[str] = None,
-    task_id: Optional[str] = None,
-    turn_id: Optional[str] = None,
-    user_message_id: Optional[int] = None,
+    error: str | None = None,
+    task_id: str | None = None,
+    turn_id: str | None = None,
+    user_message_id: int | None = None,
 ) -> None:
     from foundation.domains.qa.services.chat.chat_service import ChatService
+
     from foundation.utils.app_context_util import get_async_session_local
 
     search_results_full: Any = None
     if search_results_obj is not None:
         search_results_full = _to_stream_search_data(search_results_obj)
 
-    statistics_data: Optional[dict] = {
+    statistics_data: dict | None = {
         "intent": done_data.get("intent") if done_data else None,
         "qa_stats": stats_obj.model_dump() if stats_obj else None,
         "collection_name": request.collection_name,
@@ -2262,7 +2271,7 @@ async def _persist_background_assistant(
         "error": error,
     }
 
-    assistant_msg: Dict[str, Any] = {
+    assistant_msg: dict[str, Any] = {
         "role": "assistant",
         "content": answer,
         "thought_content": reasoning or None,
@@ -2278,7 +2287,7 @@ async def _persist_background_assistant(
     async with AsyncSessionLocal() as db_session:
         chat_svc = ChatService(db_session)
         if persist_user:
-            user_msg: Dict[str, Any] = {
+            user_msg: dict[str, Any] = {
                 "role": "user",
                 "content": request.question,
                 "client_message_id": user_client_id,
@@ -2295,12 +2304,12 @@ async def run_background_qa_task(
     task_id: str,
     request: "DocumentQARequest",
     user_id: int,
-    session_id: Optional[int],
-    user_client_id: Optional[str],
+    session_id: int | None,
+    user_client_id: str | None,
     persist_user: bool,
     task_manager: Any,
-    turn_id: Optional[str] = None,
-    user_message_id: Optional[int] = None,
+    turn_id: str | None = None,
+    user_message_id: int | None = None,
 ) -> None:
     """
     Background coroutine: generate QA answer, buffer chunks to Redis, then
@@ -2322,14 +2331,14 @@ async def run_background_qa_task(
     answer_parts: list[str] = []
     reasoning_parts: list[str] = []
     search_results_obj: Any = None
-    stats_obj: Optional[DocumentQAStats] = None
-    done_data: Optional[dict[str, Any]] = None
+    stats_obj: DocumentQAStats | None = None
+    done_data: dict[str, Any] | None = None
     errored = False
 
     try:
         await task_manager.set_status(task_id, QATaskStatus.GENERATING)
 
-        done_chunk_json: Optional[str] = None
+        done_chunk_json: str | None = None
 
         async with AsyncSessionLocal() as db_session:
             service = DocumentQAService(db_session)
@@ -2499,7 +2508,9 @@ async def run_background_qa_task(
     finally:
         # Release session slot and start queued task if present
         if session_id:
-            from foundation.domains.qa.services.chat.chat_task_manager import create_bg_task
+            from foundation.domains.qa.services.chat.chat_task_manager import (
+                create_bg_task,
+            )
             await task_manager.clear_session_active_task_safe(session_id)
             queued = await task_manager.get_session_queued(session_id)
             if queued:

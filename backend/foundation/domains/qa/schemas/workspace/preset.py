@@ -91,6 +91,9 @@ class Preset(BaseModel):
     description: str | None = None
     enabled: bool
     is_current: bool = Field(..., description="是否当前模版（全局唯一；切换走 PATCH）")
+    is_system: bool = Field(
+        False, description="系统预置模版：不可编辑、不可删除（PUT/PATCH/DELETE → 409）"
+    )
     retrieval_config: PresetRetrievalConfig
     context_config: PresetContextConfig
     kb_filter: dict[str, list[str]] | None = Field(

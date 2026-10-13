@@ -30,13 +30,13 @@ from foundation.domains.ai_config.vector_store_registry import (
 )
 from foundation.domains.ai_config.vector_store_registry.catalog import REMOVED_TYPES
 from foundation.infra.database import get_session
+from server.bootstrap.errors import conflict, invalid_request, not_found
 from server.routers.model_management.common_schemas import (
     ERROR_RESPONSES,
     ConnectionTestResult,
     EnabledPatch,
     as_utc_datetime,
 )
-from server.bootstrap.errors import conflict, invalid_request, not_found
 from server.web.pagination import Page, PaginationParams, pagination_deps
 
 logger = logging.getLogger(__name__)

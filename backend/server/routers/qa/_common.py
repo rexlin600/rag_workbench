@@ -11,6 +11,7 @@ from foundation.domains.qa.api import (
     QaConfigMissingError,
     QaInvalidRequestError,
     QaNotFoundError,
+    QaSystemPresetReadonlyError,
 )
 from server.bootstrap.errors import ApiError, invalid_request, not_found
 
@@ -23,6 +24,13 @@ def translate_qa_errors() -> Iterator[None]:
     """把 qa 领域异常映射为统一错误体的 ApiError（错误一律抛异常，不手拼 JSON）。"""
     try:
         yield
+    except QaSystemPresetReadonlyError as exc:
+        raise ApiError(
+            code="system_preset_readonly",
+            message=str(exc),
+            http_status=409,
+            detail={"preset_id": exc.preset_id},
+        ) from exc
     except QaNotFoundError as exc:
         raise not_found(exc.resource, exc.ident) from exc
     except QaInvalidRequestError as exc:

@@ -8,8 +8,8 @@ from foundation.domains.qa.services.retrieval.graph_source_enrich import (
     collect_source_refs,
     enrich_graph_items,
     enrich_with_source_text,
-    text_unit_supplement,
     fetch_source_texts,
+    text_unit_supplement,
 )
 from foundation.domains.qa.services.retrieval.search_types import VectorSearchResultItem
 

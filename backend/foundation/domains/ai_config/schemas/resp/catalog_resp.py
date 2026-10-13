@@ -6,9 +6,19 @@ supports_* 布尔直出（D5 口径）：目录快照明确为 true 才是 true�
 
 from __future__ import annotations
 
-from typing import Any
-
 from pydantic import BaseModel, Field
+
+
+class CatalogModelCost(BaseModel):
+    """目录计费快照（单位统一 $/1M tokens 单源，用户决策 #5）。
+
+    存储口径混合（models.generated.json 为 $/1M 直值；LiteLLM 渠道为
+    per-token），出参统一换算为 $/1M（per-token ×1e6）。
+    """
+
+    input_per_1m: float = Field(..., description="输入单价 $/1M tokens")
+    output_per_1m: float = Field(..., description="输出单价 $/1M tokens")
+    cache_read_per_1m: float | None = Field(None, description="缓存读单价 $/1M tokens")
 
 
 class CatalogModelItem(BaseModel):
@@ -25,7 +35,7 @@ class CatalogModelItem(BaseModel):
     context_window: int | None = Field(None, description="上下文窗口")
     max_output_tokens: int | None = Field(None, description="最大输出 tokens")
     dimension: int | None = Field(None, description="输出向量维度")
-    cost: dict[str, Any] | None = Field(None, description="计费快照（原始渠道口径）")
+    cost: CatalogModelCost | None = Field(None, description="计费快照（$/1M 单源）")
     source: str = Field("", description="参数文档出处（缺省为来源标识）")
     capabilities: dict[str, bool] = Field(default_factory=dict, description="能力徽章集合")
     supports_vision: bool = Field(False, description="支持视觉；目录未明确即 false")

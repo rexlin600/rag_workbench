@@ -15,7 +15,7 @@ import asyncio
 import logging
 import os
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from foundation.domains.qa.schemas.retrieval_mode import (
     DEFAULT_RETRIEVAL_MODE,
@@ -35,7 +35,7 @@ from foundation.domains.qa.services.retrieval.search_service import create_embed
 logger = logging.getLogger(__name__)
 
 
-def split_local_pool(pool: List[Any]) -> "tuple[List[Any], List[Any]]":
+def split_local_pool(pool: list[Any]) -> tuple[list[Any], list[Any]]:
     """local 池拆分为 (关系块, 文本单元块)——配比预留需要分别计数。"""
     rel, text = [], []
     for item in pool:
@@ -47,8 +47,8 @@ def split_local_pool(pool: List[Any]) -> "tuple[List[Any], List[Any]]":
 
 
 def merge_graph_dual_path(
-    local_pool: List[Any], global_pool: List[Any], retrieval_config: Any
-) -> List[Any]:
+    local_pool: list[Any], global_pool: list[Any], retrieval_config: Any
+) -> list[Any]:
     """图路证据配比合并。
 
     local 池 = 关系块（含富化原文）+ text units（实体关联切块语义补充），
@@ -95,7 +95,7 @@ def merge_graph_dual_path(
 
 
 async def graph_paths_available(
-    session: Any, kb_snapshot: Optional[Dict[str, Any]]
+    session: Any, kb_snapshot: dict[str, Any] | None
 ) -> set:
     """图路径可用性（按路径）：当前知识库作用域各图路径是否有已完成产物。
 
@@ -134,12 +134,12 @@ async def graph_paths_available(
 class GraphPathOutcome:
     """图路径编排结果：保送证据块 + (可能收缩的) 模式上下文 + 失败原因。"""
 
-    must_recall: List[Any] = field(default_factory=list)
-    fail_reasons: List[str] = field(default_factory=list)
-    mode_ctx: Dict[str, Any] = field(default_factory=dict)
+    must_recall: list[Any] = field(default_factory=list)
+    fail_reasons: list[str] = field(default_factory=list)
+    mode_ctx: dict[str, Any] = field(default_factory=dict)
 
 
-async def _build_keyword_service(session: Any, resolved: Any) -> Optional[Any]:
+async def _build_keyword_service(session: Any, resolved: Any) -> Any | None:
     """global 关键词服务装配：编排 graph_keywords 场景（模型回退链
     graph_keywords → intent → rewrite → answer）；装配失败返回 None，
     降级为检索句原文双路查询（fail-open）。"""
@@ -184,13 +184,13 @@ async def _build_keyword_service(session: Any, resolved: Any) -> Optional[Any]:
 
 async def run_graph_paths(
     *,
-    mode_ctx: Dict[str, Any],
+    mode_ctx: dict[str, Any],
     retrieval_config: Any,
     query_text: str,
     request: Any,
     resolved: Any,
     session: Any,
-    graph_scope: Optional[Dict[str, Any]],
+    graph_scope: dict[str, Any] | None,
     recorder: Any,
 ) -> GraphPathOutcome:
     """按模式路径集合执行图路检索并配比合并。
@@ -201,9 +201,9 @@ async def run_graph_paths(
       （混合路径模式本就有向量路兜底，不触发回退）。
     """
     outcome = GraphPathOutcome(mode_ctx=mode_ctx)
-    graph_must_recall: List[Any] = []
-    graph_local_pool: List[Any] = []
-    graph_global_pool: List[Any] = []
+    graph_must_recall: list[Any] = []
+    graph_local_pool: list[Any] = []
+    graph_global_pool: list[Any] = []
     graph_embed_fn = None
 
     async def _ensure_graph_embed_fn():

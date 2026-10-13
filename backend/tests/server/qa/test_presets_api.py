@@ -1,8 +1,10 @@
-"""G5 问答模版路由行为测试（/qa/presets*）。"""
+"""G5 问答模版路由行为测试（/qa/presets*）：独立表 cfg_qa_presets + 系统模版保护。"""
 
 import pytest
+from sqlalchemy import select
 
 from foundation.domains.qa.models.qa_config_defaults import QAConfigDefaults
+from foundation.domains.qa.models.qa_preset import QaPreset
 
 VALID_RETRIEVAL = {
     "retrieve_n": 50,
@@ -23,7 +25,7 @@ VALID_KB_FILTER = {"all_of": ["hybrid"]}
 
 def _create_body(**overrides):
     body = {
-        "name": "通用问答",
+        "name": "用户模版",
         "retrieval_config": dict(VALID_RETRIEVAL),
         "context_config": dict(VALID_CONTEXT),
         "kb_filter": dict(VALID_KB_FILTER),
@@ -32,19 +34,72 @@ def _create_body(**overrides):
     return body
 
 
-async def test_list_presets_empty_when_no_config(client):
-    resp = await client.get("/qa/presets")
-    assert resp.status_code == 200
-    assert resp.json() == []
+@pytest.fixture
+async def seed_system_presets(db_session):
+    """写入迁移种子同款的 3 个系统模版（通用问答为当前模版）。"""
+    db_session.add_all(
+        [
+            QaPreset(
+                name="通用问答",
+                description="系统默认",
+                is_system=True,
+                is_current=True,
+                kb_filter={"all_of": ["hybrid"]},
+                retrieval_config={
+                    "retrieve_n": 10,
+                    "top_k": 5,
+                    "similarity_threshold": 0.5,
+                    "retrieval_mode": "hybrid",
+                    "enable_rerank": True,
+                },
+                context_config=dict(VALID_CONTEXT),
+            ),
+            QaPreset(
+                name="幻觉敏感",
+                is_system=True,
+                kb_filter={"all_of": ["graph"]},
+                retrieval_config={
+                    "retrieve_n": 12,
+                    "top_k": 6,
+                    "similarity_threshold": 0.4,
+                    "retrieval_mode": "mix",
+                    "enable_rerank": True,
+                },
+                context_config=dict(VALID_CONTEXT),
+            ),
+            QaPreset(
+                name="快速问答",
+                is_system=True,
+                retrieval_config={
+                    "retrieve_n": 8,
+                    "top_k": 4,
+                    "similarity_threshold": 0.5,
+                    "retrieval_mode": "vector",
+                    "enable_rerank": False,
+                },
+                context_config=dict(VALID_CONTEXT),
+            ),
+        ]
+    )
+    await db_session.commit()
 
 
-async def test_create_get_list_preset_roundtrip(client, seed_active_config):
+async def test_list_presets_includes_system_seeds(client, seed_system_presets):
+    listed = (await client.get("/qa/presets")).json()
+    assert [item["name"] for item in listed] == ["通用问答", "幻觉敏感", "快速问答"]
+    assert all(item["is_system"] is True for item in listed)
+    assert listed[0]["is_current"] is True
+    assert listed[0]["kb_filter"] == {"all_of": ["hybrid"]}
+
+
+async def test_create_get_list_preset_roundtrip(client, seed_system_presets):
     created = await client.post("/qa/presets", json=_create_body())
     assert created.status_code == 200
     body = created.json()
     preset_id = body["id"]
-    # 首个模版自动成为当前模版
-    assert body["is_current"] is True
+    # 系统模版已是当前模版：新建用户模版不再自动接管
+    assert body["is_current"] is False
+    assert body["is_system"] is False
     assert body["enabled"] is True
     assert body["kb_filter"] == {"all_of": ["hybrid"]}
     assert body["retrieval_config"]["top_k"] == 5
@@ -53,23 +108,95 @@ async def test_create_get_list_preset_roundtrip(client, seed_active_config):
 
     got = await client.get(f"/qa/presets/{preset_id}")
     assert got.status_code == 200
-    assert got.json()["name"] == "通用问答"
+    assert got.json()["name"] == "用户模版"
 
-    listed = await client.get("/qa/presets")
-    assert listed.status_code == 200
-    assert [item["id"] for item in listed.json()] == [preset_id]
+    listed = (await client.get("/qa/presets")).json()
+    assert [item["name"] for item in listed][-1] == "用户模版"
 
 
-async def test_create_preset_second_not_current(client, seed_active_config):
+async def test_create_first_preset_becomes_current(client):
+    """库内无任何当前模版（无系统种子）时，首个模版自动接管。"""
+    created = await client.post("/qa/presets", json=_create_body())
+    assert created.status_code == 200
+    assert created.json()["is_current"] is True
+
+
+async def test_system_preset_put_patch_delete_409(client, seed_system_presets):
+    listed = (await client.get("/qa/presets")).json()
+    for item in listed:
+        target = item["id"]
+
+        put = await client.put(
+            f"/qa/presets/{target}",
+            json={
+                "name": "改名",
+                "retrieval_config": dict(VALID_RETRIEVAL),
+                "context_config": dict(VALID_CONTEXT),
+            },
+        )
+        assert put.status_code == 409, item["name"]
+        assert put.json()["code"] == "system_preset_readonly"
+
+        patch = await client.patch(f"/qa/presets/{target}", json={"enabled": False})
+        assert patch.status_code == 409
+        assert patch.json()["code"] == "system_preset_readonly"
+
+        delete = await client.delete(f"/qa/presets/{target}")
+        assert delete.status_code == 409
+        assert delete.json()["code"] == "system_preset_readonly"
+
+    # 保护后数据未变
+    after = (await client.get("/qa/presets")).json()
+    assert [row["name"] for row in after] == ["通用问答", "幻觉敏感", "快速问答"]
+
+
+async def test_system_preset_is_current_switch_allowed(client, seed_system_presets):
+    """切换当前模版允许作用于系统模版（可切换、不可编辑删除）。"""
+    second = (await client.get("/qa/presets")).json()[1]
+    resp = await client.patch(f"/qa/presets/{second['id']}", json={"is_current": True})
+    assert resp.status_code == 200
+    assert resp.json()["is_current"] is True
+    listed = (await client.get("/qa/presets")).json()
+    assert [row["is_current"] for row in listed] == [False, True, False]
+
+
+async def test_patch_preset_switch_is_current_exclusive(client, seed_system_presets):
     first = (await client.post("/qa/presets", json=_create_body())).json()
-    second_body = _create_body(name="第二模版")
-    second = (await client.post("/qa/presets", json=second_body)).json()
-    assert first["is_current"] is True
-    assert second["is_current"] is False
-    assert second["id"] != first["id"]
+    second = (
+        await client.post("/qa/presets", json=_create_body(name="第二模版"))
+    ).json()
+
+    # 切换当前模版：原当前行（含系统模版）自动回退（同一事务内保证全局唯一）
+    resp = await client.patch(f"/qa/presets/{second['id']}", json={"is_current": True})
+    assert resp.status_code == 200
+    assert resp.json()["is_current"] is True
+    listed = (await client.get("/qa/presets")).json()
+    currents = [row for row in listed if row["is_current"]]
+    assert [row["id"] for row in currents] == [second["id"]]
+    refreshed_first = await client.get(f"/qa/presets/{first['id']}")
+    assert refreshed_first.json()["is_current"] is False
 
 
-async def test_create_preset_422_when_ranking_chain_violated(client, seed_active_config):
+async def test_delete_current_preset_falls_back_to_system_preset(
+    client, seed_system_presets
+):
+    preset_id = (await client.post("/qa/presets", json=_create_body())).json()["id"]
+    # 用户模版先接管当前模版
+    assert (await client.patch(f"/qa/presets/{preset_id}", json={"is_current": True})).status_code == 200
+    resp = await client.delete(f"/qa/presets/{preset_id}")
+    assert resp.status_code == 204
+
+    # 删除当前模版后 is_current 回退到系统模版「通用问答」
+    listed = (await client.get("/qa/presets")).json()
+    assert preset_id not in [row["id"] for row in listed]
+    currents = [row for row in listed if row["is_current"]]
+    assert [row["name"] for row in currents] == ["通用问答"]
+
+
+async def test_preset_404_and_validation(client, seed_system_presets):
+    assert (await client.get("/qa/presets/424242")).status_code == 404
+    assert (await client.delete("/qa/presets/424242")).status_code == 404
+
     bad = _create_body()
     bad["retrieval_config"] = {**VALID_RETRIEVAL, "top_k": 60, "retrieve_n": 50}
     resp = await client.post("/qa/presets", json=bad)
@@ -86,11 +213,7 @@ async def test_create_preset_422_when_ranking_chain_violated(client, seed_active
     assert (await client.post("/qa/presets", json=bad2)).status_code == 422
 
 
-async def test_get_preset_404(client, seed_active_config):
-    assert (await client.get("/qa/presets/42")).status_code == 404
-
-
-async def test_update_preset_full_sections(client, seed_active_config):
+async def test_update_preset_full_sections(client, seed_system_presets):
     preset_id = (await client.post("/qa/presets", json=_create_body())).json()["id"]
     updated = {
         "name": "改名模版",
@@ -107,79 +230,15 @@ async def test_update_preset_full_sections(client, seed_active_config):
     assert body["kb_filter"] == {"any_of": ["graph"]}
 
 
-async def test_patch_preset_switch_is_current_exclusive(client, seed_active_config):
-    first = (await client.post("/qa/presets", json=_create_body())).json()
-    second = (
-        await client.post("/qa/presets", json=_create_body(name="第二模版"))
-    ).json()
-
-    # 切换当前模版：原当前行自动回退（同一事务内保证全局唯一）
-    resp = await client.patch(f"/qa/presets/{second['id']}", json={"is_current": True})
-    assert resp.status_code == 200
-    assert resp.json()["is_current"] is True
-    refreshed_first = await client.get(f"/qa/presets/{first['id']}")
-    assert refreshed_first.json()["is_current"] is False
-    refreshed_second = await client.get(f"/qa/presets/{second['id']}")
-    assert refreshed_second.json()["is_current"] is True
-
-
-async def test_patch_preset_partial_fields(client, seed_active_config):
+async def test_patch_preset_partial_fields(client, seed_system_presets):
     preset_id = (await client.post("/qa/presets", json=_create_body())).json()["id"]
     resp = await client.patch(f"/qa/presets/{preset_id}", json={"enabled": False})
     assert resp.status_code == 200
     assert resp.json()["enabled"] is False
-    assert resp.json()["name"] == "通用问答"
+    assert resp.json()["name"] == "用户模版"
 
     # 空 body → 422（minProperties）
     assert (await client.patch(f"/qa/presets/{preset_id}", json={})).status_code == 422
-
-
-async def test_delete_current_preset_falls_back_to_system_default(
-    client, seed_active_config, db_session
-):
-    preset_id = (await client.post("/qa/presets", json=_create_body())).json()["id"]
-    resp = await client.delete(f"/qa/presets/{preset_id}")
-    assert resp.status_code == 204
-
-    # 删除后无当前模版 → 回退系统默认（激活编排行）
-    listed = (await client.get("/qa/presets")).json()
-    assert listed == []
-    assert (await client.get(f"/qa/presets/{preset_id}")).status_code == 404
-
-
-async def test_delete_preset_404(client, seed_active_config):
-    assert (await client.delete("/qa/presets/99")).status_code == 404
-
-
-async def test_legacy_presets_row_is_read_with_defaults(client, db_session):
-    """旧行兼容：answer_llm_config.presets 为旧应答模型预设时，读时补默认值。"""
-    db_session.add(
-        QAConfigDefaults(
-            name="带旧预设",
-            answer_llm_config={
-                "llm_config_id": 1,
-                "presets": [
-                    {
-                        "llm_config_id": 1,
-                        "prompt_template_id": 2,
-                        "is_default": True,
-                    }
-                ],
-            },
-            retrieval_config={},
-            is_active=True,
-        )
-    )
-    await db_session.commit()
-
-    listed = (await client.get("/qa/presets")).json()
-    assert len(listed) == 1
-    item = listed[0]
-    assert item["is_current"] is True  # is_default → is_current
-    assert item["name"]  # 补默认名
-    assert item["retrieval_config"]["retrieve_n"] > 0  # 补默认检索节
-    assert item["context_config"]["parent_inject_mode"] == "window"
-    assert item["kb_filter"] is None  # 旧行无能力约束 → 任意知识库
 
 
 @pytest.mark.parametrize(
@@ -189,7 +248,70 @@ async def test_legacy_presets_row_is_read_with_defaults(client, db_session):
         {"retrieval_config": {**VALID_RETRIEVAL, "not_a_field": 1}},
     ],
 )
-async def test_patch_preset_rejects_invalid_retrieval(client, seed_active_config, mutation):
+async def test_patch_preset_rejects_invalid_retrieval(
+    client, seed_system_presets, mutation
+):
     preset_id = (await client.post("/qa/presets", json=_create_body())).json()["id"]
     resp = await client.patch(f"/qa/presets/{preset_id}", json=mutation)
     assert resp.status_code == 422
+
+
+async def test_legacy_jsonb_presets_migrated_on_first_access(client, db_session):
+    """旧 JSONB 兼容：answer_llm_config.presets 历史用户模版首次访问迁到表（幂等）。"""
+    db_session.add(
+        QAConfigDefaults(
+            name="带旧预设",
+            answer_llm_config={
+                "llm_config_id": 1,
+                "presets": [
+                    {
+                        "name": "旧用户模版",
+                        "retrieval_config": dict(VALID_RETRIEVAL),
+                        "context_config": dict(VALID_CONTEXT),
+                        "is_current": True,
+                    },
+                    {
+                        # 旧应答模型预设形态（无 name）→ 补默认名迁移
+                        "llm_config_id": 1,
+                        "prompt_template_id": 2,
+                        "is_default": True,
+                    },
+                    {"name": "旧用户模版"},  # 与第一条同名 → 判重跳过
+                ],
+            },
+            retrieval_config={},
+            is_active=True,
+        )
+    )
+    await db_session.commit()
+
+    listed = (await client.get("/qa/presets")).json()
+    names = [item["name"] for item in listed]
+    assert "旧用户模版" in names
+    assert sum(1 for name in names if name == "旧用户模版") == 1  # 幂等按 name 判重
+    assert all(name.startswith("模版") is False or name != "旧用户模版" for name in names)
+    migrated = next(item for item in listed if item["name"] == "旧用户模版")
+    assert migrated["is_system"] is False
+    assert migrated["is_current"] is True  # 旧 is_current/is_default 接管
+    assert migrated["retrieval_config"]["top_k"] == 5
+    assert migrated["context_config"]["parent_inject_mode"] == "window"
+    assert migrated["kb_filter"] is None  # 旧行无能力约束 → 任意知识库
+
+    # 迁移完成后 JSONB 键清空；再次访问不重复迁移
+    record = (
+        await db_session.execute(select(QAConfigDefaults).where(QAConfigDefaults.name == "带旧预设"))
+    ).scalar_one()
+    assert "presets" not in (record.answer_llm_config or {})
+
+    again = (await client.get("/qa/presets")).json()
+    assert sum(1 for item in again if item["name"] == "旧用户模版") == 1
+
+
+async def test_preset_rows_persist_in_table(client, seed_system_presets, db_session):
+    """模版 CRUD 落独立表 cfg_qa_presets（不再写 cfg_qa_config JSONB）。"""
+    created = (await client.post("/qa/presets", json=_create_body())).json()
+    row = (
+        await db_session.execute(select(QaPreset).where(QaPreset.id == created["id"]))
+    ).scalar_one()
+    assert row.name == "用户模版"
+    assert row.is_system is False

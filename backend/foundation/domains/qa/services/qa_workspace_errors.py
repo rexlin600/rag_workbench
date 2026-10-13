@@ -29,3 +29,12 @@ class QaConfigMissingError(RuntimeError):
     def __init__(self, message: str = "问答编排配置不可用，请先完成问答配置"):
         super().__init__(message)
         self.message = message
+
+
+class QaSystemPresetReadonlyError(Exception):
+    """系统预置模版不可编辑/删除（路由层映射 409 system_preset_readonly）。"""
+
+    def __init__(self, preset_name: str, preset_id: int):
+        super().__init__(f"系统预置模版「{preset_name}」不可修改或删除")
+        self.preset_name = preset_name
+        self.preset_id = preset_id

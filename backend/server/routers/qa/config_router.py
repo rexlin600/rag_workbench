@@ -11,8 +11,8 @@ from foundation.domains.qa.api import (
     UpdateQAConfigRequest,
 )
 from foundation.infra.database import get_session
-from server.routers.qa._common import translate_qa_errors
 from server.bootstrap.errors import invalid_request, not_found
+from server.routers.qa._common import translate_qa_errors
 
 
 def _qa_config_view(config: dict) -> QaConfig:

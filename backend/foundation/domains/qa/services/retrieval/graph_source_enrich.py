@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from foundation.domains.qa.services.retrieval.search_types import VectorSearchResultItem
 
@@ -33,7 +33,7 @@ _ELLIPSIS_RE = re.compile(r"(?:\.\.\.|…|⋯)+")
 _WINDOW_LEAD_RATIO = 0.25
 
 
-def _quote_fragments(quote: str) -> List[str]:
+def _quote_fragments(quote: str) -> list[str]:
     """把省略号压缩的抽取引句切成原文片段（取长者优先做锚点）。"""
     frags = [f.strip() for f in _ELLIPSIS_RE.split(quote or "")]
     return sorted(
@@ -70,11 +70,11 @@ def _window_around(text: str, anchor: str, max_chars: int) -> str:
 
 
 def collect_source_refs(
-    items: List[VectorSearchResultItem], top_k: int
-) -> List[str]:
+    items: list[VectorSearchResultItem], top_k: int
+) -> list[str]:
     """按块序取前 top_k 块的全部源 chunk（去重、跳过空值，保持首现序）。"""
     seen: set[str] = set()
-    refs: List[str] = []
+    refs: list[str] = []
     for item in items[: max(top_k, 0)]:
         fields = item.custom_fields or {}
         cids = list(fields.get("chunk_ids") or [])
@@ -89,8 +89,8 @@ def collect_source_refs(
 
 
 def fetch_source_texts(
-    store: Any, collection: str, chunk_ids: List[str]
-) -> Dict[str, str]:
+    store: Any, collection: str, chunk_ids: list[str]
+) -> dict[str, str]:
     """按图溯源键（切块产物行 ID）反查源 chunk 原文。
 
     连接键优先 ref_chunk_id（图 chunk_id 与 Milvus embedding_id 分属
@@ -121,12 +121,12 @@ def fetch_source_texts(
 
 
 def enrich_graph_items(
-    items: List[VectorSearchResultItem],
-    texts: Dict[str, str],
+    items: list[VectorSearchResultItem],
+    texts: dict[str, str],
     *,
     top_k: int,
     max_chars: int,
-) -> Tuple[List[VectorSearchResultItem], Dict[str, Any]]:
+) -> tuple[list[VectorSearchResultItem], dict[str, Any]]:
     """把源 chunk 原文拼入图证据块（同 chunk 全局只随首个引用块注入）。
 
     块内容形态：``韩立 -[击杀]-> 墨大夫\n依据：……；……\n原文：……``。
@@ -165,7 +165,7 @@ def enrich_graph_items(
             continue
         # 块级预算按存活源均分；单源退化为整额窗口
         budget = max(max_chars // len(live), 100)
-        windows: List[str] = []
+        windows: list[str] = []
         for cid in live:
             text = texts[cid]
             anchor = ""
@@ -186,12 +186,12 @@ def enrich_graph_items(
 
 
 async def enrich_with_source_text(
-    items: List[VectorSearchResultItem],
+    items: list[VectorSearchResultItem],
     retrieval_config: Any,
     *,
     store: Any,
     collection: str,
-) -> Tuple[List[VectorSearchResultItem], Dict[str, Any]]:
+) -> tuple[list[VectorSearchResultItem], dict[str, Any]]:
     """编排回捞 + 拼接（读 RetrievalConfig 旋钮；异常 fail-open 返回原块）。"""
     if not items or store is None or not (collection or "").strip():
         return items, {"status": "skipped"}
@@ -223,11 +223,11 @@ async def text_unit_supplement(
     embed_fn: Any,
     store: Any,
     collection: str,
-    chunk_ids: List[str],
+    chunk_ids: list[str],
     *,
     top_k: int,
     max_chars: int,
-) -> Tuple[List[VectorSearchResultItem], Dict[str, Any]]:
+) -> tuple[list[VectorSearchResultItem], dict[str, Any]]:
     """MS GraphRAG local search 的 text units 组件：链接实体关联切块按
     问句语义相似度选入。
 
@@ -255,7 +255,7 @@ async def text_unit_supplement(
             expr=f"ref_chunk_id in [{id_list}]",
         )
         hits = list(getattr(resp, "results", []) or [])
-        items: List[VectorSearchResultItem] = []
+        items: list[VectorSearchResultItem] = []
         seen: set[str] = set()
         for hit in hits:
             cid = str(
@@ -291,14 +291,14 @@ async def text_unit_supplement(
         return [], {"status": "error", "error": str(e)}
 
 
-async def build_source_store(    provider: Optional[str], vector_db_name: str, session: Any
-) -> Optional[Any]:
+async def build_source_store(    provider: str | None, vector_db_name: str, session: Any
+) -> Any | None:
     """装配按 embedding_id 反查的向量库策略（search 侧能力）。
 
     配置读取失败/策略缺失返回 None——调用方以 None 跳过富化，不阻塞主链。
     """
     try:
-        provider_config: Dict[str, Any] = {}
+        provider_config: dict[str, Any] = {}
         if session is not None:
             from foundation.domains.ai_config.services.vector_database_crud_service import (
                 VectorDatabaseCRUDService,
@@ -314,7 +314,9 @@ async def build_source_store(    provider: Optional[str], vector_db_name: str, s
                 # （milvus）可能不一致——策略选择只看 vector_db_name，按名兜底
                 from sqlalchemy import select
 
-                from foundation.domains.ai_config.models.vector_database import VectorDatabase
+                from foundation.domains.ai_config.models.vector_database import (
+                    VectorDatabase,
+                )
 
                 db_config = (
                     await session.execute(

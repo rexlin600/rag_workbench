@@ -59,9 +59,42 @@ class WebSearchStrategyFactory:
         return f"{provider}:{config_str}"
 
     @classmethod
+    def _with_resolved_api_key(cls, provider: str, config: Any) -> Any:
+        """R2 决策 #12：配置未带明文 api_key 时走凭据优先链解析。
+
+        只在 ``config.api_key`` 为空且配置对象携带 credential_id /
+        api_key_cipher / api_key_env 之一时尝试解析；命中后返回一个带
+        ``api_key`` 的浅拷贝配置（不修改调用方对象），未命中原样返回
+        （provider 策略自行按现有口径告警跳过）。
+        """
+        api_key = getattr(config, "api_key", None)
+        if api_key:
+            return config
+        has_binding = any(
+            getattr(config, k, None)
+            for k in ("credential_id", "api_key_cipher", "api_key_env")
+        )
+        if not has_binding:
+            return config
+        from types import SimpleNamespace
+
+        from foundation.engine.provider.credentials import resolve_runtime_api_key
+
+        resolved = resolve_runtime_api_key(config)
+        if not resolved:
+            return config
+        if isinstance(config, dict):
+            merged = {**config, "api_key": resolved}
+            return SimpleNamespace(**merged)
+        values = dict(vars(config))
+        values["api_key"] = resolved
+        return SimpleNamespace(**values)
+
+    @classmethod
     def create(cls, provider: str, config: Any) -> AbstractWebSearchStrategy:
         cls._init_strategies()
         normalized = cls._normalize_provider(provider)
+        config = cls._with_resolved_api_key(normalized, config)
         cache_key = cls._get_cache_key(normalized, config)
         if cache_key in cls._instances:
             return cls._instances[cache_key]

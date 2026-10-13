@@ -6,10 +6,10 @@ store 产物去向是向量库，不落登记表）为文档级到达态视图�
   任一阶段最新登记行失败 → failed + fail_stage/fail_reason；
 - chunk_count / vector_count / entity_count：各阶段最新完成产物的条目数；
 - collection：最新图谱类产物 metadata 的 collection_name 指针；
+- library：LibraryRef 组合标识（provider/db 从 studio_collection_metadata 按
+  collection_name 推导，查不到为空串；决策 #4）；
 - active_job_id / active_stage / progress：processing 占位行关联的
   queued/running 任务瞬时进度（D1 口径，见 draft DocumentStatus 字段描述）。
-
-冲突记录：登记表无 library 绑定列，library_id 恒为 0（数据模型待库表扩展）。
 """
 
 from __future__ import annotations
@@ -21,16 +21,17 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 
+from foundation.contracts.types import LibraryRef
 from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
 from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
 from foundation.infra.logger import setup_logger
+from server.bootstrap.errors import invalid_request
 from server.routers.pipeline.schemas import (
     DOC_STATUS_VALUES,
     DocumentStatus,
     DocumentStatusPage,
     job_type_from_db,
 )
-from server.bootstrap.errors import invalid_request
 from server.web.pagination import Page, PaginationParams, pagination_deps
 
 logger = setup_logger(__name__)
@@ -49,8 +50,28 @@ _ARRIVAL_PRIORITY = {
 _AGG_STAGES = ("load", "chunk", "embed", "graph", "graph_index")
 
 
+def _library_map_sync(sync_db) -> dict[str, tuple[str, str]]:
+    """collection_name → (provider, vector_db_name)（studio_collection_metadata 全量）。"""
+    from foundation.domains.pipeline.models.collection_metadata import (
+        CollectionMetadata,
+    )
+
+    rows = (
+        sync_db.execute(
+            select(
+                CollectionMetadata.collection_name,
+                CollectionMetadata.provider,
+                CollectionMetadata.vector_db_name,
+            ).where(CollectionMetadata.deleted_flag == False)
+        )
+        .all()
+    )
+    return {name: (provider or "", vdb or "") for name, provider, vdb in rows}
+
+
 def _aggregate_documents_sync(
-    library_id: int | None, status_filter: str | None
+    provider: str | None, db_name: str | None, collection: str | None,
+    status_filter: str | None,
 ) -> tuple[list[DocumentStatus], int]:
     """同步聚合（线程池执行）：返回 (全部文档视图, 总数)"""
     from foundation.infra.database import get_sync_db
@@ -73,6 +94,7 @@ def _aggregate_documents_sync(
         if job_ids:
             result = sync_db.execute(select(JobRow).where(JobRow.id.in_(set(job_ids))))
             jobs = {j.id: j for j in result.scalars().all()}
+        lib_map = _library_map_sync(sync_db)
     finally:
         sync_db.close()
 
@@ -113,12 +135,12 @@ def _aggregate_documents_sync(
             return int(row.item_count or 0) if row and row.status == "completed" else 0
 
         # collection 指针：最新图谱类产物 metadata 的 collection_name
-        collection: str | None = None
+        doc_collection: str | None = None
         for stage in ("graph_index", "graph"):
             row = by_stage.get(stage)
             if row and row.status == "completed":
-                collection = (row.metadata_json or {}).get("collection_name")
-                if collection:
+                doc_collection = (row.metadata_json or {}).get("collection_name")
+                if doc_collection:
                     break
 
         entity_count = 0
@@ -150,6 +172,13 @@ def _aggregate_documents_sync(
         if created_at is None:  # 理论不可达（列 NOT NULL），防御
             created_at = datetime.now(timezone.utc)
 
+        # 归属库推导（D2/LibraryRef）：collection 名在 studio_collection_metadata
+        # 中查找 provider/vector_db_name；查不到的行 provider/db 为空串、只回 collection
+        lib_provider, lib_db = (
+            lib_map.get(doc_collection or "", ("", "")) if doc_collection else ("", "")
+        )
+        library = LibraryRef(provider=lib_provider, db=lib_db, collection=doc_collection or "")
+
         docs.append(
             DocumentStatus(
                 id=latest_row.id,
@@ -162,8 +191,8 @@ def _aggregate_documents_sync(
                 chunk_count=_count("chunk"),
                 vector_count=_count("embed"),
                 entity_count=entity_count,
-                collection=collection,
-                library_id=0,
+                collection=doc_collection,
+                library=library,
                 created_at=created_at,
                 active_job_id=active_job_id,
                 active_stage=active_stage,
@@ -174,9 +203,13 @@ def _aggregate_documents_sync(
     # 过滤（到达态为聚合派生值，只能内存过滤）
     if status_filter is not None:
         docs = [d for d in docs if d.status == status_filter]
-    # library_id：当前数据模型无库绑定（恒为 0），非 0 过滤直接空集
-    if library_id is not None:
-        docs = [d for d in docs if d.library_id == library_id]
+    # provider/db/collection 组合过滤（决策 #4）：任一给定维度精确匹配
+    if provider is not None:
+        docs = [d for d in docs if d.library.provider == provider]
+    if db_name is not None:
+        docs = [d for d in docs if d.library.db == db_name]
+    if collection is not None:
+        docs = [d for d in docs if d.library.collection == collection]
 
     docs.sort(key=lambda d: d.created_at, reverse=True)
     return docs, len(docs)
@@ -189,7 +222,9 @@ def _aggregate_documents_sync(
     response_model=DocumentStatusPage,
 )
 async def list_pipeline_documents(
-    library_id: int | None = Query(None, description="按知识库过滤"),
+    provider: str | None = Query(None, description="按向量库供应商标识过滤"),
+    db: str | None = Query(None, description="按向量库数据库名过滤"),
+    collection: str | None = Query(None, description="按 collection 名过滤"),
     status: str | None = Query(None, description="按到达态过滤"),
     paging: PaginationParams = Depends(pagination_deps(["created_at"])),
 ) -> DocumentStatusPage:
@@ -198,7 +233,7 @@ async def list_pipeline_documents(
             f"不支持的到达态: {status}（允许: {', '.join(DOC_STATUS_VALUES)}）"
         )
     docs, total = await asyncio.to_thread(
-        _aggregate_documents_sync, library_id, status
+        _aggregate_documents_sync, provider, db, collection, status
     )
     # 排序：默认 created_at 倒序；sort 白名单仅 created_at
     for spec in reversed(paging.sort_specs):

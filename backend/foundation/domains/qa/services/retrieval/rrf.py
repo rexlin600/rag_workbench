@@ -1,7 +1,8 @@
 """Reciprocal Rank Fusion：按排名融合多路召回，不依赖各路原始分数量纲。"""
 from __future__ import annotations
 
-from typing import List, Sequence, TypeVar
+from collections.abc import Sequence
+from typing import TypeVar
 
 T = TypeVar("T")
 
@@ -10,7 +11,7 @@ def merge_required_candidates(
     ranked: Sequence[T],
     required: Sequence[T] | None,
     limit: int,
-) -> List[T]:
+) -> list[T]:
     """在固定候选窗口中为必达结果预留位置。
 
     必达结果按输入顺序稳定去重并置于候选池头部；同一文档已存在于
@@ -25,7 +26,7 @@ def merge_required_candidates(
         for item in ranked
         if str(getattr(item, "id", ""))
     }
-    required_items: List[T] = []
+    required_items: list[T] = []
     required_ids: set[str] = set()
 
     for required_item in required or []:
@@ -63,7 +64,7 @@ def rrf_fuse(
     k: int = 60,
     limit: int,
     weights: Sequence[float] | None = None,
-) -> List[T]:
+) -> list[T]:
     """用（加权）RRF 融合多路结果，截取 `limit` 条。
 
     分数为 ``sum(weight_i/(k+rank))`` 再按最高分归一化到 ``(0, 1]``；``weights``
@@ -94,7 +95,7 @@ def rrf_fuse(
 
     sorted_ids = sorted(doc_scores, key=lambda x: doc_scores[x], reverse=True)[:limit]
     max_score = doc_scores[sorted_ids[0]] or 1.0
-    merged: List[T] = []
+    merged: list[T] = []
     for new_rank, doc_id in enumerate(sorted_ids, 1):
         item = doc_items[doc_id]
         fused = doc_scores[doc_id] / max_score
@@ -114,7 +115,7 @@ def fuse_multi_collection(
     collection_results: Sequence[tuple[str, Sequence[T]]],
     *,
     limit: int,
-) -> List[T]:
+) -> list[T]:
     """同租户多集合召回融合（多 Collection 问答·路径 A）。
 
     每集合一路召回结果（已各自完成单集合内的融合/精排/top_k 截断），此处
@@ -126,11 +127,11 @@ def fuse_multi_collection(
 
     单集合输入直接透传（截断到 limit），不引入 RRF 扰动。
     """
-    lists: List[List[T]] = []
+    lists: list[list[T]] = []
     for collection, items in collection_results:
         if not items:
             continue
-        stamped: List[T] = []
+        stamped: list[T] = []
         for item in items:
             fields = dict(getattr(item, "custom_fields", None) or {})
             fields.setdefault("collection_name", collection)

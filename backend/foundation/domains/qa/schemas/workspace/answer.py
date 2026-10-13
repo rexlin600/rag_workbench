@@ -4,6 +4,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from foundation.contracts.types import LibraryRef
 from foundation.domains.qa.schemas.workspace.session import Citation, MessageUsage
 
 
@@ -30,10 +31,10 @@ class QaAnswerRequest(BaseModel):
         None, ge=1, description="已有会话 ID；省略时由服务端创建会话"
     )
     preset_id: int | None = Field(None, ge=1, description="所选模版 ID；省略时使用当前模版")
-    library_ids: list[int] | None = Field(
+    libraries: list[LibraryRef] | None = Field(
         None,
         min_length=1,
-        description="本次覆盖模版知识库列表；ID 为 studio_collection_metadata.id",
+        description="本次覆盖模版知识库（组合标识 provider/db/collection）；省略时用模版挂接或默认编排",
     )
     model_key: str | None = Field(
         None, min_length=1, description="本次覆盖模版模型，格式 provider/model"

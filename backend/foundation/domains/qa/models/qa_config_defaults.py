@@ -4,7 +4,7 @@
 """
 
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any
 
 from sqlalchemy import TIMESTAMP, Boolean, Integer, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
@@ -19,32 +19,32 @@ class QAConfigDefaultsBase(SQLModel):
         max_length=64,
         description="配置名称",
     )
-    description: Optional[str] = Field(
+    description: str | None = Field(
         default=None,
         sa_column=Column(Text),
         description="配置描述",
     )
-    answer_llm_config: Dict[str, Any] = Field(
+    answer_llm_config: dict[str, Any] = Field(
         default_factory=dict,
         sa_column=Column(JSONB, nullable=False),
         description="应答 LLM 配置(JSONB)",
     )
-    fast_llm_config: Dict[str, Any] = Field(
+    fast_llm_config: dict[str, Any] = Field(
         default_factory=dict,
         sa_column=Column(JSONB, nullable=False),
         description="快速 LLM 配置(JSONB)",
     )
-    retrieval_config: Dict[str, Any] = Field(
+    retrieval_config: dict[str, Any] = Field(
         default_factory=dict,
         sa_column=Column(JSONB, nullable=False),
         description="检索配置(JSONB)",
     )
-    rewrite_scene: Optional[Dict[str, Any]] = Field(
+    rewrite_scene: dict[str, Any] | None = Field(
         default=None,
         sa_column=Column(JSONB, nullable=True),
         description="查询重写场景配置（独立顶层字段，从 retrieval_config 提取）",
     )
-    knowledge_base: Optional[Dict[str, Any]] = Field(
+    knowledge_base: dict[str, Any] | None = Field(
         default=None,
         sa_column=Column(JSONB, nullable=True),
         description="默认知识库绑定（搜哪里：向量库/集合/嵌入/维度）",
@@ -60,17 +60,17 @@ class QAConfigDefaults(QAConfigDefaultsBase, table=True):
 
     __tablename__ = "cfg_qa_config"
 
-    id: Optional[int] = Field(
+    id: int | None = Field(
         default=None,
         sa_column=Column(Integer, primary_key=True, autoincrement=True),
         description="自增主键",
     )
-    created_at: Optional[datetime] = Field(
+    created_at: datetime | None = Field(
         default=None,
         sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
         description="创建时间",
     )
-    updated_at: Optional[datetime] = Field(
+    updated_at: datetime | None = Field(
         default=None,
         sa_column=Column(
             TIMESTAMP,

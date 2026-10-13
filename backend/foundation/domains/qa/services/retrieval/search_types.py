@@ -1,7 +1,7 @@
 """Search layer types for vector similarity retrieval."""
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -15,24 +15,24 @@ class SimilaritySearchRequest(BaseModel):
     vector_db_name: str = Field(..., description="向量数据库名称")
     collection_name: str = Field(..., description="集合名称")
     query_text: str = Field(..., description="查询文本")
-    quota_query_text: Optional[str] = Field(
+    quota_query_text: str | None = Field(
         None,
         description="稀疏锚点选词使用的原始问题；为空时回退到 query_text",
     )
     embedding_provider: str = Field(..., description="嵌入模型提供商")
     embedding_model: str = Field(..., description="嵌入模型名称")
-    dimension: Optional[int] = Field(None, description="向量维度")
+    dimension: int | None = Field(None, description="向量维度")
     top_k: int = Field(10, ge=1, le=1000)
-    filter_expression: Optional[str] = None
-    metric_type: Optional[str] = Field("COSINE")
-    search_params: Optional[Dict[str, Any]] = None
-    output_fields: Optional[List[str]] = None
-    partition_names: Optional[List[str]] = None
-    consistency_level: Optional[str] = None
-    timeout: Optional[float] = Field(None, ge=0)
-    offset: Optional[int] = Field(None, ge=0)
-    threshold: Optional[float] = Field(None, ge=0.0, le=1.0)
-    threshold_type: Optional[str] = "similarity"
+    filter_expression: str | None = None
+    metric_type: str | None = Field("COSINE")
+    search_params: dict[str, Any] | None = None
+    output_fields: list[str] | None = None
+    partition_names: list[str] | None = None
+    consistency_level: str | None = None
+    timeout: float | None = Field(None, ge=0)
+    offset: int | None = Field(None, ge=0)
+    threshold: float | None = Field(None, ge=0.0, le=1.0)
+    threshold_type: str | None = "similarity"
     enable_hybrid_search: bool = False
     hybrid_fallback_strategy: str = "dense_only"
     # 问答图稀疏节点：只跑全库词法召回，不嵌入、不融合
@@ -55,11 +55,11 @@ class SimilaritySearchRequest(BaseModel):
     # 超额图块让位给向量块回填（防三元组块按实体词重合挤占散文块）。
     # 0 = 不限。仅精排路径生效；纯图路（graph_only）不受此配额约束
     graph_mix_inject_quota: int = Field(8, ge=0, le=50, description="mix 系模式图证据块最终注入席位上限，0 不限")
-    rerank_provider: Optional[str] = None
-    rerank_model: Optional[str] = None
-    recall_top_k: Optional[int] = Field(50, ge=1, le=1000)
-    rerank_top_n: Optional[int] = Field(10, ge=1, le=200)
-    rerank_threshold: Optional[float] = Field(None, ge=0.0, le=1.0)
+    rerank_provider: str | None = None
+    rerank_model: str | None = None
+    recall_top_k: int | None = Field(50, ge=1, le=1000)
+    rerank_top_n: int | None = Field(10, ge=1, le=200)
+    rerank_threshold: float | None = Field(None, ge=0.0, le=1.0)
     # 父子切块（Small-to-Big）：剔除被召回的父块记录（chunk_level == "parent"），
     # 统一客户端后过滤——Chroma 不支持 expr，且 native filter 会整体排除缺字段的旧记录
     exclude_parent_chunks: bool = False
@@ -72,7 +72,7 @@ class SimilaritySearchRequest(BaseModel):
     # 查询分解（全局聚合题）：分解子查询各跑一路稠密召回，与主问句稠密路、
     # 稀疏主路一起加权 RRF 融合；精排仍用主问句单次打分。稀疏配额/图路
     # 不感知子查询（锚点与图谱作用域以主问句为准）
-    sub_query_texts: Optional[List[str]] = Field(
+    sub_query_texts: list[str] | None = Field(
         None, description="查询分解产生的子查询列表（None/空 = 未启用）；每条独立跑稠密一路"
     )
 
@@ -85,25 +85,25 @@ class VectorSearchResultItem(BaseModel):
 
     id: str
     content: str
-    vector: List[float] = Field(default_factory=list)
-    metadata: Dict[str, Any] = Field(default_factory=dict)
-    custom_fields: Dict[str, Any] = Field(default_factory=dict)
+    vector: list[float] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    custom_fields: dict[str, Any] = Field(default_factory=dict)
     score: float
-    raw_score: Optional[float] = None
+    raw_score: float | None = None
     rank: int
 
 
 class VectorSearchResponseData(BaseModel):
-    results: List[VectorSearchResultItem] = Field(default_factory=list)
+    results: list[VectorSearchResultItem] = Field(default_factory=list)
     total: int = 0
-    query_vector: Optional[List[float]] = None
-    metric_type: Optional[str] = None
-    vector_db_name: Optional[str] = None
-    search_latency_ms: Optional[float] = None
+    query_vector: list[float] | None = None
+    metric_type: str | None = None
+    vector_db_name: str | None = None
+    search_latency_ms: float | None = None
     # 截断前候选池（keep_candidates=True 时返回，父块回补用，不参与序列化展示）
-    candidates: Optional[List[VectorSearchResultItem]] = Field(default=None, exclude=True)
+    candidates: list[VectorSearchResultItem] | None = Field(default=None, exclude=True)
     # 经宽召回和正文 token 校验后的锚点候选；与普通排序结果隔离，由图融合层保底并入。
-    must_recall_candidates: List[VectorSearchResultItem] = Field(
+    must_recall_candidates: list[VectorSearchResultItem] = Field(
         default_factory=list,
         exclude=True,
     )
@@ -118,31 +118,31 @@ class RerankResultItem(BaseModel):
     original_raw_score: float
     score: float  # 增加 score 字段以保持与基础检索结果的兼容性
     content: str
-    metadata: Dict[str, Any] = Field(default_factory=dict)
-    custom_fields: Dict[str, Any] = Field(default_factory=dict)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    custom_fields: dict[str, Any] = Field(default_factory=dict)
     rerank_score: float
     rerank_rank: int
     score_delta: float
     rank_delta: int
-    provider_raw_data: Optional[Dict[str, Any]] = None
+    provider_raw_data: dict[str, Any] | None = None
 
 
 class RerankSearchResponseData(BaseModel):
-    results: List[RerankResultItem] = Field(default_factory=list)
+    results: list[RerankResultItem] = Field(default_factory=list)
     total: int = 0
     query: str = ""
     model_used: str = ""
     execution_time: float = 0.0
     provider: str = ""
-    recall_count: Optional[int] = None
-    rerank_count: Optional[int] = None
-    rerank_tokens: Optional[int] = None
-    metric_type: Optional[str] = None
-    vector_db_name: Optional[str] = None
-    search_latency_ms: Optional[float] = None
+    recall_count: int | None = None
+    rerank_count: int | None = None
+    rerank_tokens: int | None = None
+    metric_type: str | None = None
+    vector_db_name: str | None = None
+    search_latency_ms: float | None = None
     # Rerank 前的召回候选池（keep_candidates=True 时返回，父块回补用）
-    candidates: Optional[List[VectorSearchResultItem]] = Field(default=None, exclude=True)
-    must_recall_candidates: List[VectorSearchResultItem] = Field(
+    candidates: list[VectorSearchResultItem] | None = Field(default=None, exclude=True)
+    must_recall_candidates: list[VectorSearchResultItem] = Field(
         default_factory=list,
         exclude=True,
     )

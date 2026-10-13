@@ -14,8 +14,8 @@ from foundation.domains.qa.api import (
     session_view,
 )
 from foundation.infra.database import get_session as get_db_session
-from server.routers.qa._common import translate_qa_errors
 from server.bootstrap.errors import not_found
+from server.routers.qa._common import translate_qa_errors
 from server.web.pagination import Page, PaginationParams, pagination_deps
 
 router = APIRouter(prefix="/qa", tags=["qa"])

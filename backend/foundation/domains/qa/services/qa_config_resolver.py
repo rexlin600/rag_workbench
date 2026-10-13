@@ -10,22 +10,24 @@ import os
 import time
 import weakref as _weakref
 from dataclasses import dataclass
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.domains.qa.models.qa_config_defaults import QAConfigDefaults
-from foundation.domains.ai_config.services.llm_config_service import LLMConfigService
-from foundation.domains.ai_config.services.required_prompt_template_service import (
-    require_prompt_template,
-)
-from foundation.domains.ai_config.services.rerank_config_service import RerankConfigService
 from foundation.domains.ai_config.schemas.runtime_config import (
     LLMRuntimeConfig,
     PromptTemplateRuntime,
     RerankRuntimeConfig,
 )
+from foundation.domains.ai_config.services.llm_config_service import LLMConfigService
+from foundation.domains.ai_config.services.required_prompt_template_service import (
+    require_prompt_template,
+)
+from foundation.domains.ai_config.services.rerank_config_service import (
+    RerankConfigService,
+)
+from foundation.domains.qa.models.qa_config_defaults import QAConfigDefaults
 from foundation.domains.qa.schemas.dto.qa_config_sections_dto import (
     AnswerLLMConfig,
     IntentLLMConfig,
@@ -36,7 +38,7 @@ from foundation.services.base_service import BaseService
 logger = logging.getLogger(__name__)
 
 # 模块级 TTL 缓存：(ResolvedQAConfig, expire_timestamp)
-_resolved_cache: Optional[Tuple["ResolvedQAConfig", float]] = None
+_resolved_cache: tuple[ResolvedQAConfig, float] | None = None
 _CACHE_TTL = int(os.getenv("QA_CONFIG_CACHE_TTL", "30"))
 
 # Cache Stampede 防护：按 event loop 懒创建 asyncio.Lock（与 cache.py Redis 客户端同模式）
@@ -46,7 +48,7 @@ _CACHE_TTL = int(os.getenv("QA_CONFIG_CACHE_TTL", "30"))
 _cache_locks: _weakref.WeakKeyDictionary = _weakref.WeakKeyDictionary()
 
 
-def _get_cache_lock() -> "asyncio.Lock":
+def _get_cache_lock() -> asyncio.Lock:
     """获取当前 event loop 绑定的 Cache Lock（懒创建，评测线程独立 loop 获得独立锁）。"""
     loop = asyncio.get_running_loop()
     if loop not in _cache_locks:
@@ -63,23 +65,23 @@ def invalidate_qa_config_cache() -> None:
 @dataclass
 class RewriteSceneConfig:
     enabled: bool
-    llm_config_id: Optional[int]
-    llm_parameters: Dict[str, Any]
-    prompt_template_id: Optional[int] = None
+    llm_config_id: int | None
+    llm_parameters: dict[str, Any]
+    prompt_template_id: int | None = None
 
 
 @dataclass
 class WebSearchRuntimeConfig:
     provider: str
     api_key: str
-    base_url: Optional[str]
-    parameters: Dict[str, Any]
+    base_url: str | None
+    parameters: dict[str, Any]
 
 
 @dataclass
 class WebSearchFallbackRuntimeConfig:
     enabled: bool
-    web_search_config: Optional["WebSearchRuntimeConfig"]
+    web_search_config: WebSearchRuntimeConfig | None
     max_results: int
 
 
@@ -88,19 +90,19 @@ class ResolvedQAConfig:
     answer_llm_config: AnswerLLMConfig
     intent_llm_config: IntentLLMConfig
     retrieval_config: RetrievalConfig
-    prompt_template: Optional[PromptTemplateRuntime]
+    prompt_template: PromptTemplateRuntime | None
     answer_llm: LLMRuntimeConfig
-    intent_llm: Optional[LLMRuntimeConfig]
-    rewrite_llm: Optional[LLMRuntimeConfig]
-    rewrite_scene: Optional[RewriteSceneConfig]
-    rerank_model: Optional[RerankRuntimeConfig]
-    intent_prompt_template: Optional[PromptTemplateRuntime] = None
-    rewrite_prompt_template: Optional[PromptTemplateRuntime] = None
-    direct_generation_prompt_template: Optional[PromptTemplateRuntime] = None
-    web_search_fallback: Optional["WebSearchFallbackRuntimeConfig"] = None
+    intent_llm: LLMRuntimeConfig | None
+    rewrite_llm: LLMRuntimeConfig | None
+    rewrite_scene: RewriteSceneConfig | None
+    rerank_model: RerankRuntimeConfig | None
+    intent_prompt_template: PromptTemplateRuntime | None = None
+    rewrite_prompt_template: PromptTemplateRuntime | None = None
+    direct_generation_prompt_template: PromptTemplateRuntime | None = None
+    web_search_fallback: WebSearchFallbackRuntimeConfig | None = None
 
     @property
-    def fast_llm(self) -> Optional[LLMRuntimeConfig]:
+    def fast_llm(self) -> LLMRuntimeConfig | None:
         return self.intent_llm or self.rewrite_llm
 
     @property
@@ -114,7 +116,7 @@ class ResolvedQAConfig:
 class _LegacyFastLLMConfig:
     __slots__ = ("llm_parameters",)
 
-    def __init__(self, llm_parameters: Dict[str, Any]):
+    def __init__(self, llm_parameters: dict[str, Any]):
         self.llm_parameters = llm_parameters
 
     @property
@@ -128,7 +130,7 @@ class QAConfigResolver(BaseService):
     def __init__(self, session: AsyncSession):
         super().__init__(session)
 
-    async def _get_active_record(self) -> Optional[QAConfigDefaults]:
+    async def _get_active_record(self) -> QAConfigDefaults | None:
         stmt = select(QAConfigDefaults)
         stmt = self.filter_not_deleted(stmt, QAConfigDefaults)
         stmt = stmt.where(QAConfigDefaults.is_active).order_by(
@@ -181,7 +183,7 @@ class QAConfigResolver(BaseService):
             llm_svc = LLMConfigService(self.session)
             rerank_svc = RerankConfigService(self.session)
 
-            async def _load_llm(llm_config_id: Optional[int]) -> Optional[LLMRuntimeConfig]:
+            async def _load_llm(llm_config_id: int | None) -> LLMRuntimeConfig | None:
                 if not llm_config_id:
                     return None
                 return await llm_svc.get_by_id(llm_config_id)
@@ -206,7 +208,7 @@ class QAConfigResolver(BaseService):
             )
 
             # rerank
-            rerank_model: Optional[RerankRuntimeConfig] = None
+            rerank_model: RerankRuntimeConfig | None = None
             if retrieval_config.enable_rerank and retrieval_config.rerank_model_id:
                 rerank_model = await rerank_svc.get_by_id(retrieval_config.rerank_model_id)
 
@@ -244,7 +246,9 @@ class QAConfigResolver(BaseService):
                 if ws_config_id:
                     from sqlalchemy import select as _select
 
-                    from foundation.domains.ai_config.models.web_search_config import WebSearchConfig
+                    from foundation.domains.ai_config.models.web_search_config import (
+                        WebSearchConfig,
+                    )
                     _ws_stmt = _select(WebSearchConfig).where(
                         WebSearchConfig.id == ws_config_id,
                         WebSearchConfig.deleted_flag.is_(False),

@@ -15,8 +15,7 @@
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Literal, Optional
-
+from typing import Any, Literal
 
 RETRIEVAL_MODES = ("vector", "hybrid", "local", "global", "graph", "mix")
 
@@ -27,7 +26,7 @@ RetrievalMode = Literal[RETRIEVAL_MODES]
 
 
 # 模式中文名（配置页 / 评测档案 / 编排图共用，禁止前端手抄）
-RETRIEVAL_MODE_LABELS: Dict[str, str] = {
+RETRIEVAL_MODE_LABELS: dict[str, str] = {
     "vector": "向量检索",
     "hybrid": "混合检索",
     "local": "图局部检索",
@@ -38,7 +37,7 @@ RETRIEVAL_MODE_LABELS: Dict[str, str] = {
 
 
 # 各模式启用的检索路径集合（唯一事实源；新增路径须显式声明归属模式）
-MODE_PATH_SETS: Dict[str, set] = {
+MODE_PATH_SETS: dict[str, set] = {
     "vector": {"dense"},
     "hybrid": {"dense", "sparse"},
     "local": {"graph_local"},
@@ -49,7 +48,7 @@ MODE_PATH_SETS: Dict[str, set] = {
 
 
 # 各模式上线里程碑（可用性数据源：注册表派生接口下发，前端不硬编码）
-MODE_MILESTONES: Dict[str, str] = {
+MODE_MILESTONES: dict[str, str] = {
     # 六模式全部上线：路径级可用性门控（产物登记判定）取代里程碑门控
     "vector": "",
     "hybrid": "",
@@ -73,8 +72,8 @@ def build_mode_context(
     requested_mode: Any,
     retrieval: Any = None,
     graph_available: bool = False,
-    graph_paths_available: Optional[set] = None,
-) -> Dict[str, Any]:
+    graph_paths_available: set | None = None,
+) -> dict[str, Any]:
     """解析请求/编排的模式 → 可执行路径集合。
 
     规则（CHANGELOG「检索模式」共用治理）：
@@ -86,7 +85,7 @@ def build_mode_context(
     """
     requested = normalize_retrieval_mode(requested_mode)
     paths = set(MODE_PATH_SETS[requested])
-    reasons: List[str] = []
+    reasons: list[str] = []
     graph_paths = {"graph_local", "graph_global"}
     if isinstance(graph_paths_available, bool):
         # 兼容旧调用方/测试桩：布尔口径 = 两路同开同关
@@ -143,9 +142,9 @@ def _closest_mode(paths: set) -> str:
     return DEFAULT_RETRIEVAL_MODE
 
 
-def mode_availability() -> List[Dict[str, Any]]:
+def mode_availability() -> list[dict[str, Any]]:
     """模式可用性常量（配置页选择器数据源，前端不硬编码开发状态）。"""
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     for mode in RETRIEVAL_MODES:
         milestone = MODE_MILESTONES[mode]
         out.append({

@@ -1,6 +1,6 @@
 """问答主链服务（POST /qa/answers）：目标契约 ↔ 旧编排引擎的桥接层。
 
-- 解析请求（preset_id / 当前模版 / library_ids / model_key / runtime_overrides）
+- 解析请求（preset_id / 当前模版 / libraries 组合标识 / model_key / runtime_overrides）
   为旧引擎 ``DocumentQARequest`` 所需的物理参数，检索/生成行为不改；
 - 把 ``DocumentQAService.qa_stream`` 的 StreamChunk 流翻译为 SSE 五事件
   （progress* → delta* → usage? → done | error，J1 冻结口径）；
@@ -217,33 +217,45 @@ async def resolve_answer_target(
     """按请求/模版解析知识库与检索配置。
 
     预设不钦定具体知识库（WeKnora agent_type_presets 口径）：知识库由请求
-    library_ids 指定；预设只通过 kb_filter 能力约束校验所选库是否合法。
+    libraries 组合标识（LibraryRef）指定；预设只通过 kb_filter 能力约束校验
+    所选库是否合法。
     """
     from foundation.domains.qa.services.qa_presets_service import QaPresetsService
 
     preset = await QaPresetsService(session).resolve_effective_preset(payload.preset_id)
 
-    # 知识库：仅请求指定（模版不再挂接具体库）
-    library_ids = payload.library_ids or []
-    if not library_ids:
+    # 知识库：仅请求指定（模版不再挂接具体库）；组合标识 → 物理 collection
+    library_refs = payload.libraries or []
+    if not library_refs:
         raise QaInvalidRequestError(
-            "未指定知识库：请求 library_ids 未提供（模版不再绑定具体知识库）"
+            "未指定知识库：请求 libraries 未提供（模版不再绑定具体知识库）"
         )
-    stmt = (
-        select(CollectionMetadata)
-        .where(
-            CollectionMetadata.id.in_(library_ids),
-            CollectionMetadata.deleted_flag.is_(False),
-        )
-        .order_by(CollectionMetadata.id.asc())
-    )
-    rows = (await session.execute(stmt)).scalars().all()
-    found_ids = {row.id for row in rows}
-    missing = [lib for lib in library_ids if lib not in found_ids]
+    unique_keys: dict[tuple[str, str, str], Any] = {}
+    for ref in library_refs:
+        unique_keys[(ref.provider or "", ref.db or "", ref.collection)] = ref
+    stmt = select(CollectionMetadata).where(CollectionMetadata.deleted_flag.is_(False))
+    rows = [
+        row
+        for row in (await session.execute(stmt)).scalars().all()
+        if (row.provider or "", row.vector_db_name or "", row.collection_name) in unique_keys
+    ]
+    # 主集合：按请求顺序取第一个命中；其余（不同 collection 名）作为副集合并行召回
+    matched: dict[tuple[str, str, str], Any] = {
+        (row.provider or "", row.vector_db_name or "", row.collection_name): row for row in rows
+    }
+    missing = [ref for key, ref in unique_keys.items() if key not in matched]
     if missing:
-        raise QaInvalidRequestError(f"知识库不存在或已删除: {missing}")
-    primary = rows[0]
-    secondary = [row.collection_name for row in rows[1:] if row.collection_name != primary.collection_name]
+        raise QaInvalidRequestError(
+            "知识库不存在或已删除: "
+            + ", ".join(ref.ref_key() for ref in missing)
+        )
+    primary = next(matched[key] for key in unique_keys if key in matched)
+    secondary = [
+        row.collection_name
+        for key, row in matched.items()
+        if key != (primary.provider or "", primary.vector_db_name or "", primary.collection_name)
+        and row.collection_name != primary.collection_name
+    ]
 
     # 预设 kb_filter 能力约束校验（不满足 → 422，与 WeKnora 运行时权威过滤同思想）
     kb_filter = (preset or {}).get("kb_filter")

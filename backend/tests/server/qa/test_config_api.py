@@ -75,19 +75,7 @@ async def test_list_qa_retrieval_modes_six_modes(client):
         assert isinstance(mode["paths"], list)
 
 
-async def test_orchestration_flow(client, seed_active_config):
+async def test_orchestration_flow_removed(client, seed_active_config):
+    """R2 决策 #12：编排图 API 已下线（404，非 405/200）。"""
     resp = await client.get("/qa/orchestration/flow")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert set(body) >= {"nodes", "edges"}
-    assert body["nodes"]
-    node_ids = {node["id"] for node in body["nodes"]}
-    # 主链核心节点必须在拓扑内（行为对齐旧 rag_graph_router flow）
-    assert {"resolve_config", "vector_retrieve", "answer_generation"} <= node_ids
-
-
-async def test_orchestration_flow_without_config(client):
-    """配置缺失时可视化仍可用（退化为全量拓扑）。"""
-    resp = await client.get("/qa/orchestration/flow")
-    assert resp.status_code == 200
-    assert resp.json()["nodes"]
+    assert resp.status_code == 404

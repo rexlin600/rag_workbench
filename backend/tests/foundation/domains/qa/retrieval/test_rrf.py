@@ -1,4 +1,5 @@
 import pytest
+
 from foundation.domains.qa.services.retrieval.rrf import (
     merge_required_candidates,
     rrf_fuse,

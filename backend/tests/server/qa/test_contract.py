@@ -5,8 +5,8 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
-from server.routers.qa import router as qa_router
 from server.bootstrap.errors import register_exception_handlers
+from server.routers.qa import router as qa_router
 
 DRAFT = (
     Path(__file__).resolve().parents[4]
@@ -44,7 +44,7 @@ def test_qa_domain_has_exactly_draft_operations():
     for path, methods in schema["paths"].items():
         for method, op in methods.items():
             if op.get("deprecated"):
-                continue  # /qa/orchestration/flow 已下线评审，兼容保留不计操作面
+                continue  # 防 deprecated 操作混入操作面（flow 已彻底删除）
             live[(_normalize(path), method.upper())] = op
 
     draft_ops = {
@@ -91,9 +91,9 @@ def test_submit_qa_answer_declares_dual_content_types():
     assert "QaAnswerResult" in app.openapi()["components"]["schemas"]
 
 
-def test_orchestration_flow_marked_deprecated():
+def test_orchestration_flow_removed():
+    """R2 决策 #12：编排图 API 三端删除，后端不再挂载该路由。"""
     app = FastAPI()
     app.include_router(qa_router)
     register_exception_handlers(app)
-    op = app.openapi()["paths"]["/qa/orchestration/flow"]["get"]
-    assert op.get("deprecated") is True
+    assert "/qa/orchestration/flow" not in app.openapi()["paths"]

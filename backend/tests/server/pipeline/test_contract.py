@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI
 
-from server.routers.pipeline import router as pipeline_router
 from server.bootstrap.errors import register_exception_handlers
+from server.routers.pipeline import router as pipeline_router
 
 REPO_DIR = Path(__file__).resolve().parents[4]
 DRAFT_PATH = REPO_DIR / "docs" / "frontend-redesign" / "api" / "openapi-draft.json"
