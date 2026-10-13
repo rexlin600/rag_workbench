@@ -48,13 +48,7 @@ test('知识库上传：五步抽屉提交 → 处理任务表出现 load 任务
   await page.getByRole('button', { name: '上传文档' }).click()
   await expect(page.getByText('上传文档').first()).toBeVisible()
 
-  // ① 文件：直接向隐藏 input 注入文件
-  await page.setInputFiles('input[type="file"]', {
-    name: 'demo.pdf',
-    mimeType: 'application/pdf',
-    buffer: Buffer.from('%PDF-1.4 fake'),
-  })
-  // upload route mock：POST /pipeline/files/uploads → file_id + valid
+  // upload route mock：POST /pipeline/files/uploads → file_id + valid（须在选文件前注册）
   await page.route('**/api/v1/pipeline/files/uploads', (route) =>
     route.fulfill({
       status: 200,
@@ -62,6 +56,12 @@ test('知识库上传：五步抽屉提交 → 处理任务表出现 load 任务
       body: JSON.stringify({ file_id: 'file-abc', file_name: 'demo.pdf', file_type: 'pdf', size_bytes: 15, valid: true, reason: null }),
     }),
   )
+  // ① 文件：直接向隐藏 input 注入文件
+  await page.setInputFiles('input[type="file"]', {
+    name: 'demo.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4 fake'),
+  })
   await expect(page.getByText('demo.pdf').first()).toBeVisible({ timeout: 10_000 })
 
   // 提交任务（mutation mock）
@@ -84,5 +84,5 @@ test('知识库上传：五步抽屉提交 → 处理任务表出现 load 任务
   // 抽屉关闭 + 处理任务表出现 load 行
   await expect(page.getByText('已提交处理：demo.pdf')).toBeVisible({ timeout: 10_000 })
   await expect(page.getByText('处理任务')).toBeVisible()
-  await expect(page.locator('table')).toContainText('demo.pdf')
+  await expect(page.locator('table').first()).toContainText('demo.pdf')
 })

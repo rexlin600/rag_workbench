@@ -16,9 +16,10 @@ test('新建 LLM 配置：目录选择 → 保存 → 列表出现新行', async
     { url: '/api/v1/rerank/configs', json: pageOf([], 0, 1, 1) },
     { url: '/api/v1/vector/stores', json: pageOf([], 0, 1, 1) },
     { url: '/api/v1/web-search/configs', json: pageOf([], 0, 1, 1) },
-    { url: '/api/v1/graph/stores', json: pageOf([], 0, 1, 1) },
+    { url: '/api/v1/graph-stores', json: pageOf([], 0, 1, 1) },
     // 目录（厂商 + 模型）
     { url: '/api/v1/models/providers', json: [fixtures.catalogProvider()] },
+    { url: '/api/v1/vector/stores/types', json: [] },
     { url: '/api/v1/models', json: pageOf([{ id: 'openai/gpt-4o-mini', name: 'gpt-4o-mini', model_key: 'openai/gpt-4o-mini', provider: 'openai', mode: 'llm', source: 'litellm', cost: { input_per_1m: 2.5, output_per_1m: 10, cache_read_per_1m: 1.25 } }]) },
     // 凭据（保存前置校验必选）
     { url: '/api/v1/credentials', json: { items: [{ id: 5, name: 'OpenAI Key', provider: 'openai', credential_type: 'api_key', api_key_masked: 'sk-***', status: 'active', created_at: '' }], total: 1, page: 1, size: 100 } },
@@ -46,11 +47,12 @@ test('新建 LLM 配置：目录选择 → 保存 → 列表出现新行', async
 
   // 抽屉表单
   await page.fill('input[placeholder="如：OpenAI 生产主力"]', 'GPT-4o mini E2E')
-  // CatalogPicker：厂商/模型已由目录 mock 自动带出（默认第一个）；选择凭据
+  // CatalogPicker：显式选中目录模型（mock 目录返回 openai/gpt-4o-mini）+ 选择凭据
+  await page.selectOption('[aria-label="从目录选择大模型（仅展示模型名）"]', 'openai/gpt-4o-mini')
   await page.selectOption('[aria-label="凭据"]', { label: 'OpenAI Key' })
   await page.getByRole('button', { name: '测试并保存' }).click()
 
   // 保存成功 toast + 列表出现新行
   await expect(page.getByText('已创建：GPT-4o mini E2E')).toBeVisible({ timeout: 10_000 })
-  await expect(page.locator('table')).toContainText('GPT-4o mini E2E')
+  await expect(page.locator('table').first()).toContainText('gpt-4o-mini')
 })

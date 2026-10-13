@@ -13,17 +13,18 @@ export function pageOf(items: unknown[], total = items.length, page = 1, size = 
 /** 注册路由：精确前缀匹配 + JSON 回放。 */
 export async function mockApi(
   page: Page,
-  routes: Array<{ method?: string; url: string | RegExp; json: Json | unknown[] | ((req: { url: URL; body?: unknown }) => Json | unknown[]) }>,
+  routes: Array<{ method?: string; url: string | RegExp; json: Json | unknown[] | ((req: { url: URL; method: string; body?: unknown }) => Json | unknown[]) }>,
 ) {
   const table = routes.map((r) => ({ ...r, method: r.method ?? 'GET' }))
-  await page.route('**/api/**', (route: Route) => {
+  // 仅拦截后端 API（/api/v1/**）；不能拦 /src/api/** 源码模块（MIME 会变 JSON 导致页面崩）
+  await page.route('**/api/v1/**', (route: Route) => {
     const req = route.request()
     const url = new URL(req.url())
     for (const r of table) {
       if (req.method() !== r.method) continue
       const pathname = url.pathname
       if (r.url instanceof RegExp ? r.url.test(pathname) : pathname === r.url) {
-        const out = typeof r.json === 'function' ? r.json({ url, body: req.postDataJSON() }) : r.json
+        const out = typeof r.json === 'function' ? r.json({ url, method: req.method(), body: req.postDataJSON() }) : r.json
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(out) })
       }
     }

@@ -45,7 +45,7 @@ test('新建评测任务：选数据集 → 提交 → 列表出现 run 行', as
     { url: /\/api\/v1\/vector\/stores\/.+\/collections/, json: pageOf([fixtures.collection()]) },
     {
       url: '/api/v1/eval/runs',
-      json: created ? pageOf([run], 1) : pageOf([], 0),
+      json: ({ method }: { url: URL; method: string }) => (method === 'GET' ? pageOf(created ? [run] : [], created ? 1 : 0) : pageOf([], 0)),
     },
   ])
   await page.route('**/api/v1/eval/runs', async (route) => {

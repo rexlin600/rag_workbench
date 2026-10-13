@@ -11,7 +11,7 @@ const doc = {
   file_type: 'pdf',
   size_bytes: 1024,
   page_count: 3,
-  status: 'loaded',
+  status: 'chunked',
   chunk_count: 12,
   vector_count: 12,
   entity_count: 3,
@@ -31,7 +31,7 @@ test('切块策略对比：previews mock → old/new diff 渲染', async ({ page
     { url: '/api/v1/chunk-strategies', json: pageOf([{ strategy_code: 'recursive', display_name: '递归分块', class_path: 'x', parameters: [] }]) },
     { url: '/api/v1/loaders/file-types', json: ['pdf'] },
     { url: '/api/v1/llm/configs', json: pageOf([]) },
-    { url: '/api/v1/vector-store-types', json: [] },
+    { url: '/api/v1/vector/stores/types', json: [] },
     // 实体预览（图谱 tab）
     { url: /\/api\/v1\/graph\//, json: { entities: [], relations: [] } },
   ])
@@ -50,8 +50,8 @@ test('切块策略对比：previews mock → old/new diff 渲染', async ({ page
     })
   })
 
-  await page.goto('/pipeline/libraries/kb-demo')
-  await page.getByTitle('详情').first().click()
+  // 直达 chunks 深链（策略对比按钮位于分块列表 toolbar）
+  await page.goto('/pipeline/documents/1#tab=chunks')
   await expect(page.locator('h1')).toContainText('demo.pdf', { timeout: 10_000 })
 
   await page.getByRole('button', { name: '策略对比' }).click()
