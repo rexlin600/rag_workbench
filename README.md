@@ -270,7 +270,8 @@ npm run lint
 ```
 
 > [!NOTE]
-> 后端有 116 个测试模块（约 2.4 万行）；**前端目前没有测试**，`web/tests/` 为空。
+> 后端 2222 个测试（领域/引擎/HTTP 全覆盖）；前端 React 19 + Vite 7 + Tailwind 4 + TanStack Query（web/legacy/ 为旧 Vue 实现冻结存档），
+> 门禁：`npm run build` / `npm run lint` / `npm run test`（vitest 43 用例）。
 
 ---
 
@@ -293,14 +294,15 @@ rag_workbench/
 │   │   ├── services/        # 跨域服务基座：base_service + worker_lock
 │   │   └── utils/           # 跨域工具
 │   ├── server/              # 纯 HTTP 适配器：main / middleware / openapi / routers
-│   │   └── routers/         #   ai_config / pipeline / graph / eval / qa（对齐 5 个领域）
+│   │   ├── routers/         #   model_management / pipeline / graph / qa / eval / system（132 操作目标契约）
+│   │   └── web/             #   统一错误体 / 分页信封 / SSE 五事件（HTTP 层共享设施）
 │   ├── ingest/              # 文档加工与图谱构建 worker（python -m ingest）
 │   ├── benchmark/           # 评测与 RAGAS 评分 worker（python -m benchmark）
 │   ├── tests/               # 测试树：architecture / foundation / server
 │   ├── sql/                 # schema.sql（仅 DDL）+ init.sql（仅目录型种子）
 │   ├── scripts/             # install / infra / backup
 │   └── start-local.sh
-├── web/                     # Vue 3 SPA
+├── web/                     # React 19 SPA（legacy/ 为旧 Vue 实现冻结存档）
 ├── README.md                # 项目说明
 ├── docs/                    # 工程介绍、后端结构优化方案
 ├── LICENSE                  # MIT
