@@ -3,12 +3,12 @@ JSONLoader 加载器实现
 """
 
 import json
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from langchain_community.document_loaders import JSONLoader as LangChainJSONLoader
 
-from foundation.engine.loader.base import BaseLoader
 from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
+from foundation.engine.loader.base import BaseLoader
 
 
 class JSONLoader(BaseLoader):
@@ -30,7 +30,7 @@ class JSONLoader(BaseLoader):
     COMMON_CONTENT_KEYS = ("text", "content", "page_content", "body", "正文", "内容")
 
     @classmethod
-    def _detect_content(cls, obj: Dict[str, Any], content_key: Optional[str]) -> Tuple[str, bool]:
+    def _detect_content(cls, obj: dict[str, Any], content_key: str | None) -> tuple[str, bool]:
         """从对象中取正文：显式 content_key > 常见正文字段键。未命中返回 found=False。"""
         if content_key:
             return str(obj.get(content_key, "")), content_key in obj
@@ -41,7 +41,7 @@ class JSONLoader(BaseLoader):
         return "", False
 
     @classmethod
-    def _load_array_of_objects(cls, file_path: str, content_key: Optional[str]) -> Optional[List[Document]]:
+    def _load_array_of_objects(cls, file_path: str, content_key: str | None) -> list[Document] | None:
         """根节点为数组时按固定契约逐对象产出文档；非数组返回 None 走原路径。"""
         try:
             with open(file_path, encoding="utf-8") as f:
@@ -92,10 +92,10 @@ class JSONLoader(BaseLoader):
         return documents
 
     @classmethod
-    def file_types(cls) -> List[str]:
+    def file_types(cls) -> list[str]:
         return [".json"]
 
-    def _load_impl(self, file_path: str, **kwargs) -> List[Document]:
+    def _load_impl(self, file_path: str, **kwargs) -> list[Document]:
         """
         加载JSON文档的具体实现
 

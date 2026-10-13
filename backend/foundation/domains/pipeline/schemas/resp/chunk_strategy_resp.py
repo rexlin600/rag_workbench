@@ -2,7 +2,9 @@ from datetime import datetime
 
 from sqlmodel import Field
 
-from foundation.domains.pipeline.schemas.dto.chunk_strategy_dto import ChunkingStrategyBase
+from foundation.domains.pipeline.schemas.dto.chunk_strategy_dto import (
+    ChunkingStrategyBase,
+)
 
 
 class ChunkingStrategyRead(ChunkingStrategyBase):

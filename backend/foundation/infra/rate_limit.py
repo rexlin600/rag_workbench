@@ -29,11 +29,10 @@ from __future__ import annotations
 import asyncio
 import os
 import threading
-from typing import Dict
 
 # provider_lower → {llm, embed, rerank}
 # 0 = 该 provider 不提供此类接口，跳过限流
-_DEFAULT_CONCURRENCY: Dict[str, Dict[str, int]] = {
+_DEFAULT_CONCURRENCY: dict[str, dict[str, int]] = {
     # Alibaba DashScope（百炼）
     # qwen3.6-plus / qwen3.6-flash：RPM=30,000、TPM=10,000,000（2025 年 DashScope 标准配额）
     # 安全并发推算（取 RPM 和 TPM 两者较小值）：
@@ -97,7 +96,7 @@ _DEFAULT_CONCURRENCY: Dict[str, Dict[str, int]] = {
 }
 
 # 未知 provider 的兜底保守值
-_FALLBACK_CONCURRENCY: Dict[str, int] = {"llm": 5, "embed": 5, "rerank": 3}
+_FALLBACK_CONCURRENCY: dict[str, int] = {"llm": 5, "embed": 5, "rerank": 3}
 
 _PROVIDER_ALIASES = {
     "aliyun": "alibaba",
@@ -167,7 +166,7 @@ class SemaphorePool:
     """
 
     def __init__(self) -> None:
-        self._sems: Dict[str, asyncio.Semaphore] = {}
+        self._sems: dict[str, asyncio.Semaphore] = {}
 
     def _key(self, provider: str, call_type: str) -> str:
         return f"{_canonical_provider(provider)}:{call_type}"
@@ -197,7 +196,7 @@ class ProcessSemaphoreLease:
         self._semaphore = semaphore
         self._acquired = False
 
-    def mark_acquired(self) -> "ProcessSemaphoreLease":
+    def mark_acquired(self) -> ProcessSemaphoreLease:
         self._acquired = True
         return self
 
@@ -210,7 +209,7 @@ class ProcessSemaphoreLease:
 class _ProcessSemaphoreContext:
     """将线程 semaphore 暴露为可取消的异步上下文管理器。"""
 
-    def __init__(self, pool: "ProcessSemaphorePool", provider: str, call_type: str) -> None:
+    def __init__(self, pool: ProcessSemaphorePool, provider: str, call_type: str) -> None:
         self._pool = pool
         self._provider = provider
         self._call_type = call_type
@@ -234,7 +233,7 @@ class ProcessSemaphorePool:
     """
 
     def __init__(self) -> None:
-        self._sems: Dict[str, threading.BoundedSemaphore] = {}
+        self._sems: dict[str, threading.BoundedSemaphore] = {}
         self._lock = threading.Lock()
 
     def _key(self, provider: str, call_type: str) -> str:

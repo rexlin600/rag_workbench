@@ -7,7 +7,6 @@
 详见 docs/g1-final-closure-plan.md §4.3/§4.4；种子见 sql/init.sql。
 """
 from datetime import datetime
-from typing import List, Optional
 
 from sqlalchemy import JSON, TIMESTAMP, Integer, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
@@ -22,7 +21,7 @@ class GraphSchemaType(SQLModel, table=True):
         UniqueConstraint("collection_name", "kind", "label", name="uk_graph_schema_type"),
     )
 
-    id: Optional[int] = Field(
+    id: int | None = Field(
         default=None,
         sa_column=Column(Integer, primary_key=True, autoincrement=True),
         description="自增主键",
@@ -33,16 +32,16 @@ class GraphSchemaType(SQLModel, table=True):
     )
     kind: str = Field(max_length=16, description="entity | relation")
     label: str = Field(max_length=128, description="词条规范名")
-    description: Optional[str] = Field(
+    description: str | None = Field(
         default=None, sa_column=Column(Text), description="一行定义（注入 prompt）",
     )
-    examples: List[str] = Field(
+    examples: list[str] = Field(
         default_factory=list, sa_column=Column(_JSON, nullable=False), description="实体示例",
     )
-    source_hint: List[str] = Field(
+    source_hint: list[str] = Field(
         default_factory=list, sa_column=Column(_JSON, nullable=False), description="关系主体约束",
     )
-    target_hint: List[str] = Field(
+    target_hint: list[str] = Field(
         default_factory=list, sa_column=Column(_JSON, nullable=False), description="关系客体约束",
     )
     origin: str = Field(
@@ -57,11 +56,11 @@ class GraphSchemaType(SQLModel, table=True):
         default=0, sa_column=Column(Integer, nullable=False, server_default="0"),
         description="注入 prompt 的稳定顺序",
     )
-    created_at: Optional[datetime] = Field(
+    created_at: datetime | None = Field(
         default=None,
         sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
     )
-    updated_at: Optional[datetime] = Field(
+    updated_at: datetime | None = Field(
         default=None,
         sa_column=Column(
             TIMESTAMP, server_default=func.current_timestamp(),

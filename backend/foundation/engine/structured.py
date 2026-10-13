@@ -9,7 +9,8 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, Mapping, Optional
+from collections.abc import Mapping
+from typing import Any
 
 # 加载器写入 metadata 的系统键，不能当成业务列
 SYSTEM_META_KEYS = frozenset(
@@ -78,7 +79,7 @@ RECORD_UNSUPPORTED_MESSAGE = (
 )
 
 
-def normalize_file_extension(value: Optional[str]) -> str:
+def normalize_file_extension(value: str | None) -> str:
     """去掉前导点并转小写，得到文件扩展名。"""
     if not value:
         return ""
@@ -86,8 +87,8 @@ def normalize_file_extension(value: Optional[str]) -> str:
 
 
 def is_record_chunk_source(
-    doc_category: Optional[str] = None,
-    loading_code: Optional[str] = None,
+    doc_category: str | None = None,
+    loading_code: str | None = None,
 ) -> bool:
     """是否允许使用「按记录切分」：仅 JSON / JSONL / CSV / Excel 等按行数据。"""
     if normalize_file_extension(doc_category) in RECORD_SOURCE_EXTENSIONS:
@@ -96,25 +97,23 @@ def is_record_chunk_source(
     return code in RECORD_SOURCE_LOADER_CODES
 
 
-def sanitize_record(raw: Any) -> Dict[str, Any]:
+def sanitize_record(raw: Any) -> dict[str, Any]:
     """只保留可 JSON 序列化的业务字段。"""
     if not isinstance(raw, Mapping):
         return {}
-    out: Dict[str, Any] = {}
+    out: dict[str, Any] = {}
     for key, value in raw.items():
         name = str(key).strip()
         if not name or name in SYSTEM_META_KEYS:
             continue
         if value is None:
             continue
-        if isinstance(value, (str, int, float, bool)):
-            out[name] = value
-        elif isinstance(value, (list, dict)):
+        if isinstance(value, (str, int, float, bool)) or isinstance(value, (list, dict)):
             out[name] = value
     return out
 
 
-def extract_record_from_metadata(metadata: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+def extract_record_from_metadata(metadata: Mapping[str, Any] | None) -> dict[str, Any]:
     """从 Document.metadata 抽出 record：优先显式 record，否则去掉系统键。"""
     if not isinstance(metadata, Mapping):
         return {}
@@ -129,7 +128,7 @@ def extract_record_from_metadata(metadata: Optional[Mapping[str, Any]]) -> Dict[
     return sanitize_record(leftover)
 
 
-def extract_record_from_item(item: Any) -> Dict[str, Any]:
+def extract_record_from_item(item: Any) -> dict[str, Any]:
     """从加载/切块 JSONL 条目抽出 record。"""
     if not isinstance(item, Mapping):
         return {}
@@ -153,7 +152,7 @@ def lookup_record_value(record: Mapping[str, Any], path: str) -> Any:
     return current
 
 
-def coerce_field_value(value: Any, type_name: Optional[str] = None) -> Any:
+def coerce_field_value(value: Any, type_name: str | None = None) -> Any:
     """按 Schema 类型做宽松转换；失败返回 None（该列不写，避免空值误伤）。"""
     if value is None:
         return None
@@ -197,9 +196,9 @@ def coerce_field_value(value: Any, type_name: Optional[str] = None) -> Any:
 
 def apply_field_map(
     item: Mapping[str, Any],
-    field_map: Optional[Mapping[str, str]] = None,
-    schema_types: Optional[Mapping[str, str]] = None,
-) -> Dict[str, Any]:
+    field_map: Mapping[str, str] | None = None,
+    schema_types: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
     """
     把 record 键投射到集合列，并去掉 record，避免把嵌套对象写进向量库。
 
@@ -223,7 +222,7 @@ def apply_field_map(
     return out
 
 
-def parse_json_object(raw: Optional[str], field_name: str) -> Dict[str, Any]:
+def parse_json_object(raw: str | None, field_name: str) -> dict[str, Any]:
     """解析表单里的 JSON 对象字符串。"""
     if raw is None or raw == "":
         return {}

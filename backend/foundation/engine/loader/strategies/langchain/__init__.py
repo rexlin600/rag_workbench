@@ -30,11 +30,11 @@ from foundation.engine.loader.strategies.langchain.unstructured_xml_loader impor
 __all__ = [
     "CSVLoader",
     "Docx2txtLoader",
-    "JSONLoader",
     "JSONLLoader",
+    "JSONLoader",
     "PyMuPDFLoader",
-    "TextLoader",
     "TOMLLoader",
+    "TextLoader",
     "UnstructuredExcelLoader",
     "UnstructuredMarkdownLoader",
     "UnstructuredPDFLoader",

@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -7,9 +7,9 @@ from pydantic import BaseModel, Field
 class EvalSetResp(BaseModel):
     id: int
     name: str
-    description: Optional[str] = None
+    description: str | None = None
     item_count: int
-    created_at: Optional[datetime] = None
+    created_at: datetime | None = None
 
     class Config:
         from_attributes = True
@@ -17,7 +17,7 @@ class EvalSetResp(BaseModel):
 
 class EvalSetCreateReq(BaseModel):
     name: str = Field(max_length=128)
-    description: Optional[str] = None
+    description: str | None = None
 
 
 class EvalSetItemResp(BaseModel):
@@ -25,9 +25,9 @@ class EvalSetItemResp(BaseModel):
     eval_set_id: int
     question: str
     ground_truth: str
-    external_id: Optional[str] = None
-    raw_extra: Optional[Dict[str, Any]] = None
-    created_at: Optional[datetime] = None
+    external_id: str | None = None
+    raw_extra: dict[str, Any] | None = None
+    created_at: datetime | None = None
 
     class Config:
         from_attributes = True
@@ -36,16 +36,16 @@ class EvalSetItemResp(BaseModel):
 class EvalSetItemInput(BaseModel):
     question: str = Field(min_length=1)
     ground_truth: str = Field(min_length=1)
-    external_id: Optional[str] = None
-    raw_extra: Optional[Dict[str, Any]] = None
+    external_id: str | None = None
+    raw_extra: dict[str, Any] | None = None
 
 
 class BulkAddItemsReq(BaseModel):
-    items: List[EvalSetItemInput]
+    items: list[EvalSetItemInput]
 
 
 class PaginatedItemsResp(BaseModel):
-    items: List[EvalSetItemResp]
+    items: list[EvalSetItemResp]
     total: int
     page: int
     page_size: int

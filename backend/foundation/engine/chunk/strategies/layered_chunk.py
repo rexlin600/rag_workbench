@@ -3,19 +3,18 @@
 """
 
 import re
-from typing import Dict, List, Tuple
 
 from langchain_text_splitters import MarkdownHeaderTextSplitter
 
-from foundation.engine.chunk.base import BaseChunkStrategy
 from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
+from foundation.engine.chunk.base import BaseChunkStrategy
 
 
 class LayeredChunk(BaseChunkStrategy):
     """层级分层切块策略 - 按照固定层级进行切块"""
 
     @staticmethod
-    def _preprocess_markdown(content: str) -> Tuple[str, Dict[str, str]]:
+    def _preprocess_markdown(content: str) -> tuple[str, dict[str, str]]:
         """
         预处理 Markdown 内容，排除代码块和公式块中的标题
 
@@ -102,7 +101,7 @@ class LayeredChunk(BaseChunkStrategy):
         return processed_content, placeholder_map
 
     @staticmethod
-    def _restore_content(content: str, placeholder_map: Dict[str, str]) -> str:
+    def _restore_content(content: str, placeholder_map: dict[str, str]) -> str:
         """
         恢复原始内容，将占位符替换回原始代码块和公式块
 
@@ -127,7 +126,7 @@ class LayeredChunk(BaseChunkStrategy):
 
         return restored_content
 
-    def _chunk_impl(self, documents: List[Document], **kwargs) -> List[Document]:
+    def _chunk_impl(self, documents: list[Document], **kwargs) -> list[Document]:
         """
         层级分层切块的具体实现
 
@@ -232,7 +231,7 @@ class LayeredChunk(BaseChunkStrategy):
                 processed_content, placeholder_map = self._preprocess_markdown(content)
             except Exception as e:
                 self.logger.warning(
-                    f"文档 {doc_index} 预处理失败: {str(e)}，使用原始内容进行切块"
+                    f"文档 {doc_index} 预处理失败: {e!s}，使用原始内容进行切块"
                 )
                 processed_content = content
                 placeholder_map = {}

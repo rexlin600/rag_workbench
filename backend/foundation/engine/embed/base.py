@@ -4,7 +4,8 @@
 
 import logging
 from abc import ABC, abstractmethod
-from typing import Any, Dict, Iterator, List, Tuple
+from collections.abc import Iterator
+from typing import Any
 
 from foundation.utils.tokenizer_util import count_tokens, truncate_by_tokens
 
@@ -12,7 +13,7 @@ from foundation.utils.tokenizer_util import count_tokens, truncate_by_tokens
 class BaseEmbeddingStrategy(ABC):
     """嵌入策略基类，所有嵌入策略实现必须继承此类"""
 
-    def __init__(self, provider: str, model_name: str, model_config: Dict[str, Any]):
+    def __init__(self, provider: str, model_name: str, model_config: dict[str, Any]):
         """
         初始化嵌入策略
 
@@ -27,7 +28,7 @@ class BaseEmbeddingStrategy(ABC):
         self.logger = logging.getLogger(self.__class__.__name__)
 
     @property
-    def dimensions(self) -> List[int]:
+    def dimensions(self) -> list[int]:
         """支持的维度列表"""
         return self.model_config.get("dimensions", [])
 
@@ -71,7 +72,7 @@ class BaseEmbeddingStrategy(ABC):
         """
         return truncate_by_tokens(text, max_tokens, self.tokenizer_path)
 
-    def embed(self, text: str, dimension: int) -> List[float]:
+    def embed(self, text: str, dimension: int) -> list[float]:
         """
         生成文本的向量嵌入
 
@@ -110,7 +111,7 @@ class BaseEmbeddingStrategy(ABC):
         return embedding
 
     @abstractmethod
-    def _embed_impl(self, text: str, dimension: int) -> List[float]:
+    def _embed_impl(self, text: str, dimension: int) -> list[float]:
         """
         生成向量嵌入的具体实现（子类必须实现）
 
@@ -121,9 +122,8 @@ class BaseEmbeddingStrategy(ABC):
         Returns:
             List[float]: 向量嵌入（浮点数列表）
         """
-        pass
 
-    def embed_batch(self, texts: List[str], dimension: int) -> List[List[float]]:
+    def embed_batch(self, texts: list[str], dimension: int) -> list[list[float]]:
         """
         批量生成向量嵌入（默认实现：逐个调用 embed）
 
@@ -137,8 +137,8 @@ class BaseEmbeddingStrategy(ABC):
         return [self.embed(text, dimension) for text in texts]
 
     def embed_batch_stream(
-        self, texts: List[str], dimension: int
-    ) -> Iterator[Tuple[int, int, List[List[float]]]]:
+        self, texts: list[str], dimension: int
+    ) -> Iterator[tuple[int, int, list[list[float]]]]:
         """
         子批粒度的流式嵌入（默认实现：一次性返回整批）
 
@@ -152,7 +152,7 @@ class BaseEmbeddingStrategy(ABC):
         embeddings = self.embed_batch(texts, dimension)
         yield 0, len(texts), embeddings
 
-    def _is_normalized(self, vector: List[float], tolerance: float = 1e-4) -> bool:
+    def _is_normalized(self, vector: list[float], tolerance: float = 1e-4) -> bool:
         """
         检测向量是否已归一化
 
@@ -167,7 +167,7 @@ class BaseEmbeddingStrategy(ABC):
         norm = np.linalg.norm(vector)
         return bool(abs(norm - 1.0) < tolerance)
 
-    def _l2_normalize(self, vector: List[float]) -> List[float]:
+    def _l2_normalize(self, vector: list[float]) -> list[float]:
         """
         L2 归一化
 

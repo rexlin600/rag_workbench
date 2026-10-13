@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence
+from collections.abc import Awaitable, Callable, Sequence
+from typing import Any
 
 from foundation.engine.graph.models import Entity, Relation
 
@@ -29,7 +30,7 @@ _INSERT_BATCH = 200
 _MAX_RELATION_QUOTES_CHARS = 240
 
 # 集合自定义字段（与 CollectionCreate.schema_fields / insert metadata.schema.fields 对齐）
-GRAPH_SCHEMA_FIELDS: List[Dict[str, Any]] = [
+GRAPH_SCHEMA_FIELDS: list[dict[str, Any]] = [
     {"name": "ref_type", "type": "varchar", "nullable": False},   # entity | relation
     {"name": "ref_id", "type": "varchar", "nullable": False},     # 实体 id / 关系 id
     {"name": "graph_id", "type": "varchar", "nullable": False},
@@ -73,7 +74,7 @@ def entity_vector_content(entity: Entity) -> str:
 
 
 def relation_vector_content(
-    relation: Relation, entity_names: Dict[str, str]
+    relation: Relation, entity_names: dict[str, str]
 ) -> str:
     """关系行正文：头 -[类型]-> 尾 + 依据摘要（多源 quote 拼接，字符截断）。
 
@@ -97,10 +98,10 @@ def build_index_rows(
     graph_id: str,
     entities: Sequence[Entity],
     relations: Sequence[Relation],
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """组装向量行：实体全量 + 关系全量（幂等：行 id = ref_type:ref_id）。"""
     entity_names = {e.id: e.name for e in entities}
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     for ent in entities:
         rows.append({
             "content": entity_vector_content(ent),
@@ -136,7 +137,7 @@ class GraphVectorIndex:
     def __init__(
         self,
         vector_db_name: str = "Milvus",
-        embed_fn: Optional[Awaitable] = None,
+        embed_fn: Awaitable | None = None,
         dimension: int = 1024,
         collection_strategy: Any = None,
         store_strategy: Any = None,
@@ -175,8 +176,8 @@ class GraphVectorIndex:
         entities: Sequence[Entity],
         relations: Sequence[Relation],
         *,
-        progress: Optional[Callable[[int, int, str], None]] = None,
-    ) -> Dict[str, Any]:
+        progress: Callable[[int, int, str], None] | None = None,
+    ) -> dict[str, Any]:
         """删旧建新 + 全量嵌入写入；返回统计 {rows, entities, relations, collection}。"""
         if self.embed_fn is None:
             raise ValueError("embed_fn 未配置：图检索索引向量化需要嵌入通道")
@@ -191,7 +192,9 @@ class GraphVectorIndex:
             coll.delete_collection(collection)
         except Exception as e:
             logger.warning("[图检索索引] 删旧集合失败（继续建新）: %s", e)
-        from foundation.domains.pipeline.schemas.req.collection_req import CollectionCreate
+        from foundation.domains.pipeline.schemas.req.collection_req import (
+            CollectionCreate,
+        )
 
         coll.create_collection(CollectionCreate(
             name=collection,
@@ -239,17 +242,17 @@ class GraphVectorIndex:
 
     _EXIST_PAGE_SIZE = 1000
 
-    def _row_key(self, fields: Dict[str, Any]) -> str:
+    def _row_key(self, fields: dict[str, Any]) -> str:
         """向量行确定键：与 rebuild 的 embedding_id 同构（ref_type:ref_id）。"""
         return f"{fields['ref_type']}:{fields['ref_id']}"
 
-    def _load_existing_rows(self, collection: str, graph_id: str) -> Optional[Dict[str, Any]]:
+    def _load_existing_rows(self, collection: str, graph_id: str) -> dict[str, Any] | None:
         """分页拉取集合内本图的现存行：{row_key: (主键id, content)}。
 
         集合不存在（索引从未构建）返回 None——调用方据此跳过增量或回退全量。
         """
         store = self._store()
-        existing: Dict[str, Any] = {}
+        existing: dict[str, Any] = {}
         page = 1
         try:
             while True:
@@ -280,8 +283,8 @@ class GraphVectorIndex:
         entities: Sequence[Entity],
         relations: Sequence[Relation],
         *,
-        progress: Optional[Callable[[int, int, str], None]] = None,
-    ) -> Dict[str, Any]:
+        progress: Callable[[int, int, str], None] | None = None,
+    ) -> dict[str, Any]:
         """增量对齐活图快照与集合现存行：新增/变更行重嵌入，消亡行删除。
 
         与 rebuild 的语义差异：不动未变化行（不重嵌入、不重建集合）；
@@ -350,12 +353,12 @@ class GraphVectorIndex:
 
     # ── 人工纠偏联动：单实体/关系级别 targeted 同步 ───────────────
 
-    def _primary_ids_by_ref(self, collection: str, ref_ids: List[str]) -> List[str]:
+    def _primary_ids_by_ref(self, collection: str, ref_ids: list[str]) -> list[str]:
         """按业务 ref_id 查向量行主键（ref_id 是 varchar 标量字段，主键是自增 id）。"""
         if not ref_ids:
             return []
         store = self._store()
-        primary: List[str] = []
+        primary: list[str] = []
         for i in range(0, len(ref_ids), 50):
             part = ref_ids[i : i + 50]
             id_list = ", ".join(f'"{r}"' for r in part)
@@ -372,7 +375,7 @@ class GraphVectorIndex:
             primary.extend(item.id for item in resp.items)
         return primary
 
-    def remove_vector_rows(self, graph_id: str, ref_ids: List[str]) -> int:
+    def remove_vector_rows(self, graph_id: str, ref_ids: list[str]) -> int:
         """纠偏删除联动：按实体/关系 id 删索引向量行；索引未构建时静默跳过。"""
         if not ref_ids:
             return 0

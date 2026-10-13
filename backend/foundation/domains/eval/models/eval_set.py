@@ -1,7 +1,7 @@
 """评测集 ORM 模型"""
 
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any
 
 from sqlalchemy import JSON, TIMESTAMP, BigInteger, Boolean, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
@@ -14,12 +14,12 @@ class EvalSet(SQLModel, table=True):
     __tablename__ = "eval_sets"
     __table_args__ = {}
 
-    id: Optional[int] = Field(
+    id: int | None = Field(
         default=None,
         sa_column=Column(Integer, primary_key=True, autoincrement=True),
     )
     name: str = Field(max_length=128, description="评测集名称")
-    description: Optional[str] = Field(
+    description: str | None = Field(
         default=None, sa_column=Column(Text, nullable=True)
     )
     item_count: int = Field(
@@ -29,11 +29,11 @@ class EvalSet(SQLModel, table=True):
         default=False,
         sa_column=Column(Boolean, nullable=False, default=False),
     )
-    created_at: Optional[datetime] = Field(
+    created_at: datetime | None = Field(
         default=None,
         sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
     )
-    updated_at: Optional[datetime] = Field(
+    updated_at: datetime | None = Field(
         default=None,
         sa_column=Column(
             TIMESTAMP,
@@ -50,7 +50,7 @@ class EvalSetItem(SQLModel, table=True):
     __tablename__ = "eval_set_items"
     __table_args__ = {}
 
-    id: Optional[int] = Field(
+    id: int | None = Field(
         default=None,
         sa_column=Column(BigInteger, primary_key=True, autoincrement=True),
     )
@@ -59,12 +59,12 @@ class EvalSetItem(SQLModel, table=True):
     )
     question: str = Field(sa_column=Column(Text, nullable=False))
     ground_truth: str = Field(sa_column=Column(Text, nullable=False))
-    external_id: Optional[str] = Field(
+    external_id: str | None = Field(
         default=None,
         sa_column=Column(String(128), nullable=True),
         description="外部数据集题 ID（HF / CRUD-RAG 等）",
     )
-    raw_extra: Optional[Dict[str, Any]] = Field(
+    raw_extra: dict[str, Any] | None = Field(
         default=None,
         sa_column=Column(_JSONB, nullable=True),
         description="外部原始扩展字段（context_id / evidence 等），不参与评测契约",
@@ -73,11 +73,11 @@ class EvalSetItem(SQLModel, table=True):
         default=False,
         sa_column=Column(Boolean, nullable=False, default=False),
     )
-    created_at: Optional[datetime] = Field(
+    created_at: datetime | None = Field(
         default=None,
         sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
     )
-    updated_at: Optional[datetime] = Field(
+    updated_at: datetime | None = Field(
         default=None,
         sa_column=Column(
             TIMESTAMP,

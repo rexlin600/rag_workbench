@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Dict, List, Set
 
 # 匹配 {{variable_name}} 格式的占位符
 _TPL_RE = re.compile(r"\{\{([a-zA-Z_][a-zA-Z0-9_]*)\}\}")
@@ -32,20 +31,20 @@ class TemplateParam:
 class TemplateTypeSpec:
     type_id: int
     type_name: str
-    params: List[TemplateParam]
+    params: list[TemplateParam]
     # 无状态化前的历史占位符：不再要求模板声明、不再要求调用方传值；
     # 旧模板若仍声明则一律渲染为空串，新模板不应使用。
-    legacy: List[TemplateParam] = field(default_factory=list)
+    legacy: list[TemplateParam] = field(default_factory=list)
 
-    def param_names(self) -> List[str]:
+    def param_names(self) -> list[str]:
         return [p.name for p in self.params]
 
-    def legacy_names(self) -> List[str]:
+    def legacy_names(self) -> list[str]:
         return [p.name for p in self.legacy]
 
-    def build_data(self, **kwargs: str) -> Dict[str, str]:
+    def build_data(self, **kwargs: str) -> dict[str, str]:
         """按本类型参数集构建渲染字典，未传入的参数默认空串。"""
-        data: Dict[str, str] = {p.name: str(kwargs.get(p.name, "")) for p in self.params}
+        data: dict[str, str] = {p.name: str(kwargs.get(p.name, "")) for p in self.params}
         # 历史占位符固定空串：无状态服务端不再组装画像/长期记忆
         for p in self.legacy:
             data[p.name] = ""
@@ -61,7 +60,7 @@ def render_template(type_id: int, template: str, **kwargs: str) -> str:
     type_id 未在注册表中时，将所有 kwargs 直接传入渲染（宽松模式）。
     """
     spec = TEMPLATE_TYPE_SPECS.get(type_id)
-    data: Dict[str, str] = spec.build_data(**kwargs) if spec is not None else {k: str(v) for k, v in kwargs.items()}
+    data: dict[str, str] = spec.build_data(**kwargs) if spec is not None else {k: str(v) for k, v in kwargs.items()}
 
     def _replace(m: re.Match) -> str:
         key = m.group(1)
@@ -70,7 +69,7 @@ def render_template(type_id: int, template: str, **kwargs: str) -> str:
     return _TPL_RE.sub(_replace, template)
 
 
-def extract_template_variables(template: str) -> Set[str]:
+def extract_template_variables(template: str) -> set[str]:
     """Return the machine-level placeholder names declared by a template."""
     return set(_TPL_RE.findall(template or ""))
 
@@ -134,7 +133,7 @@ _P_ANSWER = TemplateParam(
 )
 
 # ── 各模板类型参数集 ──────────────────────────────────────────────────────
-TEMPLATE_TYPE_SPECS: Dict[int, TemplateTypeSpec] = {
+TEMPLATE_TYPE_SPECS: dict[int, TemplateTypeSpec] = {
     1:  TemplateTypeSpec(
         1,
         "RAG查询",

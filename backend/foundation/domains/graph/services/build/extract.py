@@ -21,9 +21,10 @@ import re
 import time
 import unicodedata
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any
 
 from sqlalchemy import select
 
@@ -86,7 +87,7 @@ def relation_id(source_eid: str, rel_type: str, target_eid: str) -> str:
     return "r" + hashlib.sha1(base.encode("utf-8")).hexdigest()[:16]
 
 
-def _count_reverse_duplicate_pairs(relations: Dict[str, Any]) -> int:
+def _count_reverse_duplicate_pairs(relations: dict[str, Any]) -> int:
     """统计「双向同谓词」对（A-[t]->B 且 B-[t]->A）；本期只出数，不判定（P0-14）。"""
     pairs = set()
     for rel in relations.values():
@@ -98,7 +99,7 @@ def _count_reverse_duplicate_pairs(relations: Dict[str, Any]) -> int:
     return len(pairs)
 
 
-def _count_entities_without_relation(acc: Dict[str, Any]) -> int:
+def _count_entities_without_relation(acc: dict[str, Any]) -> int:
     """本次运行内未参与任何关系的实体数（近似孤儿，仅抽样口径，P0-14）。"""
     used = set()
     for rel in (acc.get("relations") or {}).values():
@@ -110,11 +111,11 @@ def _count_entities_without_relation(acc: Dict[str, Any]) -> int:
 _TIME_PROP_KEYS = ("start_time", "end_time", "time_raw", "time_granularity", "is_relative")
 
 
-def normalize_time(raw: Any) -> Dict[str, Any]:
+def normalize_time(raw: Any) -> dict[str, Any]:
     """把 LLM 的 time 对象规范成图属性键；文本没有就不填（禁止凭空推断）。"""
     if not isinstance(raw, dict):
         return {}
-    out: Dict[str, Any] = {}
+    out: dict[str, Any] = {}
     start = str(raw.get("start") or "").strip()
     end = str(raw.get("end") or "").strip()
     raw_text = str(raw.get("raw") or "").strip()
@@ -132,18 +133,18 @@ def normalize_time(raw: Any) -> Dict[str, Any]:
     return out
 
 
-def _time_props(props: Dict[str, Any]) -> Dict[str, Any]:
+def _time_props(props: dict[str, Any]) -> dict[str, Any]:
     """从实体/关系属性投影时间字段（产物 JSONL 用）。"""
     return {k: props.get(k) for k in _TIME_PROP_KEYS if props.get(k) is not None}
 
 
-def load_chunk_rows(file_path: str) -> tuple[str, List[Dict[str, Any]]]:
+def load_chunk_rows(file_path: str) -> tuple[str, list[dict[str, Any]]]:
     """读取切块产物 JSONL，返回 (源 doc_id, 文档行列表)。
 
     首行 metadata 携带源 doc_id；document 行为切块内容。
     """
     doc_id = ""
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     with open(file_path, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
@@ -172,7 +173,7 @@ def repair_json_text(text: str) -> str:
     return raw
 
 
-def parse_llm_json(text: str, retries: int = 0) -> Dict[str, Any]:
+def parse_llm_json(text: str, retries: int = 0) -> dict[str, Any]:
     """宽松解析：修复后 json.loads(strict=False)，失败抛 ValueError。"""
     raw = repair_json_text(text)
     try:
@@ -207,10 +208,10 @@ class ExtractStats:
     dry_run: bool = False
     duration_seconds: float = 0.0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return dict(self.__dict__)
 
-    def inspection(self) -> Dict[str, int]:
+    def inspection(self) -> dict[str, int]:
         """埋点计数（丢弃率/反向重复率等比率口径留后续指标设计）。"""
         return {
             "entity_name_missing": self.entity_name_missing,
@@ -234,15 +235,15 @@ class GraphExtractService:
         template_user: str,
         entity_types: Sequence[str],
         relation_types: Sequence[str],
-        adapter: Optional[GraphDomainAdapter] = None,
+        adapter: GraphDomainAdapter | None = None,
         cache=None,
         dry_run: bool = False,
         dry_sample: str = "head",
         max_output_tokens: int = 16000,
         concurrency: int = 4,
         rate_limit_retries: int = 5,
-        llm_parameters: Optional[Dict[str, Any]] = None,
-        progress: Optional[Any] = None,
+        llm_parameters: dict[str, Any] | None = None,
+        progress: Any | None = None,
         window_size: int = 1,
         window_overlap: int = 0,
     ):
@@ -277,14 +278,16 @@ class GraphExtractService:
         self.model_identity = f"{getattr(llm_config, 'provider', '')}/{getattr(llm_config, 'model_name', '')}"
 
     @staticmethod
-    def _normalize_terms(items: Sequence[Any], kind: str) -> List[Dict[str, Any]]:
+    def _normalize_terms(items: Sequence[Any], kind: str) -> list[dict[str, Any]]:
         """规范词表：str 词条按 label 从 ontology.yaml 兜底补 description/examples。"""
-        from foundation.domains.graph.services.ontology.loader import load_ontology_terms
+        from foundation.domains.graph.services.ontology.loader import (
+            load_ontology_terms,
+        )
 
         catalog_key = "entity_types" if kind == "entity" else "relation_types"
         catalog = load_ontology_terms().get(catalog_key) or []
         by_label = {normalize_name(str(t.get("label") or "")): t for t in catalog}
-        out_terms: List[Dict[str, Any]] = []
+        out_terms: list[dict[str, Any]] = []
         seen = set()
         for item in items or []:
             if isinstance(item, dict):
@@ -309,10 +312,10 @@ class GraphExtractService:
 
     def schema_text(self) -> str:
         """渲染术语表（含描述/示例/方向提示）注入 prompt；关系仅引导、不做闸门。"""
-        def _proj(terms: Sequence[Dict[str, Any]]) -> List[Any]:
-            proj: List[Any] = []
+        def _proj(terms: Sequence[dict[str, Any]]) -> list[Any]:
+            proj: list[Any] = []
             for t in terms:
-                item: Dict[str, Any] = {"label": t.get("label")}
+                item: dict[str, Any] = {"label": t.get("label")}
                 if t.get("description"):
                     item["description"] = t["description"]
                 if t.get("examples"):
@@ -353,8 +356,8 @@ class GraphExtractService:
 
     @staticmethod
     def _sources_from_refs(
-        refs: Sequence[Any], ref_map: Dict[int, str], doc_id: str, quote: str
-    ) -> List[Source]:
+        refs: Sequence[Any], ref_map: dict[int, str], doc_id: str, quote: str
+    ) -> list[Source]:
         """把 LLM 的 chunk_refs（C1..）映射为真实切块溯源。"""
         return [
             Source(
@@ -368,8 +371,8 @@ class GraphExtractService:
 
     @staticmethod
     def _default_sources(
-        ref_map: Dict[int, str], doc_id: str, quote: str
-    ) -> List[Source]:
+        ref_map: dict[int, str], doc_id: str, quote: str
+    ) -> list[Source]:
         """LLM 未给合法 chunk_refs 时的兜底溯源：抽取窗口内的全部切块。"""
         return [
             Source(doc_id=doc_id, chunk_id=cid, quote=quote or None)
@@ -378,11 +381,11 @@ class GraphExtractService:
 
     def _backfill_endpoint(
         self,
-        entities_out: List[Dict[str, Any]],
-        name_to_id: Dict[str, str],
+        entities_out: list[dict[str, Any]],
+        name_to_id: dict[str, str],
         name: str,
         quote: str,
-        sources: List[Source],
+        sources: list[Source],
     ) -> str:
         """关系端点缺失时补建为兜底类型（不丢关系；挂关系溯源以防孤儿）。"""
         fallback = self._fallback_type or "其他"
@@ -402,7 +405,7 @@ class GraphExtractService:
         })
         return eid
 
-    def render_prompts(self, window: Sequence[Dict[str, Any]]) -> tuple[str, str]:
+    def render_prompts(self, window: Sequence[dict[str, Any]]) -> tuple[str, str]:
         """返回 (system, user)。块编号 [C1..]，供 LLM 在 chunk_refs 中引用。"""
         from foundation.utils.template_params import render_template
 
@@ -416,11 +419,11 @@ class GraphExtractService:
         return system, user
 
     @staticmethod
-    def chunk_ref_map(window: Sequence[Dict[str, Any]]) -> Dict[int, str]:
+    def chunk_ref_map(window: Sequence[dict[str, Any]]) -> dict[int, str]:
         """块内编号 [C1..] → 真实切块 id。"""
         return {i: str(row.get("id") or "") for i, row in enumerate(window, 1)}
 
-    def build_windows(self, rows: List[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
+    def build_windows(self, rows: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
         """切块 → 抽取窗口。默认一块一窗；window_size>1 时连续 N 块合为一窗
         （stride = size - overlap，尾窗允许较短）。重叠窗的重复贡献由
         accumulate 的确定性 ID 合并与 aliases/sources 并集天然去重。
@@ -440,7 +443,7 @@ class GraphExtractService:
             for token in ("429", "rate limit", "rate_limit", "限流", "throttl", "too many request", "并发")
         )
 
-    async def _ainvoke_with_retry(self, runnable, messages: List[Dict[str, str]]) -> tuple[Any, int]:
+    async def _ainvoke_with_retry(self, runnable, messages: list[dict[str, str]]) -> tuple[Any, int]:
         """调用 LLM：限流/超载按指数退避等待重试（2s 起步），其他异常立即抛出。
 
         返回 (response, retry_wait_seconds_total)。
@@ -466,8 +469,8 @@ class GraphExtractService:
     # ── 单块抽取 ───────────────────────────────────────────
 
     async def extract_window(
-        self, window: Sequence[Dict[str, Any]], doc_id: str = ""
-    ) -> Dict[str, Any]:
+        self, window: Sequence[dict[str, Any]], doc_id: str = ""
+    ) -> dict[str, Any]:
         """调 LLM 抽取单块，返回规范化后的 {"entities", "relations"}（含确定性 id 与溯源）。
 
         实体类型：命中白名单用规范名，越界归一为兜底「其他」并打标保留（不丢弃）；
@@ -502,7 +505,7 @@ class GraphExtractService:
             defaults = {**defaults, "response_format": {"type": "json_object"}}
             # 显式配置的 max_tokens 优先；未配置时用内置大输出兜底，避免 JSON 截断
             defaults.setdefault("max_tokens", self.max_output_tokens)
-            runtime_overrides: Dict[str, Any] = {"default_parameters": defaults}
+            runtime_overrides: dict[str, Any] = {"default_parameters": defaults}
             if provider_extra:
                 runtime_overrides["provider_extra"] = provider_extra
             if extra_headers:
@@ -566,11 +569,11 @@ class GraphExtractService:
             data = cached
             self._last_tokens = 0
 
-        entities_out: List[Dict[str, Any]] = []
-        relations_out: List[Dict[str, Any]] = []
-        name_to_id: Dict[str, str] = {}
+        entities_out: list[dict[str, Any]] = []
+        relations_out: list[dict[str, Any]] = []
+        name_to_id: dict[str, str] = {}
         # 后处理埋点（P0-14）：随块返回，由 accumulate 汇总
-        counts: Dict[str, int] = {
+        counts: dict[str, int] = {
             "entity_name_missing": 0,
             "relation_dropped_empty_endpoint": 0,
             "relation_dropped_self_loop": 0,
@@ -599,7 +602,7 @@ class GraphExtractService:
             if not ent_sources:
                 # LLM 漏给/给错 chunk_refs → 兜底挂窗口内切块，保证溯源非空
                 ent_sources = self._default_sources(ref_map, doc_id, ent_quote)
-            item: Dict[str, Any] = {
+            item: dict[str, Any] = {
                 "id": eid,
                 "name": name,
                 "type": etype,
@@ -671,13 +674,13 @@ class GraphExtractService:
 
     @staticmethod
     def accumulate(
-        acc: Dict[str, Any],
-        extracted: Dict[str, Any],
+        acc: dict[str, Any],
+        extracted: dict[str, Any],
         stats: ExtractStats,
         doc_fallback: str,
     ) -> None:
-        entities: Dict[str, Entity] = acc.setdefault("entities", {})
-        relations: Dict[str, Relation] = acc.setdefault("relations", {})
+        entities: dict[str, Entity] = acc.setdefault("entities", {})
+        relations: dict[str, Relation] = acc.setdefault("relations", {})
         win = extracted.get("counts") or {}
         # 兼容测试传入的 stats-like 对象（无新字段时按 0 起算）
         for _k in (
@@ -700,7 +703,7 @@ class GraphExtractService:
             existing = entities.get(ent["id"])
             if existing is None:
                 # quote 同时进 props（产物 JSONL 与后续消费方读取）与 sources（图库 Chunk.quote 链路）
-                ent_props: Dict[str, Any] = {"confidence": ent["confidence"]}
+                ent_props: dict[str, Any] = {"confidence": ent["confidence"]}
                 if ent.get("quote"):
                     ent_props["quote"] = ent["quote"]
                 if ent.get("description"):
@@ -762,7 +765,7 @@ class GraphExtractService:
                         existing.sources.append(s)
             stats.relations_upserted = len(relations)
 
-    async def run(self, file_path: str, collection_name: str) -> Dict[str, Any]:
+    async def run(self, file_path: str, collection_name: str) -> dict[str, Any]:
         """执行构建：读切块 → 分窗抽取（dry-run 抽样）→ 入图 → 产物 JSONL + 统计。
 
         抽取单位 = 窗口。默认一块一窗（window_size=1）；window_size>1 时
@@ -776,7 +779,7 @@ class GraphExtractService:
         windows = self.build_windows(rows)
         stats.windows_total = len(windows)
 
-        acc: Dict[str, Any] = {}
+        acc: dict[str, Any] = {}
         self._last_tokens = 0
         self._cache_hit = False
         cache_hits = 0
@@ -799,7 +802,7 @@ class GraphExtractService:
         total = len(to_run)
         acc_lock = asyncio.Lock()
 
-        async def _one(index: int, window: List[Dict[str, Any]]) -> None:
+        async def _one(index: int, window: list[dict[str, Any]]) -> None:
             nonlocal done_count, cache_hits
             async with semaphore:
                 try:
@@ -832,7 +835,7 @@ class GraphExtractService:
         # 全量累积后的全局埋点（P0-14）：反向重复对 / 未参与关系的实体
         stats.reverse_duplicate_pairs = _count_reverse_duplicate_pairs(acc.get("relations") or {})
         stats.entities_without_relation = _count_entities_without_relation(acc)
-        result: Dict[str, Any] = {
+        result: dict[str, Any] = {
             "collection_name": collection_name,
             "windows_total": stats.windows_total,
             "windows_done": stats.windows_done,
@@ -876,7 +879,7 @@ class GraphExtractService:
         window 键仅在 window_size>1 时加入：默认一块一窗的哈希与历史口径
         字节一致，存量 BuildState 不会因本能力上线而误判变更触发重建。
         """
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "schema": json.loads(self.schema_text()),
             "sys": self.template_system,
             "user": self.template_user,
@@ -889,11 +892,11 @@ class GraphExtractService:
 
     def _write_artifact(
         self, collection_name: str,
-        entities: List[Entity], relations: List[Relation],
+        entities: list[Entity], relations: list[Relation],
         stats: ExtractStats,
         *,
-        source_doc_id: Optional[str] = None,
-        content_hash: Optional[str] = None,
+        source_doc_id: str | None = None,
+        content_hash: str | None = None,
     ) -> Path:
         GRAPH_DIR.mkdir(parents=True, exist_ok=True)
         artifact_id = uuid.uuid4().hex
@@ -923,8 +926,7 @@ class GraphExtractService:
         }
         with open(output_path, "w", encoding="utf-8") as f:
             f.write(json.dumps(meta, ensure_ascii=False) + "\n")
-            for ent in entities:
-                f.write(json.dumps({
+            f.writelines(json.dumps({
                     "type": "entity",
                     "id": ent.id, "name": ent.name, "entity_type": ent.type,
                     "aliases": ent.aliases,
@@ -932,9 +934,8 @@ class GraphExtractService:
                     "time": _time_props(ent.props or {}),
                     "quote": (ent.props or {}).get("quote"),
                     "sources": [{"doc_id": s.doc_id, "chunk_id": s.chunk_id} for s in ent.sources],
-                }, ensure_ascii=False) + "\n")
-            for rel in relations:
-                f.write(json.dumps({
+                }, ensure_ascii=False) + "\n" for ent in entities)
+            f.writelines(json.dumps({
                     "type": "relation",
                     "id": rel.id, "relation_type": rel.type,
                     "source": rel.from_entity_id, "target": rel.to_entity_id,
@@ -944,12 +945,12 @@ class GraphExtractService:
                     "time": _time_props(rel.props or {}),
                     "quote": (rel.props or {}).get("quote"),
                     "sources": [{"doc_id": s.doc_id, "chunk_id": s.chunk_id} for s in rel.sources],
-                }, ensure_ascii=False) + "\n")
+                }, ensure_ascii=False) + "\n" for rel in relations)
         return output_path
 
     async def run_replay(
-        self, file_path: str, collection_name: str, mapping: Dict[str, Any]
-    ) -> Dict[str, Any]:
+        self, file_path: str, collection_name: str, mapping: dict[str, Any]
+    ) -> dict[str, Any]:
         """JSON 回放构建：声明式映射 record 字段入图（不经 LLM，确定性）。"""
         started = time.time()
         doc_id, rows = load_chunk_rows(file_path)
@@ -986,10 +987,10 @@ class GraphExtractService:
 
 
 def replay_records(
-    records: Sequence[Dict[str, Any]],
-    mapping: Dict[str, Any],
+    records: Sequence[dict[str, Any]],
+    mapping: dict[str, Any],
     doc_fallback: str = "",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """声明式映射：record 字段 → 实体/关系。
 
     mapping 形如::
@@ -1002,12 +1003,12 @@ def replay_records(
     溯源 = record 的 doc_id/chunk_id（缺省用 doc_fallback + 行序）。
     返回 {"entities": {id: Entity}, "relations": {id: Relation}}（确定性 id 幂等）。
     """
-    entities: Dict[str, Entity] = {}
-    relations: Dict[str, Relation] = {}
+    entities: dict[str, Entity] = {}
+    relations: dict[str, Relation] = {}
     entity_fields = mapping.get("entities") or []
     relation_pairs = mapping.get("relations") or []
 
-    def _field(rec: Dict[str, Any], field: str, row_index: int) -> tuple[str, Source]:
+    def _field(rec: dict[str, Any], field: str, row_index: int) -> tuple[str, Source]:
         value = str(rec.get(field) or "").strip()
         cid = str(rec.get("id") or f"{doc_fallback}_{row_index}")
         doc = str(rec.get("doc_id") or doc_fallback)
@@ -1064,9 +1065,9 @@ def replay_records(
 async def resolve_graph_extract_config(
     session,
     *,
-    llm_config_id: Optional[int] = None,
-    template_id: Optional[int] = None,
-) -> Dict[str, Any]:
+    llm_config_id: int | None = None,
+    template_id: int | None = None,
+) -> dict[str, Any]:
     """解析图谱抽取场景配置：任务参数 > fast_llm_config.graph_extract > 兜底。
 
     与评测 resolve_judge_config 同款管理方式——模型与提示词以「问答编排 →
@@ -1086,8 +1087,8 @@ async def resolve_graph_extract_config(
         await session.execute(
             select(QAConfigDefaults)
             .where(
-                QAConfigDefaults.deleted_flag == False,  # noqa: E712
-                QAConfigDefaults.is_active == True,  # noqa: E712
+                QAConfigDefaults.deleted_flag == False,
+                QAConfigDefaults.is_active == True,
             )
             .order_by(QAConfigDefaults.updated_at.desc())
             .limit(1)
@@ -1108,7 +1109,7 @@ async def resolve_graph_extract_config(
             await session.execute(
                 select(LLMConfig).where(
                     LLMConfig.id == eff_llm_id,
-                    LLMConfig.deleted_flag == False,  # noqa: E712
+                    LLMConfig.deleted_flag == False,
                 )
             )
         ).scalar_one_or_none()
@@ -1118,7 +1119,7 @@ async def resolve_graph_extract_config(
             await session.execute(
                 select(PromptTemplate).where(
                     PromptTemplate.id == eff_template_id,
-                    PromptTemplate.deleted_flag == False,  # noqa: E712
+                    PromptTemplate.deleted_flag == False,
                 )
             )
         ).scalar_one_or_none()

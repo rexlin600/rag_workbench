@@ -16,6 +16,7 @@ import logging
 from typing import Any
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -87,14 +88,20 @@ def register_exception_handlers(app: FastAPI) -> None:
             request.url.path,
             repr(exc.errors()),
         )
-        # 保持与统一错误体同构：422 + code=validation_error，detail 保留 pydantic 原始错误列表
-        return _json(422, "validation_error", "请求参数校验失败", exc.errors())
+        # 保持与统一错误体同构：422 + code=validation_error，detail 保留 pydantic 原始错误列表。
+        # jsonable_encoder 清洗 ctx（可能内嵌原始 ValueError 等不可 JSON 序列化对象）。
+        detail = jsonable_encoder(exc.errors(), custom_encoder={
+            ValueError: lambda v: str(v),
+        })
+        return _json(422, "validation_error", "请求参数校验失败", detail)
 
     @app.exception_handler(Exception)
     async def unhandled_handler(request: Request, exc: Exception) -> JSONResponse:
         logger.error("[未处理异常] 方法=%s 路径=%s", request.method, request.url.path, exc_info=True)
         # 领域已知错误按语义映射，其余一律 500
-        from foundation.domains.qa.services.retrieval.search_service import ConfigLoadStrictError
+        from foundation.domains.qa.services.retrieval.search_service import (
+            ConfigLoadStrictError,
+        )
 
         if isinstance(exc, ConfigLoadStrictError):
             return _json(409, "config_load_failed", str(exc))

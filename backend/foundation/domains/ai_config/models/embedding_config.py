@@ -4,7 +4,7 @@ Embedding 配置 ORM 模型（用于 query embedding）
 """
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from sqlalchemy import TIMESTAMP, BigInteger, Boolean, Integer, UniqueConstraint, func
 from sqlmodel import JSON, Column, Field, SQLModel, Text
@@ -18,32 +18,32 @@ class EmbeddingConfigBase(SQLModel):
     model_name: str = Field(max_length=128, description="模型技术名称", index=True)
     model_display_name: str = Field(max_length=256, description="模型显示名称")
     is_local: bool = Field(default=False, description="是否本地模型")
-    description: Optional[str] = Field(default=None, sa_column=Column(Text), description="模型描述")
-    dimensions: List[int] = Field(
+    description: str | None = Field(default=None, sa_column=Column(Text), description="模型描述")
+    dimensions: list[int] = Field(
         sa_column=Column(JSON), description="支持的维度列表"
     )
-    max_input_length: Optional[int] = Field(
+    max_input_length: int | None = Field(
         default=None, sa_column=Column(Integer), description="最大输入长度 (Tokens)"
     )
-    tokenizer_path: Optional[str] = Field(
+    tokenizer_path: str | None = Field(
         default=None, max_length=512, description="Tokenizer 路径"
     )
-    base_url: Optional[str] = Field(
+    base_url: str | None = Field(
         default=None, max_length=512, description="API 地址"
     )
-    api_key_env: Optional[str] = Field(
+    api_key_env: str | None = Field(
         default=None, max_length=64, description="API Key 环境变量名；M2 迁移后由 api_key_cipher 替代"
     )
-    api_key_cipher: Optional[str] = Field(
+    api_key_cipher: str | None = Field(
         default=None, sa_column=Column(Text), description="API Key 密文（AES-256-GCM）"
     )
-    model_key: Optional[str] = Field(
+    model_key: str | None = Field(
         default=None, max_length=256, index=True, description="目录引用键 provider/model（可空）"
     )
-    credential_id: Optional[int] = Field(
+    credential_id: int | None = Field(
         default=None, index=True, description="绑定凭据 ID（cfg_credential.id；可空）"
     )
-    model_config_extra: Dict[str, Any] = Field(
+    model_config_extra: dict[str, Any] = Field(
         default_factory=dict,
         sa_column=Column(JSON),
         description="模型额外配置参数",
@@ -59,17 +59,17 @@ class EmbeddingConfig(EmbeddingConfigBase, table=True):
         UniqueConstraint("provider", "model_name", name="uk_cfg_embedding_config_provider_model"),
     )
 
-    id: Optional[int] = Field(
+    id: int | None = Field(
         default=None,
         sa_column=Column(BigInteger, primary_key=True, autoincrement=True),
         description="自增主键",
     )
-    created_at: Optional[datetime] = Field(
+    created_at: datetime | None = Field(
         default=None,
         sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
         description="创建时间",
     )
-    updated_at: Optional[datetime] = Field(
+    updated_at: datetime | None = Field(
         default=None,
         sa_column=Column(
             TIMESTAMP,

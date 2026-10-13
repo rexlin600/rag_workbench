@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections import deque
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any
 
 from foundation.engine.graph.base import BaseGraphStorage, require_graph_id
 from foundation.engine.graph.models import (
@@ -14,7 +14,7 @@ from foundation.engine.graph.models import (
 )
 
 
-def require_sources(label: str, sources: List[Source]) -> None:
+def require_sources(label: str, sources: list[Source]) -> None:
     if not sources:
         raise ValueError(f"{label} 缺少 source：每个实体/关系至少一条 doc_id+chunk_id 溯源")
     for s in sources:
@@ -22,7 +22,7 @@ def require_sources(label: str, sources: List[Source]) -> None:
             raise ValueError(f"{label} 的 source 必须同时包含 doc_id 与 chunk_id")
 
 
-def _sources_to_dicts(sources: List[Source]) -> List[Dict[str, Any]]:
+def _sources_to_dicts(sources: list[Source]) -> list[dict[str, Any]]:
     return [
         {
             "doc_id": s.doc_id,
@@ -35,8 +35,8 @@ def _sources_to_dicts(sources: List[Source]) -> List[Dict[str, Any]]:
     ]
 
 
-def _parse_sources(raw: Any) -> List[Source]:
-    out: List[Source] = []
+def _parse_sources(raw: Any) -> list[Source]:
+    out: list[Source] = []
     for item in raw or []:
         if not isinstance(item, dict):
             continue
@@ -54,7 +54,7 @@ def _parse_sources(raw: Any) -> List[Source]:
     return out
 
 
-def _entity_from_node(node_id: str, data: Dict[str, Any]) -> Entity:
+def _entity_from_node(node_id: str, data: dict[str, Any]) -> Entity:
     return Entity(
         id=node_id,
         name=str(data.get("name") or node_id),
@@ -65,7 +65,7 @@ def _entity_from_node(node_id: str, data: Dict[str, Any]) -> Entity:
     )
 
 
-def _relation_from_edge(edge_id: str, data: Dict[str, Any]) -> Relation:
+def _relation_from_edge(edge_id: str, data: dict[str, Any]) -> Relation:
     return Relation(
         id=edge_id,
         type=str(data.get("type") or ""),
@@ -86,9 +86,9 @@ class GraphDomainAdapter:
     def get_capabilities(self):
         return self.storage.get_capabilities()
 
-    def upsert_entities(self, graph_id: str, entities: List[Entity]) -> None:
+    def upsert_entities(self, graph_id: str, entities: list[Entity]) -> None:
         require_graph_id(graph_id)
-        payload: List[Tuple[str, Dict[str, Any]]] = []
+        payload: list[tuple[str, dict[str, Any]]] = []
         for ent in entities:
             require_sources(f"Entity({ent.id})", ent.sources)
             props = dict(ent.props or {})
@@ -112,9 +112,9 @@ class GraphDomainAdapter:
         # 批量提交：后端无批量实现时由基类默认逐条退化
         self.storage.upsert_nodes(graph_id, payload)
 
-    def upsert_relations(self, graph_id: str, relations: List[Relation]) -> None:
+    def upsert_relations(self, graph_id: str, relations: list[Relation]) -> None:
         require_graph_id(graph_id)
-        payload: List[Tuple[str, str, str, Dict[str, Any]]] = []
+        payload: list[tuple[str, str, str, dict[str, Any]]] = []
         for rel in relations:
             require_sources(f"Relation({rel.id})", rel.sources)
             payload.append((
@@ -131,7 +131,7 @@ class GraphDomainAdapter:
         self.storage.upsert_edges(graph_id, payload)
 
     def merge_entities(
-        self, graph_id: str, survivor_id: str, merged_ids: List[str]
+        self, graph_id: str, survivor_id: str, merged_ids: list[str]
     ) -> None:
         require_graph_id(graph_id)
         survivor = self.storage.get_node(graph_id, survivor_id)
@@ -171,29 +171,29 @@ class GraphDomainAdapter:
     def delete_by_doc_id(self, graph_id: str, doc_id: str) -> None:
         self.storage.delete_by_doc_id(graph_id, doc_id)
 
-    def doc_presence(self, doc_ids: List[str]) -> Dict[str, Dict[str, Dict[str, int]]]:
+    def doc_presence(self, doc_ids: list[str]) -> dict[str, dict[str, dict[str, int]]]:
         """按 doc_id 反查图内落点（构建页对账的图事实源）。"""
         return self.storage.doc_presence(doc_ids)
 
-    def link_entities(self, graph_id: str, names: List[str]) -> List[Entity]:
+    def link_entities(self, graph_id: str, names: list[str]) -> list[Entity]:
         rows = self.storage.find_nodes(graph_id, names)
         return [_entity_from_node(nid, data) for nid, data in rows]
 
     def search_entities(
         self, graph_id: str, query: str, limit: int = 20
-    ) -> List[Entity]:
+    ) -> list[Entity]:
         """关键字模糊搜索实体（图谱浏览页定位入口；后端实现 CONTAINS 匹配）。"""
         rows = self.storage.search_nodes(graph_id, query, limit=limit)
         return [_entity_from_node(nid, data) for nid, data in rows]
 
-    def get_entity_detail(self, graph_id: str, entity_id: str) -> Optional[Entity]:
+    def get_entity_detail(self, graph_id: str, entity_id: str) -> Entity | None:
         """按 id 取实体详情（含 sources 溯源；纠偏编辑的数据源）。"""
         data = self.storage.get_node(graph_id, entity_id)
         if data is None:
             return None
         return _entity_from_node(entity_id, data)
 
-    def entity_edge_ids(self, graph_id: str, entity_id: str) -> List[str]:
+    def entity_edge_ids(self, graph_id: str, entity_id: str) -> list[str]:
         """实体的全部关联边 id（删除实体时联动清理索引向量行用）。"""
         return [
             ref.edge_id for ref in self.storage.get_node_edges(graph_id, entity_id)
@@ -202,9 +202,9 @@ class GraphDomainAdapter:
     def expand(
         self,
         graph_id: str,
-        entity_ids: List[str],
+        entity_ids: list[str],
         hops: int = 2,
-        edge_types: Optional[List[str]] = None,
+        edge_types: list[str] | None = None,
         limit: int = 200,
     ) -> Subgraph:
         require_graph_id(graph_id)
@@ -214,9 +214,9 @@ class GraphDomainAdapter:
         if not start:
             return Subgraph()
 
-        visited_e: Set[str] = set(start)
-        visited_r: Set[str] = set()
-        edge_data: Dict[str, Dict[str, Any]] = {}
+        visited_e: set[str] = set(start)
+        visited_r: set[str] = set()
+        edge_data: dict[str, dict[str, Any]] = {}
         q: deque = deque((eid, 0) for eid in start)
         while q and len(visited_r) < limit:
             node, depth = q.popleft()
@@ -245,11 +245,11 @@ class GraphDomainAdapter:
         ]
         return Subgraph(entities=entities, relations=relations)
 
-    def bridge_relations(self, graph_id: str, entity_ids: List[str], limit: int = 40) -> List[Relation]:
+    def bridge_relations(self, graph_id: str, entity_ids: list[str], limit: int = 40) -> list[Relation]:
         """锚点两跳桥接边专查（保送证据源，详见存储协议同名方法）。"""
         require_graph_id(graph_id)
         edges = self.storage.two_hop_bridge_edges(graph_id, entity_ids, limit)
-        relations: List[Relation] = []
+        relations: list[Relation] = []
         for eid, source_id, target_id, data in edges:
             relations.append(Relation(
                 id=eid,
@@ -262,7 +262,7 @@ class GraphDomainAdapter:
             ))
         return relations
 
-    def entities_by_ids(self, graph_id: str, entity_ids: List[str]) -> List[Entity]:
+    def entities_by_ids(self, graph_id: str, entity_ids: list[str]) -> list[Entity]:
         """按 id 批量取实体记录（专查边端点补全序列化实体集用）。"""
         require_graph_id(graph_id)
         wanted = [eid for eid in entity_ids if eid]
@@ -273,10 +273,10 @@ class GraphDomainAdapter:
 
     def serialize_subgraph(
         self, graph_id: str, subgraph: Subgraph
-    ) -> List[GraphContextBlock]:
+    ) -> list[GraphContextBlock]:
         require_graph_id(graph_id)
         ent_map = {e.id: e for e in subgraph.entities}
-        blocks: List[GraphContextBlock] = []
+        blocks: list[GraphContextBlock] = []
         # 每关系渲染的源上限：default_sources 兜底时窗口内全部切块都会进
         # sources，无上限会把整窗塞进依据段
         _MAX_SOURCES_PER_REL = 3
@@ -292,7 +292,7 @@ class GraphDomainAdapter:
                 continue
             # 多源引文全部渲染（去重保序）：仅取首个源会丢后继源——同一
             # 事件常跨块叙述（袭击经过与结果分属两块），丢源即丢证据
-            quotes: List[str] = []
+            quotes: list[str] = []
             for src in src_list:
                 q = (src.quote or "").strip()
                 if q and q not in quotes:
@@ -350,7 +350,7 @@ class GraphDomainAdapter:
         ]
         return entities, relations
 
-    def get_entities_by_ids(self, graph_id: str, entity_ids: List[str]) -> List[Entity]:
+    def get_entities_by_ids(self, graph_id: str, entity_ids: list[str]) -> list[Entity]:
         """按 id 批量取实体（global 路径：向量命中端点回捞实体对象）。"""
         require_graph_id(graph_id)
         nodes = self.storage.get_nodes_batch(graph_id, list(entity_ids))
@@ -365,14 +365,14 @@ class GraphDomainAdapter:
             for nid, data in nodes.items()
         ]
 
-    def pair_relations(self, graph_id: str, entity_ids: List[str]) -> List[Relation]:
+    def pair_relations(self, graph_id: str, entity_ids: list[str]) -> list[Relation]:
         """问题实体对直达边专查：集合内实体两两之间的全部关系（保送证据源）。
 
         能力缺失的后端抛 NotImplementedError，调用方按能力降级（跳过保送）。
         """
         require_graph_id(graph_id)
         edges = self.storage.pair_edges(graph_id, entity_ids)
-        relations: List[Relation] = []
+        relations: list[Relation] = []
         for eid, source_id, target_id, data in edges:
             relations.append(Relation(
                 id=eid,

@@ -2,24 +2,23 @@
 Unstructured PDF 加载器实现
 """
 
-from typing import List
 
 from langchain_community.document_loaders import (
     UnstructuredPDFLoader as LangChainUnstructuredPDFLoader,
 )
 
-from foundation.engine.loader.base import BaseLoader
 from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
+from foundation.engine.loader.base import BaseLoader
 
 
 class UnstructuredPDFLoader(BaseLoader):
     """Unstructured PDF 加载器 - 使用 langchain_community.document_loaders.UnstructuredPDFLoader"""
 
     @classmethod
-    def file_types(cls) -> List[str]:
+    def file_types(cls) -> list[str]:
         return [".pdf"]
 
-    def _load_impl(self, file_path: str, **kwargs) -> List[Document]:
+    def _load_impl(self, file_path: str, **kwargs) -> list[Document]:
         """
         加载PDF文档的具体实现（使用Unstructured）
 

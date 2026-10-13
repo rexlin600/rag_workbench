@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from sqlmodel import Field, SQLModel
 
@@ -8,17 +8,16 @@ from foundation.domains.ai_config.schemas.dto.vector_store_dto import VectorData
 class VectorDatabaseCreate(VectorDatabaseBase):
     """创建向量数据库的请求模型"""
 
-    pass
 
 
 class VectorDatabaseUpdate(SQLModel):
     """更新向量数据库的请求模型"""
 
-    provider: Optional[str] = Field(default=None, max_length=64)
-    provider_display_name: Optional[str] = Field(default=None, max_length=128)
-    vector_db_name: Optional[str] = Field(default=None, max_length=50)
-    vector_db_display_name: Optional[str] = Field(default=None, max_length=100)
-    description: Optional[str] = None
-    is_local: Optional[bool] = None
-    parameters: Optional[List[Dict[str, Any]]] = None
-    enable: Optional[bool] = None
+    provider: str | None = Field(default=None, max_length=64)
+    provider_display_name: str | None = Field(default=None, max_length=128)
+    vector_db_name: str | None = Field(default=None, max_length=50)
+    vector_db_display_name: str | None = Field(default=None, max_length=100)
+    description: str | None = None
+    is_local: bool | None = None
+    parameters: list[dict[str, Any]] | None = None
+    enable: bool | None = None

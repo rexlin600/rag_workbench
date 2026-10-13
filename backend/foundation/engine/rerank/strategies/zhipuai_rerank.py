@@ -4,7 +4,7 @@
 """
 
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import httpx
 
@@ -20,7 +20,7 @@ class ZhipuRerankStrategy(BaseRerankStrategy):
 
     SCORE_RANGE = {"min": 0.0, "max": 1.0}
 
-    def __init__(self, provider: str, model_name: str, model_config: Dict[str, Any]):
+    def __init__(self, provider: str, model_name: str, model_config: dict[str, Any]):
         super().__init__(provider, model_name, model_config)
 
         api_key = os.getenv("ZHIPUAI_API_KEY")
@@ -44,9 +44,9 @@ class ZhipuRerankStrategy(BaseRerankStrategy):
     async def _rerank_impl(
         self,
         query: str,
-        documents: List[str],
-        top_n: Optional[int] = None
-    ) -> List[Dict[str, Any]]:
+        documents: list[str],
+        top_n: int | None = None
+    ) -> list[dict[str, Any]]:
         """
         调用智谱 AI Rerank API
 

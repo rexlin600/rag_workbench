@@ -5,7 +5,6 @@ API 文档：https://docs.bigmodel.cn/cn/guide/tools/web-search
 认证：Authorization: Bearer <api_key>
 """
 import logging
-from typing import List
 
 import httpx
 
@@ -19,7 +18,7 @@ ZHIPU_SEARCH_URL = "https://open.bigmodel.cn/api/paas/v4/web_search"
 class ZhipuSearchStrategy(AbstractWebSearchStrategy):
     """智谱 AI 联网搜索策略（使用独立 web_search 接口，非 tool-call）"""
 
-    async def search(self, query: str, max_results: int = 5) -> List[WebSearchResult]:
+    async def search(self, query: str, max_results: int = 5) -> list[WebSearchResult]:
         api_key = getattr(self.config, "api_key", "")
         if not api_key:
             logger.warning("[Zhipu] api_key 未配置，跳过搜索")

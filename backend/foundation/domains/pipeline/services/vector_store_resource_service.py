@@ -1,15 +1,14 @@
 import logging
-from typing import Optional
 
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.engine.vector.base import (
     VectorDataListResponse,
     VectorDataQueryResult,
 )
 from foundation.engine.vector.factory import VectorStoreStrategyFactory
-from foundation.domains.ai_config.models.vector_database import VectorDatabase
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +58,7 @@ class VectorDataManageService:
         collection_name: str,
         page: int = 1,
         page_size: int = 20,
-        expr: Optional[str] = None
+        expr: str | None = None
     ) -> VectorDataListResponse:
         """分页查询向量数据"""
         strategy = await self._get_strategy(provider, vector_db_name)
@@ -76,7 +75,7 @@ class VectorDataManageService:
         vector_db_name: str,
         collection_name: str,
         vector_id: str
-    ) -> Optional[VectorDataQueryResult]:
+    ) -> VectorDataQueryResult | None:
         """获取向量数据详情"""
         strategy = await self._get_strategy(provider, vector_db_name)
         return strategy.get_vector_by_id(

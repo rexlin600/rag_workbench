@@ -1,7 +1,7 @@
 """
 集合管理策略工厂（延迟导入优化）
 """
-from typing import Any, Dict, Optional, Type
+from typing import Any
 
 from foundation.engine.vector.collection.base import BaseCollectionStrategy
 
@@ -9,7 +9,7 @@ from foundation.engine.vector.collection.base import BaseCollectionStrategy
 class CollectionStrategyFactory:
     """集合管理策略工厂（使用延迟导入避免启动时加载重型依赖）"""
 
-    _strategies: Optional[Dict[str, Type[BaseCollectionStrategy]]] = None
+    _strategies: dict[str, type[BaseCollectionStrategy]] | None = None
 
     @classmethod
     def _init_strategies(cls) -> None:
@@ -36,7 +36,7 @@ class CollectionStrategyFactory:
         }
 
     @classmethod
-    def get_strategy(cls, vector_db_name: str, provider_config: Dict[str, Any]) -> BaseCollectionStrategy:
+    def get_strategy(cls, vector_db_name: str, provider_config: dict[str, Any]) -> BaseCollectionStrategy:
         """
         根据数据库名称获取对应的策略实例
 

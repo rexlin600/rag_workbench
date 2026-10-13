@@ -4,8 +4,6 @@
 
 from __future__ import annotations
 
-from typing import Optional
-
 from langchain_core.messages import AIMessageChunk
 from langchain_core.outputs import ChatGenerationChunk
 from langchain_openai import ChatOpenAI
@@ -31,7 +29,7 @@ class ChatOpenAIExtended(ChatOpenAI):
         chunk: dict,
         default_chunk_class: type,
         base_generation_info: dict,
-    ) -> Optional[ChatGenerationChunk]:
+    ) -> ChatGenerationChunk | None:
         """
         在 LangChain 标准 chunk 转换后，补充提取厂商私有的 reasoning_content 字段。
 

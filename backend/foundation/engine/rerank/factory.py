@@ -4,7 +4,6 @@ Rerank 策略工厂
 """
 
 import json
-from typing import Dict, Optional, Type
 
 from foundation.engine.rerank.base import BaseRerankStrategy
 
@@ -16,12 +15,12 @@ class RerankStrategyFactory:
     使用延迟导入避免启动时加载重型依赖，并缓存策略实例
     """
 
-    _strategies: Optional[Dict[str, Type[BaseRerankStrategy]]] = None
+    _strategies: dict[str, type[BaseRerankStrategy]] | None = None
     # 实例缓存：key=f"{provider}:{model_name}:{config_hash}", value=BaseRerankStrategy
-    _instances: Dict[str, BaseRerankStrategy] = {}
+    _instances: dict[str, BaseRerankStrategy] = {}
 
     # 供应商别名映射：处理不同的供应商名称写法
-    _provider_aliases: Dict[str, str] = {
+    _provider_aliases: dict[str, str] = {
         # ZhipuAI 别名
         "z.ai": "ZhipuAI",
         "zhipuai": "ZhipuAI",
@@ -51,9 +50,13 @@ class RerankStrategyFactory:
         if cls._strategies is not None:
             return
 
-        from foundation.engine.rerank.strategies.alibaba_rerank import AlibabaRerankStrategy
+        from foundation.engine.rerank.strategies.alibaba_rerank import (
+            AlibabaRerankStrategy,
+        )
         from foundation.engine.rerank.strategies.local_rerank import LocalRerankStrategy
-        from foundation.engine.rerank.strategies.zhipuai_rerank import ZhipuRerankStrategy
+        from foundation.engine.rerank.strategies.zhipuai_rerank import (
+            ZhipuRerankStrategy,
+        )
 
         cls._strategies = {
             "Alibaba": AlibabaRerankStrategy,
@@ -62,7 +65,7 @@ class RerankStrategyFactory:
         }
 
     @classmethod
-    def _get_cache_key(cls, provider: str, model_name: str, model_config: Dict) -> str:
+    def _get_cache_key(cls, provider: str, model_name: str, model_config: dict) -> str:
         """
         生成缓存键
 
@@ -85,7 +88,7 @@ class RerankStrategyFactory:
         cls,
         provider: str,
         model_name: str,
-        model_config: Dict
+        model_config: dict
     ) -> BaseRerankStrategy:
         """
         创建或获取 Rerank 策略实例（带缓存）
@@ -123,7 +126,7 @@ class RerankStrategyFactory:
             instance = strategy_class(provider, model_name, model_config)
         except Exception as e:
             raise ValueError(
-                f"创建 Rerank 策略失败 (provider={provider}, model={model_name}): {str(e)}"
+                f"创建 Rerank 策略失败 (provider={provider}, model={model_name}): {e!s}"
             ) from e
 
         cls._instances[cache_key] = instance

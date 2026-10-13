@@ -4,7 +4,7 @@
 
 import logging
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List
+from typing import Any
 
 from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
 
@@ -12,7 +12,7 @@ from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
 class BaseChunkStrategy(ABC):
     """切块策略基类，所有切块策略实现必须继承此类"""
 
-    def __init__(self, strategy_code: str, strategy_config: Dict[str, Any]):
+    def __init__(self, strategy_code: str, strategy_config: dict[str, Any]):
         """
         初始化切块策略
 
@@ -30,15 +30,15 @@ class BaseChunkStrategy(ABC):
         return self.strategy_config.get("name", self.strategy_code)
 
     @property
-    def params(self) -> Dict[str, Any]:
+    def params(self) -> dict[str, Any]:
         """策略参数"""
         return self.strategy_config.get("params", {})
 
     def chunk(
         self,
-        documents: List[Document],
-        chunk_strategy_params: Dict[str, Any],
-    ) -> List[Document]:
+        documents: list[Document],
+        chunk_strategy_params: dict[str, Any],
+    ) -> list[Document]:
         """
         对文档进行切块
 
@@ -54,7 +54,7 @@ class BaseChunkStrategy(ABC):
         return self._chunk_impl(documents, **params)
 
     @abstractmethod
-    def _chunk_impl(self, documents: List[Document], **kwargs) -> List[Document]:
+    def _chunk_impl(self, documents: list[Document], **kwargs) -> list[Document]:
         """
         切块的具体实现（子类必须实现）
 
@@ -65,9 +65,8 @@ class BaseChunkStrategy(ABC):
         Returns:
             List[Document]: 切块后的文档列表
         """
-        pass
 
-    def _unescape_params(self, params: Dict[str, Any]) -> Dict[str, Any]:
+    def _unescape_params(self, params: dict[str, Any]) -> dict[str, Any]:
         """
         处理参数字典中的字符串转义字符
 

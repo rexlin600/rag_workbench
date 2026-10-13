@@ -7,10 +7,8 @@
 """
 from __future__ import annotations
 
-from typing import Dict, Optional
-
 # provider → 默认环境变量名（api_key_env 留空时自动推断）
-API_KEY_ENV_DEFAULTS: Dict[str, str] = {
+API_KEY_ENV_DEFAULTS: dict[str, str] = {
     # 阿里云 DashScope
     "alibaba": "DASHSCOPE_API_KEY",
     "aliyun": "DASHSCOPE_API_KEY",
@@ -65,7 +63,7 @@ API_KEY_ENV_DEFAULTS: Dict[str, str] = {
 }
 
 # provider 别名 → 规范名（用于鉴权推断与协议路由；向量库品牌别名也在此归一）
-PROVIDER_ALIASES: Dict[str, str] = {
+PROVIDER_ALIASES: dict[str, str] = {
     "aliyun": "alibaba",
     "dashscope": "alibaba",
     "qwen": "alibaba",
@@ -90,6 +88,6 @@ def canonical_provider(provider: str) -> str:
     return PROVIDER_ALIASES.get(token, token)
 
 
-def api_key_env(provider: str) -> Optional[str]:
+def api_key_env(provider: str) -> str | None:
     """返回 provider 的默认 API Key 环境变量名（无则 None）。"""
     return API_KEY_ENV_DEFAULTS.get(canonical_provider(provider))

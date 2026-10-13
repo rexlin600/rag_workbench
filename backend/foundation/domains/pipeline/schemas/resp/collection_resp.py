@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -9,24 +9,24 @@ class CollectionInfo(BaseModel):
     """集合信息响应模型"""
 
     name: str
-    description: Optional[str] = None
-    parameters: Dict[str, Any] = Field(default_factory=dict)
+    description: str | None = None
+    parameters: dict[str, Any] = Field(default_factory=dict)
     dimension: int
-    vector_type: Optional[str] = None
-    metric_type: Optional[str] = None
-    index_type: Optional[str] = None
-    status: Optional[str] = None
-    count: Optional[int] = None
-    created_at: Optional[str] = None
-    fields_schema: Optional[Dict[str, str]] = None
-    embedding_provider: Optional[str] = None
-    embedding_model: Optional[str] = None
-    embedding_models_used: Optional[Dict[str, Any]] = None
-    recommended_query_model: Optional[Dict[str, Any]] = None
+    vector_type: str | None = None
+    metric_type: str | None = None
+    index_type: str | None = None
+    status: str | None = None
+    count: int | None = None
+    created_at: str | None = None
+    fields_schema: dict[str, str] | None = None
+    embedding_provider: str | None = None
+    embedding_model: str | None = None
+    embedding_models_used: dict[str, Any] | None = None
+    recommended_query_model: dict[str, Any] | None = None
 
 
 class CollectionListResponse(BaseModel):
     """集合列表响应模型"""
 
-    items: List[CollectionInfo]
+    items: list[CollectionInfo]
     pagination: PaginationInfo

@@ -4,9 +4,9 @@
 """
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any
 
-from sqlalchemy import TIMESTAMP, BigInteger, Boolean, func
+from sqlalchemy import TIMESTAMP, BigInteger, Boolean, func, Integer
 from sqlmodel import JSON, Column, Field, SQLModel, Text
 
 
@@ -16,19 +16,19 @@ class ChunkingStrategyBase(SQLModel):
     strategy_code: str = Field(
         max_length=50, description="业务主键", index=True, unique=True
     )
-    category: Optional[str] = Field(default=None, max_length=50, description="策略分类")
+    category: str | None = Field(default=None, max_length=50, description="策略分类")
     display_name: str = Field(max_length=100, description="显示名称")
-    icon: Optional[str] = Field(default=None, max_length=10, description="图标")
-    description: Optional[str] = Field(
+    icon: str | None = Field(default=None, max_length=10, description="图标")
+    description: str | None = Field(
         default=None, sa_column=Column(Text), description="描述"
     )
-    use_cases: Optional[List[str]] = Field(
+    use_cases: list[str] | None = Field(
         default=None, sa_column=Column(JSON), description="使用场景列表"
     )
-    class_path: Optional[str] = Field(
+    class_path: str | None = Field(
         default=None, max_length=255, description="类路径（底层实现类）"
     )
-    parameters: Optional[List[Dict[str, Any]]] = Field(
+    parameters: list[dict[str, Any]] | None = Field(
         default=None,
         sa_column=Column(JSON),
         description="统一参数定义列表（包含 name, label, type, widget, default, options, children 等）",
@@ -42,19 +42,25 @@ class ChunkingStrategy(ChunkingStrategyBase, table=True):
     __tablename__ = "studio_chunking_strategies"
     __table_args__ = {}
 
-    id: Optional[int] = Field(
+    id: int | None = Field(
         default=None,
-        sa_column=Column(BigInteger, primary_key=True, autoincrement=True),
+        # sqlite 测试库中 BigInteger 主键不自动递增，仅 INTEGER 主键支持（与
+        # PipelineArtifact 同一口径）；PG 侧仍为 BIGINT
+        sa_column=Column(
+            BigInteger().with_variant(Integer, "sqlite"),
+            primary_key=True,
+            autoincrement=True,
+        ),
         description="物理主键",
     )
-    created_at: Optional[datetime] = Field(
+    created_at: datetime | None = Field(
         default=None,
         sa_column=Column(
             TIMESTAMP, server_default=func.current_timestamp(), nullable=False
         ),
         description="创建时间",
     )
-    updated_at: Optional[datetime] = Field(
+    updated_at: datetime | None = Field(
         default=None,
         sa_column=Column(
             TIMESTAMP,

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import unicodedata
-from typing import Iterable
+from collections.abc import Iterable
 
 
 def normalize_identity(raw: str) -> str:

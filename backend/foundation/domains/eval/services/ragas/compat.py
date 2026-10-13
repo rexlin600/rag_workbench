@@ -28,7 +28,7 @@ def ensure_ragas_importable() -> None:
     if _PATCHED:
         return
     try:
-        import langchain_google_vertexai  # noqa: F401
+        import langchain_google_vertexai
 
         sys.modules["langchain_community.chat_models.vertexai"] = langchain_google_vertexai
         sys.modules["langchain_community.embeddings.vertexai"] = langchain_google_vertexai

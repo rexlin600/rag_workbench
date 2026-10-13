@@ -1,20 +1,20 @@
 import logging
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
-from foundation.engine.vector.collection.base import BaseCollectionStrategy
 from foundation.domains.pipeline.schemas.req.collection_req import CollectionCreate
 from foundation.domains.pipeline.schemas.resp.collection_resp import (
     CollectionInfo,
     CollectionListResponse,
 )
 from foundation.domains.pipeline.schemas.resp.pagination_resp import PaginationInfo
+from foundation.engine.vector.collection.base import BaseCollectionStrategy
 
 logger = logging.getLogger(__name__)
 
 class DashVectorCollectionStrategy(BaseCollectionStrategy):
     """DashVector 集合管理策略"""
 
-    def __init__(self, provider_config: Dict[str, Any]):
+    def __init__(self, provider_config: dict[str, Any]):
         super().__init__(provider_config)
         self._client = None
         self._connection_error = None
@@ -28,7 +28,7 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
             self._client = self._init_client()
         return self._client
 
-    def check_connection(self) -> Tuple[bool, str]:
+    def check_connection(self) -> tuple[bool, str]:
         """
         检查 DashVector 连接状态
 
@@ -60,7 +60,7 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
                 self._connection_error = error_msg
                 return False, error_msg
         except Exception as e:
-            error_msg = f"连接 DashVector 失败: {str(e)}"
+            error_msg = f"连接 DashVector 失败: {e!s}"
             self._connection_error = error_msg
             return False, error_msg
 
@@ -188,13 +188,12 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
             }
 
             # 列表类型映射（需要使用 typing.List）
-            from typing import List as TypingList
             list_type_map = {
-                "list[str]": TypingList[str],
-                "list[int]": TypingList[int],
-                "list[long]": TypingList[int],   # Python 的 int 就是 long
-                "list[float]": TypingList[float],
-                "list[bool]": TypingList[bool],
+                "list[str]": list[str],
+                "list[int]": list[int],
+                "list[long]": list[int],   # Python 的 int 就是 long
+                "list[float]": list[float],
+                "list[bool]": list[bool],
             }
 
             for f in data.schema_fields:
@@ -220,14 +219,14 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
 
         ALLOWED_METRICS = {"cosine", "dotproduct", "euclidean"}
 
-        def _norm_metric(raw: Optional[str], default: str = "cosine") -> str:
+        def _norm_metric(raw: str | None, default: str = "cosine") -> str:
             v = (raw or default).strip().lower()
             if v not in ALLOWED_METRICS:
                 logger.warning("[DashVector 建表] 未知度量 %s，回落为 %s", raw, default)
                 v = default
             return v
 
-        def _norm_dtype(raw: Optional[str]):
+        def _norm_dtype(raw: str | None):
             if not raw:
                 return None
             v = str(raw).upper()
@@ -243,14 +242,14 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
         top_timeout = data.timeout if data.timeout is not None else data.parameters.get("timeout")
 
         # 构建基础创建参数（始终走 DashVector 单向量姿势）
-        create_params: Dict[str, Any] = {"name": data.name}
+        create_params: dict[str, Any] = {"name": data.name}
         if fields_schema:
             create_params["fields_schema"] = fields_schema
         if top_timeout is not None:
             create_params["timeout"] = top_timeout
 
         # extra_params 承载 quantize_type（SDK 1.0 推荐方式）
-        extra_params: Dict[str, Any] = {}
+        extra_params: dict[str, Any] = {}
         if top_quant:
             extra_params["quantize_type"] = top_quant
 
@@ -300,7 +299,7 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
         resp = self.client.delete(name)
         return bool(resp)
 
-    def get_collection(self, name: str, include_stats: bool = True) -> Optional[CollectionInfo]:
+    def get_collection(self, name: str, include_stats: bool = True) -> CollectionInfo | None:
         """获取集合详情。列表场景可传 include_stats=False，跳过 get+stats。"""
         try:
             resp_desc = self.client.describe(name)

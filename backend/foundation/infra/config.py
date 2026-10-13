@@ -6,7 +6,6 @@ foundation 配置模块
 import logging as _logging
 import os
 from pathlib import Path
-from typing import List
 
 from dotenv import load_dotenv
 
@@ -28,7 +27,7 @@ else:
     _logging.warning("未找到环境变量文件，请从 .env.example 复制创建")
 
 
-def _split_env_list(value: str) -> List[str]:
+def _split_env_list(value: str) -> list[str]:
     return [item.strip() for item in value.split(",") if item.strip()]
 
 
@@ -37,7 +36,7 @@ HOST = os.getenv("HOST", "0.0.0.0")
 PORT = int(os.getenv("PORT", "8080"))
 FRONTEND_PORT = os.getenv("FRONTEND_PORT", "9999")
 
-CORS_ORIGINS: List[str] = _split_env_list(
+CORS_ORIGINS: list[str] = _split_env_list(
     os.getenv(
         "CORS_ORIGINS",
         f"http://localhost:{FRONTEND_PORT},http://127.0.0.1:{FRONTEND_PORT},"

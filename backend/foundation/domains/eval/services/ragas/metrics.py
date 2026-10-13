@@ -5,26 +5,29 @@ from __future__ import annotations
 import asyncio
 import os
 from dataclasses import dataclass, field
-from typing import Any, Dict, Optional
+from typing import Any
 
 from foundation.domains.eval.services.ragas.compat import ensure_ragas_importable
 
 ensure_ragas_importable()  # 必须先于 ragas 导入（langchain-community vertexai 兼容）
 
-from ragas.metrics import (  # noqa: E402
+from ragas.metrics import (
     AnswerRelevancy,
     ContextRecall,
     Faithfulness,
 )
-from ragas.metrics._context_precision import (  # noqa: E402
+from ragas.metrics._context_precision import (
     QAC,
     LLMContextPrecisionWithReference,
     Verification,
 )
-from ragas.metrics.base import ensembler  # noqa: E402
-from ragas.prompt import PydanticPrompt  # noqa: E402
-from foundation.domains.ai_config.schemas.runtime_config import PromptTemplateRuntime  # noqa: E402
-from foundation.domains.ai_config.services.required_prompt_template_service import (  # noqa: E402
+from ragas.metrics.base import ensembler
+from ragas.prompt import PydanticPrompt
+
+from foundation.domains.ai_config.schemas.runtime_config import (
+    PromptTemplateRuntime,
+)
+from foundation.domains.ai_config.services.required_prompt_template_service import (
     render_required_template,
 )
 
@@ -45,7 +48,7 @@ class ConfiguredContextPrecisionPrompt(PydanticPrompt[QAC, Verification]):
         self.name = "context_precision"
         self.template = template
 
-    def to_string(self, data: Optional[QAC] = None) -> str:
+    def to_string(self, data: QAC | None = None) -> str:
         if data is None:
             return ""
         rendered_user = render_required_template(
@@ -75,7 +78,7 @@ class ConfiguredContextPrecision(LLMContextPrecisionWithReference):
         self.name = "context_precision"
         self.context_precision_prompt = ConfiguredContextPrecisionPrompt(template)
 
-    async def _ascore(self, row: Dict[str, Any], callbacks) -> float:
+    async def _ascore(self, row: dict[str, Any], callbacks) -> float:
         """受控并行计算每条上下文的 verdict。
 
         RAGAS 原实现逐条串行请求 Judge；top-k=20 时单一 ContextPrecision
@@ -124,9 +127,9 @@ def build_offline_metrics(
     ragas_llm,
     ragas_embeddings,
     *,
-    eval_prompt_template: Optional[PromptTemplateRuntime] = None,
+    eval_prompt_template: PromptTemplateRuntime | None = None,
     include_context_metrics: bool = True,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     构建离线评估指标集。返回 {metric_key: metric_instance}，仅含可运行的指标。
     AnswerRelevancy 需要 embedding，未配置时不包含在返回值中。
@@ -137,7 +140,7 @@ def build_offline_metrics(
     if include_context_metrics and eval_prompt_template is None:
         raise ValueError("评测任务必须提供配置的提示词模板（eval_prompt_template），不允许在代码中写死提示词")
 
-    metrics: Dict[str, Any] = {}
+    metrics: dict[str, Any] = {}
     if include_context_metrics:
         metrics.update({
             "faithfulness": Faithfulness(llm=ragas_llm),

@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, Optional, Type
+from typing import Any
 
 from foundation.engine.vector.base import BaseVectorStoreStrategy
 
@@ -25,15 +25,15 @@ class _CachedStrategyFactory:
     （否则两侧会串用同一份缓存）。
     """
 
-    _strategies: Optional[Dict[str, Type[BaseVectorStoreStrategy]]] = None
-    _instances: Dict[str, BaseVectorStoreStrategy] = {}
+    _strategies: dict[str, type[BaseVectorStoreStrategy]] | None = None
+    _instances: dict[str, BaseVectorStoreStrategy] = {}
 
     @classmethod
     def _init_strategies(cls) -> None:
         raise NotImplementedError
 
     @classmethod
-    def _get_cache_key(cls, vector_db_name: str, provider_config: Dict[str, Any]) -> str:
+    def _get_cache_key(cls, vector_db_name: str, provider_config: dict[str, Any]) -> str:
         """生成缓存键"""
         try:
             config_str = json.dumps(provider_config, sort_keys=True)
@@ -45,7 +45,7 @@ class _CachedStrategyFactory:
     def get_strategy(
         cls,
         vector_db_name: str,
-        provider_config: Dict[str, Any],
+        provider_config: dict[str, Any],
     ) -> BaseVectorStoreStrategy:
         """按向量库名称取策略实例（延迟注册 + 实例缓存）。"""
         cls._init_strategies()
@@ -79,8 +79,8 @@ class _CachedStrategyFactory:
 class VectorStoreStrategyFactory(_CachedStrategyFactory):
     """写入 / 读回基础策略（各后端 provider 的存储实现）。"""
 
-    _strategies: Optional[Dict[str, Type[BaseVectorStoreStrategy]]] = None
-    _instances: Dict[str, BaseVectorStoreStrategy] = {}
+    _strategies: dict[str, type[BaseVectorStoreStrategy]] | None = None
+    _instances: dict[str, BaseVectorStoreStrategy] = {}
 
     @classmethod
     def _init_strategies(cls) -> None:
@@ -106,14 +106,16 @@ class VectorStoreStrategyFactory(_CachedStrategyFactory):
 class VectorSearchStrategyFactory(_CachedStrategyFactory):
     """检索策略：在存储实现之上补充集合列举、能力声明与混合/稀疏检索。"""
 
-    _strategies: Optional[Dict[str, Type[BaseVectorStoreStrategy]]] = None
-    _instances: Dict[str, BaseVectorStoreStrategy] = {}
+    _strategies: dict[str, type[BaseVectorStoreStrategy]] | None = None
+    _instances: dict[str, BaseVectorStoreStrategy] = {}
 
     @classmethod
     def _init_strategies(cls) -> None:
         if cls._strategies is not None:
             return
-        from foundation.engine.vector.providers.dashvector import DashVectorSearchStrategy
+        from foundation.engine.vector.providers.dashvector import (
+            DashVectorSearchStrategy,
+        )
         from foundation.engine.vector.providers.milvus_standalone import (
             MilvusStandaloneSearchStrategy,
         )

@@ -4,7 +4,7 @@
 """
 
 import logging
-from typing import Optional, Type, TypeVar
+from typing import TypeVar
 
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,7 +22,7 @@ class SoftDeleteMixin:
     """
 
     @staticmethod
-    def filter_not_deleted(stmt: Select, model: Type[T]) -> Select:
+    def filter_not_deleted(stmt: Select, model: type[T]) -> Select:
         """
         过滤掉已删除的记录
 
@@ -34,7 +34,7 @@ class SoftDeleteMixin:
             添加了 deleted_flag 过滤条件的查询语句
         """
         if hasattr(model, 'deleted_flag'):
-            return stmt.where(model.deleted_flag == False)  # noqa: E712
+            return stmt.where(model.deleted_flag == False)
         return stmt
 
     async def soft_delete(self, obj: T, session: AsyncSession) -> bool:
@@ -101,8 +101,8 @@ class BaseService(SoftDeleteMixin):
         self.logger = logger
 
     async def get_by_id(
-        self, model: Type[T], obj_id: int, include_deleted: bool = False
-    ) -> Optional[T]:
+        self, model: type[T], obj_id: int, include_deleted: bool = False
+    ) -> T | None:
         """
         根据 ID 获取单条记录
 
@@ -125,7 +125,7 @@ class BaseService(SoftDeleteMixin):
             self.logger.error("[数据库] 按ID查询失败 ID=%s 错误=%s", obj_id, e)
             raise
 
-    async def get_count(self, model: Type[T], include_deleted: bool = False) -> int:
+    async def get_count(self, model: type[T], include_deleted: bool = False) -> int:
         """
         获取记录总数
 
@@ -150,7 +150,7 @@ class BaseService(SoftDeleteMixin):
             raise
 
     async def exists(
-        self, model: Type[T], conditions: list, include_deleted: bool = False
+        self, model: type[T], conditions: list, include_deleted: bool = False
     ) -> bool:
         """
         检查是否存在满足条件的记录

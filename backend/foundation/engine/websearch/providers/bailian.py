@@ -6,7 +6,6 @@ API 文档：https://help.aliyun.com/zh/model-studio/web-search
 认证：X-API-Key: <api_key>（IQS 通小 API Key，在阿里云百炼控制台获取）
 """
 import logging
-from typing import List
 
 import httpx
 
@@ -23,7 +22,7 @@ _VALID_TIME_RANGES = {"NoLimit", "Month", "Week", "Day"}
 class BailianSearchStrategy(AbstractWebSearchStrategy):
     """阿里云百炼联网搜索策略（IQS 通用搜索 HTTP API）"""
 
-    async def search(self, query: str, max_results: int = 5) -> List[WebSearchResult]:
+    async def search(self, query: str, max_results: int = 5) -> list[WebSearchResult]:
         api_key = getattr(self.config, "api_key", "")
         if not api_key:
             logger.warning("[Bailian] api_key 未配置，跳过搜索")

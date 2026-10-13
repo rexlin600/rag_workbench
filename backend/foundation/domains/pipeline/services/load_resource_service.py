@@ -8,8 +8,9 @@
 import asyncio
 import json
 import logging
+from collections.abc import AsyncGenerator
 from pathlib import Path
-from typing import Any, AsyncGenerator, Dict, List, Optional
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,7 +36,7 @@ class LoadedDocumentService:
         """
         self.session = session
         self.logger = logger
-        self._load_dir: Optional[Path] = None
+        self._load_dir: Path | None = None
 
     @property
     def load_dir(self) -> Path:
@@ -45,7 +46,7 @@ class LoadedDocumentService:
             self._load_dir = LOAD_DIR
         return self._load_dir
 
-    def _get_all_json_files(self) -> List[Path]:
+    def _get_all_json_files(self) -> list[Path]:
         """
         获取所有 JSON/JSONL 文件（按修改时间倒序）
 
@@ -62,7 +63,7 @@ class LoadedDocumentService:
         json_files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
         return json_files
 
-    def _load_metadata_only(self, file_path: Path) -> Optional[Dict[str, Any]]:
+    def _load_metadata_only(self, file_path: Path) -> dict[str, Any] | None:
         """
         只读取文件的 metadata（优化：只读第一行）
 
@@ -80,8 +81,8 @@ class LoadedDocumentService:
             return None
 
     async def get_loaded_documents_paginated(
-        self, page: int = 1, page_size: int = 20, search: Optional[str] = None
-    ) -> Dict[str, Any]:
+        self, page: int = 1, page_size: int = 20, search: str | None = None
+    ) -> dict[str, Any]:
         """
         分页查询加载文档列表（数据源：产物登记表）
 
@@ -108,8 +109,8 @@ class LoadedDocumentService:
             raise
 
     def _list_from_registry_sync(
-        self, registry, page: int, page_size: int, search: Optional[str]
-    ) -> Dict[str, Any]:
+        self, registry, page: int, page_size: int, search: str | None
+    ) -> dict[str, Any]:
         """按登记表构建加载文档列表（同步）"""
         rows, total = registry.list_paginated("load", page, page_size, search)
 
@@ -152,7 +153,7 @@ class LoadedDocumentService:
 
     async def get_loaded_document_by_id(
         self, file_id: str, page: int = 1, page_size: int = 20
-    ) -> Optional[Dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         """
         根据文件ID获取加载文档详情（支持分页）
 
@@ -168,7 +169,10 @@ class LoadedDocumentService:
             from foundation.domains.pipeline.services.artifact_registry_service import (
                 with_registry,
             )
-            from foundation.utils.datahub.file_util import count_jsonl_items, read_jsonl_items
+            from foundation.utils.datahub.file_util import (
+                count_jsonl_items,
+                read_jsonl_items,
+            )
 
             def _resolve(registry):
                 row = registry.find_latest_load_by_doc_id(file_id)
@@ -176,7 +180,7 @@ class LoadedDocumentService:
 
             file_path_str = await asyncio.to_thread(with_registry, _resolve)
 
-            target_file: Optional[Path] = None
+            target_file: Path | None = None
             if file_path_str and Path(file_path_str).exists():
                 target_file = Path(file_path_str)
             else:
@@ -231,7 +235,7 @@ class LoadedDocumentService:
 
     async def delete_loaded_document(
         self, file_id: str, cascade: bool = False
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         删除加载文档（登记表校验下游产物，cascade=True 时级联删除）
 
@@ -255,19 +259,19 @@ class LoadedDocumentService:
             self.logger.error("删除加载文档失败 错误=%s", e)
             raise
 
-    def _delete_with_registry_sync(self, registry, file_id: str, cascade: bool) -> Dict[str, Any]:
+    def _delete_with_registry_sync(self, registry, file_id: str, cascade: bool) -> dict[str, Any]:
         """登记表删除（同步）：命中则校验下游，未命中回退目录扫描"""
         row = registry.find_latest_load_by_doc_id(file_id)
         if row is None:
             return self._delete_by_scan(file_id)
 
         ok, message, cascade_deleted = registry.delete(row, cascade=cascade)
-        result: Dict[str, Any] = {"success": ok, "message": message}
+        result: dict[str, Any] = {"success": ok, "message": message}
         if cascade_deleted:
             result["cascade_deleted"] = cascade_deleted
         return result
 
-    def _delete_by_scan(self, file_id: str) -> Dict[str, Any]:
+    def _delete_by_scan(self, file_id: str) -> dict[str, Any]:
         """目录扫描兜底删除（登记表无该产物时的旧行为）"""
         try:
             from foundation.utils.datahub.file_util import delete_jsonl_file
@@ -290,7 +294,7 @@ class LoadedDocumentService:
                         self.logger.error("删除文件失败 路径=%s 错误=%s", file_path, e)
                         return {
                             "success": False,
-                            "message": f"删除文件失败: {str(e)}",
+                            "message": f"删除文件失败: {e!s}",
                         }
 
             return {

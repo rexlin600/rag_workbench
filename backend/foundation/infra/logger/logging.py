@@ -10,7 +10,7 @@ import sys
 import warnings
 from logging.handlers import QueueHandler, QueueListener, RotatingFileHandler
 
-from foundation.utils.logging_ctx_util import request_id_var  # noqa: F401
+from foundation.utils.logging_ctx_util import request_id_var
 from foundation.utils.runtime_paths_util import LOG_DIR
 
 LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(request_id)s | %(name)s | %(message)s"

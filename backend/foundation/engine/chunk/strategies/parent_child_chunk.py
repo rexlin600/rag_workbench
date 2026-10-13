@@ -8,15 +8,14 @@ chunk_level / local_id / parent_local_id 表达父子关系，由 chunk pipeline
 """
 
 import re
-from typing import List
 
 from langchain_text_splitters import (
     MarkdownHeaderTextSplitter,
     RecursiveCharacterTextSplitter,
 )
 
-from foundation.engine.chunk.base import BaseChunkStrategy
 from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
+from foundation.engine.chunk.base import BaseChunkStrategy
 
 # 结构化父块（separator / markdown_header 模式）超过该倍数时回退递归二分
 _OVERSIZE_FACTOR = 1.5
@@ -51,7 +50,7 @@ def _to_bool(value, default: bool = False) -> bool:
     return default
 
 
-def _normalize_separators(separators, default: List[str]) -> List[str]:
+def _normalize_separators(separators, default: list[str]) -> list[str]:
     """分隔符排序规则与 SimpleChunk 一致：非空按长度降序，空串放最后
 
     前端 input 控件传入单个字符串（如法条正则）时包装为单元素列表。
@@ -91,7 +90,7 @@ def _heading_from_segment(prefix: str, body: str) -> tuple[str, str]:
         line.lstrip().startswith("#") for line in prefix.splitlines() if line.strip()
     ):
         heading = prefix if prefix.endswith("\n") else prefix + "\n"
-        leftover = body[len(heading) :] if body.startswith(heading) else body
+        leftover = body.removeprefix(heading)
         return heading, leftover.lstrip("\n")
 
     combined = prefix + body
@@ -105,7 +104,7 @@ def _heading_from_segment(prefix: str, body: str) -> tuple[str, str]:
 class ParentChildChunk(BaseChunkStrategy):
     """父子切块策略 - 父层可插拔切分 + 子层固定递归切分"""
 
-    def _chunk_impl(self, documents: List[Document], **kwargs) -> List[Document]:
+    def _chunk_impl(self, documents: list[Document], **kwargs) -> list[Document]:
         """
         父子切块的具体实现
         """
@@ -157,7 +156,7 @@ class ParentChildChunk(BaseChunkStrategy):
             keep_separator="end",
         )
 
-        result: List[Document] = []
+        result: list[Document] = []
         parent_counter = 0
 
         for doc_index, doc in enumerate(documents):
@@ -226,11 +225,11 @@ class ParentChildChunk(BaseChunkStrategy):
         parent_mode: str,
         parent_chunk_size: int,
         parent_chunk_overlap: int,
-        parent_separators: List[str],
+        parent_separators: list[str],
         is_separator_regex: bool,
         headers_to_split_on,
         fallback_splitter: RecursiveCharacterTextSplitter,
-    ) -> List[dict]:
+    ) -> list[dict]:
         """
         父层切分：recursive 按大小、separator 按结构边界、markdown_header 按标题。
         返回格式：[{"prefix": "标题", "content": "正文"}, ...]
@@ -261,7 +260,7 @@ class ParentChildChunk(BaseChunkStrategy):
             segments = self._split_by_markdown_header(content, headers_to_split_on)
 
         oversize_limit = int(parent_chunk_size * _OVERSIZE_FACTOR)
-        parents: List[dict] = []
+        parents: list[dict] = []
         for seg in segments:
             heading, body = _heading_from_segment(seg["prefix"], seg["content"])
             if not heading.strip() and not body.strip():
@@ -279,8 +278,8 @@ class ParentChildChunk(BaseChunkStrategy):
         return parents
 
     def _split_by_structure(
-        self, content: str, separators: List[str], is_separator_regex: bool
-    ) -> List[dict]:
+        self, content: str, separators: list[str], is_separator_regex: bool
+    ) -> list[dict]:
         """按结构边界严格切分，提取分隔符作为前缀。"""
         patterns = [s for s in separators if s]
         if not patterns:
@@ -298,7 +297,7 @@ class ParentChildChunk(BaseChunkStrategy):
         if not matches:
             return [{"prefix": "", "content": content}]
 
-        segments: List[dict] = []
+        segments: list[dict] = []
         if matches[0].start() > 0:
             segments.append({"prefix": "", "content": content[: matches[0].start()]})
 
@@ -311,7 +310,7 @@ class ParentChildChunk(BaseChunkStrategy):
 
         return [s for s in segments if s["content"].strip() or s["prefix"].strip()]
 
-    def _split_by_markdown_header(self, content: str, headers_to_split_on) -> List[dict]:
+    def _split_by_markdown_header(self, content: str, headers_to_split_on) -> list[dict]:
         """按 Markdown 标题切分，返回 prefix(标题路径) 和 content(正文)"""
         if not isinstance(headers_to_split_on, list) or len(headers_to_split_on) == 0:
             headers_to_split_on = [
@@ -344,7 +343,7 @@ class ParentChildChunk(BaseChunkStrategy):
         )
         langchain_docs = markdown_splitter.split_text(content)
 
-        segments: List[dict] = []
+        segments: list[dict] = []
         for langchain_doc in langchain_docs:
             header_prefix = ""
             for symbol, name in headers_list:
@@ -359,8 +358,8 @@ class ParentChildChunk(BaseChunkStrategy):
         prefix: str,
         child_chunk_size: int,
         child_chunk_overlap: int,
-        child_separators: List[str],
-    ) -> List[dict]:
+        child_separators: list[str],
+    ) -> list[dict]:
         """
         子层切分：
         1. 动态调整有效切分大小（减去前缀长度）
@@ -417,14 +416,14 @@ class ParentChildChunk(BaseChunkStrategy):
         ]
 
     @staticmethod
-    def _locate_spans(body_text: str, chunks: List[str]) -> List[tuple[int, int]]:
+    def _locate_spans(body_text: str, chunks: list[str]) -> list[tuple[int, int]]:
         """按顺序在 body_text 中定位每个子块正文的 [start, end) 字符区间。
 
         子块由 body_text 递归切分而来，天然是 body_text 的精确子串；相邻子块间
         可能因 chunk_overlap 而重叠，因此每次都从「上一个子块起始位置」开始查找，
         保证即使正文中出现重复片段也能按切分顺序单调定位，不会跳到后面的重复处。
         """
-        spans: List[tuple[int, int]] = []
+        spans: list[tuple[int, int]] = []
         search_from = 0
         for chunk in chunks:
             pos = body_text.find(chunk, search_from) if chunk else -1

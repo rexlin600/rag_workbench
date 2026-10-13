@@ -6,7 +6,7 @@ soft_delete``，事务（commit）由本层负责。
 """
 from __future__ import annotations
 
-from typing import Any, Generic, List, Optional, Type, TypeVar
+from typing import Any, Generic, TypeVar
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,7 +16,7 @@ T = TypeVar("T")
 
 
 class BaseRepository(Generic[T]):
-    model: Type[T] = None  # type: ignore[assignment]
+    model: type[T] = None  # type: ignore[assignment]
 
     def __init__(self, session: AsyncSession):
         self.session = session
@@ -28,14 +28,14 @@ class BaseRepository(Generic[T]):
         return stmt
 
     # ------------------------------------------------------------------ 读
-    async def get_by_id(self, obj_id: int, *, include_deleted: bool = False) -> Optional[T]:
+    async def get_by_id(self, obj_id: int, *, include_deleted: bool = False) -> T | None:
         stmt = select(self.model).where(self.model.id == obj_id)
         if not include_deleted:
             stmt = self._not_deleted(stmt)
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def list_all(self, *, include_deleted: bool = False) -> List[T]:
+    async def list_all(self, *, include_deleted: bool = False) -> list[T]:
         stmt = select(self.model)
         if not include_deleted:
             stmt = self._not_deleted(stmt)

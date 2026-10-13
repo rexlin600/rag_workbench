@@ -1,12 +1,12 @@
 """
 PyMuPDF4LLM Loader Implementation - Converts PDF to Markdown
 """
-from typing import Any, Dict, List
+from typing import Any
 
 import pymupdf4llm
 
-from foundation.engine.loader.base import BaseLoader
 from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
+from foundation.engine.loader.base import BaseLoader
 
 
 class PyMuPDF4LLMLoader(BaseLoader):
@@ -15,10 +15,10 @@ class PyMuPDF4LLMLoader(BaseLoader):
     """
 
     @classmethod
-    def file_types(cls) -> List[str]:
+    def file_types(cls) -> list[str]:
         return [".pdf"]
 
-    def _load_impl(self, file_path: str, **kwargs: Any) -> List[Document]:
+    def _load_impl(self, file_path: str, **kwargs: Any) -> list[Document]:
         """
         Load a PDF file and convert its content to Markdown.
 
@@ -39,7 +39,7 @@ class PyMuPDF4LLMLoader(BaseLoader):
         """
         try:
             # Extract relevant parameters for pymupdf4llm, providing defaults if necessary
-            to_markdown_params: Dict[str, Any] = {
+            to_markdown_params: dict[str, Any] = {
                 "pages": kwargs.get("pages"),
                 "hdr_info": kwargs.get("hdr_info", True),
                 "write_images": kwargs.get("write_images", False),
@@ -56,7 +56,7 @@ class PyMuPDF4LLMLoader(BaseLoader):
             # Convert the PDF to Markdown using pymupdf4llm
             output = pymupdf4llm.to_markdown(file_path, **final_params)
 
-            documents: List[Document] = []
+            documents: list[Document] = []
 
             # If page_chunks is True, output is a list of dictionaries
             if isinstance(output, list):

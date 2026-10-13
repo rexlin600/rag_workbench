@@ -1,6 +1,5 @@
 """Bing WebSearch 策略（Azure Cognitive Services Bing Search v7）"""
 import logging
-from typing import List
 
 import httpx
 
@@ -14,7 +13,7 @@ BING_SEARCH_URL = "https://api.bing.microsoft.com/v7.0/search"
 class BingSearchStrategy(AbstractWebSearchStrategy):
     """Microsoft Bing Search 策略"""
 
-    async def search(self, query: str, max_results: int = 5) -> List[WebSearchResult]:
+    async def search(self, query: str, max_results: int = 5) -> list[WebSearchResult]:
         api_key = getattr(self.config, "api_key", "")
         if not api_key:
             logger.warning("[Bing] api_key 未配置，跳过搜索")

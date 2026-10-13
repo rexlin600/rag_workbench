@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import re
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any
 
 
 @dataclass
@@ -23,7 +24,7 @@ class EdgeRef:
 
     edge_id: str
     neighbor_id: str
-    data: Dict[str, Any]
+    data: dict[str, Any]
     source_id: str
     target_id: str
 
@@ -58,7 +59,7 @@ class BaseGraphStorage(ABC):
     节点/边 ``data`` 为自由 dict（name/type/aliases/props/sources 等由上层约定）。
     """
 
-    def __init__(self, config: Optional[dict] = None):
+    def __init__(self, config: dict | None = None):
         self.config = config or {}
 
     @abstractmethod
@@ -66,7 +67,7 @@ class BaseGraphStorage(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def upsert_node(self, graph_id: str, node_id: str, data: Dict[str, Any]) -> None:
+    def upsert_node(self, graph_id: str, node_id: str, data: dict[str, Any]) -> None:
         raise NotImplementedError
 
     @abstractmethod
@@ -76,12 +77,12 @@ class BaseGraphStorage(ABC):
         edge_id: str,
         source_id: str,
         target_id: str,
-        data: Dict[str, Any],
+        data: dict[str, Any],
     ) -> None:
         raise NotImplementedError
 
     def upsert_nodes(
-        self, graph_id: str, nodes: Sequence[Tuple[str, Dict[str, Any]]]
+        self, graph_id: str, nodes: Sequence[tuple[str, dict[str, Any]]]
     ) -> None:
         """批量写实体：[(node_id, data)]。后端可覆写为单次批量提交；
         默认逐条退化调用 upsert_node（语义一致，仅慢）。"""
@@ -91,7 +92,7 @@ class BaseGraphStorage(ABC):
     def upsert_edges(
         self,
         graph_id: str,
-        edges: Sequence[Tuple[str, str, str, Dict[str, Any]]],
+        edges: Sequence[tuple[str, str, str, dict[str, Any]]],
     ) -> None:
         """批量写关系：[(edge_id, source_id, target_id, data)]。默认逐条退化。"""
         for edge_id, source_id, target_id, data in edges or []:
@@ -102,27 +103,27 @@ class BaseGraphStorage(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def get_node(self, graph_id: str, node_id: str) -> Optional[Dict[str, Any]]:
+    def get_node(self, graph_id: str, node_id: str) -> dict[str, Any] | None:
         raise NotImplementedError
 
     @abstractmethod
     def get_nodes_batch(
         self, graph_id: str, node_ids: Sequence[str]
-    ) -> Dict[str, Dict[str, Any]]:
+    ) -> dict[str, dict[str, Any]]:
         raise NotImplementedError
 
     @abstractmethod
-    def get_node_edges(self, graph_id: str, node_id: str) -> List[EdgeRef]:
+    def get_node_edges(self, graph_id: str, node_id: str) -> list[EdgeRef]:
         raise NotImplementedError
 
     @abstractmethod
-    def find_nodes(self, graph_id: str, names: Sequence[str]) -> List[Tuple[str, Dict[str, Any]]]:
+    def find_nodes(self, graph_id: str, names: Sequence[str]) -> list[tuple[str, dict[str, Any]]]:
         """按 name / aliases 大小写不敏感匹配，返回 (node_id, data)。"""
         raise NotImplementedError
 
     def search_nodes(
         self, graph_id: str, query: str, limit: int = 20
-    ) -> List[Tuple[str, Dict[str, Any]]]:
+    ) -> list[tuple[str, dict[str, Any]]]:
         """按关键字模糊搜索实体（name/aliases 包含匹配，图谱浏览页定位用）。
 
         默认退化为 find_nodes 精确匹配；后端可覆写为 CONTAINS 模糊查询。
@@ -150,20 +151,20 @@ class BaseGraphStorage(ABC):
         """
         raise NotImplementedError(f"{type(self).__name__} 未实现 clear_graph")
 
-    def graph_stats(self, graph_id: str) -> Dict[str, int]:
+    def graph_stats(self, graph_id: str) -> dict[str, int]:
         """图谱规模统计 {entities, relations, chunks, docs}（构建页状态栏）。
 
         默认未实现——后端按能力提供。
         """
         raise NotImplementedError(f"{type(self).__name__} 未实现 graph_stats")
 
-    def doc_entity_counts(self, graph_id: str) -> Dict[str, int]:
+    def doc_entity_counts(self, graph_id: str) -> dict[str, int]:
         """按 doc_id 统计实体数（台账三方对账）。默认未实现——后端按能力提供。"""
         raise NotImplementedError(f"{type(self).__name__} 未实现 doc_entity_counts")
 
     def doc_presence(
         self, doc_ids: Sequence[str]
-    ) -> Dict[str, Dict[str, Dict[str, int]]]:
+    ) -> dict[str, dict[str, dict[str, int]]]:
         """按 doc_id 反查图内落点：{doc_id: {graph_id: {chunks, entities}}}。
 
         图事实源查询：不依赖台账即可回答「这份文档落在哪些图、有多少贡献」。
@@ -171,7 +172,7 @@ class BaseGraphStorage(ABC):
         """
         raise NotImplementedError(f"{type(self).__name__} 未实现 doc_presence")
 
-    def graph_doc_ids(self, graph_id: str) -> List[str]:
+    def graph_doc_ids(self, graph_id: str) -> list[str]:
         """列出图内出现过的 doc_id（反向对账：图里有、产物/状态无 → 图谱残留）。
 
         默认未实现——后端按能力提供。

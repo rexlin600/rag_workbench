@@ -9,16 +9,16 @@ while allowing the surrounding result-mapping code to remain stable.
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any, Dict, List
+from typing import Any
 
-_CLIENTS: Dict[str, Any] = {}
+_CLIENTS: dict[str, Any] = {}
 
 
 def register_milvus_client(alias: str, client: Any) -> None:
     _CLIENTS[alias] = client
 
 
-def _field(field: Dict[str, Any]) -> SimpleNamespace:
+def _field(field: dict[str, Any]) -> SimpleNamespace:
     params = field.get("params") or {}
     return SimpleNamespace(
         name=field.get("name"),
@@ -54,7 +54,7 @@ class MilvusClientCollection:
         )
 
     @property
-    def indexes(self) -> List[SimpleNamespace]:
+    def indexes(self) -> list[SimpleNamespace]:
         indexes = []
         for index_name in self.client.list_indexes(collection_name=self.name):
             info = self.client.describe_index(collection_name=self.name, index_name=index_name)
@@ -79,23 +79,23 @@ class MilvusClientCollection:
     def flush(self, **kwargs: Any) -> None:
         self.client.flush(collection_name=self.name, **kwargs)
 
-    def insert(self, data: List[Dict[str, Any]], **kwargs: Any) -> SimpleNamespace:
+    def insert(self, data: list[dict[str, Any]], **kwargs: Any) -> SimpleNamespace:
         result = self.client.insert(collection_name=self.name, data=data, **kwargs)
         return SimpleNamespace(insert_count=result.get("insert_count", len(data)), primary_keys=result.get("ids", []))
 
-    def query(self, expr: str = "", **kwargs: Any) -> List[Dict[str, Any]]:
+    def query(self, expr: str = "", **kwargs: Any) -> list[dict[str, Any]]:
         return self.client.query(collection_name=self.name, filter=expr, **kwargs)
 
     def delete(self, expr: str = "", **kwargs: Any) -> SimpleNamespace:
         result = self.client.delete(collection_name=self.name, filter=expr, **kwargs)
         return SimpleNamespace(delete_count=result.get("delete_count", 0))
 
-    def create_index(self, field_name: str, index_params: Dict[str, Any], **kwargs: Any) -> None:
+    def create_index(self, field_name: str, index_params: dict[str, Any], **kwargs: Any) -> None:
         params = self.client.prepare_index_params()
         params.add_index(field_name=field_name, **index_params)
         self.client.create_index(collection_name=self.name, index_params=params, **kwargs)
 
-    def search(self, data: List[Any], anns_field: str, param: Dict[str, Any], limit: int, expr: str = "", **kwargs: Any) -> List[List[SimpleNamespace]]:
+    def search(self, data: list[Any], anns_field: str, param: dict[str, Any], limit: int, expr: str = "", **kwargs: Any) -> list[list[SimpleNamespace]]:
         response = self.client.search(
             collection_name=self.name,
             data=data,
@@ -105,7 +105,7 @@ class MilvusClientCollection:
             filter=expr,
             **kwargs,
         )
-        def _hit(item: Dict[str, Any]) -> SimpleNamespace:
+        def _hit(item: dict[str, Any]) -> SimpleNamespace:
             # MilvusClient returns the stored fields as a dict under ``entity``.
             # The existing result mappers access these fields with getattr(), as
             # they did for ORM Hit.entity, so retain that contract here.

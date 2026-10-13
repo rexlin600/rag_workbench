@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from sqlalchemy import select
 
@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 KINDS = ("entity", "relation")
 
 
-def to_public(row: GraphSchemaType) -> Dict[str, Any]:
+def to_public(row: GraphSchemaType) -> dict[str, Any]:
     return {
         "id": row.id,
         "collection_name": row.collection_name,
@@ -39,8 +39,8 @@ def to_public(row: GraphSchemaType) -> Dict[str, Any]:
     }
 
 
-def _term(row: GraphSchemaType) -> Dict[str, Any]:
-    term: Dict[str, Any] = {"label": row.label}
+def _term(row: GraphSchemaType) -> dict[str, Any]:
+    term: dict[str, Any] = {"label": row.label}
     for k in ("description", "examples", "source_hint", "target_hint", "pack"):
         v = getattr(row, k, None)
         if v:
@@ -49,11 +49,11 @@ def _term(row: GraphSchemaType) -> Dict[str, Any]:
 
 
 def _merge_request(
-    base: List[Dict[str, Any]],
+    base: list[dict[str, Any]],
     request,
-    lookup: Optional[Dict[Any, GraphSchemaType]] = None,
-    kind: Optional[str] = None,
-) -> List[Dict[str, Any]]:
+    lookup: dict[Any, GraphSchemaType] | None = None,
+    kind: str | None = None,
+) -> list[dict[str, Any]]:
     """request 临时词条并入 base；命中词表行时带回完整描述/示例（构建弹窗勾选领域包场景）。"""
     out = list(base)
     seen = {str(t.get("label") or "").lower() for t in out if t.get("label")}
@@ -74,7 +74,7 @@ def _merge_request(
     return out
 
 
-def _ontology_terms() -> Dict[str, List[Dict[str, Any]]]:
+def _ontology_terms() -> dict[str, list[dict[str, Any]]]:
     from foundation.domains.graph.services.ontology.loader import load_ontology_terms
 
     return load_ontology_terms()
@@ -82,14 +82,14 @@ def _ontology_terms() -> Dict[str, List[Dict[str, Any]]]:
 
 def list_schema_types(
     db,
-    collection_name: Optional[str] = None,
+    collection_name: str | None = None,
     *,
-    kind: Optional[str] = None,
+    kind: str | None = None,
     include_deleted: bool = False,
-) -> List[GraphSchemaType]:
+) -> list[GraphSchemaType]:
     stmt = select(GraphSchemaType)
     if not include_deleted:
-        stmt = stmt.where(GraphSchemaType.deleted_flag == False)  # noqa: E712
+        stmt = stmt.where(GraphSchemaType.deleted_flag == False)
     if collection_name is not None:
         stmt = stmt.where(GraphSchemaType.collection_name == collection_name)
     if kind:
@@ -104,14 +104,14 @@ def resolve_vocabulary(
     *,
     request_entity_types=None,
     request_relation_types=None,
-) -> Dict[str, List[Dict[str, Any]]]:
+) -> dict[str, list[dict[str, Any]]]:
     """解析构建用词表（冻结快照由 GraphExtractService 完成）。"""
     scope = collection_name or ""
     try:
         rows = list(
             db.execute(
                 select(GraphSchemaType).where(
-                    GraphSchemaType.deleted_flag == False,  # noqa: E712
+                    GraphSchemaType.deleted_flag == False,
                     GraphSchemaType.collection_name.in_(["", scope]),
                 )
             ).scalars().all()
@@ -133,8 +133,8 @@ def resolve_vocabulary(
     # 全部未删行按 (kind, label) 索引：request 勾选的停用词条也能带回完整元数据
     lookup = {(r.kind, (r.label or "").lower()): r for r in rows if (r.label or "").strip()}
 
-    def _resolve(kind: str, request) -> List[Dict[str, Any]]:
-        chosen: Dict[str, GraphSchemaType] = {}
+    def _resolve(kind: str, request) -> list[dict[str, Any]]:
+        chosen: dict[str, GraphSchemaType] = {}
         for r in globals_:
             if r.kind == kind and (r.required or r.enabled):
                 chosen[(r.label or "").lower()] = r
@@ -165,10 +165,10 @@ def upsert_schema_type(
     collection_name: str = "",
     kind: str,
     label: str,
-    description: Optional[str] = None,
-    examples: Optional[List[str]] = None,
-    source_hint: Optional[List[str]] = None,
-    target_hint: Optional[List[str]] = None,
+    description: str | None = None,
+    examples: list[str] | None = None,
+    source_hint: list[str] | None = None,
+    target_hint: list[str] | None = None,
     origin: str = "user",
     enabled: bool = True,
     pack: str = "base",
@@ -220,7 +220,7 @@ def soft_delete_schema_type(db, type_id: int) -> bool:
     return True
 
 
-def promote_schema_type(db, type_id: int) -> Optional[GraphSchemaType]:
+def promote_schema_type(db, type_id: int) -> GraphSchemaType | None:
     row = db.get(GraphSchemaType, int(type_id))
     if row is None:
         return None
@@ -239,14 +239,14 @@ VIEW_PACK_ORDER = ["base", "news", "policy", "legal", "novel", "corporate", "tec
 
 
 def _schema_view(
-    g: Optional[GraphSchemaType],
-    o: Optional[GraphSchemaType],
+    g: GraphSchemaType | None,
+    o: GraphSchemaType | None,
     *,
     owned: bool,
     eff: bool,
     overridden: bool,
     required: bool,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     row = o if o is not None else g
     return {
         "global": to_public(g) if g is not None else None,
@@ -263,13 +263,13 @@ def list_schema_views(
     db,
     scope: str = "",
     *,
-    kind: Optional[str] = None,
-    pack: Optional[str] = None,
-    origin: Optional[str] = None,
-    search: Optional[str] = None,
+    kind: str | None = None,
+    pack: str | None = None,
+    origin: str | None = None,
+    search: str | None = None,
     page: int = 1,
     page_size: int = 20,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """管理页分页查询，按 (来源, 领域包, 词条) 排序。
 
     - scope=""：仅全局预设行；
@@ -278,7 +278,7 @@ def list_schema_views(
     """
     globals_ = list_schema_types(db, collection_name="", kind=kind)
 
-    views: List[Dict[str, Any]] = []
+    views: list[dict[str, Any]] = []
     if scope == "__all__":
         lib_rows = [
             r
@@ -331,7 +331,7 @@ def list_schema_views(
 
     kw = (search or "").strip().lower()
 
-    def _match(v: Dict[str, Any]) -> bool:
+    def _match(v: dict[str, Any]) -> bool:
         r = v["row"]
         if pack and r["pack"] != pack:
             return False
@@ -345,7 +345,7 @@ def list_schema_views(
 
     filtered = [v for v in views if _match(v)]
 
-    def _sort_key(v: Dict[str, Any]) -> tuple:
+    def _sort_key(v: dict[str, Any]) -> tuple:
         r = v["row"]
         origin_rank = VIEW_ORIGIN_ORDER.get(r["origin"], len(VIEW_ORIGIN_ORDER))
         pack_rank = VIEW_PACK_ORDER.index(r["pack"]) if r["pack"] in VIEW_PACK_ORDER else len(VIEW_PACK_ORDER)
@@ -360,7 +360,7 @@ def list_schema_views(
     scope_rows = db.execute(
         select(GraphSchemaType.collection_name)
         .where(
-            GraphSchemaType.deleted_flag == False,  # noqa: E712
+            GraphSchemaType.deleted_flag == False,
             GraphSchemaType.collection_name != "",
         )
         .distinct()

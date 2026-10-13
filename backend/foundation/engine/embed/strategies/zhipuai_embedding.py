@@ -6,8 +6,8 @@
 
 import os
 import time
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Iterator, List, Tuple
 
 from requests.exceptions import (
     ConnectionError,
@@ -129,7 +129,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
 
         return False
 
-    def _create_token_aware_batches(self, texts: List[str]) -> List[List[str]]:
+    def _create_token_aware_batches(self, texts: list[str]) -> list[list[str]]:
         """
         创建 token 感知的批次，确保每个批次不超过 token 限制
 
@@ -157,11 +157,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
             should_start_new_batch = False
 
             # 1. 检查条数限制
-            if len(current_batch) >= self.api_batch_size:
-                should_start_new_batch = True
-
-            # 2. 检查 token 限制
-            elif current_tokens + text_tokens > self.max_tokens_per_batch:
+            if len(current_batch) >= self.api_batch_size or current_tokens + text_tokens > self.max_tokens_per_batch:
                 should_start_new_batch = True
 
             # 3. 如果单个文本就超过 token 限制，单独成批
@@ -187,7 +183,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
 
         return batches
 
-    def _embed_impl(self, text: str, dimension: int) -> List[float]:
+    def _embed_impl(self, text: str, dimension: int) -> list[float]:
         """
         使用智谱 AI API 生成向量嵌入（带重试机制）
 
@@ -246,7 +242,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
                 # 判断是否可重试
                 if self._is_retryable_error(e) and attempt < self.max_retries:
                     self.logger.warning(
-                        f"网络错误（{type(e).__name__}），{delay}秒后重试（第 {attempt + 1}/{self.max_retries} 次）: {str(e)}"
+                        f"网络错误（{type(e).__name__}），{delay}秒后重试（第 {attempt + 1}/{self.max_retries} 次）: {e!s}"
                     )
                     time.sleep(delay)
                     delay *= self.retry_backoff
@@ -257,16 +253,16 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
                         raise
                     else:
                         self.logger.error("达到最大重试次数，嵌入失败 错误=%s", e)
-                        raise ValueError(f"生成向量嵌入失败（已重试 {self.max_retries} 次）: {str(e)}") from None
+                        raise ValueError(f"生成向量嵌入失败（已重试 {self.max_retries} 次）: {e!s}") from None
 
         if last_error:
-            raise ValueError(f"生成向量嵌入失败: {str(last_error)}")
+            raise ValueError(f"生成向量嵌入失败: {last_error!s}")
         else:
             raise ValueError("生成向量嵌入失败：未知错误")
 
     def _process_single_batch(
-        self, batch: List[str], batch_index: int, dimension: int
-    ) -> List[List[float]]:
+        self, batch: list[str], batch_index: int, dimension: int
+    ) -> list[list[float]]:
         """
         处理单个批次（带重试机制）
 
@@ -343,7 +339,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
                 # 判断是否可重试
                 if self._is_retryable_error(e) and attempt < self.max_retries:
                     self.logger.warning(
-                        f"批次 {batch_num} 网络错误（{type(e).__name__}），{delay}秒后重试（第 {attempt + 1}/{self.max_retries} 次）: {str(e)}"
+                        f"批次 {batch_num} 网络错误（{type(e).__name__}），{delay}秒后重试（第 {attempt + 1}/{self.max_retries} 次）: {e!s}"
                     )
                     time.sleep(delay)
                     delay *= self.retry_backoff
@@ -353,11 +349,11 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
                         raise
                     else:
                         self.logger.error("批次 %s 达到最大重试次数，批量嵌入失败 错误=%s", batch_num, e)
-                        raise ValueError(f"批量生成向量嵌入失败（批次 {batch_num}，已重试 {self.max_retries} 次）: {str(e)}") from None
+                        raise ValueError(f"批量生成向量嵌入失败（批次 {batch_num}，已重试 {self.max_retries} 次）: {e!s}") from None
 
         raise ValueError(f"批次 {batch_num} 处理失败：未知错误")
 
-    def embed_batch(self, texts: List[str], dimension: int) -> List[List[float]]:
+    def embed_batch(self, texts: list[str], dimension: int) -> list[list[float]]:
         """
         批量生成向量嵌入（多线程并发 + 重试机制）
 
@@ -413,8 +409,8 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
         return result
 
     def embed_batch_stream(
-        self, texts: List[str], dimension: int
-    ) -> Iterator[Tuple[int, int, List[List[float]]]]:
+        self, texts: list[str], dimension: int
+    ) -> Iterator[tuple[int, int, list[list[float]]]]:
         """子批粒度流式嵌入：token-aware 切分 + 并发 + 乱序到达推进度。"""
         if not self.client:
             raise RuntimeError(
@@ -428,7 +424,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
         text_batches = self._create_token_aware_batches(texts)
 
         # 重算每个子批在原 texts 中的起止位置（token-aware 切分长度不固定）
-        sub_batches: List[Tuple[int, int, List[str]]] = []
+        sub_batches: list[tuple[int, int, list[str]]] = []
         cursor = 0
         for batch in text_batches:
             end = cursor + len(batch)

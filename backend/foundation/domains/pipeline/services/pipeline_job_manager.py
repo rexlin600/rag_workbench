@@ -17,7 +17,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +38,7 @@ def _now() -> datetime:
     return datetime.now()
 
 
-def _iso(value: Optional[datetime]) -> Optional[str]:
+def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value else None
 
 
@@ -49,17 +49,17 @@ class PipelineJob:
     id: str
     job_type: str
     label: str
-    params: Dict[str, Any]
+    params: dict[str, Any]
     status: str = "queued"
-    progress: Dict[str, Any] = field(default_factory=dict)
-    result: Optional[Dict[str, Any]] = None
-    error: Optional[str] = None
+    progress: dict[str, Any] = field(default_factory=dict)
+    result: dict[str, Any] | None = None
+    error: str | None = None
     created_at: str = field(default_factory=lambda: _now().isoformat())
     updated_at: str = field(default_factory=lambda: _now().isoformat())
     # 写库节流时间戳（进程内，无需跨进程一致）
     last_flush_at: float = field(default=0.0, repr=False)
 
-    def to_public_dict(self) -> Dict[str, Any]:
+    def to_public_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
             "job_type": self.job_type,
@@ -88,7 +88,7 @@ def _row_to_job(row) -> PipelineJob:
     )
 
 
-def claim_next_graph_job(session, owner_id: str, job_type: str = "graph") -> Optional[PipelineJob]:
+def claim_next_graph_job(session, owner_id: str, job_type: str = "graph") -> PipelineJob | None:
     """领取一条 queued 的图谱任务（graph / graph_index，跨进程安全原子领取）。
 
     PG 用 FOR UPDATE SKIP LOCKED；sqlite/不支持的后端降级为普通读 + 条件更新
@@ -170,7 +170,7 @@ class PipelineJobManager:
         self.owner_id = f"{uuid.uuid4().hex[:12]}:{os.getpid()}"
         self._lock = threading.RLock()
         # 本进程提交的任务的写穿缓存；跨 worker 读取直接查库
-        self._jobs: Dict[str, PipelineJob] = {}
+        self._jobs: dict[str, PipelineJob] = {}
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="pipeline-job")
         self._stop_heartbeat = threading.Event()
         self._heartbeat_thread = threading.Thread(
@@ -189,7 +189,9 @@ class PipelineJobManager:
         return get_sync_db()
 
     def _insert_row(self, job: PipelineJob) -> None:
-        from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
+        from foundation.domains.pipeline.models.pipeline_job import (
+            PipelineJob as JobRow,
+        )
 
         session = self._session()
         try:
@@ -211,7 +213,9 @@ class PipelineJobManager:
             session.close()
 
     def _update_row(self, job: PipelineJob, force: bool) -> None:
-        from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
+        from foundation.domains.pipeline.models.pipeline_job import (
+            PipelineJob as JobRow,
+        )
 
         now = time.monotonic()
         if not force and now - job.last_flush_at < FLUSH_INTERVAL_SECONDS:
@@ -247,7 +251,9 @@ class PipelineJobManager:
         """
         from sqlalchemy import select
 
-        from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
+        from foundation.domains.pipeline.models.pipeline_job import (
+            PipelineJob as JobRow,
+        )
 
         stale_before = _now() - ORPHAN_TTL
         session = self._session()
@@ -294,7 +300,9 @@ class PipelineJobManager:
     def _heartbeat_loop(self) -> None:
         from sqlalchemy import update
 
-        from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
+        from foundation.domains.pipeline.models.pipeline_job import (
+            PipelineJob as JobRow,
+        )
 
         while not self._stop_heartbeat.wait(HEARTBEAT_INTERVAL_SECONDS):
             with self._lock:
@@ -323,15 +331,17 @@ class PipelineJobManager:
 
     # ─── 对外接口 ───────────────────────────────────────────────────────
 
-    def get(self, job_id: str) -> Optional[PipelineJob]:
+    def get(self, job_id: str) -> PipelineJob | None:
         with self._lock:
             job = self._jobs.get(job_id)
         if job is not None:
             return job
         return self._load_from_db(job_id)
 
-    def _load_from_db(self, job_id: str) -> Optional[PipelineJob]:
-        from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
+    def _load_from_db(self, job_id: str) -> PipelineJob | None:
+        from foundation.domains.pipeline.models.pipeline_job import (
+            PipelineJob as JobRow,
+        )
 
         session = self._session()
         try:
@@ -342,13 +352,15 @@ class PipelineJobManager:
 
     def list_jobs(
         self,
-        job_type: Optional[str] = None,
-        status: Optional[str] = None,
+        job_type: str | None = None,
+        status: str | None = None,
         limit: int = 50,
-    ) -> List[PipelineJob]:
+    ) -> list[PipelineJob]:
         from sqlalchemy import select
 
-        from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
+        from foundation.domains.pipeline.models.pipeline_job import (
+            PipelineJob as JobRow,
+        )
 
         stmt = select(JobRow)
         if job_type:
@@ -365,18 +377,20 @@ class PipelineJobManager:
 
     def list_jobs_paged(
         self,
-        job_types: Optional[List[str]] = None,
-        status: Optional[str] = None,
+        job_types: list[str] | None = None,
+        status: str | None = None,
         page: int = 1,
         page_size: int = 10,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """分页列出任务（created_at 倒序），返回 {items, total, page, page_size}。
 
         job_types 传多个类型时合并为一个时间线。
         """
         from sqlalchemy import func, select
 
-        from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
+        from foundation.domains.pipeline.models.pipeline_job import (
+            PipelineJob as JobRow,
+        )
 
         filters = []
         if job_types:
@@ -405,7 +419,41 @@ class PipelineJobManager:
         finally:
             session.close()
 
-    def submit(self, job_type: str, params: Dict[str, Any], label: str = "") -> PipelineJob:
+    def cancel(self, job_id: str, message: str = "任务已取消") -> PipelineJob | None:
+        """取消任务（M4：应用层枚举 canceled，任务表无 DDL）。
+
+        仅 queued / running 可取消：先从写穿缓存摘除（执行线程后续 publish
+        变 no-op，不会覆盖终态），再写库 status=canceled。终态任务原样返回，
+        由调用方判定冲突；不存在返回 None。
+        """
+        with self._lock:
+            self._jobs.pop(job_id, None)
+        from foundation.domains.pipeline.models.pipeline_job import (
+            PipelineJob as JobRow,
+        )
+
+        session = self._session()
+        try:
+            row = session.get(JobRow, job_id)
+            if row is None:
+                return None
+            if row.status in ("done", "error", "canceled"):
+                return _row_to_job(row)
+            row.status = "canceled"
+            row.error = None
+            row.progress = {**(row.progress or {}), "message": message}
+            row.updated_at = _now()
+            session.commit()
+            session.refresh(row)
+            logger.info("[流水线任务] 已取消 id=%s type=%s", job_id, row.job_type)
+            return _row_to_job(row)
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+    def submit(self, job_type: str, params: dict[str, Any], label: str = "") -> PipelineJob:
         if job_type not in JOB_TYPES:
             raise ValueError(f"不支持的任务类型: {job_type}")
         job = PipelineJob(
@@ -421,7 +469,7 @@ class PipelineJobManager:
         logger.info("[流水线任务] 已提交 type=%s id=%s label=%s owner=%s", job_type, job.id, job.label, self.owner_id)
         return job
 
-    def enqueue(self, job_type: str, params: Dict[str, Any], label: str = "") -> PipelineJob:
+    def enqueue(self, job_type: str, params: dict[str, Any], label: str = "") -> PipelineJob:
         """只入库排队，不在本进程执行；由独立 worker 轮询领取（当前用于 graph 构建）。"""
         if job_type not in JOB_TYPES:
             raise ValueError(f"不支持的任务类型: {job_type}")
@@ -435,7 +483,7 @@ class PipelineJobManager:
         logger.info("[流水线任务] 已入队待领取 type=%s id=%s label=%s", job_type, job.id, job.label)
         return job
 
-    def try_claim_graph_job(self, job_type: str = "graph") -> Optional[str]:
+    def try_claim_graph_job(self, job_type: str = "graph") -> str | None:
         """领取一条 queued 的图谱任务到本进程执行（独立 worker 调用）。
 
         领取后纳入内存写穿缓存，进度落库与心跳由本 manager 的既有机制接管。
@@ -469,7 +517,7 @@ class PipelineJobManager:
         )
         return claimed_job.id
 
-    def try_claim_graph_index_job(self) -> Optional[str]:
+    def try_claim_graph_index_job(self) -> str | None:
         """领取图检索索引构建任务（graph_index）；与图谱构建共享串行额度。"""
         return self.try_claim_graph_job(job_type="graph_index")
 
@@ -514,7 +562,7 @@ class PipelineJobManager:
             )
         return changed
 
-    def publish(self, job_id: str, event: Dict[str, Any]) -> None:
+    def publish(self, job_id: str, event: dict[str, Any]) -> None:
         with self._lock:
             job = self._jobs.get(job_id)
         if job is None:
@@ -565,7 +613,9 @@ class PipelineJobManager:
         job.updated_at = _now().isoformat()
         self._update_row(job, force=True)
         try:
-            from foundation.domains.pipeline.services.pipeline_job_runners import run_pipeline_job
+            from foundation.domains.pipeline.services.pipeline_job_runners import (
+                run_pipeline_job,
+            )
             run_pipeline_job(self, job)
             if job.status not in TERMINAL_STATUSES:
                 self.publish(job.id, {"type": "error", "message": "任务结束但未返回完成事件"})
@@ -579,7 +629,7 @@ class PipelineJobManager:
                     self._jobs.pop(job_id, None)
 
 
-_manager: Optional[PipelineJobManager] = None
+_manager: PipelineJobManager | None = None
 _manager_lock = threading.Lock()
 
 

@@ -1,4 +1,4 @@
-from typing import Any, Dict, Optional
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -40,9 +40,9 @@ class PromptTemplateBase(BaseModel):
     template_type: int = Field(..., ge=1, le=30, description="模板类型")
     language: int = Field(default=1, ge=1, le=3, description="语言")
     version: str = Field(default="v1.0", max_length=32, description="模板版本号")
-    system_prompt: Optional[str] = Field(None, description="系统提示词")
+    system_prompt: str | None = Field(None, description="系统提示词")
     user_prompt_template: str = Field(..., min_length=1, description="用户提示词模板")
-    variables: Dict[str, Any] = Field(default_factory=dict, description="模板变量定义")
-    example_input: Optional[Dict[str, Any]] = Field(None, description="示例输入数据")
-    example_output: Optional[str] = Field(None, description="示例输出结果")
-    description: Optional[str] = Field(None, description="模板描述说明")
+    variables: dict[str, Any] = Field(default_factory=dict, description="模板变量定义")
+    example_input: dict[str, Any] | None = Field(None, description="示例输入数据")
+    example_output: str | None = Field(None, description="示例输出结果")
+    description: str | None = Field(None, description="模板描述说明")

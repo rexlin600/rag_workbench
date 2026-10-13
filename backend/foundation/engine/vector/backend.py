@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any
 
 from foundation.engine.vector.collection.factory import CollectionStrategyFactory
 from foundation.engine.vector.factory import (
@@ -14,7 +14,7 @@ from foundation.engine.vector.factory import (
 class VectorBackend:
     """单个向量库 provider 的读写 + 集合管理门面。"""
 
-    def __init__(self, vector_db_name: str, provider_config: Dict[str, Any]):
+    def __init__(self, vector_db_name: str, provider_config: dict[str, Any]):
         self.vector_db_name = vector_db_name
         self.provider_config = provider_config
         self.store = VectorStoreStrategyFactory.get_strategy(vector_db_name, provider_config)
@@ -22,5 +22,5 @@ class VectorBackend:
         self.collection = CollectionStrategyFactory.get_strategy(vector_db_name, provider_config)
 
 
-def get_vector_backend(vector_db_name: str, provider_config: Dict[str, Any]) -> VectorBackend:
+def get_vector_backend(vector_db_name: str, provider_config: dict[str, Any]) -> VectorBackend:
     return VectorBackend(vector_db_name, provider_config)

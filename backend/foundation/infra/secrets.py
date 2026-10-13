@@ -94,4 +94,4 @@ def mask_secret(plaintext_or_cipher: str | None, *, keep: int = 3) -> str | None
         return None
     if len(text) <= keep:
         return "***"
-    return "{}***{}".format(text[: min(3, max(1, len(text) - keep))], text[-keep:])
+    return f"{text[: min(3, max(1, len(text) - keep))]}***{text[-keep:]}"

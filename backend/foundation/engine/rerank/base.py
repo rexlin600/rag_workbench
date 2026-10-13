@@ -6,7 +6,7 @@ Rerank 策略基类
 import logging
 import time
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from foundation.engine.rerank.types import RerankResponse, RerankResult
 from foundation.utils.tokenizer_util import count_llm_tokens
@@ -20,9 +20,9 @@ class BaseRerankStrategy(ABC):
     """
 
     # 默认分数范围（子类可以覆盖）
-    SCORE_RANGE: Dict[str, float] = {"min": 0.0, "max": 1.0}
+    SCORE_RANGE: dict[str, float] = {"min": 0.0, "max": 1.0}
 
-    def __init__(self, provider: str, model_name: str, model_config: Dict[str, Any]):
+    def __init__(self, provider: str, model_name: str, model_config: dict[str, Any]):
         """
         初始化 Rerank 策略
 
@@ -73,9 +73,9 @@ class BaseRerankStrategy(ABC):
     async def _rerank_impl(
         self,
         query: str,
-        documents: List[str],
-        top_n: Optional[int] = None
-    ) -> List[Dict[str, Any]]:
+        documents: list[str],
+        top_n: int | None = None
+    ) -> list[dict[str, Any]]:
         """
         Rerank 实现方法（子类必须实现）
 
@@ -90,13 +90,12 @@ class BaseRerankStrategy(ABC):
                 - score: rerank 分数（原始分数，未标准化）
                 - provider_data: 提供商原始数据（可选）
         """
-        pass
 
     async def rerank(
         self,
         query: str,
-        search_results: List[Any],
-        top_n: Optional[int] = None
+        search_results: list[Any],
+        top_n: int | None = None
     ) -> RerankResponse:
         """
         对检索结果进行 Rerank

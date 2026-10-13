@@ -7,14 +7,13 @@ import logging
 import re
 import time
 import uuid
+from collections.abc import AsyncGenerator, Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Any, AsyncGenerator, Callable, Dict, List, Optional
+from typing import Any
 
 from sqlalchemy.orm import Session
 
-from foundation.engine.loader.factory import LoaderFactory
-from foundation.engine.structured import extract_record_from_metadata
 from foundation.domains.pipeline.schemas.dto.load_structure_dto import (
     LoadingInfo,
     LoadingMetadata,
@@ -22,6 +21,8 @@ from foundation.domains.pipeline.schemas.dto.load_structure_dto import (
 from foundation.domains.pipeline.services.load_configuration_service import (
     LoadConfigurationService,
 )
+from foundation.engine.loader.factory import LoaderFactory
+from foundation.engine.structured import extract_record_from_metadata
 from foundation.utils.identity_util import content_hash_of_texts, derive_doc_id
 from foundation.utils.parameter_util import extract_default_values
 
@@ -31,7 +32,7 @@ logger = logging.getLogger(__name__)
 class LoadDocumentService:
     """文档加载服务"""
 
-    def __init__(self, load_dir: Optional[Path] = None):
+    def __init__(self, load_dir: Path | None = None):
         """
         初始化加载服务
 
@@ -46,10 +47,10 @@ class LoadDocumentService:
         self.logger = logger
 
     @staticmethod
-    def _serialize_loaded_item(doc: Any, item_id: str) -> Dict[str, Any]:
+    def _serialize_loaded_item(doc: Any, item_id: str) -> dict[str, Any]:
         """落盘一条加载结果；结构化文档额外保留 record。"""
         content = doc.content if hasattr(doc, "content") else str(doc)
-        item: Dict[str, Any] = {
+        item: dict[str, Any] = {
             "id": item_id,
             "content": content,
             "word_count": len(content) if content else 0,
@@ -59,7 +60,7 @@ class LoadDocumentService:
             item["record"] = record
         return item
 
-    def _extract_defaults(self, parameters: Optional[List[Dict[str, Any]]]) -> Dict[str, Any]:
+    def _extract_defaults(self, parameters: list[dict[str, Any]] | None) -> dict[str, Any]:
         """
         从参数定义列表中提取默认值
 
@@ -75,11 +76,11 @@ class LoadDocumentService:
         self,
         file_path: str,
         loader_id: str,
-        loader_params: Optional[Dict[str, Any]] = None,
-        file_size: Optional[int] = None,
-        file_extension: Optional[str] = None,
-        db: Optional[Session] = None,
-    ) -> Dict[str, Any]:
+        loader_params: dict[str, Any] | None = None,
+        file_size: int | None = None,
+        file_extension: str | None = None,
+        db: Session | None = None,
+    ) -> dict[str, Any]:
         """
         加载文档
 
@@ -212,12 +213,12 @@ class LoadDocumentService:
         self,
         file_path: str,
         loader_id: str,
-        loader_params: Optional[Dict[str, Any]] = None,
-        file_size: Optional[int] = None,
-        file_extension: Optional[str] = None,
-        db: Optional[Session] = None,
+        loader_params: dict[str, Any] | None = None,
+        file_size: int | None = None,
+        file_extension: str | None = None,
+        db: Session | None = None,
         batch_size: int = 10,
-        progress_callback: Optional[Callable[[int, str], str]] = None,
+        progress_callback: Callable[[int, str], str] | None = None,
     ) -> AsyncGenerator[str, None]:
         """
         流式加载文档（异步生成器）

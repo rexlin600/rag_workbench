@@ -16,8 +16,9 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any
 
 from sqlalchemy import select
 
@@ -60,16 +61,18 @@ def _get_storage():
         return None
 
 
-def _load_build_states() -> Dict[str, List[BuildState]]:
+def _load_build_states() -> dict[str, list[BuildState]]:
     """全部构建状态（PG graph_build_state 表）→ {doc_id: [BuildState, ...]}（一文档可建入多库）。"""
     try:
-        from foundation.domains.graph.services.state.build_state import get_all_build_states
+        from foundation.domains.graph.services.state.build_state import (
+            get_all_build_states,
+        )
 
         raw = get_all_build_states() or {}
     except Exception as e:
         logger.warning("[图谱状态] BuildState 读取失败: %s", e)
         return {}
-    out: Dict[str, List[BuildState]] = {}
+    out: dict[str, list[BuildState]] = {}
     for doc_id, by_graph in raw.items():
         states = [
             BuildState.from_props(gid, props) for gid, props in (by_graph or {}).items()
@@ -81,7 +84,7 @@ def _load_build_states() -> Dict[str, List[BuildState]]:
 
 def _doc_presence(
     storage, doc_ids: Sequence[str]
-) -> Tuple[Dict[str, Dict[str, Dict[str, int]]], bool]:
+) -> tuple[dict[str, dict[str, dict[str, int]]], bool]:
     """图事实源：按 doc_id 反查图内落点。返回 (presence, reachable)。"""
     ids = [str(d).strip() for d in doc_ids if str(d).strip()]
     if storage is None:
@@ -95,10 +98,10 @@ def _doc_presence(
         return {}, False
 
 
-def orphan_doc_items(storage, collections: Sequence[str], known_ids) -> List[Dict[str, Any]]:
+def orphan_doc_items(storage, collections: Sequence[str], known_ids) -> list[dict[str, Any]]:
     """反向对账（P0-13）：图里有贡献、产物/状态都没有的 doc_id = 图谱残留。"""
     known = {str(x) for x in (known_ids or set()) if x}
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     if storage is None:
         return out
     for c in collections or []:
@@ -113,8 +116,8 @@ def orphan_doc_items(storage, collections: Sequence[str], known_ids) -> List[Dic
     return out
 
 
-def _neo4j_stats(storage, collections: Sequence[str]) -> Dict[str, Dict[str, Any]]:
-    out: Dict[str, Dict[str, Any]] = {}
+def _neo4j_stats(storage, collections: Sequence[str]) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
     for name in collections:
         if storage is None:
             out[name] = {**_ZERO_STATS, "available": False}
@@ -129,7 +132,7 @@ def _neo4j_stats(storage, collections: Sequence[str]) -> Dict[str, Dict[str, Any
     return out
 
 
-def drift_flag(ledger_count: int, live_count: Optional[int]) -> Optional[str]:
+def drift_flag(ledger_count: int, live_count: int | None) -> str | None:
     """状态快照 vs 图实数对账（提示性，非硬错误）。
 
     - missing：状态有贡献而图里没有 → 图被手动清空或严重不一致，建议重建
@@ -146,13 +149,13 @@ def drift_flag(ledger_count: int, live_count: Optional[int]) -> Optional[str]:
 
 
 def _graph_block(
-    states: List[BuildState],
+    states: list[BuildState],
     current_hash: str,
     *,
     graph_cols: Sequence[str],
     graph_entities: int,
     graph_reachable: bool,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     latest = (
         max(states, key=lambda s: s.built_at or "") if states else None
     )
@@ -213,9 +216,9 @@ def build_graph_status(
     *,
     page: int = 1,
     page_size: int = 10,
-    search: Optional[str] = None,
-    collection_name: Optional[str] = None,
-) -> Dict[str, Any]:
+    search: str | None = None,
+    collection_name: str | None = None,
+) -> dict[str, Any]:
     registry = ArtifactRegistryService(sync_db)
     # 文档级分页：一行一份文档（按 doc_id 取最新产物），total = 文档数（P0-6）
     rows, total = registry.list_documents_paginated(
@@ -250,13 +253,13 @@ def build_graph_status(
     stat_collections = sorted(ledger_collections | graph_collections)
     stats = _neo4j_stats(storage, stat_collections)
 
-    def _presence_of(doc_id: Optional[str]) -> Tuple[List[str], int]:
+    def _presence_of(doc_id: str | None) -> tuple[list[str], int]:
         m = presence.get(str(doc_id or ""), {}) if doc_id else {}
         cols = sorted(m.keys())
         entities = sum(int(v.get("entities") or 0) for v in m.values())
         return cols, entities
 
-    items: List[Dict[str, Any]] = []
+    items: list[dict[str, Any]] = []
     seen_ids = set()
     for row in rows:
         doc_id = str(row.doc_id or "")
@@ -270,7 +273,7 @@ def build_graph_status(
         current_hash = content_hash_of_chunk_artifact(row.file_path) if file_alive else ""
         graph_cols, graph_entities = _presence_of(row.doc_id)
 
-        item: Dict[str, Any] = {
+        item: dict[str, Any] = {
             "artifact_id": row.artifact_id,
             "doc_id": row.doc_id,
             "doc_name": row.doc_name or doc_id,
@@ -352,8 +355,8 @@ def build_graph_status(
 
     # BuildState 汇总（可视化：节点数 / 有效数 / 分布）
     all_states = [s for states in states_by_id.values() for s in states]
-    by_collection: Dict[str, int] = {}
-    by_schema: Dict[str, int] = {}
+    by_collection: dict[str, int] = {}
+    by_schema: dict[str, int] = {}
     valid_states = 0
     for s in all_states:
         by_collection[s.graph_id] = by_collection.get(s.graph_id, 0) + 1
@@ -383,7 +386,7 @@ def build_graph_status(
     }
 
 
-def _build_stage_status(sync_db, items, states_by_id, stat_collections, live_stats) -> Dict[str, Any]:
+def _build_stage_status(sync_db, items, states_by_id, stat_collections, live_stats) -> dict[str, Any]:
     """阶段级标准状态（图谱 / 图检索索引：none/building/fresh/stale/broken/error）。
 
     - graph：文档级六态聚合（changed/orphan→stale、missing/vanished→stale/broken、
@@ -391,14 +394,13 @@ def _build_stage_status(sync_db, items, states_by_id, stat_collections, live_sta
     - index：stage=graph_index 完成产物 + 上游图谱 built_at 对比合成
       （详见 stage_status.derive_index_stage），无产物=none（该库 global 路径不可用）。
     """
-    from datetime import datetime
 
     from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
 
     collections = set(stat_collections or [])
     # 在跑任务 → 按库标记 building（graph / graph_index 双阶段）
-    graph_jobs: Dict[str, str] = {}
-    index_jobs: Dict[str, str] = {}
+    graph_jobs: dict[str, str] = {}
+    index_jobs: dict[str, str] = {}
     try:
         rows = sync_db.execute(
             select(JobRow).where(
@@ -419,8 +421,8 @@ def _build_stage_status(sync_db, items, states_by_id, stat_collections, live_sta
         logger.warning("[图谱状态] 在跑任务读取失败: %s", e)
 
     # 图谱侧聚合：每库文档级状态 / 最大 built_at / 规模汇总
-    doc_states_by_col: Dict[str, List[str]] = {}
-    graph_agg: Dict[str, Dict[str, Any]] = {}
+    doc_states_by_col: dict[str, list[str]] = {}
+    graph_agg: dict[str, dict[str, Any]] = {}
     for doc_states in states_by_id.values():
         for st in doc_states:
             col = st.graph_id
@@ -428,8 +430,7 @@ def _build_stage_status(sync_db, items, states_by_id, stat_collections, live_sta
             agg = graph_agg.setdefault(
                 col, {"built_at": "", "entities": 0, "relations": 0}
             )
-            if (st.built_at or "") > agg["built_at"]:
-                agg["built_at"] = st.built_at or ""
+            agg["built_at"] = max(agg["built_at"], st.built_at or "")
             agg["entities"] += int(st.entity_count or 0)
             agg["relations"] += int(st.relation_count or 0)
     for item in items:
@@ -440,7 +441,7 @@ def _build_stage_status(sync_db, items, states_by_id, stat_collections, live_sta
             )
 
     # 图检索索引产物快照（stage=graph_index 每库最新一条 completed）
-    index_states: Dict[str, Dict[str, Any]] = {}
+    index_states: dict[str, dict[str, Any]] = {}
     try:
         art_rows = (
             sync_db.execute(
@@ -482,7 +483,7 @@ def _build_stage_status(sync_db, items, states_by_id, stat_collections, live_sta
 
     from foundation.domains.graph.services.state.stage_status import derive_index_stage
 
-    out: Dict[str, Dict[str, Any]] = {}
+    out: dict[str, dict[str, Any]] = {}
     for col in sorted(collections):
         live = (live_stats or {}).get(col) or {}
         graph_stage = derive_graph_stage(
@@ -519,16 +520,18 @@ def _build_stage_status(sync_db, items, states_by_id, stat_collections, live_sta
     }
 
 
-def list_graph_build_states() -> Dict[str, Any]:
+def list_graph_build_states() -> dict[str, Any]:
     """全部构建状态明细（PG graph_build_state 表，可视化用）。"""
     try:
-        from foundation.domains.graph.services.state.build_state import get_all_build_states
+        from foundation.domains.graph.services.state.build_state import (
+            get_all_build_states,
+        )
 
         raw = get_all_build_states() or {}
     except Exception as e:
         logger.warning("[图谱状态] BuildState 明细读取失败: %s", e)
         return {"items": [], "total": 0, "available": False}
-    items: List[Dict[str, Any]] = []
+    items: list[dict[str, Any]] = []
     for _doc_key, by_graph in raw.items():
         for gid, props in (by_graph or {}).items():
             st = BuildState.from_props(gid, props)

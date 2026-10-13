@@ -3,7 +3,7 @@ WebSearch 策略工厂
 管理和创建不同的 WebSearch 策略实例（延迟导入 + 实例缓存）
 """
 import json
-from typing import Any, Dict, Optional, Type
+from typing import Any
 
 from foundation.engine.websearch.base import AbstractWebSearchStrategy
 
@@ -11,10 +11,10 @@ from foundation.engine.websearch.base import AbstractWebSearchStrategy
 class WebSearchStrategyFactory:
     """WebSearch 策略工厂（延迟导入 + 实例缓存）"""
 
-    _strategies: Optional[Dict[str, Type[AbstractWebSearchStrategy]]] = None
-    _instances: Dict[str, AbstractWebSearchStrategy] = {}
+    _strategies: dict[str, type[AbstractWebSearchStrategy]] | None = None
+    _instances: dict[str, AbstractWebSearchStrategy] = {}
 
-    _provider_aliases: Dict[str, str] = {
+    _provider_aliases: dict[str, str] = {
         "tavily": "Tavily",
         "serpapi": "SerpAPI",
         "serp": "SerpAPI",

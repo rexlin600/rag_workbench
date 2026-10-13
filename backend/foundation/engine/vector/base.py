@@ -12,7 +12,7 @@ RESERVED_FIELD_NAMES`` 引用写法。
 """
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from foundation.engine.vector.fields import (
     BASE_METADATA_FIELDS,
@@ -27,22 +27,22 @@ from foundation.engine.vector.fields import (
 )
 
 __all__ = [
-    "RESERVED_FIELD_NAMES",
-    "PARENT_CHILD_FIELD_NAMES",
-    "PARENT_CHILD_OFFSET_FIELD_NAMES",
     "BASE_METADATA_FIELDS",
     "IDENTITY_FIELD_NAMES",
+    "PARENT_CHILD_FIELD_NAMES",
+    "PARENT_CHILD_OFFSET_FIELD_NAMES",
     "READ_NON_CUSTOM_FIELDS",
-    "flatten_metadata",
-    "build_base_metadata_from_fields",
-    "custom_field_names_from_schema",
-    "VectorDataQueryResult",
-    "VectorDataListResponse",
-    "VectorSearchResult",
-    "VectorSearchResponse",
+    "RESERVED_FIELD_NAMES",
+    "BaseVectorStoreStrategy",
     "CollectionInfo",
     "VectorDBCapability",
-    "BaseVectorStoreStrategy",
+    "VectorDataListResponse",
+    "VectorDataQueryResult",
+    "VectorSearchResponse",
+    "VectorSearchResult",
+    "build_base_metadata_from_fields",
+    "custom_field_names_from_schema",
+    "flatten_metadata",
 ]
 
 
@@ -51,16 +51,16 @@ class VectorDataQueryResult:
     """向量数据查询结果"""
     id: str  # 改为字符串类型，避免 JavaScript 精度丢失问题（Milvus ID 可能超过 2^53）
     content: str
-    vector: List[float]
-    metadata: Dict[str, Any]
+    vector: list[float]
+    metadata: dict[str, Any]
     # 自定义字段
-    custom_fields: Dict[str, Any]
+    custom_fields: dict[str, Any]
 
 
 @dataclass
 class VectorDataListResponse:
     """向量数据列表响应"""
-    items: List[VectorDataQueryResult]
+    items: list[VectorDataQueryResult]
     total: int
     page: int
     page_size: int
@@ -72,33 +72,33 @@ class VectorSearchResult:
     """向量相似度检索结果"""
     id: str  # 向量数据 ID
     content: str  # 文本内容
-    vector: List[float]  # 向量数组
-    metadata: Dict[str, Any]  # 元数据
-    custom_fields: Dict[str, Any]  # 自定义字段
+    vector: list[float]  # 向量数组
+    metadata: dict[str, Any]  # 元数据
+    custom_fields: dict[str, Any]  # 自定义字段
     score: float  # 标准化相似度分数 (0-1)
     rank: int  # 排名（从1开始）
-    raw_score: Optional[float] = None  # 原始分数（向量数据库返回的原始值）
+    raw_score: float | None = None  # 原始分数（向量数据库返回的原始值）
 
 
 @dataclass
 class VectorSearchResponse:
     """向量相似度检索响应"""
-    results: List[VectorSearchResult]  # 检索结果列表
+    results: list[VectorSearchResult]  # 检索结果列表
     total: int  # 结果总数
-    query_vector: Optional[List[float]]  # 查询向量（可选返回）
-    metric_type: Optional[str] = None  # 度量类型
-    vector_db_name: Optional[str] = None  # 向量数据库名称
+    query_vector: list[float] | None  # 查询向量（可选返回）
+    metric_type: str | None = None  # 度量类型
+    vector_db_name: str | None = None  # 向量数据库名称
 
 
 @dataclass
 class CollectionInfo:
     """集合信息"""
     name: str
-    description: Optional[str] = None
-    dimension: Optional[int] = None
-    metric_type: Optional[str] = None
-    count: Optional[int] = None
-    created_at: Optional[str] = None
+    description: str | None = None
+    dimension: int | None = None
+    metric_type: str | None = None
+    count: int | None = None
+    created_at: str | None = None
 
 
 @dataclass
@@ -119,7 +119,7 @@ class BaseVectorStoreStrategy(ABC):
     入库侧与检索侧，不再各自复制一份实现。
     """
 
-    def __init__(self, provider_config: Dict[str, Any]):
+    def __init__(self, provider_config: dict[str, Any]):
         """
         初始化策略
 
@@ -128,7 +128,7 @@ class BaseVectorStoreStrategy(ABC):
         """
         self.config = provider_config
 
-    def list_collections(self, page: int = 1, page_size: int = 20) -> List[CollectionInfo]:
+    def list_collections(self, page: int = 1, page_size: int = 20) -> list[CollectionInfo]:
         """
         获取集合列表（可选能力）
 
@@ -150,7 +150,7 @@ class BaseVectorStoreStrategy(ABC):
     def batch_insert_vectors(
         self,
         collection_name: str,
-        vectors: List[Dict[str, Any]],
+        vectors: list[dict[str, Any]],
         dimension: int,
         enable_hybrid_search: bool = False,
     ) -> int:
@@ -187,7 +187,6 @@ class BaseVectorStoreStrategy(ABC):
             RuntimeError: 插入失败时抛出
             ValueError: 参数验证失败时抛出
         """
-        pass
 
     @abstractmethod
     def query_vectors(
@@ -195,8 +194,8 @@ class BaseVectorStoreStrategy(ABC):
         collection_name: str,
         page: int = 1,
         page_size: int = 20,
-        expr: Optional[str] = None,
-        output_fields: Optional[List[str]] = None
+        expr: str | None = None,
+        output_fields: list[str] | None = None
     ) -> VectorDataListResponse:
         """
         查询向量数据
@@ -214,14 +213,13 @@ class BaseVectorStoreStrategy(ABC):
         Raises:
             RuntimeError: 查询失败时抛出
         """
-        pass
 
     @abstractmethod
     def get_vector_by_id(
         self,
         collection_name: str,
         vector_id: str
-    ) -> Optional[VectorDataQueryResult]:
+    ) -> VectorDataQueryResult | None:
         """
         根据 ID 获取向量数据
 
@@ -235,13 +233,12 @@ class BaseVectorStoreStrategy(ABC):
         Raises:
             RuntimeError: 查询失败时抛出
         """
-        pass
 
     @abstractmethod
     def delete_vectors(
         self,
         collection_name: str,
-        ids: List[str]
+        ids: list[str]
     ) -> int:
         """
         删除向量数据
@@ -256,7 +253,6 @@ class BaseVectorStoreStrategy(ABC):
         Raises:
             RuntimeError: 删除失败时抛出
         """
-        pass
 
     def supports_parent_child_fields(self, collection_name: str) -> bool:
         """
@@ -273,7 +269,7 @@ class BaseVectorStoreStrategy(ABC):
         """
         return True
 
-    def flush(self, collection_name: str) -> None:  # noqa: B027
+    def flush(self, collection_name: str) -> None:
         """
         刷新数据到持久化存储（可选方法）
 
@@ -285,7 +281,6 @@ class BaseVectorStoreStrategy(ABC):
         """
         # 默认实现：不做任何操作
         # 子类可以根据需要覆盖此方法
-        pass
 
     def get_capabilities(self) -> VectorDBCapability:
         """返回当前 DB 实例的检索能力（子类可覆盖以提供更精确的声明）"""
@@ -296,8 +291,8 @@ class BaseVectorStoreStrategy(ABC):
     def get_vectors_by_doc_ids(
         self,
         collection_name: str,
-        doc_ids: List[str],
-    ) -> Dict[str, VectorDataQueryResult]:
+        doc_ids: list[str],
+    ) -> dict[str, VectorDataQueryResult]:
         """
         按业务主键（embedding_id）批量反查记录，返回 {doc_id: 记录} 映射
 
@@ -305,7 +300,7 @@ class BaseVectorStoreStrategy(ABC):
         如 Chroma / DashVector）；Milvus 主键为自增 INT64，需子类按 embedding_id
         字段过滤实现。单条失败不阻断整体，未命中的 id 不出现在结果中。
         """
-        results: Dict[str, VectorDataQueryResult] = {}
+        results: dict[str, VectorDataQueryResult] = {}
         for doc_id in doc_ids:
             try:
                 item = self.get_vector_by_id(collection_name, doc_id)
@@ -318,8 +313,8 @@ class BaseVectorStoreStrategy(ABC):
     def get_vectors_by_ref_chunk_ids(
         self,
         collection_name: str,
-        ref_chunk_ids: List[str],
-    ) -> Dict[str, VectorDataQueryResult]:
+        ref_chunk_ids: list[str],
+    ) -> dict[str, VectorDataQueryResult]:
         """
         按来源切块 ID（ref_chunk_id）批量反查记录，返回 {ref_chunk_id: 记录}
 
@@ -332,11 +327,11 @@ class BaseVectorStoreStrategy(ABC):
     def hybrid_search(
         self,
         collection_name: str,
-        query_vector: List[float],
+        query_vector: list[float],
         query_text: str,
         top_k: int = 10,
         sparse_top_k: int = 100,
-        expr: Optional[str] = None,
+        expr: str | None = None,
         **kwargs: Any,
     ) -> "VectorSearchResponse":
         """混合检索默认实现：不支持时抛出 NotImplementedError，由调用层按降级策略处理"""
@@ -350,7 +345,7 @@ class BaseVectorStoreStrategy(ABC):
         collection_name: str,
         query_text: str,
         top_k: int = 10,
-        expr: Optional[str] = None,
+        expr: str | None = None,
         **kwargs: Any,
     ) -> "VectorSearchResponse":
         """全库稀疏/词法召回。不支持时抛出 NotImplementedError，由调用层按降级策略处理。"""
@@ -363,10 +358,10 @@ class BaseVectorStoreStrategy(ABC):
     def similarity_search(
         self,
         collection_name: str,
-        query_vector: List[float],
+        query_vector: list[float],
         top_k: int = 10,
-        expr: Optional[str] = None,
-        output_fields: Optional[List[str]] = None,
+        expr: str | None = None,
+        output_fields: list[str] | None = None,
         **search_params: Any
     ) -> VectorSearchResponse:
         """
@@ -388,4 +383,3 @@ class BaseVectorStoreStrategy(ABC):
         Raises:
             RuntimeError: 检索失败时抛出
         """
-        pass

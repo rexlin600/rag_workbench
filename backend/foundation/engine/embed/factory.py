@@ -5,12 +5,12 @@
 """
 
 import json
-from typing import Any, Dict, Type
+from typing import Any
 
 from foundation.engine.embed.base import BaseEmbeddingStrategy
 
 # provider -> (module_path, class_name)
-_STRATEGY_PROVIDER_MAP: Dict[str, tuple] = {
+_STRATEGY_PROVIDER_MAP: dict[str, tuple] = {
     "alibaba": (
         "foundation.engine.embed.strategies.alibaba_cloud_embedding",
         "AlibabaCloudEmbeddingStrategy",
@@ -45,11 +45,11 @@ _STRATEGY_PROVIDER_MAP: Dict[str, tuple] = {
 class EmbeddingStrategyFactory:
     """嵌入策略工厂：按 provider 真正按需 import + 实例缓存。"""
 
-    _class_cache: Dict[str, Type[BaseEmbeddingStrategy]] = {}
-    _cache: Dict[str, BaseEmbeddingStrategy] = {}
+    _class_cache: dict[str, type[BaseEmbeddingStrategy]] = {}
+    _cache: dict[str, BaseEmbeddingStrategy] = {}
 
     @classmethod
-    def _resolve_class(cls, provider: str) -> Type[BaseEmbeddingStrategy]:
+    def _resolve_class(cls, provider: str) -> type[BaseEmbeddingStrategy]:
         key = provider.lower()
         cached = cls._class_cache.get(key)
         if cached is not None:
@@ -69,13 +69,13 @@ class EmbeddingStrategyFactory:
         return strategy_class
 
     @classmethod
-    def _get_cache_key(cls, provider: str, model_name: str, model_config: Dict[str, Any]) -> str:
+    def _get_cache_key(cls, provider: str, model_name: str, model_config: dict[str, Any]) -> str:
         sorted_config = json.dumps(model_config, sort_keys=True, ensure_ascii=False)
         return f"{provider.lower()}:{model_name}:{sorted_config}"
 
     @classmethod
     def create(
-        cls, provider: str, model_name: str, model_config: Dict[str, Any]
+        cls, provider: str, model_name: str, model_config: dict[str, Any]
     ) -> BaseEmbeddingStrategy:
         """创建或获取缓存的嵌入策略实例。"""
         cache_key = cls._get_cache_key(provider, model_name, model_config)

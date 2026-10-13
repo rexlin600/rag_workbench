@@ -3,20 +3,20 @@ Milvus Standalone 集合管理策略 (Docker 部署)
 使用 MilvusClient API (v2.4.x+)
 """
 import logging
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
-from foundation.engine.vector.collection.base import BaseCollectionStrategy
-from foundation.engine.vector.entity_count import count_visible_entities
-from foundation.engine.vector.milvus_client_adapter import (
-    MilvusClientCollection,
-    register_milvus_client,
-)
 from foundation.domains.pipeline.schemas.req.collection_req import CollectionCreate
 from foundation.domains.pipeline.schemas.resp.collection_resp import (
     CollectionInfo,
     CollectionListResponse,
 )
 from foundation.domains.pipeline.schemas.resp.pagination_resp import PaginationInfo
+from foundation.engine.vector.collection.base import BaseCollectionStrategy
+from foundation.engine.vector.entity_count import count_visible_entities
+from foundation.engine.vector.milvus_client_adapter import (
+    MilvusClientCollection,
+    register_milvus_client,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +55,7 @@ CONSISTENCY_LEVEL_MAP = {
 
 # 字符串类型到 Milvus DataType 的映射（用于创建自定义 Schema）
 # 参考：https://milvus.io/api-reference/pymilvus/v2.4.x/MilvusClient/Collections/DataType.md
-FIELD_TYPE_MAP: Dict[str, Any] = {}  # 延迟初始化，需要导入 DataType
+FIELD_TYPE_MAP: dict[str, Any] = {}  # 延迟初始化，需要导入 DataType
 
 
 def _get_field_type_map():
@@ -99,9 +99,9 @@ def _get_field_type_map():
 class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
     """Milvus Standalone (Docker 部署) 集合管理策略 - 使用 MilvusClient API"""
 
-    _client_cache: Dict[str, Any] = {}
+    _client_cache: dict[str, Any] = {}
 
-    def __init__(self, provider_config: Dict[str, Any]):
+    def __init__(self, provider_config: dict[str, Any]):
         super().__init__(provider_config)
         self._client = None
         self._connection_error = None
@@ -177,9 +177,9 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             logger.error("创建 MilvusClient 失败 错误=%s", e)
             self._is_connected = False
             self._connection_error = str(e)
-            raise RuntimeError(f"无法创建 MilvusClient ({uri}): {str(e)}") from None
+            raise RuntimeError(f"无法创建 MilvusClient ({uri}): {e!s}") from None
 
-    def check_connection(self) -> Tuple[bool, str]:
+    def check_connection(self) -> tuple[bool, str]:
         """
         检查 Milvus 连接状态
 
@@ -199,7 +199,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             port = self.config.get("port", 19530)
             return True, f"成功连接到 Milvus Standalone ({host}:{port})"
         except Exception as e:
-            error_msg = f"连接失败: {str(e)}"
+            error_msg = f"连接失败: {e!s}"
             self._connection_error = error_msg
             self._is_connected = False
             return False, error_msg
@@ -243,7 +243,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             )
         )
 
-    def get_collection(self, name: str) -> Optional[CollectionInfo]:
+    def get_collection(self, name: str) -> CollectionInfo | None:
         """获取集合详情"""
         try:
             # 1. 使用 MilvusClient.describe_collection() 获取集合详情
@@ -457,7 +457,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         else:
             vec_type = DataType.FLOAT_VECTOR
 
-        content_kwargs: Dict[str, Any] = {"max_length": 65535}
+        content_kwargs: dict[str, Any] = {"max_length": 65535}
         if data.enable_hybrid_search:
             content_kwargs["enable_analyzer"] = True
             # RAG Workbench 的默认语料与问答为中文；Milvus 的 standard
@@ -555,7 +555,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         try:
             alias = self._ensure_connection()
 
-            extra_kwargs: Dict[str, Any] = {}
+            extra_kwargs: dict[str, Any] = {}
             if data.parameters.get("num_shards"):
                 try:
                     extra_kwargs["num_shards"] = int(data.parameters["num_shards"])
@@ -572,7 +572,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             )
         except Exception as e:
             logger.error("创建集合失败 错误=%s", e)
-            raise RuntimeError(f"创建集合失败: {str(e)}") from None
+            raise RuntimeError(f"创建集合失败: {e!s}") from None
 
         # 5. 创建索引
         try:
@@ -660,7 +660,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             collection.flush()
         except Exception as e:
             logger.error("创建索引失败 错误=%s", e)
-            raise RuntimeError(f"创建索引失败: {str(e)}") from None
+            raise RuntimeError(f"创建索引失败: {e!s}") from None
 
         # 获取集合信息并添加嵌入模型信息
         collection_info = self.get_collection(data.name)
@@ -770,7 +770,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             # 使用 connections 的别名
             alias = self._ensure_connection()
 
-            extra_kwargs: Dict[str, Any] = {}
+            extra_kwargs: dict[str, Any] = {}
             if data.parameters.get("num_shards"):
                 try:
                     extra_kwargs["num_shards"] = int(data.parameters["num_shards"])
@@ -787,7 +787,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             )
         except Exception as e:
             logger.error("创建集合失败 错误=%s", e)
-            raise RuntimeError(f"创建集合失败: {str(e)}") from None
+            raise RuntimeError(f"创建集合失败: {e!s}") from None
 
         # 6. 创建索引（向量字段需要索引才能进行搜索和 load）
         try:
@@ -877,7 +877,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             collection.flush()
         except Exception as e:
             logger.error("创建索引失败 错误=%s", e)
-            raise RuntimeError(f"创建索引失败: {str(e)}") from None
+            raise RuntimeError(f"创建索引失败: {e!s}") from None
 
         # 获取集合信息并添加嵌入模型信息
         collection_info = self.get_collection(data.name)

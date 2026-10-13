@@ -101,5 +101,5 @@ class Page(BaseModel, Generic[T]):
     size: int
 
     @classmethod
-    def build(cls, items: list[T], total: int, params: PaginationParams) -> "Page[T]":
+    def build(cls, items: list[T], total: int, params: PaginationParams) -> Page[T]:
         return cls(items=items, total=total, page=params.page, size=params.size)

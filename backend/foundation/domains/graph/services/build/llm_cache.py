@@ -11,7 +11,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from typing import Any, Dict, Iterable, List, Optional
+from collections.abc import Iterable
+from typing import Any
 
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
@@ -37,7 +38,7 @@ class LlmResponseCache:
     def __init__(self, session_factory):
         self.session_factory = session_factory
 
-    async def get(self, scene: str, model_identity: str, prompt: str) -> Optional[Dict[str, Any]]:
+    async def get(self, scene: str, model_identity: str, prompt: str) -> dict[str, Any] | None:
         key = build_cache_key(scene, model_identity, prompt)
         async with self.session_factory() as session:
             row = (
@@ -52,11 +53,11 @@ class LlmResponseCache:
         scene: str,
         model_identity: str,
         prompt: str,
-        response: Dict[str, Any],
-        source_refs: Optional[List[Dict[str, Any]]] = None,
-        doc_id: Optional[str] = None,
-        chunk_id: Optional[str] = None,
-        content_hash: Optional[str] = None,
+        response: dict[str, Any],
+        source_refs: list[dict[str, Any]] | None = None,
+        doc_id: str | None = None,
+        chunk_id: str | None = None,
+        content_hash: str | None = None,
     ) -> None:
         key = build_cache_key(scene, model_identity, prompt)
         refs = source_refs or []

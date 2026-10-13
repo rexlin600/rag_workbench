@@ -4,8 +4,14 @@ PostgreSQL (pgvector) 集合管理策略
 集合即 rag_vectors schema 下的表，度量/描述写入表注释。
 """
 import logging
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
+from foundation.domains.pipeline.schemas.req.collection_req import CollectionCreate
+from foundation.domains.pipeline.schemas.resp.collection_resp import (
+    CollectionInfo,
+    CollectionListResponse,
+)
+from foundation.domains.pipeline.schemas.resp.pagination_resp import PaginationInfo
 from foundation.engine.vector.collection.base import BaseCollectionStrategy
 from foundation.engine.vector.pgvector_common import (
     SCHEMA_NAME,
@@ -15,12 +21,6 @@ from foundation.engine.vector.pgvector_common import (
     normalize_metric,
     qualified_table,
 )
-from foundation.domains.pipeline.schemas.req.collection_req import CollectionCreate
-from foundation.domains.pipeline.schemas.resp.collection_resp import (
-    CollectionInfo,
-    CollectionListResponse,
-)
-from foundation.domains.pipeline.schemas.resp.pagination_resp import PaginationInfo
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 class PgVectorCollectionStrategy(BaseCollectionStrategy):
     """PostgreSQL (pgvector) 集合管理策略"""
 
-    def __init__(self, provider_config: Dict[str, Any]):
+    def __init__(self, provider_config: dict[str, Any]):
         super().__init__(provider_config)
         self._conn = None
 
@@ -38,7 +38,7 @@ class PgVectorCollectionStrategy(BaseCollectionStrategy):
             self._conn = connect(self.config)
         return self._conn
 
-    def check_connection(self) -> Tuple[bool, str]:
+    def check_connection(self) -> tuple[bool, str]:
         try:
             with self.conn.cursor() as cur:
                 cur.execute("SELECT 1")
@@ -76,7 +76,7 @@ class PgVectorCollectionStrategy(BaseCollectionStrategy):
                 items=items,
                 pagination=PaginationInfo(page=page, page_size=page_size, total=total, total_pages=total_pages),
             )
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             logger.error("列出 pgvector 集合失败 错误=%s", e)
             raise RuntimeError(f"列出集合失败: {e}") from e
 
@@ -116,7 +116,7 @@ class PgVectorCollectionStrategy(BaseCollectionStrategy):
                     f"USING hnsw (embedding {opclass_for(metric)})"
                 )
             return self.get_collection(data.name)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             logger.error("创建 pgvector 集合失败 错误=%s", e)
             raise RuntimeError(f"创建集合失败: {e}") from e
 
@@ -129,7 +129,7 @@ class PgVectorCollectionStrategy(BaseCollectionStrategy):
             logger.error("删除 pgvector 集合失败 错误=%s", e)
             return False
 
-    def get_collection(self, name: str) -> Optional[CollectionInfo]:
+    def get_collection(self, name: str) -> CollectionInfo | None:
         try:
             with self.conn.cursor() as cur:
                 cur.execute(

@@ -4,14 +4,14 @@
 """
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
 
 def extract_default_values(
-    parameters: Optional[List[Dict[str, Any]]],
-) -> Dict[str, Any]:
+    parameters: list[dict[str, Any]] | None,
+) -> dict[str, Any]:
     """
     从参数定义列表中提取默认值
 
@@ -42,7 +42,7 @@ def extract_default_values(
     return default_values
 
 
-def parameters_to_dict(parameters: Optional[List[Dict[str, Any]]]) -> Dict[str, Any]:
+def parameters_to_dict(parameters: list[dict[str, Any]] | None) -> dict[str, Any]:
     """将 UI 存储的参数列表转换为平铺的字典。"""
     if not parameters:
         return {}

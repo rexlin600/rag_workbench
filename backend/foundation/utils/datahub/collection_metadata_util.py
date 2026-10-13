@@ -4,7 +4,7 @@ Collection Metadata 工具
 仅负责构造标准 metadata payload。
 """
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any
 
 
 def build_collection_metadata_payload(
@@ -13,12 +13,12 @@ def build_collection_metadata_payload(
     collection_name: str,
     embedding_provider: str,
     embedding_model: str,
-    embedding_model_name: Optional[str],
+    embedding_model_name: str | None,
     dimension: int,
-    updated_at: Optional[str] = None,
+    updated_at: str | None = None,
     enable_hybrid_search: bool = False,
     enable_parent_child: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     构造 Collection metadata payload。
     """

@@ -7,9 +7,10 @@ import math
 import re
 import time
 import uuid
+from collections.abc import Generator
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Generator, Optional
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -37,7 +38,7 @@ def _l2_normalized_mean(vectors: list) -> list:
 class EmbeddingDocumentService:
     """文档嵌入服务"""
 
-    def __init__(self, embed_dir: Optional[Path] = None):
+    def __init__(self, embed_dir: Path | None = None):
         """
         初始化嵌入服务
 
@@ -57,10 +58,10 @@ class EmbeddingDocumentService:
         source_id: str,
         provider: str,
         model_name: str,
-        dimension: Optional[int] = None,
-        max_input_length: Optional[int] = None,
-        db: Optional[Session] = None,
-    ) -> Dict[str, Any]:
+        dimension: int | None = None,
+        max_input_length: int | None = None,
+        db: Session | None = None,
+    ) -> dict[str, Any]:
         """
         对已加载或已切块的文档进行向量嵌入
 
@@ -227,7 +228,7 @@ class EmbeddingDocumentService:
                     embeddings[idx] = vec
         except Exception as e:
             self.logger.error("批量生成向量嵌入失败, 错误=%s", str(e))
-            raise ValueError(f"生成向量嵌入失败: {str(e)}") from None
+            raise ValueError(f"生成向量嵌入失败: {e!s}") from None
 
         self._aggregate_parent_vectors(embeddings, pc_plan)
         if pc_plan["mean_parent_indices"]:
@@ -319,10 +320,10 @@ class EmbeddingDocumentService:
         source_id: str,
         provider: str,
         model_name: str,
-        dimension: Optional[int] = None,
-        max_input_length: Optional[int] = None,
-        db: Optional[Session] = None,
-    ) -> Generator[Dict[str, Any], None, None]:
+        dimension: int | None = None,
+        max_input_length: int | None = None,
+        db: Session | None = None,
+    ) -> Generator[dict[str, Any], None, None]:
         """
         流式执行文档嵌入，按批次输出进度事件
 
@@ -616,9 +617,9 @@ class EmbeddingDocumentService:
     def _build_parent_child_plan(
         self,
         documents: list,
-        chunks_info_map: Dict[str, Any],
-        metadata: Dict[str, Any],
-    ) -> Dict[str, Any]:
+        chunks_info_map: dict[str, Any],
+        metadata: dict[str, Any],
+    ) -> dict[str, Any]:
         """
         识别父子切块来源并制定父块向量生成计划
 
@@ -631,8 +632,8 @@ class EmbeddingDocumentService:
         chunk_params = (metadata.get("chunk") or {}).get("chunk_params") or {}
         parent_vector_mode = str(chunk_params.get("parent_vector_mode", "mean")).lower()
 
-        children_of: Dict[str, list] = {}
-        parent_indices: Dict[str, int] = {}
+        children_of: dict[str, list] = {}
+        parent_indices: dict[str, int] = {}
         enabled = False
         for i, doc in enumerate(documents):
             chunk_id = doc.get("chunk_id", "") if isinstance(doc, dict) else ""
@@ -661,7 +662,7 @@ class EmbeddingDocumentService:
             "mean_parent_indices": mean_parent_indices,
         }
 
-    def _aggregate_parent_vectors(self, embeddings: list, pc_plan: Dict[str, Any]) -> None:
+    def _aggregate_parent_vectors(self, embeddings: list, pc_plan: dict[str, Any]) -> None:
         """mean 模式：用子块向量聚合生成父块向量（原地填充）"""
         for parent_chunk_id, parent_idx in pc_plan["parent_indices"].items():
             if parent_idx not in pc_plan["mean_parent_indices"]:
@@ -679,17 +680,17 @@ class EmbeddingDocumentService:
         self,
         preprocessed_docs: list,
         embeddings: list,
-        chunks_info_map: Dict[str, Any],
+        chunks_info_map: dict[str, Any],
         metadata_id: str,
         dimension: int,
-        tokenizer_path: Optional[str],
+        tokenizer_path: str | None,
         doc_id: str,
     ) -> list:
         """按原始顺序构建嵌入产物条目，并将子块 parent_id 重写为父块 embedding_id"""
         len(preprocessed_docs)
 
         # embedding_id 按序号确定，先建父 chunk_id → 父 embedding_id 映射
-        parent_embedding_ids: Dict[str, str] = {}
+        parent_embedding_ids: dict[str, str] = {}
         for i, doc in enumerate(preprocessed_docs, start=1):
             chunk_id = doc.get("chunk_id", "")
             info = chunks_info_map.get(chunk_id, {}) if chunk_id else {}
@@ -758,7 +759,7 @@ class EmbeddingDocumentService:
             self.logger.error("查询嵌入模型失败, 错误=%s", str(e))
             raise
 
-    def _load_loaded_document(self, file_id: str) -> Optional[Dict[str, Any]]:
+    def _load_loaded_document(self, file_id: str) -> dict[str, Any] | None:
         """加载已加载文档"""
         try:
             from foundation.utils.datahub.file_util import read_jsonl_file
@@ -786,10 +787,13 @@ class EmbeddingDocumentService:
             self.logger.error("查找已加载文档失败, 错误=%s", str(e))
             raise
 
-    def _load_chunked_document(self, chunk_file_id: str) -> Optional[Dict[str, Any]]:
+    def _load_chunked_document(self, chunk_file_id: str) -> dict[str, Any] | None:
         """加载已切块文档"""
         try:
-            from foundation.utils.datahub.file_util import read_jsonl_file, read_jsonl_metadata
+            from foundation.utils.datahub.file_util import (
+                read_jsonl_file,
+                read_jsonl_metadata,
+            )
             from foundation.utils.runtime_paths_util import CHUNK_DIR
 
             if not CHUNK_DIR.exists():

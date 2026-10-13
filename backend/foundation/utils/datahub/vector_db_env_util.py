@@ -5,17 +5,17 @@
 DB parameters 字段仅用于注册记录，不参与运行时配置。
 """
 import os
-from typing import Any, Dict, Optional, Union
+from typing import Any
 
 
-def _int_or_none(v: Optional[str]) -> Optional[int]:
+def _int_or_none(v: str | None) -> int | None:
     try:
         return int(v) if v is not None else None
     except (ValueError, TypeError):
         return None
 
 
-def _float_or_none(v: Optional[str]) -> Optional[Union[int, float]]:
+def _float_or_none(v: str | None) -> int | float | None:
     """支持整数和浮点数（如 MILVUS_TIMEOUT=0.5）。"""
     try:
         if v is None:
@@ -26,12 +26,12 @@ def _float_or_none(v: Optional[str]) -> Optional[Union[int, float]]:
         return None
 
 
-def _nonempty(v: Optional[str]) -> Optional[str]:
+def _nonempty(v: str | None) -> str | None:
     """结构性字段：None 或空串均视为未设置，返回 None。"""
     return v if v else None
 
 
-def build_vector_db_config(vector_db_name: str) -> Dict[str, Any]:
+def build_vector_db_config(vector_db_name: str) -> dict[str, Any]:
     """
     读取 .env 中已设置的向量数据库参数，构建策略所需的 config dict。
 
@@ -48,7 +48,7 @@ def build_vector_db_config(vector_db_name: str) -> Dict[str, Any]:
     name = vector_db_name.lower()
 
     if name == "milvus":
-        candidates: Dict[str, Any] = {
+        candidates: dict[str, Any] = {
             "host":       _nonempty(os.getenv("MILVUS_HOST")),
             "port":       _int_or_none(os.getenv("MILVUS_PORT")),
             "user":       os.getenv("MILVUS_USER"),        # 空串有效（清空凭据）

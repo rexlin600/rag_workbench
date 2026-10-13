@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 @dataclass
@@ -15,24 +15,24 @@ class RerankResult:
     rerank_rank: int
     score_delta: float
     rank_delta: int
-    metadata: Dict[str, Any] = field(default_factory=dict)
-    custom_fields: Dict[str, Any] = field(default_factory=dict)
-    provider_raw_data: Optional[Dict[str, Any]] = None
+    metadata: dict[str, Any] = field(default_factory=dict)
+    custom_fields: dict[str, Any] = field(default_factory=dict)
+    provider_raw_data: dict[str, Any] | None = None
 
 
 @dataclass
 class RerankResponse:
     """Rerank 响应模型"""
 
-    results: List[RerankResult]
+    results: list[RerankResult]
     total: int
     query: str
     model_used: str
     execution_time: float
     provider: str
-    recall_count: Optional[int] = None
-    rerank_count: Optional[int] = None
-    rerank_tokens: Optional[int] = None
-    metric_type: Optional[str] = None
-    vector_db_name: Optional[str] = None
-    search_latency_ms: Optional[float] = None
+    recall_count: int | None = None
+    rerank_count: int | None = None
+    rerank_tokens: int | None = None
+    metric_type: str | None = None
+    vector_db_name: str | None = None
+    search_latency_ms: float | None = None

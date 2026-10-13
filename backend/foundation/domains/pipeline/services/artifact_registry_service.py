@@ -14,7 +14,6 @@ from __future__ import annotations
 import logging
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 from sqlalchemy import delete as sa_delete
 from sqlalchemy import func, select
@@ -26,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 # 当前线程正在执行的流水线任务ID：runner 线程入口设置，
 # register_artifact_safely 读取它把产物登记回填到对应占位行
-current_job_id: ContextVar[Optional[str]] = ContextVar("pipeline_job_id", default=None)
+current_job_id: ContextVar[str | None] = ContextVar("pipeline_job_id", default=None)
 
 # 阶段 → metadata 行内阶段信息键 / 下游阶段
 STAGE_INFO_KEY = {
@@ -36,7 +35,7 @@ STAGE_INFO_KEY = {
     "graph": "graph",
     "graph_index": "graph_index",
 }
-DOWNSTREAM_STAGES: Dict[str, Tuple[str, ...]] = {
+DOWNSTREAM_STAGES: dict[str, tuple[str, ...]] = {
     "load": ("chunk", "embed"),
     "chunk": ("embed",),
     "embed": (),
@@ -45,14 +44,14 @@ DOWNSTREAM_STAGES: Dict[str, Tuple[str, ...]] = {
 }
 
 
-def _stat_file_size(file_path: Path) -> Optional[int]:
+def _stat_file_size(file_path: Path) -> int | None:
     try:
         return file_path.stat().st_size
     except OSError:
         return None
 
 
-def _extract_stage_fields(stage: str, metadata: Dict) -> Dict:
+def _extract_stage_fields(stage: str, metadata: dict) -> dict:
     """从 metadata 行提取阶段摘要字段（条目数 / 阶段标识 / 参数 / 耗时）"""
     info = metadata.get(STAGE_INFO_KEY.get(stage, "")) or {}
     if not isinstance(info, dict):
@@ -82,11 +81,11 @@ def _extract_stage_fields(stage: str, metadata: Dict) -> Dict:
 
 
 def register_artifact_safely(
-    session: Optional[Session],
+    session: Session | None,
     stage: str,
-    metadata: Dict,
+    metadata: dict,
     file_path: Path,
-    upstream_artifact_id: Optional[str] = None,
+    upstream_artifact_id: str | None = None,
 ) -> None:
     """
     产物写盘后的登记入口：登记失败只告警不回滚主流程。
@@ -120,7 +119,7 @@ def insert_processing_placeholder_safely(
     stage: str,
     job_id: str,
     label: str = "",
-    stage_params: Optional[Dict] = None,
+    stage_params: dict | None = None,
 ) -> None:
     """
     任务提交时插入 processing 占位行（自建会话）。
@@ -162,7 +161,7 @@ def fail_placeholder_safely(job_id: str, error_message: str) -> None:
         sync_db.close()
 
 
-def with_registry(fn, session: Optional[Session] = None):
+def with_registry(fn, session: Session | None = None):
     """
     以登记服务执行同步操作 fn(registry)。
 
@@ -180,7 +179,7 @@ def with_registry(fn, session: Optional[Session] = None):
         sync_db.close()
 
 
-def backfill_artifacts_from_dirs(dirs: Optional[Dict[str, Path]] = None) -> int:
+def backfill_artifacts_from_dirs(dirs: dict[str, Path] | None = None) -> int:
     """
     启动回填入口：扫描三个产物目录，为未登记的存量文件补登记（幂等）。
 
@@ -209,14 +208,14 @@ class ArtifactRegistryService:
     # ---------- 查询 ----------
 
     def find_by_artifact_id(
-        self, artifact_id: str, stage: Optional[str] = None
-    ) -> Optional[PipelineArtifact]:
+        self, artifact_id: str, stage: str | None = None
+    ) -> PipelineArtifact | None:
         stmt = select(PipelineArtifact).where(PipelineArtifact.artifact_id == artifact_id)
         if stage:
             stmt = stmt.where(PipelineArtifact.stage == stage)
         return self.session.execute(stmt).scalars().first()
 
-    def find_latest_load_by_doc_id(self, doc_id: str) -> Optional[PipelineArtifact]:
+    def find_latest_load_by_doc_id(self, doc_id: str) -> PipelineArtifact | None:
         """按源文档ID取最新加载产物（加载详情/下游溯源入口）"""
         stmt = (
             select(PipelineArtifact)
@@ -229,8 +228,8 @@ class ArtifactRegistryService:
         return self.session.execute(stmt).scalars().first()
 
     def list_paginated(
-        self, stage: str, page: int = 1, page_size: int = 20, search: Optional[str] = None
-    ) -> Tuple[List[PipelineArtifact], int]:
+        self, stage: str, page: int = 1, page_size: int = 20, search: str | None = None
+    ) -> tuple[list[PipelineArtifact], int]:
         """分页查询某阶段产物（按登记时间倒序），search 按文档名过滤"""
         stmt = select(PipelineArtifact).where(PipelineArtifact.stage == stage)
         if search:
@@ -246,8 +245,8 @@ class ArtifactRegistryService:
         return list(rows), int(total or 0)
 
     def list_documents_paginated(
-        self, stage: str, page: int = 1, page_size: int = 20, search: Optional[str] = None
-    ) -> Tuple[List[PipelineArtifact], int]:
+        self, stage: str, page: int = 1, page_size: int = 20, search: str | None = None
+    ) -> tuple[list[PipelineArtifact], int]:
         """按 doc_id 去重后的分页（每份文档取最新产物）——构建页「以文档为标准」。
 
         用 group_by(doc_id)+max(id) 实现，兼容 SQLite/PG（不用 DISTINCT ON）。
@@ -283,9 +282,9 @@ class ArtifactRegistryService:
         by_id = {r.id: r for r in rows}
         return [by_id[i] for i in ids if i in by_id], total
 
-    def count_downstream(self, artifact: PipelineArtifact) -> Dict[str, int]:
+    def count_downstream(self, artifact: PipelineArtifact) -> dict[str, int]:
         """统计同源文档的下游产物数量（引用完整性校验依据）"""
-        counts: Dict[str, int] = {}
+        counts: dict[str, int] = {}
         for downstream in DOWNSTREAM_STAGES.get(artifact.stage, ()):
             stmt = (
                 select(func.count())
@@ -304,9 +303,9 @@ class ArtifactRegistryService:
     def _apply_metadata(
         row: PipelineArtifact,
         stage: str,
-        metadata: Dict,
+        metadata: dict,
         file_path: Path,
-        upstream_artifact_id: Optional[str],
+        upstream_artifact_id: str | None,
     ) -> None:
         """把产物 metadata 行填充到登记行（register 与占位行回填共用）"""
         row.stage = stage
@@ -325,9 +324,9 @@ class ArtifactRegistryService:
     def register(
         self,
         stage: str,
-        metadata: Dict,
+        metadata: dict,
         file_path: Path,
-        upstream_artifact_id: Optional[str] = None,
+        upstream_artifact_id: str | None = None,
     ) -> PipelineArtifact:
         """
         产物写盘成功后登记（按 artifact_id / file_path 幂等 upsert）
@@ -365,7 +364,7 @@ class ArtifactRegistryService:
         stage: str,
         job_id: str,
         label: str = "",
-        stage_params: Optional[Dict] = None,
+        stage_params: dict | None = None,
     ) -> PipelineArtifact:
         """插入 processing 占位行（任务提交时立即可见于列表页）"""
         row = PipelineArtifact(
@@ -384,9 +383,9 @@ class ArtifactRegistryService:
         self,
         job_id: str,
         stage: str,
-        metadata: Dict,
+        metadata: dict,
         file_path: Path,
-        upstream_artifact_id: Optional[str] = None,
+        upstream_artifact_id: str | None = None,
     ) -> bool:
         """
         任务完成后回填占位行。返回是否原地回填；False 时调用方走 register 兜底。
@@ -443,7 +442,7 @@ class ArtifactRegistryService:
 
     def delete(
         self, artifact: PipelineArtifact, cascade: bool = False
-    ) -> Tuple[bool, str, int]:
+    ) -> tuple[bool, str, int]:
         """
         删除产物：删文件 + 删登记行。
 
@@ -493,7 +492,7 @@ class ArtifactRegistryService:
 
     # ---------- 存量回填 ----------
 
-    def backfill_dirs(self, dirs: Dict[str, Path]) -> int:
+    def backfill_dirs(self, dirs: dict[str, Path]) -> int:
         """
         扫描各阶段产物目录，为未登记的存量文件补登记（幂等）。
 

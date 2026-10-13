@@ -2,22 +2,21 @@
 JSONLLoader 加载器实现
 """
 
-from typing import List
 
 from langchain_community.document_loaders import JSONLoader as LangChainJSONLoader
 
-from foundation.engine.loader.base import BaseLoader
 from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
+from foundation.engine.loader.base import BaseLoader
 
 
 class JSONLLoader(BaseLoader):
     """JSONLLoader 加载器 - 使用 langchain_community.document_loaders.JSONLoader 并设置 json_lines=True"""
 
     @classmethod
-    def file_types(cls) -> List[str]:
+    def file_types(cls) -> list[str]:
         return [".jsonl"]
 
-    def _load_impl(self, file_path: str, **kwargs) -> List[Document]:
+    def _load_impl(self, file_path: str, **kwargs) -> list[Document]:
         """
         加载JSONL文档的具体实现
 

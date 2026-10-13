@@ -1,6 +1,5 @@
 """Tavily WebSearch 策略（使用 httpx，不依赖 tavily-python SDK）"""
 import logging
-from typing import List
 
 import httpx
 
@@ -14,7 +13,7 @@ TAVILY_SEARCH_URL = "https://api.tavily.com/search"
 class TavilySearchStrategy(AbstractWebSearchStrategy):
     """Tavily Search API 策略"""
 
-    async def search(self, query: str, max_results: int = 5) -> List[WebSearchResult]:
+    async def search(self, query: str, max_results: int = 5) -> list[WebSearchResult]:
         api_key = getattr(self.config, "api_key", "")
         if not api_key:
             logger.warning("[Tavily] api_key 未配置，跳过搜索")

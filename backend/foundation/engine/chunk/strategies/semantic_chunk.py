@@ -7,10 +7,11 @@
 - embed_fn 签名：(texts: list[str]) -> list[list[float]]
 """
 
-from typing import Any, Callable, Dict, List, Optional
+from collections.abc import Callable
+from typing import Any
 
-from foundation.engine.chunk.base import BaseChunkStrategy
 from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
+from foundation.engine.chunk.base import BaseChunkStrategy
 
 
 class LangChainEmbeddingsAdapter:
@@ -20,7 +21,7 @@ class LangChainEmbeddingsAdapter:
     将系统的嵌入策略或 embed_fn 适配为 LangChain 需要的 Embeddings 接口
     """
 
-    def __init__(self, embed_fn: Callable[[List[str]], List[List[float]]], dimension: int = 768):
+    def __init__(self, embed_fn: Callable[[list[str]], list[list[float]]], dimension: int = 768):
         """
         初始化适配器
 
@@ -31,7 +32,7 @@ class LangChainEmbeddingsAdapter:
         self._embed_fn = embed_fn
         self.dimension = dimension
 
-    def embed_documents(self, texts: List[str]) -> List[List[float]]:
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
         """
         批量嵌入文档（LangChain Embeddings 接口要求）
 
@@ -43,7 +44,7 @@ class LangChainEmbeddingsAdapter:
         """
         return self._embed_fn(texts)
 
-    def embed_query(self, text: str) -> List[float]:
+    def embed_query(self, text: str) -> list[float]:
         """
         嵌入查询文本（LangChain Embeddings 接口要求）
 
@@ -57,7 +58,7 @@ class LangChainEmbeddingsAdapter:
         return results[0] if results else []
 
 
-def _build_embed_fn_from_model_name(embedding_model_code: str) -> Callable[[List[str]], List[List[float]]]:
+def _build_embed_fn_from_model_name(embedding_model_code: str) -> Callable[[list[str]], list[list[float]]]:
     """
     通过模型名称从 doc_studio 的工厂构建同步 embed_fn
 
@@ -74,7 +75,7 @@ def _build_embed_fn_from_model_name(embedding_model_code: str) -> Callable[[List
     strategy = EmbeddingStrategyFactory.get_strategy_by_model_name(embedding_model_code)
     dimension = strategy.dimensions[0] if strategy.dimensions else 768
 
-    def _sync_embed(texts: List[str]) -> List[List[float]]:
+    def _sync_embed(texts: list[str]) -> list[list[float]]:
         return strategy.embed_batch(texts, dimension)
 
     return _sync_embed
@@ -83,7 +84,7 @@ def _build_embed_fn_from_model_name(embedding_model_code: str) -> Callable[[List
 class SemanticChunk(BaseChunkStrategy):
     """语义切块策略 - 基于语义相似度进行智能切块"""
 
-    def _chunk_impl(self, documents: List[Document], **kwargs) -> List[Document]:
+    def _chunk_impl(self, documents: list[Document], **kwargs) -> list[Document]:
         """
         语义切块的具体实现
 
@@ -103,8 +104,8 @@ class SemanticChunk(BaseChunkStrategy):
             List[Document]: 切块后的文档列表
         """
         # 1. 获取 embed_fn（优先）或 embedding_model
-        embed_fn: Optional[Callable] = kwargs.get("embed_fn")
-        embedding_model_code: Optional[str] = kwargs.get("embedding_model")
+        embed_fn: Callable | None = kwargs.get("embed_fn")
+        embedding_model_code: str | None = kwargs.get("embedding_model")
         embedding_dimension: int = int(kwargs.get("embedding_dimension", 768))
 
         if embed_fn is None and not embedding_model_code:
@@ -157,7 +158,7 @@ class SemanticChunk(BaseChunkStrategy):
         embeddings_adapter = LangChainEmbeddingsAdapter(embed_fn, dimension=embedding_dimension)
 
         # 7. 创建 SemanticChunker 实例
-        splitter_kwargs: Dict[str, Any] = {
+        splitter_kwargs: dict[str, Any] = {
             "embeddings": embeddings_adapter,
             "breakpoint_threshold_type": breakpoint_threshold_type,
         }

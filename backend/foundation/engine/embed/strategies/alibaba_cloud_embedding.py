@@ -5,13 +5,13 @@ Alibaba Cloud 嵌入策略实现
 
 import os
 import random
-import requests
 import ssl
 import threading
 import time
+from collections.abc import Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
-from typing import Dict, Iterator, List, Optional, Tuple
 
+import requests
 from requests.exceptions import (
     ConnectionError,
     RequestException,
@@ -94,7 +94,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
         self._embed_started_at = 0.0
         self._completed_items = 0
         self._retry_count = 0
-        self.last_batch_metrics: Dict[str, float | int] = {}
+        self.last_batch_metrics: dict[str, float | int] = {}
 
     def _read_non_negative_int(self, key: str, env_name: str, default: int) -> int:
         raw = self.model_config.get(key, os.getenv(env_name))
@@ -246,7 +246,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
 
         return False
 
-    def _embed_impl(self, text: str, dimension: int) -> List[float]:
+    def _embed_impl(self, text: str, dimension: int) -> list[float]:
         if not self.client:
             raise RuntimeError(
                 "Alibaba Cloud 客户端未初始化，请设置环境变量：\n"
@@ -306,7 +306,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                 if self._is_retryable_error(e) and attempt < self.max_retries:
                     self._reset_shared_session_after_transport_error()
                     self.logger.warning(
-                        f"网络错误（{type(e).__name__}），{delay}秒后重试（第 {attempt + 1}/{self.max_retries} 次）: {str(e)}"
+                        f"网络错误（{type(e).__name__}），{delay}秒后重试（第 {attempt + 1}/{self.max_retries} 次）: {e!s}"
                     )
                     time.sleep(delay)
                     delay *= self.retry_backoff
@@ -316,14 +316,14 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                         raise
                     else:
                         self.logger.error("达到最大重试次数，嵌入失败 错误=%s", e)
-                        raise ValueError(f"生成向量嵌入失败（已重试 {self.max_retries} 次）: {str(e)}") from None
+                        raise ValueError(f"生成向量嵌入失败（已重试 {self.max_retries} 次）: {e!s}") from None
 
         if last_error:
-            raise ValueError(f"生成向量嵌入失败: {str(last_error)}")
+            raise ValueError(f"生成向量嵌入失败: {last_error!s}")
         else:
             raise ValueError("生成向量嵌入失败：未知错误")
 
-    def _get_retry_after(self, response) -> Optional[float]:
+    def _get_retry_after(self, response) -> float | None:
         """P2: 从响应头读取服务端建议的等待秒数，无则返回 None"""
         headers = getattr(response, 'headers', None) or {}
         for key in ('Retry-After', 'retry-after', 'x-dashscope-reset-requests'):
@@ -336,8 +336,8 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
         return None
 
     def _process_single_batch(
-        self, batch: List[str], batch_index: int, dimension: int
-    ) -> List[List[float]]:
+        self, batch: list[str], batch_index: int, dimension: int
+    ) -> list[list[float]]:
         if not self.client:
             raise RuntimeError(
                 "Alibaba Cloud 客户端未初始化，请设置环境变量：\n"
@@ -462,11 +462,11 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                         raise
                     else:
                         self.logger.error("批次 %s 达到最大重试次数，批量嵌入失败 错误=%s", batch_num, e)
-                        raise ValueError(f"批量生成向量嵌入失败（批次 {batch_num}，已重试 {self.max_retries} 次）: {str(e)}") from None
+                        raise ValueError(f"批量生成向量嵌入失败（批次 {batch_num}，已重试 {self.max_retries} 次）: {e!s}") from None
 
         raise ValueError(f"批次 {batch_num} 处理失败：未知错误")
 
-    def embed_batch(self, texts: List[str], dimension: int) -> List[List[float]]:
+    def embed_batch(self, texts: list[str], dimension: int) -> list[list[float]]:
         if not self.client:
             raise RuntimeError(
                 "Alibaba Cloud 客户端未初始化，请设置环境变量：\n"
@@ -485,8 +485,8 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
         return all_embeddings
 
     def embed_batch_stream(
-        self, texts: List[str], dimension: int
-    ) -> Iterator[Tuple[int, int, List[List[float]]]]:
+        self, texts: list[str], dimension: int
+    ) -> Iterator[tuple[int, int, list[list[float]]]]:
         """子批粒度流式嵌入：按 as_completed 乱序到达推进度。"""
         if not self.client:
             raise RuntimeError(
@@ -499,19 +499,19 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
 
         self._reset_metrics()
 
-        def sub_batches() -> Iterator[Tuple[int, int, int, List[str]]]:
+        def sub_batches() -> Iterator[tuple[int, int, int, list[str]]]:
             for batch_index, start in enumerate(range(0, len(texts), self.api_batch_size)):
                 end = min(start + self.api_batch_size, len(texts))
                 yield start, end, batch_index, texts[start:end]
 
-        def process_with_latency(batch: List[str], batch_index: int) -> Tuple[List[List[float]], float]:
+        def process_with_latency(batch: list[str], batch_index: int) -> tuple[list[list[float]], float]:
             started_at = time.monotonic()
             embeddings = self._process_single_batch(batch, batch_index, dimension)
             return embeddings, (time.monotonic() - started_at) * 1000
 
         batch_iter = iter(sub_batches())
         with ThreadPoolExecutor(max_workers=self.concurrent_threads) as executor:
-            pending: Dict[Future, Tuple[int, int]] = {}
+            pending: dict[Future, tuple[int, int]] = {}
 
             def submit_next() -> bool:
                 try:

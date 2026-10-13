@@ -5,7 +5,7 @@
 避免模块加载时的性能开销。
 """
 
-from typing import Any, Dict, List, Optional, Type, Union
+from typing import Any
 
 from foundation.domains.pipeline.schemas.dto.load_config_dto import LoaderConfig
 
@@ -16,7 +16,7 @@ class LoaderFactory:
     """加载器工厂类，负责创建和管理加载器实例"""
 
     # 加载器注册表：loader_id -> LoaderClass
-    _loader_registry: Optional[Dict[str, Type[BaseLoader]]] = None
+    _loader_registry: dict[str, type[BaseLoader]] | None = None
 
     @classmethod
     def _init_registry(cls) -> None:
@@ -67,7 +67,7 @@ class LoaderFactory:
         }
 
     @classmethod
-    def get_loaders_for_extension(cls, extension: str) -> List[str]:
+    def get_loaders_for_extension(cls, extension: str) -> list[str]:
         """
         获取支持指定扩展名的所有加载器ID
 
@@ -99,7 +99,7 @@ class LoaderFactory:
 
     @classmethod
     def create(
-        cls, loader_id: str, loader_config: Union[LoaderConfig, Dict[str, Any]]
+        cls, loader_id: str, loader_config: LoaderConfig | dict[str, Any]
     ) -> BaseLoader:
         """
         创建加载器实例
@@ -132,7 +132,7 @@ class LoaderFactory:
         return loader_class(loader_id, config_model)
 
     @classmethod
-    def get_loader_class(cls, loader_id: str) -> Optional[Type[BaseLoader]]:
+    def get_loader_class(cls, loader_id: str) -> type[BaseLoader] | None:
         """
         获取加载器类（不创建实例）
 
@@ -146,7 +146,7 @@ class LoaderFactory:
         return cls._loader_registry.get(loader_id)
 
     @classmethod
-    def list_loaders(cls) -> List[str]:
+    def list_loaders(cls) -> list[str]:
         """
         列出所有已注册的加载器ID
 

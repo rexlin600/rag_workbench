@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 import threading
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 # 内置默认向量库的保留标识（cfg_vector_database 的 provider / vector_db_name）
 BUILTIN_POSTGRES_PROVIDER = "PostgreSQL"
@@ -34,14 +34,14 @@ _FIELD_DEFAULTS = {
 }
 
 
-def _field(name: str, **kw: Any) -> Dict[str, Any]:
+def _field(name: str, **kw: Any) -> dict[str, Any]:
     """字段 schema，缺省值对齐 WeKnora 的 VectorStoreFieldInfo。"""
     field = {"name": name, **_FIELD_DEFAULTS}
     field.update(kw)
     return field
 
 
-def _builtin_types() -> List[Dict[str, Any]]:
+def _builtin_types() -> list[dict[str, Any]]:
     return [
         {
             "type": "postgresql",
@@ -67,7 +67,7 @@ def _builtin_types() -> List[Dict[str, Any]]:
     ]
 
 
-def _weknora_types() -> List[Dict[str, Any]]:
+def _weknora_types() -> list[dict[str, Any]]:
     """对齐 WeKnora GetVectorStoreTypes 的类型清单（剔除 Chroma）。"""
     return [
         {
@@ -234,16 +234,16 @@ class VectorStoreCatalogService:
     """向量数据库类型目录（进程内单例，数据为常量）。"""
 
     def __init__(self) -> None:
-        self._types: List[Dict[str, Any]] = _builtin_types() + _weknora_types()
-        self._by_type: Dict[str, Dict[str, Any]] = {t["type"]: t for t in self._types}
+        self._types: list[dict[str, Any]] = _builtin_types() + _weknora_types()
+        self._by_type: dict[str, dict[str, Any]] = {t["type"]: t for t in self._types}
 
-    def list_types(self, include_builtin: bool = True) -> List[Dict[str, Any]]:
+    def list_types(self, include_builtin: bool = True) -> list[dict[str, Any]]:
         """类型清单（目录顺序：内置默认在前）。"""
         if include_builtin:
             return [dict(t) for t in self._types]
         return [dict(t) for t in self._types if not t.get("builtin")]
 
-    def get_type(self, type_name: Optional[str]) -> Optional[Dict[str, Any]]:
+    def get_type(self, type_name: str | None) -> dict[str, Any] | None:
         if not type_name:
             return None
         return self._by_type.get(type_name.strip().lower())
@@ -255,11 +255,11 @@ class VectorStoreCatalogService:
             and (vector_db_name or "").strip().lower() == BUILTIN_POSTGRES_DB_NAME.lower()
         )
 
-    def is_removed_type(self, type_name: Optional[str]) -> bool:
+    def is_removed_type(self, type_name: str | None) -> bool:
         return (type_name or "").strip().lower() in REMOVED_TYPES
 
 
-_SERVICE: Optional[VectorStoreCatalogService] = None
+_SERVICE: VectorStoreCatalogService | None = None
 _LOCK = threading.Lock()
 
 

@@ -4,19 +4,20 @@
 """
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.ai_config.models.prompt_template import PromptTemplate
-from foundation.domains.qa.models.qa_config_defaults import QAConfigDefaults
 from foundation.domains.ai_config.services.llm_config_service import LLMConfigService
-from foundation.domains.qa.services.qa_config_resolver import invalidate_qa_config_cache
 from foundation.domains.ai_config.services.required_prompt_template_service import (
     require_prompt_template,
 )
-from foundation.domains.ai_config.services.rerank_config_service import RerankConfigService
+from foundation.domains.ai_config.services.rerank_config_service import (
+    RerankConfigService,
+)
+from foundation.domains.qa.models.qa_config_defaults import QAConfigDefaults
 from foundation.domains.qa.schemas.dto.qa_config_sections_dto import (
     AnswerLLMConfig,
     EvalLLMConfig,
@@ -24,6 +25,7 @@ from foundation.domains.qa.schemas.dto.qa_config_sections_dto import (
     IntentLLMConfig,
     RetrievalConfig,
 )
+from foundation.domains.qa.services.qa_config_resolver import invalidate_qa_config_cache
 from foundation.services.base_service import BaseService
 
 logger = logging.getLogger(__name__)
@@ -35,7 +37,7 @@ class QAConfigDefaultsService(BaseService):
     def __init__(self, session: AsyncSession):
         super().__init__(session)
 
-    async def _get_active_record(self) -> Optional[QAConfigDefaults]:
+    async def _get_active_record(self) -> QAConfigDefaults | None:
         stmt = select(QAConfigDefaults)
         stmt = self.filter_not_deleted(stmt, QAConfigDefaults)
         stmt = stmt.where(QAConfigDefaults.is_active).order_by(
@@ -45,7 +47,7 @@ class QAConfigDefaultsService(BaseService):
         return result.scalar_one_or_none()
 
     @staticmethod
-    def _sanitize_fast_llm_config(raw: Dict[str, Any]) -> Dict[str, Any]:
+    def _sanitize_fast_llm_config(raw: dict[str, Any]) -> dict[str, Any]:
         if not raw:
             return {}
         sanitized = dict(raw)
@@ -54,22 +56,22 @@ class QAConfigDefaultsService(BaseService):
         return sanitized
 
     @staticmethod
-    def _sanitize_scene_config(raw: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    def _sanitize_scene_config(raw: dict[str, Any] | None) -> dict[str, Any] | None:
         if not raw:
             return None
         return dict(raw)
 
     @staticmethod
-    def _merge_section(base: Dict[str, Any], patch: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    def _merge_section(base: dict[str, Any], patch: dict[str, Any] | None) -> dict[str, Any]:
         if patch is None:
             return dict(base or {})
         return {**(base or {}), **patch}
 
     def _parse_sections(
         self,
-        answer_llm_config: Dict[str, Any],
-        retrieval_config: Dict[str, Any],
-        fast_llm_config: Optional[Dict[str, Any]] = None,
+        answer_llm_config: dict[str, Any],
+        retrieval_config: dict[str, Any],
+        fast_llm_config: dict[str, Any] | None = None,
     ):
         answer_llm = AnswerLLMConfig.model_validate(answer_llm_config or {})
         fast = fast_llm_config or {}
@@ -92,7 +94,7 @@ class QAConfigDefaultsService(BaseService):
 
     @staticmethod
     def _parse_graph_extract(
-        fast_llm_config: Optional[Dict[str, Any]],
+        fast_llm_config: dict[str, Any] | None,
     ) -> GraphExtractLLMConfig:
         """解析图谱抽取场景（fast_llm_config.graph_extract），缺省返回空配置。"""
         fast = fast_llm_config or {}
@@ -103,9 +105,9 @@ class QAConfigDefaultsService(BaseService):
         answer_llm: AnswerLLMConfig,
         intent_llm: IntentLLMConfig,
         retrieval: RetrievalConfig,
-        fast_llm_config: Optional[Dict[str, Any]] = None,
-        eval_llm: Optional[EvalLLMConfig] = None,
-        graph_extract: Optional[GraphExtractLLMConfig] = None,
+        fast_llm_config: dict[str, Any] | None = None,
+        eval_llm: EvalLLMConfig | None = None,
+        graph_extract: GraphExtractLLMConfig | None = None,
     ) -> None:
         llm_svc = LLMConfigService(self.session)
         rerank_svc = RerankConfigService(self.session)
@@ -191,7 +193,7 @@ class QAConfigDefaultsService(BaseService):
                 raise ValueError("未找到或未启用 Rerank 配置")
 
     @staticmethod
-    def _scene_as_dict(scene: Any) -> Optional[Dict[str, Any]]:
+    def _scene_as_dict(scene: Any) -> dict[str, Any] | None:
         if not scene:
             return None
         if isinstance(scene, dict):
@@ -203,9 +205,9 @@ class QAConfigDefaultsService(BaseService):
     @classmethod
     def _resolve_rewrite_scene(
         cls,
-        config: Optional[QAConfigDefaults],
-        config_data: Dict[str, Any],
-    ) -> Optional[Dict[str, Any]]:
+        config: QAConfigDefaults | None,
+        config_data: dict[str, Any],
+    ) -> dict[str, Any] | None:
         if "rewrite_scene" in config_data:
             return cls._scene_as_dict(config_data.get("rewrite_scene"))
         if config is not None and getattr(config, "rewrite_scene", None):
@@ -214,18 +216,18 @@ class QAConfigDefaultsService(BaseService):
         return cls._scene_as_dict(retrieval.get("rewrite_scene") if isinstance(retrieval, dict) else None)
 
     @staticmethod
-    def _assert_required_rewrite_scene(scene: Optional[Dict[str, Any]]) -> None:
+    def _assert_required_rewrite_scene(scene: dict[str, Any] | None) -> None:
         if not scene or not scene.get("enabled") or not scene.get("llm_config_id"):
             raise ValueError("规划检索：必须启用并选择规划模型")
 
     @staticmethod
-    def _assert_required_knowledge_base(binding: Optional[Dict[str, Any]]) -> None:
+    def _assert_required_knowledge_base(binding: dict[str, Any] | None) -> None:
         if not binding:
             raise ValueError("必须绑定默认知识库")
 
     async def _normalize_knowledge_base(
-        self, raw: Optional[Dict[str, Any]]
-    ) -> Optional[Dict[str, Any]]:
+        self, raw: dict[str, Any] | None
+    ) -> dict[str, Any] | None:
         if raw is None:
             return None
         required = {"provider", "vector_db_name", "collection_name", "embedding_config_id"}
@@ -234,8 +236,8 @@ class QAConfigDefaultsService(BaseService):
         return dict(raw)
 
     async def _check_parent_context_warning(
-        self, retrieval: Any, knowledge_base: Optional[Dict[str, Any]]
-    ) -> Optional[str]:
+        self, retrieval: Any, knowledge_base: dict[str, Any] | None
+    ) -> str | None:
         """父块上下文注入与集合父子切块声明的一致性软检查（只提示，不拦截保存）。
 
         集合未声明父子切块时开启注入，检索会注入 chunk_level='child' 过滤，
@@ -269,7 +271,7 @@ class QAConfigDefaultsService(BaseService):
             f"建议关闭父块上下文注入，或用父子切块策略重新入库后再开启。"
         )
 
-    async def get_active_config(self) -> Optional[Dict[str, Any]]:
+    async def get_active_config(self) -> dict[str, Any] | None:
         """
         获取当前激活的配置
 
@@ -317,7 +319,7 @@ class QAConfigDefaultsService(BaseService):
                 except ValueError:
                     rerank_model = None
 
-            warnings: List[str] = []
+            warnings: list[str] = []
             parent_context_warning = await self._check_parent_context_warning(
                 retrieval, getattr(config, "knowledge_base", None)
             )
@@ -382,7 +384,7 @@ class QAConfigDefaultsService(BaseService):
             logger.error("获取激活配置失败 错误=%s", e)
             raise
 
-    async def update_config(self, config_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    async def update_config(self, config_data: dict[str, Any]) -> dict[str, Any] | None:
         """
         更新激活的配置
 
@@ -460,6 +462,13 @@ class QAConfigDefaultsService(BaseService):
             merged_fast["eval"] = eval_llm.model_dump()
             merged_fast["graph_extract"] = graph_extract.model_dump()
 
+            # G5 问答模版存储在 answer_llm_config.presets JSONB；AnswerLLMConfig
+            # 读取时整体弹出 presets，回写时须保留原键，避免 PUT /qa/config 静默清空模版
+            preserved_presets = base_answer.get("presets")
+            answer_llm_dict = answer_llm.model_dump()
+            if preserved_presets is not None:
+                answer_llm_dict["presets"] = preserved_presets
+
             if config:
                 if "name" in config_data:
                     config.name = config_data["name"]
@@ -468,7 +477,7 @@ class QAConfigDefaultsService(BaseService):
                 if "is_active" in config_data:
                     config.is_active = config_data["is_active"]
 
-                config.answer_llm_config = answer_llm.model_dump()
+                config.answer_llm_config = answer_llm_dict
                 config.fast_llm_config = merged_fast
                 config.retrieval_config = retrieval.model_dump()
                 if "rewrite_scene" in config_data:
@@ -478,7 +487,7 @@ class QAConfigDefaultsService(BaseService):
                 config = QAConfigDefaults(
                     name=config_data.get("name") or "默认配置",
                     description=config_data.get("description"),
-                    answer_llm_config=answer_llm.model_dump(),
+                    answer_llm_config=answer_llm_dict,
                     fast_llm_config=merged_fast,
                     retrieval_config=retrieval.model_dump(),
                     rewrite_scene=rewrite_scene,
@@ -501,7 +510,7 @@ class QAConfigDefaultsService(BaseService):
             logger.error("[QA配置] 更新配置失败 错误=%s", e)
             raise
 
-    async def delete_config(self, config_id: int) -> Dict[str, Any]:
+    async def delete_config(self, config_id: int) -> dict[str, Any]:
         """
         软删除配置
 
@@ -534,7 +543,7 @@ class QAConfigDefaultsService(BaseService):
             logger.error("删除配置失败 错误=%s", e)
             raise
 
-    async def restore_config(self, config_id: int) -> Dict[str, Any]:
+    async def restore_config(self, config_id: int) -> dict[str, Any]:
         """
         恢复已删除的配置
 

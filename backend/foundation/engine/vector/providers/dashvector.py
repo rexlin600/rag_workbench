@@ -4,7 +4,7 @@ DashVector 向量存储策略
 import logging
 import os
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from foundation.engine.sparse_encoder import get_dashvector_sparse_encoder
 from foundation.engine.vector.base import (
@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
     """DashVector 向量存储策略"""
 
-    def __init__(self, provider_config: Dict[str, Any]):
+    def __init__(self, provider_config: dict[str, Any]):
         super().__init__(provider_config)
         try:
             import dashvector
@@ -34,7 +34,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
         self.client = self._init_client()
         # collection_name -> 稠密维度缓存，避免 sparse_search 每次都发一次 describe() 请求。
         # 维度在集合生命周期内不会变化，命中缓存后与旧实现相比不增加额外 RPC。
-        self._dense_dimension_cache: Dict[str, int] = {}
+        self._dense_dimension_cache: dict[str, int] = {}
 
     def _init_client(self):
         """初始化 DashVector 客户端 - 复用 collection 策略的初始化模式"""
@@ -72,7 +72,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
     def batch_insert_vectors(
         self,
         collection_name: str,
-        vectors: List[Dict[str, Any]],
+        vectors: list[dict[str, Any]],
         dimension: int,
         enable_hybrid_search: bool = False,
     ) -> int:
@@ -116,7 +116,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                 # 创建 Doc — legacy 单稀疏模式（DashVector 服务端禁止 1+1 多向量集合）
                 # 不论 hybrid 与否，集合 schema 都是单稠密；hybrid 仅靠 metric=dotproduct
                 # 与 Doc.sparse_vector 字段实现稠密+稀疏检索。
-                doc_kwargs: Dict[str, Any] = {
+                doc_kwargs: dict[str, Any] = {
                     "id": doc_id,
                     "vector": embedding,
                     "fields": fields,
@@ -148,15 +148,15 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
 
         except Exception as e:
             logger.error("DashVector 批量插入失败 错误=%s", e, exc_info=True)
-            raise RuntimeError(f"DashVector 批量插入失败: {str(e)}") from None
+            raise RuntimeError(f"DashVector 批量插入失败: {e!s}") from None
 
     def query_vectors(
         self,
         collection_name: str,
         page: int = 1,
         page_size: int = 20,
-        expr: Optional[str] = None,
-        output_fields: Optional[List[str]] = None
+        expr: str | None = None,
+        output_fields: list[str] | None = None
     ) -> VectorDataListResponse:
         """
         查询向量数据
@@ -180,7 +180,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
         self,
         collection_name: str,
         vector_id: str
-    ) -> Optional[VectorDataQueryResult]:
+    ) -> VectorDataQueryResult | None:
         """
         根据 ID 获取向量数据
 
@@ -260,12 +260,12 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             # 如果文档不存在，返回 None 而不是抛出异常
             if "not found" in str(e).lower() or "不存在" in str(e):
                 return None
-            raise RuntimeError(f"DashVector 根据 ID 查询向量失败: {str(e)}") from None
+            raise RuntimeError(f"DashVector 根据 ID 查询向量失败: {e!s}") from None
 
     def delete_vectors(
         self,
         collection_name: str,
-        ids: List[str]
+        ids: list[str]
     ) -> int:
         """删除向量数据 - DashVector 暂不支持批量删除"""
         raise NotImplementedError("DashVector 暂不支持批量删除向量数据功能")
@@ -273,10 +273,10 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
     def similarity_search(
         self,
         collection_name: str,
-        query_vector: List[float],
+        query_vector: list[float],
         top_k: int = 10,
-        expr: Optional[str] = None,
-        output_fields: Optional[List[str]] = None,
+        expr: str | None = None,
+        output_fields: list[str] | None = None,
         **search_params: Any
     ) -> VectorSearchResponse:
         """
@@ -389,7 +389,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
 
         except Exception as e:
             logger.error("DashVector 向量检索失败 错误=%s", e, exc_info=True)
-            raise RuntimeError(f"DashVector 向量检索失败: {str(e)}") from None
+            raise RuntimeError(f"DashVector 向量检索失败: {e!s}") from None
 
 
 class DashVectorSearchStrategy(DashVectorVectorStoreStrategy):
@@ -398,7 +398,7 @@ class DashVectorSearchStrategy(DashVectorVectorStoreStrategy):
     补充集合列举、能力声明、按业务键反查与混合/稀疏检索。
     """
 
-    def list_collections(self, page: int = 1, page_size: int = 20) -> List[CollectionInfo]:
+    def list_collections(self, page: int = 1, page_size: int = 20) -> list[CollectionInfo]:
         """获取 DashVector 集合列表"""
         try:
             resp = self.client.list()
@@ -446,8 +446,8 @@ class DashVectorSearchStrategy(DashVectorVectorStoreStrategy):
     def get_vectors_by_doc_ids(
         self,
         collection_name: str,
-        doc_ids: List[str],
-    ) -> Dict[str, VectorDataQueryResult]:
+        doc_ids: list[str],
+    ) -> dict[str, VectorDataQueryResult]:
         """批量取回文档：优先 SDK fetch(ids)（单次上限 1024），失败时降级逐条 query(id=)"""
         if not doc_ids:
             return {}
@@ -455,7 +455,7 @@ class DashVectorSearchStrategy(DashVectorVectorStoreStrategy):
         if not collection:
             raise RuntimeError(f"DashVector Collection '{collection_name}' 不存在")
 
-        mapping: Dict[str, VectorDataQueryResult] = {}
+        mapping: dict[str, VectorDataQueryResult] = {}
         try:
             resp = collection.fetch(list(doc_ids))
             output = resp.output if resp else None
@@ -473,11 +473,11 @@ class DashVectorSearchStrategy(DashVectorVectorStoreStrategy):
     def hybrid_search(
         self,
         collection_name: str,
-        query_vector: List[float],
+        query_vector: list[float],
         query_text: str,
         top_k: int = 10,
         sparse_top_k: int = 100,
-        expr: Optional[str] = None,
+        expr: str | None = None,
         **kwargs: Any,
     ) -> VectorSearchResponse:
         """
@@ -552,7 +552,7 @@ class DashVectorSearchStrategy(DashVectorVectorStoreStrategy):
         collection_name: str,
         query_text: str,
         top_k: int = 10,
-        expr: Optional[str] = None,
+        expr: str | None = None,
         **kwargs: Any,
     ) -> VectorSearchResponse:
         """DashVector 全库稀疏召回：sparse_vector + 全 0 占位稠密向量（dotproduct 下点积恒为 0）。
@@ -656,7 +656,7 @@ class DashVectorSearchStrategy(DashVectorVectorStoreStrategy):
     def _convert_docs_to_response(
         self,
         docs: list,
-        query_vector: List[float],
+        query_vector: list[float],
     ) -> VectorSearchResponse:
         """将 DashVector Doc 列表转换为 VectorSearchResponse（供 similarity_search 和 hybrid_search 共用）。"""
         vector_results = []

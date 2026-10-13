@@ -15,7 +15,6 @@ from __future__ import annotations
 import logging
 import math
 import re
-from typing import List, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +40,7 @@ except Exception:  # pragma: no cover - 依赖缺失时回退
     _HAS_RANK_BM25 = False
 
 
-def tokenize(text: str) -> List[str]:
+def tokenize(text: str) -> list[str]:
     """对文本分词，返回小写 token 列表。
 
     中文使用 jieba 精确模式（缺失时回退正则），英文/数字按词切分并小写化。
@@ -61,7 +60,7 @@ def tokenize(text: str) -> List[str]:
 class _PurePythonBM25:
     """标准 Okapi BM25（无第三方依赖时的回退实现）。"""
 
-    def __init__(self, corpus_tokens: List[List[str]], k1: float = 1.5, b: float = 0.75) -> None:
+    def __init__(self, corpus_tokens: list[list[str]], k1: float = 1.5, b: float = 0.75) -> None:
         self.k1 = k1
         self.b = b
         self.corpus_size = len(corpus_tokens)
@@ -69,7 +68,7 @@ class _PurePythonBM25:
         self.avgdl = (sum(self.doc_len) / self.corpus_size) if self.corpus_size else 0.0
 
         # 词频 & 文档频率
-        self.doc_freqs: List[dict] = []
+        self.doc_freqs: list[dict] = []
         df: dict = {}
         for doc in corpus_tokens:
             freqs: dict = {}
@@ -86,7 +85,7 @@ class _PurePythonBM25:
                 0.0, math.log((self.corpus_size - freq + 0.5) / (freq + 0.5) + 1.0)
             )
 
-    def get_scores(self, query_tokens: List[str]) -> List[float]:
+    def get_scores(self, query_tokens: list[str]) -> list[float]:
         scores = [0.0] * self.corpus_size
         for term in query_tokens:
             idf = self.idf.get(term)
@@ -115,11 +114,11 @@ class BM25Scorer:
     def __init__(self, k1: float = 1.5, b: float = 0.75) -> None:
         self.k1 = k1
         self.b = b
-        self._corpus_tokens: List[List[str]] = []
+        self._corpus_tokens: list[list[str]] = []
         self._model = None
         self._size = 0
 
-    def index(self, documents: List[str]) -> "BM25Scorer":
+    def index(self, documents: list[str]) -> BM25Scorer:
         """对语料构建 BM25 索引。空语料安全（后续 search 返回空）。"""
         self._corpus_tokens = [tokenize(doc or "") for doc in documents]
         self._size = len(self._corpus_tokens)
@@ -136,7 +135,7 @@ class BM25Scorer:
             self._model = _PurePythonBM25(self._corpus_tokens, k1=self.k1, b=self.b)
         return self
 
-    def get_scores(self, query: str) -> List[float]:
+    def get_scores(self, query: str) -> list[float]:
         """返回查询对每个文档的 BM25 分数（按语料原始顺序）。"""
         if self._model is None or self._size == 0:
             return [0.0] * self._size
@@ -146,7 +145,7 @@ class BM25Scorer:
         scores = self._model.get_scores(query_tokens)
         return [float(s) for s in scores]
 
-    def search(self, query: str, top_k: int = 10) -> List[Tuple[int, float]]:
+    def search(self, query: str, top_k: int = 10) -> list[tuple[int, float]]:
         """返回得分最高的 (文档下标, 分数) 列表，按分数降序。
 
         过滤掉分数 <= 0 的文档（无任何词法匹配），避免引入噪声。

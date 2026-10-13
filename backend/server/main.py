@@ -15,7 +15,7 @@ for _path in (str(_REPO_DIR),):
         sys.path.insert(0, _path)
 
 from foundation.utils.runtime_paths_util import (
-    RUNTIME_CACHE_ROOT as _RUNTIME_CACHE_ROOT,  # noqa: E402
+    RUNTIME_CACHE_ROOT as _RUNTIME_CACHE_ROOT,
 )
 
 _HF_CACHE_ROOT = _RUNTIME_CACHE_ROOT / "huggingface"
@@ -24,24 +24,34 @@ os.environ.setdefault("HF_HOME", str(_HF_CACHE_ROOT))
 os.environ.setdefault("HF_HUB_CACHE", str(_HF_CACHE_ROOT / "hub"))
 os.environ.setdefault("SENTENCE_TRANSFORMERS_HOME", str(_HF_CACHE_ROOT / "sentence-transformers"))
 
-from fastapi import FastAPI  # noqa: E402
-from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
-from fastapi.responses import JSONResponse  # noqa: E402
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
-import foundation.domains  # noqa: F401, E402
-from foundation.infra.config import APP_NAME, APP_VERSION, CORS_ORIGINS  # noqa: E402
-from foundation.infra.database import check_db_connection, close_database, engine, init_db  # noqa: E402
-from foundation.infra.logger import configure_third_party_loggers, setup_logger  # noqa: E402
-from server.middleware import RequestIdMiddleware  # noqa: E402
-from server.openapi import (  # noqa: E402
+import foundation.domains  # noqa: F401
+from foundation.infra.config import APP_NAME, APP_VERSION, CORS_ORIGINS
+from foundation.infra.database import (
+    check_db_connection,
+    close_database,
+    engine,
+    init_db,
+)
+from foundation.infra.logger import (
+    configure_third_party_loggers,
+    setup_logger,
+)
+from foundation.utils.app_context_util import (
+    configure as configure_app_context,
+)
+from server.middleware import RequestIdMiddleware
+from server.openapi import (
     OPENAPI_DESCRIPTION,
     OPENAPI_TAGS,
     OPENAPI_URL,
     docs_router,
 )
-from server.web.errors import register_exception_handlers  # noqa: E402
-from server.routers import router as api_router  # noqa: E402
-from foundation.utils.app_context_util import configure as configure_app_context  # noqa: E402
+from server.routers import router as api_router
+from server.web.errors import register_exception_handlers
 
 logger = setup_logger(__name__)
 configure_third_party_loggers()
@@ -86,10 +96,12 @@ async def lifespan(app: FastAPI):
 
                 # 内置默认向量库（PostgreSQL/pgvector）：启动期探测 + 配置行保障（幂等）
                 try:
-                    from foundation.infra.database import AsyncSessionLocal as _session_local
                     from foundation.domains.ai_config.vector_store_registry.bootstrap import (
                         ensure_builtin_vector_database,
                         probe_and_ensure_pgvector,
+                    )
+                    from foundation.infra.database import (
+                        AsyncSessionLocal as _session_local,
                     )
 
                     async with _session_local() as _session:

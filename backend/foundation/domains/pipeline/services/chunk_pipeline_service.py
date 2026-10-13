@@ -8,17 +8,10 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from sqlalchemy.orm import Session
 
-from foundation.engine.chunk.factory import ChunkStrategyFactory
-from foundation.engine.structured import (
-    RECORD_STRATEGY_CODE,
-    RECORD_UNSUPPORTED_MESSAGE,
-    extract_record_from_item,
-    is_record_chunk_source,
-)
 from foundation.domains.pipeline.schemas.dto.load_structure_dto import (
     ChunkInfo,
     ChunkingMetadata,
@@ -26,6 +19,13 @@ from foundation.domains.pipeline.schemas.dto.load_structure_dto import (
 )
 from foundation.domains.pipeline.services.chunk_configuration_service import (
     ChunkConfigurationService,
+)
+from foundation.engine.chunk.factory import ChunkStrategyFactory
+from foundation.engine.structured import (
+    RECORD_STRATEGY_CODE,
+    RECORD_UNSUPPORTED_MESSAGE,
+    extract_record_from_item,
+    is_record_chunk_source,
 )
 from foundation.utils.identity_util import content_hash_of_texts
 from foundation.utils.parameter_util import extract_default_values
@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 class ChunkDocumentService:
     """文档切块服务"""
 
-    def __init__(self, chunk_dir: Optional[Path] = None):
+    def __init__(self, chunk_dir: Path | None = None):
         """
         初始化切块服务
 
@@ -51,7 +51,7 @@ class ChunkDocumentService:
         self.chunk_dir.mkdir(parents=True, exist_ok=True)
         self.logger = logger
 
-    def _extract_defaults(self, parameters: Optional[List[Dict[str, Any]]]) -> Dict[str, Any]:
+    def _extract_defaults(self, parameters: list[dict[str, Any]] | None) -> dict[str, Any]:
         """从参数定义列表中提取默认值"""
         return extract_default_values(parameters)
 
@@ -59,11 +59,11 @@ class ChunkDocumentService:
         self,
         file_id: str,
         chunk_strategy_code: str,
-        chunk_strategy_params: Optional[Dict[str, Any]] = None,
-        db: Optional[Session] = None,
-        tokenizer_path: Optional[str] = None,
-        progress_callback: Optional[Any] = None,
-    ) -> Dict[str, Any]:
+        chunk_strategy_params: dict[str, Any] | None = None,
+        db: Session | None = None,
+        tokenizer_path: str | None = None,
+        progress_callback: Any | None = None,
+    ) -> dict[str, Any]:
         """
         对已加载的文档进行切块处理
 
@@ -107,7 +107,7 @@ class ChunkDocumentService:
         for doc_data in documents_data:
             if isinstance(doc_data, dict):
                 content = doc_data.get("content", "")
-                doc_metadata: Dict[str, Any] = {}
+                doc_metadata: dict[str, Any] = {}
                 if chunk_strategy_code == RECORD_STRATEGY_CODE:
                     record = extract_record_from_item(doc_data)
                     if record:
@@ -183,7 +183,7 @@ class ChunkDocumentService:
         update_progress(30, f"算法完成，共生成 {total_chunks} 个切块，正在计算数据...")
 
         # 第一趟：O(N) 统计，不做序列化
-        _pre_local_to_chunk_id: Dict[str, str] = {}
+        _pre_local_to_chunk_id: dict[str, str] = {}
         parent_total = 0
         child_total = 0
         for idx, chunk in enumerate(chunks, start=1):
@@ -205,7 +205,7 @@ class ChunkDocumentService:
 
         # 第二趟：流式落盘
         processed_stats = {"last_progress_time": time.time()}
-        _stream_local_to_chunk_id: Dict[str, str] = {}
+        _stream_local_to_chunk_id: dict[str, str] = {}
 
         def _chunks_generator():
             for idx, chunk in enumerate(chunks, start=1):
@@ -317,7 +317,7 @@ class ChunkDocumentService:
         }
 
 
-    def _load_document_by_id(self, file_id: str) -> Optional[Dict[str, Any]]:
+    def _load_document_by_id(self, file_id: str) -> dict[str, Any] | None:
         """
         根据文件ID加载已加载的文档
 
@@ -328,7 +328,10 @@ class ChunkDocumentService:
             包含文档数据的字典，如果不存在则返回 None
         """
         try:
-            from foundation.utils.datahub.file_util import read_jsonl_file, read_jsonl_metadata
+            from foundation.utils.datahub.file_util import (
+                read_jsonl_file,
+                read_jsonl_metadata,
+            )
             from foundation.utils.runtime_paths_util import LOAD_DIR
 
             if not LOAD_DIR.exists():
@@ -361,11 +364,11 @@ class ChunkDocumentService:
     def preview_separator_chunks(
         self,
         file_id: str,
-        chunk_strategy_params: Optional[Dict[str, Any]] = None,
+        chunk_strategy_params: dict[str, Any] | None = None,
         max_examples: int = 2,
         sample_chars: int = 3000,
         content_limit: int = 160,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         用真实切块策略对文档开头片段试切，返回前 N 块示例。
 
@@ -393,7 +396,7 @@ class ChunkDocumentService:
             raise ValueError("已加载文档内容为空，无法生成切分示例")
 
         # 取开头若干整条作为样本：整条纳入，累计超出 sample_chars 预算即停（至少 1 条）
-        sample_texts: List[str] = []
+        sample_texts: list[str] = []
         total_chars = 0
         sample_truncated = False
         for doc_data in documents_data:

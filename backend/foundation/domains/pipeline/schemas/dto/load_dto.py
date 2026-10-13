@@ -1,21 +1,21 @@
-from typing import Any, Dict, Optional
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
 
 class ChunkMetadata(BaseModel):
-    file_id: Optional[str] = Field(None, description="文件ID")
-    chunk_index: Optional[int] = Field(None, description="切块索引")
-    chunk_id: Optional[str] = Field(None, description="切块ID")
-    word_count: Optional[int] = Field(None, description="字符数")
-    page_number: Optional[int] = Field(None, description="页码")
-    page_range: Optional[Any] = Field(None, description="页码范围")
-    source: Optional[str] = Field(None, description="源文件路径")
-    type: Optional[str] = Field(None, description="文件类型")
-    file_type: Optional[str] = Field(None, description="文件类型代码")
-    encoding: Optional[str] = Field(None, description="编码")
-    autodetect_encoding: Optional[bool] = Field(None, description="是否自动检测编码")
-    source_document_index: Optional[int] = Field(None, description="源文档索引")
+    file_id: str | None = Field(None, description="文件ID")
+    chunk_index: int | None = Field(None, description="切块索引")
+    chunk_id: str | None = Field(None, description="切块ID")
+    word_count: int | None = Field(None, description="字符数")
+    page_number: int | None = Field(None, description="页码")
+    page_range: Any | None = Field(None, description="页码范围")
+    source: str | None = Field(None, description="源文件路径")
+    type: str | None = Field(None, description="文件类型")
+    file_type: str | None = Field(None, description="文件类型代码")
+    encoding: str | None = Field(None, description="编码")
+    autodetect_encoding: bool | None = Field(None, description="是否自动检测编码")
+    source_document_index: int | None = Field(None, description="源文档索引")
     model_config = ConfigDict(extra="allow")
 
 
@@ -37,7 +37,7 @@ class LoadedLoadingInfo(BaseModel):
 
     loading_code: str = Field(description="加载器编码")
     loading_name: str = Field(description="加载器名称")
-    loading_params: Dict[str, Any] = Field(default_factory=dict, description="加载器参数")
+    loading_params: dict[str, Any] = Field(default_factory=dict, description="加载器参数")
     loading_duration: float = Field(description="加载耗时（秒）")
 
 
@@ -45,7 +45,7 @@ class LoadedDocumentMetadata(BaseModel):
     id: str = Field(description="唯一主键，UUID")
     doc_id: str = Field(description="原始文件ID（UUID）")
     doc_name: str = Field(description="原始文件名称")
-    doc_category: Optional[str] = Field(None, description="文件类型代码")
-    doc_size: Optional[int] = Field(None, description="文件大小（字节）")
+    doc_category: str | None = Field(None, description="文件类型代码")
+    doc_size: int | None = Field(None, description="文件大小（字节）")
     timestamp: str = Field(description="文档生成时间戳")
     loading: LoadedLoadingInfo = Field(description="加载器数据部分")

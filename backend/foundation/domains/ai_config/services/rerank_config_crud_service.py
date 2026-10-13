@@ -1,7 +1,7 @@
 """Rerank 配置 CRUD 服务"""
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,7 +22,7 @@ class RerankConfigCRUDService(BaseService):
         """使重排配置变更对下一次问答立即生效。"""
         invalidate_qa_config_cache()
 
-    async def list_all(self, provider: Optional[str] = None) -> List[RerankConfig]:
+    async def list_all(self, provider: str | None = None) -> list[RerankConfig]:
         stmt = select(RerankConfig).where(RerankConfig.deleted_flag.is_(False))
         if provider:
             stmt = stmt.where(RerankConfig.provider == provider)
@@ -30,7 +30,7 @@ class RerankConfigCRUDService(BaseService):
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
 
-    async def get_by_id(self, config_id: int) -> Optional[RerankConfig]:
+    async def get_by_id(self, config_id: int) -> RerankConfig | None:
         stmt = select(RerankConfig).where(
             RerankConfig.id == config_id,
             RerankConfig.deleted_flag.is_(False),
@@ -38,7 +38,7 @@ class RerankConfigCRUDService(BaseService):
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def create(self, data: Dict[str, Any]) -> RerankConfig:
+    async def create(self, data: dict[str, Any]) -> RerankConfig:
         config = RerankConfig(**data)
         self.session.add(config)
         await self.session.commit()
@@ -46,7 +46,7 @@ class RerankConfigCRUDService(BaseService):
         self._invalidate_runtime_caches()
         return config
 
-    async def update(self, config_id: int, data: Dict[str, Any]) -> Optional[RerankConfig]:
+    async def update(self, config_id: int, data: dict[str, Any]) -> RerankConfig | None:
         config = await self.get_by_id(config_id)
         if not config:
             return None
@@ -58,7 +58,7 @@ class RerankConfigCRUDService(BaseService):
         self._invalidate_runtime_caches()
         return config
 
-    async def toggle_enable(self, config_id: int, enable: bool) -> Optional[RerankConfig]:
+    async def toggle_enable(self, config_id: int, enable: bool) -> RerankConfig | None:
         config = await self.get_by_id(config_id)
         if not config:
             return None

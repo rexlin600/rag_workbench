@@ -1,6 +1,5 @@
 """SerpAPI WebSearch 策略（使用 httpx）"""
 import logging
-from typing import List
 
 import httpx
 
@@ -14,7 +13,7 @@ SERPAPI_URL = "https://serpapi.com/search"
 class SerpAPISearchStrategy(AbstractWebSearchStrategy):
     """SerpAPI Search 策略"""
 
-    async def search(self, query: str, max_results: int = 5) -> List[WebSearchResult]:
+    async def search(self, query: str, max_results: int = 5) -> list[WebSearchResult]:
         api_key = getattr(self.config, "api_key", "")
         if not api_key:
             logger.warning("[SerpAPI] api_key 未配置，跳过搜索")

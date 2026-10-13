@@ -16,7 +16,7 @@ import logging
 import os
 import re
 import threading
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 LLMConfigLike = Any
 
 # 全局缓存（线程安全）
-_cache: Dict[str, Any] = {}
+_cache: dict[str, Any] = {}
 _cache_lock = threading.Lock()
 
 # 标准参数白名单：constructor 接受（对应 ChatOpenAI 的 Pydantic 字段）
@@ -42,7 +42,9 @@ _O_SERIES_PATTERN = re.compile(r"^o\d", re.IGNORECASE)
 _ALIBABA_PROVIDERS = frozenset({"alibaba", "aliyun", "dashscope", "qwen", "tongyi"})
 
 # provider → 默认环境变量名 已收敛到 engine.providers.vendors（厂商层单一数据源）
-from foundation.engine.providers.vendors import api_key_env as _api_key_env_default  # noqa: E402
+from foundation.engine.providers.vendors import (
+    api_key_env as _api_key_env_default,
+)
 
 
 def _is_o_series(model_name: str) -> bool:
@@ -50,7 +52,7 @@ def _is_o_series(model_name: str) -> bool:
     return bool(_O_SERIES_PATTERN.match(model_name or ""))
 
 
-def _route_params(llm_config: LLMConfigLike) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+def _route_params(llm_config: LLMConfigLike) -> tuple[dict[str, Any], dict[str, Any]]:
     """
     把 ``default_parameters`` 拆分为 ``ChatOpenAI(**init_kw)`` 和 ``model_kwargs``。
 
@@ -58,8 +60,8 @@ def _route_params(llm_config: LLMConfigLike) -> Tuple[Dict[str, Any], Dict[str, 
         (init_kw, model_kw)
     """
     defaults = dict(llm_config.default_parameters or {})
-    init_kw: Dict[str, Any] = {}
-    model_kw: Dict[str, Any] = {}
+    init_kw: dict[str, Any] = {}
+    model_kw: dict[str, Any] = {}
     is_o_series = _is_o_series(llm_config.model_name)
 
     for key, value in defaults.items():
@@ -103,7 +105,7 @@ def _route_params(llm_config: LLMConfigLike) -> Tuple[Dict[str, Any], Dict[str, 
     return init_kw, model_kw
 
 
-def _normalize_base_url(base_url: Optional[str]) -> Optional[str]:
+def _normalize_base_url(base_url: str | None) -> str | None:
     """把旧版 ``.../chat/completions`` 端点剥离为 ``ChatOpenAI`` 期望的根 URL。"""
     if not base_url:
         return base_url
@@ -147,7 +149,7 @@ def _resolve_api_key(llm_config: LLMConfigLike) -> str:
 def _cache_key(llm_config: LLMConfigLike) -> str:
     """缓存键：覆盖所有影响底层 ChatModel 实例的可变字段。"""
     env_var = (getattr(llm_config, "api_key_env", None) or "").strip()
-    api_key_digest: Optional[str] = None
+    api_key_digest: str | None = None
     if env_var:
         raw = (os.getenv(env_var) or "").strip()
         if raw:
@@ -195,7 +197,7 @@ def _get_or_build_chat_model(llm_config: LLMConfigLike, fresh: bool = False) -> 
         ):
             provider_extra["incremental_output"] = True
 
-        ctor_kwargs: Dict[str, Any] = dict(
+        ctor_kwargs: dict[str, Any] = dict(
             model=llm_config.model_name,
             api_key=_resolve_api_key(llm_config),
             extra_body=provider_extra if provider_extra else None,
@@ -239,8 +241,8 @@ def clear_cache() -> None:
 
 
 def split_runtime_overrides(
-    runtime_params: Optional[Dict[str, Any]],
-) -> Tuple[Dict[str, Any], Dict[str, Any], Optional[Dict[str, str]]]:
+    runtime_params: dict[str, Any] | None,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, str] | None]:
     """
     把 runtime override 参数拆分为 (default_parameters_dict, provider_extra_dict, extra_headers)。
 
@@ -258,9 +260,9 @@ def split_runtime_overrides(
         hdrs = rt.get("extra_headers") or None
         return defaults, extra, hdrs
 
-    defaults: Dict[str, Any] = {}
-    extra: Dict[str, Any] = {}
-    hdrs: Optional[Dict[str, str]] = None
+    defaults: dict[str, Any] = {}
+    extra: dict[str, Any] = {}
+    hdrs: dict[str, str] | None = None
     for key, value in rt.items():
         if key in {"stream", "result_format", "base_url", "api_key", "timeout"}:
             continue

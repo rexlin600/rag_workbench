@@ -2,16 +2,15 @@
 不切块策略实现
 """
 
-from typing import List
 
-from foundation.engine.chunk.base import BaseChunkStrategy
 from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
+from foundation.engine.chunk.base import BaseChunkStrategy
 
 
 class NoChunk(BaseChunkStrategy):
     """不切块策略 - 保持文档原样，不进行切块"""
 
-    def _chunk_impl(self, documents: List[Document], **kwargs) -> List[Document]:
+    def _chunk_impl(self, documents: list[Document], **kwargs) -> list[Document]:
         """
         不切块的具体实现
 

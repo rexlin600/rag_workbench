@@ -22,12 +22,12 @@ import logging
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
 # 哈希计算缓存：(path, mtime_ns, size) → hash。状态接口轮询时避免重复读全文件。
-_hash_cache: Dict[tuple, str] = {}
+_hash_cache: dict[tuple, str] = {}
 
 
 def content_hash_of_chunk_artifact(file_path: str | Path) -> str:
@@ -90,7 +90,7 @@ class BuildState:
         return self.graph_id
 
     @staticmethod
-    def from_props(graph_id: str, props: Dict[str, Any]) -> "BuildState":
+    def from_props(graph_id: str, props: dict[str, Any]) -> BuildState:
         p = dict(props or {})
         return BuildState(
             graph_id=str(p.get("graph_id") or graph_id or ""),
@@ -107,7 +107,7 @@ class BuildState:
             built_at=str(p.get("built_at") or ""),
         )
 
-    def to_props(self) -> Dict[str, Any]:
+    def to_props(self) -> dict[str, Any]:
         return {
             "graph_id": self.graph_id,
             "doc_key": self.doc_key,
@@ -124,7 +124,7 @@ class BuildState:
         }
 
 
-def load_build_states(collection_name: str) -> Dict[str, BuildState]:
+def load_build_states(collection_name: str) -> dict[str, BuildState]:
     """从 PG（graph_build_state 表）加载该作用域的全部构建状态，键为 doc_key。"""
     from foundation.domains.graph.services.state.build_state import get_build_states
 
@@ -151,7 +151,7 @@ class SyncItem:
 
 @dataclass
 class SyncResult:
-    items: List[Dict[str, Any]] = field(default_factory=list)
+    items: list[dict[str, Any]] = field(default_factory=list)
     entities: int = 0
     relations: int = 0
     llm_tokens: int = 0
@@ -161,26 +161,26 @@ class SyncResult:
     cleaned: int = 0
     failed: int = 0
     dry_run: bool = False
-    artifact_paths: List[str] = field(default_factory=list)
+    artifact_paths: list[str] = field(default_factory=list)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return dict(self.__dict__)
 
 
 def plan_sync(
-    states: Dict[str, BuildState],
-    artifacts: List[Dict[str, Any]],
+    states: dict[str, BuildState],
+    artifacts: list[dict[str, Any]],
     schema_version: str,
     mode: str = "incremental",
     hash_fn=content_hash_of_chunk_artifact,
-) -> List[SyncItem]:
+) -> list[SyncItem]:
     """生成同步计划。
 
     artifacts: [{artifact_id, doc_name, doc_id, file_path}]（切块产物登记行投影）
     mode: incremental（哈希一致跳过）/ rebuild（全部重抽）
     对账：state 有行而产物列表无此 doc_key 且产物文件已消失 → cleanup。
     """
-    items: List[SyncItem] = []
+    items: list[SyncItem] = []
     seen_ids = set()
     for art in artifacts:
         doc_id = str(art.get("doc_id") or "")
@@ -241,7 +241,7 @@ class GraphSyncService:
         storage,          # BaseGraphStorage（delete_by_doc_id / clear_graph / BuildState）
         cache,            # LlmResponseCache | None
         schema_version: str,
-        template_id: Optional[int] = None,
+        template_id: int | None = None,
     ):
         self.service = extract_service
         self.storage = storage
@@ -252,7 +252,7 @@ class GraphSyncService:
     async def run(
         self,
         collection_name: str,
-        items: List[SyncItem],
+        items: list[SyncItem],
         progress=None,
     ) -> SyncResult:
 
@@ -328,7 +328,9 @@ class GraphSyncService:
         if not keep_state and not self.service.dry_run:
             import asyncio
 
-            from foundation.domains.graph.services.state.build_state import delete_build_state
+            from foundation.domains.graph.services.state.build_state import (
+                delete_build_state,
+            )
 
             await asyncio.to_thread(delete_build_state, collection_name, item.doc_id)
 
@@ -340,7 +342,7 @@ class GraphSyncService:
         )
 
     async def _upsert_state(
-        self, collection_name: str, item: SyncItem, res: Dict[str, Any]
+        self, collection_name: str, item: SyncItem, res: dict[str, Any]
     ) -> None:
         import asyncio
 
@@ -358,7 +360,9 @@ class GraphSyncService:
             prompt_template_id=self.template_id or 0,
             built_at=datetime.now().isoformat(timespec="seconds"),
         )
-        from foundation.domains.graph.services.state.build_state import upsert_build_state
+        from foundation.domains.graph.services.state.build_state import (
+            upsert_build_state,
+        )
 
         await asyncio.to_thread(
             upsert_build_state, collection_name, item.doc_id, state.to_props()

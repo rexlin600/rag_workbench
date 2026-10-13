@@ -12,14 +12,14 @@ import copy
 import logging
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
 ONTOLOGY_PATH = Path(__file__).with_name("ontology.yaml")
 
 # ontology.yaml 不可用时的内置兜底（与文件保持一致）
-_FALLBACK: Dict[str, List[Dict[str, Any]]] = {
+_FALLBACK: dict[str, list[dict[str, Any]]] = {
     "entity_types": [
         {"label": "人物", "description": "自然人、虚构角色、以姓名或角色被提及的人", "examples": []},
         {"label": "组织", "description": "公司、政府机构、部门、团体、势力", "examples": []},
@@ -44,14 +44,14 @@ _FALLBACK: Dict[str, List[Dict[str, Any]]] = {
 _TERM_KEYS = ("description", "examples", "source_hint", "target_hint", "pack")
 
 
-def _norm_terms(raw: Any) -> List[Dict[str, Any]]:
+def _norm_terms(raw: Any) -> list[dict[str, Any]]:
     """把 YAML 词条（str 或 dict）规范成 [{label, ...}]，保序去重。"""
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     seen = set()
     for item in raw or []:
         if isinstance(item, str):
             label = item.strip()
-            term: Dict[str, Any] = {"label": label} if label else {}
+            term: dict[str, Any] = {"label": label} if label else {}
         elif isinstance(item, dict):
             label = str(item.get("label") or item.get("type") or "").strip()
             term = {"label": label} if label else {}
@@ -71,7 +71,7 @@ def _norm_terms(raw: Any) -> List[Dict[str, Any]]:
 
 
 @lru_cache(maxsize=1)
-def load_ontology_terms() -> Dict[str, List[Dict[str, Any]]]:
+def load_ontology_terms() -> dict[str, list[dict[str, Any]]]:
     """返回 {"entity_types": [...], "relation_types": [...]}（词条对象，进程内缓存）。"""
     try:
         import yaml
@@ -89,7 +89,7 @@ def load_ontology_terms() -> Dict[str, List[Dict[str, Any]]]:
 
 
 @lru_cache(maxsize=1)
-def load_ontology_defaults() -> Dict[str, List[str]]:
+def load_ontology_defaults() -> dict[str, list[str]]:
     """仅返回 label 列表（兼容既有接口签名）。"""
     terms = load_ontology_terms()
     return {

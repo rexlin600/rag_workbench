@@ -3,10 +3,10 @@
 """
 from __future__ import annotations
 
-from typing import Optional, Sequence, Tuple
+from collections.abc import Sequence
 
 
-def _format_turns(turns: Sequence[Tuple[str, str]]) -> str:
+def _format_turns(turns: Sequence[tuple[str, str]]) -> str:
     lines = []
     for idx, (question, answer) in enumerate(turns, start=1):
         q = (question or "").strip()
@@ -19,7 +19,7 @@ def _format_turns(turns: Sequence[Tuple[str, str]]) -> str:
     return "\n".join(lines).strip()
 
 
-def format_planner_history(turns: Sequence[Tuple[str, str]]) -> str:
+def format_planner_history(turns: Sequence[tuple[str, str]]) -> str:
     """供检索规划器使用的对话文本：用户问题与助手回答分开标注。
 
     助手内容仅用于理解指代，其中事实可能有误，不得写入检索句。
@@ -38,10 +38,10 @@ def format_planner_history(turns: Sequence[Tuple[str, str]]) -> str:
 
 
 def format_memory_context(
-    summary: Optional[str],
-    related_top_n: Sequence[Tuple[str, str]],
-    long_term_facts: Optional[Sequence[str]] = None,
-    core_block: Optional[str] = None,
+    summary: str | None,
+    related_top_n: Sequence[tuple[str, str]],
+    long_term_facts: Sequence[str] | None = None,
+    core_block: str | None = None,
 ) -> str:
     parts = []
     has_summary = bool(summary and summary.strip())
@@ -76,8 +76,8 @@ def format_memory_context(
 
 
 def format_long_term_inner(
-    long_term_facts: Optional[Sequence[str]] = None,
-    core_block: Optional[str] = None,
+    long_term_facts: Sequence[str] | None = None,
+    core_block: str | None = None,
 ) -> str:
     """返回画像 + 长期记忆的内层文本，不含外层 【记忆内容】/标签 头部。
 

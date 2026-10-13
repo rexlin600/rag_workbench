@@ -7,6 +7,6 @@
 否则 `SQLModel.metadata.create_all` 会静默漏建表（不报错）。server / ingest / benchmark
 三个入口都应 `import foundation.domains  # noqa: F401`。
 """
-from foundation.domains import ai_config, eval, graph, pipeline, qa  # noqa: F401
+from foundation.domains import ai_config, eval, graph, pipeline, qa
 
-__all__ = ["ai_config", "pipeline", "graph", "eval", "qa"]
+__all__ = ["ai_config", "eval", "graph", "pipeline", "qa"]

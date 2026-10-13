@@ -1,23 +1,25 @@
-"""六域路由装配。
+"""六域路由装配（132 操作目标契约）。
 
-迭代1 期间：新路由包（model_management/pipeline/graph/qa/eval/system）由各域
-施工产出后逐域挂载；挂载前由 ``routers_legacy`` 提供旧表面，保证服务可用。
-全部六域就绪后删除 ``routers_legacy`` 与本注释。
+六域 = model_management / pipeline / graph / qa / eval / system，
+路径/operationId/响应码与 docs/frontend-redesign/api/openapi-draft.json 一一对应
+（核查：backend/scripts/check_contract_alignment.py）。
 """
 
 from fastapi import APIRouter
 
-from server.routers_legacy.ai_config import router as ai_config_router
-from server.routers_legacy.eval import router as eval_router
-from server.routers_legacy.graph import router as graph_router
-from server.routers_legacy.pipeline import router as pipeline_router
-from server.routers_legacy.qa import router as qa_router
+from server.routers.eval import router as eval_router
+from server.routers.graph import router as graph_router
+from server.routers.model_management import router as model_management_router
+from server.routers.pipeline import router as pipeline_router
+from server.routers.qa import router as qa_router
+from server.routers.system import router as system_router
 
 router = APIRouter()
-router.include_router(ai_config_router)
+router.include_router(model_management_router)
+router.include_router(pipeline_router)
+router.include_router(graph_router)
 router.include_router(qa_router)
 router.include_router(eval_router)
-router.include_router(graph_router)
-router.include_router(pipeline_router)
+router.include_router(system_router)
 
 __all__ = ["router"]

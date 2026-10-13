@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 from urllib.parse import unquote, urlparse
 
 logger = logging.getLogger(__name__)
@@ -21,13 +21,13 @@ METRIC_OPERATOR = {"COSINE": "<=>", "L2": "<->", "IP": "<#>"}
 METRIC_OPCLASS = {"COSINE": "vector_cosine_ops", "L2": "vector_l2_ops", "IP": "vector_ip_ops"}
 
 
-def normalize_metric(metric: Optional[str]) -> str:
+def normalize_metric(metric: str | None) -> str:
     m = (metric or "COSINE").strip().upper()
     alias = {"COSINE": "COSINE", "IP": "IP", "INNER_PRODUCT": "IP", "DOTPRODUCT": "IP", "L2": "L2", "EUCLIDEAN": "L2"}
     return alias.get(m, "COSINE")
 
 
-def build_connect_kwargs(config: Dict[str, Any]) -> Dict[str, Any]:
+def build_connect_kwargs(config: dict[str, Any]) -> dict[str, Any]:
     """由配置行参数构造 psycopg2 连接参数；留空则回退本服务 DATABASE_URL。"""
     host = str(config.get("host") or "").strip()
     if not host:
@@ -50,7 +50,7 @@ def build_connect_kwargs(config: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def connect(config: Dict[str, Any]):
+def connect(config: dict[str, Any]):
     """建立 psycopg2 连接，并确保 rag_vectors schema 与 pgvector 扩展就绪。
 
     autocommit=True：策略侧均为独立语句（读查询 / 幂等 DDL），避免 SELECT
@@ -77,21 +77,21 @@ def qualified_table(collection_name: str) -> str:
     return f"{SCHEMA_NAME}.{quote_ident(collection_name)}"
 
 
-def parse_metric_from_comment(comment: Optional[str]) -> str:
+def parse_metric_from_comment(comment: str | None) -> str:
     if not comment:
         return "COSINE"
     match = re.search(r"metric=([A-Za-z2]+)", comment)
     return normalize_metric(match.group(1)) if match else "COSINE"
 
 
-def parse_description_from_comment(comment: Optional[str]) -> str:
+def parse_description_from_comment(comment: str | None) -> str:
     if not comment:
         return ""
-    match = re.search(r"description=(.*)$", comment, re.S)
+    match = re.search(r"description=(.*)$", comment, re.DOTALL)
     return match.group(1).strip() if match else ""
 
 
-def fetch_collection_meta(cur, collection_name: str) -> Tuple[Optional[int], str, str, int]:
+def fetch_collection_meta(cur, collection_name: str) -> tuple[int | None, str, str, int]:
     """读取集合的 (dimension, metric, description, count)；表不存在时 dimension 为 None。"""
     table = qualified_table(collection_name)
     cur.execute(
@@ -118,7 +118,7 @@ def fetch_collection_meta(cur, collection_name: str) -> Tuple[Optional[int], str
     return dimension, parse_metric_from_comment(comment), parse_description_from_comment(comment), count
 
 
-def to_vector_literal(vector: List[float]) -> str:
+def to_vector_literal(vector: list[float]) -> str:
     """pgvector 文本字面量：[1,2,3]，SQL 中以 %s::vector 绑定。"""
     return "[" + ",".join(repr(float(v)) for v in vector) + "]"
 

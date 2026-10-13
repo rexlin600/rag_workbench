@@ -14,7 +14,8 @@
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List
+from collections.abc import Iterable
+from typing import Any
 
 # 主键 / 正文 / 向量：读回时单独处理，既不属于 metadata 也不属于 custom_fields
 IDENTITY_FIELD_NAMES = ("id", "content", "vector")
@@ -53,7 +54,7 @@ PARENT_CHILD_FIELD_NAMES = ("chunk_level", "parent_id")
 PARENT_CHILD_OFFSET_FIELD_NAMES = ("child_start", "child_end")
 
 
-def flatten_metadata(metadata: Dict[str, Any], dimension: int) -> Dict[str, Any]:
+def flatten_metadata(metadata: dict[str, Any], dimension: int) -> dict[str, Any]:
     """
     将 metadata 扁平化为字段字典
 
@@ -132,7 +133,7 @@ def flatten_metadata(metadata: Dict[str, Any], dimension: int) -> Dict[str, Any]
     return flattened
 
 
-def build_base_metadata_from_fields(fields: Dict[str, Any], vector: List[float]) -> Dict[str, Any]:
+def build_base_metadata_from_fields(fields: dict[str, Any], vector: list[float]) -> dict[str, Any]:
     """
     从扁平化字段构建基础 metadata
 
@@ -153,14 +154,14 @@ def build_base_metadata_from_fields(fields: Dict[str, Any], vector: List[float])
     }
 
 
-def custom_field_names_from_schema(schema_fields: Iterable[Any]) -> List[str]:
+def custom_field_names_from_schema(schema_fields: Iterable[Any]) -> list[str]:
     """从集合 schema 字段算出读回时应作为 ``custom_fields`` 透出的字段名。
 
     接受字段对象（取 ``.name``）或字段名字符串。除 ``READ_NON_CUSTOM_FIELDS``
     外一律透出，并补上父子切块关联字段（集合未显式声明、走 dynamic field 时的
     兜底；已声明时为幂等补齐）。
     """
-    names: List[str] = []
+    names: list[str] = []
     for field in schema_fields:
         name = field if isinstance(field, str) else getattr(field, "name", None)
         if name and name not in READ_NON_CUSTOM_FIELDS:

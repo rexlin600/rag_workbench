@@ -14,10 +14,10 @@ __all__ = [
     "BaseGraphStorage",
     "BaseGraphStore",
     "EdgeRef",
-    "GraphStorageCapability",
-    "GraphStoreCapability",
     "GraphDomainAdapter",
+    "GraphStorageCapability",
     "GraphStorageFactory",
+    "GraphStoreCapability",
     "GraphStoreFactory",
     "require_graph_id",
 ]

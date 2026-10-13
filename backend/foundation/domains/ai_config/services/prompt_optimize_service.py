@@ -9,20 +9,20 @@ from __future__ import annotations
 import json
 import logging
 import re
-from typing import Any, Dict, Optional
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.engine.llm.runnable import LLMRunnable
-from foundation.engine.llm.types import build_messages
 from foundation.domains.ai_config.services.llm_config_service import LLMConfigService
-from foundation.domains.qa.services.qa_config_defaults_service import (
-    QAConfigDefaultsService,
-)
 from foundation.domains.ai_config.services.required_prompt_template_service import (
     render_required_template,
     require_prompt_template,
 )
+from foundation.domains.qa.services.qa_config_defaults_service import (
+    QAConfigDefaultsService,
+)
+from foundation.engine.llm.runnable import LLMRunnable
+from foundation.engine.llm.types import build_messages
 from foundation.utils.template_params import TEMPLATE_TYPE_SPECS
 
 logger = logging.getLogger(__name__)
@@ -35,8 +35,8 @@ def _extract_placeholders(text: str) -> set[str]:
     return set(_PH_RE.findall(text or ""))
 
 
-def _count_placeholders(text: str) -> Dict[str, int]:
-    counts: Dict[str, int] = {}
+def _count_placeholders(text: str) -> dict[str, int]:
+    counts: dict[str, int] = {}
     for name in _PH_RE.findall(text or ""):
         counts[name] = counts.get(name, 0) + 1
     return counts
@@ -51,11 +51,11 @@ class PromptOptimizeService:
         *,
         scope: str,
         content: str,
-        template_type: Optional[int] = None,
-        language: Optional[int] = None,
-        description: Optional[str] = None,
-        counterpart: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        template_type: int | None = None,
+        language: int | None = None,
+        description: str | None = None,
+        counterpart: str | None = None,
+    ) -> dict[str, Any]:
         if scope not in _ALLOWED_SCOPES:
             raise ValueError(f"scope 仅支持 system | user，收到 {scope!r}")
         if not (content or "").strip():

@@ -2,7 +2,7 @@
 切块策略工厂 - 根据策略代码获取对应的策略实现
 """
 
-from typing import Any, Dict, Optional, Type, Union
+from typing import Any
 
 from .base import BaseChunkStrategy
 
@@ -10,7 +10,7 @@ from .base import BaseChunkStrategy
 class ChunkStrategyFactory:
     """切块策略工厂类，负责创建和管理切块策略实例"""
 
-    _strategy_registry: Optional[Dict[str, Type[BaseChunkStrategy]]] = None
+    _strategy_registry: dict[str, type[BaseChunkStrategy]] | None = None
 
     @classmethod
     def _ensure_registry(cls) -> None:
@@ -20,7 +20,9 @@ class ChunkStrategyFactory:
 
         from foundation.engine.chunk.strategies.layered_chunk import LayeredChunk
         from foundation.engine.chunk.strategies.no_chunk import NoChunk
-        from foundation.engine.chunk.strategies.parent_child_chunk import ParentChildChunk
+        from foundation.engine.chunk.strategies.parent_child_chunk import (
+            ParentChildChunk,
+        )
         from foundation.engine.chunk.strategies.record_chunk import RecordChunk
         from foundation.engine.chunk.strategies.semantic_chunk import SemanticChunk
         from foundation.engine.chunk.strategies.simple_chunk import SimpleChunk
@@ -38,7 +40,7 @@ class ChunkStrategyFactory:
     def create(
         cls,
         strategy_code: str,
-        strategy_config: Union[Dict[str, Any], None] = None,
+        strategy_config: dict[str, Any] | None = None,
     ) -> BaseChunkStrategy:
         """
         创建策略实例

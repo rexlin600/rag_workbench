@@ -4,7 +4,7 @@ LLM配置 ORM 模型
 """
 
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any
 
 from sqlalchemy import TIMESTAMP, Boolean, Integer, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
@@ -25,45 +25,45 @@ class LLMConfigBase(SQLModel):
         max_length=32,
         description="模型类型: chat-对话, completion-补全, image-图像",
     )
-    description: Optional[str] = Field(
+    description: str | None = Field(
         default=None, sa_column=Column(Text), description="模型描述信息"
     )
 
-    base_url: Optional[str] = Field(
+    base_url: str | None = Field(
         default=None,
         max_length=512,
         description="API 基础地址 (留空=目录 endpoint 默认，填值=覆盖)",
     )
-    api_key_env: Optional[str] = Field(
+    api_key_env: str | None = Field(
         default=None,
         max_length=64,
         description="API Key 环境变量名 (如 DEEPSEEK_API_KEY)；M2 迁移后由 api_key_cipher 替代",
     )
-    api_key_cipher: Optional[str] = Field(
+    api_key_cipher: str | None = Field(
         default=None,
         sa_column=Column(Text),
         description="API Key 密文（AES-256-GCM；M2b 由环境变量回填）",
     )
-    model_key: Optional[str] = Field(
+    model_key: str | None = Field(
         default=None,
         max_length=256,
         index=True,
         description="目录引用键 provider/model（可空=自定义端点）",
     )
-    protocol: Optional[str] = Field(
+    protocol: str | None = Field(
         default=None,
         max_length=32,
         description="接入协议（可空=由目录推导）",
     )
-    credential_id: Optional[int] = Field(
+    credential_id: int | None = Field(
         default=None,
         index=True,
         description="绑定凭据 ID（cfg_credential.id；可空）",
     )
-    api_version: Optional[str] = Field(
+    api_version: str | None = Field(
         default=None, max_length=64, description="API 版本 (部分厂商需要)"
     )
-    region: Optional[str] = Field(
+    region: str | None = Field(
         default=None, max_length=64, description="区域/机房"
     )
     auth_type: str = Field(
@@ -76,27 +76,27 @@ class LLMConfigBase(SQLModel):
     supports_streaming: bool = Field(default=True, description="是否支持流式输出")
     supports_vision: bool = Field(default=False, description="是否支持视觉能力")
     supports_function: bool = Field(default=False, description="是否支持 Function Calling")
-    context_window: Optional[int] = Field(default=None, description="上下文窗口大小")
-    max_input_tokens: Optional[int] = Field(default=None, description="最大输入 tokens 限制")
-    max_output_tokens: Optional[int] = Field(default=None, description="最大输出 tokens 限制")
-    tokenizer_path: Optional[str] = Field(
+    context_window: int | None = Field(default=None, description="上下文窗口大小")
+    max_input_tokens: int | None = Field(default=None, description="最大输入 tokens 限制")
+    max_output_tokens: int | None = Field(default=None, description="最大输出 tokens 限制")
+    tokenizer_path: str | None = Field(
         default=None,
         max_length=256,
         description="Token 计数所用 tokenizer：tiktoken 编码名（如 cl100k_base）"
                     "或 HuggingFace 模型路径；为空时退化为 cl100k_base",
     )
 
-    default_parameters: Dict[str, Any] = Field(
+    default_parameters: dict[str, Any] = Field(
         default_factory=dict,
         sa_column=Column(JSONB, nullable=False, server_default="{}"),
         description="OpenAI 标准参数",
     )
-    provider_extra: Dict[str, Any] = Field(
+    provider_extra: dict[str, Any] = Field(
         default_factory=dict,
         sa_column=Column(JSONB, nullable=False, server_default="{}"),
         description="厂商私有 body 字段 -> 透传到 extra_body",
     )
-    extra_headers: Optional[Dict[str, str]] = Field(
+    extra_headers: dict[str, str] | None = Field(
         default=None,
         sa_column=Column(JSONB, nullable=True),
         description="厂商私有 HTTP 请求头 -> 透传到 default_headers",
@@ -114,17 +114,17 @@ class LLMConfig(LLMConfigBase, table=True):
         UniqueConstraint("provider", "model_name", name="uk_cfg_llm_config_provider_model"),
     )
 
-    id: Optional[int] = Field(
+    id: int | None = Field(
         default=None,
         sa_column=Column(Integer, primary_key=True, autoincrement=True),
         description="自增主键",
     )
-    created_at: Optional[datetime] = Field(
+    created_at: datetime | None = Field(
         default=None,
         sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
         description="创建时间",
     )
-    updated_at: Optional[datetime] = Field(
+    updated_at: datetime | None = Field(
         default=None,
         sa_column=Column(
             TIMESTAMP,

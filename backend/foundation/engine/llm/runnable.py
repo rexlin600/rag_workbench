@@ -16,20 +16,26 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from typing import Any, AsyncGenerator, Dict, List, Optional
+from collections.abc import AsyncGenerator
+from typing import Any
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 
-from foundation.infra.rate_limit import get_process_semaphore_pool
 from foundation.engine.llm.factory import (
     _ALIBABA_PROVIDERS,
     _get_or_build_chat_model,
     _is_o_series,
     split_runtime_overrides,
 )
-from foundation.engine.llm.types import LLMResponse, StreamChunk, StreamChunkType, build_messages
+from foundation.engine.llm.types import (
+    LLMResponse,
+    StreamChunk,
+    StreamChunkType,
+    build_messages,
+)
+from foundation.infra.rate_limit import get_process_semaphore_pool
 
 # 流式调用整体期限（秒）：SSE wedged 流不会触发 request_timeout，超过期限
 # 降级为单次 ainvoke（非流式路径超时可用）；正常流式（含深度思考长回答）
@@ -128,9 +134,9 @@ def _translate_api_error(exc: Exception, provider: str, model_name: str) -> str:
     return f"LLM 调用失败（{provider}/{model_name}）：{raw}"
 
 
-def _dicts_to_messages(messages: List[Dict[str, str]]) -> List[BaseMessage]:
+def _dicts_to_messages(messages: list[dict[str, str]]) -> list[BaseMessage]:
     """把 OpenAI 风格的 [{role, content}] 转成 LangChain BaseMessage 列表。"""
-    out: List[BaseMessage] = []
+    out: list[BaseMessage] = []
     for msg in messages:
         role = (msg.get("role") or "").lower()
         content = msg.get("content") or ""
@@ -162,7 +168,7 @@ def _coerce_block_text(value: Any) -> str:
     return ""
 
 
-def _block_payload_text(block: Dict[str, Any]) -> str:
+def _block_payload_text(block: dict[str, Any]) -> str:
     for key in ("text", "content", "reasoning", "thinking", "thought", "output_text", "reasoning_content"):
         text = _coerce_block_text(block.get(key))
         if text:
@@ -179,8 +185,8 @@ def _split_content_parts(content: Any) -> tuple[str, str]:
     if not isinstance(content, list):
         return (str(content), "") if content else ("", "")
 
-    texts: List[str] = []
-    reasons: List[str] = []
+    texts: list[str] = []
+    reasons: list[str] = []
     for block in content:
         if isinstance(block, str):
             if block:
@@ -192,9 +198,7 @@ def _split_content_parts(content: Any) -> tuple[str, str]:
         if not piece:
             continue
         block_type = str(block.get("type") or "").lower()
-        if block_type in _REASONING_BLOCK_TYPES:
-            reasons.append(piece)
-        elif block.get("reasoning") or block.get("thinking") or block.get("thought") or block.get("reasoning_content"):
+        if block_type in _REASONING_BLOCK_TYPES or block.get("reasoning") or block.get("thinking") or block.get("thought") or block.get("reasoning_content"):
             reasons.append(piece)
         else:
             texts.append(piece)
@@ -253,7 +257,7 @@ class LLMRunnable:
     def __init__(
         self,
         llm_config: LLMConfigLike,
-        runtime_params: Optional[Dict[str, Any]] = None,
+        runtime_params: dict[str, Any] | None = None,
         fresh_model: bool = False,
     ):
         self.llm_config = llm_config
@@ -280,8 +284,8 @@ class LLMRunnable:
         return True
 
     def build_messages(
-        self, system_prompt: Optional[str], user_prompt: str
-    ) -> List[Dict[str, str]]:
+        self, system_prompt: str | None, user_prompt: str
+    ) -> list[dict[str, str]]:
         """构建 OpenAI 兼容的 messages 列表。"""
         return build_messages(system_prompt, user_prompt)
 
@@ -293,7 +297,7 @@ class LLMRunnable:
         default_overrides, extra_overrides, header_overrides = split_runtime_overrides(self.runtime_params)
 
         # 深度合并逻辑，确保不丢失基础配置
-        bind_kwargs: Dict[str, Any] = {}
+        bind_kwargs: dict[str, Any] = {}
 
         # 1. 处理标准参数
         is_o_series = _is_o_series(self.llm_config.model_name)
@@ -358,9 +362,9 @@ class LLMRunnable:
 
     async def ainvoke(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         *,
-        config: Optional[RunnableConfig] = None,
+        config: RunnableConfig | None = None,
     ) -> LLMResponse:
         """非流式调用。全局限流启用时自动受 Provider Semaphore 门控。"""
         logger.debug("[LLM非流式] 提供方=%s 模型=%s 消息数=%d",
@@ -388,9 +392,9 @@ class LLMRunnable:
 
     async def astream_chunks(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         *,
-        config: Optional[RunnableConfig] = None,
+        config: RunnableConfig | None = None,
     ) -> AsyncGenerator[StreamChunk, None]:
         """
         流式调用：yield StreamChunk(TOKEN/REASONING/USAGE/ERROR)。

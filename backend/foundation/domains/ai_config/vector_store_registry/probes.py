@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import socket
-from typing import Any, Dict, Tuple
+from typing import Any
 from urllib.parse import urlparse
 
 import requests
@@ -23,7 +23,7 @@ def _as_bool(value: Any) -> bool:
     return str(value).strip().lower() in ("1", "true", "yes", "on")
 
 
-def _http_probe(url: str, auth: Tuple[str, str] | None = None, verify: bool = True) -> Tuple[bool, str]:
+def _http_probe(url: str, auth: tuple[str, str] | None = None, verify: bool = True) -> tuple[bool, str]:
     try:
         resp = requests.get(url, auth=auth, verify=verify, timeout=_TIMEOUT)
     except requests.exceptions.SSLError as e:
@@ -39,7 +39,7 @@ def _http_probe(url: str, auth: Tuple[str, str] | None = None, verify: bool = Tr
     return False, f"服务返回异常状态 HTTP {resp.status_code}"
 
 
-def _tcp_probe(host: str, port: int) -> Tuple[bool, str]:
+def _tcp_probe(host: str, port: int) -> tuple[bool, str]:
     try:
         with socket.create_connection((host, int(port)), timeout=_TIMEOUT):
             return True, f"端口可达（{host}:{port}）"
@@ -47,7 +47,7 @@ def _tcp_probe(host: str, port: int) -> Tuple[bool, str]:
         return False, f"端口不可达（{host}:{port}）：{e}"
 
 
-def _split_host_port(addr: str, default_port: int) -> Tuple[str, int]:
+def _split_host_port(addr: str, default_port: int) -> tuple[str, int]:
     parsed = urlparse(addr if "//" in addr else f"//{addr}")
     host = parsed.hostname or addr
     port = parsed.port or default_port
@@ -61,7 +61,7 @@ def _app_database_url() -> str:
     return DATABASE_URL
 
 
-def _probe_postgresql(params: Dict[str, Any]) -> Tuple[bool, str]:
+def _probe_postgresql(params: dict[str, Any]) -> tuple[bool, str]:
     import psycopg2
 
     host = (params.get("host") or "").strip()
@@ -92,7 +92,7 @@ def _probe_postgresql(params: Dict[str, Any]) -> Tuple[bool, str]:
         return False, f"PostgreSQL 连接失败：{e}"
 
 
-def _probe_milvus(params: Dict[str, Any]) -> Tuple[bool, str]:
+def _probe_milvus(params: dict[str, Any]) -> tuple[bool, str]:
     host = params.get("host") or "localhost"
     port = int(params.get("port") or 19530)
     secure = _as_bool(params.get("secure") or params.get("use_tls"))
@@ -104,7 +104,7 @@ def _probe_milvus(params: Dict[str, Any]) -> Tuple[bool, str]:
 
         alias = "rw_probe"
         connections.disconnect(alias)
-        kwargs: Dict[str, Any] = {"uri": uri}
+        kwargs: dict[str, Any] = {"uri": uri}
         if params.get("db_name"):
             kwargs["db_name"] = params["db_name"]
         token = params.get("token")
@@ -123,7 +123,7 @@ def _probe_milvus(params: Dict[str, Any]) -> Tuple[bool, str]:
         return False, f"Milvus 连接失败（{host}:{port}）：{e}"
 
 
-def _probe_elasticsearch(params: Dict[str, Any], is_opensearch: bool = False) -> Tuple[bool, str]:
+def _probe_elasticsearch(params: dict[str, Any], is_opensearch: bool = False) -> tuple[bool, str]:
     addr = (params.get("addr") or "").rstrip("/")
     auth = None
     if params.get("username") or params.get("password"):
@@ -136,7 +136,7 @@ def _probe_elasticsearch(params: Dict[str, Any], is_opensearch: bool = False) ->
     return ok, msg
 
 
-def _probe_qdrant(params: Dict[str, Any]) -> Tuple[bool, str]:
+def _probe_qdrant(params: dict[str, Any]) -> tuple[bool, str]:
     host = params.get("host") or "localhost"
     port = int(params.get("port") or 6334)
     scheme = "https" if _as_bool(params.get("use_tls")) else "http"
@@ -154,7 +154,7 @@ def _probe_qdrant(params: Dict[str, Any]) -> Tuple[bool, str]:
         return _tcp_probe(host, port)
 
 
-def _probe_weaviate(params: Dict[str, Any]) -> Tuple[bool, str]:
+def _probe_weaviate(params: dict[str, Any]) -> tuple[bool, str]:
     host = str(params.get("host") or "localhost:8080")
     # host 允许带 scheme 前缀，剥离后统一用 scheme 字段拼接
     for prefix in ("http://", "https://"):
@@ -168,7 +168,7 @@ def _probe_weaviate(params: Dict[str, Any]) -> Tuple[bool, str]:
     return _http_probe(f"{scheme}://{host}/v1/.well-known/ready", verify=True)
 
 
-def _probe_tencent_vectordb(params: Dict[str, Any]) -> Tuple[bool, str]:
+def _probe_tencent_vectordb(params: dict[str, Any]) -> tuple[bool, str]:
     addr = (params.get("addr") or "").rstrip("/")
     auth = None
     if params.get("username") and params.get("api_key"):
@@ -179,7 +179,7 @@ def _probe_tencent_vectordb(params: Dict[str, Any]) -> Tuple[bool, str]:
     return ok, msg
 
 
-def _probe_doris(params: Dict[str, Any]) -> Tuple[bool, str]:
+def _probe_doris(params: dict[str, Any]) -> tuple[bool, str]:
     host, port = _split_host_port(params.get("addr") or "localhost:9030", 9030)
     ok, msg = _tcp_probe(host, port)
     if not ok:
@@ -191,7 +191,7 @@ def _probe_doris(params: Dict[str, Any]) -> Tuple[bool, str]:
     return True, f"Doris FE MySQL 端口可达（{port}），HTTP 端口 {http_port} 不可达：{http_msg}"
 
 
-def _probe_dashvector(params: Dict[str, Any]) -> Tuple[bool, str]:
+def _probe_dashvector(params: dict[str, Any]) -> tuple[bool, str]:
     endpoint = (params.get("endpoint") or params.get("DASHVECTOR_ENDPOINT") or "").strip()
     api_key = (params.get("api_key") or params.get("DASHVECTOR_API_KEY") or "").strip()
     if not endpoint or not api_key:
@@ -210,7 +210,7 @@ def _probe_dashvector(params: Dict[str, Any]) -> Tuple[bool, str]:
         return False, f"DashVector 连接失败（{endpoint}）：{e}"
 
 
-def test_vector_store_connection(vs_type: str, params: Dict[str, Any]) -> Tuple[bool, str]:
+def test_vector_store_connection(vs_type: str, params: dict[str, Any]) -> tuple[bool, str]:
     """按类型分发探针。返回 (是否成功, 人类可读消息)。"""
     params = params or {}
     vs_type = (vs_type or "").strip().lower()
@@ -230,6 +230,6 @@ def test_vector_store_connection(vs_type: str, params: Dict[str, Any]) -> Tuple[
         return False, f"不支持的向量数据库类型: {vs_type}"
     try:
         return probe(params)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         logger.exception("向量库连接测试异常 type=%s", vs_type)
         return False, f"连接测试异常：{e}"

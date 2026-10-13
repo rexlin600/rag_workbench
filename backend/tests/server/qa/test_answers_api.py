@@ -1,0 +1,514 @@
+"""问答主链行为测试（POST /qa/answers）：SSE 五事件序 / JSON / 持久化 / 停止 / 校验。"""
+
+import asyncio
+import json
+from typing import Any, ClassVar
+
+import pytest
+from sqlalchemy import select
+
+import foundation.domains.qa.services.qa_answer_service as qa_answer_service_module
+from foundation.domains.ai_config.models.llm_config import LLMConfig
+from foundation.domains.qa.models.chat_session import ChatMessage
+from foundation.domains.qa.schemas.chat.dto.document_qa_dto import DocumentQAStats
+from foundation.domains.qa.schemas.chat.req.document_qa_req import DocumentQARequest
+from foundation.domains.qa.schemas.chat.resp.document_qa_resp import StreamChunk
+from foundation.domains.qa.services.qa_answer_service import stream_answer_events
+
+# ── 旧编排引擎桩：按需回放 StreamChunk 序列 ──────────────────────────────────
+
+_STATS = DocumentQAStats(
+    search_time=0.12,
+    generation_time=0.34,
+    total_time=0.5,
+    input_tokens=10,
+    output_tokens=6,
+    total_tokens=16,
+)
+
+_SEARCH_RESULTS = {
+    "results": [
+        {
+            "id": "chunk-1",
+            "content": "向量证据片段",
+            "score": 0.91,
+            "custom_fields": {"doc_id": "doc-1"},
+            "metadata": {},
+        },
+        {
+            "id": "graph:g1",
+            "content": "图三元组证据",
+            "score": 0.0,
+            "custom_fields": {"source": "graph", "chunk_id": None, "doc_id": "doc-g"},
+            "metadata": {},
+        },
+    ],
+    "total": 2,
+}
+
+_EFFECTIVE_CONTEXTS = [
+    {"doc_ref": "[doc:1]", "doc_id": "chunk-1", "score": 0.91, "content": "向量证据片段"},
+    {"doc_ref": "[doc:2]", "doc_id": "graph:g1", "score": 0.0, "content": "图三元组证据"},
+]
+
+
+def _happy_path_chunks() -> list[StreamChunk]:
+    return [
+        StreamChunk(type="progress", data={"phase": "resolve_config", "status": "start"}),
+        StreamChunk(type="progress", data={"phase": "vector_retrieve", "status": "start"}),
+        StreamChunk(type="search_result", data=_SEARCH_RESULTS),
+        StreamChunk(type="reasoning_chunk", content="先分析问题"),
+        StreamChunk(type="answer_chunk", content="答案前半"),
+        StreamChunk(type="answer_chunk", content="答案后半"),
+        StreamChunk(
+            type="done",
+            data={"effective_contexts": _EFFECTIVE_CONTEXTS, "intent": "rag"},
+            stats=_STATS,
+        ),
+    ]
+
+
+class StubDocumentQAService:
+    """记录旧引擎请求并回放预设 chunk 序列。"""
+
+    requests: ClassVar[list[DocumentQARequest]] = []
+    chunks_factory = staticmethod(_happy_path_chunks)
+
+    def __init__(self, session):
+        self.session = session
+
+    async def qa_stream(self, request):
+        StubDocumentQAService.requests.append(request)
+        for chunk in StubDocumentQAService.chunks_factory():
+            yield chunk
+
+
+_ORIGINAL_QA_STREAM = StubDocumentQAService.qa_stream
+
+
+@pytest.fixture
+def stub_engine(monkeypatch):
+    StubDocumentQAService.requests = []
+    # monkeypatch 统一管理类属性，防止测试间泄漏（前测替换 qa_stream 会串味）
+    monkeypatch.setattr(StubDocumentQAService, "qa_stream", _ORIGINAL_QA_STREAM)
+    monkeypatch.setattr(
+        StubDocumentQAService, "chunks_factory", staticmethod(_happy_path_chunks)
+    )
+    monkeypatch.setattr(
+        qa_answer_service_module, "DocumentQAService", StubDocumentQAService
+    )
+    return StubDocumentQAService
+
+
+def _answer_body(**overrides) -> dict:
+    body = {"question": "什么是 GraphRAG？", "library_ids": [1]}
+    body.update(overrides)
+    return body
+
+
+def _parse_sse(text: str) -> list[dict[str, Any]]:
+    """把 SSE 文本解析为 [{event, data}] 列表。"""
+    events: list[dict[str, Any]] = []
+    current: dict[str, Any] = {}
+    for line in text.splitlines():
+        if line.startswith("event: "):
+            current = {"event": line[len("event: "):]}
+        elif line.startswith("data: "):
+            raw = line[len("data: "):]
+            try:
+                current["data"] = json.loads(raw)
+            except json.JSONDecodeError:
+                current["data"] = raw
+            events.append(current)
+            current = {}
+    return events
+
+
+async def _collect_sse(client, body) -> list[dict[str, Any]]:
+    async with client.stream(
+        "POST",
+        "/qa/answers",
+        json=body,
+        headers={"Accept": "text/event-stream"},
+    ) as response:
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/event-stream")
+        text = "".join([part async for part in response.aiter_text()])
+    return _parse_sse(text)
+
+
+async def test_sse_event_sequence_and_persistence(client, db_session, seed_active_config, seed_library, stub_engine):
+    events = await _collect_sse(client, _answer_body())
+
+    names = [item["event"] for item in events]
+    # J1 冻结口径：progress* → delta* → usage? → done（无 error）
+    assert "error" not in names
+    assert names[0] == "progress"
+    assert names[-1] == "done"
+    assert "usage" in names
+    first_delta = names.index("delta")
+    last_delta = len(names) - 1 - names[::-1].index("delta")
+    usage_idx = names.index("usage")
+    done_idx = names.index("done")
+    assert all(name == "progress" for name in names[:first_delta])
+    assert all(name == "delta" for name in names[first_delta : last_delta + 1])
+    assert all(name in {"progress", "delta"} for name in names[:usage_idx])
+    assert names[usage_idx + 1] == "done"
+    assert done_idx == len(names) - 1
+
+    # progress 事件结构：stage ∈ 四阶段 + percent 单调递增
+    progresses = [item["data"] for item in events if item["event"] == "progress"]
+    assert all(p["stage"] in {"resolve", "retrieve", "rerank", "generate"} for p in progresses)
+    percents = [p["percent"] for p in progresses]
+    assert percents == sorted(percents)
+    assert all(0 <= p <= 100 for p in percents)
+
+    # delta 事件：reasoning / text 载荷
+    deltas = [item["data"] for item in events if item["event"] == "delta"]
+    assert any("reasoning" in d and d["reasoning"] == "先分析问题" for d in deltas)
+    assert any(d.get("text") == "答案前半" for d in deltas)
+    assert any(d.get("text") == "答案后半" for d in deltas)
+
+    # usage 事件结构
+    usage = next(item["data"] for item in events if item["event"] == "usage")
+    assert usage == {
+        "prompt_tokens": 10,
+        "completion_tokens": 6,
+        "total_tokens": 16,
+        "latency_ms": 500,
+    }
+
+    # done 事件：answer_id / session_id / citations（D6：图证据 chunk_id=null、score=null）
+    done = next(item["data"] for item in events if item["event"] == "done")
+    assert done["session_id"] > 0
+    assert done["answer_id"] > 0
+    citations = done["citations"]
+    assert [c["stage"] for c in citations] == ["vector", "graph"]
+    assert citations[0]["doc_id"] == "doc-1"
+    assert citations[0]["chunk_id"] == "chunk-1"
+    assert citations[0]["score"] == pytest.approx(0.91)
+    assert citations[1]["doc_id"] == "doc-g"
+    assert citations[1]["chunk_id"] is None  # 图证据无对应切块 → null（不伪造）
+    assert citations[1]["score"] is None  # 未精排占位 0 分 → null（不伪造 0 分）
+
+    # 会话持久化（G1 联动）：省略 session_id 时服务端创建会话
+    detail = (await client.get(f"/qa/sessions/{done['session_id']}")).json()
+    assert detail["message_count"] == 2
+    roles = [m["role"] for m in detail["messages"]]
+    assert roles == ["user", "assistant"]
+    assistant = detail["messages"][1]
+    assert assistant["content"] == "答案前半答案后半"
+    assert assistant["reasoning"] == "先分析问题"
+    assert assistant["status"] == "completed"
+    assert [c["doc_id"] for c in assistant["citations"]] == ["doc-1", "doc-g"]
+    assert assistant["id"] == done["answer_id"]
+
+
+async def test_sse_with_existing_session_writes_history(client, seed_active_config, seed_library, stub_engine):
+    session = await client.post("/qa/sessions", json={"title": "既有会话"})
+    session_id = session.json()["id"]
+
+    events = await _collect_sse(client, _answer_body(session_id=session_id))
+    done = next(item["data"] for item in events if item["event"] == "done")
+    assert done["session_id"] == session_id
+
+    # 旧引擎收到会话历史（无历史时为空列表）
+    request = stub_engine.requests[-1]
+    assert request.question == "什么是 GraphRAG？"
+    assert request.provider == "Milvus"
+    assert request.collection_name == "qa_docs"
+    assert request.embedding_provider == "ZhipuAI"
+
+
+async def test_json_answer_result(client, seed_active_config, seed_library, stub_engine):
+    resp = await client.post(
+        "/qa/answers", json=_answer_body(), headers={"Accept": "application/json"}
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert set(body) == {"answer_id", "session_id", "answer", "citations", "usage", "reasoning"}
+    assert body["answer"] == "答案前半答案后半"
+    assert body["usage"]["total_tokens"] == 16
+    assert body["reasoning"] == "先分析问题"
+    assert [c["stage"] for c in body["citations"]] == ["vector", "graph"]
+
+    detail = (await client.get(f"/qa/sessions/{body['session_id']}")).json()
+    assert detail["message_count"] == 2
+
+
+async def test_sse_error_event_and_failed_message(client, seed_active_config, seed_library, stub_engine):
+    def _failing_chunks():
+        return [
+            StreamChunk(type="progress", data={"phase": "resolve_config", "status": "start"}),
+            StreamChunk(type="answer_chunk", content="部分答案"),
+        ]
+
+    async def _raising_stream(self, request):
+        for chunk in _failing_chunks():
+            yield chunk
+        raise RuntimeError("上游 LLM 超时")
+
+    stub_engine.qa_stream = _raising_stream
+    events = await _collect_sse(client, _answer_body())
+
+    names = [item["event"] for item in events]
+    assert names[-1] == "error"
+    error = events[-1]["data"]
+    assert error["code"] == "qa_generation_failed"
+    assert "上游 LLM 超时" in error["message"]
+    assert error["session_id"] > 0
+    assert set(error) == {"code", "message", "detail", "trace_id", "session_id"}
+
+    # 失败保留 status=failed 消息（含部分内容）
+    detail = (await client.get(f"/qa/sessions/{error['session_id']}")).json()
+    assistant = detail["messages"][-1]
+    assert assistant["role"] == "assistant"
+    assert assistant["status"] == "failed"
+    assert assistant["content"] == "部分答案"
+
+
+async def test_engine_error_chunk_maps_to_failed(client, seed_active_config, seed_library, stub_engine, monkeypatch):
+    def _error_chunk():
+        return [
+            StreamChunk(type="answer_chunk", content="部分"),
+            StreamChunk(type="error", error="生成中断"),
+        ]
+
+    monkeypatch.setattr(stub_engine, "chunks_factory", staticmethod(_error_chunk))
+    events = await _collect_sse(client, _answer_body())
+    assert events[-1]["event"] == "error"
+    assert "生成中断" in events[-1]["data"]["message"]
+
+
+async def test_pre_flight_unknown_library_422(client, seed_active_config, seed_library):
+    resp = await client.post(
+        "/qa/answers", json=_answer_body(library_ids=[999]), headers={"Accept": "application/json"}
+    )
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "invalid_request"
+
+
+async def test_pre_flight_no_library_422(client, seed_active_config):
+    resp = await client.post("/qa/answers", json={"question": "q"})
+    assert resp.status_code == 422
+    assert "知识库" in resp.json()["message"]
+
+
+async def test_pre_flight_unknown_session_404(client, seed_active_config, seed_library):
+    resp = await client.post(
+        "/qa/answers", json=_answer_body(session_id=9999), headers={"Accept": "application/json"}
+    )
+    assert resp.status_code == 404
+    assert resp.json()["code"] == "not_found"
+
+
+async def test_pre_flight_unknown_model_key_422(client, seed_active_config, seed_library):
+    resp = await client.post(
+        "/qa/answers", json=_answer_body(model_key="nope/model-x"), headers={"Accept": "application/json"}
+    )
+    assert resp.status_code == 422
+    assert "model_key" in resp.json()["message"]
+
+
+async def test_reasoning_effort_unsupported_model_422(client, seed_active_config, seed_library, db_session):
+    db_session.add(
+        LLMConfig(
+            id=2,
+            provider="openai",
+            provider_display_name="OpenAI",
+            model_name="gpt-4o",
+            model_display_name="GPT-4o",
+            model_key="openai/gpt-4o",
+            supports_reasoning=False,
+            is_enabled=True,
+        )
+    )
+    await db_session.commit()
+
+    resp = await client.post(
+        "/qa/answers",
+        json=_answer_body(
+            model_key="openai/gpt-4o",
+            runtime_overrides={"reasoning_effort": "high"},
+        ),
+        headers={"Accept": "application/json"},
+    )
+    assert resp.status_code == 422
+    assert "思考强度" in resp.json()["message"]
+
+
+async def test_reasoning_effort_supported_model_maps_to_engine(
+    client, seed_active_config, seed_library, stub_engine
+):
+    resp = await client.post(
+        "/qa/answers",
+        json=_answer_body(runtime_overrides={"reasoning_effort": "medium", "temperature": 0.3}),
+        headers={"Accept": "application/json"},
+    )
+    assert resp.status_code == 200
+    request = stub_engine.requests[-1]
+    assert request.thinking_enabled is True
+    assert request.llm_parameters["reasoning_effort"] == "medium"
+    assert request.llm_parameters["temperature"] == 0.3
+
+
+async def test_preset_resolution_and_model_override(
+    client, seed_active_config, seed_library, stub_engine, db_session
+):
+    from foundation.domains.pipeline.models.collection_metadata import (
+        CollectionMetadata,
+    )
+
+    second_lib = CollectionMetadata(
+        provider="Milvus",
+        vector_db_name="qa_db",
+        collection_name="qa_docs_2",
+        embedding_provider="ZhipuAI",
+        embedding_model="embedding-2",
+        dimension=1024,
+    )
+    db_session.add(second_lib)
+    await db_session.commit()
+
+    preset_resp = await client.post(
+        "/qa/presets",
+        json={
+            "name": "图检索模版",
+            "retrieval_config": {
+                "retrieve_n": 60,
+                "top_k": 6,
+                "similarity_threshold": 0.4,
+                "retrieval_mode": "graph",
+                "enable_rerank": False,
+            },
+            "context_config": {
+                "enable_parent_context": True,
+                "inject_parent_content": True,
+                "parent_inject_mode": "window",
+                "parent_window_tokens": 600,
+                "parent_max_tokens": 8000,
+            },
+            "knowledge_base_ids": [second_lib.id, 1],
+        },
+    )
+    assert preset_resp.status_code == 200
+    preset_id = preset_resp.json()["id"]
+
+    # 请求不传 library_ids / preset_id 之外的字段：知识库与检索配置来自模版
+    resp = await client.post(
+        "/qa/answers",
+        json={"question": "什么是 GraphRAG？", "preset_id": preset_id},
+        headers={"Accept": "application/json"},
+    )
+    assert resp.status_code == 200
+    request = stub_engine.requests[-1]
+    # 模版挂接库按 ID 升序取主集合，其余作为副集合并行召回
+    assert request.collection_name == "qa_docs"
+    assert request.collection_names == ["qa_docs_2"]
+    # 检索节 + 上下文节按 D3 合并进旧引擎覆盖
+    assert request.retrieval_overrides["retrieve_n"] == 60
+    assert request.retrieval_overrides["retrieval_mode"] == "graph"
+    assert request.retrieval_overrides["enable_parent_context"] is True
+    assert request.retrieval_mode == "graph"
+
+
+# ── 停止语义（服务级直测：断开 / 取消 → canceled 持久化） ────────────────────
+
+
+class _FakeRequest:
+    """is_disconnected 可编程的假 HTTP 请求。"""
+
+    def __init__(self, disconnect_after: int):
+        self._calls = 0
+        self._disconnect_after = disconnect_after
+
+    async def is_disconnected(self) -> bool:
+        self._calls += 1
+        return self._calls > self._disconnect_after
+
+
+async def test_stream_cancels_on_disconnect_and_persists_partial(
+    client, seed_active_config, seed_library, stub_engine, session_factory
+):
+    from foundation.domains.qa.schemas.workspace.answer import QaAnswerRequest
+    from foundation.domains.qa.services.qa_answer_service import (
+        ensure_session,
+        resolve_answer_target,
+    )
+
+    async def _endless_chunks(self, request):
+        index = 0
+        while True:
+            yield StreamChunk(type="answer_chunk", content=f"段{index};")
+            index += 1
+
+    stub_engine.qa_stream = _endless_chunks
+
+    async with session_factory() as db:
+        payload = QaAnswerRequest(question="长问题", library_ids=[1])
+        target = await resolve_answer_target(db, payload)
+        session_id, _ = await ensure_session(db, payload)
+        fake_request = _FakeRequest(disconnect_after=0)
+
+        collected: list[tuple[str, Any]] = []
+        async for name, data in stream_answer_events(fake_request, payload, target, session_id, db):
+            collected.append((name, data))
+
+    # 断开后流终止，已产出的 delta 被保留
+    assert collected, "断开前应至少产出部分事件"
+    assert all(name in {"progress", "delta"} for name, _ in collected)
+
+    async with session_factory() as db:
+        messages = (
+            (await db.execute(select(ChatMessage).where(ChatMessage.session_id == session_id)))
+            .scalars()
+            .all()
+        )
+    assistant = next(m for m in messages if m.role == "assistant")
+    assert assistant.status == "canceled"
+    assert assistant.content  # 保留部分内容
+
+
+async def test_stream_persists_canceled_on_task_cancellation(
+    client, seed_active_config, seed_library, stub_engine, session_factory
+):
+    from foundation.domains.qa.schemas.workspace.answer import QaAnswerRequest
+    from foundation.domains.qa.services.qa_answer_service import (
+        ensure_session,
+        resolve_answer_target,
+    )
+
+    async def _slow_chunks(self, request):
+        yield StreamChunk(type="progress", data={"phase": "answer_generation", "status": "start"})
+        yield StreamChunk(type="answer_chunk", content="开头")
+        while True:
+            await asyncio.sleep(0.01)
+            yield StreamChunk(type="answer_chunk", content="…")
+
+    stub_engine.qa_stream = _slow_chunks
+
+    async with session_factory() as db:
+        payload = QaAnswerRequest(question="取消问题", library_ids=[1])
+        target = await resolve_answer_target(db, payload)
+        session_id, _ = await ensure_session(db, payload)
+        fake_request = _FakeRequest(disconnect_after=10**6)
+
+        async def _consume():
+            async for _ in stream_answer_events(fake_request, payload, target, session_id, db):
+                pass
+
+        task = asyncio.create_task(_consume())
+        await asyncio.sleep(0.08)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    async with session_factory() as db:
+        messages = (
+            (await db.execute(select(ChatMessage).where(ChatMessage.session_id == session_id)))
+            .scalars()
+            .all()
+        )
+    assistant = next(m for m in messages if m.role == "assistant")
+    assert assistant.status == "canceled"
+    assert assistant.content.startswith("开头")

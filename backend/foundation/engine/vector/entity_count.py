@@ -6,10 +6,10 @@ get_collection_stats()/num_entities 基于 segment 统计：Milvus 的删除是�
 数据后，这些接口仍会返回旧值。count(*) 查询实时扣除已删除数据，是对外展示
 数量的准确口径。
 """
-from typing import Any, Optional
+from typing import Any
 
 
-def count_visible_entities(collection: Any) -> Optional[int]:
+def count_visible_entities(collection: Any) -> int | None:
     """
     通过 count(*) 查询集合的实时可见行数（扣除已逻辑删除的数据）
 

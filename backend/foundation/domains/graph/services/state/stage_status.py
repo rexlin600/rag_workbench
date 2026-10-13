@@ -10,7 +10,7 @@ failed）。本模块定义**阶段级标准状态**供状态页 / 可用性观�
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 # 标准枚举（阶段级；前端中文映射见 GraphBuild.vue）
 GRAPH_STAGE_NONE = "none"        # 从未构建
@@ -53,7 +53,7 @@ DOC_STATE_LABELS = {
 _JOB_STATUS_TO_STAGE = {"queued": GRAPH_STAGE_BUILDING, "running": GRAPH_STAGE_BUILDING}
 
 
-def job_stage_status(job_status: Optional[str]) -> Optional[str]:
+def job_stage_status(job_status: str | None) -> str | None:
     """任务状态映射到阶段标准状态；终态（done/error）返回 None（由内容判定）。"""
     if not job_status:
         return None
@@ -62,10 +62,10 @@ def job_stage_status(job_status: Optional[str]) -> Optional[str]:
 
 def derive_graph_stage(
     *,
-    doc_states: List[str],
+    doc_states: list[str],
     artifact_exists: bool = True,
-    job_status: Optional[str] = None,
-) -> Dict[str, Any]:
+    job_status: str | None = None,
+) -> dict[str, Any]:
     """由文档级图谱状态聚合出图级阶段状态（标准化聚合口径）。
 
     doc_states 为该库全部相关文档的文档级状态（unchanged/changed/unbuilt/
@@ -92,11 +92,11 @@ def derive_graph_stage(
 
 def derive_index_stage(
     *,
-    state: Optional[Dict[str, Any]],
-    graph_built_at: Optional[str],
+    state: dict[str, Any] | None,
+    graph_built_at: str | None,
     artifact_exists: bool = True,
-    job_status: Optional[str] = None,
-) -> Dict[str, Any]:
+    job_status: str | None = None,
+) -> dict[str, Any]:
     """合成图检索索引阶段状态（纯函数，G3R）。
 
     Args:
@@ -118,7 +118,7 @@ def derive_index_stage(
     if building:
         return {"status": GRAPH_STAGE_BUILDING, "reasons": ["索引构建任务执行中"]}
 
-    reasons: List[str] = []
+    reasons: list[str] = []
     built_at = (state.get("built_at") or "").strip()
     if graph_built_at and (not built_at or str(graph_built_at) > built_at):
         reasons.append(

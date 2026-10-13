@@ -1,6 +1,5 @@
 """摄入管道 FSM 编排服务"""
 import logging
-from typing import List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -14,10 +13,10 @@ class IngestService:
     async def run_pipeline(
         self,
         collection_id: int,
-        file_paths: List[str],
+        file_paths: list[str],
         loader_id: str,
         chunk_strategy_code: str,
-        chunk_params: Optional[dict] = None,
+        chunk_params: dict | None = None,
         embed_fn=None,
     ) -> dict:
         """运行完整摄入管道，返回统计信息"""

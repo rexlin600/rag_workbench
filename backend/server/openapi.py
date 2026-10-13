@@ -9,27 +9,12 @@ OPENAPI_URL = "/openapi.json"
 
 OPENAPI_TAGS = [
     {"name": "health", "description": "进程探活"},
-    {"name": "Auth", "description": "注册、登录、退出与当前用户"},
-    {"name": "LLM配置管理", "description": "AI 配置：共享 LLM 目录（cfg_llm_config）"},
-    {"name": "Embedding配置管理", "description": "AI 配置：共享 Embedding 目录（cfg_embedding_config）"},
-    {"name": "向量数据库配置管理", "description": "AI 配置：共享向量库连接目录（cfg_vector_database）"},
-    {"name": "Rerank配置管理", "description": "AI 配置：共享重排模型目录（cfg_rerank_config）"},
-    {"name": "提示词模板管理", "description": "AI 配置：共享 prompt 模板（cfg_prompt_template）"},
-    {"name": "WebSearch配置管理", "description": "AI 配置：共享联网搜索供应商目录（cfg_web_search_config）"},
-    {"name": "文档加载器管理", "description": "文档加载器目录"},
-    {"name": "分块策略管理", "description": "切块策略目录"},
-    {"name": "文档加载", "description": "文档加载管道与加载记录"},
-    {"name": "文档切块", "description": "文档切块管道与切块记录"},
-    {"name": "文档嵌入", "description": "文档嵌入管道与嵌入记录"},
-    {"name": "向量存储", "description": "写入向量库与向量分区浏览"},
-    {"name": "集合管理", "description": "集合创建、列表与维护"},
-    {"name": "Chat", "description": "会话与消息"},
-    {"name": "知识问答", "description": "基于知识库的问答"},
-    {"name": "相似度检索", "description": "向量相似度检索"},
-    {"name": "Chat配置", "description": "问答配置：Chat 工作台默认预设"},
-    {"name": "RAG 流程编排", "description": "LangGraph 流程查看"},
-    {"name": "评测集管理", "description": "评测集与题目"},
-    {"name": "评估运行", "description": "评测任务与结果"},
+    {"name": "model_management", "description": "模型管理：目录快照/凭据库/LLM/嵌入/重排/向量库/联网检索/提示词（54 操作）"},
+    {"name": "pipeline", "description": "知识加工：任务/文档到达态/加载器/切块策略/阶段记录/集合与向量（30 操作）"},
+    {"name": "graph", "description": "图谱：实体/关系/子图/词表/构建状态/清理（15 操作）"},
+    {"name": "qa", "description": "问答：主链（SSE 五事件）/会话/模版/配置/编排（17 操作）"},
+    {"name": "eval", "description": "评测：数据集/任务（13 操作）"},
+    {"name": "system", "description": "系统监控：中间件/服务拓扑/事件流（3 操作）"},
 ]
 
 OPENAPI_DESCRIPTION = """

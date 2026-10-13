@@ -4,13 +4,12 @@
 """
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.ai_config.models.prompt_template import PromptTemplate
-from foundation.domains.qa.services.qa_config_resolver import invalidate_qa_config_cache
 from foundation.domains.ai_config.schemas.dto.prompt_template_dto import (
     LANGUAGE_CHOICES,
     TEMPLATE_TYPE_CHOICES,
@@ -25,6 +24,7 @@ from foundation.domains.ai_config.schemas.resp.prompt_template_resp import (
     PromptTemplateListResponse,
     PromptTemplatePagination,
 )
+from foundation.domains.qa.services.qa_config_resolver import invalidate_qa_config_cache
 from foundation.services.base_service import BaseService
 
 logger = logging.getLogger(__name__)
@@ -45,7 +45,7 @@ class PromptTemplateManageService(BaseService):
         self,
         page: int = 1,
         page_size: int = 20,
-        query: Optional[PromptTemplateQuery] = None
+        query: PromptTemplateQuery | None = None
     ) -> PromptTemplateListResponse:
         """
         分页查询提示词模板列表
@@ -128,7 +128,7 @@ class PromptTemplateManageService(BaseService):
             logger.error("查询提示词模板列表失败 错误=%s", e)
             raise
 
-    async def get_template(self, template_id: int) -> Optional[PromptTemplateInfo]:
+    async def get_template(self, template_id: int) -> PromptTemplateInfo | None:
         """
         获取提示词模板详情
 
@@ -197,7 +197,7 @@ class PromptTemplateManageService(BaseService):
         self,
         template_id: int,
         data: PromptTemplateUpdate
-    ) -> Optional[PromptTemplateInfo]:
+    ) -> PromptTemplateInfo | None:
         """
         更新提示词模板
 
@@ -284,7 +284,7 @@ class PromptTemplateManageService(BaseService):
             logger.error("删除提示词模板失败 ID=%s 错误=%s", template_id, e)
             raise
 
-    async def toggle_template(self, template_id: int, is_enabled: bool) -> Optional[PromptTemplateInfo]:
+    async def toggle_template(self, template_id: int, is_enabled: bool) -> PromptTemplateInfo | None:
         """
         启用/禁用提示词模板
 
@@ -314,7 +314,7 @@ class PromptTemplateManageService(BaseService):
             logger.error("%s提示词模板失败 ID=%s 错误=%s", '启用' if is_enabled else '禁用', template_id, e)
             raise
 
-    async def batch_delete_templates(self, ids: List[int]) -> Dict[str, Any]:
+    async def batch_delete_templates(self, ids: list[int]) -> dict[str, Any]:
         """
         批量删除提示词模板
 
@@ -349,7 +349,7 @@ class PromptTemplateManageService(BaseService):
             logger.error("批量删除提示词模板失败 错误=%s", e)
             raise
 
-    async def batch_toggle_templates(self, ids: List[int], is_enabled: bool) -> Dict[str, Any]:
+    async def batch_toggle_templates(self, ids: list[int], is_enabled: bool) -> dict[str, Any]:
         """
         批量启用/禁用提示词模板
 

@@ -4,8 +4,9 @@
 """
 import json
 import os
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any
 
 
 def _cleanup_tmp_file(tmp_path: Path) -> None:
@@ -41,7 +42,7 @@ def _get_index_path(file_path: Path) -> Path:
     return file_path.with_suffix(file_path.suffix + ".idx")
 
 
-def _save_index(index_path: Path, offsets: List[int]) -> None:
+def _save_index(index_path: Path, offsets: list[int]) -> None:
     """保存索引文件（简单的 JSON 数组）"""
     try:
         index_path.parent.mkdir(parents=True, exist_ok=True)
@@ -52,7 +53,7 @@ def _save_index(index_path: Path, offsets: List[int]) -> None:
         pass
 
 
-def _load_index(index_path: Path) -> Optional[List[int]]:
+def _load_index(index_path: Path) -> list[int] | None:
     """加载索引文件"""
     try:
         if not index_path.exists():
@@ -63,7 +64,7 @@ def _load_index(index_path: Path) -> Optional[List[int]]:
         return None
 
 
-def build_jsonl_index(file_path: Path) -> List[int]:
+def build_jsonl_index(file_path: Path) -> list[int]:
     """
     为现有的 JSONL 文件构建索引
     返回每一行起始位置的字节偏移量列表
@@ -94,8 +95,8 @@ def build_jsonl_index(file_path: Path) -> List[int]:
 
 def write_jsonl_file(
     file_path: Path,
-    metadata: Dict[str, Any],
-    items: List[Dict[str, Any]],
+    metadata: dict[str, Any],
+    items: list[dict[str, Any]],
     item_type: str = "document"
 ) -> None:
     """
@@ -129,15 +130,15 @@ def write_jsonl_file(
         _save_index(_get_index_path(file_path), offsets)
 
     except Exception as e:
-        raise ValueError(f"写入 JSONL 文件失败 {file_path}: {str(e)}") from None
+        raise ValueError(f"写入 JSONL 文件失败 {file_path}: {e!s}") from None
     finally:
         _cleanup_tmp_file(tmp_path)
 
 
 def write_jsonl_file_streaming(
     file_path: Path,
-    metadata: Dict[str, Any],
-    items_generator: Iterator[Dict[str, Any]],
+    metadata: dict[str, Any],
+    items_generator: Iterator[dict[str, Any]],
     item_type: str = "document"
 ) -> None:
     """
@@ -167,12 +168,12 @@ def write_jsonl_file_streaming(
 
         _save_index(_get_index_path(file_path), offsets)
     except Exception as e:
-        raise ValueError(f"流式写入 JSONL 文件失败 {file_path}: {str(e)}") from None
+        raise ValueError(f"流式写入 JSONL 文件失败 {file_path}: {e!s}") from None
     finally:
         _cleanup_tmp_file(tmp_path)
 
 
-def read_jsonl_metadata(file_path: Path) -> Optional[Dict[str, Any]]:
+def read_jsonl_metadata(file_path: Path) -> dict[str, Any] | None:
     """
     只读取 JSONL 文件的第一行（metadata）
     """
@@ -190,14 +191,14 @@ def read_jsonl_metadata(file_path: Path) -> Optional[Dict[str, Any]]:
         return None
 
 
-def read_jsonl_file(file_path: Path) -> Dict[str, Any]:
+def read_jsonl_file(file_path: Path) -> dict[str, Any]:
     """
     读取完整的 JSONL 文件（不使用索引，保持向后兼容）
     """
     return _read_jsonl_format(file_path)
 
 
-def _read_jsonl_format(file_path: Path) -> Dict[str, Any]:
+def _read_jsonl_format(file_path: Path) -> dict[str, Any]:
     """读取 JSONL 格式文件"""
     metadata = None
     items = []
@@ -251,7 +252,7 @@ def read_jsonl_items(
     page: int = 1,
     page_size: int = 20,
     item_type: str = "document"
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """
     分页读取数据项（使用索引进行 seek 跳转，O(1) 性能）
     """
@@ -293,7 +294,7 @@ def read_jsonl_items_batch(
     start_index: int = 0,
     batch_size: int = 10,
     item_type: str = "document"
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """
     批量读取数据项（使用索引优化）
     """

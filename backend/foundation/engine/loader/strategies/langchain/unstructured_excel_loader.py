@@ -2,24 +2,23 @@
 Unstructured Excel 加载器实现
 """
 
-from typing import List, Optional
 
 from langchain_community.document_loaders import (
     UnstructuredExcelLoader as LangChainUnstructuredExcelLoader,
 )
 
-from foundation.engine.loader.base import BaseLoader
 from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
+from foundation.engine.loader.base import BaseLoader
 
 
 class UnstructuredExcelLoader(BaseLoader):
     """Unstructured Excel 加载器 - 使用 langchain_community.document_loaders.UnstructuredExcelLoader"""
 
     @classmethod
-    def file_types(cls) -> List[str]:
+    def file_types(cls) -> list[str]:
         return [".xlsx", ".xls"]
 
-    def _load_impl(self, file_path: str, **kwargs) -> List[Document]:
+    def _load_impl(self, file_path: str, **kwargs) -> list[Document]:
         """
         加载Excel文档的具体实现
 
@@ -145,8 +144,8 @@ class UnstructuredExcelLoader(BaseLoader):
         file_path: str,
         sheet_names,
         data_only: bool,
-        content_key: Optional[str],
-    ) -> List[Document]:
+        content_key: str | None,
+    ) -> list[Document]:
         """按行加载 Excel：一行一条文档，列值写入 record 供入库投射。"""
         rows = self._iter_excel_rows(file_path, sheet_names, data_only)
         if not rows:
@@ -181,7 +180,7 @@ class UnstructuredExcelLoader(BaseLoader):
         return documents
 
     @staticmethod
-    def _iter_excel_rows(file_path: str, sheet_names, data_only: bool) -> List[dict]:
+    def _iter_excel_rows(file_path: str, sheet_names, data_only: bool) -> list[dict]:
         try:
             import openpyxl
         except ImportError as exc:
@@ -190,7 +189,7 @@ class UnstructuredExcelLoader(BaseLoader):
         workbook = openpyxl.load_workbook(file_path, read_only=True, data_only=data_only)
         try:
             names = list(sheet_names) if sheet_names else list(workbook.sheetnames)
-            records: List[dict] = []
+            records: list[dict] = []
             for name in names:
                 if name not in workbook.sheetnames:
                     continue

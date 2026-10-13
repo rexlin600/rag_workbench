@@ -14,8 +14,9 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Mapping
 from types import SimpleNamespace
-from typing import Any, Mapping
+from typing import Any
 
 
 class RagasSandboxTimeout(TimeoutError):
@@ -44,13 +45,15 @@ async def _evaluate_payload(payload: Mapping[str, Any]) -> dict[str, float | Non
     from ragas import EvaluationDataset, aevaluate
     from ragas.run_config import RunConfig
 
-    from foundation.engine.embed.factory import EmbeddingStrategyFactory
+    from foundation.domains.ai_config.schemas.runtime_config import (
+        PromptTemplateRuntime,
+    )
     from foundation.domains.eval.services.ragas.metrics import build_offline_metrics
     from foundation.domains.eval.services.ragas.ragas_adapters import (
         build_ragas_embeddings,
         build_ragas_llm,
     )
-    from foundation.domains.ai_config.schemas.runtime_config import PromptTemplateRuntime
+    from foundation.engine.embed.factory import EmbeddingStrategyFactory
 
     llm_config = SimpleNamespace(**dict(payload["llm_config"]))
     ragas_llm = build_ragas_llm(

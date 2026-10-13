@@ -4,7 +4,7 @@
 """
 
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import httpx
 
@@ -21,7 +21,7 @@ class AlibabaRerankStrategy(BaseRerankStrategy):
     # 阿里云 Rerank API 返回的分数范围
     SCORE_RANGE = {"min": 0.0, "max": 1.0}
 
-    def __init__(self, provider: str, model_name: str, model_config: Dict[str, Any]):
+    def __init__(self, provider: str, model_name: str, model_config: dict[str, Any]):
         super().__init__(provider, model_name, model_config)
 
         # 从环境变量获取 API Key，支持多种环境变量名称，按优先级顺序查找
@@ -52,9 +52,9 @@ class AlibabaRerankStrategy(BaseRerankStrategy):
     async def _rerank_impl(
         self,
         query: str,
-        documents: List[str],
-        top_n: Optional[int] = None
-    ) -> List[Dict[str, Any]]:
+        documents: list[str],
+        top_n: int | None = None
+    ) -> list[dict[str, Any]]:
         """
         调用阿里云 DashScope Rerank API
 

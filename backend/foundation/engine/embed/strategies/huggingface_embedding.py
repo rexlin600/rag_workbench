@@ -4,15 +4,14 @@ HuggingFace 嵌入策略实现
 """
 
 import os
-from typing import List
 
-import transformers.utils.import_utils as import_utils
+from transformers.utils import import_utils
 
 # 强制让检查函数失效，从而绕过版本限制
 import_utils.check_torch_load_is_safe = lambda: None
 
 
-from foundation.engine.embed.base import BaseEmbeddingStrategy  # noqa: E402
+from foundation.engine.embed.base import BaseEmbeddingStrategy
 
 
 def _apply_hf_mirror() -> None:
@@ -46,7 +45,7 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
 
             if is_macos_x86_64:
                 error_msg = (
-                    f"未安装必要的库，无法使用 HuggingFace 嵌入策略: {str(e)}\n"
+                    f"未安装必要的库，无法使用 HuggingFace 嵌入策略: {e!s}\n"
                     f"macOS x86_64 用户请手动安装 torch：\n"
                     f"  - 使用 uv: uv pip install torch transformers --python .venv/bin/python\n"
                     f"  - 或使用 conda: conda install pytorch -c pytorch\n"
@@ -54,7 +53,7 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
                 )
             else:
                 error_msg = (
-                    f"未安装必要的库，无法使用 HuggingFace 嵌入策略: {str(e)}\n"
+                    f"未安装必要的库，无法使用 HuggingFace 嵌入策略: {e!s}\n"
                     f"请安装必要的库：\n"
                     f"  - 如果使用 uv: uv sync --extra embedding\n"
                     f"  - 如果使用 pip: pip install torch transformers numpy\n"
@@ -90,14 +89,14 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
         except Exception as e:
             self.logger.error("初始化 HuggingFace 模型失败 错误=%s", e)
             raise RuntimeError(
-                f"初始化模型 {self.model_name} 失败: {str(e)}\n"
+                f"初始化模型 {self.model_name} 失败: {e!s}\n"
                 f"请检查：\n"
                 f"  1. 模型是否已下载到本地（首次使用需联网下载）\n"
                 f"  2. HF_ENDPOINT 环境变量是否指向可用的 HuggingFace 镜像\n"
                 f"  3. 网络连接是否正常"
             ) from None
 
-    def _embed_impl(self, text: str, dimension: int) -> List[float]:
+    def _embed_impl(self, text: str, dimension: int) -> list[float]:
         """
         使用 HuggingFace 模型生成向量嵌入
 
@@ -153,7 +152,7 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
             self.logger.error("HuggingFace 嵌入失败 错误=%s", e)
             raise
 
-    def _process_single_batch(self, batch_texts: List[str], dimension: int) -> List[List[float]]:
+    def _process_single_batch(self, batch_texts: list[str], dimension: int) -> list[list[float]]:
         """
         处理单个批次的文本嵌入
 
@@ -190,7 +189,7 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
             batch_embeddings = batch_embeddings.cpu().numpy()
             return batch_embeddings.tolist()
 
-    def embed_batch(self, texts: List[str], dimension: int) -> List[List[float]]:
+    def embed_batch(self, texts: list[str], dimension: int) -> list[list[float]]:
         """批量生成向量嵌入（复用 stream 实现以保持逻辑统一）"""
         if not self.model or not self.tokenizer:
             raise RuntimeError("模型未初始化")
@@ -204,7 +203,7 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
                 all_embeddings[start + i] = emb
         return all_embeddings
 
-    def embed_batch_stream(self, texts: List[str], dimension: int):
+    def embed_batch_stream(self, texts: list[str], dimension: int):
         """流式批量生成向量嵌入"""
         if not self.model or not self.tokenizer:
             raise RuntimeError("模型未初始化")

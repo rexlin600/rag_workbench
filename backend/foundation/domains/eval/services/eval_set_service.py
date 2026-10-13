@@ -4,7 +4,7 @@ import csv
 import io
 import json
 import logging
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,7 +16,7 @@ from foundation.services.base_service import BaseService
 logger = logging.getLogger(__name__)
 
 # 中文表头 → 内部字段名
-_CN_HEADER_MAP: Dict[str, str] = {
+_CN_HEADER_MAP: dict[str, str] = {
     "问题": "question",
     "参考答案": "ground_truth",
     "外部题号": "external_id",
@@ -32,7 +32,7 @@ def _normalize_header(h: str) -> str:
     return _CN_HEADER_MAP.get(h) or h.lower()
 
 
-def _parse_raw_extra(value: Any) -> Optional[Dict[str, Any]]:
+def _parse_raw_extra(value: Any) -> dict[str, Any] | None:
     if value is None or value == "":
         return None
     if isinstance(value, dict):
@@ -47,7 +47,7 @@ def _parse_raw_extra(value: Any) -> Optional[Dict[str, Any]]:
     return parsed if isinstance(parsed, dict) else {"_value": parsed}
 
 
-def _row_to_item_fields(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _row_to_item_fields(row: dict[str, Any]) -> dict[str, Any] | None:
     """从导入行提取最小字段；未知列并入 raw_extra。"""
     q = str(row.get("question") or "").strip()
     gt = str(row.get("ground_truth") or "").strip()
@@ -57,7 +57,7 @@ def _row_to_item_fields(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     external_id = (str(row.get("external_id") or "").strip() or None)
     raw_extra = _parse_raw_extra(row.get("raw_extra"))
 
-    extras: Dict[str, Any] = {}
+    extras: dict[str, Any] = {}
     for key, val in row.items():
         if key in _KNOWN_FIELDS or key is None:
             continue
@@ -81,11 +81,12 @@ class EvalSetService(BaseService):
     def __init__(self, session: AsyncSession) -> None:
         super().__init__(session)
 
-    async def list_sets(self) -> List[EvalSetResp]:
+    async def list_sets(self) -> list[EvalSetResp]:
         stmt = (
             select(EvalSet)
-            .where(EvalSet.deleted_flag == False)  # noqa: E712
-            .order_by(EvalSet.created_at.desc())
+            .where(EvalSet.deleted_flag == False)
+            # id 作为次序键：同一秒内创建的集合仍有稳定的新建在前顺序
+            .order_by(EvalSet.created_at.desc(), EvalSet.id.desc())
         )
         sets = list((await self.session.execute(stmt)).scalars().all())
         return [
@@ -99,13 +100,13 @@ class EvalSetService(BaseService):
             for es in sets
         ]
 
-    async def get_set(self, set_id: int) -> Optional[EvalSet]:
+    async def get_set(self, set_id: int) -> EvalSet | None:
         stmt = select(EvalSet).where(
-            EvalSet.id == set_id, EvalSet.deleted_flag == False  # noqa: E712
+            EvalSet.id == set_id, EvalSet.deleted_flag == False
         )
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
-    async def create_set(self, name: str, description: Optional[str] = None) -> EvalSet:
+    async def create_set(self, name: str, description: str | None = None) -> EvalSet:
         es = EvalSet(name=name, description=description)
         self.session.add(es)
         await self.session.commit()
@@ -123,10 +124,10 @@ class EvalSetService(BaseService):
 
     async def list_items(
         self, set_id: int, page: int = 1, page_size: int = 20,
-    ) -> Tuple[List[EvalSetItem], int]:
+    ) -> tuple[list[EvalSetItem], int]:
         base = select(EvalSetItem).where(
             EvalSetItem.eval_set_id == set_id,
-            EvalSetItem.deleted_flag == False,  # noqa: E712
+            EvalSetItem.deleted_flag == False,
         )
         total = (
             await self.session.execute(
@@ -142,7 +143,7 @@ class EvalSetService(BaseService):
         return rows, total
 
     async def bulk_add_items(
-        self, set_id: int, items: List[Dict[str, Any]]
+        self, set_id: int, items: list[dict[str, Any]]
     ) -> int:
         """批量插入题目，返回成功插入数量。"""
         es = await self.get_set(set_id)
@@ -162,14 +163,14 @@ class EvalSetService(BaseService):
         return added
 
     async def upload_set(
-        self, name: str, description: Optional[str], rows: List[Dict[str, Any]]
-    ) -> Tuple["EvalSet", int, bool]:
+        self, name: str, description: str | None, rows: list[dict[str, Any]]
+    ) -> tuple["EvalSet", int, bool]:
         """
         从预解析行创建或覆盖数据集。
         同名数据集：清空原有题目，重新导入。
         返回 (eval_set, added_count, overwritten)
         """
-        stmt = select(EvalSet).where(EvalSet.name == name, EvalSet.deleted_flag == False)  # noqa: E712
+        stmt = select(EvalSet).where(EvalSet.name == name, EvalSet.deleted_flag == False)
         existing = (await self.session.execute(stmt)).scalar_one_or_none()
 
         if existing:
@@ -177,7 +178,7 @@ class EvalSetService(BaseService):
                 update(EvalSetItem)
                 .where(
                     EvalSetItem.eval_set_id == existing.id,
-                    EvalSetItem.deleted_flag == False,  # noqa: E712
+                    EvalSetItem.deleted_flag == False,
                 )
                 .values(deleted_flag=True)
             )
@@ -201,14 +202,45 @@ class EvalSetService(BaseService):
         return es, added, overwritten
 
     @staticmethod
-    def _parse_file(file_bytes: bytes, filename: str) -> List[Dict[str, Any]]:
+    def _parse_file(file_bytes: bytes, filename: str) -> list[dict[str, Any]]:
         fname = filename.lower()
+        if fname.endswith((".jsonl", ".ndjson", ".json")):
+            return EvalSetService._parse_jsonl(file_bytes)
         if fname.endswith(".xlsx") or fname.endswith(".xls"):
             return EvalSetService._parse_xlsx(file_bytes)
         return EvalSetService._parse_csv(file_bytes)
 
     @staticmethod
-    def _parse_xlsx(file_bytes: bytes) -> List[Dict[str, Any]]:
+    def _parse_jsonl(file_bytes: bytes) -> list[dict[str, Any]]:
+        """JSONL：每行一个 {question, ground_truth, external_id?, raw_extra?} 对象。
+
+        兼容整文件 JSON 数组（.json 导入）；行级 JSON 非法时抛带行号的 ValueError。
+        """
+        text = file_bytes.decode("utf-8-sig", errors="replace").strip()
+        if not text:
+            return []
+        if text.startswith("["):
+            try:
+                data = json.loads(text)
+            except (TypeError, ValueError):
+                data = None
+            if isinstance(data, list):
+                return [row for row in data if isinstance(row, dict)]
+        rows: list[dict[str, Any]] = []
+        for line_no, line in enumerate(text.splitlines(), start=1):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                obj = json.loads(line)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"第 {line_no} 行不是合法 JSON：{exc}") from exc
+            if isinstance(obj, dict):
+                rows.append(obj)
+        return rows
+
+    @staticmethod
+    def _parse_xlsx(file_bytes: bytes) -> list[dict[str, Any]]:
         import openpyxl
         wb = openpyxl.load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
         ws = wb.active
@@ -228,7 +260,7 @@ class EvalSetService(BaseService):
         return result
 
     @staticmethod
-    def _parse_csv(file_bytes: bytes) -> List[Dict[str, Any]]:
+    def _parse_csv(file_bytes: bytes) -> list[dict[str, Any]]:
         text = file_bytes.decode("utf-8-sig", errors="replace")
         reader = csv.DictReader(io.StringIO(text))
         return [
@@ -238,17 +270,34 @@ class EvalSetService(BaseService):
 
     async def delete_item(self, item_id: int) -> bool:
         stmt = select(EvalSetItem).where(
-            EvalSetItem.id == item_id, EvalSetItem.deleted_flag == False  # noqa: E712
+            EvalSetItem.id == item_id, EvalSetItem.deleted_flag == False
         )
         item = (await self.session.execute(stmt)).scalar_one_or_none()
         if not item:
             return False
+        await self._soft_delete_item(item)
+        return True
+
+    async def delete_item_in_set(self, set_id: int, item_id: int) -> bool:
+        """删除指定评测集内的题目；题目不存在或不属于该集时返回 False。"""
+        stmt = select(EvalSetItem).where(
+            EvalSetItem.id == item_id,
+            EvalSetItem.eval_set_id == set_id,
+            EvalSetItem.deleted_flag == False,
+        )
+        item = (await self.session.execute(stmt)).scalar_one_or_none()
+        if not item:
+            return False
+        await self._soft_delete_item(item)
+        return True
+
+    async def _soft_delete_item(self, item: EvalSetItem) -> None:
+        """软删单题并同步维护所属集合的 item_count。"""
         item.deleted_flag = True
         es = await self.get_set(item.eval_set_id)
         if es and es.item_count > 0:
             es.item_count = es.item_count - 1
         await self.session.commit()
-        return True
 
     @staticmethod
     def build_template_xlsx() -> bytes:

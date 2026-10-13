@@ -9,13 +9,13 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
-from foundation.infra.database import get_sync_db
 from foundation.domains.graph.models.graph_build_state import GraphBuildState
+from foundation.infra.database import get_sync_db
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +33,7 @@ class GraphBuildStateService:
     def __init__(self, session):
         self.session = session
 
-    def upsert(self, graph_id: str, doc_id: str, props: Dict[str, Any]) -> None:
+    def upsert(self, graph_id: str, doc_id: str, props: dict[str, Any]) -> None:
         """写入/更新一份文档的构建状态。props 兼容旧 :BuildState 节点属性形状。"""
         gid = (graph_id or "").strip()
         key = (doc_id or "").strip()
@@ -57,21 +57,21 @@ class GraphBuildStateService:
         row.extra = extra or None
         self.session.commit()
 
-    def get_states(self, graph_id: str) -> Dict[str, Dict[str, Any]]:
+    def get_states(self, graph_id: str) -> dict[str, dict[str, Any]]:
         """按作用域取全部构建状态：{doc_id: props}（形状与旧图内节点一致）。"""
         gid = (graph_id or "").strip()
         rows = self.session.execute(
             select(GraphBuildState).where(GraphBuildState.graph_id == gid)
         ).scalars().all()
-        out: Dict[str, Dict[str, Any]] = {}
+        out: dict[str, dict[str, Any]] = {}
         for row in rows:
             out[row.doc_id] = self._to_props(row)
         return out
 
-    def get_all_states(self) -> Dict[str, Dict[str, Dict[str, Any]]]:
+    def get_all_states(self) -> dict[str, dict[str, dict[str, Any]]]:
         """取全部构建状态：{doc_id: {graph_id: props}}（构建页跨库对账用）。"""
         rows = self.session.execute(select(GraphBuildState)).scalars().all()
-        out: Dict[str, Dict[str, Dict[str, Any]]] = {}
+        out: dict[str, dict[str, dict[str, Any]]] = {}
         for row in rows:
             out.setdefault(row.doc_id, {})[row.graph_id] = self._to_props(row)
         return out
@@ -89,7 +89,7 @@ class GraphBuildStateService:
             self.session.commit()
 
     @staticmethod
-    def _to_props(row: GraphBuildState) -> Dict[str, Any]:
+    def _to_props(row: GraphBuildState) -> dict[str, Any]:
         props = {field: getattr(row, field) for field in _KNOWN_FIELDS}
         props.update(dict(row.extra or {}))
         return {k: v for k, v in props.items() if v is not None}
@@ -106,15 +106,15 @@ def _with_session(fn) -> Any:
         session.close()
 
 
-def upsert_build_state(graph_id: str, doc_id: str, props: Dict[str, Any]) -> None:
+def upsert_build_state(graph_id: str, doc_id: str, props: dict[str, Any]) -> None:
     _with_session(lambda svc: svc.upsert(graph_id, doc_id, props))
 
 
-def get_build_states(graph_id: str) -> Dict[str, Dict[str, Any]]:
+def get_build_states(graph_id: str) -> dict[str, dict[str, Any]]:
     return _with_session(lambda svc: svc.get_states(graph_id))
 
 
-def get_all_build_states() -> Dict[str, Dict[str, Dict[str, Any]]]:
+def get_all_build_states() -> dict[str, dict[str, dict[str, Any]]]:
     return _with_session(lambda svc: svc.get_all_states())
 
 

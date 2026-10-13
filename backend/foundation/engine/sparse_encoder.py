@@ -21,7 +21,7 @@ import os
 import re
 import threading
 from pathlib import Path
-from typing import Dict, List, Optional, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 
 import jieba
 
@@ -49,7 +49,7 @@ DEFAULT_DASHTEXT_BM25_MODEL_URL = (
 DASHTEXT_CACHE_FILENAME = "bm25_zh_default.json"
 
 _dashtext_lock = threading.Lock()
-_dashtext_encoder: Optional["DashTextSparseEncoder"] = None
+_dashtext_encoder: DashTextSparseEncoder | None = None
 
 
 @runtime_checkable
@@ -62,9 +62,9 @@ class SparseEncoder(Protocol):
     @property
     def encoder_version(self) -> str: ...
 
-    def encode_document(self, text: str) -> Dict[int, float]: ...
+    def encode_document(self, text: str) -> dict[int, float]: ...
 
-    def encode_query(self, text: str) -> Dict[int, float]: ...
+    def encode_query(self, text: str) -> dict[int, float]: ...
 
 
 def _hash_token(token: str) -> int:
@@ -72,21 +72,21 @@ def _hash_token(token: str) -> int:
     return int.from_bytes(digest, "big") % VOCAB_SIZE
 
 
-def _tokenize(text: str) -> List[str]:
+def _tokenize(text: str) -> list[str]:
     return [
         t for t in (tok.lower() for tok in jieba.lcut(text, cut_all=False))
         if _WORD_RE.fullmatch(t)
     ]
 
 
-def encode_sparse_tf(text: str) -> Dict[int, float]:
+def encode_sparse_tf(text: str) -> dict[int, float]:
     """Legacy：L1 归一化纯 TF（无 IDF）。仅测试 / 紧急回滚；生产 DashVector 勿用。"""
     if not text:
         return {}
     tokens = _tokenize(text)
     if not tokens:
         return {}
-    tf: Dict[int, float] = {}
+    tf: dict[int, float] = {}
     for t in tokens:
         idx = _hash_token(t)
         tf[idx] = tf.get(idx, 0.0) + 1.0
@@ -122,7 +122,7 @@ def pick_quota_terms(
     )[:max_terms]
 
 
-def _normalize_sparse(raw) -> Dict[int, float]:
+def _normalize_sparse(raw) -> dict[int, float]:
     """将 DashText 返回值统一为 dict[int, float]。"""
     if raw is None:
         return {}
@@ -130,7 +130,7 @@ def _normalize_sparse(raw) -> Dict[int, float]:
         raw = raw[0] if raw else {}
     if not isinstance(raw, dict):
         return {}
-    out: Dict[int, float] = {}
+    out: dict[int, float] = {}
     for k, v in raw.items():
         try:
             out[int(k)] = float(v)
@@ -232,12 +232,12 @@ class DashTextSparseEncoder:
     def encoder_version(self) -> str:
         return DASHTEXT_ENCODER_VERSION
 
-    def encode_document(self, text: str) -> Dict[int, float]:
+    def encode_document(self, text: str) -> dict[int, float]:
         if not text or not str(text).strip():
             return {}
         return _normalize_sparse(self._inner.encode_documents(text))
 
-    def encode_query(self, text: str) -> Dict[int, float]:
+    def encode_query(self, text: str) -> dict[int, float]:
         if not text or not str(text).strip():
             return {}
         return _normalize_sparse(self._inner.encode_queries(text))
@@ -254,10 +254,10 @@ class LegacyTfSparseEncoder:
     def encoder_version(self) -> str:
         return "tf-l1"
 
-    def encode_document(self, text: str) -> Dict[int, float]:
+    def encode_document(self, text: str) -> dict[int, float]:
         return encode_sparse_tf(text)
 
-    def encode_query(self, text: str) -> Dict[int, float]:
+    def encode_query(self, text: str) -> dict[int, float]:
         return encode_sparse_tf(text)
 
 

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from sqlalchemy import func, select
 
@@ -30,8 +30,8 @@ class VectorDatabaseRepository(BaseRepository[VectorDatabase]):
     model = VectorDatabase
 
     async def list_page(
-        self, provider: Optional[str] = None, page: int = 1, page_size: int = 20
-    ) -> Dict[str, Any]:
+        self, provider: str | None = None, page: int = 1, page_size: int = 20
+    ) -> dict[str, Any]:
         offset = (page - 1) * page_size
 
         count_stmt = (
@@ -62,7 +62,7 @@ class VectorDatabaseRepository(BaseRepository[VectorDatabase]):
 
     async def get_by_provider_and_name(
         self, provider: str, vector_db_name: str
-    ) -> Optional[VectorDatabase]:
+    ) -> VectorDatabase | None:
         """按不区分大小写的 provider/name 查询，必要时回退到底层引擎别名。"""
         provider_token = _lookup_token(provider)
         name_token = _lookup_token(vector_db_name)
@@ -89,7 +89,7 @@ class VectorDatabaseRepository(BaseRepository[VectorDatabase]):
 
     async def get_any_by_provider_and_name(
         self, provider: str, vector_db_name: str
-    ) -> Optional[VectorDatabase]:
+    ) -> VectorDatabase | None:
         """根据供应商和数据库名称查询（含软删除行）。
 
         (provider, vector_db_name) 上有唯一约束，软删除行仍占用键位：
@@ -101,7 +101,7 @@ class VectorDatabaseRepository(BaseRepository[VectorDatabase]):
         )
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
-    async def resurrect(self, obj: VectorDatabase, data: Dict[str, Any]) -> VectorDatabase:
+    async def resurrect(self, obj: VectorDatabase, data: dict[str, Any]) -> VectorDatabase:
         """复活软删除行：清除删除标记并覆盖为最新配置。"""
         for key, value in data.items():
             if hasattr(obj, key) and value is not None:

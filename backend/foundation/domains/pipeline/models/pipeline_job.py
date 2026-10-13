@@ -9,11 +9,10 @@
 """
 
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any
 
-from sqlalchemy import TIMESTAMP, Text, func
+from sqlalchemy import JSON, TIMESTAMP, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy import JSON
 from sqlmodel import Column, Field, SQLModel
 
 _JSONB = JSON().with_variant(JSONB(), "postgresql")
@@ -38,10 +37,10 @@ class PipelineJob(SQLModel, table=True):
         nullable=False,
         description="任务类型: load / chunk / embed / store",
     )
-    label: Optional[str] = Field(
+    label: str | None = Field(
         default=None, max_length=255, description="展示名（通常是文件名）"
     )
-    params: Optional[Dict[str, Any]] = Field(
+    params: dict[str, Any] | None = Field(
         default=None,
         sa_column=Column(_JSONB, nullable=True),
         description="任务参数快照",
@@ -53,36 +52,36 @@ class PipelineJob(SQLModel, table=True):
         index=True,
         description="任务状态: queued / running / done / error",
     )
-    progress: Optional[Dict[str, Any]] = Field(
+    progress: dict[str, Any] | None = Field(
         default=None,
         sa_column=Column(_JSONB, nullable=True),
         description="进度聚合 {value, message, current, total, elapsed_ms, throughput_per_second, eta_seconds, retry_count, concurrency}",
     )
-    result: Optional[Dict[str, Any]] = Field(
+    result: dict[str, Any] | None = Field(
         default=None,
         sa_column=Column(_JSONB, nullable=True),
         description="终态结果（done 事件的载荷）",
     )
-    error: Optional[str] = Field(
+    error: str | None = Field(
         default=None, sa_column=Column(Text, nullable=True), description="失败原因"
     )
-    owner_id: Optional[str] = Field(
+    owner_id: str | None = Field(
         default=None,
         max_length=64,
         description="提交并执行该任务的进程标识（uuid:pid）",
     )
-    heartbeat_at: Optional[datetime] = Field(
+    heartbeat_at: datetime | None = Field(
         default=None,
         sa_column=Column(TIMESTAMP, nullable=True),
         description="执行进程心跳时间，用于孤儿任务判定",
     )
-    created_at: Optional[datetime] = Field(
+    created_at: datetime | None = Field(
         default=None,
         sa_column=Column(
             TIMESTAMP, server_default=func.current_timestamp(), nullable=False
         ),
     )
-    updated_at: Optional[datetime] = Field(
+    updated_at: datetime | None = Field(
         default=None,
         sa_column=Column(
             TIMESTAMP,

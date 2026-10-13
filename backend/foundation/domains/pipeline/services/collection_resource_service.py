@@ -4,17 +4,20 @@ Collection Metadata 服务层
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, Optional
+from collections.abc import Iterable
+from typing import Any
 
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from foundation.domains.pipeline.models.collection_metadata import CollectionMetadata
-from foundation.utils.datahub.collection_metadata_util import build_collection_metadata_payload
+from foundation.utils.datahub.collection_metadata_util import (
+    build_collection_metadata_payload,
+)
 
 
-def _record_to_payload(record: CollectionMetadata) -> Dict[str, Any]:
+def _record_to_payload(record: CollectionMetadata) -> dict[str, Any]:
     """将 ORM 记录转换为 payload 字典"""
     payload = dict(record.metadata_json or {})
     primary = dict(payload.get("embedding_models", {}).get("primary", {}))
@@ -39,7 +42,7 @@ def _record_to_payload(record: CollectionMetadata) -> Dict[str, Any]:
     return payload
 
 
-def _apply_metadata_to_collection(collection_info: Any, metadata: Optional[Dict[str, Any]]) -> Any:
+def _apply_metadata_to_collection(collection_info: Any, metadata: dict[str, Any] | None) -> Any:
     """将 metadata 应用到 collection_info 对象"""
     if metadata and "embedding_models" in metadata:
         primary_model = metadata["embedding_models"].get("primary")
@@ -58,12 +61,12 @@ def _build_upsert_payload(
     collection_name: str,
     embedding_provider: str,
     embedding_model: str,
-    embedding_model_name: Optional[str],
+    embedding_model_name: str | None,
     dimension: int,
-    metadata: Optional[Dict[str, Any]] = None,
+    metadata: dict[str, Any] | None = None,
     enable_hybrid_search: bool = False,
     enable_parent_child: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """构建 upsert payload"""
     if metadata:
         payload = dict(metadata)
@@ -94,7 +97,7 @@ class CollectionMetadataService:
 
     async def _get_record(
         self, provider: str, vector_db_name: str, collection_name: str
-    ) -> Optional[CollectionMetadata]:
+    ) -> CollectionMetadata | None:
         stmt = select(CollectionMetadata).where(
             and_(
                 CollectionMetadata.provider == provider,
@@ -108,14 +111,14 @@ class CollectionMetadataService:
 
     async def get_collection_metadata(
         self, provider: str, vector_db_name: str, collection_name: str
-    ) -> Optional[Dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         """获取 Collection 元数据"""
         record = await self._get_record(provider, vector_db_name, collection_name)
         return _record_to_payload(record) if record else None
 
     async def get_collection_metadata_map(
         self, provider: str, vector_db_name: str, collection_names: Iterable[str]
-    ) -> Dict[str, Dict[str, Any]]:
+    ) -> dict[str, dict[str, Any]]:
         """批量获取 Collection 元数据，返回以 collection_name 为 key 的字典"""
         names = [name for name in collection_names if name]
         if not names:
@@ -152,11 +155,11 @@ class CollectionMetadataService:
         collection_name: str,
         embedding_provider: str,
         embedding_model: str,
-        embedding_model_name: Optional[str],
+        embedding_model_name: str | None,
         dimension: int,
-        metadata: Optional[Dict[str, Any]] = None,
-        enable_hybrid_search: Optional[bool] = None,
-        enable_parent_child: Optional[bool] = None,
+        metadata: dict[str, Any] | None = None,
+        enable_hybrid_search: bool | None = None,
+        enable_parent_child: bool | None = None,
     ) -> CollectionMetadata:
         """创建或更新 Collection 元数据"""
         record = await self._get_record(provider, vector_db_name, collection_name)
@@ -207,7 +210,7 @@ class CollectionMetadataService:
         vector_db_name: str,
         collection_name: str,
         enable_hybrid_search: bool,
-        dimension: Optional[int] = None,
+        dimension: int | None = None,
     ) -> CollectionMetadata:
         """建表后写入 enable_hybrid_search，允许在 embedding 信息尚未确定时占位入库标志。"""
         record = await self._get_record(provider, vector_db_name, collection_name)
@@ -233,7 +236,7 @@ class CollectionMetadataService:
         vector_db_name: str,
         collection_name: str,
         enable_parent_child: bool,
-        dimension: Optional[int] = None,
+        dimension: int | None = None,
     ) -> CollectionMetadata:
         """建表后写入 enable_parent_child 标志（存于 metadata_json，无独立列）。"""
         record = await self._get_record(provider, vector_db_name, collection_name)
@@ -293,7 +296,7 @@ class SyncCollectionMetadataService:
 
     def _get_record(
         self, provider: str, vector_db_name: str, collection_name: str
-    ) -> Optional[CollectionMetadata]:
+    ) -> CollectionMetadata | None:
         stmt = select(CollectionMetadata).where(
             and_(
                 CollectionMetadata.provider == provider,
@@ -311,11 +314,11 @@ class SyncCollectionMetadataService:
         collection_name: str,
         embedding_provider: str,
         embedding_model: str,
-        embedding_model_name: Optional[str],
+        embedding_model_name: str | None,
         dimension: int,
-        metadata: Optional[Dict[str, Any]] = None,
-        enable_hybrid_search: Optional[bool] = None,
-        enable_parent_child: Optional[bool] = None,
+        metadata: dict[str, Any] | None = None,
+        enable_hybrid_search: bool | None = None,
+        enable_parent_child: bool | None = None,
     ) -> CollectionMetadata:
         """同步创建或更新 Collection 元数据"""
         record = self._get_record(provider, vector_db_name, collection_name)

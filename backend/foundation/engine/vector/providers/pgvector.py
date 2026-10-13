@@ -6,8 +6,9 @@ PostgreSQL (pgvector) 向量存储策略
 import json
 import logging
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any
 
+from foundation.domains.pipeline.schemas.resp.collection_resp import CollectionInfo
 from foundation.engine.vector.base import (
     BASE_METADATA_FIELDS,
     BaseVectorStoreStrategy,
@@ -26,14 +27,13 @@ from foundation.engine.vector.pgvector_common import (
     qualified_table,
     to_vector_literal,
 )
-from foundation.domains.pipeline.schemas.resp.collection_resp import CollectionInfo
 
 logger = logging.getLogger(__name__)
 
 class PgVectorVectorStoreStrategy(BaseVectorStoreStrategy):
     """PostgreSQL (pgvector) 向量存储策略"""
 
-    def __init__(self, provider_config: Dict[str, Any]):
+    def __init__(self, provider_config: dict[str, Any]):
         super().__init__(provider_config)
         self._conn = None
 
@@ -65,7 +65,7 @@ class PgVectorVectorStoreStrategy(BaseVectorStoreStrategy):
     def batch_insert_vectors(
         self,
         collection_name: str,
-        vectors: List[Dict[str, Any]],
+        vectors: list[dict[str, Any]],
         dimension: int,
         enable_hybrid_search: bool = False,
     ) -> int:
@@ -99,7 +99,7 @@ class PgVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                 )
             logger.debug("pgvector upsert %s 条向量到集合 '%s'", len(rows), collection_name)
             return len(rows)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             raise RuntimeError(f"pgvector 写入集合 '{collection_name}' 失败: {e}") from e
 
     def query_vectors(
@@ -107,8 +107,8 @@ class PgVectorVectorStoreStrategy(BaseVectorStoreStrategy):
         collection_name: str,
         page: int = 1,
         page_size: int = 20,
-        expr: Optional[str] = None,
-        output_fields: Optional[List[str]] = None,
+        expr: str | None = None,
+        output_fields: list[str] | None = None,
     ) -> VectorDataListResponse:
         table = self._get_table(collection_name)
         if expr:
@@ -128,14 +128,14 @@ class PgVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             return VectorDataListResponse(items=items, total=total, page=page, page_size=page_size, total_pages=total_pages)
         except RuntimeError:
             raise
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             raise RuntimeError(f"pgvector 查询集合 '{collection_name}' 失败: {e}") from e
 
     def get_vector_by_id(
         self,
         collection_name: str,
         vector_id: str,
-    ) -> Optional[VectorDataQueryResult]:
+    ) -> VectorDataQueryResult | None:
         table = self._get_table(collection_name)
         try:
             with self.conn.cursor() as cur:
@@ -149,13 +149,13 @@ class PgVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             return _row_to_result(*row)
         except RuntimeError:
             raise
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             raise RuntimeError(f"pgvector 查询向量 '{vector_id}' 失败: {e}") from e
 
     def delete_vectors(
         self,
         collection_name: str,
-        ids: List[str],
+        ids: list[str],
     ) -> int:
         if not ids:
             return 0
@@ -165,16 +165,16 @@ class PgVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                 cur.execute(f"DELETE FROM {table} WHERE id = ANY(%s)", ([str(i) for i in ids],))
                 deleted = cur.rowcount
             return deleted
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             raise RuntimeError(f"pgvector 删除向量失败: {e}") from e
 
     def similarity_search(
         self,
         collection_name: str,
-        query_vector: List[float],
+        query_vector: list[float],
         top_k: int = 10,
-        expr: Optional[str] = None,
-        output_fields: Optional[List[str]] = None,
+        expr: str | None = None,
+        output_fields: list[str] | None = None,
         **search_params: Any,
     ) -> VectorSearchResponse:
         table = self._get_table(collection_name)
@@ -218,7 +218,7 @@ class PgVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             )
         except RuntimeError:
             raise
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             raise RuntimeError(f"pgvector 相似度检索失败: {e}") from e
 
 
@@ -246,7 +246,7 @@ def _row_to_result(doc_id: str, content: str, embedding_text: str, metadata_json
     )
 
 
-def _parse_embedding(embedding_text: Any) -> List[float]:
+def _parse_embedding(embedding_text: Any) -> list[float]:
     """pgvector 文本输出形如 [0.1,0.2,...]。"""
     if not embedding_text:
         return []
@@ -262,7 +262,7 @@ class PgVectorSearchStrategy(PgVectorVectorStoreStrategy):
     仅补充集合列举、集合信息读取与检索能力声明。
     """
 
-    def list_collections(self, page: int = 1, page_size: int = 20) -> List[CollectionInfo]:
+    def list_collections(self, page: int = 1, page_size: int = 20) -> list[CollectionInfo]:
         try:
             with self.conn.cursor() as cur:
                 cur.execute(
@@ -283,11 +283,11 @@ class PgVectorSearchStrategy(PgVectorVectorStoreStrategy):
                 if info:
                     items.append(info)
             return items
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             logger.error("列出 pgvector 集合失败 错误=%s", e)
             raise RuntimeError(f"列出集合失败: {e}") from e
 
-    def get_collection_info(self, name: str) -> Optional[CollectionInfo]:
+    def get_collection_info(self, name: str) -> CollectionInfo | None:
         try:
             with self.conn.cursor() as cur:
                 cur.execute(

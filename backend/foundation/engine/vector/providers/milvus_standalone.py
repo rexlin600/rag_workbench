@@ -3,14 +3,9 @@ Milvus Standalone 向量存储策略 (Docker 部署)
 """
 import logging
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from foundation.engine.sparse_encoder import get_dashvector_sparse_encoder
-from foundation.engine.vector.entity_count import count_visible_entities
-from foundation.engine.vector.milvus_client_adapter import (
-    MilvusClientCollection,
-    register_milvus_client,
-)
 from foundation.engine.vector.base import (
     PARENT_CHILD_OFFSET_FIELD_NAMES,
     RESERVED_FIELD_NAMES,
@@ -23,6 +18,11 @@ from foundation.engine.vector.base import (
     VectorSearchResult,
     build_base_metadata_from_fields,
     custom_field_names_from_schema,
+)
+from foundation.engine.vector.entity_count import count_visible_entities
+from foundation.engine.vector.milvus_client_adapter import (
+    MilvusClientCollection,
+    register_milvus_client,
 )
 
 logger = logging.getLogger(__name__)
@@ -89,7 +89,7 @@ def get_field_type_name(field) -> str:
     return 'UNKNOWN'
 
 
-def normalize_milvus_filter_expression(expr: Optional[str]) -> Optional[str]:
+def normalize_milvus_filter_expression(expr: str | None) -> str | None:
     """将通用过滤表达式的等号改为 Milvus 要求的 ``==``。
 
     检索服务使用 SQL 风格的 ``field = 'value'`` 注入父子切块过滤条件，
@@ -99,8 +99,8 @@ def normalize_milvus_filter_expression(expr: Optional[str]) -> Optional[str]:
     if not expr:
         return expr
 
-    normalized: List[str] = []
-    quote: Optional[str] = None
+    normalized: list[str] = []
+    quote: str | None = None
     escaped = False
     for index, char in enumerate(expr):
         if quote:
@@ -134,12 +134,12 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
     # 类级别集合，记录已打印过字段信息的 Collection
     _logged_collections = set()
     # 复用连接别名，避免频繁创建新连接导致 fd 泄漏
-    _alias_cache: Dict[str, str] = {}
+    _alias_cache: dict[str, str] = {}
 
-    def __init__(self, provider_config: Dict[str, Any]):
+    def __init__(self, provider_config: dict[str, Any]):
         super().__init__(provider_config)
         # 稀疏向量字段名缓存：实例级，避免集合重建后类级缓存读到陈旧值
-        self._sparse_field_cache: Dict[str, Optional[str]] = {}
+        self._sparse_field_cache: dict[str, str | None] = {}
         host = self.config.get("host", "localhost")
         port = self.config.get("port", 19530)
         user = self.config.get("user", "")
@@ -197,12 +197,12 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             self._is_connected = False
             self._connection_error = str(e)
             logger.error("连接 Milvus Standalone 失败 错误=%s", e)
-            raise RuntimeError(f"无法连接到 Milvus Standalone ({host}:{port}): {str(e)}") from None
+            raise RuntimeError(f"无法连接到 Milvus Standalone ({host}:{port}): {e!s}") from None
 
     def batch_insert_vectors(
         self,
         collection_name: str,
-        vectors: List[Dict[str, Any]],
+        vectors: list[dict[str, Any]],
         dimension: int,
         enable_hybrid_search: bool = False,
     ) -> int:
@@ -277,7 +277,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             embeddings = []
 
             # 扁平化的字段数据（包含基础字段和自定义字段）
-            flattened_fields_data: Dict[str, List[Any]] = {}
+            flattened_fields_data: dict[str, list[Any]] = {}
 
             # 子块偏移量等增强字段是可选的：老 Collection 未声明这些列且未开
             # dynamic field 时，写入会直接报错，因此按 schema 能力静默丢弃，
@@ -316,7 +316,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                 DataType.JSON: {},
                 DataType.ARRAY: [],
             }
-            schema_field_defaults: Dict[str, Any] = {}
+            schema_field_defaults: dict[str, Any] = {}
             for field in schema_fields:
                 if getattr(field, "is_primary", False) or field.dtype in vector_dtypes:
                     continue
@@ -494,8 +494,8 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         collection_name: str,
         page: int = 1,
         page_size: int = 20,
-        expr: Optional[str] = None,
-        output_fields: Optional[List[str]] = None
+        expr: str | None = None,
+        output_fields: list[str] | None = None
     ) -> VectorDataListResponse:
         """
         查询向量数据
@@ -682,13 +682,13 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
         except Exception as e:
             logger.error("查询向量数据失败 错误=%s", e, exc_info=True)
-            raise RuntimeError(f"查询向量数据失败: {str(e)}") from None
+            raise RuntimeError(f"查询向量数据失败: {e!s}") from None
 
     def get_vector_by_id(
         self,
         collection_name: str,
         vector_id: str  # 改为字符串类型
-    ) -> Optional[VectorDataQueryResult]:
+    ) -> VectorDataQueryResult | None:
         """
         根据 ID 获取向量数据
 
@@ -811,12 +811,12 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
         except Exception as e:
             logger.error("获取向量数据详情失败 错误=%s", e, exc_info=True)
-            raise RuntimeError(f"获取向量数据详情失败: {str(e)}") from None
+            raise RuntimeError(f"获取向量数据详情失败: {e!s}") from None
 
     def delete_vectors(
         self,
         collection_name: str,
-        ids: List[str]  # 改为字符串列表类型
+        ids: list[str]  # 改为字符串列表类型
     ) -> int:
         """
         删除向量数据
@@ -874,19 +874,19 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
         except Exception as e:
             logger.error("删除向量数据失败 错误=%s", e, exc_info=True)
-            raise RuntimeError(f"删除向量数据失败: {str(e)}") from None
+            raise RuntimeError(f"删除向量数据失败: {e!s}") from None
 
     def similarity_search(
         self,
         collection_name: str,
-        query_vector: List[float],
+        query_vector: list[float],
         top_k: int = 10,
-        expr: Optional[str] = None,
-        output_fields: Optional[List[str]] = None,
-        partition_names: Optional[List[str]] = None,
-        consistency_level: Optional[str] = None,
-        timeout: Optional[float] = None,
-        offset: Optional[int] = None,
+        expr: str | None = None,
+        output_fields: list[str] | None = None,
+        partition_names: list[str] | None = None,
+        consistency_level: str | None = None,
+        timeout: float | None = None,
+        offset: int | None = None,
         **search_params: Any
     ) -> VectorSearchResponse:
         """
@@ -973,7 +973,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
             # 构建 Milvus search 的 param 参数
             # 注意：offset 和 metric_type 在 param 顶层，索引参数在 params 嵌套字典中
-            param_dict: Dict[str, Any] = {
+            param_dict: dict[str, Any] = {
                 "metric_type": metric_type,
                 "params": index_params
             }
@@ -1113,10 +1113,10 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
         except MilvusException as e:
             logger.error("Milvus 向量检索失败 错误=%s", e, exc_info=True)
-            raise RuntimeError(f"Milvus 向量检索失败: {str(e)}") from None
+            raise RuntimeError(f"Milvus 向量检索失败: {e!s}") from None
         except Exception as e:
             logger.error("向量检索失败 错误=%s", e, exc_info=True)
-            raise RuntimeError(f"向量检索失败: {str(e)}") from None
+            raise RuntimeError(f"向量检索失败: {e!s}") from None
 
 
 class MilvusStandaloneSearchStrategy(MilvusStandaloneVectorStoreStrategy):
@@ -1126,7 +1126,7 @@ class MilvusStandaloneSearchStrategy(MilvusStandaloneVectorStoreStrategy):
     能力声明、按业务键反查与混合/稀疏检索。
     """
 
-    def list_collections(self, page: int = 1, page_size: int = 20) -> List[CollectionInfo]:
+    def list_collections(self, page: int = 1, page_size: int = 20) -> list[CollectionInfo]:
         """获取 Milvus 集合列表"""
         try:
             from pymilvus import Collection
@@ -1184,8 +1184,8 @@ class MilvusStandaloneSearchStrategy(MilvusStandaloneVectorStoreStrategy):
     def get_vectors_by_doc_ids(
         self,
         collection_name: str,
-        doc_ids: List[str],
-    ) -> Dict[str, VectorDataQueryResult]:
+        doc_ids: list[str],
+    ) -> dict[str, VectorDataQueryResult]:
         """
         按 embedding_id（业务主键）批量反查记录
 
@@ -1212,7 +1212,7 @@ class MilvusStandaloneSearchStrategy(MilvusStandaloneVectorStoreStrategy):
                 output_fields=["*"],
             )
 
-            mapping: Dict[str, VectorDataQueryResult] = {}
+            mapping: dict[str, VectorDataQueryResult] = {}
             for result in results:
                 embedding_id = str(result.get("embedding_id", ""))
                 if not embedding_id:
@@ -1242,13 +1242,13 @@ class MilvusStandaloneSearchStrategy(MilvusStandaloneVectorStoreStrategy):
             return mapping
         except Exception as e:
             logger.error("按 embedding_id 批量反查失败 错误=%s", e, exc_info=True)
-            raise RuntimeError(f"按 embedding_id 批量反查失败: {str(e)}")
+            raise RuntimeError(f"按 embedding_id 批量反查失败: {e!s}")
 
     def get_vectors_by_ref_chunk_ids(
         self,
         collection_name: str,
-        ref_chunk_ids: List[str],
-    ) -> Dict[str, VectorDataQueryResult]:
+        ref_chunk_ids: list[str],
+    ) -> dict[str, VectorDataQueryResult]:
         """
         按来源切块 ID（ref_chunk_id）批量反查记录
 
@@ -1275,7 +1275,7 @@ class MilvusStandaloneSearchStrategy(MilvusStandaloneVectorStoreStrategy):
                 expr=f"ref_chunk_id in [{id_list}]",
                 output_fields=["ref_chunk_id", "content", "embedding_id"],
             )
-            mapping: Dict[str, VectorDataQueryResult] = {}
+            mapping: dict[str, VectorDataQueryResult] = {}
             for result in results:
                 ref = str(result.get("ref_chunk_id", ""))
                 content = str(result.get("content", ""))
@@ -1291,18 +1291,18 @@ class MilvusStandaloneSearchStrategy(MilvusStandaloneVectorStoreStrategy):
             return mapping
         except Exception as e:
             logger.error("按 ref_chunk_id 批量反查失败 错误=%s", e, exc_info=True)
-            raise RuntimeError(f"按 ref_chunk_id 批量反查失败: {str(e)}")
+            raise RuntimeError(f"按 ref_chunk_id 批量反查失败: {e!s}")
 
     def hybrid_search(
         self,
         collection_name: str,
-        query_vector: List[float],
+        query_vector: list[float],
         query_text: str,
         top_k: int = 10,
         sparse_top_k: int = 100,
-        expr: Optional[str] = None,
+        expr: str | None = None,
         metric_type: str = "COSINE",
-        dense_search_params: Optional[Dict[str, Any]] = None,
+        dense_search_params: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> VectorSearchResponse:
         """
@@ -1312,7 +1312,12 @@ class MilvusStandaloneSearchStrategy(MilvusStandaloneVectorStoreStrategy):
         若集合无稀疏字段，抛出 RuntimeError；调用层根据 hybrid_fallback_strategy 决定是否降级。
         """
         try:
-            from pymilvus import AnnSearchRequest, Collection, MilvusException, RRFRanker
+            from pymilvus import (
+                AnnSearchRequest,
+                Collection,
+                MilvusException,
+                RRFRanker,
+            )
         except ImportError:
             raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
 
@@ -1401,7 +1406,7 @@ class MilvusStandaloneSearchStrategy(MilvusStandaloneVectorStoreStrategy):
         collection_name: str,
         query_text: str,
         top_k: int = 10,
-        expr: Optional[str] = None,
+        expr: str | None = None,
         **kwargs: Any,
     ) -> VectorSearchResponse:
         """Milvus 全库 BM25 稀疏召回（不走稠密 ANN）。"""
@@ -1462,13 +1467,13 @@ class MilvusStandaloneSearchStrategy(MilvusStandaloneVectorStoreStrategy):
             logger.error("[Milvus 稀疏检索] 异常: %s", e, exc_info=True)
             raise RuntimeError(f"Milvus 稀疏检索失败: {e}")
 
-    def _detect_sparse_field(self, collection) -> Optional[str]:
+    def _detect_sparse_field(self, collection) -> str | None:
         """检测集合是否有 SPARSE_FLOAT_VECTOR 字段，返回字段名；结果缓存避免重复遍历 schema。"""
         collection_name = collection.name
         if collection_name in self._sparse_field_cache:
             return self._sparse_field_cache[collection_name]
 
-        sparse_field: Optional[str] = None
+        sparse_field: str | None = None
         try:
             from pymilvus import DataType
             for f in collection.schema.fields:
@@ -1489,8 +1494,8 @@ class MilvusStandaloneSearchStrategy(MilvusStandaloneVectorStoreStrategy):
         self,
         search_result,
         schema_fields,
-        query_vector: List[float],
-    ) -> List[VectorSearchResult]:
+        query_vector: list[float],
+    ) -> list[VectorSearchResult]:
         """将 hybrid_search 返回的 hit 列表转换为 VectorSearchResult 列表。"""
         primary_field = None
         primary_field_type = "UNKNOWN"
@@ -1527,7 +1532,7 @@ class MilvusStandaloneSearchStrategy(MilvusStandaloneVectorStoreStrategy):
                 item_id = rank
 
             content = ""
-            vector: List[float] = []
+            vector: list[float] = []
             try:
                 if hasattr(entity, "content"):
                     raw_content = convert_numpy_to_python(entity.content)
@@ -1537,7 +1542,7 @@ class MilvusStandaloneSearchStrategy(MilvusStandaloneVectorStoreStrategy):
             except Exception as e:
                 logger.error("[Milvus 混合检索] 提取 content/vector 出错: %s", e)
 
-            flattened_fields: Dict[str, Any] = {}
+            flattened_fields: dict[str, Any] = {}
             for field_name in RESERVED_FIELD_NAMES:
                 if field_name in ("id", "content", "vector"):
                     continue

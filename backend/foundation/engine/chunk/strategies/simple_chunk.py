@@ -3,18 +3,18 @@
 """
 
 import re
-from typing import Any, Dict, List
+from typing import Any
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from foundation.engine.chunk.base import BaseChunkStrategy
 from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
+from foundation.engine.chunk.base import BaseChunkStrategy
 
 
 class SimpleChunk(BaseChunkStrategy):
     """简单切块策略 - 按固定大小或分隔符进行切块"""
 
-    def _unescape_params(self, params: Dict[str, Any]) -> Dict[str, Any]:
+    def _unescape_params(self, params: dict[str, Any]) -> dict[str, Any]:
         """separators 跳过基类全局转义：字符串形式由 _chunk_impl 按行拆分后
         再逐行解析 \n / \t。若在此处先做 unicode_escape，纯 ASCII 行内的
         字面 \n 会提前变成真实换行，破坏 textarea 的按行结构。"""
@@ -26,7 +26,7 @@ class SimpleChunk(BaseChunkStrategy):
             return result
         return super()._unescape_params(params)
 
-    def _chunk_impl(self, documents: List[Document], **kwargs) -> List[Document]:
+    def _chunk_impl(self, documents: list[Document], **kwargs) -> list[Document]:
         """
         简单切块的具体实现
 
@@ -196,18 +196,18 @@ class SimpleChunk(BaseChunkStrategy):
     @staticmethod
     def _split_no_merge(
         text: str,
-        separators: List[str],
+        separators: list[str],
         is_separator_regex: bool,
         keep_separator,
         chunk_size: int,
-    ) -> List[str]:
+    ) -> list[str]:
         """递归按分隔符切分但不回填合并；超长段继续用剩余分隔符切，最后按 chunk_size 硬切。
 
         正则模式下分隔符是否保留由表达式自身决定（如前瞻可保留时间戳），
         keep_separator 仅对字面分隔符生效。
         """
 
-        def recurse(text: str, seps: List[str]) -> List[str]:
+        def recurse(text: str, seps: list[str]) -> list[str]:
             if not text:
                 return []
             for i, sep in enumerate(seps):
@@ -221,7 +221,7 @@ class SimpleChunk(BaseChunkStrategy):
                 elif keep_separator == "start" and not is_separator_regex:
                     parts = [parts[0]] + [sep + parts[j] for j in range(1, len(parts))]
                 rest = seps[i + 1:]
-                pieces: List[str] = []
+                pieces: list[str] = []
                 for part in parts:
                     if len(part) > chunk_size and rest:
                         pieces.extend(recurse(part, rest))
@@ -234,14 +234,14 @@ class SimpleChunk(BaseChunkStrategy):
 
     def _chunk_without_merge(
         self,
-        documents: List[Document],
-        separators: List[str],
+        documents: list[Document],
+        separators: list[str],
         is_separator_regex: bool,
         keep_separator,
         chunk_size: int,
-    ) -> List[Document]:
+    ) -> list[Document]:
         """按条切：每段独立成块，保留原文档元数据并写入 chunk_index。"""
-        chunked_documents: List[Document] = []
+        chunked_documents: list[Document] = []
         for doc_index, doc in enumerate(documents):
             for chunk_index, chunk_text in enumerate(
                 self._split_no_merge(

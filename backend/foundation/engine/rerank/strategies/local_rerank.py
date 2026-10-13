@@ -3,7 +3,7 @@
 使用本地模型（如 FlagEmbedding）进行重排序
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from foundation.engine.rerank.base import BaseRerankStrategy
 
@@ -18,7 +18,7 @@ class LocalRerankStrategy(BaseRerankStrategy):
     # 本地模型的分数范围通常与模型实现相关
     SCORE_RANGE = {"min": 0.0, "max": 1.0}
 
-    def __init__(self, provider: str, model_name: str, model_config: Dict[str, Any]):
+    def __init__(self, provider: str, model_name: str, model_config: dict[str, Any]):
         super().__init__(provider, model_name, model_config)
 
         self.model_path = self._get_config_value("model_path")
@@ -56,9 +56,9 @@ class LocalRerankStrategy(BaseRerankStrategy):
     async def _rerank_impl(
         self,
         query: str,
-        documents: List[str],
-        top_n: Optional[int] = None
-    ) -> List[Dict[str, Any]]:
+        documents: list[str],
+        top_n: int | None = None
+    ) -> list[dict[str, Any]]:
         """
         使用本地模型进行 Rerank
 

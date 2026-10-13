@@ -39,9 +39,10 @@ import os
 import random
 import re
 import time
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime
 from types import SimpleNamespace
-from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -56,7 +57,7 @@ ORPHAN_INTERRUPT_MESSAGE = "服务重启，后台任务已中断，请重试"
 _SCORE_SENTINEL = object()
 
 # 四项核心指标（与 EvalRunItem 字段名 / LightRAG 对齐；不含 AnswerCorrectness）
-_METRIC_KEYS: List[str] = [
+_METRIC_KEYS: list[str] = [
     "faithfulness",
     "answer_relevancy",
     "context_precision",
@@ -64,7 +65,7 @@ _METRIC_KEYS: List[str] = [
 ]
 
 
-def _positive_int_env(name: str, default: int, maximum: Optional[int] = None) -> int:
+def _positive_int_env(name: str, default: int, maximum: int | None = None) -> int:
     raw = os.getenv(name)
     try:
         value = int(raw) if raw is not None and raw.strip() else default
@@ -92,13 +93,13 @@ def _ragas_metric_timeout(total_timeout: float) -> int:
 
 
 async def _retry_missing_ragas_metrics(
-    scores: Dict[str, Optional[float]],
+    scores: dict[str, float | None],
     metric_keys: Iterable[str],
-    retry_one: Callable[[str], Awaitable[Dict[str, Optional[float]]]],
-) -> Tuple[Dict[str, Optional[float]], Dict[str, str]]:
+    retry_one: Callable[[str], Awaitable[dict[str, float | None]]],
+) -> tuple[dict[str, float | None], dict[str, str]]:
     """逐个重试缺失指标，避免一个指标异常遮蔽另一个指标的真实结果。"""
     merged = dict(scores)
-    errors: Dict[str, str] = {}
+    errors: dict[str, str] = {}
     for key in _missing_ragas_metrics(merged, metric_keys):
         try:
             retried = await retry_one(key)
@@ -117,14 +118,14 @@ class _EvalProgressTracker:
 
     def __init__(self) -> None:
         self._attempt = 0
-        self._records: Dict[str, Dict[str, Any]] = {}
-        self._order: List[str] = []
+        self._records: dict[str, dict[str, Any]] = {}
+        self._order: list[str] = []
 
     def begin_attempt(self, attempt: int) -> None:
         self._attempt = attempt
 
     async def callback(
-        self, phase: str, status: str, detail: Optional[str]
+        self, phase: str, status: str, detail: str | None
     ) -> None:
         if phase == "pipeline_plan":
             return
@@ -171,9 +172,9 @@ class _EvalProgressTracker:
                 return str(record["node"])
         return "unknown"
 
-    def snapshot(self) -> List[Dict[str, Any]]:
+    def snapshot(self) -> list[dict[str, Any]]:
         now = time.monotonic()
-        output: List[Dict[str, Any]] = []
+        output: list[dict[str, Any]] = []
         for index, key in enumerate(self._order, 1):
             record = dict(self._records[key])
             started = record.pop("_started_at", None)
@@ -197,16 +198,16 @@ def _is_retryable_qa_exception(exc: BaseException) -> bool:
     )
 
 
-def _compute_qa_error_rate(rows: List[Dict[str, Any]]) -> Tuple[int, float]:
+def _compute_qa_error_rate(rows: list[dict[str, Any]]) -> tuple[int, float]:
     error_count = sum(1 for row in rows if row.get("error"))
     return error_count, (error_count / len(rows) if rows else 1.0)
 
 
 def _merge_qa_retry_trace(
     tracker: _EvalProgressTracker,
-    final_trace: List[Dict[str, Any]],
+    final_trace: list[dict[str, Any]],
     final_attempt: int,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """重试成功时保留先前失败尝试，同时使用最终调用的完整轨迹。"""
     if final_attempt <= 1:
         return final_trace
@@ -252,8 +253,8 @@ async def _run_qa_with_retries(
     attempt_timeout: float,
     max_attempts: int,
     retry_delay: float,
-    on_retry: Optional[Callable[[str, float], None]] = None,
-) -> Tuple[Any, _EvalProgressTracker, int, int]:
+    on_retry: Callable[[str, float], None] | None = None,
+) -> tuple[Any, _EvalProgressTracker, int, int]:
     """在统一墙钟预算内运行 QA；仅瞬时错误重试，且保留各次阶段轨迹。"""
     tracker = _EvalProgressTracker()
     started_at = time.monotonic()
@@ -307,13 +308,13 @@ async def _run_qa_with_retries(
 
 async def _bounded_async_map(
     func: Callable[[Any], Awaitable[Any]],
-    values: List[Any],
+    values: list[Any],
     concurrency: int,
-) -> List[Any]:
+) -> list[Any]:
     """固定 worker 数量执行异步映射，避免为大评测集一次性创建全部 Task。"""
     if not values:
         return []
-    results: List[Any] = [None] * len(values)
+    results: list[Any] = [None] * len(values)
     iterator = iter(enumerate(values))
 
     async def _worker() -> None:
@@ -341,7 +342,7 @@ class EvalJudgeNotConfiguredError(Exception):
     """评测 LLM 未配置或不可用（发起评测前置条件）。"""
 
 
-async def resolve_judge_config(session: AsyncSession) -> Tuple[int, Dict[str, Any], int]:
+async def resolve_judge_config(session: AsyncSession) -> tuple[int, dict[str, Any], int]:
     """从「问答编排 → 工具配置 → 评测 LLM」分区解析本次评测的 Judge 与提示词模板。
 
     Judge 模型、参数与提示词模板以编排配置为唯一事实源（必填、仅限已启用模型与模板），
@@ -349,19 +350,19 @@ async def resolve_judge_config(session: AsyncSession) -> Tuple[int, Dict[str, An
     （V7 教训：跨 run 对比必须钉死同一 judge 与评测 prompt，严禁代码硬编码）。
     """
     from foundation.domains.ai_config.models.llm_config import LLMConfig
-    from foundation.domains.qa.models.qa_config_defaults import QAConfigDefaults
     from foundation.domains.ai_config.services.required_prompt_template_service import (
         PromptTemplateConfigurationError,
         require_prompt_template,
     )
+    from foundation.domains.qa.models.qa_config_defaults import QAConfigDefaults
     from foundation.domains.qa.schemas.dto.qa_config_sections_dto import EvalLLMConfig
 
     config = (
         await session.execute(
             select(QAConfigDefaults)
             .where(
-                QAConfigDefaults.deleted_flag == False,  # noqa: E712
-                QAConfigDefaults.is_active == True,  # noqa: E712
+                QAConfigDefaults.deleted_flag == False,
+                QAConfigDefaults.is_active == True,
             )
             .order_by(QAConfigDefaults.updated_at.desc())
             .limit(1)
@@ -385,7 +386,7 @@ async def resolve_judge_config(session: AsyncSession) -> Tuple[int, Dict[str, An
         await session.execute(
             select(LLMConfig).where(
                 LLMConfig.id == eval_llm.llm_config_id,
-                LLMConfig.deleted_flag == False,  # noqa: E712
+                LLMConfig.deleted_flag == False,
             )
         )
     ).scalar_one_or_none()
@@ -421,11 +422,11 @@ async def resolve_judge_config(session: AsyncSession) -> Tuple[int, Dict[str, An
     )
 
 
-def _avg(lst: List[float]) -> Optional[float]:
+def _avg(lst: list[float]) -> float | None:
     return round(sum(lst) / len(lst), 4) if lst else None
 
 
-def _p95_latency_ms(qa_rows: List[Dict[str, Any]]) -> Optional[int]:
+def _p95_latency_ms(qa_rows: list[dict[str, Any]]) -> int | None:
     """单题 QA 耗时 P95（最近邻秩）。无任何耗时样本时返回 None。"""
     latencies = sorted(
         int(r["latency_ms"]) for r in qa_rows if r.get("latency_ms") is not None
@@ -436,7 +437,7 @@ def _p95_latency_ms(qa_rows: List[Dict[str, Any]]) -> Optional[int]:
     return latencies[rank]
 
 
-def _citation_coverage(qa_rows: List[Dict[str, Any]]) -> Optional[float]:
+def _citation_coverage(qa_rows: list[dict[str, Any]]) -> float | None:
     """引用覆盖率：有有效 [doc:N] 引用的答案 / 有答案的题。无有效答案时 None。"""
     answered = [r for r in qa_rows if (r.get("answer") or "").strip()]
     if not answered:
@@ -449,9 +450,9 @@ def _citation_coverage(qa_rows: List[Dict[str, Any]]) -> Optional[float]:
     return round(covered / len(answered), 4)
 
 
-def compute_ragas_score(scores: Dict[str, Optional[float]]) -> float:
+def compute_ragas_score(scores: dict[str, float | None]) -> float:
     """与 LightRAG eval_rag_quality 对齐：有效分项均值；无有效分项返回 0.0。"""
-    valid: List[float] = []
+    valid: list[float] = []
     for key in _METRIC_KEYS:
         v = scores.get(key)
         if v is None:
@@ -468,7 +469,7 @@ def compute_ragas_score(scores: Dict[str, Optional[float]]) -> float:
     return round(sum(valid) / len(valid), 4)
 
 
-def build_sample_config(method: str = "random", size: int = 10) -> Dict[str, Any]:
+def build_sample_config(method: str = "random", size: int = 10) -> dict[str, Any]:
     return {
         "method": method or "random",
         "size": int(size) if size else 10,
@@ -476,10 +477,10 @@ def build_sample_config(method: str = "random", size: int = 10) -> Dict[str, Any
 
 
 def resolve_sample_args(
-    sample_method: Optional[str],
-    sample_size: Optional[int],
-    stored: Optional[Dict[str, Any]],
-) -> Tuple[str, int]:
+    sample_method: str | None,
+    sample_size: int | None,
+    stored: dict[str, Any] | None,
+) -> tuple[str, int]:
     """请求参数优先，缺省回落到 run.sample_config，再回落到随机 10 条。"""
     cfg = stored if isinstance(stored, dict) else {}
     method = (sample_method or cfg.get("method") or "random").strip().lower()
@@ -504,7 +505,7 @@ def _item_view_from_run_item(row: EvalRunItem) -> SimpleNamespace:
     )
 
 
-def _apply_sampling(items: List[EvalSetItem], size: int) -> List[EvalSetItem]:
+def _apply_sampling(items: list[EvalSetItem], size: int) -> list[EvalSetItem]:
     """随机不放回抽样；size >= 总量时返回全部（保持 id 升序）。"""
     if size >= len(items):
         return items
@@ -513,7 +514,7 @@ def _apply_sampling(items: List[EvalSetItem], size: int) -> List[EvalSetItem]:
     return [item for item in items if item.id in id_set]
 
 
-def _safe_score(v: Any) -> Optional[float]:
+def _safe_score(v: Any) -> float | None:
     """将 RAGAS 返回的原始分数规范化为 float 或 None，屏蔽 NaN。"""
     if v is None:
         return None
@@ -524,7 +525,7 @@ def _safe_score(v: Any) -> Optional[float]:
         return None
 
 
-def _ragas_llm_snapshot(llm_cfg: Any) -> Dict[str, Any]:
+def _ragas_llm_snapshot(llm_cfg: Any) -> dict[str, Any]:
     """只提取子进程重建 Judge 所需的无密钥配置。"""
     fields = (
         "id", "provider", "model_name", "base_url", "api_key_env",
@@ -539,7 +540,7 @@ def _ragas_llm_snapshot(llm_cfg: Any) -> Dict[str, Any]:
     return snapshot
 
 
-def _ragas_prompt_snapshot(template: Any) -> Dict[str, Any]:
+def _ragas_prompt_snapshot(template: Any) -> dict[str, Any]:
     """将运行时模板转为 spawn 子进程可传递的纯数据。"""
     fields = (
         "id", "template_code", "template_name", "template_type", "language",
@@ -556,8 +557,8 @@ def _ragas_prompt_snapshot(template: Any) -> Dict[str, Any]:
 
 def _expected_ragas_metric_keys(
     *, include_context_metrics: bool, has_embeddings: bool,
-) -> List[str]:
-    keys: List[str] = []
+) -> list[str]:
+    keys: list[str] = []
     if include_context_metrics:
         keys.extend(("faithfulness", "context_precision", "context_recall"))
     if has_embeddings:
@@ -566,8 +567,8 @@ def _expected_ragas_metric_keys(
 
 
 def _missing_ragas_metrics(
-    scores: Dict[str, Optional[float]], metric_keys: Iterable[str]
-) -> List[str]:
+    scores: dict[str, float | None], metric_keys: Iterable[str]
+) -> list[str]:
     """返回未产出分值的 RAGAS 指标。
 
     ragas 会在某个内部 Job 超时后继续返回其余 Job 的结果；若不检查完整性，
@@ -576,7 +577,7 @@ def _missing_ragas_metrics(
     return [key for key in metric_keys if scores.get(key) is None]
 
 
-def _qa_error_message(row: Dict[str, Any]) -> Optional[str]:
+def _qa_error_message(row: dict[str, Any]) -> str | None:
     """单题写入详情时的错误文案：仅记录 QA 调用失败。"""
     err = row.get("error")
     if err:
@@ -584,7 +585,7 @@ def _qa_error_message(row: Dict[str, Any]) -> Optional[str]:
     return None
 
 
-def _is_timeout_message(message: Optional[str]) -> bool:
+def _is_timeout_message(message: str | None) -> bool:
     """将可识别的调用预算耗尽与普通异常分成不同的用户可见终态。"""
     text = (message or "").lower()
     return "超时" in text or "timeout" in text or "timed out" in text
@@ -593,7 +594,7 @@ def _is_timeout_message(message: Optional[str]) -> bool:
 _CITATION_MARKER_RE = re.compile(r"\[doc:(\d+)\]", re.IGNORECASE)
 
 
-def _citation_stats(answer: str, contexts: List[str]) -> Tuple[int, Optional[bool]]:
+def _citation_stats(answer: str, contexts: list[str]) -> tuple[int, bool | None]:
     """解析答案中的 [doc:N] 引用。
 
     返回 (标记总数, 是否存在有效引用)。有效 = N 落在入模上下文的序号范围内。
@@ -611,8 +612,8 @@ def _citation_stats(answer: str, contexts: List[str]) -> Tuple[int, Optional[boo
 
 def _build_run_item(
     run_id: int,
-    row: Dict[str, Any],
-    scores: Optional[Dict[str, Optional[float]]] = None,
+    row: dict[str, Any],
+    scores: dict[str, float | None] | None = None,
 ) -> EvalRunItem:
     """由 Phase 1 QA 结果构造 EvalRunItem（指标可为空，等 Phase 2 回填）。"""
     item = row["item"]
@@ -648,14 +649,14 @@ def _build_run_item(
     )
 
 
-def _score_update_values(scores: Dict[str, Optional[float]]) -> Dict[str, Optional[float]]:
+def _score_update_values(scores: dict[str, float | None]) -> dict[str, float | None]:
     """评分回填到已有 EvalRunItem 的指标列（含综合分）。"""
     values = {key: scores.get(key) for key in _METRIC_KEYS}
     values["ragas_score"] = scores.get("ragas_score")
     return values
 
 
-async def _ensure_run_item_stubs(session: AsyncSession, run_id: int, items: List[Any]) -> None:
+async def _ensure_run_item_stubs(session: AsyncSession, run_id: int, items: list[Any]) -> None:
     """抽样后先落题目 stub，reload 中断时仍能按同一批题重试。"""
     existing_ids = set(
         (
@@ -679,7 +680,7 @@ async def _ensure_run_item_stubs(session: AsyncSession, run_id: int, items: List
         )
 
 
-async def _upsert_run_item(session: AsyncSession, run_id: int, row: Dict[str, Any]) -> int:
+async def _upsert_run_item(session: AsyncSession, run_id: int, row: dict[str, Any]) -> int:
     """按 (run_id, eval_set_item_id) 更新已有明细，没有则插入。"""
     item = row["item"]
     existing = (
@@ -716,11 +717,102 @@ async def _upsert_run_item(session: AsyncSession, run_id: int, row: Dict[str, An
     return int(built.id)
 
 
+class EvalRunWithMeta:
+    """run + D9 派生列（联表结果，供新契约 EvalRunView 组装）。
+
+    - eval_set_name：eval_sets.name 联表派生（集合软删后仍展示档案名）；
+    - judge_model：judge LLM 配置的展示名（model_display_name，缺省回落 model_name）。
+    """
+
+    def __init__(
+        self,
+        run: EvalRun,
+        eval_set_name: str | None = None,
+        judge_model: str | None = None,
+    ) -> None:
+        self.run = run
+        self.eval_set_name = eval_set_name
+        self.judge_model = judge_model
+
+
 class EvalRunService(BaseService):
     def __init__(self, session: AsyncSession) -> None:
         super().__init__(session)
 
-    async def list_runs(self, eval_set_id: Optional[int] = None) -> List[EvalRun]:
+    def _run_with_meta_stmt(self):
+        """run 联表查询（左联集合名 / judge 模型展示名）。"""
+        from foundation.domains.ai_config.models.llm_config import LLMConfig
+        from foundation.domains.eval.models.eval_set import EvalSet
+
+        return (
+            select(
+                EvalRun,
+                EvalSet.name,
+                LLMConfig.model_display_name,
+                LLMConfig.model_name,
+            )
+            .outerjoin(EvalSet, EvalRun.eval_set_id == EvalSet.id)
+            .outerjoin(LLMConfig, EvalRun.llm_config_id == LLMConfig.id)
+        )
+
+    async def list_runs_page(
+        self,
+        *,
+        page: int = 1,
+        page_size: int = 20,
+        retrieval_mode: str | None = None,
+        eval_set_id: int | None = None,
+    ) -> tuple[list[EvalRunWithMeta], int]:
+        """分页列表 + 联表派生列（新契约 GET /eval/runs 数据源）。
+
+        retrieval_mode 过滤沿用旧 paged 口径：collection_config 未归档模式的
+        历史 run 按 hybrid 回填参与匹配（展示列仍为归档原值，见路由层派生）。
+        """
+        mode_expr = func.coalesce(
+            EvalRun.collection_config["retrieval_mode"].as_string(), "hybrid"
+        )
+        base = self._run_with_meta_stmt().where(EvalRun.deleted_flag == False)
+        if eval_set_id is not None:
+            base = base.where(EvalRun.eval_set_id == eval_set_id)
+        if retrieval_mode:
+            base = base.where(mode_expr == retrieval_mode)
+
+        total = (
+            await self.session.execute(select(func.count()).select_from(base.subquery()))
+        ).scalar_one()
+        rows = (
+            await self.session.execute(
+                base.order_by(EvalRun.created_at.desc(), EvalRun.id.desc())
+                .offset(max(page - 1, 0) * page_size)
+                .limit(page_size)
+            )
+        ).all()
+        entries = [
+            EvalRunWithMeta(
+                run=row[0],
+                eval_set_name=row[1],
+                judge_model=(row[2] or row[3]),
+            )
+            for row in rows
+        ]
+        return entries, int(total or 0)
+
+    async def get_run_with_meta(self, run_id: int) -> EvalRunWithMeta | None:
+        """单条详情 + 派生列（新契约 GET /eval/runs/{run_id} 数据源）。"""
+        row = (
+            await self.session.execute(
+                self._run_with_meta_stmt().where(
+                    EvalRun.id == run_id, EvalRun.deleted_flag == False
+                )
+            )
+        ).first()
+        if row is None:
+            return None
+        return EvalRunWithMeta(
+            run=row[0], eval_set_name=row[1], judge_model=(row[2] or row[3])
+        )
+
+    async def list_runs(self, eval_set_id: int | None = None) -> list[EvalRun]:
         stmt = select(EvalRun).where(EvalRun.deleted_flag == False)
         if eval_set_id is not None:
             stmt = stmt.where(EvalRun.eval_set_id == eval_set_id)
@@ -732,9 +824,9 @@ class EvalRunService(BaseService):
         *,
         page: int = 1,
         page_size: int = 20,
-        retrieval_mode: Optional[str] = None,
-        eval_set_id: Optional[int] = None,
-    ) -> Dict[str, Any]:
+        retrieval_mode: str | None = None,
+        eval_set_id: int | None = None,
+    ) -> dict[str, Any]:
         """分页列表 + 各模式计数（评测任务页 Tab 数据源）。
 
         mode_counts 为**全量**分布（不受当前模式筛选影响），供 Tab 徽标
@@ -743,7 +835,7 @@ class EvalRunService(BaseService):
         mode_expr = func.coalesce(
             EvalRun.collection_config["retrieval_mode"].as_string(), "hybrid"
         )
-        base = select(EvalRun).where(EvalRun.deleted_flag == False)  # noqa: E712
+        base = select(EvalRun).where(EvalRun.deleted_flag == False)
         if eval_set_id is not None:
             base = base.where(EvalRun.eval_set_id == eval_set_id)
         if retrieval_mode:
@@ -762,7 +854,7 @@ class EvalRunService(BaseService):
 
         count_stmt = (
             select(mode_expr, func.count())
-            .where(EvalRun.deleted_flag == False)  # noqa: E712
+            .where(EvalRun.deleted_flag == False)
             .group_by(mode_expr)
         )
         if eval_set_id is not None:
@@ -778,7 +870,7 @@ class EvalRunService(BaseService):
             "mode_counts": mode_counts,
         }
 
-    async def get_run(self, run_id: int) -> Optional[EvalRun]:
+    async def get_run(self, run_id: int) -> EvalRun | None:
         stmt = select(EvalRun).where(EvalRun.id == run_id, EvalRun.deleted_flag == False)
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
@@ -787,8 +879,12 @@ class EvalRunService(BaseService):
         run_id: int,
         page: int = 1,
         page_size: int = 20,
-    ) -> Tuple[List[EvalRunItem], int]:
+        status: str | None = None,
+    ) -> tuple[list[EvalRunItem], int]:
+        """逐题结果分页；status 可选过滤（pending_answer/pending_score/scored/error/timeout）。"""
         base = select(EvalRunItem).where(EvalRunItem.eval_run_id == run_id)
+        if status:
+            base = base.where(EvalRunItem.status == status)
         total = (
             await self.session.execute(select(func.count()).select_from(base.subquery()))
         ).scalar_one()
@@ -808,14 +904,14 @@ class EvalRunService(BaseService):
     async def create_run(
         self,
         eval_set_id: int,
-        name: Optional[str] = None,
+        name: str | None = None,
         priority: int = 0,
-        llm_config_id: Optional[int] = None,
-        collection_config: Optional[Dict[str, Any]] = None,
-        sample_config: Optional[Dict[str, Any]] = None,
-        judge_llm_parameters: Optional[Dict[str, Any]] = None,
-        judge_prompt_template_id: Optional[int] = None,
-        retrieval_snapshot: Optional[Dict[str, Any]] = None,
+        llm_config_id: int | None = None,
+        collection_config: dict[str, Any] | None = None,
+        sample_config: dict[str, Any] | None = None,
+        judge_llm_parameters: dict[str, Any] | None = None,
+        judge_prompt_template_id: int | None = None,
+        retrieval_snapshot: dict[str, Any] | None = None,
     ) -> EvalRun:
         run = EvalRun(
             eval_set_id=eval_set_id,
@@ -849,7 +945,7 @@ class EvalRunService(BaseService):
         result = await self.session.execute(
             update(EvalRun)
             .where(
-                EvalRun.deleted_flag == False,  # noqa: E712
+                EvalRun.deleted_flag == False,
                 EvalRun.status.in_(["pending", "running"]),
             )
             .values(
@@ -861,7 +957,7 @@ class EvalRunService(BaseService):
         await self.session.commit()
         return int(result.rowcount or 0)
 
-    async def retry_run(self, run_id: int) -> Optional[EvalRun]:
+    async def retry_run(self, run_id: int) -> EvalRun | None:
         """复用同一条记录重跑：清空答案与分数，保留题目明细。"""
         run = await self.get_run(run_id)
         if not run:
@@ -912,8 +1008,8 @@ class EvalRunService(BaseService):
 
 async def execute_run(
     run_id: int,
-    sample_method: Optional[str] = None,
-    sample_size: Optional[int] = None,
+    sample_method: str | None = None,
+    sample_size: int | None = None,
 ) -> None:
     """由 router 通过 asyncio.create_task() 调用；任何异常均更新状态为 failed。"""
     import asyncio
@@ -926,8 +1022,8 @@ async def execute_run(
 
 def _run_in_thread(
     run_id: int,
-    sample_method: Optional[str],
-    sample_size: Optional[int],
+    sample_method: str | None,
+    sample_size: int | None,
 ) -> None:
     import asyncio
     import sys
@@ -945,8 +1041,8 @@ def _run_in_thread(
 
 async def _do_execute_run(
     run_id: int,
-    sample_method: Optional[str],
-    sample_size: Optional[int],
+    sample_method: str | None,
+    sample_size: int | None,
 ) -> None:
     # ── 动态打补丁解决 langchain-community 0.4.x 移除 vertexai 模块导致 ragas 导入失败的问题 ──
     import sys
@@ -965,7 +1061,11 @@ async def _do_execute_run(
             m2.VertexAIEmbeddings = object
             sys.modules['langchain_community.embeddings.vertexai'] = m2
 
-    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+    from sqlalchemy.ext.asyncio import (
+        AsyncSession,
+        async_sessionmaker,
+        create_async_engine,
+    )
 
     from foundation.infra.config import (
         DATABASE_URL,
@@ -1023,21 +1123,21 @@ async def _do_execute_run(
 
 async def _inner_do_execute_run(
     run_id: int,
-    sample_method: Optional[str],
-    sample_size: Optional[int],
+    sample_method: str | None,
+    sample_size: int | None,
 ) -> None:
-    from foundation.infra.rate_limit import (
-        get_concurrency_limit,
-        get_process_semaphore_pool,
+    from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
+    from foundation.domains.ai_config.models.llm_config import LLMConfig
+    from foundation.domains.ai_config.services.required_prompt_template_service import (
+        require_prompt_template,
     )
     from foundation.domains.eval.services.ragas.ragas_sandbox import (
         RagasSandboxTimeout,
         aevaluate_in_sandbox,
     )
-    from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
-    from foundation.domains.ai_config.models.llm_config import LLMConfig
-    from foundation.domains.ai_config.services.required_prompt_template_service import (
-        require_prompt_template,
+    from foundation.infra.rate_limit import (
+        get_concurrency_limit,
+        get_process_semaphore_pool,
     )
     from foundation.utils.app_context_util import get_async_session_local
 
@@ -1050,7 +1150,7 @@ async def _inner_do_execute_run(
             logger.warning("[EvalRun] run_id=%d 不存在", run_id)
             return
 
-        existing_rows: List[EvalRunItem] = list(
+        existing_rows: list[EvalRunItem] = list(
             (
                 await session.execute(
                     select(EvalRunItem)
@@ -1061,7 +1161,7 @@ async def _inner_do_execute_run(
             .scalars()
             .all()
         )
-        set_items: List[EvalSetItem] = list(
+        set_items: list[EvalSetItem] = list(
             (
                 await session.execute(
                     select(EvalSetItem)
@@ -1073,13 +1173,13 @@ async def _inner_do_execute_run(
             .all()
         )
 
-    collection_config: Optional[Dict[str, Any]] = run.collection_config
+    collection_config: dict[str, Any] | None = run.collection_config
     if not collection_config:
         await _mark_run_failed(run_id, "未配置评测知识库，请在发起评测时选择知识库集合")
         return
 
     # 检索快照（评测与编排解耦）：NULL = 旧 run 跟随实时编排
-    retrieval_snapshot: Optional[Dict[str, Any]] = (
+    retrieval_snapshot: dict[str, Any] | None = (
         dict(run.retrieval_snapshot) if isinstance(run.retrieval_snapshot, dict) else None
     )
 
@@ -1093,7 +1193,7 @@ async def _inner_do_execute_run(
 
     # 已有明细（含中断前写出的 stub）则复用同一批题；否则按抽样参数抽一次
     if existing_rows:
-        items: List[Any] = [_item_view_from_run_item(row) for row in existing_rows]
+        items: list[Any] = [_item_view_from_run_item(row) for row in existing_rows]
         logger.info("[EvalRun] run_id=%d 复用已有明细 %d 题", run_id, len(items))
     else:
         if not set_items:
@@ -1165,13 +1265,13 @@ async def _inner_do_execute_run(
     )
 
     # Judge 参数覆盖：创建 run 时从「评测 LLM」编排分区快照（缺省空 dict）
-    judge_llm_parameters: Dict[str, Any] = dict(run.judge_llm_parameters or {})
+    judge_llm_parameters: dict[str, Any] = dict(run.judge_llm_parameters or {})
 
     # RAGAS 评分运行在可硬终止的 spawn 子进程中。这里仅构造可序列化快照，
     # 禁止在父 worker 预先创建 HTTP 客户端或 embedding 策略，以免超时后遗留
     # 无法取消的连接/线程。
     ragas_llm_snapshot = _ragas_llm_snapshot(llm_cfg)
-    ragas_embedding_payload: Optional[Dict[str, Any]] = None
+    ragas_embedding_payload: dict[str, Any] | None = None
     if embed_cfg:
         extra = embed_cfg.model_config_extra or {}
         if not isinstance(extra, dict):
@@ -1228,7 +1328,7 @@ async def _inner_do_execute_run(
     # asyncio 取消后继续等待，因此每个评分仍放进独立 spawn 子进程：父 worker
     # 可在总预算到期时硬终止，避免一个评分冻结整个任务队列。
 
-    QARow = Dict[str, Any]
+    QARow = dict[str, Any]
     # 这些是评测系统的安全上限，而非由部署环境任意放大的容量旋钮。曾有
     # worker 将它们覆盖成 1200s/1800s，导致已经失效的题目长期占住调度者。
     _QA_ITEM_TIMEOUT = min(
@@ -1254,17 +1354,17 @@ async def _inner_do_execute_run(
     # QA 阶段结束后才开始评分。仅保留有限待评分项，避免大 run 的内存队列
     # 无界增长；消费者数与评分并发同步。
     score_queue: asyncio.Queue = asyncio.Queue(maxsize=_score_concurrency * 2)
-    scores_acc: Dict[str, List[float]] = {k: [] for k in _METRIC_KEYS}
+    scores_acc: dict[str, list[float]] = {k: [] for k in _METRIC_KEYS}
     scores_acc["ragas_score"] = []
     score_fail_count = 0
     scores_lock = asyncio.Lock()
 
     async def _persist_scores(
-        run_item_id: Optional[int],
+        run_item_id: int | None,
         row: QARow,
-        scores: Dict[str, Optional[float]],
-        error_message: Optional[str] = None,
-        terminal_status: Optional[str] = None,
+        scores: dict[str, float | None],
+        error_message: str | None = None,
+        terminal_status: str | None = None,
     ) -> None:
         async with AsyncSessionLocal() as session:
             if run_item_id:
@@ -1292,7 +1392,7 @@ async def _inner_do_execute_run(
                 session.add(built)
             await session.commit()
 
-    async def _score_one(job: Dict[str, Any]) -> None:
+    async def _score_one(job: dict[str, Any]) -> None:
         """单题评分：每题新建 metric 实例，失败只影响本题。"""
         nonlocal score_fail_count
         row: QARow = job["row"]
@@ -1356,18 +1456,18 @@ async def _inner_do_execute_run(
                     max_retries=ragas_retries,
                     total_timeout=_SCORE_ITEM_TIMEOUT,
                 )
-            scores: Dict[str, Optional[float]] = {
+            scores: dict[str, float | None] = {
                 key: _safe_score(item_scores.get(key)) for key in metric_keys
             }
             initial_missing = _missing_ragas_metrics(scores, metric_keys)
-            retry_errors: Dict[str, str] = {}
+            retry_errors: dict[str, str] = {}
             if initial_missing:
                 logger.warning(
                     "[EvalRun] run_id=%d item_id=%d RAGAS缺失指标，开始单指标重试：%s",
                     run_id, item.id, initial_missing,
                 )
 
-                async def _retry_one(metric_key: str) -> Dict[str, Optional[float]]:
+                async def _retry_one(metric_key: str) -> dict[str, float | None]:
                     async with get_process_semaphore_pool().acquire(llm_provider, "llm"):
                         return await aevaluate_in_sandbox(
                             sample=sample,
@@ -1548,7 +1648,7 @@ async def _inner_do_execute_run(
                     "error": error[:300],
                 }
 
-        run_item_id: Optional[int] = None
+        run_item_id: int | None = None
         try:
             async with AsyncSessionLocal() as _sess:
                 run_item_id = await _upsert_run_item(_sess, run_id, row)
@@ -1582,7 +1682,7 @@ async def _inner_do_execute_run(
         bool(ragas_embedding_payload),
     )
 
-    qa_rows: List[QARow] = list(
+    qa_rows: list[QARow] = list(
         await _bounded_async_map(_ask_one, items, qa_concurrency)
     )
     # Phase 1 已全部落库后才执行 Phase 2：题目稳定经历
@@ -1634,7 +1734,7 @@ async def _inner_do_execute_run(
         run_obj.citation_coverage = _citation_coverage(qa_rows)
         run_obj.qa_error_rate = round(qa_error_rate, 4)
         run_obj.finished_at = datetime.now()
-        error_parts: List[str] = []
+        error_parts: list[str] = []
         if qa_gate_failed:
             error_parts.append(
                 f"QA 异常率 {qa_error_rate:.1%} 超过门槛 {qa_error_threshold:.1%}"
@@ -1664,10 +1764,10 @@ async def _inner_do_execute_run(
 
 async def _ask_question(
     question: str,
-    collection_config: Dict[str, Any],
-    retrieval_snapshot: Optional[Dict[str, Any]] = None,
-    progress_callback: Optional[Any] = None,
-) -> Tuple[str, List[str], int, List[Dict[str, Any]], int]:
+    collection_config: dict[str, Any],
+    retrieval_snapshot: dict[str, Any] | None = None,
+    progress_callback: Any | None = None,
+) -> tuple[str, list[str], int, list[dict[str, Any]], int]:
     """调用 QA 服务获取答案、检索上下文、token 用量与执行链路追踪。
 
     返回 (answer, contexts, tokens_used, pipeline_trace, latency_ms)。
@@ -1687,7 +1787,7 @@ async def _ask_question(
 
     answer: str = result.get("answer") or ""
     effective_contexts = result.get("effective_contexts") or []
-    contexts: List[str] = [
+    contexts: list[str] = [
         c.content if hasattr(c, "content") else c.get("content", "")
         for c in effective_contexts
         if (c.content if hasattr(c, "content") else c.get("content", ""))
@@ -1703,8 +1803,8 @@ async def _ask_question(
 
 def build_eval_qa_request(
     question: str,
-    collection_config: Dict[str, Any],
-    retrieval_snapshot: Optional[Dict[str, Any]] = None,
+    collection_config: dict[str, Any],
+    retrieval_snapshot: dict[str, Any] | None = None,
 ) -> Any:
     """构造与正常问答一致的评测请求：禁用自适应直答路由，检索编排按 run 快照覆盖。"""
     from foundation.domains.qa.schemas.chat.req.document_qa_req import DocumentQARequest

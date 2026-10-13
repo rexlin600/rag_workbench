@@ -5,7 +5,7 @@
 """
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,18 +29,18 @@ class LLMConfigCRUDService:
         LLMConfigService.clear_cache()
         invalidate_qa_config_cache()
 
-    async def list_all(self, provider: Optional[str] = None) -> List[LLMConfig]:
+    async def list_all(self, provider: str | None = None) -> list[LLMConfig]:
         return await self.repo.list_by_provider(provider)
 
-    async def get_by_id(self, config_id: int) -> Optional[LLMConfig]:
+    async def get_by_id(self, config_id: int) -> LLMConfig | None:
         return await self.repo.get_by_id(config_id)
 
-    async def create(self, data: Dict[str, Any]) -> LLMConfig:
+    async def create(self, data: dict[str, Any]) -> LLMConfig:
         config = await self.repo.add(LLMConfig(**data))
         self._invalidate_runtime_caches()
         return config
 
-    async def update(self, config_id: int, data: Dict[str, Any]) -> Optional[LLMConfig]:
+    async def update(self, config_id: int, data: dict[str, Any]) -> LLMConfig | None:
         config = await self.repo.get_by_id(config_id)
         if not config:
             return None
@@ -48,7 +48,7 @@ class LLMConfigCRUDService:
         self._invalidate_runtime_caches()
         return config
 
-    async def toggle_enable(self, config_id: int, enable: bool) -> Optional[LLMConfig]:
+    async def toggle_enable(self, config_id: int, enable: bool) -> LLMConfig | None:
         config = await self.repo.get_by_id(config_id)
         if not config:
             return None

@@ -8,7 +8,7 @@
 import asyncio
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,7 +28,7 @@ class ChunkedDocumentService:
     def __init__(self, session: AsyncSession):
         self.session = session
         self.logger = logger
-        self._chunk_dir: Optional[Path] = None
+        self._chunk_dir: Path | None = None
 
     @property
     def chunk_dir(self) -> Path:
@@ -38,7 +38,7 @@ class ChunkedDocumentService:
             self._chunk_dir = CHUNK_DIR
         return self._chunk_dir
 
-    def _get_all_json_files(self) -> List[Path]:
+    def _get_all_json_files(self) -> list[Path]:
         """获取所有 JSON/JSONL 文件（按修改时间倒序）"""
         if not self.chunk_dir.exists():
             return []
@@ -50,7 +50,7 @@ class ChunkedDocumentService:
         json_files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
         return json_files
 
-    def _load_metadata_only(self, file_path: Path) -> Optional[Dict[str, Any]]:
+    def _load_metadata_only(self, file_path: Path) -> dict[str, Any] | None:
         """只读取文件的 metadata（优化：只读第一行）"""
         try:
             from foundation.utils.datahub.file_util import read_jsonl_metadata
@@ -60,8 +60,8 @@ class ChunkedDocumentService:
             return None
 
     async def get_chunked_documents_paginated(
-        self, page: int = 1, page_size: int = 20, search: Optional[str] = None
-    ) -> Dict[str, Any]:
+        self, page: int = 1, page_size: int = 20, search: str | None = None
+    ) -> dict[str, Any]:
         """分页查询切块文档列表（数据源：产物登记表，DB 查询放线程池避免阻塞 event loop）"""
         from foundation.domains.pipeline.services.artifact_registry_service import (
             with_registry,
@@ -73,13 +73,13 @@ class ChunkedDocumentService:
         return await asyncio.to_thread(with_registry, _query)
 
     def _list_from_registry_sync(
-        self, registry, page: int, page_size: int, search: Optional[str]
-    ) -> Dict[str, Any]:
+        self, registry, page: int, page_size: int, search: str | None
+    ) -> dict[str, Any]:
         """按登记表构建切块文档列表（同步）"""
         try:
             rows, total = registry.list_paginated("chunk", page, page_size, search)
 
-            items: List[ChunkedDocumentListItem] = []
+            items: list[ChunkedDocumentListItem] = []
             for row in rows:
                 items.append(
                     ChunkedDocumentListItem(
@@ -122,7 +122,7 @@ class ChunkedDocumentService:
 
     async def get_chunked_document_by_id(
         self, chunk_file_id: str, page: int = 1, page_size: int = 20
-    ) -> Optional[Dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         """根据切块文件ID获取详情（文件 I/O 放到线程池避免阻塞 event loop）"""
         return await asyncio.to_thread(
             self._get_chunked_document_by_id_sync, chunk_file_id, page, page_size
@@ -130,18 +130,21 @@ class ChunkedDocumentService:
 
     def _get_chunked_document_by_id_sync(
         self, chunk_file_id: str, page: int = 1, page_size: int = 20
-    ) -> Optional[Dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         try:
             from foundation.domains.pipeline.services.artifact_registry_service import (
                 with_registry,
             )
-            from foundation.utils.datahub.file_util import count_jsonl_items, read_jsonl_items
+            from foundation.utils.datahub.file_util import (
+                count_jsonl_items,
+                read_jsonl_items,
+            )
 
             def _resolve(registry):
                 row = registry.find_by_artifact_id(chunk_file_id, stage="chunk")
                 return row.file_path if row else None
 
-            target_file: Optional[Path] = None
+            target_file: Path | None = None
             file_path_str = with_registry(_resolve)
             if file_path_str and Path(file_path_str).exists():
                 target_file = Path(file_path_str)
@@ -166,7 +169,7 @@ class ChunkedDocumentService:
             for raw_chunk in raw_chunks:
                 if isinstance(raw_chunk, dict):
                     content = raw_chunk.get("content", "")
-                    item: Dict[str, Any] = {
+                    item: dict[str, Any] = {
                         "chunk_id": raw_chunk.get("id", ""),
                         "content": content,
                         "word_count": raw_chunk.get("word_count", len(content) if content else 0),
@@ -201,7 +204,7 @@ class ChunkedDocumentService:
 
     async def delete_chunked_document(
         self, chunk_file_id: str, cascade: bool = False
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """删除切块文档（登记表校验下游嵌入产物，cascade=True 时级联删除）"""
         from foundation.domains.pipeline.services.artifact_registry_service import (
             with_registry,
@@ -212,19 +215,19 @@ class ChunkedDocumentService:
 
         return await asyncio.to_thread(with_registry, _delete)
 
-    def _delete_with_registry_sync(self, registry, chunk_file_id: str, cascade: bool) -> Dict[str, Any]:
+    def _delete_with_registry_sync(self, registry, chunk_file_id: str, cascade: bool) -> dict[str, Any]:
         """登记表删除（同步）：命中则校验下游，未命中回退目录扫描"""
         row = registry.find_by_artifact_id(chunk_file_id, stage="chunk")
         if row is None:
             return self._delete_by_scan(chunk_file_id)
 
         ok, message, cascade_deleted = registry.delete(row, cascade=cascade)
-        result: Dict[str, Any] = {"success": ok, "message": message}
+        result: dict[str, Any] = {"success": ok, "message": message}
         if cascade_deleted:
             result["cascade_deleted"] = cascade_deleted
         return result
 
-    def _delete_by_scan(self, chunk_file_id: str) -> Dict[str, Any]:
+    def _delete_by_scan(self, chunk_file_id: str) -> dict[str, Any]:
         """目录扫描兜底删除（登记表无该产物时的旧行为）"""
         try:
             from foundation.utils.datahub.file_util import delete_jsonl_file
@@ -239,7 +242,7 @@ class ChunkedDocumentService:
                             return {"success": False, "message": "文件删除失败或文件不存在"}
                     except Exception as e:
                         self.logger.error("删除文件失败 路径=%s 错误=%s", file_path, e)
-                        return {"success": False, "message": f"删除失败: {str(e)}"}
+                        return {"success": False, "message": f"删除失败: {e!s}"}
             return {"success": False, "message": f"未找到切块文件ID为 '{chunk_file_id}' 的文档"}
         except Exception as e:
             self.logger.error("删除切块文档失败 错误=%s", e)

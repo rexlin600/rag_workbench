@@ -6,7 +6,6 @@
 """
 
 from datetime import datetime
-from typing import Optional
 
 from sqlalchemy import TIMESTAMP, BigInteger, Boolean, Index, Text, func
 from sqlmodel import Column, Field, SQLModel
@@ -19,13 +18,13 @@ class CredentialBase(SQLModel):
         max_length=32,
         description="凭据类型: api_key | ak_sk",
     )
-    api_key_cipher: Optional[str] = Field(
+    api_key_cipher: str | None = Field(
         default=None, sa_column=Column(Text), description="api_key 密文（AES-256-GCM）"
     )
-    access_key_cipher: Optional[str] = Field(
+    access_key_cipher: str | None = Field(
         default=None, sa_column=Column(Text), description="AccessKey 密文（ak_sk 类型）"
     )
-    secret_key_cipher: Optional[str] = Field(
+    secret_key_cipher: str | None = Field(
         default=None, sa_column=Column(Text), description="SecretKey 密文（ak_sk 类型）"
     )
     status: str = Field(
@@ -33,7 +32,7 @@ class CredentialBase(SQLModel):
         max_length=16,
         description="状态: active | archived（轮换后旧密钥归档）",
     )
-    rotated_at: Optional[datetime] = Field(
+    rotated_at: datetime | None = Field(
         default=None, sa_column=Column(TIMESTAMP), description="最近轮换时间"
     )
 
@@ -44,14 +43,14 @@ class Credential(CredentialBase, table=True):
     __tablename__ = "cfg_credential"
     __table_args__ = (Index("ix_cfg_credential_provider_type", "provider", "credential_type"),)
 
-    id: Optional[int] = Field(
+    id: int | None = Field(
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
-    created_at: Optional[datetime] = Field(
+    created_at: datetime | None = Field(
         default=None,
         sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
     )
-    updated_at: Optional[datetime] = Field(
+    updated_at: datetime | None = Field(
         default=None,
         sa_column=Column(
             TIMESTAMP,

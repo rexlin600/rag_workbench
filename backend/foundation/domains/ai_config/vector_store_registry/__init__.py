@@ -16,7 +16,9 @@ from foundation.domains.ai_config.vector_store_registry.catalog import (
     VectorStoreCatalogService,
     get_vector_store_catalog_service,
 )
-from foundation.domains.ai_config.vector_store_registry.probes import test_vector_store_connection
+from foundation.domains.ai_config.vector_store_registry.probes import (
+    test_vector_store_connection,
+)
 
 __all__ = [
     "VectorStoreCatalogService",

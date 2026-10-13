@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 from types import MethodType
-from typing import Any, List
+from typing import Any
 
 from langchain_core.embeddings import Embeddings
 
@@ -17,13 +17,13 @@ from foundation.domains.eval.services.ragas.compat import ensure_ragas_importabl
 
 ensure_ragas_importable()  # 必须先于 ragas 导入（langchain-community vertexai 兼容）
 
-from ragas.embeddings import LangchainEmbeddingsWrapper  # noqa: E402
-from ragas.llms import LangchainLLMWrapper  # noqa: E402
+from ragas.embeddings import LangchainEmbeddingsWrapper
+from ragas.llms import LangchainLLMWrapper
 
-from foundation.infra.rate_limit import get_process_semaphore_pool  # noqa: E402
-from foundation.engine.embed.base import BaseEmbeddingStrategy  # noqa: E402
-from foundation.engine.embed.query_executor import run_query_embedding  # noqa: E402
-from foundation.engine.llm.factory import _get_or_build_chat_model  # noqa: E402
+from foundation.engine.embed.base import BaseEmbeddingStrategy
+from foundation.engine.embed.query_executor import run_query_embedding
+from foundation.engine.llm.factory import _get_or_build_chat_model
+from foundation.infra.rate_limit import get_process_semaphore_pool
 
 # RAGAS 评分任务不需要 thinking 模式，且需要足够的 max_tokens 以完整输出评分结果。
 #
@@ -44,7 +44,7 @@ _THINKING_OBJECT_PROVIDERS = frozenset({"deepseek", "zhipuai", "zhipu_ai", "doub
 # 未覆盖的参数沿用模型 default_parameters，显式覆盖的参数原样生效。
 _ragas_max_tokens_env = os.getenv("RAGAS_MAX_TOKENS")
 try:
-    _RAGAS_MAX_TOKENS: "int | None" = (
+    _RAGAS_MAX_TOKENS: int | None = (
         max(256, int(_ragas_max_tokens_env)) if _ragas_max_tokens_env else None
     )
 except ValueError:
@@ -109,8 +109,8 @@ class _RagasLLMConfig:
     def __init__(
         self,
         original: Any,
-        ragas_max_tokens: "int | None" = _RAGAS_MAX_TOKENS,
-        param_overrides: "dict | None" = None,
+        ragas_max_tokens: int | None = _RAGAS_MAX_TOKENS,
+        param_overrides: dict | None = None,
         request_timeout: float | None = None,
         max_retries: int | None = None,
     ) -> None:
@@ -187,13 +187,13 @@ class StrategyEmbeddingsAdapter(Embeddings):
         self._strategy = strategy
         self._dim = dimension
 
-    def embed_documents(self, texts: List[str]) -> List[List[float]]:
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
         return self._strategy.embed_batch(texts, self._dim)
 
-    def embed_query(self, text: str) -> List[float]:
+    def embed_query(self, text: str) -> list[float]:
         return self._strategy.embed(text, self._dim)
 
-    async def aembed_documents(self, texts: List[str]) -> List[List[float]]:
+    async def aembed_documents(self, texts: list[str]) -> list[list[float]]:
         return await run_query_embedding(
             self._strategy.embed_batch,
             texts,
@@ -201,7 +201,7 @@ class StrategyEmbeddingsAdapter(Embeddings):
             provider=self._strategy.provider,
         )
 
-    async def aembed_query(self, text: str) -> List[float]:
+    async def aembed_query(self, text: str) -> list[float]:
         return await run_query_embedding(
             self._strategy.embed,
             text,
@@ -212,7 +212,7 @@ class StrategyEmbeddingsAdapter(Embeddings):
 
 def build_ragas_llm(
     llm_config,
-    param_overrides: "dict | None" = None,
+    param_overrides: dict | None = None,
     *,
     request_timeout: float | None = None,
     max_retries: int | None = 0,

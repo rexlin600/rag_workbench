@@ -4,7 +4,7 @@
 """
 
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any
 
 from sqlalchemy import TIMESTAMP, Boolean, Integer, SmallInteger, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
@@ -28,26 +28,26 @@ class PromptTemplateBase(SQLModel):
     version: str = Field(
         default="v1.0", max_length=32, description="模板版本号"
     )
-    system_prompt: Optional[str] = Field(
+    system_prompt: str | None = Field(
         default=None, sa_column=Column(Text), description="系统提示词"
     )
     user_prompt_template: str = Field(
         sa_column=Column(Text, nullable=False), description="用户提示词模板"
     )
-    variables: Dict[str, Any] = Field(
+    variables: dict[str, Any] = Field(
         default_factory=dict,
         sa_column=Column(JSONB, nullable=False),
         description="模板变量定义",
     )
-    example_input: Optional[Dict[str, Any]] = Field(
+    example_input: dict[str, Any] | None = Field(
         default=None,
         sa_column=Column(JSONB, nullable=True),
         description="示例输入数据",
     )
-    example_output: Optional[str] = Field(
+    example_output: str | None = Field(
         default=None, sa_column=Column(Text), description="示例输出结果"
     )
-    description: Optional[str] = Field(
+    description: str | None = Field(
         default=None, sa_column=Column(Text), description="模板描述说明"
     )
     is_enabled: bool = Field(default=True, description="是否启用")
@@ -61,17 +61,17 @@ class PromptTemplate(PromptTemplateBase, table=True):
         UniqueConstraint("template_code", "version", name="uk_cfg_prompt_template_version"),
     )
 
-    id: Optional[int] = Field(
+    id: int | None = Field(
         default=None,
         sa_column=Column(Integer, primary_key=True, autoincrement=True),
         description="自增主键",
     )
-    created_at: Optional[datetime] = Field(
+    created_at: datetime | None = Field(
         default=None,
         sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
         description="创建时间",
     )
-    updated_at: Optional[datetime] = Field(
+    updated_at: datetime | None = Field(
         default=None,
         sa_column=Column(
             TIMESTAMP,

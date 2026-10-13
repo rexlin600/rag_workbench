@@ -118,7 +118,7 @@ def test_topology_metadata_derives_from_registry():
 
 
 def test_graph_state_keys_covered_by_registry():
-    from server.routers_legacy.qa.rag_graph_router import _graph_state
+    from server.routers.qa.flow_router import _graph_state
 
     active, _reasons = _graph_state({}, {})
     # adaptive_routing 是边标签用的伪状态，不是节点

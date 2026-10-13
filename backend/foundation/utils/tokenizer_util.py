@@ -12,14 +12,14 @@ import os
 import threading
 from datetime import datetime
 from pathlib import Path
-from typing import Optional, Union
+from typing import Any
 
 from foundation.utils.runtime_paths_util import TOKENIZER_CACHE_ROOT
 
 logger = logging.getLogger(__name__)
 
 # Tokenizer 缓存字典，避免重复加载同一模型的 tokenizer
-_tokenizer_cache: dict[str, Union[any, any]] = {}
+_tokenizer_cache: dict[str, Any] = {}
 # 缓存锁，确保线程安全
 _cache_lock = threading.Lock()
 
@@ -93,7 +93,7 @@ def _get_tiktoken_encoding(encoding_name: str = "cl100k_base"):
     return cache[encoding_name]
 
 
-def _is_special_tiktoken_encoding(tokenizer_path: Optional[str]) -> bool:
+def _is_special_tiktoken_encoding(tokenizer_path: str | None) -> bool:
     return bool(tokenizer_path and tokenizer_path in SPECIAL_TIKTOKEN_ENCODINGS)
 
 
@@ -189,7 +189,7 @@ def load_tokenizer_index() -> dict:
         with _index_lock:
             with open(TOKENIZER_INDEX_FILE, "r", encoding="utf-8") as f:
                 return json.load(f)
-    except (json.JSONDecodeError, IOError):
+    except (OSError, json.JSONDecodeError):
         return {"tokenizers": {}, "version": "1.0.0"}
 
 
@@ -207,7 +207,7 @@ def save_tokenizer_index(index_data: dict) -> None:
             TOKENIZER_INDEX_FILE.parent.mkdir(parents=True, exist_ok=True)
             with open(TOKENIZER_INDEX_FILE, "w", encoding="utf-8") as f:
                 json.dump(index_data, f, indent=2, ensure_ascii=False)
-    except IOError:
+    except OSError:
         pass
 
 
@@ -232,7 +232,7 @@ def update_tokenizer_index(hf_model_name: str, local_path: Path, size_bytes: int
     save_tokenizer_index(index)
 
 
-def download_tokenizer(hf_model_name: str, force: bool = False) -> Optional[Path]:
+def download_tokenizer(hf_model_name: str, force: bool = False) -> Path | None:
     """
     从 HuggingFace 下载 tokenizer 到本地
 
@@ -251,7 +251,7 @@ def download_tokenizer(hf_model_name: str, force: bool = False) -> Optional[Path
     if TOKENIZER_OFFLINE_MODE:
         return None
 
-    last_error: Optional[Exception] = None
+    last_error: Exception | None = None
     for endpoint in _get_download_endpoints():
         _configure_hf_runtime(endpoint)
 
@@ -297,7 +297,7 @@ def download_tokenizer(hf_model_name: str, force: bool = False) -> Optional[Path
     return None
 
 
-def get_tokenizer(tokenizer_path: Optional[str] = None, trust_remote_code: bool = True) -> Optional[any]:
+def get_tokenizer(tokenizer_path: str | None = None, trust_remote_code: bool = True) -> Any | None:
     """
     获取指定的 tokenizer 实例（带缓存）
     优先从本地加载，本地不存在则从 HuggingFace 下载并缓存
@@ -322,7 +322,7 @@ def get_tokenizer(tokenizer_path: Optional[str] = None, trust_remote_code: bool 
         return _tokenizer_cache[tokenizer_path]
 
 
-def _try_load_tokenizer(tokenizer_path: str, trust_remote_code: bool) -> Optional[any]:
+def _try_load_tokenizer(tokenizer_path: str, trust_remote_code: bool) -> Any | None:
     """仅尝试从本地缓存加载 HF tokenizer，不再触发任何远程下载。
 
     在线 provider（DashScope / Z.ai / OpenAI 等）应通过 count_tokens 链路自动
@@ -350,7 +350,7 @@ def _try_load_tokenizer(tokenizer_path: str, trust_remote_code: bool) -> Optiona
         return None
 
 
-def prefetch_tokenizer(tokenizer_path: str, force: bool = False) -> Optional[Path]:
+def prefetch_tokenizer(tokenizer_path: str, force: bool = False) -> Path | None:
     """显式预热 HF tokenizer 缓存，仅供本地模型或管理工具调用。
 
     在线 provider 的 count_tokens 链路不应调用此函数。
@@ -383,9 +383,9 @@ def _estimate_tokens_char_based(text: str) -> int:
 
 def count_tokens(
     text: str,
-    tokenizer_path: Optional[str] = None,
-    provider: Optional[str] = None,
-    model_name: Optional[str] = None,
+    tokenizer_path: str | None = None,
+    provider: str | None = None,
+    model_name: str | None = None,
 ) -> int:
     """计算文本的 token 数量。
 
@@ -419,7 +419,7 @@ def count_llm_tokens(
     text: str,
     provider: str,
     model_name: str,
-    tokenizer_path: Optional[str] = None,
+    tokenizer_path: str | None = None,
 ) -> int:
     """计算 LLM 输入的 token 数量（在线 provider，永不触发下载）。
 
@@ -437,9 +437,9 @@ def count_llm_tokens(
 def truncate_by_tokens(
     text: str,
     max_tokens: int,
-    tokenizer_path: Optional[str] = None,
-    provider: Optional[str] = None,
-    model_name: Optional[str] = None,
+    tokenizer_path: str | None = None,
+    provider: str | None = None,
+    model_name: str | None = None,
 ) -> str:
     """按 token 数量截断文本（不触发下载）。
 

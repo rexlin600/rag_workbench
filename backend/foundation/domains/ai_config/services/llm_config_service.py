@@ -2,7 +2,6 @@
 
 import logging
 import time
-from typing import Dict, Optional, Tuple
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,7 +11,7 @@ from foundation.domains.ai_config.schemas.runtime_config import LLMRuntimeConfig
 
 logger = logging.getLogger(__name__)
 
-_cache: Dict[int, Tuple[LLMRuntimeConfig, float]] = {}
+_cache: dict[int, tuple[LLMRuntimeConfig, float]] = {}
 _CACHE_TTL = 60
 
 
@@ -70,7 +69,7 @@ class LLMConfigService:
 
     async def get_by_provider_and_model(
         self, provider: str, model_name: str
-    ) -> Optional[LLMRuntimeConfig]:
+    ) -> LLMRuntimeConfig | None:
         """通过供应商和模型名称查询配置。"""
         stmt = select(LLMConfig).where(
             LLMConfig.provider == provider,
@@ -84,7 +83,7 @@ class LLMConfigService:
             return None
         return _to_runtime_config(orm)
 
-    async def get_orm_by_id(self, config_id: int) -> Optional[LLMConfig]:
+    async def get_orm_by_id(self, config_id: int) -> LLMConfig | None:
         stmt = select(LLMConfig).where(
             LLMConfig.id == config_id,
             LLMConfig.deleted_flag.is_(False),

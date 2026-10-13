@@ -13,7 +13,8 @@ from __future__ import annotations
 import json
 import logging
 import os
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from collections.abc import Sequence
+from typing import Any
 
 from foundation.engine.graph import cypher_templates as T
 from foundation.engine.graph.base import (
@@ -64,7 +65,7 @@ def _sources_json(sources: Any) -> str:
     return json.dumps(sources or [], ensure_ascii=False)
 
 
-def _parse_sources_field(raw: Any) -> List[Dict[str, Any]]:
+def _parse_sources_field(raw: Any) -> list[dict[str, Any]]:
     if not raw:
         return []
     try:
@@ -74,9 +75,9 @@ def _parse_sources_field(raw: Any) -> List[Dict[str, Any]]:
     return [s for s in (data or []) if isinstance(s, dict)]
 
 
-def _flat_props(props: Any) -> Dict[str, Any]:
+def _flat_props(props: Any) -> dict[str, Any]:
     """业务 props 扁平化为一等属性：仅保留标量与标量列表（Neo4j 属性约束）。"""
-    out: Dict[str, Any] = {}
+    out: dict[str, Any] = {}
     for key, value in dict(props or {}).items():
         if value is None or isinstance(value, (bool, int, float, str)):
             out[key] = value
@@ -88,7 +89,7 @@ def _flat_props(props: Any) -> Dict[str, Any]:
     return out
 
 
-def _strip_keys(raw: Any, system_keys: set) -> Dict[str, Any]:
+def _strip_keys(raw: Any, system_keys: set) -> dict[str, Any]:
     props = dict(raw or {})
     for key in system_keys:
         props.pop(key, None)
@@ -98,7 +99,7 @@ def _strip_keys(raw: Any, system_keys: set) -> Dict[str, Any]:
 class Neo4jGraphStorage(BaseGraphStorage):
     """本机 / 远程 Neo4j。配置键：uri, user, password, database；可读 NEO4J_*。"""
 
-    def __init__(self, config: Optional[dict] = None):
+    def __init__(self, config: dict | None = None):
         super().__init__(config)
         self._driver = None
         self._database = (
@@ -141,7 +142,7 @@ class Neo4jGraphStorage(BaseGraphStorage):
             self._driver.close()
             self._driver = None
 
-    def upsert_node(self, graph_id: str, node_id: str, data: Dict[str, Any]) -> None:
+    def upsert_node(self, graph_id: str, node_id: str, data: dict[str, Any]) -> None:
         gid = require_graph_id(graph_id)
         nid = (node_id or "").strip()
         if not nid:
@@ -162,13 +163,13 @@ class Neo4jGraphStorage(BaseGraphStorage):
             )
 
     @staticmethod
-    def _merge_sources(existing_raw: Any, incoming: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def _merge_sources(existing_raw: Any, incoming: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """溯源合并（按 doc_id+chunk_id 去重，quote 取非空值）。
 
         多文档/多次构建同一关系时旧来源不能被覆盖（ N3）：
         覆盖语义会抹掉其他文档的溯源与 quote，直接造成信息污染。
         """
-        merged: Dict[str, Dict[str, Any]] = {}
+        merged: dict[str, dict[str, Any]] = {}
         for item in _parse_sources_field(existing_raw) + list(incoming or []):
             key = f"{item.get('doc_id')}:{item.get('chunk_id')}"
             if not item.get("doc_id") or not item.get("chunk_id"):
@@ -186,7 +187,7 @@ class Neo4jGraphStorage(BaseGraphStorage):
         edge_id: str,
         source_id: str,
         target_id: str,
-        data: Dict[str, Any],
+        data: dict[str, Any],
     ) -> None:
         gid = require_graph_id(graph_id)
         eid = (edge_id or "").strip()
@@ -221,11 +222,11 @@ class Neo4jGraphStorage(BaseGraphStorage):
             )
 
     def upsert_nodes(
-        self, graph_id: str, nodes: Sequence[Tuple[str, Dict[str, Any]]]
+        self, graph_id: str, nodes: Sequence[tuple[str, dict[str, Any]]]
     ) -> None:
         """批量写实体：UNWIND 单次提交一批（含 Chunk/SOURCED_FROM 挂接）。"""
         gid = require_graph_id(graph_id)
-        rows: List[Dict[str, Any]] = []
+        rows: list[dict[str, Any]] = []
         for node_id, data in nodes or []:
             nid = (node_id or "").strip()
             if not nid:
@@ -251,12 +252,12 @@ class Neo4jGraphStorage(BaseGraphStorage):
     def upsert_edges(
         self,
         graph_id: str,
-        edges: Sequence[Tuple[str, str, str, Dict[str, Any]]],
+        edges: Sequence[tuple[str, str, str, dict[str, Any]]],
     ) -> None:
         """批量写关系：先一次预取旧溯源做应用层合并，再分批删旧建新。"""
         gid = require_graph_id(graph_id)
-        rows: List[Dict[str, Any]] = []
-        edge_ids: List[str] = []
+        rows: list[dict[str, Any]] = []
+        edge_ids: list[str] = []
         for edge_id, source_id, target_id, data in edges or []:
             eid = (edge_id or "").strip()
             if not eid:
@@ -278,7 +279,7 @@ class Neo4jGraphStorage(BaseGraphStorage):
         with self._session() as session:
             _ensure_indexes(session)
             # 预取旧溯源（动态边类型下按 id 属性定位，类型无关）
-            existing: Dict[str, str] = {}
+            existing: dict[str, str] = {}
             for i in range(0, len(edge_ids), _BATCH_SIZE):
                 for r in session.run(
                     T.REL_SOURCES_BY_IDS,
@@ -295,7 +296,7 @@ class Neo4jGraphStorage(BaseGraphStorage):
                     T.UPSERT_RELATION_BATCH, graph_id=gid, rows=rows[i : i + _BATCH_SIZE]
                 )
 
-    def graph_stats(self, graph_id: str) -> Dict[str, int]:
+    def graph_stats(self, graph_id: str) -> dict[str, int]:
         """图谱规模统计（实体/关系/Chunk/文档数），图谱构建页状态栏用。
 
         关系按「带 graph_id 属性的边」统计——SOURCED_FROM 无该属性，天然排除。
@@ -322,7 +323,7 @@ class Neo4jGraphStorage(BaseGraphStorage):
             "docs": int(docs or 0),
         }
 
-    def doc_entity_counts(self, graph_id: str) -> Dict[str, int]:
+    def doc_entity_counts(self, graph_id: str) -> dict[str, int]:
         """按 doc_id 统计实体数（台账 vs 图实数的三方对账用）。"""
         gid = require_graph_id(graph_id)
         with self._session() as session:
@@ -337,7 +338,7 @@ class Neo4jGraphStorage(BaseGraphStorage):
 
     def doc_presence(
         self, doc_ids: Sequence[str]
-    ) -> Dict[str, Dict[str, Dict[str, int]]]:
+    ) -> dict[str, dict[str, dict[str, int]]]:
         """按 doc_id 反查图内落点（事实源，不依赖台账）。
 
         返回 {doc_id: {graph_id: {chunks, entities}}}；doc 与 graph 的归属由
@@ -356,7 +357,7 @@ class Neo4jGraphStorage(BaseGraphStorage):
                 """,
                 doc_ids=ids,
             ).data()
-        out: Dict[str, Dict[str, Dict[str, int]]] = {}
+        out: dict[str, dict[str, dict[str, int]]] = {}
         for r in rows:
             gid = str(r.get("graph_id") or "")
             did = str(r.get("doc_id") or "")
@@ -368,7 +369,7 @@ class Neo4jGraphStorage(BaseGraphStorage):
             }
         return out
 
-    def graph_doc_ids(self, graph_id: str) -> List[str]:
+    def graph_doc_ids(self, graph_id: str) -> list[str]:
         """图内出现过贡献的 doc_id 列表（Chunk 节点承载）。"""
         gid = require_graph_id(graph_id)
         with self._session() as session:
@@ -382,7 +383,7 @@ class Neo4jGraphStorage(BaseGraphStorage):
     def has_node(self, graph_id: str, node_id: str) -> bool:
         return self.get_node(graph_id, node_id) is not None
 
-    def get_node(self, graph_id: str, node_id: str) -> Optional[Dict[str, Any]]:
+    def get_node(self, graph_id: str, node_id: str) -> dict[str, Any] | None:
         gid = require_graph_id(graph_id)
         with self._session() as session:
             record = session.run(
@@ -400,15 +401,15 @@ class Neo4jGraphStorage(BaseGraphStorage):
 
     def get_nodes_batch(
         self, graph_id: str, node_ids: Sequence[str]
-    ) -> Dict[str, Dict[str, Any]]:
-        out: Dict[str, Dict[str, Any]] = {}
+    ) -> dict[str, dict[str, Any]]:
+        out: dict[str, dict[str, Any]] = {}
         for nid in node_ids:
             node = self.get_node(graph_id, nid)
             if node is not None:
                 out[nid] = node
         return out
 
-    def _node_record_to_data(self, session, graph_id: str, record) -> Dict[str, Any]:
+    def _node_record_to_data(self, session, graph_id: str, record) -> dict[str, Any]:
         # 业务 props = 节点全量属性剔除系统键（时间等一等属性天然包含在内）
         props = _strip_keys(record.get("props"), _NODE_SYSTEM_KEYS)
         eid = record["id"]
@@ -430,7 +431,7 @@ class Neo4jGraphStorage(BaseGraphStorage):
             "sources": sources,
         }
 
-    def get_node_edges(self, graph_id: str, node_id: str) -> List[EdgeRef]:
+    def get_node_edges(self, graph_id: str, node_id: str) -> list[EdgeRef]:
         gid = require_graph_id(graph_id)
         with self._session() as session:
             result = session.run(
@@ -446,7 +447,7 @@ class Neo4jGraphStorage(BaseGraphStorage):
                 graph_id=gid,
                 id=node_id,
             )
-            refs: List[EdgeRef] = []
+            refs: list[EdgeRef] = []
             for rec in result:
                 data = {
                     "id": rec["edge_id"],
@@ -470,14 +471,14 @@ class Neo4jGraphStorage(BaseGraphStorage):
 
     def find_nodes(
         self, graph_id: str, names: Sequence[str]
-    ) -> List[Tuple[str, Dict[str, Any]]]:
+    ) -> list[tuple[str, dict[str, Any]]]:
         gid = require_graph_id(graph_id)
         wanted = sorted({(n or "").strip().lower() for n in names if (n or "").strip()})
         if not wanted:
             return []
         with self._session() as session:
             result = session.run(T.LINK_BY_NAME, graph_id=gid, names=wanted)
-            out: List[Tuple[str, Dict[str, Any]]] = []
+            out: list[tuple[str, dict[str, Any]]] = []
             for record in result:
                 data = self._node_record_to_data(session, gid, record)
                 out.append((data["id"], data))
@@ -485,7 +486,7 @@ class Neo4jGraphStorage(BaseGraphStorage):
 
     def search_nodes(
         self, graph_id: str, query: str, limit: int = 20
-    ) -> List[Tuple[str, Dict[str, Any]]]:
+    ) -> list[tuple[str, dict[str, Any]]]:
         """关键字模糊搜索实体（name/aliases 包含匹配，名称命中优先、短名优先）。"""
         gid = require_graph_id(graph_id)
         keyword = (query or "").strip().lower()
@@ -495,7 +496,7 @@ class Neo4jGraphStorage(BaseGraphStorage):
             result = session.run(
                 T.SEARCH_NODES, graph_id=gid, keyword=keyword, limit=int(limit)
             )
-            out: List[Tuple[str, Dict[str, Any]]] = []
+            out: list[tuple[str, dict[str, Any]]] = []
             for record in result:
                 data = self._node_record_to_data(session, gid, record)
                 out.append((data["id"], data))

@@ -2,24 +2,23 @@
 Unstructured PowerPoint 加载器实现
 """
 
-from typing import List
 
 from langchain_community.document_loaders import (
     UnstructuredPowerPointLoader as LangChainUnstructuredPowerPointLoader,
 )
 
-from foundation.engine.loader.base import BaseLoader
 from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
+from foundation.engine.loader.base import BaseLoader
 
 
 class UnstructuredPowerPointLoader(BaseLoader):
     """Unstructured PowerPoint 加载器 - 使用 langchain_community.document_loaders.UnstructuredPowerPointLoader"""
 
     @classmethod
-    def file_types(cls) -> List[str]:
+    def file_types(cls) -> list[str]:
         return [".pptx", ".ppt"]
 
-    def _load_impl(self, file_path: str, **kwargs) -> List[Document]:
+    def _load_impl(self, file_path: str, **kwargs) -> list[Document]:
         """
         加载PowerPoint文档的具体实现
 

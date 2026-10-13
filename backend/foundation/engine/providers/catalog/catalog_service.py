@@ -13,14 +13,14 @@ import fnmatch
 import json
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
 _DATA_DIR = Path(__file__).resolve().parent / "data"
 
 # WeKnora 目录使用 KnowledgeQA 表示对话模型，对外统一映射为 chat。
-_TYPE_ALIASES: Dict[str, str] = {
+_TYPE_ALIASES: dict[str, str] = {
     "chat": "chat",
     "knowledgeqa": "chat",
     "embedding": "embedding",
@@ -32,7 +32,7 @@ _TYPE_ALIASES: Dict[str, str] = {
 _SUPPORTED_TYPES = {"chat", "embedding", "rerank", "vllm", "asr"}
 
 
-def normalize_model_type(raw: Optional[str]) -> str:
+def normalize_model_type(raw: str | None) -> str:
     """把任意写法的模型类型归一到目录类型；无法识别时返回空串。"""
     if not raw:
         return ""
@@ -42,10 +42,10 @@ def normalize_model_type(raw: Optional[str]) -> str:
 class ModelCatalogService:
     """内置模型目录的只读查询入口（进程内单例，见 get_model_catalog_service）。"""
 
-    def __init__(self, data_dir: Optional[Path] = None) -> None:
+    def __init__(self, data_dir: Path | None = None) -> None:
         self._data_dir = Path(data_dir) if data_dir else _DATA_DIR
-        self._providers: Dict[str, Dict[str, Any]] = {}
-        self._models: Dict[str, List[Dict[str, Any]]] = {}
+        self._providers: dict[str, dict[str, Any]] = {}
+        self._models: dict[str, list[dict[str, Any]]] = {}
         self._load()
 
     @property
@@ -70,16 +70,16 @@ class ModelCatalogService:
         )
 
     # ------------------------------------------------------------- providers
-    def get_provider(self, provider_id: str) -> Optional[Dict[str, Any]]:
+    def get_provider(self, provider_id: str) -> dict[str, Any] | None:
         provider = self._providers.get((provider_id or "").strip().lower())
         return self._provider_dto(provider, include_models=False) if provider else None
 
-    def list_providers(self, model_type: Optional[str] = None) -> List[Dict[str, Any]]:
+    def list_providers(self, model_type: str | None = None) -> list[dict[str, Any]]:
         """列出厂商（含内置模型目录），按 order 升序；model_type 过滤支持的类型。"""
         wanted = normalize_model_type(model_type)
         if model_type and not wanted:
             raise ValueError(f"未知模型类型: {model_type}")
-        out: List[Dict[str, Any]] = []
+        out: list[dict[str, Any]] = []
         for pid in sorted(
             self._providers, key=lambda k: (self._providers[k].get("order", 99), k)
         ):
@@ -91,12 +91,12 @@ class ModelCatalogService:
 
     def _provider_dto(
         self,
-        provider: Dict[str, Any],
+        provider: dict[str, Any],
         include_models: bool,
         model_type: str = "",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         pid = provider["id"]
-        dto: Dict[str, Any] = {
+        dto: dict[str, Any] = {
             "value": pid,
             "label": provider.get("label", pid),
             "labels": provider.get("labels", {}),
@@ -115,7 +115,7 @@ class ModelCatalogService:
         if not include_models:
             return dto
         wanted_types = [model_type] if model_type else provider.get("model_types", [])
-        models: List[Dict[str, Any]] = []
+        models: list[dict[str, Any]] = []
         seen = set()
         for mt in wanted_types:
             for entry in self.list_models(pid, mt, include_pattern=True):
@@ -131,9 +131,9 @@ class ModelCatalogService:
     def list_models(
         self,
         provider_id: str,
-        model_type: Optional[str] = None,
+        model_type: str | None = None,
         include_pattern: bool = False,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """列出厂商的目录模型（默认跳过 deprecated 与纯通配条目，供下拉选择）。
 
         ``include_pattern=True`` 时附带通配家族条目（``pattern_only=True``），
@@ -141,7 +141,7 @@ class ModelCatalogService:
         """
         provider_id = (provider_id or "").strip().lower()
         wanted = normalize_model_type(model_type)
-        out: List[Dict[str, Any]] = []
+        out: list[dict[str, Any]] = []
         for entry in self._models.get(provider_id, []):
             normalized = self._model_dto(entry, include_pattern=include_pattern)
             if normalized is None:
@@ -152,8 +152,8 @@ class ModelCatalogService:
         return out
 
     def find_model(
-        self, provider_id: str, model_name: str, model_type: Optional[str] = None
-    ) -> Optional[Dict[str, Any]]:
+        self, provider_id: str, model_name: str, model_type: str | None = None
+    ) -> dict[str, Any] | None:
         """按名称查找目录条目：精确 id → 别名 → 通配 match（最长字面前缀优先）。
 
         通配条目（如 ``qwen3*``，无固定 id）不进入下拉列表，但参与匹配：
@@ -164,7 +164,7 @@ class ModelCatalogService:
         if not provider_id or not needle:
             return None
         wanted = normalize_model_type(model_type)
-        candidates: List[tuple] = []
+        candidates: list[tuple] = []
         for entry in self._models.get(provider_id, []):
             normalized = self._model_dto(entry)
             if wanted:
@@ -181,7 +181,7 @@ class ModelCatalogService:
             for alias in normalized.get("aliases", []):
                 if alias.lower() == needle:
                     return normalized
-        best: Optional[Dict[str, Any]] = None
+        best: dict[str, Any] | None = None
         best_score = -1
         for entry, normalized in candidates:
             match = (entry.get("match") or "").lower()
@@ -200,7 +200,7 @@ class ModelCatalogService:
                     best_score = score
         return best
 
-    def _model_dto(self, entry: Dict[str, Any], include_pattern: bool = False) -> Optional[Dict[str, Any]]:
+    def _model_dto(self, entry: dict[str, Any], include_pattern: bool = False) -> dict[str, Any] | None:
         """目录条目 → 对外 DTO；deprecated 不进入结果。
 
         纯通配条目（无 id）仅在 include_pattern=True 时返回，
@@ -244,7 +244,7 @@ class ModelCatalogService:
         }
 
 
-_SERVICE: Optional[ModelCatalogService] = None
+_SERVICE: ModelCatalogService | None = None
 
 
 def get_model_catalog_service() -> ModelCatalogService:

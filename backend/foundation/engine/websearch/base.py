@@ -5,7 +5,7 @@ WebSearch 策略基类
 import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Any, List, Optional
+from typing import Any
 
 
 @dataclass
@@ -14,8 +14,8 @@ class WebSearchResult:
     title: str
     content: str
     score: float = 1.0
-    published_date: Optional[str] = None
-    source_name: Optional[str] = None
+    published_date: str | None = None
+    source_name: str | None = None
 
 
 class AbstractWebSearchStrategy(ABC):
@@ -27,6 +27,6 @@ class AbstractWebSearchStrategy(ABC):
         self.logger = logging.getLogger(self.__class__.__name__)
 
     @abstractmethod
-    async def search(self, query: str, max_results: int = 5) -> List[WebSearchResult]:
+    async def search(self, query: str, max_results: int = 5) -> list[WebSearchResult]:
         """执行搜索，返回结果列表"""
         ...

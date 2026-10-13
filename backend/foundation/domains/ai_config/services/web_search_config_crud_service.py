@@ -4,12 +4,14 @@
 """
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.ai_config.models.web_search_config import WebSearchConfig
-from foundation.domains.ai_config.repository.web_search_config import WebSearchConfigRepository
+from foundation.domains.ai_config.repository.web_search_config import (
+    WebSearchConfigRepository,
+)
 from foundation.domains.qa.services.qa_config_resolver import invalidate_qa_config_cache
 
 logger = logging.getLogger(__name__)
@@ -24,18 +26,18 @@ class WebSearchConfigCRUDService:
         """使 WebSearch 配置变更对下一次问答立即生效。"""
         invalidate_qa_config_cache()
 
-    async def list_all(self, provider: Optional[str] = None) -> List[WebSearchConfig]:
+    async def list_all(self, provider: str | None = None) -> list[WebSearchConfig]:
         return await self.repo.list_by_provider(provider)
 
-    async def get_by_id(self, config_id: int) -> Optional[WebSearchConfig]:
+    async def get_by_id(self, config_id: int) -> WebSearchConfig | None:
         return await self.repo.get_by_id(config_id)
 
-    async def create(self, data: Dict[str, Any]) -> WebSearchConfig:
+    async def create(self, data: dict[str, Any]) -> WebSearchConfig:
         config = await self.repo.add(WebSearchConfig(**data))
         self._invalidate_runtime_caches()
         return config
 
-    async def update(self, config_id: int, data: Dict[str, Any]) -> Optional[WebSearchConfig]:
+    async def update(self, config_id: int, data: dict[str, Any]) -> WebSearchConfig | None:
         config = await self.repo.get_by_id(config_id)
         if not config:
             return None
@@ -43,7 +45,7 @@ class WebSearchConfigCRUDService:
         self._invalidate_runtime_caches()
         return config
 
-    async def toggle_enable(self, config_id: int, enable: bool) -> Optional[WebSearchConfig]:
+    async def toggle_enable(self, config_id: int, enable: bool) -> WebSearchConfig | None:
         config = await self.repo.get_by_id(config_id)
         if not config:
             return None

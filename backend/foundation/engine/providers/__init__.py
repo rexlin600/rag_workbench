@@ -11,10 +11,10 @@ from .catalog.catalog_service import ModelCatalogService, get_model_catalog_serv
 from .registry import ModelProviderRegistry
 
 __all__ = [
-    "protocols",
-    "vendors",
-    "runtime",
     "ModelCatalogService",
-    "get_model_catalog_service",
     "ModelProviderRegistry",
+    "get_model_catalog_service",
+    "protocols",
+    "runtime",
+    "vendors",
 ]

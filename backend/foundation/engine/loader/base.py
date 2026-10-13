@@ -5,7 +5,7 @@
 import logging
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 from foundation.domains.pipeline.schemas.dto.load_config_dto import LoaderConfig
 from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
@@ -34,21 +34,21 @@ class BaseLoader(ABC):
         return self.loader_config.name
 
     @classmethod
-    def file_types(cls) -> List[str]:
+    def file_types(cls) -> list[str]:
         """支持的文件类型"""
         raise NotImplementedError("Subclasses must implement file_types")
 
     @property
-    def params(self) -> Dict[str, Any]:
+    def params(self) -> dict[str, Any]:
         """加载器参数"""
         return self.loader_config.params
 
     @property
-    def extension_to_file_type_map(self) -> Dict[str, str]:
+    def extension_to_file_type_map(self) -> dict[str, str]:
         """扩展名到文件类型代码的映射"""
         return self.loader_config.extension_to_file_type_map or {}
 
-    def load(self, file_path: str, **kwargs) -> List[Document]:
+    def load(self, file_path: str, **kwargs) -> list[Document]:
         """
         加载文档并返回文档列表
 
@@ -82,7 +82,7 @@ class BaseLoader(ABC):
         return self._load_impl(file_path, **params)
 
     @abstractmethod
-    def _load_impl(self, file_path: str, **kwargs) -> List[Document]:
+    def _load_impl(self, file_path: str, **kwargs) -> list[Document]:
         """
         加载文档的具体实现（子类必须实现）
 
@@ -93,9 +93,8 @@ class BaseLoader(ABC):
         Returns:
             List[Document]: 文档列表
         """
-        pass
 
-    def _unescape_params(self, params: Dict[str, Any]) -> Dict[str, Any]:
+    def _unescape_params(self, params: dict[str, Any]) -> dict[str, Any]:
         """
         处理参数字典中的字符串转义字符
 

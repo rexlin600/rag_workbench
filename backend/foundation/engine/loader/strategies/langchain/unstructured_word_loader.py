@@ -8,14 +8,13 @@ Unstructured Word 加载器实现
 
 import shutil
 from pathlib import Path
-from typing import List
 
 from langchain_community.document_loaders import (
     UnstructuredWordDocumentLoader as LangChainUnstructuredWordDocumentLoader,
 )
 
-from foundation.engine.loader.base import BaseLoader
 from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
+from foundation.engine.loader.base import BaseLoader
 
 
 class UnstructuredWordDocumentLoader(BaseLoader):
@@ -30,7 +29,7 @@ class UnstructuredWordDocumentLoader(BaseLoader):
     """
 
     @classmethod
-    def file_types(cls) -> List[str]:
+    def file_types(cls) -> list[str]:
         return [".docx", ".doc"]
 
     def _check_libreoffice_installed(self) -> bool:
@@ -39,7 +38,7 @@ class UnstructuredWordDocumentLoader(BaseLoader):
         # soffice 是 LibreOffice 的主要命令行工具
         return shutil.which("soffice") is not None or shutil.which("libreoffice") is not None
 
-    def _load_impl(self, file_path: str, **kwargs) -> List[Document]:
+    def _load_impl(self, file_path: str, **kwargs) -> list[Document]:
         """
         加载Word文档的具体实现（使用Unstructured）
 

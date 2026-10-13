@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Dict, Tuple
+from typing import Any
 
 from sqlalchemy import select
 
@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 _BUILTIN_DESCRIPTION = "默认向量数据库：本服务启动连接的 PostgreSQL（pgvector 扩展），连接信息继承服务配置"
 
 
-def _parse_pg_parameters(parameters: Any) -> Dict[str, Any]:
+def _parse_pg_parameters(parameters: Any) -> dict[str, Any]:
     """cfg_vector_database.parameters（list[dict]）→ 连接参数字典，空值回退 default。
 
     与运行时 collection_pipeline_service._get_strategy 的解析口径一致，
@@ -37,7 +37,7 @@ def _parse_pg_parameters(parameters: Any) -> Dict[str, Any]:
     """
     if isinstance(parameters, dict):
         return dict(parameters)
-    config: Dict[str, Any] = {}
+    config: dict[str, Any] = {}
     if isinstance(parameters, list):
         for param in parameters:
             if not isinstance(param, dict):
@@ -52,7 +52,7 @@ def _parse_pg_parameters(parameters: Any) -> Dict[str, Any]:
     return config
 
 
-async def probe_and_ensure_pgvector(session) -> Tuple[bool, str]:
+async def probe_and_ensure_pgvector(session) -> tuple[bool, str]:
     """启动期探测 pgvector 可用性，并幂等创建扩展与 rag_vectors schema。
 
     复用 pgvector_common.connect()：该函数内部执行
@@ -72,7 +72,7 @@ async def probe_and_ensure_pgvector(session) -> Tuple[bool, str]:
     row = result.scalar_one_or_none()
     config = _parse_pg_parameters(row.parameters if row is not None else None)
 
-    def _probe() -> Tuple[bool, str]:
+    def _probe() -> tuple[bool, str]:
         from foundation.engine.vector.pgvector_common import connect
 
         try:

@@ -3,12 +3,10 @@
 提供查询、详情、更新、删除功能
 """
 import logging
-from typing import Optional
 
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.engine.vector.collection.factory import CollectionStrategyFactory
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.domains.pipeline.schemas.req.collection_req import CollectionCreate
 from foundation.domains.pipeline.schemas.resp.collection_resp import (
@@ -18,6 +16,7 @@ from foundation.domains.pipeline.schemas.resp.collection_resp import (
 from foundation.domains.pipeline.services.collection_resource_service import (
     CollectionMetadataService,
 )
+from foundation.engine.vector.collection.factory import CollectionStrategyFactory
 
 logger = logging.getLogger(__name__)
 
@@ -170,7 +169,7 @@ class CollectionService:
 
     async def get_collection(
         self, provider: str, vector_db_name: str, name: str
-    ) -> Optional[CollectionInfo]:
+    ) -> CollectionInfo | None:
         """获取集合详情"""
         strategy = await self._get_strategy(provider, vector_db_name)
         collection = strategy.get_collection(name)

@@ -4,19 +4,20 @@
 import logging
 import time
 import uuid
+from collections.abc import Generator
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Generator, Optional
+from typing import Any
 
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
-from foundation.engine.structured import apply_field_map
-from foundation.engine.vector.factory import VectorStoreStrategyFactory
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.domains.pipeline.services.collection_resource_service import (
     SyncCollectionMetadataService,
 )
+from foundation.engine.structured import apply_field_map
+from foundation.engine.vector.factory import VectorStoreStrategyFactory
 from foundation.utils.datahub.file_util import write_jsonl_file
 
 logger = logging.getLogger(__name__)
@@ -25,7 +26,7 @@ logger = logging.getLogger(__name__)
 class VectorStoreService:
     """向量存储服务"""
 
-    def __init__(self, embed_dir: Optional[Path] = None, log_dir: Optional[Path] = None):
+    def __init__(self, embed_dir: Path | None = None, log_dir: Path | None = None):
         """
         初始化向量存储服务
 
@@ -52,10 +53,10 @@ class VectorStoreService:
         collection_name: str,
         dimension: int,
         batch_size: int = 10,
-        db: Optional[Session] = None,
-        field_map: Optional[Dict[str, str]] = None,
-        schema_types: Optional[Dict[str, str]] = None,
-    ) -> Dict[str, Any]:
+        db: Session | None = None,
+        field_map: dict[str, str] | None = None,
+        schema_types: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
         """
         将嵌入文档批量存储到向量数据库（流式读取，节省内存）
 
@@ -228,7 +229,7 @@ class VectorStoreService:
         }
 
     @staticmethod
-    def _progress_metrics(start_time: float, stored_count: int, total_count: int) -> Dict[str, float]:
+    def _progress_metrics(start_time: float, stored_count: int, total_count: int) -> dict[str, float]:
         """批次事件的速率指标，字段名与嵌入批次事件保持一致，publish 会透传给前端。"""
         elapsed_ms = max((time.time() - start_time) * 1000, 1.0)
         throughput = stored_count / (elapsed_ms / 1000)
@@ -247,10 +248,10 @@ class VectorStoreService:
         collection_name: str,
         dimension: int,
         batch_size: int = 10,
-        db: Optional[Session] = None,
-        field_map: Optional[Dict[str, str]] = None,
-        schema_types: Optional[Dict[str, str]] = None,
-    ) -> Generator[Dict[str, Any], None, None]:
+        db: Session | None = None,
+        field_map: dict[str, str] | None = None,
+        schema_types: dict[str, str] | None = None,
+    ) -> Generator[dict[str, Any], None, None]:
         """
         将嵌入文档批量存储到向量数据库（SSE 流式版本）
 
@@ -409,7 +410,7 @@ class VectorStoreService:
         db: Session,
         provider: str,
         vector_db_name: str
-    ) -> Optional[VectorDatabase]:
+    ) -> VectorDatabase | None:
         """从数据库获取向量数据库配置"""
         stmt = select(VectorDatabase).where(
             and_(
@@ -460,7 +461,7 @@ class VectorStoreService:
                 "请重建集合（建表时勾选『父子切块』或开启 enable_dynamic_field）后再入库"
             )
 
-    def _read_metadata_from_file(self, file_path: Path) -> Optional[Dict[str, Any]]:
+    def _read_metadata_from_file(self, file_path: Path) -> dict[str, Any] | None:
         """只读取 JSONL 文件的第一行 metadata"""
         try:
             import json
@@ -482,8 +483,8 @@ class VectorStoreService:
     @staticmethod
     def _prepare_store_items(
         batch_items: list,
-        field_map: Optional[Dict[str, str]] = None,
-        schema_types: Optional[Dict[str, str]] = None,
+        field_map: dict[str, str] | None = None,
+        schema_types: dict[str, str] | None = None,
     ) -> list:
         """列投射后去掉 record，避免把嵌套对象写入向量库。"""
         return [apply_field_map(item, field_map, schema_types) for item in batch_items]
@@ -526,7 +527,7 @@ class VectorStoreService:
             self.logger.error("读取嵌入文档失败, path=%s, 错误=%s", file_path, str(e))
             raise
 
-    def _parse_vector_db_parameters(self, parameters: list) -> Dict[str, Any]:
+    def _parse_vector_db_parameters(self, parameters: list) -> dict[str, Any]:
         """将参数列表转换为字典"""
         if isinstance(parameters, dict):
             return parameters

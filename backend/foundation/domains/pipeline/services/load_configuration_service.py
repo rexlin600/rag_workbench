@@ -5,19 +5,21 @@
 """
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
+from foundation.domains.pipeline.models.document_loader import DocumentLoader
 from foundation.domains.pipeline.schemas.req.load_strategy_req import (
     DocumentLoaderCreate,
     DocumentLoaderUpdate,
 )
-from foundation.domains.pipeline.schemas.resp.load_strategy_resp import DocumentLoaderRead
+from foundation.domains.pipeline.schemas.resp.load_strategy_resp import (
+    DocumentLoaderRead,
+)
 from foundation.services.base_service import BaseService
-from foundation.domains.pipeline.models.document_loader import DocumentLoader
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +38,7 @@ class LoadConfigurationService(BaseService):
 
     async def get_document_loaders_paginated(
         self, page: int = 1, page_size: int = 20
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         分页查询文档加载器列表
 
@@ -83,7 +85,7 @@ class LoadConfigurationService(BaseService):
             self.logger.error("分页查询文档加载器失败 错误=%s", e)
             raise
 
-    async def get_document_loaders_grouped_by_file_type(self) -> Dict[str, Any]:
+    async def get_document_loaders_grouped_by_file_type(self) -> dict[str, Any]:
         """
         查询文档加载器列表，按照 support_file_type 分组
         (从 Factory 获取支持的文件类型)
@@ -115,7 +117,7 @@ class LoadConfigurationService(BaseService):
 
             sorted_file_types = sorted(all_file_types)
 
-            grouped_loaders: Dict[str, List[Dict[str, Any]]] = {}
+            grouped_loaders: dict[str, list[dict[str, Any]]] = {}
             for file_type in sorted_file_types:
                 grouped_loaders[file_type] = []
 
@@ -145,7 +147,7 @@ class LoadConfigurationService(BaseService):
             self.logger.error("查询文档加载器列表失败 错误=%s", e)
             raise
 
-    async def get_all_supported_file_types(self) -> Dict[str, Any]:
+    async def get_all_supported_file_types(self) -> dict[str, Any]:
         """
         获取所有支持的文件类型
         (通过 Factory 遍历所有已注册的加载器类获取)
@@ -178,7 +180,7 @@ class LoadConfigurationService(BaseService):
 
     async def create_document_loader(
         self, loader_data: DocumentLoaderCreate
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         创建新的文档加载器
 
@@ -219,7 +221,7 @@ class LoadConfigurationService(BaseService):
 
     async def update_document_loader(
         self, loader_code: str, loader_data: DocumentLoaderUpdate
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         更新文档加载器
         注意：不允许修改 is_enable 和 file_type_code
@@ -260,7 +262,7 @@ class LoadConfigurationService(BaseService):
 
     async def toggle_enable_status(
         self, loader_code: str, is_enable: bool
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         启用或禁用文档加载器
 
@@ -298,7 +300,7 @@ class LoadConfigurationService(BaseService):
     @staticmethod
     async def _get_loader_safe_async(
         session: AsyncSession, loader_code: str
-    ) -> Optional[DocumentLoader]:
+    ) -> DocumentLoader | None:
         """
         安全地查询文档加载器（异步版本）
         优先返回启用的记录，否则返回最新的（按 id 降序）
@@ -331,7 +333,7 @@ class LoadConfigurationService(BaseService):
     @staticmethod
     def get_document_loader_by_code_sync(
         db: Session, loader_code: str
-    ) -> Optional[DocumentLoader]:
+    ) -> DocumentLoader | None:
         """
         根据 loader_code 查询对应的加载器内容（同步版本）
         优先返回启用的记录，否则返回最新的（按 id 降序）
@@ -365,7 +367,7 @@ class LoadConfigurationService(BaseService):
             logger.error("查询文档加载器失败 loader_code=%s 错误=%s", loader_code, e)
             raise
 
-    async def get_document_loader_by_code(self, loader_code: str) -> Dict[str, Any]:
+    async def get_document_loader_by_code(self, loader_code: str) -> dict[str, Any]:
         """
         根据加载器代码查询文档加载器
 
@@ -394,7 +396,7 @@ class LoadConfigurationService(BaseService):
 
     async def get_document_loaders_by_file_extension(
         self, file_extension: str
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         根据文件扩展名查询文档加载器列表
 
@@ -436,7 +438,7 @@ class LoadConfigurationService(BaseService):
             self.logger.error("根据文件扩展名查询文档加载器失败 file_extension=%s 错误=%s", file_extension, e)
             raise
 
-    async def delete_documentloader(self, id: int) -> Dict[str, Any]:
+    async def delete_documentloader(self, id: int) -> dict[str, Any]:
         """
         软删除记录
 
@@ -463,7 +465,7 @@ class LoadConfigurationService(BaseService):
             self.logger.error("删除记录失败 错误=%s", e)
             raise
 
-    async def restore_documentloader(self, id: int) -> Dict[str, Any]:
+    async def restore_documentloader(self, id: int) -> dict[str, Any]:
         """
         恢复已删除的记录
 

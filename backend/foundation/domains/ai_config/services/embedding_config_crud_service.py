@@ -4,12 +4,14 @@
 """
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
-from foundation.domains.ai_config.repository.embedding_config import EmbeddingConfigRepository
+from foundation.domains.ai_config.repository.embedding_config import (
+    EmbeddingConfigRepository,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -18,27 +20,27 @@ class EmbeddingConfigCRUDService:
     def __init__(self, session: AsyncSession):
         self.repo = EmbeddingConfigRepository(session)
 
-    async def list_all(self, provider: Optional[str] = None) -> List[EmbeddingConfig]:
+    async def list_all(self, provider: str | None = None) -> list[EmbeddingConfig]:
         return await self.repo.list_by_provider(provider)
 
     async def get_by_provider_and_model(
         self, provider: str, model_name: str
-    ) -> Optional[EmbeddingConfig]:
+    ) -> EmbeddingConfig | None:
         return await self.repo.get_by_provider_and_model(provider, model_name)
 
-    async def get_by_id(self, config_id: int) -> Optional[EmbeddingConfig]:
+    async def get_by_id(self, config_id: int) -> EmbeddingConfig | None:
         return await self.repo.get_by_id(config_id)
 
-    async def create(self, data: Dict[str, Any]) -> EmbeddingConfig:
+    async def create(self, data: dict[str, Any]) -> EmbeddingConfig:
         return await self.repo.add(EmbeddingConfig(**data))
 
-    async def update(self, config_id: int, data: Dict[str, Any]) -> Optional[EmbeddingConfig]:
+    async def update(self, config_id: int, data: dict[str, Any]) -> EmbeddingConfig | None:
         config = await self.repo.get_by_id(config_id)
         if not config:
             return None
         return await self.repo.update_fields(config, data)
 
-    async def toggle_enable(self, config_id: int, enable: bool) -> Optional[EmbeddingConfig]:
+    async def toggle_enable(self, config_id: int, enable: bool) -> EmbeddingConfig | None:
         config = await self.repo.get_by_id(config_id)
         if not config:
             return None

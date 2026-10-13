@@ -5,19 +5,25 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from datetime import datetime
 from pathlib import Path
-from typing import Optional
 
-from foundation.infra.database import get_sync_db
-from foundation.domains.pipeline.services.chunk_pipeline_service import ChunkDocumentService
-from foundation.domains.pipeline.services.embed_pipeline_service import EmbeddingDocumentService
-from foundation.domains.pipeline.services.load_pipeline_service import LoadDocumentService
+from foundation.domains.pipeline.services.chunk_pipeline_service import (
+    ChunkDocumentService,
+)
+from foundation.domains.pipeline.services.embed_pipeline_service import (
+    EmbeddingDocumentService,
+)
+from foundation.domains.pipeline.services.load_pipeline_service import (
+    LoadDocumentService,
+)
 from foundation.domains.pipeline.services.pipeline_job_manager import (
     PipelineJob,
     PipelineJobManager,
 )
-from foundation.domains.pipeline.services.vector_store_pipeline_service import VectorStoreService
+from foundation.domains.pipeline.services.vector_store_pipeline_service import (
+    VectorStoreService,
+)
+from foundation.infra.database import get_sync_db
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +43,9 @@ def run_pipeline_job(manager: PipelineJobManager, job: PipelineJob) -> None:
 
     # 任务上下文透传给产物登记：完成登记据此回填占位行。
     # 在 asyncio.run 之前设置，load 的内部事件循环同样可见。
-    from foundation.domains.pipeline.services.artifact_registry_service import current_job_id
+    from foundation.domains.pipeline.services.artifact_registry_service import (
+        current_job_id,
+    )
 
     token = current_job_id.set(job.id)
     try:
@@ -171,12 +179,14 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
     params = job.params
 
     async def _consume() -> None:
+        # sync 会话换专用 AUTOCOMMIT 引擎：get_sync_db 的共享引擎是普通事务模式，
+        # 构建期间 vocab / 产物登记的只读查询会让会话在整个构建期间停留
+        # idle in transaction（与下方 async 会话同类问题，会以 ACCESS SHARE
+        # 锁阻塞重启时的启动迁移 DDL）
+        from sqlalchemy import create_engine as _create_sync_engine
         from sqlalchemy.orm import sessionmaker
+        from sqlalchemy.pool import NullPool as _SyncNullPool
 
-        from foundation.engine.graph.factory import GraphStorageFactory
-        from foundation.domains.qa.services.qa_config_resolver import (
-            QAConfigResolver,
-        )
         from foundation.domains.graph.services.build.extract import (
             GraphExtractService,
             resolve_graph_extract_config,
@@ -184,14 +194,10 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
         from foundation.domains.graph.services.build.llm_cache import (
             LlmResponseCache,
         )
-
-        # sync 会话换专用 AUTOCOMMIT 引擎：get_sync_db 的共享引擎是普通事务模式，
-        # 构建期间 vocab / 产物登记的只读查询会让会话在整个构建期间停留
-        # idle in transaction（与下方 async 会话同类问题，会以 ACCESS SHARE
-        # 锁阻塞重启时的启动迁移 DDL）
-        from sqlalchemy import create_engine as _create_sync_engine
-        from sqlalchemy.pool import NullPool as _SyncNullPool
-
+        from foundation.domains.qa.services.qa_config_resolver import (
+            QAConfigResolver,
+        )
+        from foundation.engine.graph.factory import GraphStorageFactory
         from foundation.infra.config import config as _config
 
         sync_engine = _create_sync_engine(
@@ -368,21 +374,22 @@ def _run_graph_index(manager: PipelineJobManager, job: PipelineJob) -> None:
         import time
 
         started = time.time()
-        from sqlalchemy.orm import sessionmaker
-
-        from foundation.infra.config import config as _config
-        from foundation.engine.graph.factory import GraphStorageFactory
-        from foundation.domains.graph.services.vector_index import GraphVectorIndex
-        from foundation.domains.qa.services.retrieval.search_service import create_embed_fn
-        from foundation.domains.pipeline.services.artifact_registry_service import (
-            ArtifactRegistryService,
-        )
-
         from sqlalchemy import create_engine as _create_sync_engine
         from sqlalchemy.ext.asyncio import create_async_engine
+        from sqlalchemy.orm import sessionmaker
         from sqlalchemy.pool import NullPool as _AsyncNullPool
         from sqlalchemy.pool import NullPool as _SyncNullPool
         from sqlmodel.ext.asyncio.session import AsyncSession as _AsyncSession
+
+        from foundation.domains.graph.services.vector_index import GraphVectorIndex
+        from foundation.domains.pipeline.services.artifact_registry_service import (
+            ArtifactRegistryService,
+        )
+        from foundation.domains.qa.services.retrieval.search_service import (
+            create_embed_fn,
+        )
+        from foundation.engine.graph.factory import GraphStorageFactory
+        from foundation.infra.config import config as _config
 
         # sync：产物登记（AUTOCOMMIT 专用引擎，同图谱构建理由）
         sync_engine = _create_sync_engine(
@@ -474,7 +481,7 @@ def _run_graph_index(manager: PipelineJobManager, job: PipelineJob) -> None:
                 "duration_seconds": round(time.time() - started, 1),
             }
             artifact_id = _hashlib.sha1(
-                f"{graph_id}|{vector_stats.get('rows', 0)}".encode("utf-8")
+                f"{graph_id}|{vector_stats.get('rows', 0)}".encode()
             ).hexdigest()
             from foundation.utils.runtime_paths_util import GRAPH_DIR
 
@@ -541,7 +548,6 @@ async def _run_graph_sync(
     template_id=None,
 ) -> dict:
     """多产物文档级同步：plan（skip/build/rebuild/cleanup）→ 执行 → 聚合结果。"""
-    from foundation.engine.graph.factory import GraphStorageFactory
     from foundation.domains.graph.services.build.sync import (
         GraphSyncService,
         load_build_states,
@@ -550,6 +556,7 @@ async def _run_graph_sync(
     from foundation.domains.pipeline.services.artifact_registry_service import (
         ArtifactRegistryService,
     )
+    from foundation.engine.graph.factory import GraphStorageFactory
 
     collection = params["collection_name"]
     mode = params.get("mode") or "incremental"
@@ -652,7 +659,7 @@ def _chain_graph_index_delta(
     params: dict,
     result: dict,
     dry_run: bool,
-) -> Optional[dict]:
+) -> dict | None:
     """图谱增量同步完成后自动维护图检索索引（实体/关系向量随增量同步）。
 
     触发条件（全部满足才入队，成本安全）：
@@ -673,7 +680,9 @@ def _chain_graph_index_delta(
     try:
         from sqlalchemy import select as sa_select
 
-        from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
+        from foundation.domains.pipeline.models.pipeline_artifact import (
+            PipelineArtifact,
+        )
 
         graph_id = params.get("graph_id") or collection
         row = sync_db.execute(

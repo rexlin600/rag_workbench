@@ -2,23 +2,22 @@
 CSVLoader 加载器实现 - 支持 CSV 文件类型
 """
 
-from typing import List
 
 import chardet
 from langchain_community.document_loaders import CSVLoader as LangChainCSVLoader
 
-from foundation.engine.loader.base import BaseLoader
 from foundation.domains.pipeline.schemas.dto.load_structure_dto import Document
+from foundation.engine.loader.base import BaseLoader
 
 
 class CSVLoader(BaseLoader):
     """CSVLoader 加载器 - 使用 langchain_community.document_loaders.CSVLoader"""
 
     @classmethod
-    def file_types(cls) -> List[str]:
+    def file_types(cls) -> list[str]:
         return [".csv"]
 
-    def _load_impl(self, file_path: str, **kwargs) -> List[Document]:
+    def _load_impl(self, file_path: str, **kwargs) -> list[Document]:
         """
         加载 CSV 文档的具体实现
 
@@ -73,9 +72,7 @@ class CSVLoader(BaseLoader):
             raise ValueError(f"csv_args 参数必须是字典，当前值: {csv_args}")
 
         # 处理 delimiter 参数（默认 ","）
-        if "delimiter" not in csv_args:
-            csv_args["delimiter"] = ","
-        elif csv_args["delimiter"] is None:
+        if "delimiter" not in csv_args or csv_args["delimiter"] is None:
             csv_args["delimiter"] = ","
         elif not isinstance(csv_args["delimiter"], str):
             raise ValueError(
@@ -83,9 +80,7 @@ class CSVLoader(BaseLoader):
             )
 
         # 处理 quotechar 参数（默认 "\""）
-        if "quotechar" not in csv_args:
-            csv_args["quotechar"] = '"'
-        elif csv_args["quotechar"] is None:
+        if "quotechar" not in csv_args or csv_args["quotechar"] is None:
             csv_args["quotechar"] = '"'
         elif not isinstance(csv_args["quotechar"], str):
             raise ValueError(

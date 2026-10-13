@@ -6,15 +6,16 @@
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextvars import ContextVar
-from typing import Any, Callable, Optional
+from typing import Any
 
-_async_session_local: Optional[Any] = None
-_redis_factory: Optional[Callable[[], Any]] = None
+_async_session_local: Any | None = None
+_redis_factory: Callable[[], Any] | None = None
 
 # 评测线程拥有独立 event loop，不能复用主循环上的 AsyncEngine。
 # 通过 ContextVar 覆盖当前上下文的 session factory，不影响 FastAPI 主循环。
-session_local_override: ContextVar[Optional[Any]] = ContextVar(
+session_local_override: ContextVar[Any | None] = ContextVar(
     "session_local_override", default=None
 )
 

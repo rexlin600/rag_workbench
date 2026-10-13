@@ -2,7 +2,7 @@
 集合管理策略基类
 """
 from abc import ABC, abstractmethod
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 from foundation.domains.pipeline.schemas.req.collection_req import CollectionCreate
 from foundation.domains.pipeline.schemas.resp.collection_resp import (
@@ -14,7 +14,7 @@ from foundation.domains.pipeline.schemas.resp.collection_resp import (
 class BaseCollectionStrategy(ABC):
     """集合管理策略基类"""
 
-    def __init__(self, provider_config: Dict[str, Any]):
+    def __init__(self, provider_config: dict[str, Any]):
         """
         初始化策略
 
@@ -23,7 +23,7 @@ class BaseCollectionStrategy(ABC):
         """
         self.config = provider_config
 
-    def check_connection(self) -> Tuple[bool, str]:
+    def check_connection(self) -> tuple[bool, str]:
         """
         检查连接状态
 
@@ -37,19 +37,15 @@ class BaseCollectionStrategy(ABC):
         self, page: int = 1, page_size: int = 20, include_stats: bool = False
     ) -> CollectionListResponse:
         """分页查询集合列表。include_stats=False 时跳过逐集合统计，避免远端 N+1。"""
-        pass
 
     @abstractmethod
     def create_collection(self, data: CollectionCreate, index_type: str = None) -> CollectionInfo:
         """新增集合"""
-        pass
 
     @abstractmethod
     def delete_collection(self, name: str) -> bool:
         """删除集合"""
-        pass
 
     @abstractmethod
-    def get_collection(self, name: str) -> Optional[CollectionInfo]:
+    def get_collection(self, name: str) -> CollectionInfo | None:
         """获取集合详情"""
-        pass

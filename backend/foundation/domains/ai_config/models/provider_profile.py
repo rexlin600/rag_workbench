@@ -5,9 +5,9 @@
 """
 
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
-from sqlalchemy import TIMESTAMP, BigInteger, Boolean, func
+from sqlalchemy import TIMESTAMP, Boolean, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, Field, SQLModel
 
@@ -20,27 +20,27 @@ class ProviderProfile(SQLModel, table=True):
     provider: str = Field(
         max_length=128, primary_key=True, description="厂商标识（与 catalog.provider 对齐）"
     )
-    display_name: Optional[str] = Field(default=None, max_length=256, description="显示名")
-    api_base: Optional[str] = Field(default=None, max_length=512, description="默认 API 地址")
-    docs_url: Optional[str] = Field(default=None, max_length=512, description="文档地址")
-    env_keys: Optional[list[str]] = Field(
+    display_name: str | None = Field(default=None, max_length=256, description="显示名")
+    api_base: str | None = Field(default=None, max_length=512, description="默认 API 地址")
+    docs_url: str | None = Field(default=None, max_length=512, description="文档地址")
+    env_keys: list[str] | None = Field(
         default=None, sa_column=Column(JSONB), description="密钥环境变量名列表"
     )
-    npm_pkg: Optional[str] = Field(default=None, max_length=128, description="SDK 包名（LiteLLM 口径）")
-    icon: Optional[str] = Field(default=None, max_length=128, description="SVG 图标名")
-    brand_color: Optional[str] = Field(default=None, max_length=16, description="品牌色")
-    provider_profile: Optional[dict[str, Any]] = Field(
+    npm_pkg: str | None = Field(default=None, max_length=128, description="SDK 包名（LiteLLM 口径）")
+    icon: str | None = Field(default=None, max_length=128, description="SVG 图标名")
+    brand_color: str | None = Field(default=None, max_length=16, description="品牌色")
+    provider_profile: dict[str, Any] | None = Field(
         default=None, sa_column=Column(JSONB), description="quirks 等本地扩展"
     )
     status: str = Field(default="active", max_length=32, description="active | deprecated")
-    synced_at: Optional[datetime] = Field(
+    synced_at: datetime | None = Field(
         default=None, sa_column=Column(TIMESTAMP), description="种子写入时间"
     )
-    created_at: Optional[datetime] = Field(
+    created_at: datetime | None = Field(
         default=None,
         sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
     )
-    updated_at: Optional[datetime] = Field(
+    updated_at: datetime | None = Field(
         default=None,
         sa_column=Column(
             TIMESTAMP,

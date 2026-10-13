@@ -13,24 +13,25 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from datetime import datetime, timedelta
-from typing import Optional, Sequence
 
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from foundation.domains.eval.models.eval_run import EvalRun
+from foundation.services.worker_lock import (  # noqa: F401
+    WORKER_SCHEDULER_LOCK_KEY,
+    acquire_scheduler_lock,
+    release_scheduler_lock,
+)
 
 logger = logging.getLogger(__name__)
 
 # 心跳超时视为执行进程死亡：心跳 15s 一刷，5 分钟阈值足够宽裕
 STALE_THRESHOLD = timedelta(minutes=5)
 # 调度锁已抽至 foundation.services.worker_lock（评测与图谱构建各持独立锁键）
-from foundation.services.worker_lock import (  # noqa: E402
-    WORKER_SCHEDULER_LOCK_KEY,
-    acquire_scheduler_lock,
-    release_scheduler_lock,
-)
+# 兼容再导出：历史调用方（含测试）仍从本模块取锁原语，勿删
 
 
 def _now() -> datetime:
@@ -39,7 +40,7 @@ def _now() -> datetime:
     return datetime.now()
 
 
-def claim_next_run(session: Session, worker_id: str) -> Optional[dict]:
+def claim_next_run(session: Session, worker_id: str) -> dict | None:
     """领取一条 pending 评测。返回 {id, sample_method, sample_size} 或 None。"""
     base_stmt = (
         select(EvalRun.id, EvalRun.sample_config)

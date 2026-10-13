@@ -14,9 +14,10 @@ import atexit
 import contextvars
 import os
 import threading
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from functools import partial
-from typing import Any, Callable, TypeVar
+from typing import Any, TypeVar
 
 from foundation.infra.rate_limit import get_process_semaphore_pool
 

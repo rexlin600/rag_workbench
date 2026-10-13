@@ -5,15 +5,16 @@ API 接口日志装饰器
 import inspect
 import json
 import time
+from collections.abc import Callable
 from functools import wraps
-from typing import Any, Callable, List, Set, Union
+from typing import Any, Union
 
 from foundation.infra.config import API_LOG_MAX_LENGTH
 from foundation.infra.logger.logging import setup_logger
 
 logger = setup_logger(__name__)
 
-VECTOR_FIELD_KEYWORDS: Set[str] = {
+VECTOR_FIELD_KEYWORDS: set[str] = {
     "vector", "vectors", "embedding", "embeddings",
     "embedding_vector", "query_vector", "search_vector"
 }
@@ -22,7 +23,7 @@ ENABLE_VERBOSE_VECTOR_LOGGING = False
 ENABLE_VERBOSE_ARRAY_LOGGING = False
 LOG_JSON_FORMATTED = False
 
-SKIP_RESULT_LOG_FIELDS: Set[str] = {
+SKIP_RESULT_LOG_FIELDS: set[str] = {
     "embeddings",
     "items",
     "results",
@@ -60,7 +61,7 @@ def _extract_exception_message(exc: Exception) -> str:
 
 
 class LogApiCall:
-    def __init__(self, exclude_params: List[str] = None, include_result: bool = True):
+    def __init__(self, exclude_params: list[str] = None, include_result: bool = True):
         self.exclude_params = exclude_params or ["session", "db"]
         self.include_result = include_result
 
@@ -224,9 +225,9 @@ def sanitize_data(data: Any, path: str = "", max_depth: int = 10) -> Any:
         return f"<Object: {type(data).__name__}>"
 
 
-def _summarize_vector(vector: List[float], path: str) -> str:
+def _summarize_vector(vector: list[float], path: str) -> str:
     if not isinstance(vector, list):
-        return f"<非列表向量: {str(vector)}>"
+        return f"<非列表向量: {vector!s}>"
     dimension = len(vector)
     if dimension == 0:
         return "[] (空向量)"
@@ -244,7 +245,7 @@ def _summarize_vector(vector: List[float], path: str) -> str:
         return f"[{dimension}个元素的向量]"
 
 
-def _summarize_large_array(array: List[Any], path: str) -> str:
+def _summarize_large_array(array: list[Any], path: str) -> str:
     length = len(array)
     if length == 0:
         return "[] (空数组)"

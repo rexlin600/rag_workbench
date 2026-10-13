@@ -8,7 +8,7 @@
 import asyncio
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,7 +34,7 @@ class EmbeddedDocumentService:
         self.session = session
         self.logger = logger
         # 懒加载 embed_dir，避免在模块导入时强依赖 app.core.config
-        self._embed_dir: Optional[Path] = None
+        self._embed_dir: Path | None = None
 
     @property
     def embed_dir(self) -> Path:
@@ -44,7 +44,7 @@ class EmbeddedDocumentService:
             self._embed_dir = EMBED_DIR
         return self._embed_dir
 
-    def _get_all_json_files(self) -> List[Path]:
+    def _get_all_json_files(self) -> list[Path]:
         """
         获取所有 JSONL 文件（按修改时间倒序）
 
@@ -61,7 +61,7 @@ class EmbeddedDocumentService:
         json_files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
         return json_files
 
-    def _load_metadata_only(self, file_path: Path) -> Optional[Dict[str, Any]]:
+    def _load_metadata_only(self, file_path: Path) -> dict[str, Any] | None:
         """
         只读取文件的 metadata（优化：只读第一行）
 
@@ -79,8 +79,8 @@ class EmbeddedDocumentService:
             return None
 
     async def get_embedded_documents_paginated(
-        self, page: int = 1, page_size: int = 20, search: Optional[str] = None
-    ) -> Dict[str, Any]:
+        self, page: int = 1, page_size: int = 20, search: str | None = None
+    ) -> dict[str, Any]:
         """
         分页查询嵌入文档列表（数据源：产物登记表）
 
@@ -107,8 +107,8 @@ class EmbeddedDocumentService:
             raise
 
     def _list_from_registry_sync(
-        self, registry, page: int, page_size: int, search: Optional[str]
-    ) -> Dict[str, Any]:
+        self, registry, page: int, page_size: int, search: str | None
+    ) -> dict[str, Any]:
         """按登记表构建嵌入文档列表（同步）"""
         rows, total = registry.list_paginated("embed", page, page_size, search)
 
@@ -157,7 +157,7 @@ class EmbeddedDocumentService:
 
     async def get_embedded_document_by_id(
         self, embed_file_id: str, page: int = 1, page_size: int = 20
-    ) -> Optional[Dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         """
         根据嵌入文件ID获取嵌入文档详情（支持分页）
 
@@ -179,7 +179,7 @@ class EmbeddedDocumentService:
                 row = registry.find_by_artifact_id(embed_file_id, stage="embed")
                 return row.file_path if row else None
 
-            target_file: Optional[Path] = None
+            target_file: Path | None = None
             file_path_str = await asyncio.to_thread(with_registry, _resolve)
             if file_path_str and Path(file_path_str).exists():
                 target_file = Path(file_path_str)
@@ -249,7 +249,7 @@ class EmbeddedDocumentService:
 
     async def delete_embedded_document(
         self, embed_file_id: str, cascade: bool = False
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         删除嵌入文档（登记表删除；嵌入为末端阶段，cascade 参数仅为接口对齐）
 
@@ -273,7 +273,7 @@ class EmbeddedDocumentService:
             self.logger.error("删除嵌入文档失败 错误=%s", e)
             raise
 
-    def _delete_with_registry_sync(self, registry, embed_file_id: str) -> Dict[str, Any]:
+    def _delete_with_registry_sync(self, registry, embed_file_id: str) -> dict[str, Any]:
         """登记表删除（同步）：命中则删文件与登记行，未命中回退目录扫描"""
         row = registry.find_by_artifact_id(embed_file_id, stage="embed")
         if row is None:
@@ -282,7 +282,7 @@ class EmbeddedDocumentService:
         ok, message, _cascade_deleted = registry.delete(row, cascade=True)
         return {"success": ok, "message": message}
 
-    def _delete_by_scan(self, embed_file_id: str) -> Dict[str, Any]:
+    def _delete_by_scan(self, embed_file_id: str) -> dict[str, Any]:
         """目录扫描兜底删除（登记表无该产物时的旧行为）"""
         try:
             from foundation.utils.datahub.file_util import delete_jsonl_file
@@ -305,7 +305,7 @@ class EmbeddedDocumentService:
                         self.logger.error("删除文件失败 路径=%s 错误=%s", file_path, e)
                         return {
                             "success": False,
-                            "message": f"删除文件失败: {str(e)}",
+                            "message": f"删除文件失败: {e!s}",
                         }
 
             return {
