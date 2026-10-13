@@ -376,7 +376,8 @@ function handleTestFromList(item: VectorDatabase) {
   testVectorStoreConnection(info?.type || item.provider.toLowerCase(), params)
     .then((r) => {
       testResult.value = r
-      r.ok ? toast.success(r.message) : toast.error(r.message)
+      if (r.ok) toast.success(r.message)
+      else toast.error(r.message)
     })
     .catch(() => toast.error('连接测试请求失败'))
     .finally(() => (testing.value = false))

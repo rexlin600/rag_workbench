@@ -1,5 +1,5 @@
 # 容器运行时自动生成目录（含 .env / .venv / egg-info）
-api/
+/api/
 
 ### venv template
 # Virtualenv
@@ -10,7 +10,7 @@ api/
 [Ll]ib
 [Ll]ib64
 [Ll]ocal
-[Ss]cripts
+/[Ss]cripts/
 pyvenv.cfg
 .venv
 pip-selfcheck.json
@@ -1652,3 +1652,9 @@ THUDM_*
 scripts/__pycache__/
 scripts/tmp/
 *.pyc
+web/src/api/generated/
+# orval 生成物（CI 生成，不入库）
+
+# 过程文档
+doc/**
+docs/**

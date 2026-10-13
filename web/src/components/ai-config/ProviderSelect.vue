@@ -127,7 +127,8 @@ const filtered = computed(() => {
 })
 
 function toggle() {
-  open.value ? close() : show()
+  if (open.value) close()
+  else show()
 }
 
 async function show() {

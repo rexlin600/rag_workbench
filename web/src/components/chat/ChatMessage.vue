@@ -115,7 +115,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ThumbsUp, ThumbsDown, Copy, RotateCcw, AlertCircle } from 'lucide-vue-next'
 import ReasoningBlock from './ReasoningBlock.vue'
 import AnswerMetaBar from './AnswerMetaBar.vue'
@@ -176,26 +176,14 @@ const displayAnswer = computed(() => {
   )
 })
 
-const showResults = computed({
-  get: () => Boolean(props.message.showResults),
-  set: (value: boolean) => {
-    props.message.showResults = value
-  }
-})
-
-const activeMetaTab = computed({
-  get: () => props.message.metaTab || 'metrics',
-  set: (value: string) => {
-    props.message.metaTab = value
-  }
-})
-
-const showReasoning = computed({
-  get: () => props.message.showReasoning !== false,
-  set: (value: boolean) => {
-    props.message.showReasoning = value
-  }
-})
+const showResults = ref(false)
+const activeMetaTab = ref('metrics')
+const showReasoning = ref(true)
+watch(() => props.message, (message) => {
+  showResults.value = Boolean(message.showResults)
+  activeMetaTab.value = message.metaTab || 'metrics'
+  showReasoning.value = message.showReasoning !== false
+}, { immediate: true })
 
 const derivedElapsedSeconds = computed<number>(() => {
   if (props.message.pipelineElapsedSeconds) return props.message.pipelineElapsedSeconds

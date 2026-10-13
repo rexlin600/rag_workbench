@@ -83,6 +83,12 @@ class _MigrationLockBusy(RuntimeError):
 _PG_MIGRATION_LOCK_KEY = 94002
 _MIGRATION_MAX_ATTEMPTS = 6
 _MIGRATION_BACKOFF_SECONDS = 5
+# 锁忙重试中前 N 次记 INFO（并发冷启动的短暂等待是预期场景），持续拿不到才升级 WARN
+_MIGRATION_INFO_ATTEMPTS = 2
+
+# 启动模式版本戳：_init_schema 内的迁移/种子逻辑有任何变更（新增表/列/索引/种子）时必须 +1，
+# 否则命中快路径的实例会跳过新迁移。运维逃生口：DELETE FROM db_schema_version 可强制下次启动全量重迁移。
+_SCHEMA_VERSION = 1
 
 # 启动增量迁移涉及的表：init_db 每次启动先做列存在性预检，
 # 列已存在（绝大多数重启）时完全跳过对应 ALTER，避免 ACCESS EXCLUSIVE 锁排队
@@ -131,25 +137,73 @@ async def _drop_not_null_if_needed(conn, guard, table: str, column: str, ddl: st
     await conn.execute(text(ddl))
 
 
+async def _schema_version_current() -> bool:
+    """库内版本戳与代码一致时返回 True（快路径：跳过整段迁移，不取咨询锁）。
+
+    表不存在或查询失败（首次启动、老库升级、连接抖动）一律按"需迁移"处理，
+    交由完整初始化兜底，因此这里吞掉所有异常是安全的。
+    """
+    from sqlalchemy import text
+
+    try:
+        async with engine.connect() as conn:
+            version = (
+                await conn.execute(text("SELECT version FROM public.db_schema_version LIMIT 1"))
+            ).scalar()
+    except Exception:  # noqa: BLE001 — 任何异常都视为需要迁移
+        return False
+    return version == _SCHEMA_VERSION
+
+
+async def _record_schema_version(conn, degraded: list[str]) -> None:
+    """迁移全部干净完成时落版本戳（与迁移同事务原子提交）。
+
+    存在降级项（某段迁移告警）时不落戳：下次启动探测不命中，自动重跑整段迁移自愈。
+    """
+    from sqlalchemy import text
+
+    if degraded:
+        logger.info(
+            "[数据库] 本次迁移存在 %d 处降级告警（%s），不落版本戳，下次启动将重试自愈",
+            len(degraded), "、".join(degraded),
+        )
+        return
+    await conn.execute(text(
+        "CREATE TABLE IF NOT EXISTS public.db_schema_version ("
+        "version integer NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())"
+    ))
+    await conn.execute(text("DELETE FROM public.db_schema_version"))
+    await conn.execute(
+        text("INSERT INTO public.db_schema_version (version) VALUES (:v)"), {"v": _SCHEMA_VERSION}
+    )
+
+
 async def init_db() -> None:
     """建表 + 幂等增量迁移 + 默认数据种子。
 
-    PostgreSQL 下带三重自愈：
-    1. 咨询锁（pg_try_advisory_lock）串行化 API / ingest / benchmark 并发初始化；
-    2. 事务级 lock_timeout=3s：拿不到表锁快速失败，绝不在锁队列里无限排队；
-    3. 列存在性预检：无新迁移的常规启动零 ALTER，从源头消除锁竞争。
-    拿不到锁时按 backoff 重试，多次失败后抛错由调用方记录并继续启动。
+    PostgreSQL 下带四重自愈：
+    1. 版本戳快路径：库内 db_schema_version 与代码 _SCHEMA_VERSION 一致（绝大多数重启）
+       时零锁零迁移直接返回，从源头消除 API / ingest / benchmark 并发启动的迁移锁竞争；
+    2. 咨询锁（pg_try_advisory_lock）串行化首次/升级启动的并发初始化；
+    3. 事务级 lock_timeout=3s：拿不到表锁快速失败，绝不在锁队列里无限排队；
+    4. 列存在性预检：无新迁移的常规启动零 ALTER。
+    拿不到锁时按 backoff 重试（每轮先重新探测版本戳，对方实例完成即静默退出），
+    多次失败后抛错由调用方记录并继续启动。
     """
     is_pg = engine.dialect.name == "postgresql"
     last_error: Exception | None = None
     for attempt in range(1, _MIGRATION_MAX_ATTEMPTS + 1):
+        if is_pg and await _schema_version_current():
+            logger.info("[数据库] 模式版本戳 v%d 一致，跳过迁移初始化", _SCHEMA_VERSION)
+            return
         try:
             await _init_schema(is_pg)
             return
         except _MigrationLockBusy as e:
             last_error = e
             wait = min(30, _MIGRATION_BACKOFF_SECONDS * attempt)
-            logger.warning(
+            log = logger.info if attempt <= _MIGRATION_INFO_ATTEMPTS else logger.warning
+            log(
                 "[数据库] 启动迁移锁忙（第 %d/%d 次尝试），%ds 后重试：%s",
                 attempt, _MIGRATION_MAX_ATTEMPTS, wait, e,
             )
@@ -158,6 +212,7 @@ async def init_db() -> None:
 
 
 async def _init_schema(is_pg: bool) -> None:
+    degraded: list[str] = []  # 降级段记录：任何一段迁移告警都不落版本戳，留给下次启动自愈
     try:
         # 迁移包含 DDL 与默认数据写入；必须使用 begin()，否则 connect() 的
         # 隐式事务会在连接归还时回滚，表现为“启动日志成功但新列从未落库”。
@@ -172,10 +227,6 @@ async def _init_schema(is_pg: bool) -> None:
                 ).scalar()
                 if not got:
                     raise _MigrationLockBusy("pg_advisory_lock 未获取（其他实例正在初始化）")
-            try:
-                await conn.execute(text("CREATE SCHEMA IF NOT EXISTS public;"))
-            except Exception as e:
-                logger.warning("[数据库] 尝试创建 public 模式失败，错误=%s", e)
             try:
                 await conn.execute(text("CREATE SCHEMA IF NOT EXISTS public;"))
             except Exception as e:
@@ -258,6 +309,7 @@ async def _init_schema(is_pg: bool) -> None:
                         "OR error_message ILIKE '%timed out%')"
                     ))
                 except Exception as e:
+                    degraded.append("评测表增量列")
                     logger.warning("[数据库] 补齐评测表增量列失败 错误=%s", e)
                 # eval worker 领取/心跳列：评测执行已拆至独立 worker 进程
                 try:
@@ -268,6 +320,7 @@ async def _init_schema(is_pg: bool) -> None:
                     await _ensure_column(conn, column_guard, "public.eval_runs", "heartbeat_at",
                                          "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS heartbeat_at timestamp")
                 except Exception as e:
+                    degraded.append("评测领取列")
                     logger.warning("[数据库] 补齐评测 worker 领取列失败 错误=%s", e)
                 # 登记表"进行中"行：status/job_id/error_message；doc_id/file_path 放宽可空
                 # （processing 占位行尚无产物文件与 doc_id，完成时回填）
@@ -294,6 +347,7 @@ async def _init_schema(is_pg: bool) -> None:
                         "ON public.studio_pipeline_artifacts (job_id)"
                     ))
                 except Exception as e:
+                    degraded.append("产物登记表增量列")
                     logger.warning("[数据库] 补齐产物登记表增量列失败 错误=%s", e)
 
                 # 补齐评测 prompt 模板快照列与默认数据种子
@@ -301,6 +355,7 @@ async def _init_schema(is_pg: bool) -> None:
                     await _ensure_column(conn, column_guard, "public.eval_runs", "judge_prompt_template_id",
                                          "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS judge_prompt_template_id integer")
                 except Exception as e:
+                    degraded.append("评测提示词模板列")
                     logger.warning("[数据库] 补齐 eval_runs.judge_prompt_template_id 列失败 错误=%s", e)
 
                 try:
@@ -345,6 +400,7 @@ async def _init_schema(is_pg: bool) -> None:
                               AND (fast_llm_config->'eval'->>'prompt_template_id' IS NULL);
                         """))
                 except Exception as e:
+                    degraded.append("RAGAS 种子")
                     logger.warning("[数据库] 初始化 RAGAS 评测提示词种子或补齐绑定失败 错误=%s", e)
 
                 # 补齐图谱抽取提示词种子与编排场景绑定
@@ -419,7 +475,14 @@ async def _init_schema(is_pg: bool) -> None:
                             "AND fast_llm_config->'graph_extract'->>'prompt_template_id' IS NULL"
                         ), {"tpl_id": graph_tpl_id})
                 except Exception as e:
+                    degraded.append("图谱种子")
                     logger.warning("[数据库] 初始化图谱抽取提示词种子或补齐绑定失败 错误=%s", e)
+
+                # 落版本戳（与迁移同事务原子提交）；失败不拖垮启动，下次启动重跑迁移自愈
+                try:
+                    await _record_schema_version(conn, degraded)
+                except Exception as stamp_e:
+                    logger.warning("[数据库] 落版本戳失败（下次启动将重跑迁移） 错误=%s", stamp_e)
 
             finally:
                 if is_pg:

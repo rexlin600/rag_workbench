@@ -37,15 +37,11 @@ OPENAPI_DESCRIPTION = """
 
 业务接口统一挂在 `/api/v1` 下。本页由 Scalar 渲染，不提供 Swagger UI / ReDoc。
 
-### 鉴权
+### 访问控制现状
 
-除探活、文档与登录注册外，请求需带：
-
-```
-Authorization: Bearer <token>
-```
-
-登录成功后的 JWT `iss` 为 `foundation`。过期前服务可能通过响应头 `X-Access-Token` 下发续期 token。
+当前服务尚未注册登录/注册路由或统一鉴权中间件；JWT 相关环境变量为保留配置，
+目前不会保护业务接口。部署时应置于受信网络或具备鉴权的前置网关之后。
+后续重构的认证入口、Bearer Token 和 401 处理口径须在 J1 契约评审中定稿。
 
 ### 约定
 

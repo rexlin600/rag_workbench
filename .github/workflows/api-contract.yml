@@ -1,0 +1,30 @@
+name: API contract and frontend baseline
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  frontend-contract:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: npm ci
+      - run: python -m pip install openapi-spec-validator==0.9.0
+      - run: openapi-spec-validator ../docs/frontend-redesign/api/openapi-draft.json
+      - run: python ../docs/frontend-redesign/assets/audit-links.py
+      - run: npm run lint
+      - run: npm run api:check
+      - run: npm run build

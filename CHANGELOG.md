@@ -133,3 +133,4 @@
 | 桥边排序语义（20261005） | 专查候选按「桥边关系行向量 × 问句嵌入」余弦排序保送，落选不回流换席；稠密族多查询时 dense_weight 按路径权重族内分摊 | 金桥块供给 24%→37%（同码 A/B）；等权多查询稀释主问句排序（分解首验 CR -0.043 归因）反例实证 |
 | 多集合问答边界（20261005） | 路径 A：集合组并行召回 + 防撞前缀 RRF + 来源透传；图路径只挂主集合 | 图作用域按集合登记产物，副集合无图谱产物时展开无意义；各集合主键独立自增，裸 id 跨集合必撞 |
 | 后端领域化（20261009） | foundation 改按「能力层 + 领域层」两层组织：`engine/`（可插拔能力，含 `providers/` 厂商目录）+ `domains/{ai_config,pipeline,graph,eval,qa}`（有业务语义的 model/schema/service，5 域非 6 域）；四包依赖收紧为星形 `server/ingest/benchmark → foundation`，服务间横跨耦合归零并由架构测试禁止 | 跨包引用仅 5 处/6596 行且全是领域服务非 HTTP 适配器；LightRAG `kg/factory.py`「目录跟能力走」范式（能力目录随能力、不随配置域）；见 `docs/后端领域化重构建议.md` |
+| 启动迁移版本戳（20261010） | `init_db` 增加快路径：库内 `db_schema_version` 与代码 `_SCHEMA_VERSION` 一致（绝大多数重启）时零锁零迁移直接返回；迁移全部干净完成才落戳，任一降级段告警不落、下次启动重试自愈；锁忙重试前 2 次降为 INFO、持续拿不到才 WARN。改迁移逻辑必须同步 `_SCHEMA_VERSION` +1 | API/ingest/benchmark 三进程并发启动时迁移锁竞争（`pg_advisory_lock` 第 N/6 次忙）为高频启动噪声；稳态重启不再触碰咨询锁，竞争从源头消除；运维逃生口 `DELETE FROM db_schema_version` 强制重迁移 |
