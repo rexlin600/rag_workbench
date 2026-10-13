@@ -4,7 +4,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from server.routers.ai_config.model_catalog_router import router
+from server.routers_legacy.ai_config.model_catalog_router import router
 
 
 @pytest.fixture(scope="module")

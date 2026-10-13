@@ -1,26 +1,26 @@
 from fastapi import APIRouter
 
-from server.routers.pipeline.chunk_document_records_router import (
+from server.routers_legacy.pipeline.chunk_document_records_router import (
     router as chunk_document_records_router,
 )
-from server.routers.pipeline.chunk_document_router import (
+from server.routers_legacy.pipeline.chunk_document_router import (
     router as chunk_document_router,
 )
-from server.routers.pipeline.chunk_strategy_router import (
+from server.routers_legacy.pipeline.chunk_strategy_router import (
     router as chunk_strategy_router,
 )
-from server.routers.pipeline.collection_router import router as collection_router
-from server.routers.pipeline.document_loader_router import (
+from server.routers_legacy.pipeline.collection_router import router as collection_router
+from server.routers_legacy.pipeline.document_loader_router import (
     router as document_loader_router,
 )
-from server.routers.pipeline.embed_document_records_router import (
+from server.routers_legacy.pipeline.embed_document_records_router import (
     router as embed_document_records_router,
 )
-from server.routers.pipeline.load_document_records_router import (
+from server.routers_legacy.pipeline.load_document_records_router import (
     router as load_document_records_router,
 )
-from server.routers.pipeline.pipeline_job_router import router as pipeline_job_router
-from server.routers.pipeline.vector_store_vectors_router import (
+from server.routers_legacy.pipeline.pipeline_job_router import router as pipeline_job_router
+from server.routers_legacy.pipeline.vector_store_vectors_router import (
     router as vector_store_vectors_router,
 )
 

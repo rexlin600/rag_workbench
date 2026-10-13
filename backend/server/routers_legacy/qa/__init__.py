@@ -2,9 +2,9 @@
 
 from fastapi import APIRouter
 
-from server.routers.qa.document_qa_router import router as document_qa_router
-from server.routers.qa.qa_config_defaults_router import router as qa_config_router
-from server.routers.qa.rag_graph_router import router as rag_graph_router
+from server.routers_legacy.qa.document_qa_router import router as document_qa_router
+from server.routers_legacy.qa.qa_config_defaults_router import router as qa_config_router
+from server.routers_legacy.qa.rag_graph_router import router as rag_graph_router
 
 router = APIRouter()
 router.include_router(document_qa_router)

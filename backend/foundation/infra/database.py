@@ -88,7 +88,8 @@ _MIGRATION_INFO_ATTEMPTS = 2
 
 # 启动模式版本戳：_init_schema 内的迁移/种子逻辑有任何变更（新增表/列/索引/种子）时必须 +1，
 # 否则命中快路径的实例会跳过新迁移。运维逃生口：DELETE FROM db_schema_version 可强制下次启动全量重迁移。
-_SCHEMA_VERSION = 1
+# v2（20261013）：M2a/M2d 模型配置凭据列 + 目录/凭据/厂商档案/图库连接/台账/会话消息新表（create_all）。
+_SCHEMA_VERSION = 2
 
 # 启动增量迁移涉及的表：init_db 每次启动先做列存在性预检，
 # 列已存在（绝大多数重启）时完全跳过对应 ALTER，避免 ACCESS EXCLUSIVE 锁排队
@@ -477,6 +478,49 @@ async def _init_schema(is_pg: bool) -> None:
                 except Exception as e:
                     degraded.append("图谱种子")
                     logger.warning("[数据库] 初始化图谱抽取提示词种子或补齐绑定失败 错误=%s", e)
+
+                # M2a/M2d（v2）：模型配置表凭据列——api_key_cipher / model_key / protocol / credential_id。
+                # 新表（目录三表、凭据、厂商档案、图库连接、用量台账、会话/消息）由 create_all 建表。
+                # 注意：先补齐全部列，再建索引（事务内先建索引会因列不存在而中断整段迁移）。
+                try:
+                    for table in ("cfg_llm_config", "cfg_embedding_config", "cfg_rerank_config"):
+                        await _ensure_column(
+                            conn, column_guard, f"public.{table}", "api_key_cipher",
+                            f"ALTER TABLE public.{table} ADD COLUMN IF NOT EXISTS api_key_cipher text",
+                        )
+                        await _ensure_column(
+                            conn, column_guard, f"public.{table}", "model_key",
+                            f"ALTER TABLE public.{table} ADD COLUMN IF NOT EXISTS model_key varchar(256)",
+                        )
+                        await _ensure_column(
+                            conn, column_guard, f"public.{table}", "credential_id",
+                            f"ALTER TABLE public.{table} ADD COLUMN IF NOT EXISTS credential_id bigint",
+                        )
+                    await _ensure_column(
+                        conn, column_guard, "public.cfg_llm_config", "protocol",
+                        "ALTER TABLE public.cfg_llm_config ADD COLUMN IF NOT EXISTS protocol varchar(32)",
+                    )
+                    await _ensure_column(
+                        conn, column_guard, "public.cfg_web_search_config", "credential_id",
+                        "ALTER TABLE public.cfg_web_search_config ADD COLUMN IF NOT EXISTS credential_id bigint",
+                    )
+                    await _ensure_column(
+                        conn, column_guard, "public.cfg_web_search_config", "api_key_cipher",
+                        "ALTER TABLE public.cfg_web_search_config ADD COLUMN IF NOT EXISTS api_key_cipher text",
+                    )
+                    for table in ("cfg_llm_config", "cfg_embedding_config", "cfg_rerank_config",
+                                  "cfg_web_search_config"):
+                        await conn.execute(text(
+                            f"CREATE INDEX IF NOT EXISTS ix_{table}_credential_id "
+                            f"ON public.{table} (credential_id)"
+                        ))
+                    await conn.execute(text(
+                        "CREATE INDEX IF NOT EXISTS ix_cfg_llm_config_model_key "
+                        "ON public.cfg_llm_config (model_key)"
+                    ))
+                except Exception as e:
+                    degraded.append("模型配置凭据列")
+                    logger.warning("[数据库] 补齐模型配置凭据列失败 错误=%s", e)
 
                 # 落版本戳（与迁移同事务原子提交）；失败不拖垮启动，下次启动重跑迁移自愈
                 try:

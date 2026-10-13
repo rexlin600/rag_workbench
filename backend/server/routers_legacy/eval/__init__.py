@@ -2,8 +2,8 @@
 
 from fastapi import APIRouter
 
-from server.routers.eval.eval_run_router import router as eval_run_router
-from server.routers.eval.eval_set_router import router as eval_set_router
+from server.routers_legacy.eval.eval_run_router import router as eval_run_router
+from server.routers_legacy.eval.eval_set_router import router as eval_set_router
 
 router = APIRouter()
 router.include_router(eval_set_router)

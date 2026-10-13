@@ -15,7 +15,13 @@ class WebSearchConfigBase(SQLModel):
     provider: str = Field(max_length=64, description="供应商标识 (Tavily/SerpAPI/Bing)", index=True)
     provider_display_name: str = Field(max_length=128, description="供应商显示名称")
     config_name: str = Field(max_length=256, description="用户自定义配置名称")
-    api_key_env: str = Field(max_length=128, description="API Key 环境变量名（不存密钥本身）")
+    api_key_env: str = Field(max_length=128, description="API Key 环境变量名（不存密钥本身）；M2 迁移后由凭据绑定替代")
+    credential_id: Optional[int] = Field(
+        default=None, index=True, description="绑定凭据 ID（cfg_credential.id；可空）"
+    )
+    api_key_cipher: Optional[str] = Field(
+        default=None, sa_column=Column(Text), description="API Key 密文（AES-256-GCM，回退用）"
+    )
     base_url: Optional[str] = Field(default=None, max_length=512, description="自定义端点")
     parameters: Dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON), description="供应商专属参数")
     is_enabled: bool = Field(default=True, description="是否启用")

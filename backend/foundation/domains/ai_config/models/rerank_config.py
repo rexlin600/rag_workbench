@@ -20,7 +20,16 @@ class RerankConfigBase(SQLModel):
     description: Optional[str] = Field(default=None, sa_column=Column(Text), description="模型描述信息")
     is_local: bool = Field(default=False, description="是否本地模型")
     base_url: Optional[str] = Field(default=None, max_length=512, description="API地址")
-    api_key_env: Optional[str] = Field(default=None, max_length=64, description="API Key 环境变量名")
+    api_key_env: Optional[str] = Field(default=None, max_length=64, description="API Key 环境变量名；M2 迁移后由 api_key_cipher 替代")
+    api_key_cipher: Optional[str] = Field(
+        default=None, sa_column=Column(Text), description="API Key 密文（AES-256-GCM）"
+    )
+    model_key: Optional[str] = Field(
+        default=None, max_length=256, index=True, description="目录引用键 provider/model（可空）"
+    )
+    credential_id: Optional[int] = Field(
+        default=None, index=True, description="绑定凭据 ID（cfg_credential.id；可空）"
+    )
     auth_type: str = Field(default="bearer", max_length=32, description="认证方式")
     parameters: Dict[str, Any] = Field(sa_column=Column(JSON), description="模型参数元数据")
     is_enabled: bool = Field(default=True, description="是否启用")

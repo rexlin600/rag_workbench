@@ -2,15 +2,15 @@
 
 from fastapi import APIRouter
 
-from server.routers.ai_config.embedding_config_router import router as embedding_router
-from server.routers.ai_config.llm_config_router import router as llm_router
-from server.routers.ai_config.model_catalog_router import router as model_catalog_router
-from server.routers.ai_config.prompt_template_manage_router import (
+from server.routers_legacy.ai_config.embedding_config_router import router as embedding_router
+from server.routers_legacy.ai_config.llm_config_router import router as llm_router
+from server.routers_legacy.ai_config.model_catalog_router import router as model_catalog_router
+from server.routers_legacy.ai_config.prompt_template_manage_router import (
     router as prompt_template_router,
 )
-from server.routers.ai_config.rerank_config_router import router as rerank_config_router
-from server.routers.ai_config.vector_database_router import router as vector_router
-from server.routers.ai_config.web_search_config_router import (
+from server.routers_legacy.ai_config.rerank_config_router import router as rerank_config_router
+from server.routers_legacy.ai_config.vector_database_router import router as vector_router
+from server.routers_legacy.ai_config.web_search_config_router import (
     router as web_search_config_router,
 )
 

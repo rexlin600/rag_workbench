@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from server.routers.graph.graph_data_router import router as graph_data_router
+from server.routers_legacy.graph.graph_data_router import router as graph_data_router
 
 router = APIRouter()
 router.include_router(graph_data_router)

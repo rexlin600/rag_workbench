@@ -32,7 +32,16 @@ class EmbeddingConfigBase(SQLModel):
         default=None, max_length=512, description="API 地址"
     )
     api_key_env: Optional[str] = Field(
-        default=None, max_length=64, description="API Key 环境变量名"
+        default=None, max_length=64, description="API Key 环境变量名；M2 迁移后由 api_key_cipher 替代"
+    )
+    api_key_cipher: Optional[str] = Field(
+        default=None, sa_column=Column(Text), description="API Key 密文（AES-256-GCM）"
+    )
+    model_key: Optional[str] = Field(
+        default=None, max_length=256, index=True, description="目录引用键 provider/model（可空）"
+    )
+    credential_id: Optional[int] = Field(
+        default=None, index=True, description="绑定凭据 ID（cfg_credential.id；可空）"
     )
     model_config_extra: Dict[str, Any] = Field(
         default_factory=dict,

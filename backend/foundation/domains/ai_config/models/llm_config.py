@@ -32,12 +32,33 @@ class LLMConfigBase(SQLModel):
     base_url: Optional[str] = Field(
         default=None,
         max_length=512,
-        description="API 基础地址 (OpenAI 兼容端点)",
+        description="API 基础地址 (留空=目录 endpoint 默认，填值=覆盖)",
     )
     api_key_env: Optional[str] = Field(
         default=None,
         max_length=64,
-        description="API Key 环境变量名 (如 DEEPSEEK_API_KEY)",
+        description="API Key 环境变量名 (如 DEEPSEEK_API_KEY)；M2 迁移后由 api_key_cipher 替代",
+    )
+    api_key_cipher: Optional[str] = Field(
+        default=None,
+        sa_column=Column(Text),
+        description="API Key 密文（AES-256-GCM；M2b 由环境变量回填）",
+    )
+    model_key: Optional[str] = Field(
+        default=None,
+        max_length=256,
+        index=True,
+        description="目录引用键 provider/model（可空=自定义端点）",
+    )
+    protocol: Optional[str] = Field(
+        default=None,
+        max_length=32,
+        description="接入协议（可空=由目录推导）",
+    )
+    credential_id: Optional[int] = Field(
+        default=None,
+        index=True,
+        description="绑定凭据 ID（cfg_credential.id；可空）",
     )
     api_version: Optional[str] = Field(
         default=None, max_length=64, description="API 版本 (部分厂商需要)"
