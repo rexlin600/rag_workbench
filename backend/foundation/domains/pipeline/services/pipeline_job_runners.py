@@ -590,11 +590,11 @@ async def _run_graph_sync(
             else:
                 from sqlalchemy import delete as sa_delete
 
-                from foundation.domains.graph.models.rag_llm_cache import RagLlmCache
+                from foundation.domains.graph.models.graph_llm_cache import GraphLlmCache
 
                 async with session_factory() as session:
                     await session.execute(
-                        sa_delete(RagLlmCache).where(RagLlmCache.scene == "graph_extract")
+                        sa_delete(GraphLlmCache).where(GraphLlmCache.scene == "graph_extract")
                     )
                     await session.commit()
 

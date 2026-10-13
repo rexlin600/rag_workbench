@@ -6,7 +6,7 @@
 - hl_keywords（高层/主题级）：宏观概念/主题/关系类型，供关系向量路命中
   图内关系描述（社区摘要退位后的全局召回面）。
 
-经 rag_llm_cache（scene=graph_keywords）幂等缓存——同问句重查零成本。
+经 graph_llm_cache（scene=graph_keywords）幂等缓存——同问句重查零成本。
 LLM 失败/输出缺组 fail-open 返回空 dict，由调用方降级（回退问句原文
 向量召回或回退 hybrid）。
 """

@@ -52,6 +52,11 @@ class GraphSchemaType(SQLModel, table=True):
     deleted_flag: bool = Field(default=False, description="逻辑删除")
     pack: str = Field(default="base", max_length=32, description="领域包标签（批量勾选）")
     required: bool = Field(default=False, description="预设必填：恒注入且不可停用/删除")
+    display_config: dict | None = Field(
+        default=None,
+        sa_column=Column(_JSON),
+        description="展示配置（P1-10）：{color, shape}——图谱探索页类型颜色/形状，跨设备一致",
+    )
     sort_order: int = Field(
         default=0, sa_column=Column(Integer, nullable=False, server_default="0"),
         description="注入 prompt 的稳定顺序",

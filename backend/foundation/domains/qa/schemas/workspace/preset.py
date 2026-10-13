@@ -38,7 +38,7 @@ class PresetRetrievalConfig(BaseModel):
 
 
 class PresetContextConfig(BaseModel):
-    """原型上下文节；持久化时并入 rag_qa_config_defaults.retrieval_config 对应字段。"""
+    """原型上下文节；持久化时并入 cfg_qa_config.retrieval_config 对应字段。"""
 
     model_config = ConfigDict(extra="forbid")
 

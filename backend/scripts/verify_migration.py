@@ -35,15 +35,14 @@ EXCLUDED_COLUMNS = {
     "cfg_embedding_config": {"api_key_cipher", "model_key", "credential_id"},
     "cfg_rerank_config": {"api_key_cipher", "model_key", "credential_id"},
     "cfg_web_search_config": {"credential_id", "api_key_cipher"},
-    "db_schema_version": set(),  # 版本戳本身就是迁移状态，跳过内容对比
 }
 
-# 存量表清单（19 业务表；db_schema_version 单独处理）
+# 存量表清单（19 业务表）
 LEGACY_TABLES = [
     "cfg_embedding_config", "cfg_llm_config", "cfg_prompt_template", "cfg_rerank_config",
     "cfg_vector_database", "cfg_web_search_config",
     "eval_run_items", "eval_runs", "eval_set_items", "eval_sets",
-    "graph_build_state", "graph_schema_type", "rag_llm_cache", "rag_qa_config_defaults",
+    "graph_build_state", "graph_schema_type", "graph_llm_cache", "cfg_qa_config",
     "studio_chunking_strategies", "studio_collection_metadata", "studio_document_loaders",
     "studio_pipeline_artifacts", "studio_pipeline_jobs",
 ]

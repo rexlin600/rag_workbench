@@ -44,7 +44,7 @@ from server.web.errors import register_exception_handlers
 _REQUIRED_TABLES = (
     "qa_chat_sessions",
     "qa_chat_messages",
-    "rag_qa_config_defaults",
+    "cfg_qa_config",
     "studio_collection_metadata",
     "cfg_llm_config",
     "cfg_prompt_template",

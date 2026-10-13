@@ -17,15 +17,15 @@ from foundation.domains.graph.services.build.llm_cache import (
 
 @pytest.fixture
 async def cache_session_factory():
-    """只建 rag_llm_cache 表（公共夹具会被全库 JSONB 模型卡在 SQLite 编译）。
+    """只建 graph_llm_cache 表（公共夹具会被全库 JSONB 模型卡在 SQLite 编译）。
 
     返回 session_factory（LlmResponseCache 现按工厂注入，每操作独立短会话）。
     """
-    from foundation.domains.graph.models.rag_llm_cache import RagLlmCache
+    from foundation.domains.graph.models.graph_llm_cache import GraphLlmCache
 
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     async with engine.begin() as conn:
-        await conn.run_sync(SQLModel.metadata.create_all, tables=[RagLlmCache.__table__])
+        await conn.run_sync(SQLModel.metadata.create_all, tables=[GraphLlmCache.__table__])
     yield sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     await engine.dispose()
 

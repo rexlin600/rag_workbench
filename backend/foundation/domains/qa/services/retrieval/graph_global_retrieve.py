@@ -1,7 +1,7 @@
 """graph_global 检索路径（轻图内核）：双层关键词 → 双路向量 → 图扩展 → 源文回捞。
 
 机制（对齐 LightRAG 双层检索 + 本项目图扩展复用）：
-1. LLM 抽双层关键词（ll 实体级 / hl 主题级；rag_llm_cache 幂等，失败降级
+1. LLM 抽双层关键词（ll 实体级 / hl 主题级；graph_llm_cache 幂等，失败降级
    用检索句原文）；
 2. ll → 实体向量行 / hl → 关系向量行（``{graph_id}_graphrag`` 集合，
    ref_type 过滤，每路一条拼接问句嵌入）；

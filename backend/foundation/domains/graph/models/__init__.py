@@ -2,10 +2,10 @@
 
 from foundation.domains.graph.models.graph_build_state import GraphBuildState
 from foundation.domains.graph.models.graph_schema_type import GraphSchemaType
-from foundation.domains.graph.models.rag_llm_cache import RagLlmCache
+from foundation.domains.graph.models.graph_llm_cache import GraphLlmCache
 
 __all__ = [
     'GraphBuildState',
     'GraphSchemaType',
-    'RagLlmCache',
+    'GraphLlmCache',
 ]

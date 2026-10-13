@@ -1,4 +1,4 @@
-"""G5 问答模版服务（持久化于 rag_qa_config_defaults.answer_llm_config.presets JSONB）。
+"""G5 问答模版服务（持久化于 cfg_qa_config.answer_llm_config.presets JSONB）。
 
 存储口径（D3）：
 - 模版四节（基本信息 / 知识库 knowledge_base_ids / 检索 retrieval_config /
@@ -93,7 +93,7 @@ class QaPresetsService(BaseService):
     async def _require_active_record(self) -> QAConfigDefaults:
         record = await self._active_record()
         if record is None:
-            raise QaNotFoundError("问答编排配置（rag_qa_config_defaults 激活行）", "active")
+            raise QaNotFoundError("问答编排配置（cfg_qa_config 激活行）", "active")
         return record
 
     @staticmethod

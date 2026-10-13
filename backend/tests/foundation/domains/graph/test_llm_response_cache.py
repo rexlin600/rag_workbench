@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.orm import sessionmaker
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from foundation.domains.graph.models.rag_llm_cache import RagLlmCache
+from foundation.domains.graph.models.graph_llm_cache import GraphLlmCache
 from foundation.domains.graph.services.build.llm_cache import LlmResponseCache
 
 
@@ -14,7 +14,7 @@ async def _factory():
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     async with engine.begin() as conn:
         # 只建本表，避免牵连其它含 PostgreSQL JSONB 的模型
-        await conn.run_sync(RagLlmCache.__table__.create)
+        await conn.run_sync(GraphLlmCache.__table__.create)
     return engine, sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
 
@@ -35,7 +35,7 @@ async def test_put_conflict_safe_and_source_columns():
                         doc_id="d2", chunk_id="c2", content_hash="h" * 32)
         async with factory() as s:
             row = (await s.execute(
-                select(RagLlmCache).where(RagLlmCache.doc_id == "d2")
+                select(GraphLlmCache).where(GraphLlmCache.doc_id == "d2")
             )).scalars().one()
             assert row.chunk_id == "c2" and row.content_hash == "h" * 32
     finally:
@@ -59,7 +59,7 @@ async def test_invalidate_by_docs_column_and_legacy_fallback():
 
         # 历史行（doc_id 为空）回退 source_refs
         async with factory() as s:
-            s.add(RagLlmCache(
+            s.add(GraphLlmCache(
                 cache_key="x" * 64, scene="graph_extract", model_identity="m",
                 response={"v": 9},
                 source_refs=[{"doc_id": "dC", "chunk_id": "c3"}],
@@ -67,7 +67,7 @@ async def test_invalidate_by_docs_column_and_legacy_fallback():
             await s.commit()
         assert await cache.invalidate_by_docs(["dC"]) == 1
         async with factory() as s:
-            left = (await s.execute(select(RagLlmCache))).scalars().all()
+            left = (await s.execute(select(GraphLlmCache))).scalars().all()
             assert len(left) == 1 and left[0].doc_id == "dB"
     finally:
         await engine.dispose()

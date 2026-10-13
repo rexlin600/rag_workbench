@@ -26,7 +26,7 @@ async def cleanup_graph_for_collection(
       无状态可参照时回退场景全清（历史数据兜底）。
     任一环节失败仅告警不阻塞 collection 删除主流程。
     """
-    from foundation.domains.graph.models.rag_llm_cache import RagLlmCache
+    from foundation.domains.graph.models.graph_llm_cache import GraphLlmCache
     from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
     from foundation.engine.graph.factory import GraphStorageFactory
 
@@ -93,7 +93,7 @@ async def cleanup_graph_for_collection(
             result["cache_deleted"] = await cache.invalidate_by_docs(doc_ids)
         else:
             await session.execute(
-                delete(RagLlmCache).where(RagLlmCache.scene == "graph_extract")
+                delete(GraphLlmCache).where(GraphLlmCache.scene == "graph_extract")
             )
             result["cache_full_cleared"] = True
     except Exception as e:

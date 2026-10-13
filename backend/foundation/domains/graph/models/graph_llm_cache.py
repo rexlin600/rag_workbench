@@ -10,10 +10,10 @@ from sqlmodel import Column, Field, SQLModel
 _JSON = JSON().with_variant(JSONB(), "postgresql")
 
 
-class RagLlmCache(SQLModel, table=True):
-    __tablename__ = "rag_llm_cache"
+class GraphLlmCache(SQLModel, table=True):
+    __tablename__ = "graph_llm_cache"
     __table_args__ = (
-        Index("ix_rag_llm_cache_scene_doc", "scene", "doc_id"),
+        Index("ix_graph_llm_cache_scene_doc", "scene", "doc_id"),
     )
 
     id: int | None = Field(

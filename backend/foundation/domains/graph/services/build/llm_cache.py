@@ -17,7 +17,7 @@ from typing import Any
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
-from foundation.domains.graph.models.rag_llm_cache import RagLlmCache
+from foundation.domains.graph.models.graph_llm_cache import GraphLlmCache
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +43,7 @@ class LlmResponseCache:
         async with self.session_factory() as session:
             row = (
                 await session.execute(
-                    select(RagLlmCache.response).where(RagLlmCache.cache_key == key)
+                    select(GraphLlmCache.response).where(GraphLlmCache.cache_key == key)
                 )
             ).scalar_one_or_none()
             return dict(row) if row else None
@@ -66,7 +66,7 @@ class LlmResponseCache:
         eff_chunk = chunk_id or (str(refs[0].get("chunk_id")) if refs and refs[0].get("chunk_id") else None)
         async with self.session_factory() as session:
             session.add(
-                RagLlmCache(
+                GraphLlmCache(
                     cache_key=key,
                     scene=scene,
                     model_identity=model_identity,
@@ -93,18 +93,18 @@ class LlmResponseCache:
             return 0
         async with self.session_factory() as session:
             result = await session.execute(
-                delete(RagLlmCache).where(
-                    RagLlmCache.scene == "graph_extract",
-                    RagLlmCache.doc_id.in_(doc_id_set),
+                delete(GraphLlmCache).where(
+                    GraphLlmCache.scene == "graph_extract",
+                    GraphLlmCache.doc_id.in_(doc_id_set),
                 )
             )
             deleted = int(result.rowcount or 0)
             if deleted <= 0:
                 legacy = (
                     await session.execute(
-                        select(RagLlmCache).where(
-                            RagLlmCache.scene == "graph_extract",
-                            RagLlmCache.doc_id.is_(None),
+                        select(GraphLlmCache).where(
+                            GraphLlmCache.scene == "graph_extract",
+                            GraphLlmCache.doc_id.is_(None),
                         )
                     )
                 ).scalars().all()
@@ -115,7 +115,7 @@ class LlmResponseCache:
                 ]
                 if targets:
                     res2 = await session.execute(
-                        delete(RagLlmCache).where(RagLlmCache.id.in_(targets))
+                        delete(GraphLlmCache).where(GraphLlmCache.id.in_(targets))
                     )
                     deleted = int(res2.rowcount or 0) or len(targets)
             await session.commit()
