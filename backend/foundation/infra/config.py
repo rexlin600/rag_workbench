@@ -46,9 +46,19 @@ CORS_ORIGINS: list[str] = _split_env_list(
 
 API_V1_PREFIX = "/api/v1"
 
+# JWT 与路径白名单：本期鉴权边界为受信网络/前置网关（J1 未定稿），服务端未
+# 装配鉴权中间件——三项保留变量缺失时告警并用内置默认，不再阻断启动。
+# 鉴权契约定稿后恢复硬校验。
 _jwt_secret = os.getenv("JWT_SECRET_KEY")
 if not _jwt_secret:
-    raise RuntimeError("Missing JWT_SECRET_KEY in .env — refusing to start with an insecure default")
+    import warnings as _warnings
+
+    _warnings.warn(
+        "JWT_SECRET_KEY 未设置：本期鉴权未启用（受信网络口径），使用内置默认值；"
+        "鉴权契约定稿后该项恢复必填",
+        stacklevel=2,
+    )
+    _jwt_secret = "insecure-default-jwt-secret-key"
 JWT_SECRET_KEY: str = _jwt_secret
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "120"))
@@ -69,10 +79,18 @@ PARENT_CACHE_NEGATIVE_TTL_SECONDS = int(os.getenv("PARENT_CACHE_NEGATIVE_TTL_SEC
 _auth_exempt_raw = os.getenv("AUTH_EXEMPT_PATHS")
 _role_user_whitelist_raw = os.getenv("ROLE_USER_API_WHITELIST")
 
-if not _auth_exempt_raw:
-    raise RuntimeError("Missing AUTH_EXEMPT_PATHS in .env")
-if not _role_user_whitelist_raw:
-    raise RuntimeError("Missing ROLE_USER_API_WHITELIST in .env")
+if not _auth_exempt_raw or not _role_user_whitelist_raw:
+    import warnings as _warnings
+
+    _warnings.warn(
+        "AUTH_EXEMPT_PATHS / ROLE_USER_API_WHITELIST 未设置：本期鉴权未启用"
+        "（受信网络口径），使用内置默认白名单；鉴权契约定稿后恢复必填",
+        stacklevel=2,
+    )
+    _auth_exempt_raw = _auth_exempt_raw or (
+        "/health,/docs,/openapi.json,/api/health"
+    )
+    _role_user_whitelist_raw = _role_user_whitelist_raw or "/api/v1"
 
 AUTH_EXEMPT_PATHS = _split_env_list(_auth_exempt_raw)
 ROLE_USER_API_WHITELIST = _split_env_list(_role_user_whitelist_raw)
