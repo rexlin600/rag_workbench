@@ -97,6 +97,8 @@ def _job(
 @pytest.fixture
 def stub_probes(monkeypatch):
     calls: list[str] = []
+    # TTL 缓存跨测试泄漏防护：每个用例先清空探测缓存，保证 stub 立即生效
+    monkeypatch.setattr(probe_service, "_probe_cache", {})
 
     async def _pg():
         calls.append("pg")
