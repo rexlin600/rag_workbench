@@ -2,7 +2,7 @@
  * 模型管理域 · 目录/厂商/类型元数据工具。
  * 数据来源：src/api/generated/model（契约类型），此处只做展示层换算与匹配。
  */
-import type { CatalogModel, CatalogModelCost } from '@/api/generated/model'
+import type { CatalogModel } from '@/api/generated/model'
 
 /* ============ 厂商 brand 元数据（ProviderIcon 三级回退的最后一级） ============ */
 
@@ -47,45 +47,6 @@ export function providerBrand(provider: string | null | undefined): ProviderBran
 export function providerLabel(provider: string | null | undefined, displayName?: string | null): string {
   if (displayName && displayName.trim()) return displayName
   return providerBrand(provider).label
-}
-
-/* ============ 目录成本提取 ============ */
-/* 内置目录 cost dict 的口径为 $/1M tokens（input: 0.15 = $0.15/1M），
- * 兼容历史 per-token 键名（*_per_token 值域 <1 视为 per-token 自动换算）。 */
-
-export interface CatalogCostPair {
-  /** per-token 输入单价（null = 未知） */
-  input: number | null
-  /** per-token 输出单价（null = 未知） */
-  output: number | null
-}
-
-function num(v: unknown): number | null {
-  return typeof v === 'number' && Number.isFinite(v) ? v : null
-}
-
-/**
- * 目录 cost dict → per-token 输入/输出价。
- * 兼容键：input / input_cost / input_price（per-token）与 input_per_1m / input_cost_per_1m（$/1M）。
- */
-export function extractCatalogCost(cost: CatalogModelCost | null | undefined): CatalogCostPair {
-  if (!cost || typeof cost !== 'object') return { input: null, output: null }
-  const c = cost as Record<string, unknown>
-  // 口径归一：显式 *_per_token 键直接采用；裸键（input/output 等）按值域启发——
-  // v < 0.001 视为 per-token（如 0.0000025），否则视为 $/1M（如 0.15/0.66）；统一归一为 per-token
-  const normalize = (keys: string[]): number | null => {
-    for (const k of keys) {
-      const v = num(c[k])
-      if (v === null) continue
-      const perTokenKey = /per_token$/.test(k)
-      const isPerToken = perTokenKey || v < 0.001
-      return isPerToken ? v : v / 1_000_000
-    }
-    return null
-  }
-  const input = normalize(['input_cost_per_token', 'input_price_per_token', 'input', 'input_cost', 'input_price', 'input_per_1m', 'input_cost_per_1m', 'input_price_per_1m'])
-  const output = normalize(['output_cost_per_token', 'output_price_per_token', 'output', 'output_cost', 'output_price', 'output_per_1m', 'output_cost_per_1m', 'output_price_per_1m'])
-  return { input, output }
 }
 
 /* ============ 目录匹配（配置行 ↔ 目录快照） ============ */

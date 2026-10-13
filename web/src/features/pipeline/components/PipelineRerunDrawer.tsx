@@ -84,7 +84,7 @@ export function PipelineRerunDrawer({
           params: {
             document_id: doc.id,
             clean_downstream: true,
-            library_id: doc.library_id,
+            library_ref: doc.library,
             loader: config.parser.loader || undefined,
             language: config.parser.language,
             ocr: config.parser.ocr,

@@ -11,6 +11,8 @@ import {
   useDeleteGraphRelation,
   useGetGraphEntity,
   useGetGraphStatus,
+  createGraphVocabularyType,
+  getListGraphVocabularyQueryKey,
   useGetGraphSubgraph,
   useListGraphEntities,
   useListGraphVocabulary,
@@ -28,8 +30,6 @@ import { GraphConfirmDialog } from '@/features/graph/components/GraphConfirmDial
 import {
   buildGraphML,
   downloadBlob,
-  loadTypeStyles,
-  saveTypeStyles,
   styleForType,
 } from '@/features/graph/graphStyle'
 import type { TypeStyle } from '@/features/graph/graphStyle'
@@ -81,7 +81,6 @@ export function Component() {
   const [degMax, setDegMax] = useState('50')
   const [searchInput, setSearchInput] = useState('')
   const [schemaOpen, setSchemaOpen] = useState(schemaMode)
-  const [typeStyles, setTypeStyles] = useState<Record<string, TypeStyle>>(() => loadTypeStyles())
   const [starred, setStarred] = useState<Set<string>>(new Set())
   const [confirmDeleteEntity, setConfirmDeleteEntity] = useState(false)
   const [confirmDeleteRelation, setConfirmDeleteRelation] = useState<GraphRelation | null>(null)
@@ -148,6 +147,19 @@ export function Component() {
   }, [graphData])
 
   const vocabItems = useMemo(() => vocabQ.data?.data ?? [], [vocabQ.data])
+
+  // ── 类型样式（契约 R2 P1-10）：读词表 display_config 后端字段，默认色兜底 ──
+  const typeStyles = useMemo(() => {
+    const map: Record<string, TypeStyle> = {}
+    for (const it of vocabItems) {
+      const cfg = it.display_config
+      if (cfg && cfg.color && (cfg.shape === 'circle' || cfg.shape === 'rect')) {
+        map[it.label] = { color: cfg.color, shape: cfg.shape }
+      }
+    }
+    return map
+  }, [vocabItems])
+
   const orderedTypes = useMemo(() => {
     const set = new Set<string>()
     for (const it of vocabItems) if (it.kind === 'entity' && it.enabled) set.add(it.label)
@@ -317,20 +329,41 @@ export function Component() {
     toast.success(`已${checked ? '显示' : '隐藏'}「${label}」类型实体`)
   }, [])
 
+  // 应用样式：display_config 经词表 upsert 持久化到后端（跨设备一致），词表 invalidate 后图例随 display_config 重算
   const applyStyles = useCallback(
     (draft: Record<string, TypeStyle>) => {
-      // 仅持久化与调色板默认不同的项，避免主题色被冻结
-      const next: Record<string, TypeStyle> = {}
+      const items = vocabItems
+      const jobs: Promise<unknown>[] = []
       for (const label of Object.keys(draft)) {
-        const def = styleForType({}, orderedTypes, label)
         const d = draft[label]
-        if (d.color !== def.color || d.shape !== def.shape) next[label] = d
+        const item = items.find((it) => it.label === label)
+        const cur = item?.display_config
+        // 与后端现状一致的项跳过，减少无谓写入
+        if (cur && cur.color === d.color && cur.shape === d.shape) continue
+        jobs.push(
+          createGraphVocabularyType({
+            kind: item?.kind ?? 'entity',
+            label,
+            collection_name: item?.collection_name ?? collection ?? '',
+            description: item?.description ?? null,
+            origin: item?.origin ?? 'manual',
+            enabled: item?.enabled ?? true,
+            display_config: { color: d.color, shape: d.shape },
+          }),
+        )
       }
-      setTypeStyles(next)
-      saveTypeStyles(next)
-      toast.success('Schema 已应用 · 类型样式已更新，图例与说明已同步')
+      if (jobs.length === 0) {
+        toast.success('Schema 已应用 · 类型样式已更新，图例与说明已同步')
+        return
+      }
+      Promise.all(jobs)
+        .then(() => {
+          void qc.invalidateQueries({ queryKey: getListGraphVocabularyQueryKey() })
+          toast.success('Schema 已应用 · 类型颜色/形状已保存到词表')
+        })
+        .catch(() => toast.error('类型样式保存失败，请重试'))
     },
-    [orderedTypes],
+    [vocabItems, orderedTypes, collection, qc],
   )
 
   const exportPNG = useCallback(async () => {

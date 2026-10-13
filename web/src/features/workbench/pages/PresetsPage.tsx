@@ -25,6 +25,14 @@ import {
 
 const CARD_ICONS = [Sparkles, Zap, Target, Wrench, SlidersHorizontal]
 
+/**
+ * 系统预置模版判定（契约 R2：出参 is_system=true 不可编辑/删除，PUT/PATCH/DELETE → 409
+ * code=system_preset_readonly）。生成类型暂未携带该字段，向后兼容直读。
+ */
+export function presetIsSystem(p: Preset): boolean {
+  return Boolean((p as { is_system?: boolean }).is_system)
+}
+
 /** 问答模板（/workbench/presets）：模版卡片 + 四节折叠配置抽屉；应答模型在问答页即时选择。 */
 export function Component() {
   const queryClient = useQueryClient()
@@ -252,6 +260,10 @@ export function Component() {
                   style={{ cursor: 'pointer', opacity: p.enabled ? undefined : 0.55 }}
                   onClick={(e) => {
                     if (e.target instanceof Element && e.target.closest('.switch, label, .btn, .dropdown, a')) return
+                    if (presetIsSystem(p)) {
+                      toast.info('系统预置模版不可编辑；可复制为自定义模板后修改')
+                      return
+                    }
                     setDrawer({ mode: 'edit', preset: p })
                   }}
                 >
@@ -281,6 +293,7 @@ export function Component() {
                             当前使用
                           </span>
                         )}
+                        {presetIsSystem(p) && <span className="badge gray">系统</span>}
                       </div>
                     </div>
                     <label title="启用 / 停用">
@@ -320,7 +333,13 @@ export function Component() {
                         ? rerankModels.find((m) => m.id === p.retrieval_config.rerank_model_id)?.label ?? '开'
                         : '关'}
                     </span>
-                    <button type="button" className="btn sm" onClick={() => setDrawer({ mode: 'edit', preset: p })}>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      disabled={presetIsSystem(p)}
+                      title={presetIsSystem(p) ? '系统预置模版不可编辑；可复制为自定义模板后修改' : undefined}
+                      onClick={() => setDrawer({ mode: 'edit', preset: p })}
+                    >
                       配置
                     </button>
                     <div className="dropdown" style={{ position: 'relative' }}>
@@ -364,6 +383,8 @@ export function Component() {
                           <button
                             type="button"
                             className="item danger"
+                            disabled={presetIsSystem(p)}
+                            title={presetIsSystem(p) ? '系统预置模版不可删除' : undefined}
                             onClick={() => {
                               setMenuFor(null)
                               setDeleting(p)

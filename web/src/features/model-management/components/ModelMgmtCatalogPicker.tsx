@@ -10,7 +10,6 @@ import { useEffect, useMemo } from 'react'
 import { useListModels, useListModelProviders, listModelProviders, getListModelProvidersQueryKey } from '@/api/generated/model-management/model-management'
 import { useStableQuery } from '@/hooks/useStableQuery'
 import type { CatalogModel } from '@/api/generated/model'
-import { extractCatalogCost } from '../lib/catalog'
 import { ModelMgmtCapabilityPills, ModelMgmtPill } from './ModelMgmtPills'
 import { formatPricePerMillion } from '@/lib/format'
 
@@ -44,7 +43,9 @@ export interface SnapshotCard {
 }
 
 export function buildCatalogSnapshotCard(model: CatalogModel, mode: CatalogPickerMode): SnapshotCard {
-  const cost = extractCatalogCost(model.cost)
+  const cost = model.cost ?? null
+  const inputPer1m = cost ? cost.input_per_1m : null
+  const outputPer1m = cost ? cost.output_per_1m : null
   const base: SnapshotCard = {
     kvs: [],
     modelKey: model.model_key,
@@ -60,10 +61,10 @@ export function buildCatalogSnapshotCard(model: CatalogModel, mode: CatalogPicke
       kvs: [
         { k: '最大输入', v: inOut(model.context_window ?? null) },
         { k: '最大输出', v: inOut(model.max_output_tokens ?? null) },
-        { k: '输入价', v: formatPricePerMillion(cost.input) },
-        { k: '输出价', v: formatPricePerMillion(cost.output) },
+        { k: '输入价', v: formatPricePerMillion(inputPer1m) },
+        { k: '输出价', v: formatPricePerMillion(outputPer1m) },
       ],
-      costNote: '价格以 $/1M 展示；后端按 per-token 存储，提交时自动换算',
+      costNote: '价格 $/1M tokens（契约单源直出）',
       params: ['temperature', 'top_p', 'reasoning_effort'],
     }
   }
@@ -73,9 +74,9 @@ export function buildCatalogSnapshotCard(model: CatalogModel, mode: CatalogPicke
       kvs: [
         { k: '维度', v: model.dimension != null ? String(model.dimension) : '—' },
         { k: '最大输入', v: model.context_window != null ? `${Math.round(model.context_window / 1024)}K` : '—' },
-        { k: '输入价', v: formatPricePerMillion(cost.input) },
+        { k: '输入价', v: formatPricePerMillion(inputPer1m) },
       ],
-      costNote: '价格以 $/1M 展示；后端按 per-token 存储，提交时自动换算',
+      costNote: '价格 $/1M tokens（契约单源直出）',
       params: ['dimensions', 'encoding_format'],
     }
   }
@@ -83,10 +84,10 @@ export function buildCatalogSnapshotCard(model: CatalogModel, mode: CatalogPicke
     ...base,
     kvs: [
       { k: '默认 top_n', v: '—' },
-      { k: '输入价（次序）', v: formatPricePerMillion(cost.input) },
+      { k: '输入价（次序）', v: formatPricePerMillion(inputPer1m) },
       { k: '最大输入', v: model.context_window != null ? `${Math.round(model.context_window / 1024)}K` : '—' },
     ],
-    costNote: '价格以 $/1M 展示；后端按 per-token 存储，提交时自动换算',
+    costNote: '价格 $/1M tokens（契约单源直出）',
     params: ['top_n', 'return_documents'],
     // 重排模型不走能力胶囊，endpoint 胶囊由抽屉渲染
     capabilities: undefined,

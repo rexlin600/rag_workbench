@@ -104,7 +104,7 @@ describe('StatusPage', () => {
 
     // 打开级别下拉并选择「错误」（R2-D：shadcn DropdownMenu；jsdom 无 PointerEvent，用 Enter 键打开）
     fireEvent.keyDown(screen.getByRole('button', { name: /全部级别/ }), { key: 'Enter' })
-    fireEvent.click(screen.getByRole('menuitemradio', { name: '错误' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '错误' }))
     const { useListSystemEvents } = await import('@/api/generated/system/system')
     expect(vi.mocked(useListSystemEvents)).toHaveBeenLastCalledWith(
       expect.objectContaining({ level: 'error', page: 1 }),

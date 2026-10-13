@@ -34,6 +34,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import {
+  useCancelEvalRun,
   useCreateEvalRun,
   useDeleteEvalRun,
   useGetEvalRun,
@@ -590,6 +591,7 @@ export function Component() {
   const createRun = useCreateEvalRun()
   const deleteRun = useDeleteEvalRun()
   const retryRun = useRetryEvalRun()
+  const cancelRun = useCancelEvalRun()
 
   const invalidateRuns = () => {
     void qc.invalidateQueries({ queryKey: RUNS_KEY })
@@ -631,6 +633,18 @@ export function Component() {
       invalidateRuns()
     } catch {
       toast.error('删除评测任务失败')
+    }
+  }
+
+  const doCancel = async (run: EvalRunResp) => {
+    try {
+      await cancelRun.mutateAsync({ runId: run.id }) // 204 → invalidate 列表；409 由 catch 兜底
+      toast.success(`已请求终止：${run.name ?? `run-${run.id}`}`)
+      invalidateRuns()
+    } catch (e) {
+      const code = (e as { response?: { status?: number; data?: { code?: string } } }).response
+      if (code?.status === 409) toast.error('该任务已结束，无法终止')
+      else toast.error('终止请求失败，请重试')
     }
   }
 
@@ -825,7 +839,13 @@ export function Component() {
                             <RotateCw className="ic ic-sm" />
                             <span>重试</span>
                           </button>
-                          <button type="button" className="op-link" disabled title="终止接口待排期（契约暂无 POST /eval/runs/{id}/cancel）">
+                          <button
+                            type="button"
+                            className="op-link"
+                            disabled={!active}
+                            title={active ? '终止该评测任务（题间生效）' : '任务已结束'}
+                            onClick={() => void doCancel(r)}
+                          >
                             <StopCircle className="ic ic-sm" />
                             终止
                           </button>

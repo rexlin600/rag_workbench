@@ -61,8 +61,8 @@ describe('KnowledgeBasePage · 态 1 库卡片网格', () => {
 })
 
 describe('KnowledgeBasePage · 态 2 库内文档表', () => {
-  it('渲染生命周期 tabs + 文档表格（R5 徽章/指标/操作）+ 任务表', () => {
-    renderPage('/pipeline/libraries/kb_prod')
+  it('渲染生命周期 tabs + 文档表格（R5 徽章/指标/操作）+ 任务表；:id 为 ref_key（provider::db::collection）', () => {
+    renderPage('/pipeline/libraries/' + encodeURIComponent('::default::kb_prod'))
     expect(screen.getByRole('heading', { name: 'kb_prod' })).toBeInTheDocument()
     // 生命周期 tab（全部/…/失败/已完成）
     for (const label of ['全部', '已解析', '已切块', '已嵌入', '已索引', '已构建图谱', '失败', '已完成']) {

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -65,7 +65,7 @@ const catalogPage = {
       type: 'llm',
       context_window: 131072,
       max_output_tokens: 16384,
-      cost: { input: 0.0000025, output: 0.00001 }, // per-token → $2.50 / $10.00 per 1M
+      cost: { input_per_1m: 2.5, output_per_1m: 10, cache_read_per_1m: 1.25 }, // 契约 R2：$/1M 单源直出
       supports_vision: true,
       supports_reasoning: false,
       supports_json_output: true,
@@ -88,9 +88,9 @@ return ({
   useListWebSearchConfigs: vi.fn(() => query({ items: [], total: 1, page: 1, size: 1 })),
   useListModels: vi.fn(() => query(catalogPage)),
   useListVectorStoreTypes: vi.fn(() => query([])),
-  listVectorStoreTypes: vi.fn(async () => ({ data: { data: [] } })),
+  listVectorStoreTypes: vi.fn(async () => ({ data: [] })),
   getListVectorStoreTypesQueryKey: vi.fn(() => ['/api/v1/vector-store-types']),
-  listModels: vi.fn(async () => ({ data: { data: catalogPage } })),
+  listModels: vi.fn(async () => ({ data: catalogPage })),
   getListModelsQueryKey: vi.fn((...rest: unknown[]) => ['/api/v1/models', ...rest]),
   useListModelProviders: vi.fn(() => query([])),
   useListCredentials: vi.fn(() => query({ items: [], total: 0, page: 1, size: 100 })),
@@ -115,7 +115,6 @@ return ({
   useCreateRerankConfig: mutation,
   useUpdateRerankConfig: mutation,
   useCreateVectorStore: mutation,
-  useListVectorStoreTypes: vi.fn(() => query([])),
   useCreateWebSearchConfig: mutation,
   useCreateGraphStore: mutation,
   useUpdateGraphStore: mutation,
@@ -158,10 +157,12 @@ describe('ConfigsPage', () => {
     }
   })
 
-  it('大模型表格：目录快照带出 $/1M 价格、能力中文胶囊与操作列', () => {
+  it('大模型表格：目录快照带出 $/1M 价格、能力中文胶囊与操作列', async () => {
     renderPage()
-    expect(screen.getByText('gpt-4o')).toBeInTheDocument()
-    // 价格：per-token 0.0000025 → $2.50/1M；输出 0.00001 → $10/1M
+    // 目录快照走 useStableQuery（SWR 异步落位），价格列异步出现
+    await screen.findByText('gpt-4o')
+    await waitFor(() => expect(screen.getByText('$2.5')).toBeInTheDocument())
+    // 价格：契约 R2 单源 $/1M 直出（input_per_1m=2.5 → $2.5；output_per_1m=10 → $10）
     expect(screen.getByText('$2.5')).toBeInTheDocument() // formatPricePerMillion: $2.5/1M
     expect(screen.getByText('$10')).toBeInTheDocument()
     // 能力胶囊（中文）

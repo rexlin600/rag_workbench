@@ -3,6 +3,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
+
 const retrievalBase = {
   retrieve_n: 24,
   top_k: 8,
@@ -22,10 +24,11 @@ const contextBase = {
 
 const presetsFixture = {
   data: [
-    { id: 11, name: '快速问答', description: '低延迟优先', enabled: true, is_current: false, retrieval_config: retrievalBase, context_config: contextBase, knowledge_base_ids: [1], created_at: '2026-10-01T00:00:00Z' },
-    { id: 12, name: '精准检索', description: '混合检索 + 重排序', enabled: true, is_current: false, retrieval_config: retrievalBase, context_config: contextBase, knowledge_base_ids: [2], created_at: '2026-10-01T00:00:00Z' },
-    { id: 13, name: '深度研究', description: '全局检索 + 图谱扩展 + 长上下文', enabled: true, is_current: true, retrieval_config: { ...retrievalBase, retrieval_mode: 'global' }, context_config: contextBase, knowledge_base_ids: [1, 2], created_at: '2026-10-01T00:00:00Z' },
-    { id: 14, name: '代码库问答', description: '仓库语料专用', enabled: false, is_current: false, retrieval_config: { ...retrievalBase, retrieval_mode: 'graph' }, context_config: contextBase, knowledge_base_ids: [], created_at: '2026-10-01T00:00:00Z' },
+    { id: 11, name: '快速问答', description: '低延迟优先', enabled: true, is_current: false, retrieval_config: retrievalBase, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
+    { id: 12, name: '精准检索', description: '混合检索 + 重排序', enabled: true, is_current: false, retrieval_config: retrievalBase, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
+    { id: 13, name: '深度研究', description: '全局检索 + 图谱扩展 + 长上下文', enabled: true, is_current: true, retrieval_config: { ...retrievalBase, retrieval_mode: 'global' }, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
+    { id: 14, name: '代码库问答', description: '仓库语料专用', enabled: false, is_current: false, retrieval_config: { ...retrievalBase, retrieval_mode: 'graph' }, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
+    { id: 15, name: '通用问答', description: '系统预置', enabled: true, is_current: false, is_system: true, retrieval_config: retrievalBase, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
   ],
 }
 
@@ -83,13 +86,28 @@ describe('PresetsPage', () => {
     expect(screen.getByText('代码库问答')).toBeInTheDocument()
     expect(screen.getAllByText('当前使用').length).toBe(1)
     expect(
-      screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '共 4 个模板 · 3 个启用'),
+      screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '共 5 个模板 · 4 个启用'),
     ).toBeInTheDocument()
     // 卡片指标：TopN 与重排模型
     expect(
       screen.getAllByText((_, el) => Boolean(el?.textContent?.includes('TopN 8'))).length,
     ).toBeGreaterThan(0)
     expect(screen.getAllByText(/重排/).length).toBeGreaterThan(0)
+    // 系统预置模版带「系统」徽章（fixture 共 5 行：4 自定义 + 1 系统）
+    expect(screen.getByText('系统')).toBeInTheDocument()
+  })
+
+  it('系统预置模版不可进入编辑（配置按钮禁用，点卡片提示）', async () => {
+    const { toast } = await import('sonner')
+    renderPage()
+
+    const buttons = screen.getAllByText('配置')
+    const systemBtn = buttons[buttons.length - 1] as HTMLButtonElement // 通用问答（系统）
+    expect(systemBtn).toBeDisabled()
+    // 点卡片主体：toast 提示而非打开抽屉
+    fireEvent.click(screen.getByText('通用问答'))
+    expect(screen.queryByText('模板配置')).not.toBeInTheDocument()
+    expect(toast.info).toHaveBeenCalledWith(expect.stringContaining('系统预置模版不可编辑'))
   })
 
   it('点击「配置」打开四节折叠抽屉并回填', () => {

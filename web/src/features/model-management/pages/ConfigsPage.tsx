@@ -46,7 +46,7 @@ import type {
   WebSearchConfigView,
 } from '@/api/generated/model'
 import { formatPricePerMillion } from '@/lib/format'
-import { extractCatalogCost, formatTokenCount, matchCatalogModel, providerLabel } from '../lib/catalog'
+import { formatTokenCount, matchCatalogModel, providerLabel } from '../lib/catalog'
 import {
   ModelMgmtModelConfigDrawer,
   embeddingRowToInitial,
@@ -379,7 +379,8 @@ function LlmTab({
           <tbody>
             {filtered.map((r) => {
               const catalog = matchCatalogModel(catalogModels, r.provider, r.model_name)
-              const cost = extractCatalogCost(catalog?.cost)
+              const inputPer1m = catalog?.cost?.input_per_1m ?? null
+              const outputPer1m = catalog?.cost?.output_per_1m ?? null
               return (
                 <tr key={r.id}>
                   <td>
@@ -406,8 +407,8 @@ function LlmTab({
                   </td>
                   <td className="num nowrap">{formatTokenCount(r.max_input_tokens ?? r.context_window ?? null)}</td>
                   <td className="num nowrap">{formatTokenCount(r.max_output_tokens ?? null)}</td>
-                  <td className="num">{formatPricePerMillion(cost.input)}</td>
-                  <td className="num">{formatPricePerMillion(cost.output)}</td>
+                  <td className="num">{formatPricePerMillion(inputPer1m)}</td>
+                  <td className="num">{formatPricePerMillion(outputPer1m)}</td>
                   <td>
                     <DefaultBadge on={r.id === firstEnabled} />
                   </td>
@@ -438,10 +439,10 @@ function LlmTab({
                                   kvs: [
                                     { k: '最大输入', v: formatTokenCount(r.max_input_tokens ?? r.context_window ?? null) },
                                     { k: '最大输出', v: formatTokenCount(r.max_output_tokens ?? null) },
-                                    { k: '输入价', v: formatPricePerMillion(cost.input) },
-                                    { k: '输出价', v: formatPricePerMillion(cost.output) },
+                                    { k: '输入价', v: formatPricePerMillion(inputPer1m) },
+                                    { k: '输出价', v: formatPricePerMillion(outputPer1m) },
                                   ],
-                                  costNote: '价格以 $/1M 展示；后端按 per-token 存储',
+                                  costNote: '价格 $/1M tokens（契约单源直出）',
                                   capabilityFlags: { vision: !!r.supports_vision, reasoning: !!r.supports_reasoning, json: !!(r.provider_extra as Record<string, unknown>)?.supports_json_output, func: !!r.supports_function },
                                   params: Object.keys(r.default_parameters ?? {}),
                                 }
@@ -585,7 +586,7 @@ function EmbeddingTab({
           <tbody>
             {filtered.map((r: EmbeddingConfigView) => {
               const catalog = matchCatalogModel(catalogModels, r.provider, r.model_name)
-              const cost = extractCatalogCost(catalog?.cost)
+              const inputPer1m = catalog?.cost?.input_per_1m ?? null
               return (
                 <tr key={r.id}>
                   <td>
@@ -599,7 +600,7 @@ function EmbeddingTab({
                   </td>
                   <td className="num">{r.dimensions?.length ? r.dimensions.join(' / ') : '—'}</td>
                   <td className="num nowrap">{formatTokenCount(r.max_input_length ?? null)}</td>
-                  <td className="num">{formatPricePerMillion(cost.input)}</td>
+                  <td className="num">{formatPricePerMillion(inputPer1m)}</td>
                   <td>
                     <ModelMgmtPill cls="cyan" mono>
                       向量化
@@ -627,9 +628,9 @@ function EmbeddingTab({
                               kvs: [
                                 { k: '维度', v: r.dimensions?.[0] != null ? String(r.dimensions[0]) : '—' },
                                 { k: '最大输入', v: formatTokenCount(r.max_input_length ?? null) },
-                                { k: '输入价', v: formatPricePerMillion(cost.input) },
+                                { k: '输入价', v: formatPricePerMillion(inputPer1m) },
                               ],
-                              costNote: '价格以 $/1M 展示；后端按 per-token 存储',
+                              costNote: '价格 $/1M tokens（契约单源直出）',
                               params: ['dimensions', 'encoding_format'],
                             },
                           )
@@ -745,7 +746,7 @@ function RerankTab({
           <tbody>
             {filtered.map((r: RerankConfigView) => {
               const catalog = matchCatalogModel(catalogModels, r.provider, r.model_name)
-              const cost = extractCatalogCost(catalog?.cost)
+              const inputPer1m = catalog?.cost?.input_per_1m ?? null
               return (
                 <tr key={r.id}>
                   <td>
@@ -758,7 +759,7 @@ function RerankTab({
                     </div>
                   </td>
                   <td className="num">{r.parameters?.top_n != null ? String(r.parameters.top_n) : '—'}</td>
-                  <td className="num">{formatPricePerMillion(cost.input)}</td>
+                  <td className="num">{formatPricePerMillion(inputPer1m)}</td>
                   <td className="num nowrap">—</td>
                   <td>
                     <ModelMgmtPill cls="rose" mono>
@@ -786,10 +787,10 @@ function RerankTab({
                               from: catalog ? '来自目录快照' : '本地配置（目录无命中）',
                               kvs: [
                                 { k: '默认 top_n', v: r.parameters?.top_n != null ? String(r.parameters.top_n) : '—' },
-                                { k: '输入价', v: formatPricePerMillion(cost.input) },
+                                { k: '输入价', v: formatPricePerMillion(inputPer1m) },
                                 { k: '最大输入', v: '—' },
                               ],
-                              costNote: '价格以 $/1M 展示；后端按 per-token 存储',
+                              costNote: '价格 $/1M tokens（契约单源直出）',
                               params: ['top_n', 'return_documents'],
                             },
                           )

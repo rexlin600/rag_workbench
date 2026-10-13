@@ -97,8 +97,8 @@ const relations = [
 ]
 
 const vocabulary = [
-  { id: 1, kind: 'entity', label: '技术', origin: 'manual', enabled: true, status: 'promoted' },
-  { id: 2, kind: 'entity', label: '产品', origin: 'manual', enabled: true, status: 'promoted' },
+  { id: 1, kind: 'entity', label: '技术', origin: 'manual', enabled: true, status: 'promoted', display_config: { color: '#0ea5e9', shape: 'rect' } },
+  { id: 2, kind: 'entity', label: '产品', origin: 'manual', enabled: true, status: 'promoted', display_config: { color: '#22c55e', shape: 'circle' } },
   { id: 3, kind: 'relation', label: '对比', origin: 'observed', enabled: true, status: 'observed' },
 ]
 

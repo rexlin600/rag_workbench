@@ -1,5 +1,5 @@
 /** RunsPage 渲染测试：13 列大表（完成态数值 / 运行态 null → —）、模式 Tab、过滤器、待排期按钮。 */
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
@@ -12,6 +12,7 @@ vi.mock('@/api/generated/eval/eval', () => ({
   useCreateEvalRun: vi.fn(),
   useDeleteEvalRun: vi.fn(),
   useRetryEvalRun: vi.fn(),
+  useCancelEvalRun: vi.fn(),
 }))
 vi.mock('@/api/generated/model-management/model-management', () => ({
   useListLlmConfigs: vi.fn(),
@@ -74,7 +75,7 @@ describe('RunsPage', () => {
     vi.mocked(evalApi.useListEvalRuns).mockReturnValue(queryOf(runsPage) as never)
     vi.mocked(evalApi.useGetEvalRun).mockReturnValue(queryOf({ data: null }) as never)
     vi.mocked(evalApi.useListEvalRunItems).mockReturnValue(queryOf({ data: { items: [], total: 0, page: 1, size: 10 } }) as never)
-    for (const m of [evalApi.useCreateEvalRun, evalApi.useDeleteEvalRun, evalApi.useRetryEvalRun]) {
+    for (const m of [evalApi.useCreateEvalRun, evalApi.useDeleteEvalRun, evalApi.useRetryEvalRun, evalApi.useCancelEvalRun]) {
       vi.mocked(m).mockReturnValue(mutationOf() as never)
     }
     vi.mocked(evalApi.useListEvalSets).mockReturnValue(queryOf({ data: { items: [], total: 0, page: 1, size: 100 } }) as never)
@@ -103,7 +104,29 @@ describe('RunsPage', () => {
     expect(screen.getByPlaceholderText('搜索任务名称 / 数据集 / run-id')).toBeInTheDocument()
     expect(screen.getByText('导出 CSV · 待排期')).toBeDisabled()
     expect(screen.getByText('数据集管理 →')).toBeInTheDocument()
-    // 终止按钮置灰（契约暂无 cancel 接口）
-    expect(screen.getAllByTitle(/终止接口待排期/).length).toBeGreaterThan(0)
+    // 终止按钮（契约 R2：POST /eval/runs/{id}/cancel）：运行中可点，终态禁用
+    expect(screen.getByTitle('终止该评测任务（题间生效）')).toBeInTheDocument()
+    expect(screen.getByTitle('任务已结束')).toBeInTheDocument()
+  })
+
+  it('运行中点「终止」调用 cancelEvalRun 并 invalidate 列表', async () => {
+    vi.mocked(evalApi.useListEvalRuns).mockReturnValue(queryOf(runsPage) as never)
+    vi.mocked(evalApi.useGetEvalRun).mockReturnValue(queryOf({ data: null }) as never)
+    vi.mocked(evalApi.useListEvalRunItems).mockReturnValue(queryOf({ data: { items: [], total: 0, page: 1, size: 10 } }) as never)
+    for (const m of [evalApi.useCreateEvalRun, evalApi.useDeleteEvalRun, evalApi.useRetryEvalRun]) {
+      vi.mocked(m).mockReturnValue(mutationOf() as never)
+    }
+    const cancelMutate = vi.fn().mockResolvedValue(undefined)
+    vi.mocked(evalApi.useCancelEvalRun).mockReturnValue({ mutateAsync: cancelMutate, isPending: false } as never)
+    vi.mocked(evalApi.useListEvalSets).mockReturnValue(queryOf({ data: { items: [], total: 0, page: 1, size: 100 } }) as never)
+    vi.mocked(useListLlmConfigs).mockReturnValue(queryOf({ data: { items: [], total: 0, page: 1, size: 100 } }) as never)
+    vi.mocked(useListVectorCollections).mockReturnValue(queryOf({ data: { items: [], total: 0, page: 1, size: 100 } }) as never)
+    vi.mocked(useGetQaConfig).mockReturnValue(queryOf({ data: null }) as never)
+
+    renderPage()
+
+    fireEvent.click(screen.getByTitle('终止该评测任务（题间生效）'))
+    await waitFor(() => expect(cancelMutate).toHaveBeenCalledTimes(1))
+    expect(cancelMutate).toHaveBeenCalledWith({ runId: 1046 })
   })
 })

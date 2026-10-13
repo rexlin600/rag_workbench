@@ -76,7 +76,6 @@ export function EventLog() {
   const pickLevel = (next: LevelFilter) => {
     setLevel(next)
     setPage(1)
-    setMenuOpen(false)
   }
 
   return (

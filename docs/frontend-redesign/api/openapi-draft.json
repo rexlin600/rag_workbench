@@ -6558,7 +6558,8 @@
           "is_current",
           "retrieval_config",
           "context_config",
-          "created_at"
+          "created_at",
+          "is_system"
         ],
         "properties": {
           "id": {
@@ -6583,6 +6584,10 @@
           "is_current": {
             "type": "boolean",
             "description": "是否当前模版（全局唯一；切换走 PATCH）"
+          },
+          "is_system": {
+            "type": "boolean",
+            "description": "系统预置模版（不可编辑/删除，仅可切换为当前模版）"
           },
           "retrieval_config": {
             "$ref": "#/components/schemas/PresetRetrievalConfig"

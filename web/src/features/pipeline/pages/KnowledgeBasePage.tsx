@@ -49,6 +49,13 @@ import {
 } from '@/features/pipeline/constants'
 import '@/features/pipeline/pipeline.css'
 
+
+/** LibraryRef → ref_key（provider::db::collection；空 provider/db 收敛为内置 pgvector）。 */
+const DEFAULT_REF = { provider: '', db: 'default' }
+function refKeyOf(r: { provider?: string; db?: string; collection: string }): string {
+  return `${r.provider ?? ''}::${r.db ?? ''}::${r.collection}`
+}
+
 /** 知识库页（原型 knowledge-base.html 两态）：
  * 态 1 /pipeline/libraries —— 库卡片网格（vector collection 为主键，12/页）；
  * 态 2 /pipeline/libraries/:id —— 库内文档分页表格（16/页，R5 到达态 + 瞬时执行中覆盖）。
@@ -56,9 +63,8 @@ import '@/features/pipeline/pipeline.css'
  * 契约口径（contract-first，迭代 3 联调校准）：
  * - 「知识库」= vector collection；态 1 经 useListVectorCollections 取列表，
  *   provider/db 由 /vector/stores 首个实例解析（兜底 milvus/default）。
- * - :id 传 collection 名称。DocumentStatus.library_id 为数字而 collection 无数字
- *   主键 —— id 可解析为数字时走服务端 library_id 过滤（16/页服务端分页），
- *   否则拉全量（≤100）按 collection 名称客户端过滤 + 前端分页。
+ * - :id 传 ref_key（provider::db::collection，契约 R2 LibraryRef 组合标识）；
+ *   文档列表按 provider/db/collection 三 query 服务端过滤（16/页服务端分页）。
  * - 卡片统计（文档/分块/实体）契约无 per-collection 聚合端点，前端按
  *   DocumentStatus.collection 聚合最近 100 条文档。 */
 export function Component() {
@@ -460,9 +466,12 @@ function LibraryDocsView({ libId }: { libId: string }) {
   const navigate = useNavigate()
   const { theme, toggle } = useTheme()
 
-  const libraryName = decodeURIComponent(libId)
-  // 契约缺口：library_id 为数字而态 1 主键是 collection 名称 —— 见文件头注释
-  const numericId = /^\d+$/.test(libraryName) ? Number(libraryName) : undefined
+  // 态 2 :id = ref_key（provider::db::collection）；旧 collection-only 链接兜底为内置 pgvector
+  const rawKey = decodeURIComponent(libId)
+  const parts = rawKey.split('::')
+  const [refProvider, refDb, refCollection] =
+    parts.length === 3 ? parts : ([DEFAULT_REF.provider, DEFAULT_REF.db, rawKey] as const)
+  const libraryName = refCollection
 
   const [filter, setFilter] = useState<LifecycleFilter>('all')
   const [page, setPage] = useState(1)
@@ -473,9 +482,8 @@ function LibraryDocsView({ libId }: { libId: string }) {
   const [activeFlag, setActiveFlag] = useState(false)
   const poll = useJobPolling(activeFlag)
 
-  const serverPaged = numericId != null
   const docsQuery = useListPipelineDocuments(
-    serverPaged ? { page, size: pageSize, library_id: numericId } : { page: 1, size: 100 },
+    { page, size: pageSize, provider: refProvider, db: refDb, collection: refCollection },
     { query: { refetchInterval: poll } },
   )
   const allDocs = asDocuments(docsQuery.data?.data?.items as unknown[] | undefined)
@@ -490,12 +498,10 @@ function LibraryDocsView({ libId }: { libId: string }) {
     setActiveFlag(anyDocActive || anyJobActive)
   }, [anyDocActive, anyJobActive])
 
-  // 名称模式：按 collection 客户端过滤 + 前端分页；数字模式：服务端分页
-  const libraryDocs = serverPaged ? allDocs : allDocs.filter((d) => d.collection === libraryName)
-  const docsTotal = serverPaged ? (docsQuery.data?.data?.total ?? 0) : libraryDocs.length
-  const pageDocs = serverPaged
-    ? allDocs
-    : libraryDocs.slice((page - 1) * pageSize, page * pageSize)
+  // 服务端按 provider/db/collection 过滤 + 分页
+  const libraryDocs = allDocs
+  const docsTotal = docsQuery.data?.data?.total ?? libraryDocs.length
+  const pageDocs = libraryDocs
 
   const visible = pageDocs.filter((d) => lifecycleMatch(d, filter))
   const counts = Object.fromEntries(
@@ -550,7 +556,7 @@ function LibraryDocsView({ libId }: { libId: string }) {
                 className={cn('tab', filter === tab.key && 'active')}
                 onClick={() => {
                   setFilter(tab.key)
-                  if (!serverPaged) setPage(1)
+                  setPage(1)
                 }}
               >
                 {tab.label}
@@ -595,11 +601,9 @@ function LibraryDocsView({ libId }: { libId: string }) {
                     <td className="num">{doc.vector_count || <span className="muted">—</span>}</td>
                     <td className="num">{doc.entity_count || <span className="muted">—</span>}</td>
                     <td className="coll">
-                      {doc.collection ? (
-                        <span className="mono">{doc.collection}</span>
-                      ) : (
-                        <span className="muted">—</span>
-                      )}
+                      <span className="mono" title={doc.library ? refKeyOf(doc.library) : undefined}>
+                        {doc.library?.collection ?? doc.collection ?? '—'}
+                      </span>
                     </td>
                     <td className="num nowrap">{formatDate(doc.created_at)}</td>
                     <td className="ops">
@@ -669,7 +673,7 @@ function LibraryDocsView({ libId }: { libId: string }) {
             </span>
           </div>
           <div className="card-b">
-            <PipelineJobTable jobs={jobs} documentId={numericId} />
+            <PipelineJobTable jobs={jobs} />
           </div>
         </section>
       </main>
@@ -678,7 +682,7 @@ function LibraryDocsView({ libId }: { libId: string }) {
         open={uploadOpen}
         onClose={() => setUploadOpen(false)}
         libraryName={libraryName}
-        libraryId={numericId}
+        libraryRef={{ provider: refProvider, db: refDb, collection: refCollection }}
       />
       <PipelineRerunDrawer
         open={rerunDoc != null}

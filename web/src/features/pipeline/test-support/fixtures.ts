@@ -34,7 +34,7 @@ export const makeDoc = (over: Partial<DocumentStatus> = {}): DocumentStatus => (
   vector_count: 438,
   entity_count: 512,
   collection: 'kb_prod',
-  library_id: 1,
+  library: { provider: '', db: 'default', collection: 'kb_prod' },
   created_at: '2026-10-08T06:22:00Z',
   active_job_id: null,
   active_stage: null,

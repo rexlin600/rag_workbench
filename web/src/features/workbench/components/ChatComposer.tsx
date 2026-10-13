@@ -8,6 +8,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import type { LibraryRef } from '@/api/generated/model'
 
 export type ReasoningEffort = 'off' | 'minimal' | 'low' | 'medium' | 'high'
 
@@ -29,8 +30,8 @@ export interface ComposerModelOption {
 }
 
 export interface ComposerKbOption {
-  /** studio_collection_metadata.id */
-  id: number
+  /** LibraryRef 三元组（QaAnswerRequest.libraries 项；匹配 studio_collection_metadata） */
+  ref: { provider: string; db: string; collection: string }
   name: string
   /** 能力位（kb_filter 过滤用） */
   hybrid: boolean
@@ -52,8 +53,8 @@ export interface ChatComposerProps {
   effort: ReasoningEffort
   onEffortChange: (effort: ReasoningEffort) => void
   kbOptions: ComposerKbOption[]
-  libraryIds: number[]
-  onLibraryIdsChange: (ids: number[]) => void
+  libraryRefs: LibraryRef[]
+  onLibraryRefsChange: (refs: LibraryRef[]) => void
 }
 
 /** 底部输入区：Enter 发送 · Shift+Enter 换行；左下预设下拉，右下模型与思考强度合并下拉。 */
@@ -154,29 +155,31 @@ export function ChatComposer(props: ChatComposerProps) {
             style={{ width: 170, height: 28, fontSize: 10.5 }}
             value=""
             onChange={(e) => {
-              const id = Number(e.target.value)
-              if (id && !props.libraryIds.includes(id)) props.onLibraryIdsChange([...props.libraryIds, id])
+              const ref = props.kbOptions.find((kb) => kb.ref.collection === e.target.value)?.ref
+              if (ref && !props.libraryRefs.some((r) => r.collection === ref.collection && r.provider === ref.provider && r.db === ref.db)) {
+                props.onLibraryRefsChange([...props.libraryRefs, ref])
+              }
             }}
             disabled={props.kbOptions.length === 0}
           >
-            <option value="">{props.libraryIds.length ? `已选 ${props.libraryIds.length} 个知识库` : '选择知识库…'}</option>
+            <option value="">{props.libraryRefs.length ? `已选 ${props.libraryRefs.length} 个知识库` : '选择知识库…'}</option>
             {props.kbOptions
-              .filter((kb) => !props.libraryIds.includes(kb.id))
+              .filter((kb) => !props.libraryRefs.some((r) => r.collection === kb.ref.collection && r.provider === kb.ref.provider && r.db === kb.ref.db))
               .map((kb) => (
-                <option key={kb.id} value={String(kb.id)}>
+                <option key={`${kb.ref.provider}::${kb.ref.db}::${kb.ref.collection}`} value={kb.ref.collection}>
                   {kb.name}
                   {kb.hybrid ? ' · 混合' : ''}
                   {kb.graph ? ' · 图谱' : ''}
                 </option>
               ))}
           </select>
-          {props.libraryIds.length > 0 && (
+          {props.libraryRefs.length > 0 && (
             <button
               type="button"
               className="btn icon sm ghost"
               title="清空已选知识库"
               aria-label="清空已选知识库"
-              onClick={() => props.onLibraryIdsChange([])}
+              onClick={() => props.onLibraryRefsChange([])}
             >
               <X className="ic-sm ic" />
             </button>
@@ -264,7 +267,7 @@ export function ChatComposer(props: ChatComposerProps) {
               思考 {effortLabel(props.effort)}
             </span>
             <span>·</span>
-            <span>{props.libraryIds.length} 个知识库</span>
+            <span>{props.libraryRefs.length} 个知识库</span>
           </span>
           <span className="nowrap">/ 命令 · @ 文档 · ⏎ 发送</span>
         </span>

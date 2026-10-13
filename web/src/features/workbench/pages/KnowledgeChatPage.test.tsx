@@ -45,7 +45,7 @@ const presetBase = {
     parent_window_tokens: 600,
     parent_max_tokens: 8000,
   },
-  knowledge_base_ids: [1, 2],
+  kb_filter: null,
   created_at: '2026-10-01T00:00:00Z',
 }
 
@@ -85,7 +85,7 @@ vi.mock('@/api/generated/model-management/model-management', () => ({
 vi.mock('@/api/generated/pipeline/pipeline', () => ({
   getListVectorCollectionsQueryOptions: vi.fn(() => ({
     queryKey: ['collections'],
-    queryFn: async () => ({ data: { items: [{ id: 3, name: 'news_kb', enable_hybrid_search: true }] } }),
+    queryFn: async () => ({ data: { items: [{ name: 'news_kb', enable_hybrid_search: true }] } }),
   })),
 }))
 
@@ -148,12 +148,12 @@ describe('KnowledgeChatPage', () => {
     })
     renderPage()
 
-    // 先选择知识库（模板不再绑定具体库，请求需携带 library_ids）
+    // 先选择知识库（契约 R2：请求携带 libraries = LibraryRef 三元组）
     const kbSelect = (await screen.findByLabelText('知识库')) as HTMLSelectElement
     await waitFor(() => {
-      expect(Array.from(kbSelect.options).some((o) => o.value === '3')).toBe(true)
+      expect(Array.from(kbSelect.options).some((o) => o.value === 'news_kb')).toBe(true)
     })
-    fireEvent.change(kbSelect, { target: { value: '3' } })
+    fireEvent.change(kbSelect, { target: { value: 'news_kb' } })
 
     const textarea = screen.getByPlaceholderText(/输入问题/)
     fireEvent.change(textarea, { target: { value: 'LightRAG 与 GraphRAG 的成本差异？' } })
@@ -171,7 +171,7 @@ describe('KnowledgeChatPage', () => {
       session_id: 9,
       preset_id: 11,
       model_key: 'openai/gpt-4o',
-      library_ids: [3],
+      libraries: [{ provider: 'milvus', db: 'default', collection: 'news_kb' }],
     })
     expect(body!.runtime_overrides).toBeUndefined()
 

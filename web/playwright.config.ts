@@ -12,12 +12,12 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? 'github' : 'list',
   use: {
-    baseURL: 'http://127.0.0.1:9998',
+    baseURL: 'http://localhost:9998',
     trace: 'retain-on-failure',
   },
   webServer: {
     command: 'npm run dev -- --port 9998 --strictPort',
-    url: 'http://127.0.0.1:9998',
+    url: 'http://localhost:9998',
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
   },

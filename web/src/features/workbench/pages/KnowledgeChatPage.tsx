@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router'
 import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Download, Moon, PanelLeft, Pencil, Settings2 } from 'lucide-react'
-import type { Citation, Preset, Session } from '@/api/generated/model'
+import type { Citation, LibraryRef, Preset, Session } from '@/api/generated/model'
 import {
   getGetSessionQueryKey,
   getListSessionsQueryKey,
@@ -96,10 +96,10 @@ export function Component() {
   const [modelKey, setModelKey] = useState<string | undefined>(undefined)
   const [effort, setEffort] = useState<ReasoningEffort>('off')
 
-  // ── 知识库选择（WeKnora 口径：会话选库，模板只约束能力位） ──
-  const [libraryIds, setLibraryIds] = useState<number[]>([])
+  // ── 知识库选择（契约 R2：QaAnswerRequest.libraries = LibraryRef[]，三元组匹配 studio_collection_metadata） ──
+  const [libraryRefs, setLibraryRefs] = useState<LibraryRef[]>([])
   const storesQuery = useListVectorStores({ page: 1, size: 50 })
-  const stores = storesQuery.data?.data.items ?? []
+  const stores = useMemo(() => storesQuery.data?.data.items ?? [], [storesQuery.data])
   const collectionQueries = useQueries({
     queries: stores
       .filter((st) => st.provider && st.vector_db_name)
@@ -107,18 +107,23 @@ export function Component() {
   })
   const kbOptions = useMemo(
     () =>
-      collectionQueries.flatMap((q) => {
+      collectionQueries.flatMap((q, i) => {
         const items = (q.data?.data?.items ?? []) as unknown as Array<Record<string, unknown>>
+        const store = stores[i]
         return items
           .map((c) => ({
-            id: typeof c.id === 'number' ? c.id : undefined,
+            ref: {
+              provider: store?.provider ?? '',
+              db: store?.vector_db_name ?? '',
+              collection: String(c.name ?? ''),
+            } satisfies LibraryRef,
             name: String(c.name ?? ''),
             hybrid: Boolean(c.enable_hybrid_search),
             graph: Boolean(c.graph_built),
           }))
-          .filter((c): c is { id: number; name: string; hybrid: boolean; graph: boolean } => c.id != null)
+          .filter((c) => c.name !== '')
       }),
-    [collectionQueries],
+    [collectionQueries, stores],
   )
 
   useEffect(() => {
@@ -199,7 +204,7 @@ export function Component() {
       return
     }
     if (liveRef.current) return
-    if (libraryIds.length === 0) {
+    if (libraryRefs.length === 0) {
       toast.error('请先在底部工具栏选择要检索的知识库')
       return
     }
@@ -240,7 +245,7 @@ export function Component() {
       {
         question: text,
         session_id: sid,
-        library_ids: libraryIds,
+        libraries: libraryRefs,
         ...(presetId != null ? { preset_id: presetId } : {}),
         ...(modelKey != null ? { model_key: modelKey } : {}),
         ...(effort !== 'off' ? { runtime_overrides: { reasoning_effort: effort } } : {}),
@@ -620,8 +625,8 @@ export function Component() {
               effort={effort}
               onEffortChange={setEffort}
               kbOptions={selectableKbs}
-              libraryIds={libraryIds}
-              onLibraryIdsChange={setLibraryIds}
+              libraryRefs={libraryRefs}
+              onLibraryRefsChange={setLibraryRefs}
             />
           </section>
 

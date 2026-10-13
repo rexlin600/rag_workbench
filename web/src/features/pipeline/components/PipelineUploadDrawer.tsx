@@ -2,7 +2,7 @@ import { GitFork, Info, Play, Upload } from 'lucide-react'
 import { useRef, useState, type DragEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import type { ChunkPreviewResult, FileUploadResult } from '@/api/generated/model'
+import type { ChunkPreviewResult, FileUploadResult, LibraryRef } from '@/api/generated/model'
 import {
   getListPipelineDocumentsQueryKey,
   getListPipelineJobsQueryKey,
@@ -41,12 +41,13 @@ export function PipelineUploadDrawer({
   open,
   onClose,
   libraryName,
-  libraryId,
+  libraryRef,
 }: {
   open: boolean
   onClose: () => void
   libraryName: string
-  libraryId?: number
+  /** 组合库标识（契约 R2：LibraryRef 三元组替代 library_id） */
+  libraryRef?: LibraryRef
 }) {
   const queryClient = useQueryClient()
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -99,7 +100,7 @@ export function PipelineUploadDrawer({
     setUpload(null)
     setPreview(null)
     uploadMutation.mutate(
-      { data: { file: picked, library_id: libraryId } },
+      { data: { file: picked, library: libraryRef } },
       {
         onSuccess: (res) => setUpload(res.data),
         onError: () => setUpload(null),
@@ -146,7 +147,7 @@ export function PipelineUploadDrawer({
           params: {
             file_id: upload.file_id,
             library: libraryName,
-            library_id: libraryId,
+            library_ref: libraryRef,
             loader: config.parser.loader || undefined,
             language: config.parser.language,
             ocr: config.parser.ocr,

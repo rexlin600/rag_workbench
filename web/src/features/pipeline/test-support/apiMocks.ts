@@ -32,9 +32,9 @@ export function pipelineApiMock(over: PipelineApiMockOverrides = {}) {
     useListLoaderFileTypes: vi.fn(() => q(['pdf', 'docx', 'md'])),
     useListChunkStrategies: vi.fn(() => q({ items: [{ strategy_code: 'recursive', display_name: '递归字符', class_path: 'x' }], total: 1, page: 1, size: 100 })),
     /* R2-D 数据层 SWR（useStableQuery 直连 fetcher + queryKey） */
-    listLoaders: vi.fn(async () => q({ items: [{ loader_code: 'mineru', display_name: 'MinerU', class_path: 'x' }], total: 1, page: 1, size: 100 })),
+    listLoaders: vi.fn(async () => ({ data: { data: { items: [{ loader_code: 'mineru', display_name: 'MinerU', class_path: 'x' }], total: 1, page: 1, size: 100 } } })),
     getListLoadersQueryKey: vi.fn((...rest: unknown[]) => ['/api/v1/loaders', ...rest]),
-    listChunkStrategies: vi.fn(async () => q({ items: [{ strategy_code: 'recursive', display_name: '递归字符', class_path: 'x' }], total: 1, page: 1, size: 100 })),
+    listChunkStrategies: vi.fn(async () => ({ data: { data: { items: [{ strategy_code: 'recursive', display_name: '递归字符', class_path: 'x' }], total: 1, page: 1, size: 100 } } })),
     getListChunkStrategiesQueryKey: vi.fn((...rest: unknown[]) => ['/api/v1/chunk-strategies', ...rest]),
     /* mutations */
     useCreatePipelineJob: vi.fn(() => idleMutation()),
@@ -56,7 +56,7 @@ export function pipelineApiMock(over: PipelineApiMockOverrides = {}) {
 export function modelMgmtApiMock() {
   return {
     /* R2-D 数据层 SWR（useStableQuery 直连 fetcher + queryKey） */
-    listModels: vi.fn(async () => q({ items: [], total: 0, page: 1, size: 100 })),
+    listModels: vi.fn(async () => ({ data: { data: { items: [], total: 0, page: 1, size: 100 } } })),
     getListModelsQueryKey: vi.fn((...rest: unknown[]) => ['/api/v1/models', ...rest]),
     useListVectorStores: vi.fn(() =>
       q({

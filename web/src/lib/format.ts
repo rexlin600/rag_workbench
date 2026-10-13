@@ -1,15 +1,14 @@
 /** 数字/价格/时长/相对时间格式化（方案 A lib/format.ts）。
- * 价格口径（总览 §3.2 P0）：目录存 per-token，展示换算 $/1M tokens。 */
+ * 价格口径（契约 R2）：目录 cost 为 $/1M tokens 单源直出，无换算。 */
 
 export function formatNumber(value: number | null | undefined, digits = 2): string {
   if (value === null || value === undefined || Number.isNaN(value)) return '—'
   return value.toLocaleString('zh-CN', { maximumFractionDigits: digits })
 }
 
-/** per-token 单价 → $/1M tokens 展示。 */
-export function formatPricePerMillion(perToken: number | null | undefined): string {
-  if (perToken === null || perToken === undefined) return '—'
-  const perMillion = perToken * 1_000_000
+/** $/1M tokens 单价直出展示（契约 R2 CatalogModelCost 口径）。 */
+export function formatPricePerMillion(perMillion: number | null | undefined): string {
+  if (perMillion === null || perMillion === undefined) return '—'
   if (perMillion === 0) return '$0'
   if (perMillion < 0.01) return `<$0.01`
   return `$${perMillion.toLocaleString('en-US', { maximumFractionDigits: 2 })}`

@@ -6,28 +6,7 @@ export interface TypeStyle {
   shape: 'circle' | 'rect'
 }
 
-/** 类型样式持久化（契约无颜色/形状字段，前端配置随 localStorage 记忆）。 */
-const STYLE_KEY = 'grwb-graph-type-style'
-
-export function loadTypeStyles(): Record<string, TypeStyle> {
-  try {
-    const raw = localStorage.getItem(STYLE_KEY)
-    if (!raw) return {}
-    const parsed: unknown = JSON.parse(raw)
-    if (parsed && typeof parsed === 'object') return parsed as Record<string, TypeStyle>
-  } catch {
-    /* 隐私模式 / 坏数据忽略 */
-  }
-  return {}
-}
-
-export function saveTypeStyles(map: Record<string, TypeStyle>): void {
-  try {
-    localStorage.setItem(STYLE_KEY, JSON.stringify(map))
-  } catch {
-    /* 隐私模式忽略 */
-  }
-}
+/** 类型样式来源（契约 R2 P1-10）：词表 GraphVocabularyItem.display_config 后端字段，默认色兜底。 */
 
 /** 读取语义 token 当前主题下的值。 */
 export function cssVar(name: string): string {
