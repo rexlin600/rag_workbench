@@ -301,6 +301,8 @@ INSERT INTO public.cfg_web_search_config (id, provider, provider_display_name, c
 
 INSERT INTO public.cfg_web_search_config (id, provider, provider_display_name, config_name, api_key_env, base_url, parameters, is_enabled, description, created_at, updated_at, deleted_flag) VALUES (5, 'Bailian', '阿里云百炼 (IQS)', '阿里云 IQS 默认', 'BAILIAN_IQS_API_KEY', 'https://cloud-iqs.aliyuncs.com/search/genericSearch', '{"timeRange": "NoLimit"}', false, '阿里云百炼 IQS 通用搜索 - 阿里云提供的企业级 Web搜索能力，适合生产环境', '2026-01-01 08:00:00', '2026-01-01 08:00:00', false);
 
+INSERT INTO public.db_schema_version (version, updated_at) VALUES (1, '2026-10-10 09:40:57.270894+08');
+
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at) VALUES (16, '', 'entity', '机构部门', '组织的内设机构或下属单位', '["外交部", "国家发改委"]', '[]', '[]', 'preset', false, false, 'news', false, 16, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
 
 INSERT INTO public.graph_schema_type (id, collection_name, kind, label, description, examples, source_hint, target_hint, origin, enabled, deleted_flag, pack, required, sort_order, created_at, updated_at) VALUES (17, '', 'entity', '政策法规', '政策、法规、通知、意见', '["《关于促进民营经济发展壮大的意见》"]', '[]', '[]', 'preset', false, false, 'news', false, 17, '2026-09-24 23:38:52.924705', '2026-09-29 14:27:38.902092');
@@ -564,6 +566,7 @@ SELECT setval(pg_get_serial_sequence('public.cfg_prompt_template', 'id'), COALES
 SELECT setval(pg_get_serial_sequence('public.cfg_rerank_config', 'id'), COALESCE((SELECT MAX(id) FROM public.cfg_rerank_config), 1), true);
 SELECT setval(pg_get_serial_sequence('public.cfg_vector_database', 'id'), COALESCE((SELECT MAX(id) FROM public.cfg_vector_database), 1), true);
 SELECT setval(pg_get_serial_sequence('public.cfg_web_search_config', 'id'), COALESCE((SELECT MAX(id) FROM public.cfg_web_search_config), 1), true);
+SELECT setval(pg_get_serial_sequence('public.db_schema_version', 'id'), COALESCE((SELECT MAX(id) FROM public.db_schema_version), 1), true);
 SELECT setval(pg_get_serial_sequence('public.graph_schema_type', 'id'), COALESCE((SELECT MAX(id) FROM public.graph_schema_type), 1), true);
 SELECT setval(pg_get_serial_sequence('public.rag_qa_config_defaults', 'id'), COALESCE((SELECT MAX(id) FROM public.rag_qa_config_defaults), 1), true);
 SELECT setval(pg_get_serial_sequence('public.studio_chunking_strategies', 'id'), COALESCE((SELECT MAX(id) FROM public.studio_chunking_strategies), 1), true);
