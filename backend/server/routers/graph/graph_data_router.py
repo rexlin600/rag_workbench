@@ -199,19 +199,44 @@ async def listGraphEntities(
     graph_id: str | None = Query(None, description="图作用域"),
     graph_store: str = Query("neo4j"),
 ) -> GraphEntityPage:
-    """实体检索：q 命中 name/aliases（后端 CONTAINS/包含匹配），缺省时全量快照分页。"""
+    """实体检索：q 命中 name/aliases（后端 CONTAINS/包含匹配），缺省时存储层分页。"""
     adapter = _adapter(graph_store)
     fetch_limit = min(max(paging.offset + paging.size, _EDGE_BUDGET_MIN), _SEARCH_FETCH_CAP)
     try:
-        entities = await asyncio.to_thread(
-            _collect_entities, adapter, graph_id=graph_id, q=q, fetch_limit=fetch_limit
-        )
+        if q:
+            entities = await asyncio.to_thread(
+                _collect_entities, adapter, graph_id=graph_id, q=q, fetch_limit=fetch_limit
+            )
+            total = len(entities)
+            items = entities[paging.offset : paging.offset + paging.size]
+        else:
+            # 无 q：存储层 SKIP/LIMIT 分页（2 万+ 实体图避免全量快照）
+            scopes = [graph_id] if graph_id else _known_graph_scopes()
+            all_items: list = []
+            total = 0
+            for scope in scopes:
+                try:
+                    page_items, scope_total = await asyncio.to_thread(
+                        adapter.list_entities_page,
+                        scope,
+                        paging.offset,
+                        paging.size,
+                    )
+                except NotImplementedError:
+                    page_items = await asyncio.to_thread(
+                        _collect_entities, adapter, graph_id=scope, q=None, fetch_limit=fetch_limit
+                    )
+                    scope_total = len(page_items)
+                except Exception as e:
+                    logger.warning("[图谱纠偏] 实体分页失败 scope=%s: %s", scope, e)
+                    continue
+                all_items.extend(page_items)
+                total += scope_total
+            items = all_items[: paging.size]
     except Exception as e:
         logger.error("[图谱纠偏] 实体检索失败 错误=%s", e)
         raise _store_error("entity search") from None
 
-    total = len(entities)
-    items = entities[paging.offset : paging.offset + paging.size]
     return GraphEntityPage(
         items=[_entity_to_model(e) for e in items],
         total=total,

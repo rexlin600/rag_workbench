@@ -181,3 +181,24 @@ MATCH (a:Entity {graph_id: $graph_id})-[r]->(b:Entity {graph_id: $graph_id})
 WHERE r.graph_id = $graph_id
 RETURN r.id AS id, a.id AS from_id, b.id AS to_id, properties(r) AS data
 """
+
+# 实体分页浏览（图谱浏览页列表；SKIP/LIMIT 服务端分页，替代全量 snapshot）
+LIST_NODES_PAGE = """
+MATCH (e:Entity {graph_id: $graph_id})
+RETURN e.id AS id, e.name AS name, e.type AS type,
+       coalesce(e.aliases, []) AS aliases, properties(e) AS props
+ORDER BY e.id
+SKIP $skip LIMIT $limit
+"""
+
+COUNT_NODES = """
+MATCH (e:Entity {graph_id: $graph_id})
+RETURN count(e) AS total
+"""
+
+# 实体来源批量查询（分页浏览 N+1 消除：一次 IN 查询取整页节点的 sources）
+ENTITY_SOURCES_BATCH = """
+MATCH (e:Entity {graph_id: $graph_id})-[:SOURCED_FROM]->(c:Chunk)
+WHERE e.id IN $ids
+RETURN e.id AS entity_id, c.doc_id AS doc_id, c.chunk_id AS chunk_id, c.quote AS quote
+"""

@@ -1,0 +1,99 @@
+/* =============================================================
+   模型管理域 · 页面级样式（原型 model-configs / credentials / prompt-templates
+   <style> 直译：pill 体系 / 厂商标识色 / 抽屉表单栅格。色彩一律走 var(--*)。
+   ============================================================= */
+
+/* ---- 厂商标识色（原型首字母 avatar + brand_color）---- */
+.mm {
+  --bd-openai: oklch(0.5 0.19 255);
+  --bd-anthropic: oklch(0.64 0.11 55);
+  --bd-qwen: oklch(0.52 0.2 296);
+  --bd-deepseek: oklch(0.56 0.21 264);
+  --bd-zhipu: oklch(0.58 0.2 27);
+  --bd-siliconflow: oklch(0.63 0.12 200);
+  --bd-volcano: oklch(0.55 0.17 285);
+  --bd-moonshot: oklch(0.55 0.15 320);
+  --bd-custom: oklch(0.52 0.03 58);
+
+  /* pill 页内派生色相（暗色提亮，同原型） */
+  --pv: oklch(0.55 0.2 300);
+  --pc: oklch(0.6 0.12 200);
+  --pm: oklch(0.6 0.18 15);
+}
+html.dark .mm {
+  --pv: oklch(0.7 0.16 300);
+  --pc: oklch(0.72 0.11 200);
+  --pm: oklch(0.72 0.15 15);
+}
+
+.mm .av-openai { background: var(--bd-openai); }
+.mm .av-anthropic { background: var(--bd-anthropic); }
+.mm .av-qwen { background: var(--bd-qwen); }
+.mm .av-deepseek { background: var(--bd-deepseek); }
+.mm .av-zhipu { background: var(--bd-zhipu); }
+.mm .av-siliconflow { background: var(--bd-siliconflow); }
+.mm .av-volcano { background: var(--bd-volcano); }
+.mm .av-moonshot { background: var(--bd-moonshot); }
+.mm .av-custom { background: var(--bd-custom); }
+
+/* 表格「模型」列内的小号厂商标识 */
+.mm .av-xs { width: 15px; height: 15px; font-size: 9px; border-radius: 4px; }
+
+/* ---- 特性 / endpoint / 类型彩色胶囊（.pill 体系，无裸 hex）----
+   映射：视觉/对话族=蓝 · 深度思考/向量库族=紫 · JSON 输出=绿 ·
+   工具调用/网页搜索族=橙 · 对话特性=灰 · 向量化族=青 · 重排族=玫 */
+.mm .pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 999px;
+  padding: 1px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.7;
+  white-space: nowrap;
+}
+.mm .pill.blue { background: color-mix(in oklab, var(--info) 12%, var(--card)); color: var(--info); }
+.mm .pill.violet { background: color-mix(in oklab, var(--pv) 14%, var(--card)); color: var(--pv); }
+.mm .pill.green { background: color-mix(in oklab, var(--ok) 12%, var(--card)); color: var(--ok); }
+.mm .pill.orange { background: color-mix(in oklab, var(--warn) 14%, var(--card)); color: var(--warn); }
+.mm .pill.gray { background: var(--secondary); color: var(--secondary-fg); }
+.mm .pill.cyan { background: color-mix(in oklab, var(--pc) 14%, var(--card)); color: var(--pc); }
+.mm .pill.rose { background: color-mix(in oklab, var(--pm) 12%, var(--card)); color: var(--pm); }
+
+/* ---- 抽屉内默认参数栅格 / 目录快照 mini 数据卡 ---- */
+.mm .form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }
+.mm .drawer-b h4 { margin: var(--sp-5) 0 var(--sp-2); }
+.mm .drawer-b h4:first-child { margin-top: 0; }
+.mm .snap-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); }
+.mm .snap-kv { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px; }
+.mm .snap-kv .k { font-size: 11px; color: var(--muted-fg); }
+.mm .snap-kv .v { font-size: 15px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.mm .snap-kv .v .muted { font-size: 11px; font-weight: 400; }
+
+/* 自定义模型字段块（条件展示：厂商=自定义，或模型=手动输入） */
+.mm .cond-block { border: 1px dashed var(--input); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 14px; }
+.mm .cond-t { font-size: 13px; font-weight: 600; }
+.mm .chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+
+/* ---- 凭据页：密钥列 / 绑定 chips ---- */
+.mm .key-cell { display: flex; align-items: center; gap: 6px; }
+.mm .binds { display: flex; flex-wrap: wrap; gap: 4px; max-width: 300px; }
+.mm .bind-list { display: flex; flex-direction: column; gap: 2px; color: var(--foreground); max-height: 320px; overflow-y: auto; }
+.mm .bind-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-size: 13px;
+}
+.mm .bind-row:hover { background: var(--secondary); }
+.mm .bind-row .mono { color: var(--muted-fg); }
+
+/* ---- 提示词页：变量列 / 变量速插 ---- */
+.mm .vars-cell { max-width: 230px; }
+.mm .var-chips code { cursor: pointer; }
+.mm .var-chips code:hover { border-color: var(--ring); color: var(--primary); }
+.mm .chip:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }

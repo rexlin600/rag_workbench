@@ -1,0 +1,53 @@
+/* =============================================================
+   图谱探索页 · 页面契约补充（graph-explore.html <style> 直译）
+   类名与原型一致；颜色一律 var(--*)，不硬编码。
+   ============================================================= */
+
+/* 三栏：220px 筛选 · 画布 · 280px 详情（布局 Grid，图谱由 G6 5 承接） */
+.tri-g { display: grid; grid-template-columns: 220px minmax(0, 1fr) 280px; height: calc(100vh - 53px); }
+.tri-g > .pane { border-right: 1px solid var(--border); overflow-y: auto; background: var(--card); }
+.tri-g > .pane:last-child { border-right: 0; border-left: 1px solid var(--border); }
+@media (max-width: 1180px) { .tri-g { grid-template-columns: 200px minmax(0, 1fr); } .tri-g > .pane:last-child { display: none; } }
+
+/* 筛选行 */
+.filter-row { display: flex; align-items: center; gap: 8px; padding: 4px 6px; cursor: pointer; font-size: 13px; border-radius: 5px; }
+.filter-row:hover { background: var(--secondary); }
+
+/* 图例 */
+.legend-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.legend-dot.sq { border-radius: 2px; }
+.lg-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 3px 0; }
+
+/* Schema 抽屉：类型 pill（色相与左栏图例一致 · 派生自语义 token，无裸 hex） */
+.pill { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 1px 9px; font-size: 11px; font-weight: 600; line-height: 1.7; white-space: nowrap; }
+.pill.blue { background: color-mix(in oklab, var(--primary) 12%, var(--card)); color: var(--primary); }
+.pill.cyan { background: color-mix(in oklab, var(--info) 12%, var(--card)); color: var(--info); }
+.pill.orange { background: color-mix(in oklab, var(--warn) 14%, var(--card)); color: var(--warn); }
+.pill.green { background: color-mix(in oklab, var(--ok) 12%, var(--card)); color: var(--ok); }
+.pill.gray { background: var(--secondary); color: var(--secondary-fg); border: 1px solid var(--border); }
+.pill.custom { border: 1px solid color-mix(in oklab, currentColor 35%, var(--border)); background: color-mix(in oklab, currentColor 10%, var(--card)); }
+
+/* Schema 颜色列：原生 color input 即色点（改色实时反映在行内 pill 与应用后的图例） */
+.color-input {
+  appearance: none; -webkit-appearance: none;
+  width: 18px; height: 18px; padding: 0; border: none; background: none;
+  border-radius: 50%; cursor: pointer; display: inline-block; vertical-align: middle;
+}
+.color-input::-webkit-color-swatch-wrapper { padding: 0; }
+.color-input::-webkit-color-swatch { border: 1px solid var(--border); border-radius: 50%; }
+.color-input::-moz-color-swatch { border: 1px solid var(--border); border-radius: 50%; }
+
+/* 画布内悬浮信息条 */
+.hud { position: absolute; left: 12px; top: 12px; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 6px 12px; font-size: 12px; flex-wrap: wrap; }
+
+/* 实体属性 key-value */
+.kv { display: grid; grid-template-columns: 64px minmax(0, 1fr); row-gap: 8px; column-gap: 10px; font-size: 12.5px; margin: 0; }
+.kv dt { color: var(--muted-fg); }
+.kv dd { margin: 0; min-width: 0; }
+
+/* 关联关系行 */
+.rel { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; font-size: 12.5px; cursor: pointer; }
+.rel:hover { background: var(--secondary); }
+.rel .dir { font-family: var(--font-mono); color: var(--muted-fg); flex: none; }
+.rel .del { visibility: hidden; }
+.rel:hover .del { visibility: visible; }

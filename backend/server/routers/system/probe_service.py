@@ -158,6 +158,35 @@ def minio_status() -> MiddlewareStatus:
     )
 
 
+# 探测结果短缓存：中间件探测含网络 IO（PG 查询/Redis ping/TCP 探活），
+# 监控页 10s 轮询 + 并发访问时按 TTL 复用，避免探测风暴放大延迟
+_PROBE_CACHE_TTL = 8.0
+_probe_cache: dict[str, tuple[float, list]] = {}
+_probe_lock = asyncio.Lock()
+
+
+async def probe_middleware_cached() -> list[MiddlewareStatus]:
+    """带 TTL 缓存的中间件探测（stale-while-revalidate：热点期读旧值，仅一个请求刷新）。"""
+    import time as _time
+
+    hit = _probe_cache.get("mw")
+    if hit and _time.monotonic() - hit[0] < _PROBE_CACHE_TTL:
+        return hit[1]
+    # 缓存过期：仅一个请求持锁刷新；其余请求读旧值/首次空结果立即返回（不排队）
+    if _probe_lock.locked() and hit:
+        return hit[1]
+    if _probe_lock.locked():
+        async with _probe_lock:
+            return (_probe_cache.get("mw") or (0.0, await probe_middleware()))[1]
+    async with _probe_lock:
+        hit = _probe_cache.get("mw")
+        if hit and _time.monotonic() - hit[0] < _PROBE_CACHE_TTL * 2:
+            return hit[1]
+        result = await probe_middleware()
+        _probe_cache["mw"] = (_time.monotonic(), result)
+        return result
+
+
 async def probe_middleware() -> list[MiddlewareStatus]:
     """并行探测全部中间件（单项失败不影响其余项）。"""
     pg, redis, milvus, neo4j = await asyncio.gather(

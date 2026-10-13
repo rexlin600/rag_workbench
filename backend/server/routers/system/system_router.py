@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Query
 
 from server.routers.system.event_service import list_system_events
 from server.routers.system.heartbeat_service import list_service_nodes
-from server.routers.system.probe_service import probe_middleware
+from server.routers.system.probe_service import probe_middleware_cached
 from server.routers.system.schemas import (
     MiddlewareStatus,
     ServiceNode,
@@ -32,7 +32,7 @@ router = APIRouter(prefix="/system", tags=["system"])
     responses={"422": {"description": "请求参数校验失败"}},
 )
 async def getSystemMiddleware() -> list[MiddlewareStatus]:
-    return await probe_middleware()
+    return await probe_middleware_cached()
 
 
 @router.get(

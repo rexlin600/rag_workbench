@@ -88,6 +88,7 @@ async def main() -> int:
     parser.add_argument("--concurrency", type=int, default=20)
     parser.add_argument("--rounds", type=int, default=200)
     parser.add_argument("--p99-ms", type=float, default=200.0)
+    parser.add_argument("--cooldown", type=float, default=3.0, help="端点间冷却秒数")
     parser.add_argument("--endpoints", help="逗号分隔的子串过滤（调试用）")
     args = parser.parse_args()
 
@@ -98,10 +99,23 @@ async def main() -> int:
     ]
 
     failed = False
-    async with httpx.AsyncClient(base_url=args.base_url, timeout=15.0) as client:
+    first = True
+    # 长 keepalive + 连接池 ≥ rounds：默认 5s 过期与连接排队都会污染测量
+    limits = httpx.Limits(
+        max_connections=max(50, args.rounds),
+        max_keepalive_connections=max(50, args.rounds),
+        keepalive_expiry=300,
+    )
+    async with httpx.AsyncClient(base_url=args.base_url, timeout=15.0, limits=limits) as client:
         print(f"基准目标: {args.base_url}  并发={args.concurrency} 每端点请求={args.rounds}\n")
         print(f"{'端点':42} {'P50':>8} {'P95':>8} {'P99':>8} {'max':>9} {'错误':>4} {'≥400':>4}")
         for method, path, label in endpoints:
+            if first is not False:
+                # 端点间冷却：让上一端点高压后的线程池/连接池/GC 回稳，测稳态而非恢复期
+                await asyncio.sleep(args.cooldown)
+            first = False
+            import gc as _gc
+            _gc.collect()  # 清理上一端点 200 个响应对象；客户端 GC 暂停会被计入延迟
             latencies, errors, non_200 = await bench_one(client, method, path, args.concurrency, args.rounds)
             if not latencies:
                 print(f"{label:42} {'—':>8} 无成功请求（错误 {errors}）")

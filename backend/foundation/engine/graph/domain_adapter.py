@@ -186,6 +186,16 @@ class GraphDomainAdapter:
         rows = self.storage.search_nodes(graph_id, query, limit=limit)
         return [_entity_from_node(nid, data) for nid, data in rows]
 
+    def list_entities_page(
+        self, graph_id: str, offset: int = 0, limit: int = 20
+    ) -> tuple[list[Entity], int]:
+        """实体分页浏览（存储层 SKIP/LIMIT + 总数；无 q 的列表端点用，避免全量快照）。"""
+        list_nodes = getattr(self.storage, "list_nodes_page", None)
+        if list_nodes is None:
+            raise NotImplementedError
+        rows, total = list_nodes(graph_id, offset=offset, limit=limit)
+        return [_entity_from_node(nid, data) for nid, data in rows], total
+
     def get_entity_detail(self, graph_id: str, entity_id: str) -> Entity | None:
         """按 id 取实体详情（含 sources 溯源；纠偏编辑的数据源）。"""
         data = self.storage.get_node(graph_id, entity_id)

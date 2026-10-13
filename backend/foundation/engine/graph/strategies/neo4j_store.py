@@ -431,6 +431,18 @@ class Neo4jGraphStorage(BaseGraphStorage):
             "sources": sources,
         }
 
+    def _sources_batch(self, session, graph_id: str, ids: list[str]) -> dict[str, list[dict[str, Any]]]:
+        """整页节点来源一次批量查询（消除逐节点 roundtrip 的 N+1）。"""
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        for r in session.run(T.ENTITY_SOURCES_BATCH, graph_id=graph_id, ids=ids):
+            eid = r.get("entity_id")
+            if not eid or not r.get("doc_id") or not r.get("chunk_id"):
+                continue
+            grouped.setdefault(eid, []).append(
+                {"doc_id": r["doc_id"], "chunk_id": r["chunk_id"], "quote": r.get("quote")}
+            )
+        return grouped
+
     def get_node_edges(self, graph_id: str, node_id: str) -> list[EdgeRef]:
         gid = require_graph_id(graph_id)
         with self._session() as session:
@@ -501,6 +513,37 @@ class Neo4jGraphStorage(BaseGraphStorage):
                 data = self._node_record_to_data(session, gid, record)
                 out.append((data["id"], data))
             return out
+
+    def list_nodes_page(
+        self, graph_id: str, offset: int = 0, limit: int = 20
+    ) -> tuple[list[tuple[str, dict[str, Any]]], int]:
+        """实体分页浏览（SKIP/LIMIT 服务端分页 + 总数；图谱浏览页列表用）。
+
+        返回 ([(id, data)], total)；替代「全量 snapshot + 批查」路径，
+        2 万+ 实体的图从 O(N) 快照降为 O(page) 查询。
+        """
+        gid = require_graph_id(graph_id)
+        with self._session() as session:
+            total_row = session.run(T.COUNT_NODES, graph_id=gid).single()
+            total = int((total_row or {}).get("total") or 0)
+            records = list(session.run(T.LIST_NODES_PAGE, graph_id=gid, skip=int(offset), limit=int(limit)))
+            sources_map = self._sources_batch(
+                session, gid, [str(r["id"]) for r in records]
+            )
+            out: list[tuple[str, dict[str, Any]]] = []
+            for record in records:
+                props = _strip_keys(record.get("props"), _NODE_SYSTEM_KEYS)
+                eid = str(record["id"])
+                data = {
+                    "id": eid,
+                    "name": record["name"],
+                    "type": record["type"],
+                    "aliases": list(record.get("aliases") or []),
+                    "props": props,
+                    "sources": sources_map.get(eid, []),
+                }
+                out.append((data["id"], data))
+            return out, total
 
     def remove_node(self, graph_id: str, node_id: str) -> None:
         gid = require_graph_id(graph_id)
