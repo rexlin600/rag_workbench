@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 # 单机开发回退密钥（与 .env 未配置时的行为一致；生产必须显式配置）
 # 与 .env.example 的 MASTER_KEY 固定默认值一致（同一明文密钥语义，保证
 # 未配置 .env 时既有密文仍可解；生产替换 .env 中的值即可）
-_DEV_FALLBACK_SECRET = b"rag-workbench-default-master-key-DO-NOT-USE-IN-PRODUCTION"
+_DEV_FALLBACK_SECRET = b"slSP9YmPewO42A6KLk40ajlvvDV4qE1L6KRd6Km71lo3Lgkk"
 
 _active_key: bytes | None = None
 
