@@ -31,7 +31,9 @@ from foundation.domains.pipeline.schemas.req.collection_req import CollectionCre
 from foundation.domains.pipeline.services.collection_resource_service import (
     CollectionMetadataService,
 )
-from foundation.engine.provider.vector.collection.factory import CollectionStrategyFactory
+from foundation.engine.provider.vector.collection.factory import (
+    CollectionStrategyFactory,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -144,7 +146,7 @@ class KBCollectionProvisioningService:
         )
         try:
             strategy.create_collection(request)
-        except Exception as e:  # noqa: BLE001 - 向量库侧错误统一转领域错误
+        except Exception as e:
             raise KBProvisioningError(
                 f"向量库侧创建 Collection 失败（{vector_db.vector_db_name}/{physical_name}）：{e}"
             ) from e

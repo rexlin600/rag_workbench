@@ -9,11 +9,13 @@
 - ``document_processing_artifacts``：诊断产物（引用持久存储对象）。
 """
 
+import uuid
 from datetime import datetime
 from typing import Any
 
 from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, Integer, Numeric, String, TIMESTAMP, UniqueConstraint, func
 from sqlmodel import JSON, Column, Field, SQLModel
+from sqlalchemy import TypeDecorator
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.types import CHAR
 
@@ -35,10 +37,29 @@ STAGE_NAMES = (
 )
 
 
+class _FencingTokenType(TypeDecorator):
+    """fencing_token 跨方言类型：PG 原生 uuid；SQLite 以 CHAR(36) 文本存取。
+
+    bind/result 双向转换保证 SQLite 测试库也能传 uuid 对象。
+    """
+
+    impl = CHAR(36)
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return value
+        return str(value)
+
+    def process_result_value(self, value, dialect):
+        if value is None or isinstance(value, uuid.UUID):
+            return value
+        return uuid.UUID(str(value))
+
+
 def _fencing_column():
-    """fencing_token：PG 用 uuid，SQLite（测试）退化为 CHAR(36) 文本。"""
     return Column(
-        PG_UUID(as_uuid=True).with_variant(CHAR(36), "sqlite"),
+        _FencingTokenType().with_variant(PG_UUID(as_uuid=True), "postgresql"),
         nullable=False,
     )
 

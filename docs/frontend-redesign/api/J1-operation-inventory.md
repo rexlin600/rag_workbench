@@ -1,6 +1,6 @@
 # J1 全量操作签收清单（待评审）
 
-草案 SHA-256：`812de786c6ea5c70e8180b644a449351de5cbf202ae056d1e0b71c9e1e63aef1`。本清单由 `python3 web/scripts/render-j1-inventory.py --write` 生成；仅记录待核对范围，**不代表前后端签收**。字段语义与 D1–D9 见 [J1 契约签收单](J1-contract-review.md)。
+草案 SHA-256：`b5ad7ac04e718dae19dbd65275a4e3ecff61a8e946b22569cbf9726e48cbd154`。本清单由 `python3 web/scripts/render-j1-inventory.py --write` 生成；仅记录待核对范围，**不代表前后端签收**。字段语义与 D1–D9 见 [J1 契约签收单](J1-contract-review.md)。
 
 鉴权边界：`pending` / `proposed`；此项须与 132 个操作一同签收。
 
@@ -97,7 +97,7 @@
 | `DELETE /media-models/{config_id}` | `deleteMediaModel` | path:config_id* | — | 204: 无响应体 | default | 基础 | proposed |
 | `PATCH /media-models/{config_id}/status` | `setMediaModelStatus` | path:config_id* | application/json: EnabledPatch | 200: application/json: MediaModelView | default | 基础 | proposed |
 
-## pipeline（46 个操作）
+## pipeline（51 个操作）
 
 | 方法与路径 | operationId | 参数（* 必填） | 请求体 | 2xx 响应 | 错误码 | 来源 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -147,6 +147,11 @@
 | `GET /knowledge-bases/{kb_id}/config` | `getKnowledgeBaseConfig` | path:kb_id* | — | 200: application/json: KBDirectConfigView | default | 基础 | proposed |
 | `PUT /knowledge-bases/{kb_id}/config` | `updateKnowledgeBaseConfig` | path:kb_id* | application/json: KBDirectConfigPayload | 200: application/json: KBDirectConfigResult | default | 基础 | proposed |
 | `GET /knowledge-bases/{kb_id}/index-revisions` | `listKnowledgeBaseIndexRevisions` | path:kb_id* | — | 200: application/json: array | default | 基础 | proposed |
+| `POST /knowledge-bases/{kb_id}/documents` | `uploadKnowledgeBaseDocument` | path:kb_id* | multipart/form-data: object | 200: application/json: KBDocumentUploadResult | default | 基础 | proposed |
+| `GET /knowledge-bases/{kb_id}/documents` | `listKnowledgeBaseDocuments` | path:kb_id* | — | 200: application/json: array | default | 基础 | proposed |
+| `GET /knowledge-bases/{kb_id}/attempts/{attempt_id}` | `getKnowledgeBaseAttempt` | path:kb_id*, path:attempt_id* | — | 200: application/json: KBAttemptView | default | 基础 | proposed |
+| `POST /knowledge-bases/{kb_id}/attempts/{attempt_id}/cancel` | `cancelKnowledgeBaseAttempt` | path:kb_id*, path:attempt_id* | — | 200: 无响应体 | default | 基础 | proposed |
+| `POST /knowledge-bases/{kb_id}/attempts/{attempt_id}/retry` | `retryKnowledgeBaseAttempt` | path:kb_id*, path:attempt_id* | application/json: object | 200: 无响应体 | default | 基础 | proposed |
 
 ## graph（15 个操作）
 

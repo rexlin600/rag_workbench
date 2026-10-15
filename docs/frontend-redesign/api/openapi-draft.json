@@ -7407,6 +7407,256 @@
         "x-contract-status": "proposed",
         "x-source": "server/routers/pipeline/kb_config_router.py + 知识库直配（设置侧栏）"
       }
+    },
+    "/knowledge-bases/{kb_id}/documents": {
+      "post": {
+        "tags": [
+          "pipeline"
+        ],
+        "operationId": "uploadKnowledgeBaseDocument",
+        "summary": "上传文档到知识库（直配链路：落盘 + 冻结快照 + 预建阶段）",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "folder_path": {
+                    "type": "string"
+                  },
+                  "tags": {
+                    "type": "string",
+                    "description": "逗号分隔标签"
+                  },
+                  "overrides_json": {
+                    "type": "string",
+                    "description": "覆写 JSON（白名单）"
+                  },
+                  "external_id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KBDocumentUploadResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/pipeline/kb_document_router.py + 知识库直配（文档/加工 Trace）"
+      },
+      "get": {
+        "tags": [
+          "pipeline"
+        ],
+        "operationId": "listKnowledgeBaseDocuments",
+        "summary": "知识库文档列表（含当前版本与索引状态）",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/KBDocumentView"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/pipeline/kb_document_router.py + 知识库直配（文档/加工 Trace）"
+      }
+    },
+    "/knowledge-bases/{kb_id}/attempts/{attempt_id}": {
+      "get": {
+        "tags": [
+          "pipeline"
+        ],
+        "operationId": "getKnowledgeBaseAttempt",
+        "summary": "加工 Attempt 详情（固定快照 + StageRun Trace）",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "attempt_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KBAttemptView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/pipeline/kb_document_router.py + 知识库直配（文档/加工 Trace）"
+      }
+    },
+    "/knowledge-bases/{kb_id}/attempts/{attempt_id}/cancel": {
+      "post": {
+        "tags": [
+          "pipeline"
+        ],
+        "operationId": "cancelKnowledgeBaseAttempt",
+        "summary": "取消未完成 Attempt（迟到 worker 回写被 fencing 拒绝）",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "attempt_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/pipeline/kb_document_router.py + 知识库直配（文档/加工 Trace）"
+      }
+    },
+    "/knowledge-bases/{kb_id}/attempts/{attempt_id}/retry": {
+      "post": {
+        "tags": [
+          "pipeline"
+        ],
+        "operationId": "retryKnowledgeBaseAttempt",
+        "summary": "从失败阶段重跑（新 Attempt 沿用资源快照）",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "attempt_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "from_stage"
+                ],
+                "properties": {
+                  "from_stage": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/pipeline/kb_document_router.py + 知识库直配（文档/加工 Trace）"
+      }
     }
   },
   "components": {
@@ -16200,6 +16450,62 @@
         "type": "object",
         "additionalProperties": true,
         "description": "直配全量合同（侧栏回填；字段与 KBDirectConfigPayload 同构 + 只读字段）"
+      },
+      "KBDocumentUploadResult": {
+        "type": "object",
+        "required": [
+          "document_id",
+          "document_version_id",
+          "version_no",
+          "attempt_id",
+          "fencing_token",
+          "object_key",
+          "checksum",
+          "bytes",
+          "index_revision",
+          "collection"
+        ],
+        "properties": {
+          "document_id": {
+            "type": "integer"
+          },
+          "document_version_id": {
+            "type": "integer"
+          },
+          "version_no": {
+            "type": "integer"
+          },
+          "attempt_id": {
+            "type": "integer"
+          },
+          "fencing_token": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "object_key": {
+            "type": "string"
+          },
+          "checksum": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "index_revision": {
+            "type": "integer"
+          },
+          "collection": {
+            "type": "string"
+          }
+        }
+      },
+      "KBDocumentView": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "KBAttemptView": {
+        "type": "object",
+        "additionalProperties": true
       }
     }
   },
