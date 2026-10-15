@@ -50,9 +50,6 @@ DROP TABLE IF EXISTS
     public.qa_chat_sessions,
     public.qa_configs,
     public.qa_presets,
-    public.runtime_profile_bindings,
-    public.runtime_profile_versions,
-    public.runtime_profiles,
     public.studio_chunking_strategies,
     public.studio_collection_metadata,
     public.studio_document_loaders,
@@ -942,16 +939,13 @@ CREATE TABLE public.knowledge_bases (
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     deleted_flag boolean NOT NULL,
-    ingest_runtime_version_id bigint,
-    graph_runtime_version_id bigint,
-    graph_namespace character varying(128),
-    runtime_fingerprint character varying(256),
     tenant_id bigint DEFAULT 0 NOT NULL,
     type character varying(16) DEFAULT 'rag'::character varying NOT NULL,
     index_strategy character varying(32) DEFAULT 'rag_vector'::character varying NOT NULL,
     storage_instance_id bigint,
     active_index_revision_id bigint,
-    config_revision bigint DEFAULT 1 NOT NULL
+    config_revision bigint DEFAULT 1 NOT NULL,
+    tags json DEFAULT '[]'::json NOT NULL
 );
 
 CREATE SEQUENCE public.knowledge_bases_id_seq
@@ -1204,63 +1198,6 @@ CREATE SEQUENCE public.qa_presets_id_seq
 
 ALTER SEQUENCE public.qa_presets_id_seq OWNED BY public.qa_presets.id;
 
-CREATE TABLE public.runtime_profile_bindings (
-    id bigint NOT NULL,
-    version_id integer NOT NULL,
-    role character varying(48) NOT NULL,
-    resource_type character varying(32) NOT NULL,
-    resource_id integer NOT NULL,
-    parameters json DEFAULT '{}'::json NOT NULL
-);
-
-CREATE SEQUENCE public.runtime_profile_bindings_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE public.runtime_profile_bindings_id_seq OWNED BY public.runtime_profile_bindings.id;
-
-CREATE TABLE public.runtime_profile_versions (
-    id bigint NOT NULL,
-    profile_id integer NOT NULL,
-    version integer NOT NULL,
-    state character varying(16) DEFAULT 'draft'::character varying NOT NULL,
-    settings json DEFAULT '{}'::json NOT NULL,
-    published_at timestamp without time zone,
-    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
-);
-
-CREATE SEQUENCE public.runtime_profile_versions_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE public.runtime_profile_versions_id_seq OWNED BY public.runtime_profile_versions.id;
-
-CREATE TABLE public.runtime_profiles (
-    id bigint NOT NULL,
-    name character varying(128) NOT NULL,
-    scope character varying(32) NOT NULL,
-    description text,
-    current_version_id bigint,
-    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    deleted_flag boolean NOT NULL
-);
-
-CREATE SEQUENCE public.runtime_profiles_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE public.runtime_profiles_id_seq OWNED BY public.runtime_profiles.id;
-
 CREATE TABLE public.studio_chunking_strategies (
     id bigint NOT NULL,
     strategy_code character varying(64) NOT NULL,
@@ -1490,12 +1427,6 @@ ALTER TABLE ONLY public.qa_configs ALTER COLUMN id SET DEFAULT nextval('public.q
 
 ALTER TABLE ONLY public.qa_presets ALTER COLUMN id SET DEFAULT nextval('public.qa_presets_id_seq'::regclass);
 
-ALTER TABLE ONLY public.runtime_profile_bindings ALTER COLUMN id SET DEFAULT nextval('public.runtime_profile_bindings_id_seq'::regclass);
-
-ALTER TABLE ONLY public.runtime_profile_versions ALTER COLUMN id SET DEFAULT nextval('public.runtime_profile_versions_id_seq'::regclass);
-
-ALTER TABLE ONLY public.runtime_profiles ALTER COLUMN id SET DEFAULT nextval('public.runtime_profiles_id_seq'::regclass);
-
 ALTER TABLE ONLY public.sync_model_catalog ALTER COLUMN id SET DEFAULT nextval('public.sync_model_catalog_id_seq'::regclass);
 
 ALTER TABLE ONLY public.ai_credentials
@@ -1633,15 +1564,6 @@ ALTER TABLE ONLY public.qa_configs
 ALTER TABLE ONLY public.qa_presets
     ADD CONSTRAINT qa_presets_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY public.runtime_profile_bindings
-    ADD CONSTRAINT runtime_profile_bindings_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.runtime_profile_versions
-    ADD CONSTRAINT runtime_profile_versions_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.runtime_profiles
-    ADD CONSTRAINT runtime_profiles_pkey PRIMARY KEY (id);
-
 ALTER TABLE ONLY public.studio_chunking_strategies
     ADD CONSTRAINT studio_chunking_strategies_pkey PRIMARY KEY (id);
 
@@ -1698,15 +1620,6 @@ ALTER TABLE ONLY public.knowledge_base_collections
 
 ALTER TABLE ONLY public.qa_configs
     ADD CONSTRAINT uk_qa_configs_name UNIQUE (name);
-
-ALTER TABLE ONLY public.runtime_profile_bindings
-    ADD CONSTRAINT uk_runtime_profile_bindings_version_role UNIQUE (version_id, role);
-
-ALTER TABLE ONLY public.runtime_profile_versions
-    ADD CONSTRAINT uk_runtime_profile_versions_profile_version UNIQUE (profile_id, version);
-
-ALTER TABLE ONLY public.runtime_profiles
-    ADD CONSTRAINT uk_runtime_profiles_name UNIQUE (name);
 
 ALTER TABLE ONLY public.studio_collection_metadata
     ADD CONSTRAINT uk_studio_collection_metadata_provider_vdb_collection UNIQUE (provider, vector_db_name, collection_name);
@@ -1890,18 +1803,6 @@ CREATE INDEX ix_qa_chat_messages_session_id ON public.qa_chat_messages USING btr
 
 CREATE INDEX ix_qa_chat_sessions_updated ON public.qa_chat_sessions USING btree (updated_at);
 
-CREATE INDEX ix_runtime_profile_bindings_version ON public.runtime_profile_bindings USING btree (version_id);
-
-CREATE INDEX ix_runtime_profile_bindings_version_id ON public.runtime_profile_bindings USING btree (version_id);
-
-CREATE INDEX ix_runtime_profile_versions_profile_id ON public.runtime_profile_versions USING btree (profile_id);
-
-CREATE INDEX ix_runtime_profile_versions_profile_state ON public.runtime_profile_versions USING btree (profile_id, state);
-
-CREATE INDEX ix_runtime_profile_versions_state ON public.runtime_profile_versions USING btree (state);
-
-CREATE INDEX ix_runtime_profiles_scope ON public.runtime_profiles USING btree (scope);
-
 CREATE INDEX ix_studio_pipeline_artifacts_doc_id ON public.studio_pipeline_artifacts USING btree (doc_id);
 
 CREATE INDEX ix_studio_pipeline_artifacts_stage ON public.studio_pipeline_artifacts USING btree (stage);
@@ -2057,9 +1958,3 @@ ALTER TABLE ONLY public.knowledge_storage_migrations
 
 ALTER TABLE ONLY public.knowledge_storage_migrations
     ADD CONSTRAINT knowledge_storage_migrations_target_storage_instance_id_fkey FOREIGN KEY (target_storage_instance_id) REFERENCES public.ai_file_storages(id) ON DELETE RESTRICT;
-
-ALTER TABLE ONLY public.runtime_profile_bindings
-    ADD CONSTRAINT runtime_profile_bindings_version_id_fkey FOREIGN KEY (version_id) REFERENCES public.runtime_profile_versions(id);
-
-ALTER TABLE ONLY public.runtime_profile_versions
-    ADD CONSTRAINT runtime_profile_versions_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES public.runtime_profiles(id);

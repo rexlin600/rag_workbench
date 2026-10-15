@@ -1,114 +1,90 @@
 /**
- * 知识库运行时面板（资源绑定改造 Phase 4）。
+ * 知识库配置面板 + 轻量创建对话框（Weknora 直配口径）。
  *
- * - KnowledgeBaseRuntimePanel：知识库详情「运行时与资源」摘要卡（嵌入模型/
- *   向量存储实例/图存储实例/命名空间/指纹），连接细节（host/密码）不出库不出 UI。
- * - KnowledgeBaseLightCreateDialog：轻量新建——名称/描述 + 工作区推荐运行时
- *   （或显式选择已发布版本），创建后列表刷新。
+ * 运行时端点已随 RuntimeProfile 三表下线：面板按 GET /knowledge-bases/{id}/config
+ * 展示直配合同摘要（模型绑定/向量库/切块/图谱）；正式创建与完整配置由
+ * 「设置侧栏」（POST /knowledge-bases/direct + PUT config）承担。
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Cpu, Database, Network, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 
 import {
   getListKnowledgeBasesQueryKey,
   useCreateKnowledgeBase,
-  useGetKnowledgeBaseRuntime,
-  useListRuntimeProfiles,
+  useGetKnowledgeBaseConfig,
 } from '@/api/generated/pipeline/pipeline'
 import { apiErrorMessage } from '@/lib/apiError'
 import { PipelineDialog } from '@/features/pipeline/components/PipelineShell'
 
-type RuntimeRow = { label: string; value: string | null | undefined; icon: typeof Cpu }
+type KBConfig = {
+  status?: string
+  model_bindings?: Array<{ role: string; config_id?: number | null }>
+  index?: { vector_database_id?: number; distance_metric?: string; hybrid_enabled?: boolean }
+  graph?: { enabled?: boolean; graph_store_id?: number | null; namespace?: string }
+  processing?: { chunk_strategy_code?: string }
+}
 
-function RuntimeRowView({ row }: { row: RuntimeRow }) {
-  const Icon = row.icon
-  return (
-    <div className="runtime-row">
-      <span className="runtime-label">
-        <Icon className="ic-sm ic" />
-        {row.label}
-      </span>
-      <span className={row.value ? 'runtime-value' : 'runtime-value muted'}>
-        {row.value ?? '未配置'}
-      </span>
-    </div>
-  )
+const ROLE_LABEL: Record<string, string> = {
+  embedding: '嵌入模型',
+  reranker: '重排模型',
+  summary: '摘要 LLM',
+  metadata: '标签 LLM',
+  question_generation: '问题生成 LLM',
+  graph_extract: '图谱抽取 LLM',
 }
 
 export function KnowledgeBaseRuntimePanel({ knowledgeBaseId }: { knowledgeBaseId: number }) {
-  const runtime = useGetKnowledgeBaseRuntime(knowledgeBaseId)
-  const data = runtime.data?.data as
-    | {
-        ingest: { profile_name?: string; version?: number; bindings?: Array<{ role?: string; model_name?: string; vector_db_display_name?: string }> } | null
-        graph: { profile_name?: string; version?: number; bindings?: Array<{ role?: string; name?: string }> } | null
-        primary_collection: { collection_name?: string; dimension?: number } | null
-        graph_namespace: string | null
-        runtime_fingerprint: string | null
-      }
-    | undefined
-  if (runtime.isLoading) {
-    return <div className="card"><div className="card-b">加载运行时…</div></div>
-  }
-  if (!data) {
-    return <div className="card"><div className="card-b">运行时信息不可用</div></div>
-  }
-  const ingest = data.ingest
-  const graph = data.graph
-  const embedding = ingest?.bindings?.find((b) => b.role === 'embedding')
-  const vectorStore = ingest?.bindings?.find((b) => b.role === 'vector_store')
-  const graphStore = graph?.bindings?.find((b) => b.role === 'graph_store')
-  const primary = data.primary_collection
+  const config = useGetKnowledgeBaseConfig(knowledgeBaseId)
+  const cfg: KBConfig | undefined = config.data?.data
+
+  const rows: Array<[string, string]> = cfg
+    ? [
+        ['状态', cfg.status ?? '—'],
+        [
+          '模型绑定',
+          (cfg.model_bindings ?? [])
+            .map((b) => ROLE_LABEL[b.role] ?? b.role)
+            .join(' · ') || '未配置',
+        ],
+        [
+          '向量存储',
+          cfg.index
+            ? `实例 #${cfg.index.vector_database_id} · ${cfg.index.distance_metric ?? 'COSINE'}${cfg.index.hybrid_enabled ? ' · 混合检索' : ''}`
+            : '未配置',
+        ],
+        ['切块策略', cfg.processing?.chunk_strategy_code ?? '—'],
+        [
+          '图谱',
+          cfg.graph?.enabled
+            ? `已启用 · 实例 #${cfg.graph.graph_store_id} · ${cfg.graph.namespace ?? ''}`
+            : '未启用',
+        ],
+      ]
+    : []
 
   return (
-    <div className="card kb-runtime-card">
-      <div className="card-b">
-        <h3>运行时与资源</h3>
-        <div className="runtime-rows">
-          <RuntimeRowView
-            row={{
-              label: '数据加工运行时',
-              icon: Cpu,
-              value: ingest ? `${ingest.profile_name} v${ingest.version}` : null,
-            }}
-          />
-          <RuntimeRowView row={{ label: '嵌入模型', icon: Cpu, value: embedding?.model_name }} />
-          <RuntimeRowView
-            row={{ label: '向量存储实例', icon: Database, value: vectorStore?.vector_db_display_name }}
-          />
-          <RuntimeRowView
-            row={{
-              label: '主 Collection',
-              icon: Database,
-              value: primary ? `${primary.collection_name}（${primary.dimension ?? '?'} 维）` : null,
-            }}
-          />
-          <RuntimeRowView
-            row={{
-              label: '图谱运行时',
-              icon: Network,
-              value: graph ? `${graph.profile_name} v${graph.version}` : null,
-            }}
-          />
-          <RuntimeRowView
-            row={{
-              label: '图命名空间',
-              icon: Network,
-              value: (data.graph_namespace as string | null) ?? null,
-            }}
-          />
-        </div>
-        {data.runtime_fingerprint ? (
-          <p className="runtime-fingerprint" title={data.runtime_fingerprint as string}>
-            数据契约指纹 {String(data.runtime_fingerprint).slice(0, 12)}…
-          </p>
-        ) : null}
-        <p className="runtime-hint">
-          修改运行时需走「复制为草稿 → 校验 → 发布 → 切换」，已发布版本不可直接篡改。
-        </p>
+    <section className="card pad">
+      <div className="split">
+        <h2>配置合同</h2>
+        <span className="hint">结构性变更经设置侧栏提交并进入索引迁移</span>
       </div>
-    </div>
+      {config.isLoading ? (
+        <p className="hint">加载配置中…</p>
+      ) : config.isError ? (
+        <p className="hint">该知识库尚无直配合同（存量库请经设置侧栏补全配置）</p>
+      ) : (
+        <div className="runtime-rows">
+          {rows.map(([k, v]) => (
+            <div key={k} className="runtime-row">
+              <span className="runtime-label">{k}</span>
+              <span className="runtime-value mono">{v}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -119,17 +95,14 @@ export function KnowledgeBaseLightCreateDialog({ open, onOpenChange }: {
   const queryClient = useQueryClient()
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
-  const profiles = useListRuntimeProfiles()
   const create = useCreateKnowledgeBase()
 
-  const ingestVersions = ((profiles.data?.data ?? []) as Array<{
-    scope?: string
-    name?: string
-    versions?: Array<{ id: number; version: number; state?: string }>
-  }>)
-    .filter((p) => p.scope === 'knowledge_ingest')
-    .flatMap((p) => (p.versions ?? []).filter((v) => v.state === 'published')
-      .map((v) => ({ id: v.id, label: `${p.name} v${v.version}` })))
+  useEffect(() => {
+    if (open) {
+      setName('')
+      setDescription('')
+    }
+  }, [open])
 
   const submit = () => {
     if (!name.trim()) {
@@ -140,79 +113,40 @@ export function KnowledgeBaseLightCreateDialog({ open, onOpenChange }: {
       { data: { name: name.trim(), description: description.trim() || null } },
       {
         onSuccess: (resp) => {
-          toast.success(`知识库「${resp.data.name}」已创建（绑定工作区推荐运行时）`)
+          toast.success(`知识库「${resp.data.name}」已创建（draft）——请在设置侧栏完成资源直配`)
           void queryClient.invalidateQueries({ queryKey: getListKnowledgeBasesQueryKey() })
-          setName('')
-          setDescription('')
           onOpenChange(false)
         },
-        onError: (e) => toast.error(apiErrorMessage(e, '创建失败')),
+        onError: (err) => toast.error(apiErrorMessage(err)),
       },
     )
-  }
-
-  const close = () => {
-    if (create.isPending) return
-    onOpenChange(false)
   }
 
   return (
     <PipelineDialog
       open={open}
-      onClose={close}
+      onClose={() => onOpenChange(false)}
       title="新建知识库"
       footer={
         <>
-          <button className="btn ghost" onClick={close} disabled={create.isPending}>取消</button>
-          <button className="btn primary" onClick={submit} disabled={create.isPending}>
-            <Plus className="ic-sm ic" />
-            {create.isPending ? '创建中…' : '创建知识库'}
+          <button type="button" className="btn" onClick={() => onOpenChange(false)}>取消</button>
+          <button type="button" className="btn primary" disabled={create.isPending} onClick={submit}>
+            <Plus className="ic ic-sm" />
+            创建草稿
           </button>
         </>
       }
     >
-      <div className="kb-create-form">
-        <label className="kb-create-field">
-          <span>知识库名称 <b className="req">*</b></span>
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="例如：产品手册"
-            autoFocus
-          />
-        </label>
-        <label className="kb-create-field">
-          <span>描述 <em>可选</em></span>
-          <textarea
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            rows={2}
-            placeholder="可选"
-          />
-        </label>
-        <div className="runtime-pick">
-          <span className="runtime-label">
-            <Cpu className="ic-sm ic" />
-            知识库运行时
-          </span>
-          <span className="runtime-value">
-            {ingestVersions[0]?.label ?? '工作区推荐配置'}
-          </span>
-          {ingestVersions.length > 1 ? (
-            <select
-              aria-label="选择已发布运行时版本"
-              onChange={() => undefined}
-              defaultValue={String(ingestVersions[0]?.id ?? '')}
-            >
-              {ingestVersions.map((v) => (
-                <option key={v.id} value={v.id}>{v.label}</option>
-              ))}
-            </select>
-          ) : null}
-        </div>
-        <p className="runtime-hint">
-          首次导入时按绑定版本懒创建 Collection；之后文档上传继承该绑定，不可临时改选模型/向量库。
-        </p>
+      <p className="hint" style={{ marginBottom: 10 }}>
+        轻量创建生成 draft 草稿；嵌入模型、向量库、解析与图谱等资源在创建后的「知识库设置」侧栏中直配。
+      </p>
+      <div className="field">
+        <span className="label">名称 *</span>
+        <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="如：产品技术文档库" />
+      </div>
+      <div className="field">
+        <span className="label">描述</span>
+        <textarea className="input" value={description} onChange={(e) => setDescription(e.target.value)} />
       </div>
     </PipelineDialog>
   )

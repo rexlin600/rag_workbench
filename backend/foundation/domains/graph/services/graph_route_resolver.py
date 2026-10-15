@@ -27,8 +27,8 @@ async def _lookup_scoped_target(
         KnowledgeBase,
         KnowledgeBaseCollection,
     )
-    from foundation.domains.pipeline.services.knowledge_base_runtime_service import (
-        KnowledgeBaseRuntimeService,
+    from foundation.domains.pipeline.services.kb_direct_graph_target import (
+        resolve_kb_graph_target,
     )
 
     try:
@@ -61,9 +61,9 @@ async def _lookup_scoped_target(
                     )
                 )
             ).scalars().first()
-            if kb is None or not kb.graph_runtime_version_id:
+            if kb is None:
                 return None
-            return await KnowledgeBaseRuntimeService(session).resolve_graph_target(kb.id)
+            return await resolve_kb_graph_target(session, kb.id)
     except Exception:
         return None
 

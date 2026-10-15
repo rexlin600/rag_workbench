@@ -13,9 +13,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from foundation.domains.pipeline.services.knowledge_base_runtime_service import (
-    KnowledgeBaseResolutionError,
-    KnowledgeBaseRuntimeService,
+from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
+from foundation.domains.qa.services.kb_direct_retrieval_resolver import (
+    KBDirectResolutionError,
+    KBDirectRetrievalResolver,
 )
 
 
@@ -25,16 +26,47 @@ async def build_runtime_snapshot(
     *,
     require_graph: bool = False,
 ) -> dict[str, Any] | None:
-    """knowledge_base_id → 资源快照；未提供 KB ID 时返回 None（兼容旧路径）。"""
+    """knowledge_base_id → 资源快照（直配口径：active 修订 + 配置表绑定）。
+
+    快照结构与旧 RuntimeProfile 链路一致（runtime 版本字段置空保留形状），
+    任务执行器无感切换；未提供 KB ID 时返回 None（兼容旧路径）。
+    """
     if not knowledge_base_id:
         return None
-    service = KnowledgeBaseRuntimeService(session)
-    resolved = await service.resolve(knowledge_base_id, require_ingest=True)
-    if require_graph and resolved.graph_runtime is None:
-        raise KnowledgeBaseResolutionError(
-            f"知识库 {knowledge_base_id} 未绑定图谱运行时，无法执行图谱任务"
+    try:
+        unit = await KBDirectRetrievalResolver(session).resolve(int(knowledge_base_id))
+    except KBDirectResolutionError as exc:
+        raise ValueError(f"知识库 {knowledge_base_id} 不可用: {exc}") from exc
+    if require_graph and not unit.graph_store_id:
+        raise ValueError(
+            f"知识库 {knowledge_base_id} 未启用图谱或未绑定图数据库实例，无法执行图谱任务"
         )
-    return resolved.snapshot()
+    kb = await session.get(KnowledgeBase, int(knowledge_base_id))
+    return {
+        "knowledge_base_id": int(knowledge_base_id),
+        "ingest_runtime_version_id": None,
+        "graph_runtime_version_id": None,
+        "graph_namespace": unit.graph_namespace,
+        "runtime_fingerprint": None,
+        "resources": {
+            "vector_store_id": unit.vector_store_id,
+            "embedding_config_id": None,
+            "graph_store_id": unit.graph_store_id,
+        },
+        "primary_collection": (
+            {
+                "id": None,
+                "collection_name": unit.collection_name,
+                "vector_db_name": unit.vector_db_name,
+                "provider": unit.provider,
+                "dimension": unit.dimension,
+            }
+            if unit.collection_name
+            else None
+        ),
+        "auxiliary_collection_ids": [],
+        "settings": dict(kb.settings or {}) if kb is not None else {},
+    }
 
 
 def find_kb_id_by_collection_name_sync(collection_name: str | None) -> int | None:

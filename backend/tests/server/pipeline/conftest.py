@@ -62,11 +62,13 @@ def bound_kb(sync_db):
     """
     from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
     from foundation.domains.ai_config.models.graph_store import GraphStore
-    from foundation.domains.ai_config.models.runtime_profile import (
-        RuntimeProfile,
-        RuntimeProfileBinding,
-        RuntimeProfileVersion,
+    from foundation.domains.ai_config.models.llm_config import LLMConfig
+    from foundation.domains.pipeline.models.kb_config import (
+        KnowledgeBaseGraphConfig,
+        KnowledgeBaseIndexConfig,
+        KnowledgeBaseModelBinding,
     )
+    from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
     from foundation.domains.pipeline.models.knowledge_base import (
         KnowledgeBase,
         KnowledgeBaseCollection,
@@ -79,13 +81,15 @@ def bound_kb(sync_db):
     SQLModel.metadata.create_all(
         engine,
         tables=[
+            LLMConfig.__table__,
             VectorDatabase.__table__,
             EmbeddingConfig.__table__,
-            RuntimeProfile.__table__,
-            RuntimeProfileVersion.__table__,
-            RuntimeProfileBinding.__table__,
             KnowledgeBase.__table__,
             KnowledgeBaseCollection.__table__,
+            KnowledgeIndexRevision.__table__,
+            KnowledgeBaseModelBinding.__table__,
+            KnowledgeBaseIndexConfig.__table__,
+            KnowledgeBaseGraphConfig.__table__,
         ],
     )
     store = VectorDatabase(
@@ -93,45 +97,60 @@ def bound_kb(sync_db):
         vector_db_name="Milvus", vector_db_display_name="Milvus",
         parameters=[], connection_config={"host": "localhost"},
     )
-    sync_db.add(store)
     emb = EmbeddingConfig(provider="Alibaba", provider_display_name="阿里云",
                           model_name="emb-test", model_display_name="emb-test",
-                          model_type="embedding", dimensions=1024)
-    sync_db.add(emb)
+                          is_local=False, dimensions=1024, model_key="k",
+                          deleted_flag=False)
+    llm = LLMConfig(
+        provider="dashscope", provider_display_name="阿里云百炼", model_name="qwen-plus",
+        model_display_name="qwen-plus", model_type="chat", auth_type="api_key",
+        supports_reasoning=False, supports_streaming=True, supports_vision=False,
+        supports_function=False, is_enabled=True, deleted_flag=False,
+    )
+    graph_row = GraphStore(name="G-test", engine_type="neo4j", uri="bolt://localhost:7687",
+                           is_default=False, enabled=True, deleted_flag=False)
+    sync_db.add_all([store, emb, llm, graph_row])
     sync_db.flush()
-    profile = RuntimeProfile(name="ingest-test", scope="knowledge_ingest")
-    sync_db.add(profile)
-    sync_db.flush()
-    version = RuntimeProfileVersion(profile_id=profile.id, version=1, state="published")
-    sync_db.add(version)
-    sync_db.flush()
-    sync_db.add(RuntimeProfileBinding(version_id=version.id, role="vector_store",
-                                      resource_type="vector_store", resource_id=store.id))
-    sync_db.add(RuntimeProfileBinding(version_id=version.id, role="embedding",
-                                      resource_type="embedding_config", resource_id=emb.id))
-    graph_row = GraphStore(name="G-test", engine_type="neo4j", uri="bolt://localhost:7687")
-    sync_db.add(graph_row)
-    sync_db.flush()
-    graph_profile = RuntimeProfile(name="graph-test", scope="knowledge_graph")
-    sync_db.add(graph_profile)
-    sync_db.flush()
-    graph_version = RuntimeProfileVersion(profile_id=graph_profile.id, version=1, state="published")
-    sync_db.add(graph_version)
-    sync_db.flush()
-    sync_db.add(RuntimeProfileBinding(version_id=graph_version.id, role="graph_store",
-                                      resource_type="graph_store", resource_id=graph_row.id))
-    kb = KnowledgeBase(name="测试库", status="ready", ingest_runtime_version_id=version.id,
-                       graph_runtime_version_id=graph_version.id)
+    kb = KnowledgeBase(name="测试库", status="ready")
     sync_db.add(kb)
     sync_db.flush()
+    revision = KnowledgeIndexRevision(
+        knowledge_base_id=kb.id, revision=1, state="active", config_revision=1,
+        model_bindings_snapshot={}, processing_config_snapshot={},
+        index_config_snapshot={}, compatibility_fingerprint="f" * 64,
+    )
+    sync_db.add(revision)
+    sync_db.flush()
+    kb.active_index_revision_id = revision.id
+    sync_db.add(
+        KnowledgeBaseModelBinding(
+            knowledge_base_id=kb.id, role="embedding", embedding_config_id=emb.id
+        )
+    )
+    sync_db.add(
+        KnowledgeBaseIndexConfig(
+            knowledge_base_id=kb.id, vector_database_id=store.id
+        )
+    )
+    sync_db.add(
+        KnowledgeBaseGraphConfig(
+            knowledge_base_id=kb.id, enabled=True, graph_store_id=graph_row.id,
+            graph_extract_llm_config_id=llm.id, namespace=f"kb_{kb.id}",
+        )
+    )
     meta = CollectionMetadata(provider="milvus", vector_db_name="Milvus",
                               collection_name="lib1", dimension=1024)
     sync_db.add(meta)
     sync_db.flush()
     sync_db.add(KnowledgeBaseCollection(knowledge_base_id=kb.id,
                                         collection_metadata_id=meta.id,
+                                        index_revision_id=revision.id,
+                                        physical_collection_name="lib1",
                                         role="primary", is_primary=True,
-                                        vector_store_id=store.id))
+                                        vector_store_id=store.id,
+                                        dimension=1024, distance_metric="COSINE",
+                                        schema_snapshot={}, schema_fingerprint="f" * 64,
+                                        state="ready"))
     sync_db.commit()
     return kb.id
 

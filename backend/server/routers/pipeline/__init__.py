@@ -20,9 +20,6 @@ from server.routers.pipeline.kb_document_router import (
 from server.routers.pipeline.kb_domain_task_router import (
     router as kb_domain_task_router,
 )
-from server.routers.pipeline.runtime_profile_router import (
-    router as runtime_profile_router,
-)
 from server.routers.pipeline.document_view_router import router as document_view_router
 from server.routers.pipeline.file_upload_router import router as file_upload_router
 from server.routers.pipeline.loader_router import router as loader_router
@@ -44,6 +41,5 @@ router.include_router(kb_config_router)
 router.include_router(kb_document_router)
 router.include_router(kb_domain_task_router)
 router.include_router(knowledge_base_router)
-router.include_router(runtime_profile_router)
 
 __all__ = ["router"]

@@ -902,6 +902,34 @@ async def _init_schema(is_pg: bool) -> None:
                         pass
                     degraded.append("直配回填")
                     logger.warning("[数据库] 存量知识库直配回填失败 错误=%s", e)
+                # 旧链路删除（方案 §8 步骤 6）：RuntimeProfile 三表随直配+回填
+                # 完成而下线——KB 旧运行时列先删（FK 阻断 DROP），再 DROP 三表。
+                try:
+                    await conn.execute(text("SAVEPOINT drop_runtime_profiles"))
+                    await conn.execute(text(
+                        "ALTER TABLE public.knowledge_bases"
+                        " DROP COLUMN IF EXISTS ingest_runtime_version_id,"
+                        " DROP COLUMN IF EXISTS graph_runtime_version_id,"
+                        " DROP COLUMN IF EXISTS graph_namespace,"
+                        " DROP COLUMN IF EXISTS runtime_fingerprint"
+                    ))
+                    await conn.execute(text(
+                        "DROP TABLE IF EXISTS public.runtime_profile_bindings CASCADE"
+                    ))
+                    await conn.execute(text(
+                        "DROP TABLE IF EXISTS public.runtime_profile_versions CASCADE"
+                    ))
+                    await conn.execute(text(
+                        "DROP TABLE IF EXISTS public.runtime_profiles CASCADE"
+                    ))
+                    await conn.execute(text("RELEASE SAVEPOINT drop_runtime_profiles"))
+                except Exception as e:
+                    try:
+                        await conn.execute(text("ROLLBACK TO SAVEPOINT drop_runtime_profiles"))
+                    except Exception:  # noqa: BLE001
+                        pass
+                    degraded.append("RuntimeProfile 下线")
+                    logger.warning("[数据库] RuntimeProfile 三表下线失败 错误=%s", e)
 
                 try:
                     result = await conn.execute(text(

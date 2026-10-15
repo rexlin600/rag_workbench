@@ -341,14 +341,9 @@ async def _resolve_target_from_knowledge_bases(
 ) -> AnswerTarget:
     """knowledge_base_ids → 每库独立检索单元（资源绑定改造 Phase 6）。
 
-    每个知识库经 KnowledgeBaseRuntimeService 唯一解析其加工运行时、向量存储
-    实例与主 Collection；校验知识库状态与资源启用状态；跨库不共用连接。
+    每个知识库经 KBDirectRetrievalResolver（active 索引修订 + 物理 Collection）
+    解析检索单元；校验知识库状态与资源启用状态；跨库不共用连接。
     """
-    from foundation.domains.pipeline.services.knowledge_base_runtime_service import (
-        KnowledgeBaseResolutionError,
-        KnowledgeBaseRuntimeService,
-    )
-
     kb_ids: list[int] = []
     for kb_id in payload.knowledge_base_ids or []:
         if kb_id not in kb_ids:
@@ -360,69 +355,29 @@ async def _resolve_target_from_knowledge_bases(
     )
 
     direct_resolver = KBDirectRetrievalResolver(session)
-    service = KnowledgeBaseRuntimeService(session)
     units: list[RetrievalUnit] = []
     for kb_id in kb_ids:
-        # 直配口径优先（active 修订 + 物理 Collection）；无修订的存量库走旧
-        # RuntimeProfile 解析兜底——回填迁移完成、旧表删除时一并移除该分支
+        # 直配口径（active 修订 + 物理 Collection）：不读 RuntimeProfile、
+        # 无环境变量 fallback；回填迁移保证存量库均有激活修订
         try:
             direct = await direct_resolver.resolve(kb_id)
-        except KBDirectResolutionError:
-            direct = None
-        if direct is not None:
-            units.append(
-                RetrievalUnit(
-                    knowledge_base_id=kb_id,
-                    knowledge_base_name=direct.knowledge_base_name,
-                    vector_store_id=direct.vector_store_id,
-                    graph_store_id=direct.graph_store_id,
-                    graph_namespace=direct.graph_namespace,
-                    provider=direct.provider,
-                    vector_db_name=direct.vector_db_name,
-                    collection_name=direct.collection_name,
-                    collection_names=direct.collection_names,
-                    embedding_provider=direct.embedding_provider,
-                    embedding_model=direct.embedding_model,
-                    dimension=direct.dimension,
-                    runtime_snapshot=direct_resolver.snapshot(direct),
-                )
-            )
-            continue
-        try:
-            resolved = await service.resolve(kb_id)
-        except KnowledgeBaseResolutionError as e:
+        except KBDirectResolutionError as e:
             raise QaInvalidRequestError(f"知识库 {kb_id} 不可用: {e}") from e
-        if resolved.status not in ("ready",):
-            raise QaInvalidRequestError(
-                f"知识库 {kb_id}（{resolved.name}）状态为 {resolved.status}，不可参与问答"
-            )
-        store = resolved.vector_store()
-        if store is None:
-            raise QaInvalidRequestError(
-                f"知识库 {kb_id}（{resolved.name}）的加工运行时缺少 vector_store 绑定"
-            )
-        primary_meta = resolved.primary_collection
-        if primary_meta is None:
-            raise QaInvalidRequestError(f"知识库 {kb_id}（{resolved.name}）尚无主 Collection")
-        embedding = resolved.embedding()
-        graph_store_row = resolved.graph_store()
-        secondary = [m.collection_name for m in resolved.auxiliary_collections
-                     if m.collection_name != primary_meta.collection_name]
         units.append(
             RetrievalUnit(
                 knowledge_base_id=kb_id,
-                knowledge_base_name=resolved.name,
-                vector_store_id=store.id,
-                graph_store_id=graph_store_row.id if graph_store_row else None,
-                graph_namespace=resolved.graph_namespace,
-                provider=primary_meta.provider or "",
-                vector_db_name=primary_meta.vector_db_name or "",
-                collection_name=primary_meta.collection_name,
-                collection_names=secondary,
-                embedding_provider=(embedding.provider if embedding else "") or primary_meta.embedding_provider or "",
-                embedding_model=(embedding.model_name if embedding else "") or primary_meta.embedding_model or "",
-                dimension=primary_meta.dimension,
-                runtime_snapshot=resolved.snapshot(),
+                knowledge_base_name=direct.knowledge_base_name,
+                vector_store_id=direct.vector_store_id,
+                graph_store_id=direct.graph_store_id,
+                graph_namespace=direct.graph_namespace,
+                provider=direct.provider,
+                vector_db_name=direct.vector_db_name,
+                collection_name=direct.collection_name,
+                collection_names=direct.collection_names,
+                embedding_provider=direct.embedding_provider,
+                embedding_model=direct.embedding_model,
+                dimension=direct.dimension,
+                runtime_snapshot=direct_resolver.snapshot(direct),
             )
         )
 

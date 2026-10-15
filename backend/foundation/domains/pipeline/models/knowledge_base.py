@@ -32,31 +32,6 @@ class KnowledgeBaseBase(SQLModel):
         sa_column=Column(JSON, nullable=False),
         description="知识库级配置与迁移来源信息",
     )
-    # 资源绑定改造 Phase 2：知识库是资源路由边界——加工/图谱运行时在创建时
-    # 固化为已发布版本 ID，之后不随全局配置漂移；graph_namespace 与 Collection
-    # 名称解耦；runtime_fingerprint 供任务/Collection 兼容性校验。
-    ingest_runtime_version_id: int | None = Field(
-        default=None,
-        sa_column=Column(BigInteger, nullable=True, index=True),
-        description="绑定的已发布数据加工运行时版本（runtime_profile_versions.id）",
-    )
-    graph_runtime_version_id: int | None = Field(
-        default=None,
-        sa_column=Column(BigInteger, nullable=True, index=True),
-        description="启用图谱时绑定的已发布图谱运行时版本（可空）",
-    )
-    graph_namespace: str | None = Field(
-        default=None,
-        max_length=128,
-        sa_column=Column(String(128), nullable=True, index=True),
-        description="稳定图命名空间（不随 Collection/知识库改名变化）",
-    )
-    runtime_fingerprint: str | None = Field(
-        default=None,
-        max_length=256,
-        sa_column=Column(String(256), nullable=True),
-        description="创建时计算的兼容性指纹（嵌入/维度/向量库/切块等）",
-    )
     # ---- Weknora 直配模式新增列（方案 §5 knowledge_bases）----
     # 迁移期说明：type/index_strategy/config_revision 为 NOT NULL + server_default；
     # tenant_id 单租户系统固定 0；storage_instance_id 过渡期可空（存量行由迁移

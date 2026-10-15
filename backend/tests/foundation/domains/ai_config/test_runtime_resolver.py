@@ -1,7 +1,7 @@
 """运行时方案模型与解析器测试（资源绑定改造 Phase 1）。
 
-覆盖：RuntimeProfileResolver 草稿拒解析/角色资源装配/非法角色拒绝；
-VectorStoreRuntimeResolver / GraphStoreRuntimeResolver 的禁用与 config 构造。
+覆盖：VectorStoreRuntimeResolver / GraphStoreRuntimeResolver 的禁用拒绝与 config 构造
+（RuntimeProfileResolver 已随三表下线删除）。
 """
 
 from __future__ import annotations
@@ -14,15 +14,9 @@ import pytest
 from sqlmodel import Session, SQLModel, create_engine
 
 from foundation.domains.ai_config.models.graph_store import GraphStore
-from foundation.domains.ai_config.models.runtime_profile import (
-    RuntimeProfile,
-    RuntimeProfileBinding,
-    RuntimeProfileVersion,
-)
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.domains.ai_config.services.runtime_resolver import (
     GraphStoreRuntimeResolver,
-    RuntimeProfileResolver,
     RuntimeResolutionError,
     VectorStoreRuntimeResolver,
 )
@@ -50,9 +44,6 @@ def session():
         tables=[
             VectorDatabase.__table__,
             GraphStore.__table__,
-            RuntimeProfile.__table__,
-            RuntimeProfileVersion.__table__,
-            RuntimeProfileBinding.__table__,
         ],
     )
     with Session(engine) as sess:
@@ -73,67 +64,7 @@ def _make_profile(session: Session, *, state: str = "published", scope: str = "k
     return version
 
 
-def test_draft_version_rejected(session):
-    version = _make_profile(session, state="draft")
-    with pytest.raises(RuntimeResolutionError, match="仅允许引用已发布版本"):
-        asyncio.run(RuntimeProfileResolver(session).resolve(version.id))
 
-
-def test_published_version_resolves_bindings(session):
-    version = _make_profile(session)
-    store = VectorDatabase(
-        provider="milvus",
-        provider_display_name="Milvus",
-        vector_db_name="MilvusA",
-        vector_db_display_name="Milvus 华东",
-        parameters=[{"name": "host", "value": "127.0.0.1"}],
-        engine_type="milvus",
-        connection_config={"host": "10.0.0.8", "port": 19530},
-        capabilities={"hybrid": True},
-    )
-    session.add(store)
-    session.flush()
-    session.add(
-        RuntimeProfileBinding(
-            version_id=version.id,
-            role="vector_store",
-            resource_type="vector_store",
-            resource_id=store.id,
-        )
-    )
-    session.commit()
-
-    resolved = asyncio.run(RuntimeProfileResolver(session).resolve(version.id))
-    assert resolved.scope == "knowledge_ingest"
-    assert resolved.settings == {"top_k": 5}
-    resource = resolved.require("vector_store")
-    assert resource.vector_db_display_name == "Milvus 华东"
-    cfg = VectorStoreRuntimeResolver.build_config(resource)
-    assert cfg["host"] == "10.0.0.8" and cfg["port"] == 19530
-    with pytest.raises(RuntimeResolutionError, match="缺少角色"):
-        resolved.require("embedding")
-
-
-def test_invalid_role_rejected(session):
-    version = _make_profile(session)
-    store = VectorDatabase(
-        provider="milvus", provider_display_name="Milvus",
-        vector_db_name="MilvusB", vector_db_display_name="MilvusB",
-        parameters=[],
-    )
-    session.add(store)
-    session.flush()
-    session.add(
-        RuntimeProfileBinding(
-            version_id=version.id,
-            role="graph_store",
-            resource_type="vector_store",
-            resource_id=store.id,
-        )
-    )
-    session.commit()
-    with pytest.raises(RuntimeResolutionError, match="不属于 scope"):
-        asyncio.run(RuntimeProfileResolver(session).resolve(version.id))
 
 
 def test_vector_store_disabled_rejected(session):

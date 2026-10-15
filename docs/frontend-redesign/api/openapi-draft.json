@@ -5994,316 +5994,6 @@
         }
       }
     },
-    "/knowledge-bases/{kb_id}/graph-runtime": {
-      "post": {
-        "tags": [
-          "pipeline"
-        ],
-        "summary": "Bind Graph Runtime",
-        "description": "启用图谱：绑定已发布图谱运行时并生成稳定图命名空间。",
-        "operationId": "bindKnowledgeBaseGraphRuntime",
-        "parameters": [
-          {
-            "name": "kb_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Kb Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/KnowledgeBaseGraphBindRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/KnowledgeBaseView"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/knowledge-bases/{kb_id}/runtime": {
-      "get": {
-        "tags": [
-          "pipeline"
-        ],
-        "summary": "Get Knowledge Base Runtime",
-        "description": "运行时与资源详情：绑定版本、角色资源（业务名+状态）、能力校验、主 Collection。",
-        "operationId": "getKnowledgeBaseRuntime",
-        "parameters": [
-          {
-            "name": "kb_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Kb Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Getknowledgebaseruntime"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/runtime-profiles": {
-      "get": {
-        "tags": [
-          "pipeline"
-        ],
-        "summary": "List Runtime Profiles",
-        "operationId": "listRuntimeProfiles",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ProfileView"
-                  },
-                  "type": "array",
-                  "title": "Response Listruntimeprofiles"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "pipeline"
-        ],
-        "summary": "Create Runtime Profile",
-        "operationId": "createRuntimeProfile",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ProfileCreateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProfileView"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/runtime-profiles/{profile_id}/versions": {
-      "post": {
-        "tags": [
-          "pipeline"
-        ],
-        "summary": "Create Version",
-        "description": "新建草稿版本；copy_from_version_id 提供时复制既有版本（草稿化复制）。",
-        "operationId": "createRuntimeProfileVersion",
-        "parameters": [
-          {
-            "name": "profile_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Profile Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/VersionCreateRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VersionView"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/runtime-profiles/versions/{version_id}/publish": {
-      "post": {
-        "tags": [
-          "pipeline"
-        ],
-        "summary": "Publish Version",
-        "description": "草稿 → 发布（不可变）；同方案旧发布版本转 deprecated。",
-        "operationId": "publishRuntimeProfileVersion",
-        "parameters": [
-          {
-            "name": "version_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Version Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/VersionPublishRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VersionView"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/runtime-profiles/versions/{version_id}": {
-      "get": {
-        "tags": [
-          "pipeline"
-        ],
-        "summary": "Get Version",
-        "operationId": "getRuntimeProfileVersion",
-        "parameters": [
-          {
-            "name": "version_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Version Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VersionView"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/file-storages": {
       "get": {
         "tags": [
@@ -15374,191 +15064,107 @@
         "title": "KnowledgeBaseUpdateRequest"
       },
       "KnowledgeBaseView": {
-        "properties": {
-          "id": {
-            "type": "integer",
-            "title": "Id"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "ingest_runtime_version_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ingest Runtime Version Id"
-          },
-          "graph_runtime_version_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Graph Runtime Version Id"
-          },
-          "graph_namespace": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Graph Namespace"
-          },
-          "runtime_fingerprint": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Runtime Fingerprint"
-          },
-          "created_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created At"
-          },
-          "updated_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Updated At"
-          },
-          "document_count": {
-            "type": "integer",
-            "title": "Document Count",
-            "default": 0
-          },
-          "chunk_count": {
-            "type": "integer",
-            "title": "Chunk Count",
-            "default": 0
-          },
-          "primary_collection": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Primary Collection"
-          },
-          "auxiliary_collection_count": {
-            "type": "integer",
-            "title": "Auxiliary Collection Count",
-            "default": 0
-          },
-          "ingest_runtime_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ingest Runtime Name"
-          },
-          "ingest_vector_store_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ingest Vector Store Name"
-          },
-          "ingest_embedding_model": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ingest Embedding Model"
-          },
-          "graph_runtime_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Graph Runtime Name"
-          },
-          "graph_store_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Graph Store Name"
-          }
-        },
         "type": "object",
         "required": [
           "id",
           "name",
-          "description",
-          "status",
-          "ingest_runtime_version_id",
-          "graph_runtime_version_id",
-          "graph_namespace",
-          "runtime_fingerprint"
+          "status"
         ],
-        "title": "KnowledgeBaseView"
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "kb_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "index_strategy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "active_index_revision_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "config_revision": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "document_count": {
+            "type": "integer"
+          },
+          "chunk_count": {
+            "type": "integer"
+          },
+          "primary_collection": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          },
+          "auxiliary_collection_count": {
+            "type": "integer"
+          },
+          "vector_store_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "embedding_model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "graph_store_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "storage_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "ProfileCreateRequest": {
         "properties": {
@@ -15590,60 +15196,6 @@
           "scope"
         ],
         "title": "ProfileCreateRequest"
-      },
-      "ProfileView": {
-        "properties": {
-          "id": {
-            "type": "integer",
-            "title": "Id"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "scope": {
-            "type": "string",
-            "title": "Scope"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "current_version_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Current Version Id"
-          },
-          "versions": {
-            "items": {
-              "$ref": "#/components/schemas/VersionView"
-            },
-            "type": "array",
-            "title": "Versions"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "scope",
-          "description",
-          "current_version_id"
-        ],
-        "title": "ProfileView"
       },
       "RecordContent": {
         "properties": {
@@ -15755,59 +15307,6 @@
         },
         "type": "object",
         "title": "VersionPublishRequest"
-      },
-      "VersionView": {
-        "properties": {
-          "id": {
-            "type": "integer",
-            "title": "Id"
-          },
-          "profile_id": {
-            "type": "integer",
-            "title": "Profile Id"
-          },
-          "version": {
-            "type": "integer",
-            "title": "Version"
-          },
-          "state": {
-            "type": "string",
-            "title": "State"
-          },
-          "settings": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Settings"
-          },
-          "published_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Published At"
-          },
-          "bindings": {
-            "items": {
-              "$ref": "#/components/schemas/BindingView"
-            },
-            "type": "array",
-            "title": "Bindings"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "profile_id",
-          "version",
-          "state",
-          "settings",
-          "published_at"
-        ],
-        "title": "VersionView"
       },
       "FileStorageCreateReq": {
         "type": "object",

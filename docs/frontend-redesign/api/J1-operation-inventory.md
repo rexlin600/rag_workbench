@@ -1,6 +1,6 @@
 # J1 全量操作签收清单（待评审）
 
-草案 SHA-256：`50d3e8cd24ff1b1455662b9172fc9723078bb3df32a36d3da0d8b5340ed16763`。本清单由 `python3 web/scripts/render-j1-inventory.py --write` 生成；仅记录待核对范围，**不代表前后端签收**。字段语义与 D1–D9 见 [J1 契约签收单](J1-contract-review.md)。
+草案 SHA-256：`6538dfc52df4fd4c06644118fe2c266bbc7a64327bd7630362de2a2d750c1f4b`。本清单由 `python3 web/scripts/render-j1-inventory.py --write` 生成；仅记录待核对范围，**不代表前后端签收**。字段语义与 D1–D9 见 [J1 契约签收单](J1-contract-review.md)。
 
 鉴权边界：`pending` / `proposed`；此项须与 132 个操作一同签收。
 
@@ -97,7 +97,7 @@
 | `DELETE /media-models/{config_id}` | `deleteMediaModel` | path:config_id* | — | 204: 无响应体 | default | 基础 | proposed |
 | `PATCH /media-models/{config_id}/status` | `setMediaModelStatus` | path:config_id* | application/json: EnabledPatch | 200: application/json: MediaModelView | default | 基础 | proposed |
 
-## pipeline（58 个操作）
+## pipeline（51 个操作）
 
 | 方法与路径 | operationId | 参数（* 必填） | 请求体 | 2xx 响应 | 错误码 | 来源 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -135,13 +135,6 @@
 | `POST /knowledge-bases` | `createKnowledgeBase` | — | application/json: KnowledgeBaseCreateRequest | 201: application/json: KnowledgeBaseView | 422 | 基础 | 缺失 |
 | `GET /knowledge-bases/{kb_id}` | `getKnowledgeBase` | path:kb_id* | — | 200: application/json: KnowledgeBaseView | 422 | 基础 | 缺失 |
 | `PATCH /knowledge-bases/{kb_id}` | `updateKnowledgeBase` | path:kb_id* | application/json: KnowledgeBaseUpdateRequest | 200: application/json: KnowledgeBaseView | 422 | 基础 | 缺失 |
-| `POST /knowledge-bases/{kb_id}/graph-runtime` | `bindKnowledgeBaseGraphRuntime` | path:kb_id* | application/json: KnowledgeBaseGraphBindRequest | 200: application/json: KnowledgeBaseView | 422 | 基础 | 缺失 |
-| `GET /knowledge-bases/{kb_id}/runtime` | `getKnowledgeBaseRuntime` | path:kb_id* | — | 200: application/json: object | 422 | 基础 | 缺失 |
-| `GET /runtime-profiles` | `listRuntimeProfiles` | — | — | 200: application/json: array | — | 基础 | 缺失 |
-| `POST /runtime-profiles` | `createRuntimeProfile` | — | application/json: ProfileCreateRequest | 201: application/json: ProfileView | 422 | 基础 | 缺失 |
-| `POST /runtime-profiles/{profile_id}/versions` | `createRuntimeProfileVersion` | path:profile_id* | application/json: VersionCreateRequest | 201: application/json: VersionView | 422 | 基础 | 缺失 |
-| `POST /runtime-profiles/versions/{version_id}/publish` | `publishRuntimeProfileVersion` | path:version_id* | application/json: VersionPublishRequest | 200: application/json: VersionView | 422 | 基础 | 缺失 |
-| `GET /runtime-profiles/versions/{version_id}` | `getRuntimeProfileVersion` | path:version_id* | — | 200: application/json: VersionView | 422 | 基础 | 缺失 |
 | `GET /knowledge-bases/config-options` | `listKnowledgeBaseConfigOptions` | — | — | 200: application/json: KBConfigOptions | default | 基础 | proposed |
 | `POST /knowledge-bases/direct` | `createKnowledgeBaseDirect` | — | application/json: KBDirectConfigPayload | 200: application/json: KBDirectConfigResult | default | 基础 | proposed |
 | `GET /knowledge-bases/{kb_id}/config` | `getKnowledgeBaseConfig` | path:kb_id* | — | 200: application/json: KBDirectConfigView | default | 基础 | proposed |

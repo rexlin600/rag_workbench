@@ -18,8 +18,8 @@ vi.mock('@/api/generated/pipeline/pipeline', async () => {
         document_count: 1,
         chunk_count: 438,
         ingest_runtime_name: '数据加工',
-        ingest_embedding_model: 'bge-m3',
-        ingest_vector_store_name: 'Milvus',
+        embedding_model: 'bge-m3',
+        vector_store_name: 'Milvus',
         graph_runtime_name: null,
       },
       {
@@ -29,8 +29,8 @@ vi.mock('@/api/generated/pipeline/pipeline', async () => {
         document_count: 0,
         chunk_count: 0,
         ingest_runtime_name: '数据加工',
-        ingest_embedding_model: 'bge-m3',
-        ingest_vector_store_name: 'Milvus',
+        embedding_model: 'bge-m3',
+        vector_store_name: 'Milvus',
         graph_runtime_name: '图谱构建',
       },
     ],
@@ -88,10 +88,8 @@ describe('KnowledgeBasePage · 态 1 逻辑知识库卡片网格', () => {
     renderPage()
     fireEvent.click(screen.getByRole('button', { name: /^新建知识库$/ }))
     const dialog = screen.getByRole('dialog', { name: '新建知识库' })
-    expect(within(dialog).getByText('知识库名称')).toBeInTheDocument()
-    expect(within(dialog).getByText('知识库运行时')).toBeInTheDocument()
-    expect(dialog.querySelector('.kb-create-form')).toBeInTheDocument()
-    expect(dialog.querySelector('.form-grid')).not.toBeInTheDocument()
+    expect(within(dialog).getByText(/名称/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/draft 草稿/)).toBeInTheDocument()
   })
 })
 

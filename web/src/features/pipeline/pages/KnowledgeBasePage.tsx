@@ -421,17 +421,17 @@ function LogicalKnowledgeBaseSection({ onCreateClick }: { onCreateClick: () => v
                 </span>
                 <span>
                   <Cpu className="ic-sm ic" />
-                  {kb.ingest_runtime_name ?? '未绑定运行时'}
+                  {kb.embedding_model ?? '未绑定嵌入'}
                 </span>
               </div>
               <div className="mini">
-                <span>嵌入 {kb.ingest_embedding_model ?? '—'}</span>
-                <span>向量库 {kb.ingest_vector_store_name ?? '—'}</span>
+                <span>嵌入 {kb.embedding_model ?? '—'}</span>
+                <span>向量库 {kb.vector_store_name ?? '—'}</span>
               </div>
               <div className="mini">
                 <span>
                   <Network className="ic-sm ic" />
-                  图谱 {kb.graph_runtime_name ? `${kb.graph_runtime_name}` : '未配置'}
+                  图谱 {kb.graph_store_name ? kb.graph_store_name : '未配置'}
                 </span>
               </div>
             </div>
