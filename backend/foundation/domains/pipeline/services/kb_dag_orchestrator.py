@@ -151,6 +151,7 @@ class KBDagOrchestrator:
         self._stage_transition(attempt.id, "vector_index", "succeeded", progress=100)
         self._chain_result = {
             "stored": stored,
+            "chunk_path": str(chunk_result["file_path"]),
             "chunk_artifact_id": Path(chunk_result["file_path"]).stem,
             "chunk_total": int(((chunk_result.get("metadata") or {}).get("chunk") or {}).get("total") or 0),
         }
@@ -285,15 +286,34 @@ class KBDagOrchestrator:
     # ===================== 富化 =====================
 
     def _dispatch_enrichment(self, attempt: DocumentProcessingAttempt) -> None:
+        """富化三件套：主链已 queryable 后本进程执行（失败只标注，不影响问答）。"""
+        from foundation.domains.pipeline.services.kb_enrichment_service import (
+            KBEnrichmentError,
+            read_chunk_text,
+            run_enrichment_stage,
+        )
+
         effective = attempt.effective_config_snapshot or {}
         enrichment = effective.get("enrichment") or {}
-        for stage in PENDING_ENRICHMENT_STAGES:
-            if enrichment.get(stage, False):
-                self._stage_transition(
-                    attempt.id, stage, "skipped",
-                    error_code="executor_pending",
-                )
-        self.session.commit()
+        chunk_path = (self._chain_result or {}).get("chunk_path")
+        try:
+            document_text = read_chunk_text(chunk_path)
+        except KBEnrichmentError as exc:
+            # 输入不可用只跳过 LLM 三件套；图谱分发照常继续
+            logger.warning("[DAG] 富化输入不可用 attempt=%s：%s", attempt.id, exc)
+            document_text = None
+            for stage in PENDING_ENRICHMENT_STAGES:
+                if enrichment.get(stage, False):
+                    self._stage_transition(attempt.id, stage, "skipped", error_code="no_input")
+        else:
+            for stage in PENDING_ENRICHMENT_STAGES:
+                if not enrichment.get(stage, False):
+                    continue
+                try:
+                    run_enrichment_stage(self.session, attempt.id, stage, document_text)
+                except Exception as exc:  # noqa: BLE001 - 单阶段失败不阻断其余富化
+                    logger.warning("[DAG] 富化阶段异常 attempt=%s stage=%s：%s", attempt.id, stage, exc)
+                    self._stage_transition(attempt.id, stage, "failed", error_code="executor_error")
 
         graph_enabled = bool(enrichment.get("graph"))
         if graph_enabled and self.manager is not None:
