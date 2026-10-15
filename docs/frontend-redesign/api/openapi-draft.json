@@ -7660,6 +7660,46 @@
         "x-contract-status": "proposed",
         "x-source": "server/routers/pipeline/kb_domain_task_router.py + 知识库直配（图谱构建/存储迁移）"
       }
+    },
+    "/knowledge-bases/{kb_id}/attempts": {
+      "get": {
+        "tags": [
+          "pipeline"
+        ],
+        "operationId": "listKnowledgeBaseAttempts",
+        "summary": "知识库加工尝试列表（最新在前；含 StageRun Trace）",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/KBAttemptView"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/pipeline/kb_document_router.py + 知识库直配（加工 Trace）"
+      }
     }
   },
   "components": {

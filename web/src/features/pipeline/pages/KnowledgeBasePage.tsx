@@ -38,6 +38,7 @@ import { usePipelineVectorTarget } from '@/features/pipeline/hooks/usePipelineVe
 import {
   KnowledgeBaseLightCreateDialog,
 } from '@/features/pipeline/components/KnowledgeBaseRuntime'
+import { KBSettingsDialog } from '@/features/pipeline/components/KBSettingsDialog'
 import {
   LIFECYCLE_TABS,
   asDocuments,
@@ -105,8 +106,8 @@ function LibraryListView() {
         <LogicalKnowledgeBaseSection onCreateClick={() => setCreateOpen(true)} />
       </main>
 
-      {/* 新建知识库（资源绑定改造：轻量创建，自动绑定工作区推荐运行时） */}
-      <KnowledgeBaseLightCreateDialog open={createOpen} onOpenChange={setCreateOpen} />
+      {/* 新建知识库（Weknora 直配：创建即同一套设置侧栏） */}
+      <KBSettingsDialog open={createOpen} onClose={() => setCreateOpen(false)} />
 
     </>
   )
@@ -377,6 +378,7 @@ function LibraryDocsView({ libId }: { libId: string }) {
  * 数据资产概要。连接实例仅显示业务名称，不展示 host/密码等连接细节。 */
 function LogicalKnowledgeBaseSection({ onCreateClick }: { onCreateClick: () => void }) {
   const navigate = useNavigate()
+  const [manageId, setManageId] = useState<number | null>(null)
   const knowledgeBases = useListKnowledgeBases()
   const rows = knowledgeBases.data?.data ?? []
 
@@ -435,11 +437,12 @@ function LogicalKnowledgeBaseSection({ onCreateClick }: { onCreateClick: () => v
                 </span>
               </div>
             </div>
-            <div className="kb-foot">
+            <div className="kb-foot row" style={{ gap: 8 }}>
               <button className="btn sm kb-enter" onClick={() => navigate(`/pipeline/kb/${kb.id}`)}>
                 <ArrowRight className="ic-sm ic" />
                 进入工作台
               </button>
+              <button className="btn sm" onClick={() => setManageId(kb.id ?? 0)}>管理配置</button>
             </div>
           </article>
         ))}
@@ -456,9 +459,10 @@ function LogicalKnowledgeBaseSection({ onCreateClick }: { onCreateClick: () => v
         {!knowledgeBases.isError && rows.length === 0 ? (
           <div className="empty kb-grid-message">
             <div className="e-t">暂无逻辑知识库</div>
-            <p>新建知识库后，会绑定工作区推荐的数据加工运行时；首次导入时再创建 Collection。</p>
+            <p>创建知识库时直配嵌入模型、向量库与解析规则；首个可索引文档进入时懒建物理 Collection。</p>
           </div>
         ) : null}
+        <KBSettingsDialog open={manageId != null} onClose={() => setManageId(null)} kbId={manageId ?? undefined} />
         <article className="card kb-card kb-card-new" onClick={onCreateClick}>
           <div className="card-b" style={{ display: 'grid', placeItems: 'center', minHeight: 140 }}>
             <button className="btn ghost">

@@ -241,6 +241,47 @@ async def list_kb_documents(
 
 
 @router.get(
+    "/attempts",
+    operation_id="listKnowledgeBaseAttempts",
+    response_model=list[KBAttemptView],
+    responses=ERROR_RESPONSES,
+    summary="知识库加工尝试列表（最新在前；含 StageRun Trace）",
+)
+async def list_kb_attempts(
+    kb_id: int = Path(ge=1),
+    session: AsyncSession = Depends(get_session),
+):
+    from foundation.domains.pipeline.models.knowledge_document import (
+        DocumentVersion,
+        KnowledgeDocument,
+    )
+
+    attempt_rows = (
+        await session.execute(
+            select(DocumentProcessingAttempt)
+            .join(DocumentVersion, DocumentProcessingAttempt.document_version_id == DocumentVersion.id)
+            .join(KnowledgeDocument, DocumentVersion.document_id == KnowledgeDocument.id)
+            .where(KnowledgeDocument.knowledge_base_id == kb_id)
+            .order_by(DocumentProcessingAttempt.id.desc())
+            .limit(50)
+        )
+    ).scalars().all()
+    views: list[KBAttemptView] = []
+    for attempt in attempt_rows:
+        runs = (
+            await session.execute(
+                select(DocumentProcessingStageRun)
+                .where(DocumentProcessingStageRun.attempt_id == attempt.id)
+                .order_by(DocumentProcessingStageRun.id)
+            )
+        ).scalars().all()
+        view = KBAttemptView.model_validate(attempt)
+        view.stage_runs = [KBStageRunView.model_validate(r) for r in runs]
+        views.append(view)
+    return views
+
+
+@router.get(
     "/attempts/{attempt_id}",
     operation_id="getKnowledgeBaseAttempt",
     response_model=KBAttemptView,
