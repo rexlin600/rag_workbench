@@ -6978,6 +6978,251 @@
         "x-contract-status": "proposed",
         "x-source": "server/routers/model_management/graph_store_router.py + 数据与扩展（数据存储 → 图数据库 Tab，多引擎类型目录）"
       }
+    },
+    "/media-models": {
+      "get": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "listMediaModels",
+        "summary": "查询视觉/语音模型配置列表",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/Size"
+          },
+          {
+            "name": "model_kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "vision",
+                "asr"
+              ]
+            },
+            "description": "按模型类别过滤"
+          },
+          {
+            "name": "enabledOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "仅返回已启用实例"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaModelPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/media_model_router.py + 知识库直配（媒体模型 Tab）"
+      },
+      "post": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "createMediaModel",
+        "summary": "创建视觉/语音模型配置",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaModelCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "已创建",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaModelView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/media_model_router.py + 知识库直配（媒体模型 Tab）"
+      }
+    },
+    "/media-models/{config_id}": {
+      "get": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "getMediaModel",
+        "summary": "获取媒体模型配置详情",
+        "parameters": [
+          {
+            "name": "config_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaModelView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/media_model_router.py + 知识库直配（媒体模型 Tab）"
+      },
+      "put": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "updateMediaModel",
+        "summary": "全量更新媒体模型配置",
+        "parameters": [
+          {
+            "name": "config_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaModelCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaModelView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/media_model_router.py + 知识库直配（媒体模型 Tab）"
+      },
+      "delete": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "deleteMediaModel",
+        "summary": "删除媒体模型配置（软删）",
+        "parameters": [
+          {
+            "name": "config_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "已删除"
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/media_model_router.py + 知识库直配（媒体模型 Tab）"
+      }
+    },
+    "/media-models/{config_id}/status": {
+      "patch": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "setMediaModelStatus",
+        "summary": "更新媒体模型配置状态（启用/禁用）",
+        "parameters": [
+          {
+            "name": "config_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnabledPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaModelView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/media_model_router.py + 知识库直配（媒体模型 Tab）"
+      }
     }
   },
   "components": {
@@ -15265,6 +15510,175 @@
           }
         },
         "additionalProperties": true
+      },
+      "MediaModelView": {
+        "type": "object",
+        "required": [
+          "id",
+          "provider",
+          "provider_display_name",
+          "model_name",
+          "model_display_name",
+          "model_kind",
+          "is_enabled",
+          "config_revision"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "provider": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "provider_display_name": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "model_name": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "model_display_name": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "model_kind": {
+            "type": "string",
+            "enum": [
+              "vision",
+              "asr"
+            ],
+            "description": "vision=视觉理解 / asr=语音识别"
+          },
+          "base_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "credential_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "绑定凭据 ID；密钥托管凭据库"
+          },
+          "capabilities": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "default_parameters": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "is_enabled": {
+            "type": "boolean"
+          },
+          "config_revision": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "MediaModelPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "size"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MediaModelView"
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer"
+          }
+        }
+      },
+      "MediaModelCreateRequest": {
+        "type": "object",
+        "required": [
+          "provider",
+          "provider_display_name",
+          "model_name",
+          "model_display_name",
+          "model_kind"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "provider_display_name": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "model_name": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "model_display_name": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "model_kind": {
+            "type": "string",
+            "enum": [
+              "vision",
+              "asr"
+            ]
+          },
+          "base_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512
+          },
+          "credential_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "capabilities": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "default_parameters": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "is_enabled": {
+            "type": "boolean",
+            "default": true
+          }
+        }
       }
     }
   },

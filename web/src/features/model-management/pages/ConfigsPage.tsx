@@ -20,6 +20,7 @@ import {
   useDeleteRerankConfig,
   useListEmbeddingConfigs,
   useListLlmConfigs,
+  useListMediaModels,
   useListRerankConfigs,
   useSetEmbeddingConfigStatus,
   useSetLlmConfigStatus,
@@ -50,13 +51,15 @@ import { ModelMgmtCapabilityPills } from '../components/ModelMgmtPills'
 import { ModelMgmtRefsDialog, extractModelReferences, type ModelReferenceItem } from '../components/ModelMgmtRefsDialog'
 import { ModelMgmtPager } from '../components/ModelMgmtPager'
 import { ModelMgmtProviderIcon, ProviderIconSelect } from '../components/ModelMgmtProviderIcon'
+import { MediaModelTab } from '../components/MediaModelTab'
 
-type PageKind = 'llm' | 'embedding' | 'rerank'
+type PageKind = 'llm' | 'embedding' | 'rerank' | 'media'
 
 const KIND_TABS: Array<{ kind: PageKind; label: string; create: string }> = [
   { kind: 'llm', label: '大模型', create: '新建大模型' },
   { kind: 'embedding', label: '嵌入模型', create: '新建嵌入模型' },
   { kind: 'rerank', label: '重排序模型', create: '新建重排模型' },
+  { kind: 'media', label: '媒体模型', create: '新建媒体模型' },
 ]
 
 export function Component() {
@@ -68,10 +71,12 @@ export function Component() {
   const llmCount = useListLlmConfigs({ page: 1, size: 1 }).data?.data?.total
   const embedCount = useListEmbeddingConfigs({ page: 1, size: 1 }).data?.data?.total
   const rerankCount = useListRerankConfigs({ page: 1, size: 1 }).data?.data?.total
+  const mediaCount = useListMediaModels({ page: 1, size: 1 }).data?.data?.total
   const counts: Record<PageKind, number | undefined> = {
     llm: llmCount,
     embedding: embedCount,
     rerank: rerankCount,
+    media: mediaCount,
   }
 
   /* 目录索引（LLM/嵌入/重排 表格价格列 + 行详情快照兜底匹配）——目录快照为稳定公共数据，
@@ -138,6 +143,7 @@ export function Component() {
             onOpenDrawer={(initial) => setModelDrawer({ kind: 'rerank', initial })}
           />
         ) : null}
+        {active === 'media' ? <MediaModelTab /> : null}
       </main>
 
       <ModelMgmtModelConfigDrawer

@@ -109,6 +109,7 @@ return ({
   useListLlmConfigs: vi.fn(() => query(llmPage)),
   useListEmbeddingConfigs: vi.fn(() => query(embeddingPage)),
   useListRerankConfigs: vi.fn(() => query({ items: [], total: 2, page: 1, size: 1 })),
+  useListMediaModels: vi.fn(() => query({ items: [], total: 0, page: 1, size: 1 })),
   useListVectorStores: vi.fn(() => query({ items: [], total: 3, page: 1, size: 1 })),
   useListWebSearchConfigs: vi.fn(() => query({ items: [], total: 1, page: 1, size: 1 })),
   useListModels: vi.fn(() => query(catalogPage)),

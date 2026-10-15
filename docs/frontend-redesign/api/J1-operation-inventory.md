@@ -1,12 +1,12 @@
 # J1 全量操作签收清单（待评审）
 
-草案 SHA-256：`381190841696db51f290192c84a4d9fc4434bacea9ca5e43969f34db28f7decd`。本清单由 `python3 web/scripts/render-j1-inventory.py --write` 生成；仅记录待核对范围，**不代表前后端签收**。字段语义与 D1–D9 见 [J1 契约签收单](J1-contract-review.md)。
+草案 SHA-256：`ca2af92615b349acca932d2651118872f8f41dae4f9b35b73ccc41ee94a28794`。本清单由 `python3 web/scripts/render-j1-inventory.py --write` 生成；仅记录待核对范围，**不代表前后端签收**。字段语义与 D1–D9 见 [J1 契约签收单](J1-contract-review.md)。
 
 鉴权边界：`pending` / `proposed`；此项须与 132 个操作一同签收。
 
 签收时逐行核对请求参数及请求体、2xx 结构、错误体和状态码；通过后在 OpenAPI 中将该操作的 `x-contract-status` 改为 `reviewed`，再重新生成本清单。
 
-## model_management（80 个操作）
+## model_management（86 个操作）
 
 | 方法与路径 | operationId | 参数（* 必填） | 请求体 | 2xx 响应 | 错误码 | 来源 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -90,6 +90,12 @@
 | `PATCH /parsing-engines/{id}/status` | `setParsingEngineStatus` | path:id* | application/json: EnabledPatch | 200: application/json: ParsingEngineView | default | 基础 | proposed |
 | `POST /parsing-engines/{id}/connection-tests` | `testParsingEngineById` | path:id* | — | 200: application/json: ConnectionTestResult | default | 基础 | proposed |
 | `GET /graph-stores/types` | `listGraphStoreTypes` | — | — | 200: application/json: array | default | 基础 | proposed |
+| `GET /media-models` | `listMediaModels` | query:page, query:size, query:model_kind, query:enabledOnly | — | 200: application/json: MediaModelPage | default | 基础 | proposed |
+| `POST /media-models` | `createMediaModel` | — | application/json: MediaModelCreateRequest | 201: application/json: MediaModelView | default | 基础 | proposed |
+| `GET /media-models/{config_id}` | `getMediaModel` | path:config_id* | — | 200: application/json: MediaModelView | default | 基础 | proposed |
+| `PUT /media-models/{config_id}` | `updateMediaModel` | path:config_id* | application/json: MediaModelCreateRequest | 200: application/json: MediaModelView | default | 基础 | proposed |
+| `DELETE /media-models/{config_id}` | `deleteMediaModel` | path:config_id* | — | 204: 无响应体 | default | 基础 | proposed |
+| `PATCH /media-models/{config_id}/status` | `setMediaModelStatus` | path:config_id* | application/json: EnabledPatch | 200: application/json: MediaModelView | default | 基础 | proposed |
 
 ## pipeline（41 个操作）
 

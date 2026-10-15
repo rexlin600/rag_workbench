@@ -17,6 +17,9 @@ from server.routers.model_management.embedding_config_router import (
 from server.routers.model_management.file_storage_router import (
     router as file_storage_router,
 )
+from server.routers.model_management.media_model_router import (
+    router as media_model_router,
+)
 from server.routers.model_management.graph_store_router import (
     router as graph_store_router,
 )
@@ -45,6 +48,7 @@ router.include_router(vector_store_router)
 router.include_router(web_search_config_router)
 router.include_router(graph_store_router)
 router.include_router(file_storage_router)
+router.include_router(media_model_router)
 router.include_router(parsing_engine_router)
 router.include_router(catalog_router)
 router.include_router(credential_router)
