@@ -733,6 +733,8 @@ async def _init_schema(is_pg: bool) -> None:
                                          "ALTER TABLE public.knowledge_bases ADD COLUMN IF NOT EXISTS active_index_revision_id bigint")
                     await _ensure_column(conn, column_guard, "public.knowledge_bases", "config_revision",
                                          "ALTER TABLE public.knowledge_bases ADD COLUMN IF NOT EXISTS config_revision bigint NOT NULL DEFAULT 1")
+                    await _ensure_column(conn, column_guard, "public.knowledge_bases", "tags",
+                                         "ALTER TABLE public.knowledge_bases ADD COLUMN IF NOT EXISTS tags json NOT NULL DEFAULT '[]'::json")
                     await _ensure_column(conn, column_guard, "public.knowledge_base_collections", "index_revision_id",
                                          "ALTER TABLE public.knowledge_base_collections ADD COLUMN IF NOT EXISTS index_revision_id bigint")
                     await _ensure_column(conn, column_guard, "public.knowledge_base_collections", "physical_collection_name",

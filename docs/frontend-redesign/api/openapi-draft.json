@@ -7223,6 +7223,190 @@
         "x-contract-status": "proposed",
         "x-source": "server/routers/model_management/media_model_router.py + 知识库直配（媒体模型 Tab）"
       }
+    },
+    "/knowledge-bases/config-options": {
+      "get": {
+        "tags": [
+          "pipeline"
+        ],
+        "operationId": "listKnowledgeBaseConfigOptions",
+        "summary": "知识库设置侧栏可选资源（仅启用且运行时适配；度量随实例收窄）",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KBConfigOptions"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/pipeline/kb_config_router.py + 知识库直配（设置侧栏）"
+      }
+    },
+    "/knowledge-bases/direct": {
+      "post": {
+        "tags": [
+          "pipeline"
+        ],
+        "operationId": "createKnowledgeBaseDirect",
+        "summary": "创建知识库（Weknora 直配：一次性绑定全部资源，原子校验）",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KBDirectConfigPayload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已创建",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KBDirectConfigResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/pipeline/kb_config_router.py + 知识库直配（设置侧栏）"
+      }
+    },
+    "/knowledge-bases/{kb_id}/config": {
+      "get": {
+        "tags": [
+          "pipeline"
+        ],
+        "operationId": "getKnowledgeBaseConfig",
+        "summary": "获取知识库直配全量合同（设置侧栏回填）",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KBDirectConfigView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/pipeline/kb_config_router.py + 知识库直配（设置侧栏）"
+      },
+      "put": {
+        "tags": [
+          "pipeline"
+        ],
+        "operationId": "updateKnowledgeBaseConfig",
+        "summary": "保存知识库配置（结构性变更 409 需索引迁移）",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KBDirectConfigPayload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KBDirectConfigResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/pipeline/kb_config_router.py + 知识库直配（设置侧栏）"
+      }
+    },
+    "/knowledge-bases/{kb_id}/index-revisions": {
+      "get": {
+        "tags": [
+          "pipeline"
+        ],
+        "operationId": "listKnowledgeBaseIndexRevisions",
+        "summary": "知识库索引修订历史",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/KBIndexRevisionView"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/pipeline/kb_config_router.py + 知识库直配（设置侧栏）"
+      }
     }
   },
   "components": {
@@ -15679,6 +15863,343 @@
             "default": true
           }
         }
+      },
+      "KBDirectConfigResult": {
+        "type": "object",
+        "required": [
+          "knowledge_base_id",
+          "config_revision",
+          "requires_index_migration",
+          "changed_fields"
+        ],
+        "properties": {
+          "knowledge_base_id": {
+            "type": "integer"
+          },
+          "config_revision": {
+            "type": "integer"
+          },
+          "requires_index_migration": {
+            "type": "boolean"
+          },
+          "changed_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "KBIndexRevisionView": {
+        "type": "object",
+        "required": [
+          "id",
+          "revision",
+          "state",
+          "config_revision",
+          "compatibility_fingerprint"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "provisioning",
+              "building",
+              "validating",
+              "active",
+              "retiring",
+              "retired",
+              "failed"
+            ]
+          },
+          "config_revision": {
+            "type": "integer"
+          },
+          "compatibility_fingerprint": {
+            "type": "string"
+          },
+          "coverage": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "activated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retired_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "KBConfigOptions": {
+        "type": "object",
+        "required": [
+          "file_storages",
+          "embedding_models",
+          "llm_models",
+          "rerank_models",
+          "vector_databases",
+          "parsing_engines",
+          "graph_stores",
+          "media_models",
+          "format_groups",
+          "chunk_strategies"
+        ],
+        "properties": {
+          "file_storages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "default_storage_instance_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "embedding_models": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "llm_models": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "rerank_models": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "vector_databases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "engine_type": {
+                  "type": "string"
+                },
+                "vector_db_name": {
+                  "type": "string"
+                },
+                "allowed_metrics": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "随实例收窄：DashVector 仅 COSINE/IP"
+                },
+                "hybrid_native": {
+                  "type": "boolean"
+                },
+                "parent_child": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "parsing_engines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "graph_stores": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "media_models": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "format_groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "chunk_strategies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "KBDirectConfigPayload": {
+        "type": "object",
+        "required": [
+          "name",
+          "storage_instance_id",
+          "index",
+          "processing"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "rag"
+            ]
+          },
+          "index_strategy": {
+            "type": "string",
+            "enum": [
+              "rag_vector"
+            ]
+          },
+          "storage_instance_id": {
+            "type": "integer"
+          },
+          "model_bindings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "role",
+                "config_id"
+              ],
+              "properties": {
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "embedding",
+                    "reranker",
+                    "summary",
+                    "metadata",
+                    "question_generation",
+                    "graph_extract"
+                  ]
+                },
+                "config_id": {
+                  "type": "integer"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "parameter_overrides": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "parser_bindings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "format_group"
+              ],
+              "properties": {
+                "format_group": {
+                  "type": "string",
+                  "enum": [
+                    "pdf",
+                    "word",
+                    "presentation",
+                    "spreadsheet",
+                    "markdown_text",
+                    "structured"
+                  ]
+                },
+                "parsing_engine_id": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "fallback_engine_id": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "parameter_overrides": {
+                  "type": "object",
+                  "additionalProperties": true
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "index": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "向量库实例/度量/混合/父子/schema 等索引合同"
+          },
+          "processing": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "切块策略与参数/OCR/表格/富化"
+          },
+          "media": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "graph": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "settings": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "KBDirectConfigView": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "直配全量合同（侧栏回填；字段与 KBDirectConfigPayload 同构 + 只读字段）"
       }
     }
   },

@@ -1,0 +1,187 @@
+"""知识库直配路由行为测试（/knowledge-bases 直配 5 操作）。
+
+自带 app + 全量元数据 sqlite；覆盖：config-options 目录（度量收窄/仅
+启用资源）、direct 创建（422 字段级错误体）、config 读取回填、PUT 409
+迁移拦截（requires_index_migration + changed_fields）。
+"""
+
+from __future__ import annotations
+
+import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlmodel import SQLModel
+
+import foundation.domains.ai_config.models  # noqa: F401
+import foundation.domains.pipeline.models  # noqa: F401
+from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
+from foundation.domains.ai_config.models.file_storage import FileStorage
+from foundation.domains.ai_config.models.llm_config import LLMConfig
+from foundation.domains.ai_config.models.vector_database import VectorDatabase
+from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
+from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
+from foundation.infra.database import get_session
+from server.bootstrap.errors import register_exception_handlers
+from server.routers.pipeline import router as pipeline_router
+
+pytestmark = pytest.mark.asyncio
+
+
+@pytest.fixture
+async def session():
+    engine = create_async_engine("sqlite+aiosqlite://")
+    async with engine.begin() as conn:
+        await conn.run_sync(SQLModel.metadata.create_all)
+    async with AsyncSession(engine, expire_on_commit=False) as sess:
+        yield sess
+    await engine.dispose()
+
+
+@pytest.fixture
+async def client(session):
+    app = FastAPI()
+    app.include_router(pipeline_router)
+    register_exception_handlers(app)
+
+    async def _override():
+        yield session
+
+    app.dependency_overrides[get_session] = _override
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as http:
+        yield http
+
+
+async def _seed(session) -> dict:
+    storage = FileStorage(
+        storage_type="local", storage_name="local-default", display_name="本地存储", is_builtin=True
+    )
+    embed = EmbeddingConfig(
+        provider="Alibaba", provider_display_name="阿里云", model_name="text-embedding-v4",
+        model_display_name="text-embedding-v4", is_local=False, dimensions=[1024],
+        model_key="Alibaba/text-embedding-v4", deleted_flag=False,
+    )
+    embed_alt = EmbeddingConfig(
+        provider="BAAI", provider_display_name="智源", model_name="bge-large-zh",
+        model_display_name="bge-large-zh", is_local=False, dimensions=[1024],
+        model_key="BAAI/bge-large-zh", deleted_flag=False,
+    )
+    milvus = VectorDatabase(
+        provider="Zilliz", provider_display_name="Zilliz", vector_db_name="milvus-prod",
+        vector_db_display_name="milvus-prod", engine_type="milvus", hybrid_support="native",
+        is_local=True, enable=True, enabled=True, parameters=[], deleted_flag=False,
+    )
+    dashvector = VectorDatabase(
+        provider="Alibaba", provider_display_name="阿里云", vector_db_name="dv",
+        vector_db_display_name="dv", engine_type="dashvector", hybrid_support="none",
+        is_local=True, enable=True, enabled=True, parameters=[], deleted_flag=False,
+    )
+    session.add_all([storage, embed, embed_alt, milvus, dashvector])
+    await session.flush()
+    return {"storage": storage, "embed": embed, "embed_alt": embed_alt,
+            "milvus": milvus, "dashvector": dashvector}
+
+
+def _payload(r: dict, **over) -> dict:
+    base = dict(
+        name="产品技术文档库",
+        storage_instance_id=r["storage"].id,
+        model_bindings=[{"role": "embedding", "config_id": r["embed"].id}],
+        parser_bindings=[],
+        index={"vector_database_id": r["milvus"].id, "distance_metric": "COSINE"},
+        processing={"chunk_strategy_code": "simple", "chunk_params": {}},
+        media={},
+        graph={},
+    )
+    base.update(over)
+    return base
+
+
+async def test_config_options_lists_enabled_and_narrows_metrics(client, session):
+    r = await _seed(session)
+    resp = await client.get("/knowledge-bases/config-options")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["default_storage_instance_id"] == r["storage"].id
+    milvus_entry = next(v for v in body["vector_databases"] if v["id"] == r["milvus"].id)
+    assert milvus_entry["allowed_metrics"] == ["COSINE", "IP", "L2"]
+    dv_entry = next(v for v in body["vector_databases"] if v["id"] == r["dashvector"].id)
+    assert dv_entry["allowed_metrics"] == ["COSINE", "IP"]
+    assert dv_entry["hybrid_native"] is False and milvus_entry["hybrid_native"] is True
+    assert body["chunk_strategies"][0] == "simple" and "record" in body["chunk_strategies"]
+    assert set(body["format_groups"]) >= {"pdf", "word", "spreadsheet"}
+
+
+async def test_create_direct_and_get_config_roundtrip(client, session):
+    r = await _seed(session)
+    created = await client.post("/knowledge-bases/direct", json=_payload(r))
+    assert created.status_code == 200, created.text
+    kb_id = created.json()["knowledge_base_id"]
+    assert created.json()["config_revision"] == 1
+
+    got = await client.get(f"/knowledge-bases/{kb_id}/config")
+    assert got.status_code == 200
+    cfg = got.json()
+    assert cfg["model_bindings"][0]["role"] == "embedding"
+    assert cfg["index"]["vector_database_id"] == r["milvus"].id
+    assert cfg["status"] == "draft"
+
+
+async def test_create_direct_validation_422_field_errors(client, session):
+    r = await _seed(session)
+    resp = await client.post(
+        "/knowledge-bases/direct",
+        json=_payload(
+            r,
+            model_bindings=[],
+            index={"vector_database_id": r["dashvector"].id, "distance_metric": "L2"},
+        ),
+    )
+    assert resp.status_code == 422, resp.text
+    body = resp.json()
+    detail = body.get("detail") or {}
+    fields = {e["field"] for e in detail.get("errors", [])}
+    assert "model_bindings.embedding" in fields
+    assert "index.distance_metric" in fields
+
+
+async def test_update_config_409_migration_required(client, session):
+    r = await _seed(session)
+    kb_id = (await client.post("/knowledge-bases/direct", json=_payload(r))).json()["knowledge_base_id"]
+    # 模拟 active 修订（激活链路在 Wave C）
+    rev = (
+        (await session.execute(select(KnowledgeIndexRevision)))
+        .scalars().first()
+    )
+    rev.state = "active"
+    kb = await session.get(KnowledgeBase, kb_id)
+    kb.active_index_revision_id = rev.id
+    await session.flush()
+
+    resp = await client.put(
+        f"/knowledge-bases/{kb_id}/config",
+        json=_payload(
+            r,
+            model_bindings=[{"role": "embedding", "config_id": r["embed_alt"].id}],
+        ),
+    )
+    assert resp.status_code == 409, resp.text
+    detail = resp.json()["detail"]
+    assert detail["requires_index_migration"] is True
+    assert "model_bindings.embedding" in detail["changed_fields"]
+
+
+async def test_index_revisions_listing(client, session):
+    r = await _seed(session)
+    kb_id = (await client.post("/knowledge-bases/direct", json=_payload(r))).json()["knowledge_base_id"]
+    resp = await client.get(f"/knowledge-bases/{kb_id}/index-revisions")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body) == 1 and body[0]["state"] == "provisioning" and body[0]["revision"] == 1
+
+
+async def test_update_config_not_found(client, session):
+    resp = await client.put("/knowledge-bases/999/config", json={"name": "x"})
+    assert resp.status_code == 422  # 载荷缺必填先被 pydantic 拦截

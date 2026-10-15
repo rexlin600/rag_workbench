@@ -17,6 +17,11 @@ class KnowledgeBaseBase(SQLModel):
 
     name: str = Field(max_length=128, index=True, description="用户可见的知识库名称")
     description: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    tags: list[Any] = Field(
+        default_factory=list,
+        sa_column=Column(JSON, nullable=False, server_default="[]"),
+        description="业务标签（不保存资源或配置）",
+    )
     status: str = Field(
         default="ready",
         sa_column=Column(String(16), nullable=False, server_default="ready"),

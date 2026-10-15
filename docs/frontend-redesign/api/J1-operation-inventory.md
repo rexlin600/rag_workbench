@@ -1,6 +1,6 @@
 # J1 全量操作签收清单（待评审）
 
-草案 SHA-256：`ca2af92615b349acca932d2651118872f8f41dae4f9b35b73ccc41ee94a28794`。本清单由 `python3 web/scripts/render-j1-inventory.py --write` 生成；仅记录待核对范围，**不代表前后端签收**。字段语义与 D1–D9 见 [J1 契约签收单](J1-contract-review.md)。
+草案 SHA-256：`812de786c6ea5c70e8180b644a449351de5cbf202ae056d1e0b71c9e1e63aef1`。本清单由 `python3 web/scripts/render-j1-inventory.py --write` 生成；仅记录待核对范围，**不代表前后端签收**。字段语义与 D1–D9 见 [J1 契约签收单](J1-contract-review.md)。
 
 鉴权边界：`pending` / `proposed`；此项须与 132 个操作一同签收。
 
@@ -97,7 +97,7 @@
 | `DELETE /media-models/{config_id}` | `deleteMediaModel` | path:config_id* | — | 204: 无响应体 | default | 基础 | proposed |
 | `PATCH /media-models/{config_id}/status` | `setMediaModelStatus` | path:config_id* | application/json: EnabledPatch | 200: application/json: MediaModelView | default | 基础 | proposed |
 
-## pipeline（41 个操作）
+## pipeline（46 个操作）
 
 | 方法与路径 | operationId | 参数（* 必填） | 请求体 | 2xx 响应 | 错误码 | 来源 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -142,6 +142,11 @@
 | `POST /runtime-profiles/{profile_id}/versions` | `createRuntimeProfileVersion` | path:profile_id* | application/json: VersionCreateRequest | 201: application/json: VersionView | 422 | 基础 | 缺失 |
 | `POST /runtime-profiles/versions/{version_id}/publish` | `publishRuntimeProfileVersion` | path:version_id* | application/json: VersionPublishRequest | 200: application/json: VersionView | 422 | 基础 | 缺失 |
 | `GET /runtime-profiles/versions/{version_id}` | `getRuntimeProfileVersion` | path:version_id* | — | 200: application/json: VersionView | 422 | 基础 | 缺失 |
+| `GET /knowledge-bases/config-options` | `listKnowledgeBaseConfigOptions` | — | — | 200: application/json: KBConfigOptions | default | 基础 | proposed |
+| `POST /knowledge-bases/direct` | `createKnowledgeBaseDirect` | — | application/json: KBDirectConfigPayload | 200: application/json: KBDirectConfigResult | default | 基础 | proposed |
+| `GET /knowledge-bases/{kb_id}/config` | `getKnowledgeBaseConfig` | path:kb_id* | — | 200: application/json: KBDirectConfigView | default | 基础 | proposed |
+| `PUT /knowledge-bases/{kb_id}/config` | `updateKnowledgeBaseConfig` | path:kb_id* | application/json: KBDirectConfigPayload | 200: application/json: KBDirectConfigResult | default | 基础 | proposed |
+| `GET /knowledge-bases/{kb_id}/index-revisions` | `listKnowledgeBaseIndexRevisions` | path:kb_id* | — | 200: application/json: array | default | 基础 | proposed |
 
 ## graph（15 个操作）
 

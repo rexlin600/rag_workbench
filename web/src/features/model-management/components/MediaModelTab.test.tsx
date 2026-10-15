@@ -78,7 +78,7 @@ describe('MediaModelTab', () => {
 
   it('空态引导：视觉/语音模型绑定说明', async () => {
     const mod = await import('@/api/generated/model-management/model-management')
-    vi.mocked(mod.useListMediaModels).mockReturnValueOnce(page([]))
+    vi.mocked(mod.useListMediaModels).mockReturnValueOnce(page([]) as never)
     renderTab()
     expect(await screen.findByText('无媒体模型')).toBeInTheDocument()
   })
