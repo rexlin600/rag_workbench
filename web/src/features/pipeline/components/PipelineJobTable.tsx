@@ -5,7 +5,6 @@ import { toast } from 'sonner'
 import {
   getListPipelineJobsQueryKey,
   useCancelPipelineJob,
-  useCreatePipelineJob,
 } from '@/api/generated/pipeline/pipeline'
 import { formatRelativeTime } from '@/lib/format'
 import {
@@ -27,7 +26,6 @@ export function PipelineJobTable({
 }) {
   const queryClient = useQueryClient()
   const cancelMutation = useCancelPipelineJob()
-  const retryMutation = useCreatePipelineJob()
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: getListPipelineJobsQueryKey() })
@@ -45,23 +43,6 @@ export function PipelineJobTable({
     )
   }
 
-  const retry = (job: PipelineJobView) => {
-    retryMutation.mutate(
-      {
-        data: {
-          job_type: job.job_type,
-          label: `${job.label ?? job.id} · 重试`,
-          params: { retry_of: job.id, document_id: documentId },
-        },
-      },
-      {
-        onSuccess: () => {
-          toast.success(`已重新入队：${STAGE_LABEL[job.job_type] ?? job.job_type} 任务`)
-          refresh()
-        },
-      },
-    )
-  }
 
   if (jobs.length === 0) {
     return (
@@ -123,16 +104,6 @@ export function PipelineJobTable({
                 <td className="nowrap">{formatRelativeTime(job.updated_at ?? null)}</td>
                 <td className="num nowrap">{formatRelativeTime(job.created_at ?? null)}</td>
                 <td className="ops">
-                  {(job.status === 'error' || job.status === 'canceled') && (
-                    <button
-                      className="op-link"
-                      disabled={retryMutation.isPending}
-                      onClick={() => retry(job)}
-                    >
-                      <RotateCw className="ic ic-sm" />
-                      重试
-                    </button>
-                  )}
                   {active && (
                     <button
                       className="op-link danger"

@@ -970,6 +970,90 @@ async def _init_schema(is_pg: bool) -> None:
                         pass
                     degraded.append("RuntimeProfile 下线")
                     logger.warning("[数据库] RuntimeProfile 三表下线失败 错误=%s", e)
+                # 产物域回填（方案 §8 步骤 4）：kb_pipeline_artifacts 按 (kb_id, doc_id)
+                # 可靠归属的行 → knowledge_documents/versions/index_states；无 kb_id
+                # 归属的行不伪造文档（审计口径见交付报告）。
+                try:
+                    await conn.execute(text("SAVEPOINT artifact_backfill"))
+                    await conn.execute(text("""
+                        INSERT INTO public.knowledge_documents (
+                            knowledge_base_id, title, source_type, external_id,
+                            lifecycle_state, custom_metadata
+                        )
+                        SELECT a.kb_id,
+                               COALESCE(MAX(a.doc_name), a.doc_id),
+                               'backfill',
+                               a.doc_id,
+                               'active',
+                               json_build_object('backfill', true, 'source', 'kb_pipeline_artifacts')
+                        FROM public.kb_pipeline_artifacts a
+                        JOIN public.knowledge_bases kb ON kb.id = a.kb_id AND kb.deleted_flag = false
+                        WHERE a.kb_id IS NOT NULL AND a.doc_id IS NOT NULL
+                          AND NOT EXISTS (
+                              SELECT 1 FROM public.knowledge_documents d
+                              WHERE d.knowledge_base_id = a.kb_id
+                                AND d.source_type = 'backfill'
+                                AND d.external_id = a.doc_id
+                          )
+                        GROUP BY a.kb_id, a.doc_id
+                    """))
+                    await conn.execute(text("""
+                        INSERT INTO public.document_versions (
+                            document_id, version_no, content_hash, mime_type, bytes
+                        )
+                        SELECT d.id, 1,
+                               md5('backfill:' || d.external_id),
+                               'application/octet-stream', 0
+                        FROM public.knowledge_documents d
+                        WHERE d.source_type = 'backfill'
+                          AND NOT EXISTS (
+                              SELECT 1 FROM public.document_versions v WHERE v.document_id = d.id
+                          )
+                    """))
+                    await conn.execute(text("""
+                        UPDATE public.knowledge_documents d
+                        SET current_version_id = v.id
+                        FROM public.document_versions v
+                        WHERE v.document_id = d.id AND d.source_type = 'backfill'
+                          AND d.current_version_id IS NULL
+                    """))
+                    await conn.execute(text("""
+                        INSERT INTO public.document_index_states (
+                            document_version_id, index_revision_id, query_state,
+                            chunk_count, vector_count, graph_state
+                        )
+                        SELECT v.id, r.id,
+                               CASE WHEN EXISTS (
+                                   SELECT 1 FROM public.kb_pipeline_artifacts e
+                                   WHERE e.kb_id = d.knowledge_base_id
+                                     AND e.doc_id = d.external_id AND e.stage = 'embed'
+                               ) THEN 'queryable' ELSE 'pending' END,
+                               COALESCE((SELECT c.item_count FROM public.kb_pipeline_artifacts c
+                                         WHERE c.kb_id = d.knowledge_base_id
+                                           AND c.doc_id = d.external_id AND c.stage = 'chunk'
+                                         ORDER BY c.id DESC LIMIT 1), 0),
+                               COALESCE((SELECT COUNT(*) FROM public.kb_pipeline_artifacts e2
+                                         WHERE e2.kb_id = d.knowledge_base_id
+                                           AND e2.doc_id = d.external_id AND e2.stage = 'embed'), 0),
+                               'not_requested'
+                        FROM public.knowledge_documents d
+                        JOIN public.document_versions v ON v.document_id = d.id
+                        JOIN public.knowledge_index_revisions r
+                          ON r.knowledge_base_id = d.knowledge_base_id AND r.state = 'active'
+                        WHERE d.source_type = 'backfill'
+                          AND NOT EXISTS (
+                              SELECT 1 FROM public.document_index_states s
+                              WHERE s.document_version_id = v.id AND s.index_revision_id = r.id
+                          )
+                    """))
+                    await conn.execute(text("RELEASE SAVEPOINT artifact_backfill"))
+                except Exception as e:
+                    try:
+                        await conn.execute(text("ROLLBACK TO SAVEPOINT artifact_backfill"))
+                    except Exception:  # noqa: BLE001
+                        pass
+                    degraded.append("产物域回填")
+                    logger.warning("[数据库] 产物域回填失败 错误=%s", e)
 
                 try:
                     result = await conn.execute(text(

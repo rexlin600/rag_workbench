@@ -14,165 +14,18 @@ pytestmark = pytest.mark.asyncio
 # ─── 任务提交与查询 ──────────────────────────────────────────────────────────
 
 
-async def test_create_load_job_with_file_path(app, client, manager, tmp_path):
-    file_path = tmp_path / "doc.txt"
-    file_path.write_text("hello", encoding="utf-8")
-    resp = await client.post(
-        "/api/v1/pipeline/jobs",
-        json={
-            "job_type": "load",
-            "params": {"file_path": str(file_path), "loader_id": "text_loader"},
-        },
-    )
-    assert resp.status_code == 201, resp.text
-    body = resp.json()
-    assert body["job_type"] == "load"
-    assert body["status"] in ("queued", "running", "done")
-    assert body["label"] == "doc.txt"
-    # 假 runner 异步发布，progress 允许尚未落库（None）
-    assert body["progress"] is None or body["progress"].get("message")
-
-
-async def test_create_load_job_missing_loader_id_422(app, client, manager):
-    resp = await client.post(
-        "/api/v1/pipeline/jobs",
-        json={"job_type": "load", "params": {"file_path": "/tmp/x.txt"}},
-    )
-    assert resp.status_code == 422
-    assert resp.json()["code"] == "invalid_request"
-
-
-async def test_create_load_job_file_id_not_found_422(app, client, manager):
-    resp = await client.post(
-        "/api/v1/pipeline/jobs",
-        json={
-            "job_type": "load",
-            "params": {"file_id": "nope.txt", "loader_id": "text_loader"},
-        },
-    )
-    assert resp.status_code == 422
-
-
-async def test_create_chunk_job_missing_params_422(app, client, manager):
-    resp = await client.post(
-        "/api/v1/pipeline/jobs",
-        json={"job_type": "chunk", "params": {"file_id": "abc"}},
-    )
-    assert resp.status_code == 422
-
-
-async def test_create_embed_job_invalid_source_type_422(app, client, manager):
-    resp = await client.post(
-        "/api/v1/pipeline/jobs",
-        json={
-            "job_type": "embed",
-            "params": {
-                "source_type": "bad",
-                "source_id": "s1",
-                "provider": "p",
-                "model_name": "m",
-            },
-        },
-    )
-    assert resp.status_code == 422
-
-
-async def test_create_store_job_bad_dimension_422(app, client, manager):
-    resp = await client.post(
-        "/api/v1/pipeline/jobs",
-        json={
-            "job_type": "store",
-            "params": {
-                "file_path": "/tmp/e.jsonl",
-                "provider": "Milvus",
-                "vector_db_name": "Milvus",
-                "collection_name": "c1",
-                "dimension": 0,
-            },
-        },
-    )
-    assert resp.status_code == 422
-
-
-async def test_create_graph_extract_job_enqueued(
-    app, client, manager, sync_db, tmp_path, bound_kb
-):
-    chunk_file = write_artifact_file(
-        tmp_path, "chunk-1", [{"id": "ck1", "content": "c"}],
-        {"id": "chunk-art-1", "doc_id": "doc-1"},
-    )
-    sync_db.add(
-        PipelineArtifact(
-            stage="chunk",
-            artifact_id="chunk-art-1",
-            doc_id="doc-1",
-            file_path=str(chunk_file),
-        )
-    )
-    sync_db.commit()
-    resp = await client.post(
-        "/api/v1/pipeline/jobs",
-        json={
-            "job_type": "graph_extract",
-            "params": {
-                "file_ids": ["chunk-art-1"],
-                "collection_name": "lib1",
-                "window_overlap": 5,
-            },
-        },
-    )
-    assert resp.status_code == 422  # window_overlap >= window_size
-
-    resp = await client.post(
-        "/api/v1/pipeline/jobs",
-        json={
-            "job_type": "graph_extract",
-            "params": {
-                "file_ids": ["chunk-art-1"],
-                "collection_name": "lib1",
-            },
-        },
-    )
-    assert resp.status_code == 201, resp.text
-    body = resp.json()
-    assert body["job_type"] == "graph_extract"
-    assert body["status"] == "queued"
-    assert body["label"] == "lib1:graph"
-    # 任务表存 manager 值 graph
-    row = sync_db.get(JobRow, body["id"])
-    assert row.job_type == "graph"
-
-
-async def test_create_graph_index_job_enqueued(app, client, manager, bound_kb):
-    resp = await client.post(
-        "/api/v1/pipeline/jobs",
-        json={
-            "job_type": "graph_index",
-            "params": {"collection_name": "lib1"},
-        },
-    )
-    assert resp.status_code == 201
-    assert resp.json()["job_type"] == "graph_index"
-
-
-async def test_create_job_unknown_type_422(app, client, manager):
-    resp = await client.post(
-        "/api/v1/pipeline/jobs", json={"job_type": "magic", "params": {}}
-    )
-    assert resp.status_code == 422
-
 
 async def test_list_jobs_filter_by_type(app, client, manager, bound_kb):
-    await client.post(
-        "/api/v1/pipeline/jobs",
-        json={
-            "job_type": "graph_extract",
-            "params": {"file_path": "/tmp/a.jsonl", "collection_name": "lib1"},
-        },
+    manager.enqueue(
+        "graph",
+        {"file_path": "/tmp/a.jsonl", "collection_name": "lib1", "knowledge_base_id": bound_kb},
+        label="g1",
     )
-    await client.post(
-        "/api/v1/pipeline/jobs",
-        json={"job_type": "load", "params": {"file_path": "/tmp/a.txt", "loader_id": "t"}},
+    manager.submit(
+        "load",
+        {"file_path": "/tmp/a.txt", "loader_id": "t"},
+        label="l1",
+        enqueue_only=True,
     )
     resp = await client.get("/api/v1/pipeline/jobs", params={"job_type": "graph_extract"})
     assert resp.status_code == 200
@@ -192,29 +45,18 @@ async def test_get_job_404(app, client, manager):
 
 
 async def test_cancel_graph_job(app, client, manager, bound_kb):
-    created = (
-        await client.post(
-            "/api/v1/pipeline/jobs",
-            json={"job_type": "graph_extract", "params": {"file_path": "/tmp/a.jsonl", "collection_name": "lib1"}},
-        )
-    ).json()
-    resp = await client.delete(f"/api/v1/pipeline/jobs/{created['id']}")
+    job = manager.enqueue(
+        "graph",
+        {"file_path": "/tmp/a.jsonl", "collection_name": "lib1", "knowledge_base_id": bound_kb},
+        label="g-cancel",
+    )
+    resp = await client.delete(f"/api/v1/pipeline/jobs/{job.id}")
     assert resp.status_code == 204, resp.text
-    detail = (await client.get(f"/api/v1/pipeline/jobs/{created['id']}")).json()
+    detail = (await client.get(f"/api/v1/pipeline/jobs/{job.id}")).json()
     assert detail["status"] == "canceled"
     # 重复取消幂等 204；终态 done/error 才冲突
-    resp = await client.delete(f"/api/v1/pipeline/jobs/{created['id']}")
+    resp = await client.delete(f"/api/v1/pipeline/jobs/{job.id}")
     assert resp.status_code == 204
-    # 占位行联动置 failed
-    from foundation.domains.pipeline.services.artifact_registry_service import (
-        with_registry,
-    )
-
-    def _check(registry):
-        return registry.find_by_artifact_id(f"pending:{created['id']}")
-
-    row = with_registry(_check)
-    assert row is not None and row.status == "failed"
 
 
 async def test_cancel_missing_job_404(app, client, manager):
@@ -245,15 +87,6 @@ async def test_upload_file_valid_and_invalid(app, client):
     assert body["valid"] is False
     assert body["reason"]
 
-    # file_id 可被 load 任务引用
-    resp = await client.post(
-        "/api/v1/pipeline/jobs",
-        json={
-            "job_type": "load",
-            "params": {"file_id": body["file_id"], "loader_id": "text_loader"},
-        },
-    )
-    assert resp.status_code == 201
 
 
 # ─── 文档统一视图 G3 ─────────────────────────────────────────────────────────

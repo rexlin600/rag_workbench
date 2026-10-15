@@ -119,6 +119,7 @@ class KBDagOrchestrator:
         self._stage_transition(attempt.id, "parse", "running")
         loaded_path = self._run_parse(local_path, loader_id, effective)
         self._stage_transition(attempt.id, "parse", "succeeded", progress=100)
+        self._record_stage_artifact(attempt.id, "parse", {"file_path": str(loaded_path), "loader": loader_id})
 
         self._ensure_active(attempt.id)
 
@@ -129,6 +130,12 @@ class KBDagOrchestrator:
         self._stage_transition(attempt.id, "chunk", "running")
         chunk_result = self._run_chunk(Path(loaded_path).stem, chunk_cfg.get("chunk_strategy_code", "simple"), chunk_params)
         self._stage_transition(attempt.id, "chunk", "succeeded", progress=100)
+        self._record_stage_artifact(
+            attempt.id, "chunk",
+            {"file_path": str(chunk_result["file_path"]),
+             "item_count": int(((chunk_result.get("metadata") or {}).get("chunk") or {}).get("total") or 0),
+             "strategy": chunk_cfg.get("chunk_strategy_code", "simple")},
+        )
 
         # embed
         embed_binding = self._embedding_binding(attempt)
@@ -139,6 +146,7 @@ class KBDagOrchestrator:
             resources,
         )
         self._stage_transition(attempt.id, "embed", "succeeded", progress=100)
+        self._record_stage_artifact(attempt.id, "embed", {"file_path": str(embedded_path)})
 
         # vector_index
         collection = (resources.get("collection") or {})
@@ -149,6 +157,10 @@ class KBDagOrchestrator:
             embed_binding,
         )
         self._stage_transition(attempt.id, "vector_index", "succeeded", progress=100)
+        self._record_stage_artifact(
+            attempt.id, "vector_index",
+            {"stored_count": stored, "collection": collection.get("physical_name")},
+        )
         self._chain_result = {
             "stored": stored,
             "chunk_path": str(chunk_result["file_path"]),
@@ -445,6 +457,47 @@ class KBDagOrchestrator:
             "dimension": dimension,
             "max_input_length": getattr(row, "max_input_length", None),
         }
+
+    def _record_stage_artifact(self, attempt_id: int, stage: str, metadata: dict[str, Any]) -> None:
+        """阶段产物双写 document_processing_artifacts（stage_run 关联）。
+
+        JSONL 中间产物仍在 temp 目录、登记表承载文件链；此处为方案 §7 的
+        诊断产物模型补齐 stage_run 维度（file_path/item_count 进 metadata）。
+        """
+        from foundation.domains.pipeline.models.document_processing import (
+            DocumentProcessingArtifact,
+        )
+
+        run = (
+            self.session.execute(
+                select(DocumentProcessingStageRun).where(
+                    DocumentProcessingStageRun.attempt_id == attempt_id,
+                    DocumentProcessingStageRun.stage == stage,
+                    DocumentProcessingStageRun.retry_count == 0,
+                )
+            )
+        ).scalar_one_or_none()
+        if run is None:
+            return
+        existing = (
+            self.session.execute(
+                select(DocumentProcessingArtifact).where(
+                    DocumentProcessingArtifact.stage_run_id == run.id,
+                    DocumentProcessingArtifact.artifact_type == f"{stage}_output",
+                )
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            existing.metadata_json = metadata
+        else:
+            self.session.add(
+                DocumentProcessingArtifact(
+                    stage_run_id=run.id,
+                    artifact_type=f"{stage}_output",
+                    metadata_json=metadata,
+                )
+            )
+        self.session.commit()
 
     def _stage_transition(
         self,

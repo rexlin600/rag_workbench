@@ -31,8 +31,6 @@ import { PipelineDeleteDocDialog } from '@/features/pipeline/components/Pipeline
 import { PipelineExtChip, PipelineStatusCell } from '@/features/pipeline/components/PipelineDocStatus'
 import { PipelineJobTable } from '@/features/pipeline/components/PipelineJobTable'
 import { PipelinePager } from '@/features/pipeline/components/PipelinePager'
-import { PipelineRerunDrawer } from '@/features/pipeline/components/PipelineRerunDrawer'
-import { PipelineUploadDrawer } from '@/features/pipeline/components/PipelineUploadDrawer'
 import { useJobPolling } from '@/features/pipeline/hooks/useJobPolling'
 import { usePipelineVectorTarget } from '@/features/pipeline/hooks/usePipelineVectorTarget'
 import {
@@ -168,8 +166,6 @@ function LibraryDocsView({ libId }: { libId: string }) {
   ) as Record<LifecycleFilter, number>
 
   /* 抽屉 / 弹窗 */
-  const [uploadOpen, setUploadOpen] = useState(false)
-  const [rerunDoc, setRerunDoc] = useState<DocumentStatus | null>(null)
   const [deleteDoc, setDeleteDoc] = useState<DocumentStatus | null>(null)
 
   return (
@@ -195,7 +191,7 @@ function LibraryDocsView({ libId }: { libId: string }) {
             <h1>{libraryName}</h1>
           </div>
           <div className="actions">
-            <button className="btn primary" onClick={() => setUploadOpen(true)}>
+            <button className="btn primary" onClick={() => navigate('/pipeline/libraries')} title="上传已迁移至知识库工作台">
               <Upload className="ic-sm ic" />
               上传文档
             </button>
@@ -282,7 +278,7 @@ function LibraryDocsView({ libId }: { libId: string }) {
                         <Eye className="ic ic-sm" />
                         详情
                       </Link>
-                      <button className="op-link" title="重跑" onClick={() => setRerunDoc(doc)}>
+                      <button className="op-link" title="重跑（知识库工作台）" onClick={() => navigate('/pipeline/libraries')}>
                         <RefreshCw className="ic ic-sm" />
                         重跑
                       </button>
@@ -352,17 +348,6 @@ function LibraryDocsView({ libId }: { libId: string }) {
         </section>
       </main>
 
-      <PipelineUploadDrawer
-        open={uploadOpen}
-        onClose={() => setUploadOpen(false)}
-        libraryName={libraryName}
-        libraryRef={{ provider: refProvider, db: refDb, collection: refCollection }}
-      />
-      <PipelineRerunDrawer
-        open={rerunDoc != null}
-        onClose={() => setRerunDoc(null)}
-        doc={rerunDoc}
-      />
       <PipelineDeleteDocDialog
         open={deleteDoc != null}
         onClose={() => setDeleteDoc(null)}

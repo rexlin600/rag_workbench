@@ -31,7 +31,6 @@ import type { DocumentStatus } from '@/api/generated/model'
 import { useListGraphEntities } from '@/api/generated/graph/graph'
 import {
   getListPipelineDocumentsQueryKey,
-  useCreatePipelineJob,
   useGetVectorCollection,
   useListPipelineDocuments,
 } from '@/api/generated/pipeline/pipeline'
@@ -42,7 +41,6 @@ import { PipelineChunkList, PipelineRawPreview } from '@/features/pipeline/compo
 import { PipelineChunkPreviewDiff } from '@/features/pipeline/components/PipelineChunkPreviewDiff'
 import { PipelineDeleteDocDialog } from '@/features/pipeline/components/PipelineDeleteDocDialog'
 import { PipelineExtChip } from '@/features/pipeline/components/PipelineDocStatus'
-import { PipelineRerunDrawer } from '@/features/pipeline/components/PipelineRerunDrawer'
 import { PipelineDialog, PipelineDropdown } from '@/features/pipeline/components/PipelineShell'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useJobPolling } from '@/features/pipeline/hooks/useJobPolling'
@@ -108,8 +106,7 @@ export function Component() {
 
   const [rerunOpen, setRerunOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
-  const [strategyOpen, setStrategyOpen] = useState(false)
-  const [diffOpen, setDiffOpen] = useState(false)
+    const [diffOpen, setDiffOpen] = useState(false)
 
   if (!doc) {
     return (
@@ -459,10 +456,6 @@ export function Component() {
                   <span className="chip on mono" title="当前切块策略">
                     切块 {doc.chunk_count} 块
                   </span>
-                  <button className="btn sm" onClick={() => setStrategyOpen(true)}>
-                    <SlidersHorizontal className="ic-sm ic" />
-                    调整策略
-                  </button>
                   <button className="btn sm" onClick={() => setDiffOpen(true)}>
                     <RotateCw className="ic-sm ic" />
                     策略对比
@@ -588,7 +581,6 @@ export function Component() {
         </div>
       </main>
 
-      <PipelineRerunDrawer open={rerunOpen} onClose={() => setRerunOpen(false)} doc={doc} />
       <PipelineDeleteDocDialog open={deleteOpen} onClose={() => setDeleteOpen(false)} doc={doc} />
       {/* 契约缺口：DocumentStatus 未回传 file_id，暂以文档 ID 代用（见文件头注释） */}
       <PipelineChunkPreviewDiff
@@ -597,11 +589,6 @@ export function Component() {
         fileId={String(doc.id)}
         oldConfig={{ ...DEFAULT_PIPELINE_CONFIG.chunk, overlap: 128 }}
         newConfig={DEFAULT_PIPELINE_CONFIG.chunk}
-      />
-      <StrategyDialog
-        open={strategyOpen}
-        onClose={() => setStrategyOpen(false)}
-        doc={doc}
       />
     </div>
   )
@@ -734,121 +721,3 @@ function GraphEntityPreview() {
   )
 }
 
-/* ---------------- 调整切块策略（= 自切块起重跑） ---------------- */
-
-function StrategyDialog({
-  open,
-  onClose,
-  doc,
-}: {
-  open: boolean
-  onClose: () => void
-  doc: DocumentStatus
-}) {
-  const queryClient = useQueryClient()
-  const [size, setSize] = useState(512)
-  const [overlap, setOverlap] = useState(64)
-  const [separator, setSeparator] = useState('\\n\\n,\\n,。')
-  const mutation = useCreatePipelineJob()
-
-  return (
-    <PipelineDialog
-      open={open}
-      onClose={onClose}
-      title="调整切块策略"
-      footer={
-        <>
-          <button
-            className="btn"
-            onClick={() => {
-              setSize(512)
-              setOverlap(128)
-            }}
-          >
-            恢复默认
-          </button>
-          <button
-            className="btn primary"
-            disabled={mutation.isPending}
-            onClick={() =>
-              mutation.mutate(
-                {
-                  data: {
-                    job_type: 'chunk',
-                    label: `${doc.file_name} · 调整切块 ${size}/${overlap}`,
-                    params: {
-                      document_id: doc.id,
-                      clean_downstream: true,
-                      chunk_size: size,
-                      chunk_overlap: overlap,
-                      chunk_separator: separator,
-                    },
-                  },
-                },
-                {
-                  onSuccess: () => {
-                    toast.success(
-                      `已应用 ${size}/${overlap} · 自切块重跑进行中（嵌入 / 索引 / 图谱旧产出将清空）`,
-                    )
-                    void queryClient.invalidateQueries({ queryKey: getListPipelineDocumentsQueryKey() })
-                    onClose()
-                  },
-                },
-              )
-            }
-          >
-            <RotateCw className="ic-sm ic" />
-            应用并重新切块
-          </button>
-        </>
-      }
-    >
-      <div className="form-2col">
-        <div className="field">
-          <label className="label" htmlFor="ck-size">
-            chunk_size<span className="req">*</span>
-          </label>
-          <input
-            id="ck-size"
-            className="input"
-            type="number"
-            min={64}
-            max={8192}
-            step={64}
-            value={size}
-            onChange={(e) => setSize(Number(e.target.value) || 0)}
-          />
-          <span className="help">单位：字符</span>
-        </div>
-        <div className="field">
-          <label className="label" htmlFor="ck-overlap">
-            overlap
-          </label>
-          <input
-            id="ck-overlap"
-            className="input"
-            type="number"
-            min={0}
-            max={512}
-            step={16}
-            value={overlap}
-            onChange={(e) => setOverlap(Number(e.target.value) || 0)}
-          />
-          <span className="help">建议 ≤ chunk_size / 8</span>
-        </div>
-      </div>
-      <div className="field" style={{ marginBottom: 0 }}>
-        <label className="label" htmlFor="ck-sep">
-          分隔符
-        </label>
-        <input
-          id="ck-sep"
-          className="input mono"
-          value={separator}
-          onChange={(e) => setSeparator(e.target.value)}
-        />
-        <span className="help">重跑切块将级联覆盖嵌入 / 索引 / 图谱产出（job_type = chunk · clean_downstream）</span>
-      </div>
-    </PipelineDialog>
-  )
-}

@@ -15,11 +15,6 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 
-from foundation.infra.database import get_session
-
-from foundation.domains.pipeline.services.artifact_registry_service import (
-    insert_processing_placeholder_safely,
-)
 from foundation.domains.pipeline.services.pipeline_job_manager import (
     PipelineJob,
     get_pipeline_job_manager,
@@ -29,7 +24,6 @@ from server.bootstrap.errors import conflict, invalid_request, not_found
 from server.routers.pipeline.schemas import (
     JOB_TYPE_API_VALUES,
     PipelineJobPage,
-    PipelineJobRequest,
     PipelineJobView,
     default_error_responses,
     job_type_from_db,
@@ -261,130 +255,6 @@ def _placeholder_stage_params(job_type: str, job_params: dict[str, Any]) -> dict
             "collection_name": job_params.get("collection_name"),
         }
     return {}
-
-
-@router.post(
-    "",
-    summary="提交加工任务",
-    operation_id="createPipelineJob",
-    status_code=201,
-    response_model=PipelineJobView,
-    responses=default_error_responses(),
-)
-async def create_pipeline_job(
-    body: PipelineJobRequest, session: Any = Depends(get_session)
-) -> PipelineJobView:
-    if body.job_type not in JOB_TYPE_API_VALUES:
-        raise invalid_request(
-            f"不支持的任务类型: {body.job_type}（允许: {', '.join(JOB_TYPE_API_VALUES)}）"
-        )
-    params = body.params or {}
-
-    if body.job_type == "graph_extract":
-        job_params, default_label = await asyncio.to_thread(
-            _build_graph_extract_params_sync, params
-        )
-    else:
-        job_params, default_label = _BUILDERS[body.job_type](params)
-
-    # 资源绑定改造：store/graph_extract/graph_index 按知识库解析资源快照，
-    # Worker 仅按快照连接资源（graph_index 无独立 _build_graph_index_params 后缀处理）
-    if body.job_type in ("store", "graph_extract", "graph_index"):
-        await _attach_runtime_snapshot(body.job_type, job_params, params, session)
-    elif params.get("knowledge_base_id"):
-        # load/chunk/embed 无资源快照可解析，但显式携带 knowledge_base_id 时
-        # 透传给任务参数：runner 据此给产物登记行写 kb_id 归属列
-        job_params["knowledge_base_id"] = int(params["knowledge_base_id"])
-
-    db_type = job_type_to_db(body.job_type)
-    manager = get_pipeline_job_manager()
-    label = body.label or default_label
-    # R2：六类任务全部出 API 进程——load/chunk/embed/store 也只建 queued 行，
-    # 由 ingest worker（python -m ingest）统一领取执行；graph_extract/graph_index
-    # 维持既有纯入队行为。
-    if db_type in ("graph", "graph_index"):
-        job = manager.enqueue(db_type, job_params, label=label)
-    else:
-        job = manager.submit(db_type, job_params, label=label, enqueue_only=True)
-
-    if db_type in _PLACEHOLDER_STAGES:
-        insert_processing_placeholder_safely(
-            db_type, job.id, label, _placeholder_stage_params(db_type, job_params),
-            kb_id=job_params.get("knowledge_base_id"),
-        )
-    return _job_view(job)
-
-
-def _build_graph_extract_params_sync(params: dict[str, Any]) -> tuple[dict[str, Any], str]:
-    """graph_extract 的产物存在性校验走同步登记表会话（线程池执行）"""
-    from foundation.domains.pipeline.services.artifact_registry_service import (
-        ArtifactRegistryService,
-        with_registry,
-    )
-
-    collection_name = _require(params, "collection_name", "graph_extract")
-    file_id = params.get("file_id")
-    file_path = params.get("file_path")
-    file_ids = params.get("file_ids") or []
-    if not isinstance(file_ids, list):
-        raise invalid_request("file_ids 必须是数组")
-    multi_ids = [str(t).strip() for t in file_ids if str(t).strip()]
-
-    def _check_artifacts(registry: ArtifactRegistryService) -> None:
-        for aid in multi_ids:
-            row = registry.find_by_artifact_id(aid, stage="chunk")
-            if row is None or not row.file_path:
-                raise invalid_request(f"切块产物不存在: {aid}")
-
-    if multi_ids:
-        with_registry(_check_artifacts)
-        if params.get("mode", "incremental") not in ("incremental", "rebuild"):
-            raise invalid_request("mode 仅支持 incremental / rebuild")
-        if params.get("cache_policy", "keep") not in ("keep", "clear"):
-            raise invalid_request("cache_policy 仅支持 keep / clear")
-        window_size = int(params.get("window_size") or 1)
-        window_overlap = int(params.get("window_overlap") or 0)
-        if window_overlap >= window_size:
-            raise invalid_request("window_overlap 必须小于 window_size")
-
-    resolved_path = file_path
-    if not resolved_path and file_id:
-
-        def _resolve(registry: ArtifactRegistryService) -> str | None:
-            row = registry.find_by_artifact_id(str(file_id))
-            return row.file_path if row else None
-
-        resolved_path = with_registry(_resolve)
-    if not resolved_path and not multi_ids:
-        raise invalid_request("file_id / file_path / file_ids 至少提供一个")
-
-    entity_types = params.get("entity_types") or []
-    relation_types = params.get("relation_types") or []
-    if not isinstance(entity_types, list) or not isinstance(relation_types, list):
-        raise invalid_request("entity_types / relation_types 必须是数组")
-    dry_run = bool(params.get("dry_run"))
-
-    out = {
-        "file_path": resolved_path,
-        "file_ids": multi_ids,
-        "collection_name": str(collection_name),
-        "llm_config_id": params.get("llm_config_id"),
-        "template_id": params.get("template_id"),
-        "entity_types": [str(t) for t in entity_types],
-        "relation_types": [str(t) for t in relation_types],
-        "dry_run": dry_run,
-        "dry_run_sample": (params.get("dry_run_sample") or "head")
-        if (params.get("dry_run_sample") or "head") in ("head", "evenly")
-        else "head",
-        "graph_store": params.get("graph_store") or "neo4j",
-        "mode": params.get("mode") or "incremental",
-        "cache_policy": params.get("cache_policy") or "keep",
-        "window_size": int(params.get("window_size") or 1),
-        "window_overlap": int(params.get("window_overlap") or 0),
-        "replay_mapping": params.get("replay_mapping"),
-    }
-    label = f"{collection_name}:graph" + ("（dry-run）" if dry_run else "")
-    return out, label
 
 
 @router.get(

@@ -2818,40 +2818,6 @@
       }
     },
     "/pipeline/jobs": {
-      "post": {
-        "tags": [
-          "pipeline"
-        ],
-        "operationId": "createPipelineJob",
-        "summary": "提交加工任务",
-        "x-contract-status": "proposed",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PipelineJobRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "成功",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PipelineJobView"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/ValidationError"
-          }
-        },
-        "x-source": "foundation/domains/pipeline/models/pipeline_job.py + 方案 B §7.2 N3"
-      },
       "get": {
         "tags": [
           "pipeline"

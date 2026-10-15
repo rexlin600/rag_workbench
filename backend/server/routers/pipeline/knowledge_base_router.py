@@ -163,7 +163,10 @@ async def _kb_summary(session, kb) -> dict[str, Any]:
         KnowledgeBaseModelBinding,
     )
     from foundation.domains.pipeline.models.knowledge_base import KnowledgeBaseCollection
-    from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
+    from foundation.domains.pipeline.models.knowledge_document import (
+        DocumentIndexState,
+        KnowledgeDocument,
+    )
 
     summary: dict[str, Any] = {
         "document_count": 0,
@@ -237,43 +240,28 @@ async def _kb_summary(session, kb) -> dict[str, Any]:
             if storage is not None:
                 summary["storage_name"] = storage.display_name or storage.storage_name
 
-        # 文档/分块数：产物登记 kb_id 归属列精确统计（口径同 v1.6.3）
-        doc_count = (
+        # 文档/分块数：直配文档域口径——knowledge_documents + 索引状态
+        # （存量产物已回填为 backfill 文档；无归属产物不伪造、进审计清单）
+        doc_rows = (
             await session.execute(
-                select(func.count(func.distinct(PipelineArtifact.doc_id))).where(
-                    PipelineArtifact.kb_id == kb.id,
-                    PipelineArtifact.doc_id.is_not(None),
-                    PipelineArtifact.stage.in_(("load", "chunk", "embed")),
+                select(func.count()).select_from(KnowledgeDocument).where(
+                    KnowledgeDocument.knowledge_base_id == kb.id,
+                    KnowledgeDocument.deleted_flag.is_(False),
+                    KnowledgeDocument.lifecycle_state != "deleted",
                 )
             )
         ).scalar()
-        latest_chunk = (
-            select(
-                PipelineArtifact.doc_id.label("doc_id"),
-                func.max(PipelineArtifact.id).label("max_id"),
-            )
-            .where(
-                PipelineArtifact.stage == "chunk",
-                PipelineArtifact.status == "completed",
-                PipelineArtifact.kb_id == kb.id,
-                PipelineArtifact.doc_id.is_not(None),
-            )
-            .group_by(PipelineArtifact.doc_id)
-            .subquery()
-        )
-        chunk_item_counts = (
-            (
+        summary["document_count"] = int(doc_rows or 0)
+        if kb.active_index_revision_id:
+            chunk_sum = (
                 await session.execute(
-                    select(PipelineArtifact.item_count).join(
-                        latest_chunk, PipelineArtifact.id == latest_chunk.c.max_id
+                    select(func.coalesce(func.sum(DocumentIndexState.chunk_count), 0)).where(
+                        DocumentIndexState.index_revision_id == kb.active_index_revision_id,
+                        DocumentIndexState.query_state.in_(("queryable", "pending", "building", "failed")),
                     )
                 )
-            )
-            .scalars()
-            .all()
-        )
-        summary["document_count"] = int(doc_count or 0)
-        summary["chunk_count"] = int(sum(int(c or 0) for c in chunk_item_counts))
+            ).scalar()
+            summary["chunk_count"] = int(chunk_sum or 0)
     except Exception as exc:
         logger.warning("[知识库] 摘要查询失败 kb=%s 错误=%s", kb.id, exc)
     return summary

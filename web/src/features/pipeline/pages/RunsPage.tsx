@@ -10,7 +10,6 @@ import {
 import { useEffect, useMemo, useState } from 'react'
 import type { DocumentStatus, PipelineJobView } from '@/api/generated/model'
 import {
-  useCreatePipelineJob,
   useGetPipelineRecordContent,
   useListPipelineDocuments,
   useListPipelineJobs,
@@ -79,7 +78,6 @@ export function Component() {
   }, [selectedJob?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /* 重新处理该文档 */
-  const reprocessMutation = useCreatePipelineJob()
 
   if (!doc) {
     return (
@@ -135,29 +133,6 @@ export function Component() {
             </div>
           </div>
           <div className="actions">
-            <button
-              className="btn"
-              disabled={reprocessMutation.isPending}
-              onClick={() =>
-                reprocessMutation.mutate(
-                  {
-                    data: {
-                      job_type: 'load',
-                      label: `${doc.file_name} · 重新处理`,
-                      params: { document_id: doc.id, clean_downstream: true },
-                    },
-                  },
-                  {
-                    onSuccess: () => {
-                      toast.success('已重新入队 · 本页将自动刷新')
-                    },
-                  },
-                )
-              }
-            >
-              <RefreshCw className="ic-sm ic" />
-              重新处理该文档
-            </button>
             <button className="btn ghost icon" onClick={toggle} title="切换 Light / Dark">
               {theme === 'dark' ? <Sun className="ic" /> : <Moon className="ic" />}
             </button>

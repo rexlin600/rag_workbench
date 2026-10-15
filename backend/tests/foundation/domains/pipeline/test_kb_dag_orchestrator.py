@@ -16,6 +16,7 @@ from foundation.domains.ai_config.models.file_storage import FileStorage
 from foundation.domains.ai_config.models.parsing_engine import ParsingEngine
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.domains.pipeline.models.document_processing import (
+    DocumentProcessingArtifact,
     DocumentProcessingAttempt,
     DocumentProcessingStageRun,
 )
@@ -75,6 +76,7 @@ _TABLES = [
     DocumentIndexState.__table__,
     DocumentProcessingAttempt.__table__,
     DocumentProcessingStageRun.__table__,
+    DocumentProcessingArtifact.__table__,
 ]
 
 
