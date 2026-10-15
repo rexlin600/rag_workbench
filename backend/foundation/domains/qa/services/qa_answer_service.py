@@ -354,9 +354,40 @@ async def _resolve_target_from_knowledge_bases(
         if kb_id not in kb_ids:
             kb_ids.append(int(kb_id))
 
+    from foundation.domains.qa.services.kb_direct_retrieval_resolver import (
+        KBDirectResolutionError,
+        KBDirectRetrievalResolver,
+    )
+
+    direct_resolver = KBDirectRetrievalResolver(session)
     service = KnowledgeBaseRuntimeService(session)
     units: list[RetrievalUnit] = []
     for kb_id in kb_ids:
+        # 直配口径优先（active 修订 + 物理 Collection）；无修订的存量库走旧
+        # RuntimeProfile 解析兜底——回填迁移完成、旧表删除时一并移除该分支
+        try:
+            direct = await direct_resolver.resolve(kb_id)
+        except KBDirectResolutionError:
+            direct = None
+        if direct is not None:
+            units.append(
+                RetrievalUnit(
+                    knowledge_base_id=kb_id,
+                    knowledge_base_name=direct.knowledge_base_name,
+                    vector_store_id=direct.vector_store_id,
+                    graph_store_id=direct.graph_store_id,
+                    graph_namespace=direct.graph_namespace,
+                    provider=direct.provider,
+                    vector_db_name=direct.vector_db_name,
+                    collection_name=direct.collection_name,
+                    collection_names=direct.collection_names,
+                    embedding_provider=direct.embedding_provider,
+                    embedding_model=direct.embedding_model,
+                    dimension=direct.dimension,
+                    runtime_snapshot=direct_resolver.snapshot(direct),
+                )
+            )
+            continue
         try:
             resolved = await service.resolve(kb_id)
         except KnowledgeBaseResolutionError as e:

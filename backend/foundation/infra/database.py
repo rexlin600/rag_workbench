@@ -813,6 +813,95 @@ async def _init_schema(is_pg: bool) -> None:
                 except Exception as e:
                     degraded.append("知识库直配列/约束")
                     logger.warning("[数据库] 补齐知识库直配模式列与约束失败 错误=%s", e)
+                # 直配回填（方案 §8 步骤 2/3）：存量 KB 以既有 Collection 建修订 r1
+                # 并激活——检索链路自此走 active 修订；无 Collection 的 KB 不造数据
+                # （保持无修订，人工处理清单），绝不猜默认值。
+                try:
+                    await conn.execute(text("SAVEPOINT kb_backfill"))
+                    await conn.execute(text("""
+                        INSERT INTO public.knowledge_index_revisions (
+                            knowledge_base_id, revision, state, config_revision,
+                            model_bindings_snapshot, processing_config_snapshot,
+                            index_config_snapshot, media_config_snapshot,
+                            compatibility_fingerprint, coverage, validation_result, activated_at
+                        )
+                        SELECT kb.id, 1, 'active', COALESCE(kb.config_revision, 1),
+                               '{}'::json, '{}'::json, '{}'::json, '{}'::json,
+                               md5('backfill:' || kb.id::text),
+                               '{"source": "backfill"}'::json,
+                               '{"source": "backfill"}'::json, now()
+                        FROM public.knowledge_bases kb
+                        WHERE kb.deleted_flag = false
+                          AND kb.active_index_revision_id IS NULL
+                          AND NOT EXISTS (
+                              SELECT 1 FROM public.knowledge_index_revisions r
+                              WHERE r.knowledge_base_id = kb.id
+                          )
+                          AND EXISTS (
+                              SELECT 1 FROM public.knowledge_base_collections c
+                              WHERE c.knowledge_base_id = kb.id
+                                AND c.deleted_flag = false
+                                AND c.vector_store_id IS NOT NULL
+                          )
+                    """))
+                    # Collection 行挂到修订 r1，并从旧 metadata 回填维度/度量
+                    # （UPDATE..FROM 的 JOIN 不允许引用目标表，元数据经子查询取）
+                    await conn.execute(text("""
+                        UPDATE public.knowledge_base_collections c
+                        SET index_revision_id = r.id,
+                            physical_collection_name = COALESCE(
+                                c.physical_collection_name,
+                                (SELECT m.collection_name FROM public.studio_collection_metadata m
+                                 WHERE m.id = c.collection_metadata_id)),
+                            dimension = CASE WHEN c.dimension > 0 THEN c.dimension
+                                             ELSE COALESCE((SELECT m.dimension
+                                                    FROM public.studio_collection_metadata m
+                                                    WHERE m.id = c.collection_metadata_id), 0) END,
+                            schema_fingerprint = CASE WHEN c.schema_fingerprint = '' THEN md5('backfill')
+                                                       ELSE c.schema_fingerprint END,
+                            state = 'ready'
+                        FROM public.knowledge_index_revisions r
+                        WHERE r.knowledge_base_id = c.knowledge_base_id
+                          AND r.revision = 1
+                          AND c.index_revision_id IS NULL
+                          AND c.deleted_flag = false
+                    """))
+                    # KB 指针与索引配置行（结构变更检测依据）
+                    await conn.execute(text("""
+                        UPDATE public.knowledge_bases kb
+                        SET active_index_revision_id = r.id,
+                            status = CASE WHEN kb.status = 'draft' THEN 'ready' ELSE kb.status END
+                        FROM public.knowledge_index_revisions r
+                        WHERE r.knowledge_base_id = kb.id
+                          AND r.state = 'active'
+                          AND kb.active_index_revision_id IS NULL
+                          AND kb.deleted_flag = false
+                    """))
+                    await conn.execute(text("""
+                        INSERT INTO public.knowledge_base_index_configs (
+                            knowledge_base_id, vector_database_id, distance_metric,
+                            config_revision
+                        )
+                        SELECT kb.id, c.vector_store_id, c.distance_metric,
+                               COALESCE(kb.config_revision, 1)
+                        FROM public.knowledge_bases kb
+                        JOIN public.knowledge_base_collections c
+                          ON c.knowledge_base_id = kb.id AND c.deleted_flag = false
+                         AND c.role = 'primary' AND c.index_revision_id IS NOT NULL
+                        WHERE NOT EXISTS (
+                            SELECT 1 FROM public.knowledge_base_index_configs ic
+                            WHERE ic.knowledge_base_id = kb.id
+                        )
+                        GROUP BY kb.id, kb.config_revision, c.vector_store_id, c.distance_metric
+                    """))
+                    await conn.execute(text("RELEASE SAVEPOINT kb_backfill"))
+                except Exception as e:
+                    try:
+                        await conn.execute(text("ROLLBACK TO SAVEPOINT kb_backfill"))
+                    except Exception:  # noqa: BLE001 - 保存点不可用时仅记录
+                        pass
+                    degraded.append("直配回填")
+                    logger.warning("[数据库] 存量知识库直配回填失败 错误=%s", e)
 
                 try:
                     result = await conn.execute(text(
