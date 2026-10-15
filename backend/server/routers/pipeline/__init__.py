@@ -17,6 +17,9 @@ from server.routers.pipeline.kb_config_router import (
 from server.routers.pipeline.kb_document_router import (
     router as kb_document_router,
 )
+from server.routers.pipeline.kb_domain_task_router import (
+    router as kb_domain_task_router,
+)
 from server.routers.pipeline.runtime_profile_router import (
     router as runtime_profile_router,
 )
@@ -39,6 +42,7 @@ router.include_router(chunk_strategy_router)
 router.include_router(vector_collection_router)
 router.include_router(kb_config_router)
 router.include_router(kb_document_router)
+router.include_router(kb_domain_task_router)
 router.include_router(knowledge_base_router)
 router.include_router(runtime_profile_router)
 

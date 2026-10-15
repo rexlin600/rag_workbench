@@ -24,7 +24,7 @@ GRAPH_SCHEDULER_LOCK_KEY = 94004
 POLL_INTERVAL = GRAPH_WORKER_POLL_INTERVAL
 
 # 短任务优先领取（保证端到端时延），图谱族其次（串行长任务）
-_CLAIM_ORDER = ("kb_dag", "load", "chunk", "embed", "store", "graph", "graph_index")
+_CLAIM_ORDER = ("kb_dag", "kb_task", "load", "chunk", "embed", "store", "graph", "graph_index")
 
 logger = logging.getLogger("ingest")
 

@@ -61,6 +61,7 @@ def _snapshot_graph_adapter(params: dict):
 def run_pipeline_job(manager: PipelineJobManager, job: PipelineJob) -> None:
     runners = {
         "kb_dag": _run_kb_dag,
+        "kb_task": _run_kb_task,
         "load": _run_load,
         "chunk": _run_chunk,
         "embed": _run_embed,
@@ -77,14 +78,21 @@ def run_pipeline_job(manager: PipelineJobManager, job: PipelineJob) -> None:
     attempt_id = job.params.get("attempt_id")
     stage = _DAG_STAGE_BY_JOB.get(job.job_type)
     tracked = bool(attempt_id) and stage is not None
+    build_id = job.params.get("build_id")
+    if build_id:
+        _graph_build_event(int(build_id), "running")
     if tracked and _dag_stage_guard(int(attempt_id)):
         _dag_stage_event(int(attempt_id), stage, "running")
         try:
             runner(manager, job)
         except Exception as exc:
             _dag_stage_event(int(attempt_id), stage, "failed", error_code=type(exc).__name__)
+            if build_id:
+                _graph_build_event(int(build_id), "finished", succeeded=False)
             raise
         _dag_stage_event(int(attempt_id), stage, "succeeded", progress=100)
+        if build_id:
+            _graph_build_event(int(build_id), "finished", succeeded=True)
         return
 
     # 任务上下文透传给产物登记：完成登记据此回填占位行；
@@ -105,6 +113,62 @@ def run_pipeline_job(manager: PipelineJobManager, job: PipelineJob) -> None:
     finally:
         current_job_id.reset(token)
         current_kb_id.reset(kb_token)
+
+
+def _run_kb_task(manager: PipelineJobManager, job: PipelineJob) -> None:
+    """KB 领域后台任务（当前：storage_migration；index_migration/kb_delete 后续扩展）。"""
+    from foundation.infra.database import run_with_isolated_engine
+
+    params = job.params
+    task_type = params.get("task_type")
+
+    if task_type == "storage_migration":
+        from foundation.domains.pipeline.services.kb_storage_migration_service import (
+            KBStorageMigrationService,
+        )
+
+        def _run(session_factory) -> None:
+            import asyncio as _asyncio
+
+            async def _wrap():
+                async with session_factory() as session:
+                    await KBStorageMigrationService(session).run_migration(
+                        int(params["migration_id"])
+                    )
+
+            _asyncio.run(_wrap())
+
+        run_with_isolated_engine(_run)
+        return
+
+    raise ValueError(f"不支持的 kb_task 类型: {task_type}")
+
+
+def _graph_build_event(build_id: int, phase: str, *, succeeded: bool = True) -> None:
+    """graph 任务完成侧回填批次状态（隔离引擎 + 临时循环，不碰全局池）。"""
+    from foundation.infra.database import run_with_isolated_engine
+
+    def _run(session_factory) -> None:
+        import asyncio as _asyncio
+
+        from foundation.domains.pipeline.services.kb_graph_build_service import (
+            KBGraphBuildService,
+        )
+
+        async def _wrap():
+            async with session_factory() as session:
+                svc = KBGraphBuildService(session)
+                if phase == "running":
+                    await svc.mark_running(build_id)
+                else:
+                    await svc.mark_finished(build_id, succeeded=succeeded)
+
+        _asyncio.run(_wrap())
+
+    try:
+        run_with_isolated_engine(_run)
+    except Exception:  # noqa: BLE001 - 批次回填失败不影响任务本体
+        logger.warning("[图谱构建] 批次状态回填失败 build=%s", build_id, exc_info=True)
 
 
 def _run_kb_dag(manager: PipelineJobManager, job: PipelineJob) -> None:

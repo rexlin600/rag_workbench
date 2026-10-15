@@ -7657,6 +7657,319 @@
         "x-contract-status": "proposed",
         "x-source": "server/routers/pipeline/kb_document_router.py + 知识库直配（文档/加工 Trace）"
       }
+    },
+    "/knowledge-bases/{kb_id}/graph-builds": {
+      "post": {
+        "tags": [
+          "pipeline"
+        ],
+        "operationId": "startKnowledgeBaseGraphBuild",
+        "summary": "启动图谱构建批次（只写入已绑定图数据库实例）",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "scope": {
+                    "type": "string",
+                    "enum": [
+                      "all_queryable",
+                      "changed_since_last",
+                      "failed_only"
+                    ]
+                  },
+                  "write_mode": {
+                    "type": "string",
+                    "enum": [
+                      "merge",
+                      "rebuild_namespace"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KBGraphBuildView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/pipeline/kb_domain_task_router.py + 知识库直配（图谱构建/存储迁移）"
+      },
+      "get": {
+        "tags": [
+          "pipeline"
+        ],
+        "operationId": "listKnowledgeBaseGraphBuilds",
+        "summary": "图谱构建批次列表（含文档级状态聚合）",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/KBGraphBuildView"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/pipeline/kb_domain_task_router.py + 知识库直配（图谱构建/存储迁移）"
+      }
+    },
+    "/knowledge-bases/{kb_id}/graph-builds/{build_id}/pause": {
+      "post": {
+        "tags": [
+          "pipeline"
+        ],
+        "operationId": "pauseKnowledgeBaseGraphBuild",
+        "summary": "暂停图谱构建（只阻止后续图谱任务，不影响 RAG 检索）",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "build_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/pipeline/kb_domain_task_router.py + 知识库直配（图谱构建/存储迁移）"
+      }
+    },
+    "/knowledge-bases/{kb_id}/graph-builds/{build_id}/cancel": {
+      "post": {
+        "tags": [
+          "pipeline"
+        ],
+        "operationId": "cancelKnowledgeBaseGraphBuild",
+        "summary": "取消图谱构建批次",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "build_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/pipeline/kb_domain_task_router.py + 知识库直配（图谱构建/存储迁移）"
+      }
+    },
+    "/knowledge-bases/{kb_id}/storage-migrations": {
+      "post": {
+        "tags": [
+          "pipeline"
+        ],
+        "operationId": "createKnowledgeBaseStorageMigration",
+        "summary": "创建文件存储迁移（后台：复制→校验→切主副本；不覆盖历史对象）",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "target_storage_instance_id"
+                ],
+                "properties": {
+                  "target_storage_instance_id": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KBStorageMigrationView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/pipeline/kb_domain_task_router.py + 知识库直配（图谱构建/存储迁移）"
+      },
+      "get": {
+        "tags": [
+          "pipeline"
+        ],
+        "operationId": "listKnowledgeBaseStorageMigrations",
+        "summary": "文件存储迁移列表（含进度）",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/KBStorageMigrationView"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/pipeline/kb_domain_task_router.py + 知识库直配（图谱构建/存储迁移）"
+      }
+    },
+    "/knowledge-bases/{kb_id}/storage-migrations/{migration_id}/cancel": {
+      "post": {
+        "tags": [
+          "pipeline"
+        ],
+        "operationId": "cancelKnowledgeBaseStorageMigration",
+        "summary": "取消进行中的存储迁移",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "migration_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/pipeline/kb_domain_task_router.py + 知识库直配（图谱构建/存储迁移）"
+      }
     }
   },
   "components": {
@@ -16506,6 +16819,16 @@
       "KBAttemptView": {
         "type": "object",
         "additionalProperties": true
+      },
+      "KBGraphBuildView": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "图谱构建批次（scope/write_mode/status/文档级状态聚合）"
+      },
+      "KBStorageMigrationView": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "存储迁移（复制→校验→切主副本；progress 含 copied/verified/switched/failures）"
       }
     }
   },

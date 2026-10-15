@@ -21,7 +21,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-JOB_TYPES = ("kb_dag", "load", "chunk", "embed", "store", "graph", "graph_index")
+JOB_TYPES = ("kb_dag", "kb_task", "load", "chunk", "embed", "store", "graph", "graph_index")
 TERMINAL_STATUSES = frozenset({"done", "error"})
 # 图谱族（构建/索引）：长任务，全 worker 共享串行额度；其余四类短任务
 # 可并行领取（受 manager 线程池 max_workers 约束）
