@@ -95,7 +95,7 @@ _MIGRATION_INFO_ATTEMPTS = 2
 # 启动增量迁移涉及的表：init_db 每次启动先做列存在性预检，
 # 列已存在（绝大多数重启）时完全跳过对应 ALTER，避免 ACCESS EXCLUSIVE 锁排队
 _MIGRATION_TABLES = (
-    "eval_runs", "eval_run_items", "studio_pipeline_artifacts",
+    "eval_runs", "eval_run_items", "kb_pipeline_artifacts",
     "graph_schema_type", "sync_model_catalog",
     "knowledge_bases", "knowledge_base_collections", "ai_file_storages",
 )
@@ -436,7 +436,7 @@ async def _backfill_logical_knowledge_bases(conn) -> None:
     await conn.execute(text("""
         WITH missing_collections AS (
             SELECT cm.id, cm.provider, cm.vector_db_name, cm.collection_name
-            FROM public.studio_collection_metadata AS cm
+            FROM public.kb_collection_metadata AS cm
             LEFT JOIN public.knowledge_base_collections AS binding
               ON binding.collection_metadata_id = cm.id
             WHERE cm.deleted_flag = false
@@ -532,6 +532,46 @@ async def _init_schema(is_pg: bool) -> None:
             # 会话级快速失败：ALTER 拿不到锁 3s 即放弃（配合外层退避重试），绝不在锁队列里悬挂
             if is_pg:
                 await conn.execute(text("SET lock_timeout = '3s'"))
+            # studio_* → 知识域表名（方案 §8/§9：业务路径不再出现 studio_* 表）。
+            # RENAME 保行保 ID 零数据风险；必须先于列守卫/其他段执行——后续段
+            # 全部按新名读写。索引/约束名同步去 studio 前缀（保持 schema 干净）。
+            if is_pg:
+                try:
+                    await conn.execute(text("SAVEPOINT studio_rename"))
+                    for _old, _new in (
+                        ("studio_pipeline_jobs", "kb_job_queue"),
+                        ("studio_pipeline_artifacts", "kb_pipeline_artifacts"),
+                        ("studio_collection_metadata", "kb_collection_metadata"),
+                        ("studio_chunking_strategies", "kb_chunking_strategies"),
+                        ("studio_document_loaders", "kb_document_loaders"),
+                    ):
+                        await conn.execute(text(
+                            f"DO $$ DECLARE o text := '{_old}'; n text := '{_new}'; "
+                            "BEGIN "
+                            "IF to_regclass('public.' || o) IS NOT NULL "
+                            "AND to_regclass('public.' || n) IS NULL THEN "
+                            "EXECUTE format('ALTER TABLE public.%I RENAME TO %I', o, n); "
+                            "END IF; END $$"
+                        ))
+                    await conn.execute(text(
+                        "DO $$ DECLARE r record; tgt text; BEGIN "
+                        "FOR r IN SELECT indexname FROM pg_indexes "
+                        "WHERE schemaname='public' AND indexname LIKE '%studio%' "
+                        "LOOP tgt := replace(r.indexname, 'studio_', 'kb_'); "
+                        "IF NOT EXISTS (SELECT 1 FROM pg_indexes "
+                        "WHERE schemaname='public' AND indexname=tgt) THEN "
+                        "EXECUTE format('ALTER INDEX public.%I RENAME TO %I', "
+                        "r.indexname, tgt); END IF; "
+                        "END LOOP; END $$"
+                    ))
+                    await conn.execute(text("RELEASE SAVEPOINT studio_rename"))
+                except Exception as e:
+                    try:
+                        await conn.execute(text("ROLLBACK TO SAVEPOINT studio_rename"))
+                    except Exception:  # noqa: BLE001
+                        pass
+                    degraded.append("studio 表更名")
+                    logger.warning("[数据库] studio_* 表更名失败 错误=%s", e)
             column_guard = await _load_column_guard(conn)
             try:
                 schemas = {
@@ -632,35 +672,35 @@ async def _init_schema(is_pg: bool) -> None:
                 # 登记表"进行中"行：status/job_id/error_message；doc_id/file_path 放宽可空
                 # （processing 占位行尚无产物文件与 doc_id，完成时回填）
                 try:
-                    await _ensure_column(conn, column_guard, "public.studio_pipeline_artifacts", "status",
-                                         "ALTER TABLE public.studio_pipeline_artifacts "
+                    await _ensure_column(conn, column_guard, "public.kb_pipeline_artifacts", "status",
+                                         "ALTER TABLE public.kb_pipeline_artifacts "
                                          "ADD COLUMN IF NOT EXISTS status varchar(16) NOT NULL DEFAULT 'completed'")
-                    await _ensure_column(conn, column_guard, "public.studio_pipeline_artifacts", "job_id",
-                                         "ALTER TABLE public.studio_pipeline_artifacts "
+                    await _ensure_column(conn, column_guard, "public.kb_pipeline_artifacts", "job_id",
+                                         "ALTER TABLE public.kb_pipeline_artifacts "
                                          "ADD COLUMN IF NOT EXISTS job_id varchar(36)")
-                    await _ensure_column(conn, column_guard, "public.studio_pipeline_artifacts", "error_message",
-                                         "ALTER TABLE public.studio_pipeline_artifacts "
+                    await _ensure_column(conn, column_guard, "public.kb_pipeline_artifacts", "error_message",
+                                         "ALTER TABLE public.kb_pipeline_artifacts "
                                          "ADD COLUMN IF NOT EXISTS error_message text")
-                    await _drop_not_null_if_needed(conn, column_guard, "public.studio_pipeline_artifacts", "doc_id",
-                                                   "ALTER TABLE public.studio_pipeline_artifacts ALTER COLUMN doc_id DROP NOT NULL")
-                    await _drop_not_null_if_needed(conn, column_guard, "public.studio_pipeline_artifacts", "file_path",
-                                                   "ALTER TABLE public.studio_pipeline_artifacts ALTER COLUMN file_path DROP NOT NULL")
+                    await _drop_not_null_if_needed(conn, column_guard, "public.kb_pipeline_artifacts", "doc_id",
+                                                   "ALTER TABLE public.kb_pipeline_artifacts ALTER COLUMN doc_id DROP NOT NULL")
+                    await _drop_not_null_if_needed(conn, column_guard, "public.kb_pipeline_artifacts", "file_path",
+                                                   "ALTER TABLE public.kb_pipeline_artifacts ALTER COLUMN file_path DROP NOT NULL")
                     await conn.execute(text(
-                        "CREATE INDEX IF NOT EXISTS idx_studio_pipeline_artifacts_status "
-                        "ON public.studio_pipeline_artifacts (status)"
+                        "CREATE INDEX IF NOT EXISTS idx_kb_pipeline_artifacts_status "
+                        "ON public.kb_pipeline_artifacts (status)"
                     ))
                     await conn.execute(text(
-                        "CREATE INDEX IF NOT EXISTS idx_studio_pipeline_artifacts_job_id "
-                        "ON public.studio_pipeline_artifacts (job_id)"
+                        "CREATE INDEX IF NOT EXISTS idx_kb_pipeline_artifacts_job_id "
+                        "ON public.kb_pipeline_artifacts (job_id)"
                     ))
                     # KB 归属列：知识库文档/分块精确计数的数据源（无归属的历史行为空，
                     # 启动时按历史 store 任务回填，见 artifact_registry_service）
-                    await _ensure_column(conn, column_guard, "public.studio_pipeline_artifacts", "kb_id",
-                                         "ALTER TABLE public.studio_pipeline_artifacts "
+                    await _ensure_column(conn, column_guard, "public.kb_pipeline_artifacts", "kb_id",
+                                         "ALTER TABLE public.kb_pipeline_artifacts "
                                          "ADD COLUMN IF NOT EXISTS kb_id bigint")
                     await conn.execute(text(
-                        "CREATE INDEX IF NOT EXISTS idx_studio_pipeline_artifacts_kb_id "
-                        "ON public.studio_pipeline_artifacts (kb_id)"
+                        "CREATE INDEX IF NOT EXISTS idx_kb_pipeline_artifacts_kb_id "
+                        "ON public.kb_pipeline_artifacts (kb_id)"
                     ))
                 except Exception as e:
                     degraded.append("产物登记表增量列")
@@ -851,11 +891,11 @@ async def _init_schema(is_pg: bool) -> None:
                         SET index_revision_id = r.id,
                             physical_collection_name = COALESCE(
                                 c.physical_collection_name,
-                                (SELECT m.collection_name FROM public.studio_collection_metadata m
+                                (SELECT m.collection_name FROM public.kb_collection_metadata m
                                  WHERE m.id = c.collection_metadata_id)),
                             dimension = CASE WHEN c.dimension > 0 THEN c.dimension
                                              ELSE COALESCE((SELECT m.dimension
-                                                    FROM public.studio_collection_metadata m
+                                                    FROM public.kb_collection_metadata m
                                                     WHERE m.id = c.collection_metadata_id), 0) END,
                             schema_fingerprint = CASE WHEN c.schema_fingerprint = '' THEN md5('backfill')
                                                        ELSE c.schema_fingerprint END,

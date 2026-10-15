@@ -2,7 +2,7 @@
 
 - 中间件：全部探测被 stub（不依赖真实 PG/Redis/Milvus/Neo4j），断言结构、
   组件清单与「失败不 5xx」；
-- 服务：sqlite 灌 studio_pipeline_jobs / eval_runs 心跳，断言心跳年龄判定
+- 服务：sqlite 灌 kb_job_queue / eval_runs 心跳，断言心跳年龄判定
   （running / stale / stopped）与 in-process 服务标注；
 - 事件：任务终态 + 目录同步台账 + 目录预警三源聚合，断言 level 过滤、排序、
   分页与 id 稳定性。

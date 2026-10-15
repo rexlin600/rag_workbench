@@ -30,7 +30,7 @@ class DocumentLoaderBase(SQLModel):
 class DocumentLoader(DocumentLoaderBase, table=True):
     """文档加载器表模型（ORM 模型）"""
 
-    __tablename__ = "studio_document_loaders"
+    __tablename__ = "kb_document_loaders"
     __table_args__ = {}
 
     id: int | None = Field(

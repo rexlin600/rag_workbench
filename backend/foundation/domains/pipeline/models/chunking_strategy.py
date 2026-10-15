@@ -39,7 +39,7 @@ class ChunkingStrategyBase(SQLModel):
 class ChunkingStrategy(ChunkingStrategyBase, table=True):
     """分块策略表模型（ORM 模型）"""
 
-    __tablename__ = "studio_chunking_strategies"
+    __tablename__ = "kb_chunking_strategies"
     __table_args__ = {}
 
     id: int | None = Field(

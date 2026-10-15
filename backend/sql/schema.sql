@@ -31,6 +31,11 @@ DROP TABLE IF EXISTS
     public.graph_llm_cache,
     public.graph_schema_type,
     public.gw_usage_ledger,
+    public.kb_chunking_strategies,
+    public.kb_collection_metadata,
+    public.kb_document_loaders,
+    public.kb_job_queue,
+    public.kb_pipeline_artifacts,
     public.knowledge_background_tasks,
     public.knowledge_base_collections,
     public.knowledge_base_graph_configs,
@@ -50,11 +55,6 @@ DROP TABLE IF EXISTS
     public.qa_chat_sessions,
     public.qa_configs,
     public.qa_presets,
-    public.studio_chunking_strategies,
-    public.studio_collection_metadata,
-    public.studio_document_loaders,
-    public.studio_pipeline_artifacts,
-    public.studio_pipeline_jobs,
     public.sync_model_catalog,
     public.sync_provider_profile
 CASCADE;
@@ -768,6 +768,127 @@ CREATE SEQUENCE public.gw_usage_ledger_id_seq
 
 ALTER SEQUENCE public.gw_usage_ledger_id_seq OWNED BY public.gw_usage_ledger.id;
 
+CREATE TABLE public.kb_chunking_strategies (
+    strategy_code character varying(50) NOT NULL,
+    category character varying(50),
+    display_name character varying(100) NOT NULL,
+    icon character varying(10),
+    description text,
+    use_cases json,
+    class_path character varying(255),
+    parameters json,
+    is_enable boolean NOT NULL,
+    id bigint NOT NULL,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    deleted_flag boolean NOT NULL
+);
+
+CREATE SEQUENCE public.kb_chunking_strategies_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.kb_chunking_strategies_id_seq OWNED BY public.kb_chunking_strategies.id;
+
+CREATE TABLE public.kb_collection_metadata (
+    provider character varying(64) NOT NULL,
+    vector_db_name character varying(128) NOT NULL,
+    collection_name character varying(128) NOT NULL,
+    embedding_provider character varying(64),
+    embedding_model character varying(256),
+    embedding_model_name character varying(256),
+    dimension integer,
+    metadata_json json NOT NULL,
+    enable_hybrid_search boolean DEFAULT false NOT NULL,
+    id bigint NOT NULL,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    deleted_flag boolean NOT NULL
+);
+
+CREATE SEQUENCE public.kb_collection_metadata_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.kb_collection_metadata_id_seq OWNED BY public.kb_collection_metadata.id;
+
+CREATE TABLE public.kb_document_loaders (
+    loader_code character varying(100) NOT NULL,
+    display_name character varying(100) NOT NULL,
+    description character varying(255),
+    class_path character varying(255) NOT NULL,
+    is_enable boolean NOT NULL,
+    parameters json,
+    id bigint NOT NULL,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    deleted_flag boolean NOT NULL
+);
+
+CREATE SEQUENCE public.kb_document_loaders_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.kb_document_loaders_id_seq OWNED BY public.kb_document_loaders.id;
+
+CREATE TABLE public.kb_job_queue (
+    id character varying(36) NOT NULL,
+    job_type character varying(16) NOT NULL,
+    label character varying(255),
+    params jsonb,
+    status character varying(16) NOT NULL,
+    progress jsonb,
+    result jsonb,
+    error text,
+    owner_id character varying(64),
+    heartbeat_at timestamp without time zone,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+CREATE TABLE public.kb_pipeline_artifacts (
+    stage character varying(16) NOT NULL,
+    artifact_id character varying(64) NOT NULL,
+    doc_id character varying(64),
+    doc_name character varying(512),
+    doc_category character varying(64),
+    doc_size bigint,
+    file_path text,
+    file_size bigint,
+    item_count integer DEFAULT 0 NOT NULL,
+    stage_code character varying(128),
+    stage_name character varying(256),
+    stage_params json,
+    duration_seconds double precision,
+    upstream_artifact_id character varying(64),
+    metadata_json json NOT NULL,
+    status character varying(16) DEFAULT 'completed'::character varying NOT NULL,
+    job_id character varying(36),
+    error_message text,
+    kb_id bigint,
+    id bigint NOT NULL,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+CREATE SEQUENCE public.kb_pipeline_artifacts_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.kb_pipeline_artifacts_id_seq OWNED BY public.kb_pipeline_artifacts.id;
+
 CREATE TABLE public.knowledge_background_tasks (
     id bigint NOT NULL,
     knowledge_base_id bigint NOT NULL,
@@ -1198,127 +1319,6 @@ CREATE SEQUENCE public.qa_presets_id_seq
 
 ALTER SEQUENCE public.qa_presets_id_seq OWNED BY public.qa_presets.id;
 
-CREATE TABLE public.studio_chunking_strategies (
-    id bigint NOT NULL,
-    strategy_code character varying(64) NOT NULL,
-    category character varying(50),
-    display_name character varying(128) NOT NULL,
-    icon character varying(16),
-    class_path character varying(256),
-    description text,
-    use_cases jsonb DEFAULT '[]'::jsonb NOT NULL,
-    parameters jsonb DEFAULT '[]'::jsonb NOT NULL,
-    is_enable boolean DEFAULT true NOT NULL,
-    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    deleted_flag boolean DEFAULT false NOT NULL
-);
-
-ALTER TABLE public.studio_chunking_strategies ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
-    SEQUENCE NAME public.studio_chunking_strategies_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1
-);
-
-CREATE TABLE public.studio_collection_metadata (
-    id bigint NOT NULL,
-    provider character varying(64) NOT NULL,
-    vector_db_name character varying(128) NOT NULL,
-    collection_name character varying(128) NOT NULL,
-    embedding_provider character varying(64),
-    embedding_model character varying(256),
-    embedding_model_name character varying(256),
-    dimension integer,
-    metadata_json jsonb DEFAULT '{}'::jsonb NOT NULL,
-    enable_hybrid_search boolean DEFAULT false NOT NULL,
-    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    deleted_flag boolean DEFAULT false NOT NULL
-);
-
-ALTER TABLE public.studio_collection_metadata ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
-    SEQUENCE NAME public.studio_collection_metadata_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1
-);
-
-CREATE TABLE public.studio_document_loaders (
-    id bigint NOT NULL,
-    loader_code character varying(100) NOT NULL,
-    display_name character varying(128) NOT NULL,
-    description text,
-    class_path character varying(256) NOT NULL,
-    is_enable boolean DEFAULT true NOT NULL,
-    parameters jsonb DEFAULT '[]'::jsonb NOT NULL,
-    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    deleted_flag boolean DEFAULT false NOT NULL
-);
-
-ALTER TABLE public.studio_document_loaders ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
-    SEQUENCE NAME public.studio_document_loaders_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1
-);
-
-CREATE TABLE public.studio_pipeline_artifacts (
-    stage character varying(16) NOT NULL,
-    artifact_id character varying(64) NOT NULL,
-    doc_id character varying(64),
-    doc_name character varying(512),
-    doc_category character varying(64),
-    doc_size bigint,
-    file_path text,
-    file_size bigint,
-    item_count integer DEFAULT 0 NOT NULL,
-    stage_code character varying(128),
-    stage_name character varying(256),
-    stage_params json,
-    duration_seconds double precision,
-    upstream_artifact_id character varying(64),
-    metadata_json json NOT NULL,
-    id bigint NOT NULL,
-    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    status character varying(16) DEFAULT 'completed'::character varying NOT NULL,
-    job_id character varying(36),
-    error_message text,
-    kb_id bigint
-);
-
-ALTER TABLE public.studio_pipeline_artifacts ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
-    SEQUENCE NAME public.studio_pipeline_artifacts_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1
-);
-
-CREATE TABLE public.studio_pipeline_jobs (
-    id character varying(36) NOT NULL,
-    job_type character varying(16) NOT NULL,
-    label character varying(255),
-    params jsonb,
-    status character varying(16) NOT NULL,
-    progress jsonb,
-    result jsonb,
-    error text,
-    owner_id character varying(64),
-    heartbeat_at timestamp without time zone,
-    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
-);
-
 CREATE TABLE public.sync_model_catalog (
     model_key character varying(256) NOT NULL,
     provider character varying(128) NOT NULL,
@@ -1398,6 +1398,14 @@ ALTER TABLE ONLY public.graph_llm_cache ALTER COLUMN id SET DEFAULT nextval('pub
 ALTER TABLE ONLY public.graph_schema_type ALTER COLUMN id SET DEFAULT nextval('public.graph_schema_type_id_seq'::regclass);
 
 ALTER TABLE ONLY public.gw_usage_ledger ALTER COLUMN id SET DEFAULT nextval('public.gw_usage_ledger_id_seq'::regclass);
+
+ALTER TABLE ONLY public.kb_chunking_strategies ALTER COLUMN id SET DEFAULT nextval('public.kb_chunking_strategies_id_seq'::regclass);
+
+ALTER TABLE ONLY public.kb_collection_metadata ALTER COLUMN id SET DEFAULT nextval('public.kb_collection_metadata_id_seq'::regclass);
+
+ALTER TABLE ONLY public.kb_document_loaders ALTER COLUMN id SET DEFAULT nextval('public.kb_document_loaders_id_seq'::regclass);
+
+ALTER TABLE ONLY public.kb_pipeline_artifacts ALTER COLUMN id SET DEFAULT nextval('public.kb_pipeline_artifacts_id_seq'::regclass);
 
 ALTER TABLE ONLY public.knowledge_background_tasks ALTER COLUMN id SET DEFAULT nextval('public.knowledge_background_tasks_id_seq'::regclass);
 
@@ -1507,6 +1515,21 @@ ALTER TABLE ONLY public.graph_schema_type
 ALTER TABLE ONLY public.gw_usage_ledger
     ADD CONSTRAINT gw_usage_ledger_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.kb_chunking_strategies
+    ADD CONSTRAINT kb_chunking_strategies_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.kb_collection_metadata
+    ADD CONSTRAINT kb_collection_metadata_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.kb_document_loaders
+    ADD CONSTRAINT kb_document_loaders_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.kb_job_queue
+    ADD CONSTRAINT kb_job_queue_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.kb_pipeline_artifacts
+    ADD CONSTRAINT kb_pipeline_artifacts_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY public.knowledge_background_tasks
     ADD CONSTRAINT knowledge_background_tasks_pkey PRIMARY KEY (id);
 
@@ -1564,27 +1587,6 @@ ALTER TABLE ONLY public.qa_configs
 ALTER TABLE ONLY public.qa_presets
     ADD CONSTRAINT qa_presets_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY public.studio_chunking_strategies
-    ADD CONSTRAINT studio_chunking_strategies_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.studio_chunking_strategies
-    ADD CONSTRAINT studio_chunking_strategies_strategy_code_key UNIQUE (strategy_code);
-
-ALTER TABLE ONLY public.studio_collection_metadata
-    ADD CONSTRAINT studio_collection_metadata_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.studio_document_loaders
-    ADD CONSTRAINT studio_document_loaders_loader_code_key UNIQUE (loader_code);
-
-ALTER TABLE ONLY public.studio_document_loaders
-    ADD CONSTRAINT studio_document_loaders_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.studio_pipeline_artifacts
-    ADD CONSTRAINT studio_pipeline_artifacts_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.studio_pipeline_jobs
-    ADD CONSTRAINT studio_pipeline_jobs_pkey PRIMARY KEY (id);
-
 ALTER TABLE ONLY public.sync_model_catalog
     ADD CONSTRAINT sync_model_catalog_pkey PRIMARY KEY (id);
 
@@ -1612,6 +1614,15 @@ ALTER TABLE ONLY public.ai_web_search_configs
 ALTER TABLE ONLY public.graph_schema_type
     ADD CONSTRAINT uk_graph_schema_type UNIQUE (collection_name, kind, label);
 
+ALTER TABLE ONLY public.kb_collection_metadata
+    ADD CONSTRAINT uk_kb_collection_metadata_provider_vdb_collection UNIQUE (provider, vector_db_name, collection_name);
+
+ALTER TABLE ONLY public.kb_pipeline_artifacts
+    ADD CONSTRAINT uk_kb_pipeline_artifacts_artifact_id UNIQUE (artifact_id);
+
+ALTER TABLE ONLY public.kb_pipeline_artifacts
+    ADD CONSTRAINT uk_kb_pipeline_artifacts_file_path UNIQUE (file_path);
+
 ALTER TABLE ONLY public.knowledge_base_collections
     ADD CONSTRAINT uk_knowledge_base_collections_collection UNIQUE (collection_metadata_id);
 
@@ -1620,15 +1631,6 @@ ALTER TABLE ONLY public.knowledge_base_collections
 
 ALTER TABLE ONLY public.qa_configs
     ADD CONSTRAINT uk_qa_configs_name UNIQUE (name);
-
-ALTER TABLE ONLY public.studio_collection_metadata
-    ADD CONSTRAINT uk_studio_collection_metadata_provider_vdb_collection UNIQUE (provider, vector_db_name, collection_name);
-
-ALTER TABLE ONLY public.studio_pipeline_artifacts
-    ADD CONSTRAINT uk_studio_pipeline_artifacts_artifact_id UNIQUE (artifact_id);
-
-ALTER TABLE ONLY public.studio_pipeline_artifacts
-    ADD CONSTRAINT uk_studio_pipeline_artifacts_file_path UNIQUE (file_path);
 
 ALTER TABLE ONLY public.ai_media_model_configs
     ADD CONSTRAINT uq_ai_media_model_provider_model UNIQUE (provider, model_name);
@@ -1693,17 +1695,11 @@ CREATE INDEX idx_graph_schema_type_pack ON public.graph_schema_type USING btree 
 
 CREATE INDEX idx_graph_schema_type_scope ON public.graph_schema_type USING btree (collection_name, kind, deleted_flag);
 
-CREATE INDEX idx_studio_collection_metadata_collection_name ON public.studio_collection_metadata USING btree (collection_name);
+CREATE INDEX idx_kb_pipeline_artifacts_job_id ON public.kb_pipeline_artifacts USING btree (job_id);
 
-CREATE INDEX idx_studio_collection_metadata_provider ON public.studio_collection_metadata USING btree (provider);
+CREATE INDEX idx_kb_pipeline_artifacts_kb_id ON public.kb_pipeline_artifacts USING btree (kb_id);
 
-CREATE INDEX idx_studio_collection_metadata_vector_db_name ON public.studio_collection_metadata USING btree (vector_db_name);
-
-CREATE INDEX idx_studio_pipeline_artifacts_job_id ON public.studio_pipeline_artifacts USING btree (job_id);
-
-CREATE INDEX idx_studio_pipeline_artifacts_kb_id ON public.studio_pipeline_artifacts USING btree (kb_id);
-
-CREATE INDEX idx_studio_pipeline_artifacts_status ON public.studio_pipeline_artifacts USING btree (status);
+CREATE INDEX idx_kb_pipeline_artifacts_status ON public.kb_pipeline_artifacts USING btree (status);
 
 CREATE INDEX ix_ai_credentials_provider ON public.ai_credentials USING btree (provider);
 
@@ -1767,7 +1763,27 @@ CREATE INDEX ix_graph_schema_type_collection_name ON public.graph_schema_type US
 
 CREATE INDEX ix_gw_usage_ledger_created ON public.gw_usage_ledger USING btree (created_at);
 
+CREATE UNIQUE INDEX ix_kb_chunking_strategies_strategy_code ON public.kb_chunking_strategies USING btree (strategy_code);
+
+CREATE INDEX ix_kb_collection_metadata_collection_name ON public.kb_collection_metadata USING btree (collection_name);
+
+CREATE INDEX ix_kb_collection_metadata_provider ON public.kb_collection_metadata USING btree (provider);
+
+CREATE INDEX ix_kb_collection_metadata_vector_db_name ON public.kb_collection_metadata USING btree (vector_db_name);
+
+CREATE UNIQUE INDEX ix_kb_document_loaders_loader_code ON public.kb_document_loaders USING btree (loader_code);
+
 CREATE INDEX ix_kb_documents_kb ON public.knowledge_documents USING btree (knowledge_base_id, lifecycle_state);
+
+CREATE INDEX ix_kb_job_queue_status ON public.kb_job_queue USING btree (status);
+
+CREATE INDEX ix_kb_pipeline_artifacts_doc_id ON public.kb_pipeline_artifacts USING btree (doc_id);
+
+CREATE INDEX ix_kb_pipeline_artifacts_kb_id ON public.kb_pipeline_artifacts USING btree (kb_id);
+
+CREATE INDEX ix_kb_pipeline_artifacts_stage ON public.kb_pipeline_artifacts USING btree (stage);
+
+CREATE INDEX ix_kb_pipeline_artifacts_upstream_artifact_id ON public.kb_pipeline_artifacts USING btree (upstream_artifact_id);
 
 CREATE INDEX ix_kb_task_claim ON public.knowledge_background_tasks USING btree (status, queued_at);
 
@@ -1802,14 +1818,6 @@ CREATE INDEX ix_qa_chat_messages_session ON public.qa_chat_messages USING btree 
 CREATE INDEX ix_qa_chat_messages_session_id ON public.qa_chat_messages USING btree (session_id);
 
 CREATE INDEX ix_qa_chat_sessions_updated ON public.qa_chat_sessions USING btree (updated_at);
-
-CREATE INDEX ix_studio_pipeline_artifacts_doc_id ON public.studio_pipeline_artifacts USING btree (doc_id);
-
-CREATE INDEX ix_studio_pipeline_artifacts_stage ON public.studio_pipeline_artifacts USING btree (stage);
-
-CREATE INDEX ix_studio_pipeline_artifacts_upstream_artifact_id ON public.studio_pipeline_artifacts USING btree (upstream_artifact_id);
-
-CREATE INDEX ix_studio_pipeline_jobs_status ON public.studio_pipeline_jobs USING btree (status);
 
 CREATE INDEX ix_sync_model_catalog_model_key ON public.sync_model_catalog USING btree (model_key);
 
@@ -1873,7 +1881,7 @@ ALTER TABLE ONLY public.knowledge_background_tasks
     ADD CONSTRAINT knowledge_background_tasks_knowledge_base_id_fkey FOREIGN KEY (knowledge_base_id) REFERENCES public.knowledge_bases(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.knowledge_base_collections
-    ADD CONSTRAINT knowledge_base_collections_collection_metadata_id_fkey FOREIGN KEY (collection_metadata_id) REFERENCES public.studio_collection_metadata(id);
+    ADD CONSTRAINT knowledge_base_collections_collection_metadata_id_fkey FOREIGN KEY (collection_metadata_id) REFERENCES public.kb_collection_metadata(id);
 
 ALTER TABLE ONLY public.knowledge_base_collections
     ADD CONSTRAINT knowledge_base_collections_knowledge_base_id_fkey FOREIGN KEY (knowledge_base_id) REFERENCES public.knowledge_bases(id);

@@ -47,7 +47,7 @@ _REQUIRED_TABLES = (
     "qa_chat_messages",
     "qa_configs",
     "qa_presets",
-    "studio_collection_metadata",
+    "kb_collection_metadata",
     "ai_llm_configs",
     "ai_prompt_templates",
     "ai_rerank_configs",
@@ -273,7 +273,7 @@ async def seed_knowledge_base(db_session, seed_library):
 
 @pytest.fixture
 async def seed_library(db_session):
-    """写入一条知识库元数据（studio_collection_metadata），返回可用 library_id=1。"""
+    """写入一条知识库元数据（kb_collection_metadata），返回可用 library_id=1。"""
     db_session.add(
         CollectionMetadata(
             provider="Milvus",

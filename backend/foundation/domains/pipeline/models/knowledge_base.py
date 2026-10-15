@@ -140,7 +140,7 @@ class KnowledgeBaseCollection(SQLModel, table=True):
         description="逻辑知识库 ID",
     )
     collection_metadata_id: int = Field(
-        foreign_key="studio_collection_metadata.id",
+        foreign_key="kb_collection_metadata.id",
         index=True,
         description="物理 Collection 元数据 ID",
     )

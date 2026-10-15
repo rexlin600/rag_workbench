@@ -43,13 +43,13 @@ class CollectionMetadataBase(SQLModel):
 class CollectionMetadata(CollectionMetadataBase, table=True):
     """Collection 元数据表模型（ORM 模型）"""
 
-    __tablename__ = "studio_collection_metadata"
+    __tablename__ = "kb_collection_metadata"
     __table_args__ = (
         UniqueConstraint(
             "provider",
             "vector_db_name",
             "collection_name",
-            name="uk_studio_collection_metadata_provider_vdb_collection",
+            name="uk_kb_collection_metadata_provider_vdb_collection",
         ),
     )
 

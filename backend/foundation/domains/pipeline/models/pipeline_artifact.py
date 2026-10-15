@@ -1,6 +1,6 @@
 """
 流水线产物登记 ORM 模型
-对应数据库表: public.studio_pipeline_artifacts
+对应数据库表: public.kb_pipeline_artifacts
 
 加载/切块/嵌入三个阶段的产物文件（JSONL）落在本机缓存目录，
 本表登记每个产物文件的元数据与上下游关系，作为列表查询、
@@ -78,7 +78,7 @@ class PipelineArtifactBase(SQLModel):
     job_id: str | None = Field(
         default=None,
         max_length=36,
-        description="关联的后台任务ID（studio_pipeline_jobs.id），占位行回填与失败更新的定位键",
+        description="关联的后台任务ID（kb_job_queue.id），占位行回填与失败更新的定位键",
     )
     error_message: str | None = Field(
         default=None,
@@ -96,10 +96,10 @@ class PipelineArtifactBase(SQLModel):
 class PipelineArtifact(PipelineArtifactBase, table=True):
     """流水线产物登记表模型（ORM 模型）"""
 
-    __tablename__ = "studio_pipeline_artifacts"
+    __tablename__ = "kb_pipeline_artifacts"
     __table_args__ = (
-        UniqueConstraint("artifact_id", name="uk_studio_pipeline_artifacts_artifact_id"),
-        UniqueConstraint("file_path", name="uk_studio_pipeline_artifacts_file_path"),
+        UniqueConstraint("artifact_id", name="uk_kb_pipeline_artifacts_artifact_id"),
+        UniqueConstraint("file_path", name="uk_kb_pipeline_artifacts_file_path"),
     )
 
     id: int | None = Field(
