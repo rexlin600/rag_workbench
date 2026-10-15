@@ -23,6 +23,22 @@ from foundation.domains.ai_config.models.llm_config import LLMConfig  # noqa: F4
 from foundation.domains.ai_config.models.vector_database import VectorDatabase  # noqa: F401
 from foundation.domains.ai_config.models.web_search_config import WebSearchConfig  # noqa: F401
 
+# sqlite 测试库类型降级：包级 __init__ 会注册全部模型（含 JSONB 列），
+# create_all 需把 PG 专属类型映射为 sqlite 可编译形态（同 server/pipeline/conftest）
+from sqlalchemy import BigInteger as _BigInteger
+from sqlalchemy.dialects.postgresql import JSONB as _JSONB
+from sqlalchemy.ext.compiler import compiles as _compiles
+
+
+@_compiles(_JSONB, "sqlite")
+def _jsonb_sqlite(type_, compiler, **kw):  # noqa: ARG001
+    return "JSON"
+
+
+@_compiles(_BigInteger, "sqlite")
+def _bigint_sqlite(type_, compiler, **kw):  # noqa: ARG001
+    return "INTEGER"
+
 
 @pytest.fixture
 async def async_session():

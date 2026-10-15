@@ -1,6 +1,7 @@
 /**
  * 新建/编辑 · 向量库配置抽屉（数据与扩展 · 数据存储 → 向量数据库；单页全参数）：
- * 基础信息（配置名称/类型）+ 连接参数 + 索引参数（新建集合默认值）一页填完，
+ * 基础信息（配置名称/类型）+ 连接参数 + 高级设置（索引参数，对齐 WeKnora：默认折叠，
+ * 收起 = 不提交索引参数、走引擎默认；编辑行已有索引参数时自动展开保留）一页填完，
  * 两组参数均按类型目录 useListVectorStoreTypes 的 connection_fields / index_fields
  * schema 驱动渲染——enum→下拉、boolean→开关、number→数字框（min/max）、
  * immutable→编辑态锁定；底部绑定凭据 + 连接测试 useTestVectorStoreConnection。
@@ -8,7 +9,7 @@
  * 先到「凭据库」建档，回此绑定（服务端解密后探测/连接，请求体无明文密钥）。
  * 状态启停在列表行内（useSetVectorStoreStatus）。
  */
-import { AlertTriangle, Info, PlugZap } from 'lucide-react'
+import { AlertTriangle, ChevronDown, ChevronRight, Info, PlugZap } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -163,7 +164,7 @@ function coerceOut(
 }
 
 /** 单个 schema 字段的紧凑表单行：enum→下拉、boolean→开关（与标签同行）、
- *  number→数字框、其余→文本；帮助文案单行省略，悬停看全文。 */
+ *  number→数字框、其余→文本；说明文案不占行，悬停字段行（title）查看。 */
 function SchemaField({
   f,
   value,
@@ -179,9 +180,11 @@ function SchemaField({
   const disabled = locked && f.immutable
   const help = f.help ? `${f.help}${f.immutable ? '（建库后不可修改）' : ''}` : f.immutable ? '建库后不可修改' : undefined
   const req = f.required ? <span className="req">*</span> : null
-  if (f.type === 'boolean') {
-    return (
-      <div className="field" key={f.name}>
+  // URL 类字段（默认值以 http(s):// 开头，如接入点/服务地址）整行铺宽，避免长地址被三列挤压
+  const wide = /^https?:\/\//.test(f.def)
+  return (
+    <div className="field" key={f.name} title={help} style={wide ? { gridColumn: '1 / -1' } : undefined}>
+      {f.type === 'boolean' ? (
         <div className="spread" style={{ padding: '5px 0' }}>
           <span className="label" style={{ margin: 0 }}>
             {f.label} {req}
@@ -196,36 +199,33 @@ function SchemaField({
             onChange={(e) => onChange(String(e.target.checked))}
           />
         </div>
-        {help ? <span className="help truncate" style={{ display: 'block' }} title={help}>{help}</span> : null}
-      </div>
-    )
-  }
-  return (
-    <div className="field" key={f.name}>
-      <span className="label">
-        {f.label} {req}
-      </span>
-      {f.options ? (
-        <ProviderIconSelect
-          ariaLabel={f.label}
-          disabled={disabled}
-          value={value}
-          onValueChange={onChange}
-          options={f.options.map((v) => ({ value: v, label: v, iconProvider: null, noValueHint: true }))}
-        />
       ) : (
-        <input
-          className={`input${f.type === 'number' ? ' num' : ' mono'}`}
-          type={f.type === 'number' ? 'number' : 'text'}
-          min={f.min}
-          max={f.max}
-          disabled={disabled}
-          placeholder={f.def || f.name}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-        />
+        <>
+          <span className="label">
+            {f.label} {req}
+          </span>
+          {f.options ? (
+            <ProviderIconSelect
+              ariaLabel={f.label}
+              disabled={disabled}
+              value={value}
+              onValueChange={onChange}
+              options={f.options.map((v) => ({ value: v, label: v, iconProvider: null, noValueHint: true }))}
+            />
+          ) : (
+            <input
+              className={`input${f.type === 'number' ? ' num' : ' mono'}`}
+              type={f.type === 'number' ? 'number' : 'text'}
+              min={f.min}
+              max={f.max}
+              disabled={disabled}
+              placeholder={f.def || f.name}
+              value={value}
+              onChange={(e) => onChange(e.target.value)}
+            />
+          )}
+        </>
       )}
-      {help ? <span className="help truncate" style={{ display: 'block' }} title={help}>{help}</span> : null}
     </div>
   )
 }
@@ -262,6 +262,8 @@ export function VectorDrawer({
   const [credentialId, setCredentialId] = useState<number | null>(null)
   const [conn, setConn] = useState<Record<string, string>>({})
   const [idx, setIdx] = useState<Record<string, string>>({})
+  /** 高级设置（索引参数）折叠态：对齐 WeKnora——默认收起；收起 = 不提交索引参数（走引擎默认） */
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   const [testState, setTestState] = useState<'ok' | 'err' | 'untested' | 'testing'>('untested')
 
   const activeType = types.find((t) => t.type === type)
@@ -304,17 +306,22 @@ export function VectorDrawer({
         if (!(f.name in idxRec)) idxRec[f.name] = f.def
       }
       setIdx(idxRec)
+      // 已有索引参数的行自动展开高级区：折叠态保存会丢弃索引参数，不能静默发生
+      setAdvancedOpen(
+        fieldsOf(types, editing.provider, 'index_fields').some((f) => !f.sensitive && f.name in rec),
+      )
     } else {
       setDisplayName('')
       setType('')
       setCredentialId(null)
       setConn({})
       setIdx({})
+      setAdvancedOpen(false)
     }
     setTestState('untested')
   }, [open, editing, types])
 
-  /* 类型切换 → 连接/索引参数取该类型 schema 默认值 */
+  /* 类型切换 → 连接/索引参数取该类型 schema 默认值（高级区回归折叠） */
   useEffect(() => {
     if (!open || editing || !type) return
     const rec: Record<string, string> = {}
@@ -323,6 +330,7 @@ export function VectorDrawer({
     const idxRec: Record<string, string> = {}
     for (const f of idxFields) idxRec[f.name] = f.def
     setIdx(idxRec)
+    setAdvancedOpen(false)
   }, [type, connFields, idxFields, open, editing])
 
   const runTest = async () => {
@@ -366,8 +374,9 @@ export function VectorDrawer({
     }
     const connOut = coerceOut(connFields, conn)
     if (!connOut) return
-    const idxOut = coerceOut(idxFields, idx)
-    if (!idxOut) return
+    // 高级区收起 = 不提交索引参数（走引擎/建集合默认），对齐 WeKnora「收起即放弃高级配置」
+    const idxOut = advancedOpen ? coerceOut(idxFields, idx) : {}
+    if (idxOut === null) return
     const db = editing?.vector_db_name || name.toLowerCase().replace(/[^a-z0-9_-]+/g, '_').slice(0, 64) || 'vector_db'
     const payload = {
       provider: type,
@@ -415,7 +424,7 @@ export function VectorDrawer({
         </>
       }
     >
-      {/* 基础信息（两列并排，紧凑） */}
+      {/* 基础信息（两列并排，紧凑；说明悬停查看） */}
       <div className="form-grid" style={GRID2}>
         <div className="field">
           <span className="label">
@@ -424,14 +433,12 @@ export function VectorDrawer({
           <input
             className="input"
             placeholder="如：Milvus 主库"
+            title={`实例标识 ${editing?.vector_db_name || displayName.toLowerCase().replace(/[^a-z0-9_-]+/g, '_').slice(0, 64) || 'vector_db'}`}
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
           />
-          <span className="help truncate" style={{ display: 'block' }}>
-            实例标识 <code className="mono">{editing?.vector_db_name || displayName.toLowerCase().replace(/[^a-z0-9_-]+/g, '_').slice(0, 64) || 'vector_db'}</code>
-          </span>
         </div>
-        <div className="field">
+        <div className="field" title={activeType?.description}>
           <span className="label">向量库类型</span>
           <ProviderIconSelect
             ariaLabel="向量库类型"
@@ -446,26 +453,22 @@ export function VectorDrawer({
                 : []),
             ]}
           />
-          <span className="help truncate" style={{ display: 'block' }}>
-            {editing ? '编辑态不可切换类型' : '选择后展示该类型的连接与索引参数'}
-          </span>
         </div>
       </div>
 
       {activeType && activeType.runtime_ready === false ? (
-        <div className="callout warn" style={{ marginBottom: 8 }}>
+        <div className="callout warn" style={{ marginBottom: 8, padding: '6px 10px', fontSize: 12.5 }}>
           <AlertTriangle className="ic" style={{ color: 'var(--warn)' }} />
           <span>
-            该类型的检索引擎尚未适配：当前支持注册与连接测试，知识库绑定 / 入库检索待引擎适配后开放。
+            检索引擎尚未适配：当前支持注册与连接测试，知识库绑定 / 入库检索待引擎适配后开放
           </span>
         </div>
       ) : null}
       {activeType && activeType.use_default_connection ? (
-        <div className="callout info" style={{ marginBottom: 8 }}>
+        <div className="callout info" style={{ marginBottom: 8, padding: '6px 10px', fontSize: 12.5 }}>
           <Info className="ic" style={{ color: 'var(--info)' }} />
           <span>
-            PostgreSQL 为内置默认向量库（随服务自动注册）。此处可注册独立实例：host 留空则继承本服务
-            DATABASE_URL（连接测试会额外校验 pgvector 扩展）。
+            内置默认库随服务自动注册；此处注册独立实例，host 留空则继承本服务 DATABASE_URL
           </span>
         </div>
       ) : null}
@@ -480,12 +483,13 @@ export function VectorDrawer({
             </span>
           </div>
           {sensitiveNames.size > 0 ? (
-            <div className="callout info" style={{ marginBottom: 8 }}>
-              <Info className="ic" style={{ color: 'var(--info)' }} />
-              <span>
-                {[...sensitiveNames].map((n) => `「${n}」`).join('、')}
-                为敏感参数，不在此填写：请先到「凭据库」建档，再到下方绑定。
-              </span>
+            <div
+              className="muted"
+              style={{ fontSize: 12, marginBottom: 8 }}
+              title={`${[...sensitiveNames].join('、')} 为敏感参数，不在此填写`}
+            >
+              {[...sensitiveNames].map((n) => `「${n}」`).join('、')}
+              为敏感参数，经下方「绑定凭据」提供（先到「凭据库」建档）
             </div>
           ) : null}
           {connFields.length ? (
@@ -514,26 +518,36 @@ export function VectorDrawer({
         </div>
       ) : null}
 
-      {/* 索引参数（类型专属 schema 驱动；新建集合时的默认值） */}
+      {/* 高级设置（索引参数；对齐 WeKnora：默认折叠，收起 = 不提交、走引擎默认；dense 高密度排布） */}
       {type && idxFields.length ? (
         <div className="cond-block">
-          <div className="spread" style={{ marginBottom: 6 }}>
-            <span className="cond-t">索引参数</span>
+          <div className="spread">
+            <button
+              type="button"
+              className="btn sm ghost"
+              aria-expanded={advancedOpen}
+              onClick={() => setAdvancedOpen((v) => !v)}
+            >
+              {advancedOpen ? <ChevronDown className="ic ic-sm" /> : <ChevronRight className="ic ic-sm" />}
+              高级设置
+            </button>
             <span className="muted" style={{ fontSize: 12 }}>
-              新建集合时的默认值（建集合表单可覆盖）
+              {advancedOpen ? '索引参数 · 新建集合时的默认值' : '索引参数收起，使用引擎默认'}
             </span>
           </div>
-          <div className="form-grid">
-            {idxFields.map((f) => (
-              <SchemaField
-                key={f.name}
-                f={f}
-                value={idx[f.name] ?? ''}
-                onChange={(v) => setIdx((s) => ({ ...s, [f.name]: v }))}
-                locked={!!editing}
-              />
-            ))}
-          </div>
+          {advancedOpen ? (
+            <div className="form-grid dense">
+              {idxFields.map((f) => (
+                <SchemaField
+                  key={f.name}
+                  f={f}
+                  value={idx[f.name] ?? ''}
+                  onChange={(v) => setIdx((s) => ({ ...s, [f.name]: v }))}
+                  locked={!!editing}
+                />
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : null}
 

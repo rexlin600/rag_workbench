@@ -85,9 +85,6 @@ function CredentialField({
             : []),
         ]}
       />
-      <span className="help">
-        对象存储访问密钥：先到「凭据库」以对应云厂商建档（ak_sk / api_key 类型），此处绑定后运行时服务端解密
-      </span>
     </div>
   )
 }
@@ -248,13 +245,13 @@ export function FileStorageDrawer({
         <input
           className="input"
           placeholder="如：生产文档桶 / 备份桶"
+          title={isBuiltin ? '内置实例不可改名；同一存储类型下实例名唯一' : '同一存储类型下实例名唯一（同类型可配置多个实例）'}
           value={name}
           disabled={isBuiltin}
           onChange={(e) => setName(e.target.value)}
         />
-        <span className="help">同一存储类型下实例名唯一（同类型可配置多个实例）{isBuiltin ? '；内置实例不可改名' : ''}</span>
       </div>
-      <div className="field">
+      <div className="field" title={activeType?.description as unknown as string | undefined}>
         <span className="label">存储类型</span>
         <ProviderIconSelect
           ariaLabel="存储类型"
@@ -264,10 +261,6 @@ export function FileStorageDrawer({
           placeholder="选择类型…"
           options={storageTypes.map((t) => ({ value: t.type, label: t.display_name || t.type }))}
         />
-        <span className="help">
-          {activeType?.description as unknown as string | undefined ?? '选择类型后展示所需连接参数'}
-          {editing ? '（编辑态不可切换类型）' : ''}
-        </span>
       </div>
 
       {sensitiveNames.size > 0 ? (
@@ -284,7 +277,7 @@ export function FileStorageDrawer({
       {connFields.length ? (
         <div className="form-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
           {connFields.map((f) => (
-            <div className="field" key={f.name}>
+            <div className="field" key={f.name} title={f.help}>
               <span className="label">
                 {f.label} {f.required ? <span className="req">*</span> : null}
               </span>
@@ -295,7 +288,6 @@ export function FileStorageDrawer({
                 value={conn[f.name] ?? ''}
                 onChange={(e) => setConn((c) => ({ ...c, [f.name]: e.target.value }))}
               />
-              {f.help ? <span className="help">{f.help}</span> : null}
             </div>
           ))}
         </div>
@@ -322,9 +314,6 @@ export function FileStorageDrawer({
             测试连接
           </button>
           <ModelMgmtConnBadge status={testState} />
-          <span className="muted" style={{ fontSize: 12 }}>
-            本地盘校验可写；对象存储校验可达与鉴权
-          </span>
         </div>
       </div>
     </ModelMgmtDrawer>

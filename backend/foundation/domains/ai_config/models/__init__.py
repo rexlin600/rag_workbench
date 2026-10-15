@@ -5,6 +5,7 @@ from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
 from foundation.domains.ai_config.models.file_storage import FileStorage
 from foundation.domains.ai_config.models.graph_store import GraphStore
 from foundation.domains.ai_config.models.llm_config import LLMConfig
+from foundation.domains.ai_config.models.media_model import MediaModelConfig
 from foundation.domains.ai_config.models.model_catalog import ModelCatalog
 from foundation.domains.ai_config.models.parsing_engine import ParsingEngine
 from foundation.domains.ai_config.models.prompt_template import (
@@ -28,6 +29,7 @@ __all__ = [
     'GraphStore',
     'GwUsageLedger',
     'LLMConfig',
+    'MediaModelConfig',
     'ModelCatalog',
     'ParsingEngine',
     'PromptTemplate',

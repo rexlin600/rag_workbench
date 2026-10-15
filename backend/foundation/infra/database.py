@@ -97,6 +97,7 @@ _MIGRATION_INFO_ATTEMPTS = 2
 _MIGRATION_TABLES = (
     "eval_runs", "eval_run_items", "studio_pipeline_artifacts",
     "graph_schema_type", "sync_model_catalog",
+    "knowledge_bases", "knowledge_base_collections", "ai_file_storages",
 )
 
 async def _load_column_guard(conn):
@@ -138,6 +139,19 @@ async def _drop_not_null_if_needed(conn, guard, table: str, column: str, ddl: st
         return
     from sqlalchemy import text
 
+    await conn.execute(text(ddl))
+
+
+async def _ensure_pg_constraint(conn, table: str, constraint: str, ddl: str) -> None:
+    """约束已存在时跳过 ADD CONSTRAINT（幂等守卫，避免每次启动报重复对象）。"""
+    from sqlalchemy import text
+
+    got = await conn.execute(text(
+        "SELECT 1 FROM pg_constraint WHERE conname = :name"
+        " AND conrelid = CAST(:tbl AS regclass)"
+    ), {"name": constraint, "tbl": table})
+    if got.fetchone() is not None:
+        return
     await conn.execute(text(ddl))
 
 
@@ -491,13 +505,16 @@ async def _init_schema(is_pg: bool) -> None:
             # 确保 public schema 存在（mem0 pgvector 强依赖 public schema 进行元数据查询与建表）
             from sqlalchemy import text
             if is_pg:
+                # 事务级咨询锁：commit/rollback 即自动释放，进程中断（reload/kill）
+                # 也不残留——session 级锁依赖显式 unlock，迁移中途被杀会永久持锁
+                # 阻塞所有后续实例启动（历史上已出现 reload 残留锁）。
                 got = (
                     await conn.execute(
-                        text("SELECT pg_try_advisory_lock(:key)"), {"key": _PG_MIGRATION_LOCK_KEY}
+                        text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": _PG_MIGRATION_LOCK_KEY}
                     )
                 ).scalar()
                 if not got:
-                    raise _MigrationLockBusy("pg_advisory_lock 未获取（其他实例正在初始化）")
+                    raise _MigrationLockBusy("pg_advisory_xact_lock 未获取（其他实例正在初始化）")
             try:
                 await conn.execute(text("CREATE SCHEMA IF NOT EXISTS public;"))
             except Exception as e:
@@ -701,6 +718,99 @@ async def _init_schema(is_pg: bool) -> None:
                 except Exception as e:
                     degraded.append("知识库绑定列")
                     logger.warning("[数据库] 补齐知识库绑定列失败 错误=%s", e)
+                # 知识库直配模式（Weknora · 方案 §5/§6）：存量表补列 + 约束 + 部分唯一索引。
+                # 新表（knowledge_* 配置表/索引修订/文档域/加工域/领域任务）由 create_all 建全。
+                try:
+                    await _ensure_column(conn, column_guard, "public.knowledge_bases", "tenant_id",
+                                         "ALTER TABLE public.knowledge_bases ADD COLUMN IF NOT EXISTS tenant_id bigint NOT NULL DEFAULT 0")
+                    await _ensure_column(conn, column_guard, "public.knowledge_bases", "type",
+                                         "ALTER TABLE public.knowledge_bases ADD COLUMN IF NOT EXISTS type varchar(16) NOT NULL DEFAULT 'rag'")
+                    await _ensure_column(conn, column_guard, "public.knowledge_bases", "index_strategy",
+                                         "ALTER TABLE public.knowledge_bases ADD COLUMN IF NOT EXISTS index_strategy varchar(32) NOT NULL DEFAULT 'rag_vector'")
+                    await _ensure_column(conn, column_guard, "public.knowledge_bases", "storage_instance_id",
+                                         "ALTER TABLE public.knowledge_bases ADD COLUMN IF NOT EXISTS storage_instance_id bigint")
+                    await _ensure_column(conn, column_guard, "public.knowledge_bases", "active_index_revision_id",
+                                         "ALTER TABLE public.knowledge_bases ADD COLUMN IF NOT EXISTS active_index_revision_id bigint")
+                    await _ensure_column(conn, column_guard, "public.knowledge_bases", "config_revision",
+                                         "ALTER TABLE public.knowledge_bases ADD COLUMN IF NOT EXISTS config_revision bigint NOT NULL DEFAULT 1")
+                    await _ensure_column(conn, column_guard, "public.knowledge_base_collections", "index_revision_id",
+                                         "ALTER TABLE public.knowledge_base_collections ADD COLUMN IF NOT EXISTS index_revision_id bigint")
+                    await _ensure_column(conn, column_guard, "public.knowledge_base_collections", "physical_collection_name",
+                                         "ALTER TABLE public.knowledge_base_collections ADD COLUMN IF NOT EXISTS physical_collection_name varchar(255)")
+                    await _ensure_column(conn, column_guard, "public.knowledge_base_collections", "partition_key",
+                                         "ALTER TABLE public.knowledge_base_collections ADD COLUMN IF NOT EXISTS partition_key varchar(255)")
+                    await _ensure_column(conn, column_guard, "public.knowledge_base_collections", "shard_no",
+                                         "ALTER TABLE public.knowledge_base_collections ADD COLUMN IF NOT EXISTS shard_no integer")
+                    await _ensure_column(conn, column_guard, "public.knowledge_base_collections", "dimension",
+                                         "ALTER TABLE public.knowledge_base_collections ADD COLUMN IF NOT EXISTS dimension integer NOT NULL DEFAULT 0")
+                    await _ensure_column(conn, column_guard, "public.knowledge_base_collections", "distance_metric",
+                                         "ALTER TABLE public.knowledge_base_collections ADD COLUMN IF NOT EXISTS distance_metric varchar(16) NOT NULL DEFAULT 'COSINE'")
+                    await _ensure_column(conn, column_guard, "public.knowledge_base_collections", "schema_snapshot",
+                                         "ALTER TABLE public.knowledge_base_collections ADD COLUMN IF NOT EXISTS schema_snapshot json NOT NULL DEFAULT '{}'::json")
+                    await _ensure_column(conn, column_guard, "public.knowledge_base_collections", "schema_fingerprint",
+                                         "ALTER TABLE public.knowledge_base_collections ADD COLUMN IF NOT EXISTS schema_fingerprint char(64) NOT NULL DEFAULT ''")
+                    await _ensure_column(conn, column_guard, "public.knowledge_base_collections", "state",
+                                         "ALTER TABLE public.knowledge_base_collections ADD COLUMN IF NOT EXISTS state varchar(16) NOT NULL DEFAULT 'provisioning'")
+                    await _ensure_column(conn, column_guard, "public.knowledge_base_collections", "deleted_at",
+                                         "ALTER TABLE public.knowledge_base_collections ADD COLUMN IF NOT EXISTS deleted_at timestamp")
+                    await _ensure_column(conn, column_guard, "public.ai_file_storages", "capabilities",
+                                         "ALTER TABLE public.ai_file_storages ADD COLUMN IF NOT EXISTS capabilities json NOT NULL DEFAULT '{}'::json")
+                    await _ensure_column(conn, column_guard, "public.ai_file_storages", "config_revision",
+                                         "ALTER TABLE public.ai_file_storages ADD COLUMN IF NOT EXISTS config_revision bigint NOT NULL DEFAULT 1")
+                    # 存量 KB 的 storage_instance_id 回填 local-default（旧链路文件本就落本地盘；
+                    # 种子由 lifespan 创建，首轮未命中则下轮启动自愈）
+                    await conn.execute(text(
+                        "UPDATE public.knowledge_bases SET storage_instance_id = ("
+                        "  SELECT id FROM public.ai_file_storages"
+                        "  WHERE storage_type = 'local' AND storage_name = 'local-default'"
+                        "    AND is_builtin = true AND deleted_flag = false LIMIT 1"
+                        ") WHERE storage_instance_id IS NULL"
+                    ))
+                    # 函数性部分唯一索引（声明式元数据不表达，走幂等 DDL）
+                    await conn.execute(text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS ux_knowledge_bases_tenant_name_active"
+                        " ON public.knowledge_bases (tenant_id, lower(name)) WHERE deleted_flag = false"
+                    ))
+                    await conn.execute(text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS ux_knowledge_processing_presets_name_active"
+                        " ON public.knowledge_processing_presets (COALESCE(tenant_id, 0), lower(name))"
+                        " WHERE deleted_flag = false"
+                    ))
+                    # 物理 Collection 名在实例内唯一（过渡期旧列 vector_store_id 即实例 ID）
+                    await conn.execute(text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS uq_vector_collection_name"
+                        " ON public.knowledge_base_collections (vector_store_id, physical_collection_name)"
+                    ))
+                    # 新表上的部分唯一索引也走幂等 DDL 自愈：create_all 只建缺失表，
+                    # 不补既有表的缺失索引（历史建表元数据缺索引时永远缺）
+                    await conn.execute(text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS ux_kb_one_active_index_revision"
+                        " ON public.knowledge_index_revisions (knowledge_base_id) WHERE state = 'active'"
+                    ))
+                    await conn.execute(text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS ux_kb_external_document_active"
+                        " ON public.knowledge_documents (knowledge_base_id, source_type, external_id)"
+                        " WHERE external_id IS NOT NULL AND deleted_flag = false"
+                    ))
+                    await conn.execute(text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS ux_document_object_one_primary_per_role"
+                        " ON public.document_storage_objects (document_version_id, object_role)"
+                        " WHERE is_primary AND state = 'available'"
+                    ))
+                    # 外键（幂等守卫：已存在则跳过）
+                    await _ensure_pg_constraint(
+                        conn, "public.knowledge_bases", "fk_kb_storage_instance",
+                        "ALTER TABLE public.knowledge_bases ADD CONSTRAINT fk_kb_storage_instance"
+                        " FOREIGN KEY (storage_instance_id) REFERENCES public.ai_file_storages(id)",
+                    )
+                    await _ensure_pg_constraint(
+                        conn, "public.knowledge_base_collections", "fk_kbc_index_revision",
+                        "ALTER TABLE public.knowledge_base_collections ADD CONSTRAINT fk_kbc_index_revision"
+                        " FOREIGN KEY (index_revision_id) REFERENCES public.knowledge_index_revisions(id) ON DELETE CASCADE",
+                    )
+                except Exception as e:
+                    degraded.append("知识库直配列/约束")
+                    logger.warning("[数据库] 补齐知识库直配模式列与约束失败 错误=%s", e)
 
                 try:
                     result = await conn.execute(text(
@@ -1138,10 +1248,9 @@ async def _init_schema(is_pg: bool) -> None:
                         logger.warning("[数据库] 清理 db_schema_version 失败 错误=%s", e)
 
             finally:
-                if is_pg:
-                    await conn.execute(
-                        text("SELECT pg_advisory_unlock(:key)"), {"key": _PG_MIGRATION_LOCK_KEY}
-                    )
+                # 事务级咨询锁随事务结束自动释放，无需显式 unlock（unlock 需在
+                # 持锁连接上执行，连接归还池后残留锁再也无法从外部解锁）。
+                pass
     except _MigrationLockBusy:
         # 迁移锁被其他实例持有：属预期并发启动场景，由 init_db 的退避重试处理，不算失败
         raise

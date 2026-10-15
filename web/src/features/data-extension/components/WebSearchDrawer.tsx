@@ -165,7 +165,6 @@ export function WebSearchDrawer({
             iconProvider: v.iconProvider,
           }))}
         />
-        <span className="help">切换供应商自动展示该平台所需的认证与参数{editing ? '（编辑态不可切换供应商）' : ''}</span>
       </div>
 
       <ModelMgmtCredentialSelect

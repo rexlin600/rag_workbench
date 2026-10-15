@@ -77,18 +77,14 @@ export function ModelMgmtCredentialSelect({
             : []),
         ]}
       />
-      <span className="help">
-        {options.length === 0 ? (
+      {options.length === 0 ? (
+        <span className="help">
           <span className="row" style={{ gap: 4 }}>
             <KeyRound className="ic ic-sm" />
-            该厂商暂无可绑定凭据，请先到「凭据库」建档（同厂商可建多条，按账号/用途命名）
+            该厂商暂无可绑定凭据，请先到「凭据库」建档
           </span>
-        ) : value == null && requiresAuth ? (
-          '未绑定：运行时将按厂商在凭据库兜底匹配（迁移期口径）'
-        ) : (
-          '候选规则：同厂商（含别名）且厂商能力匹配；一个凭据可被多个配置复用'
-        )}
-      </span>
+        </span>
+      ) : null}
     </div>
   )
 }

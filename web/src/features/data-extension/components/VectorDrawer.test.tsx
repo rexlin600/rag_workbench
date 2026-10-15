@@ -96,10 +96,11 @@ describe('VectorDrawer · 单页全参数表单', () => {
     vi.clearAllMocks()
   })
 
-  it('编辑态一页渲染连接 + 索引两组 schema 字段，无向导步骤', async () => {
+  it('编辑态一页渲染连接 + 高级设置（已有索引参数自动展开），无向导步骤', async () => {
     renderDrawer(editingRow)
-    // 类型目录异步加载：等索引参数区出现（schema 就绪的标志）再断言
-    expect(await screen.findByText('索引参数')).toBeInTheDocument()
+    // 类型目录异步加载：等高级设置区出现（schema 就绪的标志）再断言
+    const toggle = await screen.findByRole('button', { name: /高级设置/ })
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByText('编辑向量库配置')).toBeInTheDocument()
     expect(screen.getByText('连接参数')).toBeInTheDocument()
     // 单页化：不再有「下一步 / 上一步」向导按钮与步骤条
@@ -123,7 +124,7 @@ describe('VectorDrawer · 单页全参数表单', () => {
 
   it('保存：参数按 schema 归一（数值/布尔）后随请求落 parameters', async () => {
     renderDrawer(editingRow)
-    await screen.findByText('索引参数')
+    await screen.findByRole('button', { name: /高级设置/ })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(updateMutateAsync).toHaveBeenCalledTimes(1))
     const payload = updateMutateAsync.mock.calls[0][0].data
@@ -140,11 +141,25 @@ describe('VectorDrawer · 单页全参数表单', () => {
     expect(params.username).toBeUndefined()
   })
 
+  it('高级设置收起后保存：索引参数不随请求提交（走引擎默认）', async () => {
+    renderDrawer(editingRow)
+    const toggle = await screen.findByRole('button', { name: /高级设置/ })
+    fireEvent.click(toggle) // 收起
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(updateMutateAsync).toHaveBeenCalledTimes(1))
+    const payload = updateMutateAsync.mock.calls[0][0].data
+    const names = (payload.parameters as Array<{ name: string }>).map((p) => p.name)
+    expect(names).toContain('host')
+    expect(names).not.toContain('dimension')
+    expect(names).not.toContain('index_type')
+  })
+
   it('新建态未选类型：不渲染参数区，直接创建被拦截', () => {
     renderDrawer(null)
     expect(screen.getByText('新建向量库配置')).toBeInTheDocument()
     expect(screen.queryByText('连接参数')).not.toBeInTheDocument()
-    expect(screen.queryByText('索引参数')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /高级设置/ })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '创建' }))
     expect(createMutateAsync).not.toHaveBeenCalled()
   })

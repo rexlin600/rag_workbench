@@ -192,7 +192,7 @@ export function GraphStoreDrawer({
         </span>
         <input className="input" placeholder="如：生产 Neo4j" value={name} onChange={(e) => setName(e.target.value)} />
       </div>
-      <div className="field">
+      <div className="field" title="neo4j 与 memgraph 已适配构图引擎；falkordb / nebula 支持注册与连通测试">
         <span className="label">引擎类型</span>
         <ProviderIconSelect
           ariaLabel="图数据库引擎类型"
@@ -201,13 +201,9 @@ export function GraphStoreDrawer({
           onValueChange={switchEngine}
           options={engineTypes.map((t) => ({ value: t.type, label: t.display_name || t.type }))}
         />
-        <span className="help">
-          neo4j 与 memgraph 已适配构图引擎；falkordb / nebula 支持注册与连通测试
-          {editing ? '（编辑态不可切换引擎）' : ''}
-        </span>
       </div>
       {!runtimeReady ? (
-        <div className="callout info" style={{ padding: '8px 12px', fontSize: '12.5px' }}>
+        <div className="callout info" style={{ padding: '6px 10px', fontSize: 12.5 }}>
           该引擎的构图/查询适配器尚未接入：可先注册连接并测试可达性，适配接入后即可用于图谱构建。
         </div>
       ) : null}
@@ -215,10 +211,13 @@ export function GraphStoreDrawer({
         <span className="label">
           连接地址 <span className="req">*</span>
         </span>
-        <input className="input mono" placeholder="bolt://localhost:7687" value={uri} onChange={(e) => setUri(e.target.value)} />
-        <span className="help">
-          {boltLike ? '支持 bolt:// 或 neo4j:// 协议；集群可使用 neo4j+s://' : 'host:port 或引擎原生连接串'}
-        </span>
+        <input
+          className="input mono"
+          title={boltLike ? '支持 bolt:// 或 neo4j:// 协议；集群可使用 neo4j+s://' : 'host:port 或引擎原生连接串'}
+          placeholder="bolt://localhost:7687"
+          value={uri}
+          onChange={(e) => setUri(e.target.value)}
+        />
       </div>
       <div className="form-grid" style={{ marginBottom: 14 }}>
         <div>
@@ -254,7 +253,6 @@ export function GraphStoreDrawer({
           />
         </div>
       </div>
-      <span className="help">密码按 AES-256-GCM 密文入库，页面与接口均不回显明文</span>
     </ModelMgmtDrawer>
   )
 }

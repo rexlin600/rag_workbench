@@ -63,6 +63,9 @@ html.dark .mm {
 
 /* ---- 抽屉内默认参数栅格 / 目录快照 mini 数据卡 ---- */
 .mm .form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }
+/* 高密度参数区（索引参数/高级参数）：收敛 .field 的 14px 下边距与行距 */
+.mm .form-grid.dense { row-gap: 6px; }
+.mm .form-grid.dense .field { margin-bottom: 0; }
 .mm .drawer-b h4 { margin: var(--sp-5) 0 var(--sp-2); }
 .mm .drawer-b h4:first-child { margin-top: 0; }
 .mm .snap-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); }

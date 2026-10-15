@@ -18,8 +18,11 @@ import threading
 from typing import Any
 
 # 内置默认文件存储的保留标识（ai_file_storages 的 storage_type / storage_name）
+# 方案 §2：安装时幂等创建 local-default 实例（名称「本地存储」），用于新 KB 预填
 BUILTIN_LOCAL_TYPE = "local"
-BUILTIN_LOCAL_NAME = "本地磁盘"
+BUILTIN_LOCAL_NAME = "local-default"
+# 历史内置实例名（存量行迁移来源，仅用于识别与改名，不用于新建）
+LEGACY_BUILTIN_LOCAL_NAME = "本地磁盘"
 
 _FIELD_DEFAULTS = {
     "type": "string",

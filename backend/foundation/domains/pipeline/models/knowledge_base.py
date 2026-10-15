@@ -8,7 +8,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, Boolean, Index, Integer, String, TIMESTAMP, UniqueConstraint, func, text
+from sqlalchemy import BigInteger, Boolean, ForeignKey, Index, Integer, String, TIMESTAMP, UniqueConstraint, func, text
 from sqlmodel import JSON, Column, Field, SQLModel, Text
 
 
@@ -51,6 +51,41 @@ class KnowledgeBaseBase(SQLModel):
         max_length=256,
         sa_column=Column(String(256), nullable=True),
         description="创建时计算的兼容性指纹（嵌入/维度/向量库/切块等）",
+    )
+    # ---- Weknora 直配模式新增列（方案 §5 knowledge_bases）----
+    # 迁移期说明：type/index_strategy/config_revision 为 NOT NULL + server_default；
+    # tenant_id 单租户系统固定 0；storage_instance_id 过渡期可空（存量行由迁移
+    # 回填 local-default 后收紧 NOT NULL）；active_index_revision_id 逻辑外键
+    # （与 knowledge_index_revisions 循环引用，服务层校验）。
+    tenant_id: int = Field(
+        default=0,
+        sa_column=Column(BigInteger, nullable=False, server_default="0", index=True),
+        description="所属租户（当前单租户恒 0）",
+    )
+    kb_type: str = Field(
+        default="rag",
+        sa_column=Column("type", String(16), nullable=False, server_default="rag"),
+        description="rag | wiki（当前仅 rag）",
+    )
+    index_strategy: str = Field(
+        default="rag_vector",
+        sa_column=Column(String(32), nullable=False, server_default="rag_vector"),
+        description="rag_vector | rag_hybrid | wiki_page（当前仅 rag_vector）",
+    )
+    storage_instance_id: int | None = Field(
+        default=None,
+        sa_column=Column(BigInteger, ForeignKey("ai_file_storages.id"), nullable=True, index=True),
+        description="文件存储实例（ai_file_storages.id；过渡期存量行回填后收紧 NOT NULL）",
+    )
+    active_index_revision_id: int | None = Field(
+        default=None,
+        sa_column=Column(BigInteger, nullable=True, index=True),
+        description="当前检索所用索引修订（knowledge_index_revisions.id，逻辑外键）",
+    )
+    config_revision: int = Field(
+        default=1,
+        sa_column=Column(BigInteger, nullable=False, server_default="1"),
+        description="每次配置保存递增（乐观锁/审计）",
     )
 
 
@@ -143,10 +178,50 @@ class KnowledgeBaseCollection(SQLModel, table=True):
         sa_column=Column(BigInteger, nullable=True, index=True),
         description="该 Collection 实际所在的向量存储连接实例（ai_vector_databases.id）",
     )
+    # ---- Weknora 直配模式新增列（方案 §6 knowledge_base_collections）----
+    # collection_metadata_id/vector_store_id 为过渡期旧列：直配链路写入
+    # index_revision_id + physical_collection_name，Wave D 删除旧列与旧约束。
+    index_revision_id: int | None = Field(
+        default=None,
+        sa_column=Column(BigInteger, ForeignKey("knowledge_index_revisions.id", ondelete="CASCADE"), nullable=True, index=True),
+        description="所属索引修订（直配链路必填）",
+    )
+    physical_collection_name: str | None = Field(
+        default=None,
+        max_length=255,
+        sa_column=Column(String(255), nullable=True),
+        description="系统生成的物理 Collection 名（kb_{kb_id}_r{revision}_{role}）",
+    )
+    partition_key: str | None = Field(default=None, max_length=255)
+    shard_no: int | None = Field(default=None, sa_column=Column(Integer, nullable=True))
+    dimension: int = Field(
+        default=0,
+        sa_column=Column(Integer, nullable=False, server_default="0"),
+        description="向量维度（直配链路必填 >0，过渡期存量行 0）",
+    )
+    distance_metric: str = Field(
+        default="COSINE",
+        sa_column=Column(String(16), nullable=False, server_default="COSINE"),
+    )
+    schema_snapshot: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, server_default="{}"),
+    )
+    schema_fingerprint: str = Field(
+        default="",
+        max_length=64,
+        sa_column=Column(String(64), nullable=False, server_default=""),
+    )
+    state: str = Field(
+        default="provisioning",
+        sa_column=Column(String(16), nullable=False, server_default="provisioning"),
+        description="provisioning | ready | retiring | deleted | failed",
+    )
     created_at: datetime | None = Field(
         default=None,
         sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
     )
+    deleted_at: datetime | None = Field(default=None, sa_column=Column(TIMESTAMP, nullable=True))
     deleted_flag: bool = Field(
         default=False,
         sa_column=Column(Boolean, nullable=False, default=False),

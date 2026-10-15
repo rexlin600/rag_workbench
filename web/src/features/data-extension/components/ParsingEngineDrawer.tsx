@@ -86,9 +86,6 @@ function CredentialField({
             : []),
         ]}
       />
-      <span className="help">
-        云服务鉴权：先到「凭据库」建档（api_key / ak_sk 类型），此处绑定后运行时服务端解密
-      </span>
     </div>
   )
 }
@@ -295,10 +292,15 @@ export function ParsingEngineDrawer({
         <span className="label">
           实例名称 <span className="req">*</span>
         </span>
-        <input className="input" placeholder="如：MinerU 自建部署" value={name} onChange={(e) => setName(e.target.value)} />
-        <span className="help">同一引擎类型下实例名唯一（可注册多套部署）</span>
+        <input
+          className="input"
+          title="同一引擎类型下实例名唯一（可注册多套部署）"
+          placeholder="如：MinerU 自建部署"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
       </div>
-      <div className="field">
+      <div className="field" title={activeType?.description}>
         <span className="label">引擎类型</span>
         <ProviderIconSelect
           ariaLabel="解析引擎类型"
@@ -308,13 +310,9 @@ export function ParsingEngineDrawer({
           placeholder="选择类型…"
           options={remoteTypes.map((t) => ({ value: t.type, label: t.display_name || t.type }))}
         />
-        <span className="help">
-          {activeType?.description ?? '选择类型后展示所需连接参数'}
-          {editing ? '（编辑态不可切换类型）' : ''}
-        </span>
       </div>
       {activeType && activeType.runtime_ready === false ? (
-        <div className="callout info" style={{ padding: '8px 12px', fontSize: '12.5px' }}>
+        <div className="callout info" style={{ padding: '6px 10px', fontSize: 12.5 }}>
           该引擎的解析执行接线尚未接入：可先注册并测试可达性，接入后即可在加工管线中选择。
         </div>
       ) : null}
@@ -333,7 +331,7 @@ export function ParsingEngineDrawer({
       {connFields.length ? (
         <div className="form-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
           {connFields.map((f) => (
-            <div className="field" key={f.name}>
+            <div className="field" key={f.name} title={f.help}>
               <span className="label">
                 {f.label} {f.required ? <span className="req">*</span> : null}
               </span>
@@ -344,7 +342,6 @@ export function ParsingEngineDrawer({
                 value={conn[f.name] ?? ''}
                 onChange={(e) => setConn((c) => ({ ...c, [f.name]: e.target.value }))}
               />
-              {f.help ? <span className="help">{f.help}</span> : null}
             </div>
           ))}
         </div>

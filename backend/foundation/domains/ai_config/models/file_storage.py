@@ -67,6 +67,16 @@ class FileStorage(SQLModel, table=True):
         sa_column=Column(Boolean, nullable=False, server_default="true", index=True),
         description="是否可用于新绑定与运行",
     )
+    capabilities: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, server_default="{}"),
+        description="能力声明（stream/presign/copy 等，由 StorageDriver 目录回填）",
+    )
+    config_revision: int = Field(
+        default=1,
+        sa_column=Column(BigInteger, nullable=False, server_default="1"),
+        description="配置代次（每次修改递增；快照只读取，不回写）",
+    )
     created_at: datetime | None = Field(
         default=None,
         sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
