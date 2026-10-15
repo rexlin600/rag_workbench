@@ -441,8 +441,13 @@ class TestDashVectorInitClient:
         with patch.dict(os.environ, _CLEAN_ENV):
             for k in _CLEAN_ENV:
                 os.environ.pop(k, None)
-            with pytest.raises(ValueError, match="Api-Key"):
-                strategy._init_client()
+            # R3 起 _init_client 走凭据库（绑定优先/厂商兜底）；单测隔离：凭据库无凭据
+            with patch(
+                "foundation.engine.provider.credentials.resolve_runtime_credential",
+                return_value=None,
+            ):
+                with pytest.raises(ValueError, match="Api-Key"):
+                    strategy._init_client()
 
     def test_init_client_raises_when_missing_endpoint(self):
         from foundation.engine.provider.vector.collection.strategies.dashvector import (
@@ -462,8 +467,13 @@ class TestDashVectorInitClient:
         with patch.dict(os.environ, _CLEAN_ENV):
             for k in _CLEAN_ENV:
                 os.environ.pop(k, None)
-            with pytest.raises(ValueError, match="Endpoint"):
-                strategy._init_client()
+            # R3 起 _init_client 走凭据库（绑定优先/厂商兜底）；单测隔离：凭据库无凭据
+            with patch(
+                "foundation.engine.provider.credentials.resolve_runtime_credential",
+                return_value=None,
+            ):
+                with pytest.raises(ValueError, match="Endpoint"):
+                    strategy._init_client()
 
     def test_init_client_no_dashvector_raises_runtime(self):
         from foundation.engine.provider.vector.collection.strategies.dashvector import (

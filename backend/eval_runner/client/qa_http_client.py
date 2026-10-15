@@ -13,15 +13,20 @@
 from __future__ import annotations
 
 import logging
-import os
 from typing import Any
 
 import httpx
 
+from foundation.infra.settings.jobs import (
+    EVAL_CORE_BASE_URL,
+    EVAL_EXECUTION_MODE,
+    EVAL_QA_HTTP_TIMEOUT,
+)
+
 logger = logging.getLogger(__name__)
 
-DEFAULT_BASE_URL = os.getenv("EVAL_CORE_BASE_URL", "http://127.0.0.1:8080")
-REQUEST_TIMEOUT = float(os.getenv("EVAL_QA_HTTP_TIMEOUT", "500"))
+DEFAULT_BASE_URL = EVAL_CORE_BASE_URL
+REQUEST_TIMEOUT = EVAL_QA_HTTP_TIMEOUT
 
 
 class QaAnswerError(RuntimeError):
@@ -30,7 +35,7 @@ class QaAnswerError(RuntimeError):
 
 def execution_mode() -> str:
     """评测问答承载：inproc（进程内直调 domains.qa）或 http（默认）。"""
-    return (os.getenv("EVAL__EXECUTION") or "http").strip().lower()
+    return EVAL_EXECUTION_MODE
 
 
 class QaHttpClient:
@@ -52,6 +57,7 @@ class QaHttpClient:
         question: str,
         *,
         library_ref_keys: list[str] | None = None,
+        knowledge_base_ids: list[int] | None = None,
         preset_id: int | None = None,
         runtime_overrides: dict | None = None,
         force_rag: bool | None = None,
@@ -61,6 +67,7 @@ class QaHttpClient:
         payload = self._build_payload(
             question,
             library_ref_keys=library_ref_keys,
+            knowledge_base_ids=knowledge_base_ids,
             preset_id=preset_id,
             runtime_overrides=runtime_overrides,
             force_rag=force_rag,
@@ -81,6 +88,7 @@ class QaHttpClient:
         question: str,
         *,
         library_ref_keys: list[str] | None,
+        knowledge_base_ids: list[int] | None,
         preset_id: int | None,
         runtime_overrides: dict | None,
         force_rag: bool | None,
@@ -89,7 +97,10 @@ class QaHttpClient:
         payload: dict[str, Any] = {"question": question}
         if preset_id is not None:
             payload["preset_id"] = preset_id
-        if library_ref_keys:
+        if knowledge_base_ids:
+            # 资源绑定改造：知识库 ID 直连问答（服务端按各自运行时解析资源）
+            payload["knowledge_base_ids"] = [int(i) for i in knowledge_base_ids]
+        elif library_ref_keys:
             # LibraryRef 组合键（provider::db::collection）；core 侧 R2 起按
             # 三元组解析。HTTP 契约字段为 libraries，逐 key 反解为对象数组。
             payload["libraries"] = [_ref_from_key(key) for key in library_ref_keys]

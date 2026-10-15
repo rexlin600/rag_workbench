@@ -1,14 +1,10 @@
-"""凭据库行为测试（/credentials · 8 操作）：掩码 / 加密 / 绑定 / 轮换 / 连通探测。"""
+"""凭据库行为测试（/credentials）：掩码 / 加密 / 名字唯一 / 多凭据 / reveal / 轮换 / 绑定反查。"""
 
 from __future__ import annotations
 
 import json
 
 import pytest
-
-from foundation.domains.ai_config.schemas.resp.credential_resp import (
-    ConnectionTestResult,
-)
 
 pytestmark = pytest.mark.asyncio
 
@@ -25,6 +21,15 @@ AK_SK_PAYLOAD = {
     "credential_type": "ak_sk",
     "access_key": "AKTPtest1234567890",
     "secret_key": "SKTPtest9876543210",
+}
+
+BASIC_PAYLOAD = {
+    "name": "内网图数据库",
+    "provider": "neo4j-集群",
+    "credential_type": "basic",
+    "endpoint": "bolt://localhost:7687",
+    "username": "neo4j",
+    "password": "test-password-000",
 }
 
 
@@ -46,7 +51,6 @@ async def test_create_credential_masks_secret(client, db_session):
     assert body["secret_key_masked"] is None
     assert body["status"] == "active"
     assert body["rotated_at"] is None
-    assert body["bound_config_ids"] == []
     assert "sk-test-1234567890abcdef" not in body
 
     row = await db_session.get(Credential, body["id"])
@@ -62,6 +66,82 @@ async def test_create_credential_type_validation(client):
     bad2 = {**AK_SK_PAYLOAD, "secret_key": None}
     resp = await client.post("/credentials", json=bad2)
     assert resp.status_code == 422
+
+
+async def test_create_basic_credential_with_endpoint(client, db_session):
+    """basic（账号密码）+ 接入点：密码只存密文，endpoint 明文直出。"""
+    from foundation.domains.ai_config.models.credential import Credential
+    from foundation.infra.secrets import decrypt_secret
+
+    body = await _create(client, BASIC_PAYLOAD)
+    assert "category" not in body  # R3：category 列已删除
+    assert body["endpoint"] == "bolt://localhost:7687"
+    assert body["username_masked"] and body["username_masked"] != "neo4j"
+    assert "test-password-000" not in json.dumps(body)
+
+    resp = await client.get(f"/credentials/{body['id']}/reveal")
+    data = resp.json()
+    assert data["username"] == "neo4j"
+    assert data["password"] == "test-password-000"
+    assert data["endpoint"] == "bolt://localhost:7687"
+
+    row = await db_session.get(Credential, body["id"])
+    assert decrypt_secret(row.password_cipher) == "test-password-000"
+
+    # basic 缺密码 → 422（换名避开名字唯一 409）
+    resp = await client.post("/credentials", json={
+        **BASIC_PAYLOAD, "name": "内网图数据库2", "provider": "neo4j-2", "password": None,
+    })
+    assert resp.status_code == 422
+
+
+async def test_multi_credential_per_provider_and_name_unique(client):
+    """R3：同厂商允许多条凭据（账号/环境隔离）；展示名全局唯一，重名 → 409。"""
+    await _create(client, API_KEY_PAYLOAD)
+    # 同厂商第二条（不同名）→ 200
+    resp = await client.post("/credentials", json={**API_KEY_PAYLOAD, "name": "DeepSeek 备钥"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["name"] == "DeepSeek 备钥"
+    assert resp.json()["provider"] == "deepseek"
+
+    # 重名（即便换厂商）→ 409
+    resp = await client.post("/credentials", json={**AK_SK_PAYLOAD, "name": "DeepSeek 主钥"})
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["code"] == "conflict"
+    assert "DeepSeek 主钥" in resp.json()["detail"]["message"]
+
+    # 正常第二厂商 → 200
+    resp = await client.post("/credentials", json=AK_SK_PAYLOAD)
+    assert resp.status_code == 200
+
+
+async def test_update_rename_conflict_and_provider_move(client):
+    """R3：更新重名 → 409；厂商可自由迁移（唯一性落在展示名上）。"""
+    first = await _create(client, API_KEY_PAYLOAD)
+    second = await _create(client, {**AK_SK_PAYLOAD, "provider": "volcano"})
+
+    # 改名撞 second 的名字 → 409
+    resp = await client.put(
+        f"/credentials/{first['id']}",
+        json={**API_KEY_PAYLOAD, "name": AK_SK_PAYLOAD["name"], "api_key": ""},
+    )
+    assert resp.status_code == 409, resp.text
+
+    # 自身改名 → 200
+    resp = await client.put(
+        f"/credentials/{first['id']}",
+        json={**API_KEY_PAYLOAD, "name": "DeepSeek 主钥 v2", "api_key": ""},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["name"] == "DeepSeek 主钥 v2"
+
+    # 厂商迁移不再受唯一限制 → 200（保持 ak_sk 类型与密钥不变）
+    resp = await client.put(
+        f"/credentials/{second['id']}",
+        json={**AK_SK_PAYLOAD, "provider": "deepseek", "access_key": "", "secret_key": ""},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["provider"] == "deepseek"
 
 
 async def test_list_credentials_filters_and_masks(client):
@@ -112,121 +192,102 @@ async def test_update_credential_key_blank_keeps_old(client, db_session):
     assert resp.status_code == 404
 
 
-async def test_delete_credential_conflict_and_ok(client, db_session):
-    from foundation.domains.ai_config.models.llm_config import LLMConfig
+async def test_reveal_credential_plaintext(client, db_session):
+    """reveal：编辑页「小眼睛」解码查看原值（按类型只回显对应字段）。"""
+    from foundation.infra.secrets import decrypt_secret
 
+    api_body = await _create(client, API_KEY_PAYLOAD)
+    resp = await client.get(f"/credentials/{api_body['id']}/reveal")
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["credential_type"] == "api_key"
+    assert data["api_key"] == "sk-test-1234567890abcdef"
+    assert data["access_key"] is None and data["secret_key"] is None
+
+    ak_body = await _create(client, AK_SK_PAYLOAD)
+    resp = await client.get(f"/credentials/{ak_body['id']}/reveal")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["credential_type"] == "ak_sk"
+    assert data["api_key"] is None
+    assert data["access_key"] == "AKTPtest1234567890"
+    assert data["secret_key"] == "SKTPtest9876543210"
+
+    resp = await client.get("/credentials/999/reveal")
+    assert resp.status_code == 404
+
+
+async def test_delete_credential_ok(client):
+    """删除为软删（未被引用时直接删）；二次删 404；软删后名字坑位释放可重建。"""
     body = await _create(client, API_KEY_PAYLOAD)
-
-    db_session.add(
-        LLMConfig(
-            provider="deepseek",
-            provider_display_name="DeepSeek",
-            model_name="deepseek-chat",
-            model_display_name="DeepSeek Chat",
-            credential_id=body["id"],
-        )
-    )
-    await db_session.commit()
-
-    resp = await client.delete(f"/credentials/{body['id']}")
-    assert resp.status_code == 409
-    assert resp.json()["code"] == "conflict"
-    assert resp.json()["detail"]["bindings"][0]["config_type"] == "llm"
-
-    # 解绑后可删
-    llm_row = (
-        await db_session.execute(LLMConfig.__table__.select())
-    ).first()
-    llm_obj = await db_session.get(LLMConfig, llm_row.id)
-    llm_obj.credential_id = None
-    await db_session.commit()
     resp = await client.delete(f"/credentials/{body['id']}")
     assert resp.status_code == 204
 
     resp = await client.delete(f"/credentials/{body['id']}")
     assert resp.status_code == 404
 
+    # 软删后名字坑位释放，可重建
+    resp = await client.post("/credentials", json=API_KEY_PAYLOAD)
+    assert resp.status_code == 200
 
-async def test_bindings_roundtrip(client, db_session):
-    """GET/PUT 绑定：4 张表引用槽位清单 + 整体切换（未提交槽位解绑）。"""
-    from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
+
+async def test_bindable_credentials_and_usage_and_delete_protection(client, db_session):
+    """R3 绑定三件套：候选按能力+厂商过滤 / 引用反查 / 被引用删除 → 409。"""
     from foundation.domains.ai_config.models.llm_config import LLMConfig
 
-    body = await _create(client, API_KEY_PAYLOAD)
-    cred_id = body["id"]
+    aliyun_cred = await _create(client, {
+        "name": "百炼主账号", "provider": "aliyun",
+        "credential_type": "api_key", "api_key": "sk-aliyun-test-000111",
+    })
+    await _create(client, {
+        "name": "DashVector 专用", "provider": "dashvector",
+        "credential_type": "api_key", "api_key": "sk-dv-test-000111",
+    })
 
-    llm = LLMConfig(
-        provider="deepseek",
-        provider_display_name="DeepSeek",
-        model_name="deepseek-chat",
-        model_display_name="DeepSeek Chat",
-        credential_id=cred_id,
-    )
-    embedding = EmbeddingConfig(
-        provider="deepseek",
-        provider_display_name="DeepSeek",
-        model_name="deepseek-embedding",
-        model_display_name="DeepSeek Embedding",
-        dimensions=[1024],
-        credential_id=None,
-    )
-    db_session.add_all([llm, embedding])
-    await db_session.commit()
-
-    resp = await client.get(f"/credentials/{cred_id}/bindings")
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["credential_id"] == cred_id
-    assert [(i["config_type"], i["config_id"]) for i in data["items"]] == [("llm", llm.id)]
-    assert data["items"][0]["config_name"] == "DeepSeek Chat"
-
-    # 整体提交：llm 槽切到本凭据 + embedding 绑上 → 未提交的 llm 槽被解绑语义验证
-    resp = await client.put(
-        f"/credentials/{cred_id}/bindings",
-        json={
-            "items": [
-                {"config_type": "llm", "config_id": llm.id, "credential_id": cred_id},
-                {
-                    "config_type": "embedding",
-                    "config_id": embedding.id,
-                    "credential_id": cred_id,
-                },
-            ]
-        },
-    )
+    # 候选：llm 能力 + aliyun 厂商（别名组）→ 命中百炼凭据
+    resp = await client.get("/credentials/bindable", params={"kind": "llm", "provider": "aliyun"})
     assert resp.status_code == 200, resp.text
-    data = resp.json()
-    assert {(i["config_type"], i["config_id"]) for i in data["items"]} == {
-        ("llm", llm.id),
-        ("embedding", embedding.id),
-    }
+    items = resp.json()
+    assert [i["id"] for i in items] == [aliyun_cred["id"]]
 
-    # 提交不含 llm 槽 → llm 槽被解绑
-    resp = await client.put(
-        f"/credentials/{cred_id}/bindings",
-        json={
-            "items": [
-                {
-                    "config_type": "embedding",
-                    "config_id": embedding.id,
-                    "credential_id": cred_id,
-                }
-            ]
-        },
+    # 能力不含：vector 能力下 aliyun 凭据不可见
+    resp = await client.get("/credentials/bindable", params={"kind": "vector", "provider": "aliyun"})
+    assert resp.json() == []
+
+    # 厂商别名组：alibaba（历史行值）≈ aliyun → 命中
+    resp = await client.get("/credentials/bindable", params={"kind": "embedding", "provider": "alibaba"})
+    assert [i["id"] for i in resp.json()] == [aliyun_cred["id"]]
+
+    # 非法 kind → 422
+    resp = await client.get("/credentials/bindable", params={"kind": "graph"})
+    assert resp.status_code == 422
+
+    # 建立 LLM 配置绑定百炼凭据
+    config = LLMConfig(
+        provider="aliyun", provider_display_name="阿里云百炼",
+        model_name="qwen-max", model_display_name="通义千问 Max",
+        credential_id=aliyun_cred["id"],
     )
+    db_session.add(config)
+    await db_session.flush()
+
+    # 引用反查
+    resp = await client.get(f"/credentials/{aliyun_cred['id']}/usage")
     assert resp.status_code == 200
-    assert [i["config_type"] for i in resp.json()["items"]] == ["embedding"]
+    usage = resp.json()
+    assert usage["total"] == 1
+    assert usage["items"][0]["kind"] == "llm"
+    assert usage["items"][0]["config_id"] == config.id
+    assert usage["items"][0]["name"] == "通义千问 Max"
 
-    # 配置行不存在 → 404
-    resp = await client.put(
-        f"/credentials/{cred_id}/bindings",
-        json={"items": [{"config_type": "llm", "config_id": 9999, "credential_id": cred_id}]},
-    )
-    assert resp.status_code == 404
-
-    # 凭据不存在 → 404
-    resp = await client.get("/credentials/999/bindings")
-    assert resp.status_code == 404
+    # 被引用删除 → 409；未引用凭据删除 → 204
+    resp = await client.delete(f"/credentials/{aliyun_cred['id']}")
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["code"] == "credential_in_use"
+    dv = await client.get("/credentials/bindable", params={"kind": "vector", "provider": "dashvector"})
+    dv_id = dv.json()[0]["id"]
+    resp = await client.delete(f"/credentials/{dv_id}")
+    assert resp.status_code == 204
 
 
 async def test_rotate_credential(client, db_session):
@@ -263,10 +324,8 @@ async def test_rotate_credential(client, db_session):
 
 
 async def test_credential_connection_test(client, monkeypatch):
-    """连通探测：成功 200 ok=true；网络不可达 → 统一错误体 503；无端点厂商 422。"""
+    """连通探测：成功 200 ok=true；向量库缺 Endpoint / 不可测厂商 → 200 ok=false + 原因。"""
     import importlib
-
-    from server.bootstrap.errors import ApiError
 
     # 包 __init__ 的同名 import 遮蔽了子模块属性，须走 importlib 取真实模块
     credential_router = importlib.import_module(
@@ -275,32 +334,53 @@ async def test_credential_connection_test(client, monkeypatch):
 
     body = await _create(client, API_KEY_PAYLOAD)
 
-    async def _fake_probe(provider, **kwargs):
-        return ConnectionTestResult(ok=True, message="连通正常（HTTP 200，12ms）", latency_ms=12)
+    async def _fake_probe(row, timeout_seconds=10):
+        return True, "连通正常（HTTP 200，12ms）", 12
 
-    monkeypatch.setattr(credential_router, "_probe_provider", _fake_probe)
+    monkeypatch.setattr(credential_router, "test_credential_connection", _fake_probe)
     resp = await client.post(f"/credentials/{body['id']}/connection-tests", json={})
     assert resp.status_code == 200
     assert resp.json() == {"ok": True, "message": "连通正常（HTTP 200，12ms）", "latency_ms": 12}
 
-    async def _fail_probe(provider, **kwargs):
-        raise ApiError(
-            code="provider_unreachable", message="厂商端点不可达: timeout", http_status=503
-        )
-
-    monkeypatch.setattr(credential_router, "_probe_provider", _fail_probe)
-    resp = await client.post(f"/credentials/{body['id']}/connection-tests")
-    assert resp.status_code == 503
-    body_json = resp.json()
-    assert body_json["code"] == "provider_unreachable"
-    assert body_json["message"] == "厂商端点不可达: timeout"
-
-    # 无默认端点的厂商 → 422（须还原真实探测函数）
+    # 向量库厂商（DashVector）无全局默认端点：缺 Endpoint → ok=false + 可操作提示
     monkeypatch.undo()
-    payload = {**API_KEY_PAYLOAD, "provider": "no_such_provider"}
-    other = await _create(client, payload)
-    resp = await client.post(f"/credentials/{other['id']}/connection-tests")
-    assert resp.status_code == 422
+    dv = await _create(client, {
+        "name": "DashVector 专用钥", "provider": "dashvector",
+        "credential_type": "api_key", "api_key": "sk-dv-test-000111",
+    })
+    resp = await client.post(f"/credentials/{dv['id']}/connection-tests")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["ok"] is False
+    assert "Endpoint" in data["message"]
+
+    # 带 Endpoint 的 DashVector → 分发向量库真探针（此处屏蔽网络，仅验证分发到位）
+    from foundation.domains.ai_config.vector_store_registry import probes
+
+    monkeypatch.setattr(
+        probes, "test_vector_store_connection",
+        lambda vs_type, params: (True, f"DashVector 连接成功（{vs_type}）"),
+    )
+    dv2 = await _create(client, {
+        "name": "DashVector 带端点", "provider": "dashvector",
+        "credential_type": "api_key", "api_key": "sk-dv-test-000222",
+        "endpoint": "vrs-abc.api-server.dashvector.cn-hangzhou.aliyuncs.com",
+    })
+    resp = await client.post(f"/credentials/{dv2['id']}/connection-tests")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["ok"] is True
+    assert data["message"].startswith("DashVector 连接成功")
+
+    # 不可测厂商（联网搜索）→ ok=false + 原因（前端据此屏蔽按钮）
+    tavily = await _create(client, {
+        "name": "Tavily 钥", "provider": "tavily",
+        "credential_type": "api_key", "api_key": "tvly-test-000111",
+    })
+    resp = await client.post(f"/credentials/{tavily['id']}/connection-tests")
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is False
+    assert "搜索配额" in resp.json()["message"]
 
     resp = await client.post("/credentials/999/connection-tests")
     assert resp.status_code == 404

@@ -31,17 +31,11 @@ class EmbeddingConfigBase(SQLModel):
     base_url: str | None = Field(
         default=None, max_length=512, description="API 地址"
     )
-    api_key_env: str | None = Field(
-        default=None, max_length=64, description="API Key 环境变量名；M2 迁移后由 api_key_cipher 替代"
-    )
-    api_key_cipher: str | None = Field(
-        default=None, sa_column=Column(Text), description="API Key 密文（AES-256-GCM）"
-    )
     model_key: str | None = Field(
         default=None, max_length=256, index=True, description="目录引用键 provider/model（可空）"
     )
     credential_id: int | None = Field(
-        default=None, index=True, description="绑定凭据 ID（cfg_credential.id；可空）"
+        default=None, index=True, description="绑定凭据 ID（ai_credentials.id；可空）"
     )
     model_config_extra: dict[str, Any] = Field(
         default_factory=dict,
@@ -54,9 +48,9 @@ class EmbeddingConfigBase(SQLModel):
 class EmbeddingConfig(EmbeddingConfigBase, table=True):
     """Embedding 配置表模型"""
 
-    __tablename__ = "cfg_embedding_config"
+    __tablename__ = "ai_embedding_configs"
     __table_args__ = (
-        UniqueConstraint("provider", "model_name", name="uk_cfg_embedding_config_provider_model"),
+        UniqueConstraint("provider", "model_name", name="uk_ai_embedding_configs_provider_model"),
     )
 
     id: int | None = Field(

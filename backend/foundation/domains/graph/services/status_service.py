@@ -55,7 +55,7 @@ def _get_storage():
     try:
         from foundation.engine.provider.graph.factory import GraphStorageFactory
 
-        return GraphStorageFactory.get_storage("neo4j", {})
+        return GraphStorageFactory.get_storage("neo4j", {})  # 兼容兜底：调用方优先传 KB 解析实例
     except Exception as e:  # pragma: no cover - 兜底路径
         logger.warning("[图谱状态] Neo4j 不可用: %s", e)
         return None

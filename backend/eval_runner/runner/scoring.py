@@ -58,7 +58,7 @@ def score_item(
 
 
 def aggregate(scores_list: list[dict[str, float | None]]) -> dict[str, float | None]:
-    """逐题分数 → run 级均值；无可计入题时 ragas_score 归 0（LightRAG 口径）。
+    """逐题分数 → run 级均值；无可计入题时 ragas_score 归 0。
 
     综合分（ragas_score）逐题由有效分项合成后再取均值，与 domains 执行体
     的 ``compute_ragas_score`` 口径一致；单项均值只计入有分题。

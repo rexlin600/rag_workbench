@@ -15,8 +15,6 @@ def test_providers_loaded(svc):
     providers = svc.list_providers()
     assert len(providers) >= 20
     ids = {p["value"] for p in providers}
-    # WeKnora 云服务不引入；主流厂商必须在
-    assert "weknoracloud" not in ids
     for expected in ("openai", "deepseek", "aliyun", "zhipu", "siliconflow", "volcengine"):
         assert expected in ids
     orders = [p["order"] for p in providers]

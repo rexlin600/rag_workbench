@@ -14,9 +14,6 @@ class LLMConfigBase(SQLModel):
     description: str | None = Field(default=None, description="模型描述信息")
 
     base_url: str | None = Field(default=None, max_length=512, description="OpenAI 兼容 API 基础地址")
-    api_key_env: str | None = Field(
-        default=None, max_length=64, description="API Key 环境变量名 (如 DEEPSEEK_API_KEY)"
-    )
     api_version: str | None = Field(default=None, max_length=64, description="API 版本")
     region: str | None = Field(default=None, max_length=64, description="区域/机房")
     auth_type: str = Field(

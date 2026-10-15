@@ -8,10 +8,10 @@
 """
 from __future__ import annotations
 
-import os
 from typing import Any
 
 from foundation.contracts.gateway import ModelGateway
+from foundation.infra.settings.gateway import gateway_mode
 
 #: 网关承载形态的环境开关（GATEWAY__MODE=local | grpc）
 GATEWAY_MODE_ENV = "GATEWAY__MODE"
@@ -22,8 +22,7 @@ def get_model_gateway() -> Any:
     from foundation.engine.gateway.grpc_client import GrpcModelGateway
     from foundation.engine.gateway.local import get_local_model_gateway
 
-    mode = (os.getenv(GATEWAY_MODE_ENV) or "local").strip().lower()
-    if mode == "grpc":
+    if gateway_mode() == "grpc":
         return GrpcModelGateway()
     return get_local_model_gateway()
 

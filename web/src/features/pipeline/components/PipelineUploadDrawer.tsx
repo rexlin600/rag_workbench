@@ -186,7 +186,7 @@ export function PipelineUploadDrawer({
         onClose={close}
         title="上传文档"
         icon={<Upload className="ic-lg" style={{ color: 'var(--primary)' }} />}
-        badges={<span className="badge neutral cur-kb">{libraryName}</span>}
+        badges={<span className="badge neutral cur-kb" title={libraryName}>{libraryName}</span>}
         footer={
           <>
             <button className="btn" onClick={close}>

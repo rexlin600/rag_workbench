@@ -8,6 +8,7 @@ from sqlalchemy import BigInteger
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.ext.compiler import compiles
+from sqlalchemy import select as _sa_select
 from sqlalchemy.pool import StaticPool
 from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -44,15 +45,21 @@ from server.routers.qa import router as qa_router
 _REQUIRED_TABLES = (
     "qa_chat_sessions",
     "qa_chat_messages",
-    "cfg_qa_config",
-    "cfg_qa_presets",
+    "qa_configs",
+    "qa_presets",
     "studio_collection_metadata",
-    "cfg_llm_config",
-    "cfg_prompt_template",
-    "cfg_rerank_config",
-    "cfg_embedding_config",
-    "cfg_web_search_config",
-    "cfg_vector_database",
+    "ai_llm_configs",
+    "ai_prompt_templates",
+    "ai_rerank_configs",
+    "ai_embedding_configs",
+    "ai_web_search_configs",
+    "ai_vector_databases",
+    "ai_graph_stores",
+    "runtime_profiles",
+    "runtime_profile_versions",
+    "runtime_profile_bindings",
+    "knowledge_bases",
+    "knowledge_base_collections",
 )
 
 
@@ -178,6 +185,65 @@ async def seed_active_config(db_session):
             )
         )
     await db_session.commit()
+
+
+@pytest_asyncio.fixture
+async def seed_knowledge_base(db_session, seed_library):
+    """资源绑定改造：为 qa_docs Collection 建立完整 KB 绑定链（运行时→KB→主集合）。
+
+    返回 knowledge_base_id；knowledge_base_ids 问答路径按此解析资源单元。
+    """
+    from foundation.domains.ai_config.models.graph_store import GraphStore
+    from foundation.domains.ai_config.models.runtime_profile import (
+        RuntimeProfile,
+        RuntimeProfileBinding,
+        RuntimeProfileVersion,
+    )
+    from foundation.domains.ai_config.models.vector_database import VectorDatabase
+    from foundation.domains.pipeline.models.knowledge_base import (
+        KnowledgeBase,
+        KnowledgeBaseCollection,
+    )
+
+    store = VectorDatabase(
+        provider="Milvus", provider_display_name="Milvus",
+        vector_db_name="qa_db", vector_db_display_name="qa_db",
+        parameters=[], connection_config={"host": "localhost"}, hybrid_support="native",
+    )
+    db_session.add(store)
+    graph_row = GraphStore(name="qa-graph", engine_type="neo4j", uri="bolt://localhost:7687")
+    db_session.add(graph_row)
+    await db_session.flush()
+    profile = RuntimeProfile(name="qa-ingest-profile", scope="knowledge_ingest")
+    db_session.add(profile)
+    await db_session.flush()
+    version = RuntimeProfileVersion(profile_id=profile.id, version=1, state="published")
+    db_session.add(version)
+    await db_session.flush()
+    db_session.add(RuntimeProfileBinding(version_id=version.id, role="vector_store",
+                                         resource_type="vector_store", resource_id=store.id))
+    graph_profile = RuntimeProfile(name="qa-graph-profile", scope="knowledge_graph")
+    db_session.add(graph_profile)
+    await db_session.flush()
+    graph_version = RuntimeProfileVersion(profile_id=graph_profile.id, version=1, state="published")
+    db_session.add(graph_version)
+    await db_session.flush()
+    db_session.add(RuntimeProfileBinding(version_id=graph_version.id, role="graph_store",
+                                         resource_type="graph_store", resource_id=graph_row.id))
+    meta = (await db_session.execute(
+        _sa_select(CollectionMetadata).where(CollectionMetadata.collection_name == "qa_docs")
+    )).scalars().first()
+    kb = KnowledgeBase(name="问答测试库", status="ready",
+                       ingest_runtime_version_id=version.id,
+                       graph_runtime_version_id=graph_version.id)
+    db_session.add(kb)
+    await db_session.flush()
+    db_session.add(KnowledgeBaseCollection(knowledge_base_id=kb.id,
+                                           collection_metadata_id=meta.id,
+                                           role="primary", is_primary=True,
+                                           vector_store_id=store.id))
+    await db_session.commit()
+    return kb.id
 
 
 @pytest.fixture

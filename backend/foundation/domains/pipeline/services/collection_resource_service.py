@@ -12,6 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from foundation.domains.pipeline.models.collection_metadata import CollectionMetadata
+from foundation.domains.pipeline.services.knowledge_base_service import (
+    KnowledgeBaseBindingService,
+    SyncKnowledgeBaseBindingService,
+)
 from foundation.utils.datahub.collection_metadata_util import (
     build_collection_metadata_payload,
 )
@@ -202,6 +206,7 @@ class CollectionMetadataService:
         record.enable_hybrid_search = effective_hybrid
         record.deleted_flag = False
         await self.session.flush()
+        await KnowledgeBaseBindingService(self.session).ensure_for_collection(record)
         return record
 
     async def set_hybrid_flag(
@@ -228,6 +233,7 @@ class CollectionMetadataService:
         record.metadata_json = payload
         record.deleted_flag = False
         await self.session.flush()
+        await KnowledgeBaseBindingService(self.session).ensure_for_collection(record)
         return record
 
     async def set_parent_child_flag(
@@ -253,6 +259,7 @@ class CollectionMetadataService:
         record.metadata_json = payload
         record.deleted_flag = False
         await self.session.flush()
+        await KnowledgeBaseBindingService(self.session).ensure_for_collection(record)
         return record
 
     async def delete_collection_metadata(
@@ -262,6 +269,8 @@ class CollectionMetadataService:
         record = await self._get_record(provider, vector_db_name, collection_name)
         deleted = False
         if record is not None:
+            if record.id is not None:
+                await KnowledgeBaseBindingService(self.session).detach_collection(record.id)
             await self.session.delete(record)
             await self.session.flush()
             deleted = True
@@ -361,6 +370,7 @@ class SyncCollectionMetadataService:
         record.enable_hybrid_search = effective_hybrid
         record.deleted_flag = False
         self.session.flush()
+        SyncKnowledgeBaseBindingService(self.session).ensure_for_collection(record)
         self.session.commit()
         return record
 
@@ -390,6 +400,8 @@ class SyncCollectionMetadataService:
         record = self._get_record(provider, vector_db_name, collection_name)
         deleted = False
         if record is not None:
+            if record.id is not None:
+                SyncKnowledgeBaseBindingService(self.session).detach_collection(record.id)
             self.session.delete(record)
             self.session.flush()
             self.session.commit()

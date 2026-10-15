@@ -10,6 +10,11 @@ import sys
 import warnings
 from logging.handlers import QueueHandler, QueueListener, RotatingFileHandler
 
+from foundation.infra.settings.core import (
+    LOG_LEVEL as _LOG_LEVEL_NAME,
+    log_filename,
+    uvicorn_access_level,
+)
 from foundation.utils.logging_ctx_util import request_id_var
 from foundation.utils.runtime_paths_util import LOG_DIR
 
@@ -59,8 +64,7 @@ _MESSAGE_KEY_TRANSLATIONS = (
     ("状态=generating", "状态=生成中"),
 )
 
-_level_name = os.getenv('LOG_LEVEL', 'INFO').upper()
-LOG_LEVEL = getattr(logging, _level_name, logging.INFO)
+LOG_LEVEL = getattr(logging, _LOG_LEVEL_NAME, logging.INFO)
 
 
 def _env_truthy(name: str) -> bool:
@@ -132,7 +136,7 @@ class _UvicornAccessFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         if record.name != "uvicorn.access":
             return True
-        if os.getenv("LOG_UVICORN_ACCESS", "DEBUG").upper() != "INFO":
+        if uvicorn_access_level() != "INFO":
             record.levelno = logging.DEBUG
             record.levelname = "DEBUG"
             return True
@@ -280,7 +284,7 @@ def _build_stream_handler(*, with_request_filter: bool = True) -> logging.Handle
 def _build_file_handler(*, with_request_filter: bool = True) -> logging.Handler:
     # 独立进程（如 eval worker）通过 RAGWB_LOG_FILENAME 使用各自的日志文件，
     # 避免多个进程的 RotatingFileHandler 争抢同一文件的轮转
-    log_file = LOG_DIR / os.getenv("RAGWB_LOG_FILENAME", "foundation.log")
+    log_file = LOG_DIR / log_filename()
     handler = RotatingFileHandler(
         log_file,
         maxBytes=10 * 1024 * 1024,

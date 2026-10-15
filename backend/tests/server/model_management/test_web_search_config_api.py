@@ -11,7 +11,6 @@ WS_PAYLOAD = {
     "provider": "tavily",
     "provider_display_name": "Tavily",
     "config_name": "默认搜索",
-    "api_key_env": "TAVILY_API_KEY",
 }
 
 
@@ -24,18 +23,18 @@ async def _create(client, **overrides) -> dict:
 async def test_create_web_search_config(client):
     body = await _create(client)
     assert body["config_name"] == "默认搜索"
-    assert body["api_key_env"] == "TAVILY_API_KEY"
     assert body["credential_id"] is None
-    # 密钥列不回显
+    # R4 收紧：api_key_env / api_key_cipher 死列出参已移除
+    assert "api_key_env" not in body
     assert "api_key_cipher" not in body
     assert body["created_at"].endswith("+00:00") or body["created_at"].endswith("Z")
 
 
 async def test_create_web_search_config_422(client):
-    # api_key_env 为 required（与 draft 一致）
+    # provider_display_name 为 required（与 draft 一致）
     resp = await client.post(
         "/web-search/configs",
-        json={"provider": "tavily", "provider_display_name": "Tavily", "config_name": "x"},
+        json={"provider": "tavily", "config_name": "x"},
     )
     assert resp.status_code == 422
 

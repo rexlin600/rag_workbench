@@ -1,23 +1,23 @@
-"""问答模版表 cfg_qa_presets（R2 迭代：模版独立存储，脱离 cfg_qa_config.answer_llm_config JSONB）。
+"""问答模版表 qa_presets（R2 迭代：模版独立存储，脱离 qa_configs.answer_llm_config JSONB）。
 
 - is_system：系统预置模版（迁移种子生成），不可编辑、不可删除（服务层 409）
 - is_current：全局唯一当前模版（同事务内互斥切换）
-- kb_filter：知识库能力约束（WeKnora agent_type_presets 口径）——预设不钦定
+- kb_filter：知识库能力约束——预设不钦定
   具体知识库，只约束可搭配库的能力位（any_of/all_of/none_of；空 = 任意库）
 """
 
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import TIMESTAMP, BigInteger, Boolean, Text, func
+from sqlalchemy import TIMESTAMP, BigInteger, Boolean, Integer, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, Field, SQLModel
 
 
 class QaPreset(SQLModel, table=True):
-    """问答模版（行即全量四节配置：基本信息 / 知识库 / 检索 / 上下文）"""
+    """RAG Agent 预设（一行定义一次在线问答的理解、规划、检索与上下文策略）。"""
 
-    __tablename__ = "cfg_qa_presets"
+    __tablename__ = "qa_presets"
 
     id: int | None = Field(
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
@@ -42,6 +42,16 @@ class QaPreset(SQLModel, table=True):
         sa_column=Column(JSONB),
         description="知识库能力过滤（any_of/all_of/none_of；NULL = 任意知识库）",
     )
+    intent_config: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSONB, nullable=False, server_default="{}"),
+        description="意图识别节（LLM / 提示词 / 调用参数）",
+    )
+    planner_config: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSONB, nullable=False, server_default="{}"),
+        description="检索规划节（LLM / 提示词 / 调用参数）",
+    )
     retrieval_config: dict[str, Any] = Field(
         default_factory=dict,
         sa_column=Column(JSONB, nullable=False, server_default="{}"),
@@ -51,6 +61,16 @@ class QaPreset(SQLModel, table=True):
         default_factory=dict,
         sa_column=Column(JSONB, nullable=False, server_default="{}"),
         description="上下文节（父块注入等）",
+    )
+    schema_version: int = Field(
+        default=1,
+        sa_column=Column(Integer, nullable=False, default=1, server_default="1"),
+        description="Agent 预设结构版本",
+    )
+    revision: int = Field(
+        default=1,
+        sa_column=Column(Integer, nullable=False, default=1, server_default="1"),
+        description="配置修订号（每次修改递增）",
     )
     created_at: datetime | None = Field(
         default=None,

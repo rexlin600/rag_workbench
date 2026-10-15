@@ -62,8 +62,8 @@ export function PipelineDrawer({
         aria-label={title}
         className={cn(
           SHEET_BASE,
-          'w-[min(560px,92vw)] sm:max-w-[min(560px,92vw)]',
-          wide && 'w-[min(760px,94vw)] sm:max-w-[min(760px,94vw)]',
+          'w-[92vw] max-w-[560px] sm:w-[560px]',
+          wide && 'w-[94vw] max-w-[760px] sm:w-[760px]',
         )}
       >
         <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
@@ -71,11 +71,11 @@ export function PipelineDrawer({
           <div className="min-w-0 flex-1">
             <SheetTitle className="truncate text-[15px] leading-snug">{title}</SheetTitle>
           </div>
-          {badges}
+          <div className="min-w-0 shrink">{badges}</div>
         </SheetHeader>
-        <div className="drawer-b flex-1 overflow-y-auto p-[18px]">{children}</div>
+        <div className="drawer-b min-h-0 flex-1 overflow-y-auto p-[18px]">{children}</div>
         {footer != null && (
-          <div className="drawer-f mt-auto flex justify-end gap-2 border-t border-border px-[18px] py-3">{footer}</div>
+          <div className="drawer-f mt-auto shrink-0 flex justify-end gap-2 border-t border-border px-[18px] py-3">{footer}</div>
         )}
       </SheetContent>
     </Sheet>
@@ -192,8 +192,8 @@ export function PipelineConfigStep({
     >
       <summary onClick={onSummaryClick}>
         <span className="sec-no">{no}</span>
-        {title}
-        <span className="cnt">
+        <span className="sec-title">{title}</span>
+        <span className="cnt" title={cnt}>
           {locked ? (lockText ?? '已完成 · 参数锁定') : (cnt ?? '')}
         </span>
         <Lock className="ic-sm ic lock-ic" />

@@ -276,10 +276,10 @@ def quote_sql_text(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
-def scrub_cfg_vector_db(stmt: str) -> str:
-    """脱敏 cfg_vector_database.parameters 中的连接凭据，避免把运行态秘密固化到备份文件。"""
+def scrub_ai_vector_db(stmt: str) -> str:
+    """脱敏 ai_vector_databases.parameters 中的连接凭据，避免把运行态秘密固化到备份文件。"""
     match = INSERT_RE.match(stmt)
-    if not match or match.group(1) != "public.cfg_vector_database":
+    if not match or match.group(1) != "public.ai_vector_databases":
         return stmt
     values_match = re.search(r"\bVALUES\s*\((.*)\);?$", stmt, re.S)
     if not values_match:
@@ -370,14 +370,14 @@ def process_init(raw: str) -> str:
             continue
         if qualified not in included_tables:
             included_tables.append(qualified)
-        kept.append(scrub_cfg_vector_db(stmt))
+        kept.append(scrub_ai_vector_db(stmt))
 
     out: list[str] = [
         "-- RAG Workbench 目录/配置种子数据",
         "-- 由 scripts/backup.sh 根据当前数据库生成",
         "-- 先跑 schema.sql，再跑本文件。",
         "-- 仅纳入目录/配置类表：cfg_*、studio_document_loaders、studio_chunking_strategies、",
-        "--   cfg_qa_config、graph_schema_type。",
+        "--   qa_configs、graph_schema_type。",
         "-- 不含 eval_*、graph_llm_cache、studio_pipeline_*、studio_collection_metadata、",
         "--   graph_build_state 及 rag_vectors 集合表等运行时/易失数据。",
         "-- graph_schema_type 仅导出预设词表包（collection_name=''），",

@@ -2,8 +2,11 @@
 
 import pytest
 from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
+from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
 from foundation.domains.pipeline.services.artifact_registry_service import (
     ArtifactRegistryService,
+    attribute_doc_lineage_safely,
+    backfill_kb_attribution,
     register_artifact_safely,
 )
 from foundation.utils.datahub.file_util import (
@@ -321,3 +324,88 @@ def test_list_documents_paginated_dedupes_by_doc_id(session, tmp_path):
 
     _, searched = registry.list_documents_paginated("chunk", search="dA")
     assert searched == 1
+
+
+class TestKbAttribution:
+    """kb_id 归属列：登记写入 / 占位行保留 / store 系谱回填 / 存量任务回填"""
+
+    def test_register_writes_kb_id(self, session, tmp_path):
+        meta = _load_metadata("load1", "doc1")
+        file_path = _write_artifact(tmp_path, meta)
+        registry = ArtifactRegistryService(session)
+        registry.register("load", meta, file_path, kb_id=7)
+        assert registry.find_by_artifact_id("load1").kb_id == 7
+
+    def test_register_preserves_kb_id_when_absent(self, session, tmp_path):
+        """幂等重登不带 kb_id 时不清洗既有归属"""
+        meta = _load_metadata("load1", "doc1")
+        file_path = _write_artifact(tmp_path, meta)
+        registry = ArtifactRegistryService(session)
+        registry.register("load", meta, file_path, kb_id=7)
+        registry.register("load", meta, file_path)
+        assert registry.find_by_artifact_id("load1").kb_id == 7
+
+    def test_placeholder_kb_id_survives_completion(self, session, tmp_path):
+        """占位行携带 kb_id，完成回填（未显式传 kb）时原地保留"""
+        registry = ArtifactRegistryService(session)
+        registry.insert_processing_placeholder("load", "job-1", label="d.txt", kb_id=9)
+        meta = _load_metadata("load1", "doc1")
+        file_path = _write_artifact(tmp_path, meta)
+        assert registry.complete_placeholder("job-1", "load", meta, file_path) is True
+        row = registry.find_by_artifact_id("load1")
+        assert row.status == "completed"
+        assert row.kb_id == 9
+
+    def test_attribute_doc_lineage_marks_whole_doc(self, session, tmp_path):
+        """入库文件（embed 产物）→ 同 doc 系谱全部归属；其他 doc 不受影响"""
+        registry = ArtifactRegistryService(session)
+        for stage, meta_fn, aid in [
+            ("load", _load_metadata, "load1"),
+            ("chunk", _chunk_metadata, "chunk1"),
+            ("embed", _embed_metadata, "embed1"),
+        ]:
+            meta = meta_fn(aid, "doc1")
+            registry.register(stage, meta, _write_artifact(_mkdir(tmp_path, stage), meta))
+        other = _load_metadata("load2", "doc2")
+        registry.register("load", other, _write_artifact(_mkdir(tmp_path, "other"), other))
+
+        embed_row = registry.find_by_artifact_id("embed1")
+        updated = registry.attribute_doc_lineage(embed_row.file_path, 42)
+        assert updated == 3
+        for aid in ("load1", "chunk1", "embed1"):
+            assert registry.find_by_artifact_id(aid).kb_id == 42
+        assert registry.find_by_artifact_id("load2").kb_id is None
+
+        # 幂等：重复回填写同值
+        assert registry.attribute_doc_lineage(embed_row.file_path, 42) == 3
+
+    def test_attribute_doc_lineage_unknown_file(self, session):
+        registry = ArtifactRegistryService(session)
+        assert registry.attribute_doc_lineage("/missing/embed.jsonl", 42) == 0
+
+    def test_backfill_kb_attribution_from_store_jobs(self, session, tmp_path, monkeypatch):
+        """存量回填：仅 done 且带 knowledge_base_id 的 store 任务生效"""
+        JobRow.__table__.create(session.get_bind(), checkfirst=True)
+        monkeypatch.setattr("foundation.infra.database.get_sync_db", lambda: session)
+
+        registry = ArtifactRegistryService(session)
+        embed1 = _embed_metadata("embed1", "doc1")
+        registry.register("embed", embed1, _write_artifact(_mkdir(tmp_path, "e1"), embed1))
+        embed2 = _embed_metadata("embed2", "doc2")
+        registry.register("embed", embed2, _write_artifact(_mkdir(tmp_path, "e2"), embed2))
+
+        def _job(job_id, status, params):
+            session.add(JobRow(id=job_id, job_type="store", label="s", params=params, status=status))
+
+        _job("j1", "done", {"knowledge_base_id": 7, "file_path": registry.find_by_artifact_id("embed1").file_path})
+        _job("j2", "error", {"knowledge_base_id": 8, "file_path": registry.find_by_artifact_id("embed2").file_path})
+        _job("j3", "done", {"file_path": registry.find_by_artifact_id("embed2").file_path})
+        session.commit()
+
+        assert backfill_kb_attribution() == 1
+        assert registry.find_by_artifact_id("embed1").kb_id == 7
+        assert registry.find_by_artifact_id("embed2").kb_id is None
+
+    def test_attribute_doc_lineage_safely_no_kb(self, session):
+        """kb_id 为空时安全包装直接跳过（不触库）"""
+        assert attribute_doc_lineage_safely("/x.jsonl", None) == 0

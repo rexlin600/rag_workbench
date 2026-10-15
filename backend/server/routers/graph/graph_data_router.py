@@ -51,7 +51,20 @@ _EDGE_BUDGET_MIN = 60
 _SEARCH_FETCH_CAP = 200
 
 
-def _adapter(graph_store: str = "neo4j"):
+async def _adapter(graph_store: str = "neo4j", graph_id: str | None = None):
+    """图适配器：按 graph_id 反查知识库绑定的图存储实例优先；未绑定回退显式名。
+
+    异步版反查直跑主循环（asyncpg 会话）；同步版仅限工作线程，
+    在主循环直接调会因 asyncio.run 嵌套循环报错且毒化全局连接池。
+    """
+    from foundation.domains.graph.services.graph_route_resolver import (
+        resolve_graph_adapter_for_scope_async,
+    )
+
+    if graph_id:
+        resolved = await resolve_graph_adapter_for_scope_async(graph_id)
+        if resolved is not None:
+            return resolved[0]
     return graph_api.get_adapter(graph_store or "neo4j")
 
 
@@ -193,7 +206,7 @@ async def listGraphEntities(
     graph_store: str = Query("neo4j"),
 ) -> GraphEntityPage:
     """实体检索：q 命中 name/aliases（后端 CONTAINS/包含匹配），缺省时存储层分页。"""
-    adapter = _adapter(graph_store)
+    adapter = await _adapter(graph_store, graph_id)
     fetch_limit = min(max(paging.offset + paging.size, _EDGE_BUDGET_MIN), _SEARCH_FETCH_CAP)
     try:
         if q:
@@ -253,7 +266,7 @@ async def getGraphSubgraph(
     graph_store: str = Query("neo4j"),
 ) -> GraphSubgraph:
     """邻域子图：entity_id 邻域展开；缺省时全图确定性 seed 采样（P1-12：后端采样）。"""
-    adapter = _adapter(graph_store)
+    adapter = await _adapter(graph_store, graph_id)
     edge_budget = max(_EDGE_BUDGET_MIN, max_nodes * 4)
     try:
         if entity_id:
@@ -319,7 +332,7 @@ async def getGraphEntity(
     graph_id: str | None = Query(None, description="图作用域"),
     graph_store: str = Query("neo4j"),
 ) -> GraphEntity:
-    adapter = _adapter(graph_store)
+    adapter = await _adapter(graph_store, graph_id)
     located = await asyncio.to_thread(_resolve_entity, adapter, id, graph_id)
     if located is None:
         raise not_found("实体", id)
@@ -340,7 +353,7 @@ async def updateGraphEntity(
     graph_store: str = Query("neo4j"),
     vector_db_name: str = Query("Milvus", description="索引向量所在向量库（联动同步）"),
 ) -> GraphEntity:
-    adapter = _adapter(graph_store)
+    adapter = await _adapter(graph_store, graph_id)
     located = await asyncio.to_thread(_resolve_entity, adapter, id, graph_id)
     if located is None:
         raise not_found("实体", id)
@@ -373,7 +386,7 @@ async def deleteGraphEntity(
     graph_store: str = Query("neo4j"),
     vector_db_name: str = Query("Milvus"),
 ) -> None:
-    adapter = _adapter(graph_store)
+    adapter = await _adapter(graph_store, graph_id)
     located = await asyncio.to_thread(_resolve_entity, adapter, id, graph_id)
     if located is None:
         raise not_found("实体", id)
@@ -401,7 +414,7 @@ async def deleteGraphRelation(
     graph_store: str = Query("neo4j"),
     vector_db_name: str = Query("Milvus"),
 ) -> None:
-    adapter = _adapter(graph_store)
+    adapter = await _adapter(graph_store, graph_id)
     scopes = [graph_id] if graph_id else _known_graph_scopes()
     removed_any = False
     for scope in scopes:
@@ -435,7 +448,7 @@ async def mergeGraphEntities(
 ) -> GraphMergeResult:
     if req.merged_entity_id == id:
         raise invalid_request("不能与自身合并")
-    adapter = _adapter(graph_store)
+    adapter = await _adapter(graph_store, graph_id)
 
     survivor_located = await asyncio.to_thread(_resolve_entity, adapter, id, graph_id)
     if survivor_located is None:

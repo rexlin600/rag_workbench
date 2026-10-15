@@ -59,7 +59,6 @@ API_KEY_ENV_DEFAULTS: dict[str, str] = {
     "requesty": "REQUESTY_API_KEY",
     "qiniu": "QINIU_API_KEY",
     "gpustack": "GPUSTACK_API_KEY",
-    "litellm": "LITELLM_API_KEY",
 }
 
 # provider 别名 → 规范名（用于鉴权推断与协议路由；向量库品牌别名也在此归一）

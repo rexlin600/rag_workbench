@@ -1,13 +1,14 @@
 /**
  * 模型管理域 · 胶囊族（model-mgmt.css 的 .pill 体系）：
  * - ModelMgmtPill：彩色胶囊（特性 / endpoint / 向量库类型）
- * - ModelMgmtCapabilityPills：能力中文胶囊（视觉/深度思考/JSON 输出/工具调用）
+ * - ModelMgmtCapabilityPills：能力中文胶囊（深度思考/视觉/JSON 输出/工具调用）
+ * - ModelMgmtProviderCapabilityPills：厂商能力彩色胶囊（大模型/嵌入/重排/向量库/搜索）
  * - ModelMgmtConnBadge：连通状态徽章（已连通 ok / 连接失败 err / 未测试 neutral）
- * - ModelMgmtPromptTypePill：提示词类型胶囊（含「系统 + 用户」双段徽章）
+ * - ModelMgmtPromptTypePill：提示词类型胶囊
  */
-import { Bot, Braces, CircleCheck, CircleX, CircleQuestionMark, FileJson, GitFork, Image as ImageIcon, MessageSquareText, Network, Search, SlidersHorizontal, Star, Table, Wand, Wrench } from 'lucide-react'
+import { Bot, Brain, CircleCheck, CircleX, Code, Database, FileJson, FileStack, Gauge, GitFork, Hash, Image as ImageIcon, Languages, Layers, Lightbulb, MessageSquareText, Minimize2, Network, Repeat, ScrollText, Search, SlidersHorizontal, Sparkles, Split, User, Wand, Wrench, Zap } from 'lucide-react'
 import type { CatalogModel } from '@/api/generated/model'
-import { LLM_CAPABILITIES, capabilityValue } from '../lib/catalog'
+import { LLM_CAPABILITIES, PROVIDER_CAPABILITIES, capabilityValue } from '../lib/catalog'
 import { promptTypeMeta } from '../lib/promptTypes'
 
 type PillCls = 'blue' | 'violet' | 'green' | 'orange' | 'gray' | 'cyan' | 'rose'
@@ -31,7 +32,7 @@ export function ModelMgmtPill({
   )
 }
 
-/** 能力胶囊：supports_vision/reasoning(response_schema 缺省)/json/function → 中文。 */
+/** 能力胶囊：LLM_CAPABILITIES 固定顺序（深度思考/视觉/JSON 输出/工具调用），仅展示为 true 的项。 */
 export function ModelMgmtCapabilityPills({
   model,
   vision,
@@ -74,6 +75,34 @@ export function ModelMgmtCapabilityPills({
   )
 }
 
+/** 厂商能力彩色胶囊：注册表 capabilities 按 PROVIDER_CAPABILITIES 固定顺序与配色渲染，
+ * 未知能力回退灰胶囊展示原值。仅输出胶囊本身，换行容器（.row.wrap）由调用方提供。 */
+export function ModelMgmtProviderCapabilityPills({ capabilities }: { capabilities: string[] }) {
+  const icons: Record<string, React.ReactNode> = {
+    llm: <Sparkles className="ic ic-sm" />,
+    embedding: <Hash className="ic ic-sm" />,
+    rerank: <SlidersHorizontal className="ic ic-sm" />,
+    vector: <Database className="ic ic-sm" />,
+    websearch: <Search className="ic ic-sm" />,
+  }
+  const known = PROVIDER_CAPABILITIES.filter((p) => capabilities.includes(p.key))
+  const unknown = capabilities.filter((c) => !PROVIDER_CAPABILITIES.some((p) => p.key === c))
+  return (
+    <>
+      {known.map((p) => (
+        <ModelMgmtPill key={p.key} cls={p.cls} icon={icons[p.key]}>
+          {p.label}
+        </ModelMgmtPill>
+      ))}
+      {unknown.map((c) => (
+        <ModelMgmtPill key={c} cls="gray">
+          {c}
+        </ModelMgmtPill>
+      ))}
+    </>
+  )
+}
+
 /** 连通状态徽章：ok=已连通 / err=连接失败 / 未测试（未测试带 dot）。 */
 export function ModelMgmtConnBadge({ status }: { status: 'ok' | 'err' | 'untested' | 'testing' }) {
   if (status === 'ok') {
@@ -108,38 +137,40 @@ export function ModelMgmtConnBadge({ status }: { status: 'ok' | 'err' | 'unteste
   )
 }
 
-/** 提示词类型胶囊（+「系统 + 用户」双段徽章）。 */
-export function ModelMgmtPromptTypePill({
-  code,
-  showDuo = true,
-}: {
-  code: number | null | undefined
-  showDuo?: boolean
-}) {
+/** 提示词类型胶囊。 */
+export function ModelMgmtPromptTypePill({ code }: { code: number | null | undefined }) {
   const meta = promptTypeMeta(code)
   const icon = promptTypeIcon(meta.key)
   return (
-    <span className="row wrap" style={{ gap: 4 }}>
-      <ModelMgmtPill cls={meta.cls} icon={icon}>
-        {meta.label}
-      </ModelMgmtPill>
-      {showDuo && meta.duo ? <span className="badge neutral">系统 + 用户</span> : null}
-    </span>
+    <ModelMgmtPill cls={meta.cls} icon={icon}>
+      {meta.label}
+    </ModelMgmtPill>
   )
 }
 
-/** 提示词类型图标（原型 TYPE.ic 映射）。 */
+/** 提示词类型图标（key 对应 promptTypes.ts PROMPT_TYPES 的 key）。 */
 const PROMPT_TYPE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   rag: MessageSquareText,
-  intent: GitFork,
   plan: Search,
-  rewrite: Wand,
-  scoring: Star,
-  extract: Braces,
-  graph: Network,
+  hyde: Lightbulb,
   rerank: SlidersHorizontal,
-  table: Table,
-  guide: CircleQuestionMark,
+  summary: ScrollText,
+  expand: Layers,
+  decompose: Split,
+  code_qa: Code,
+  translate: Languages,
+  refine: Sparkles,
+  format: Repeat,
+  intent: GitFork,
+  doc_classify: FileStack,
+  optimize: Wand,
+  compress: Minimize2,
+  direct: Zap,
+  profile: User,
+  memory: Brain,
+  graph_extract: Network,
+  ragas: Gauge,
+  graph_keyword: Hash,
 }
 
 function promptTypeIcon(key: string): React.ReactNode {

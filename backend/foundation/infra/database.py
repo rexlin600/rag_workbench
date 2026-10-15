@@ -27,6 +27,7 @@ from foundation.infra.config import (
     DB_POOL_TIMEOUT,
 )
 from foundation.infra.logger import setup_logger
+from foundation.infra.settings.core import pg_application_name
 
 logger = setup_logger(__name__)
 
@@ -39,6 +40,8 @@ engine: AsyncEngine = create_async_engine(
     echo=DB_ECHO,
     connect_args={
         "timeout": 10,
+        # pg_stat_activity 归属：foundation / ingest / eval_runner（按进程日志名推导）
+        "server_settings": {"application_name": pg_application_name()},
     },
     pool_pre_ping=True,
 )
@@ -87,15 +90,14 @@ _MIGRATION_BACKOFF_SECONDS = 5
 _MIGRATION_INFO_ATTEMPTS = 2
 
 # 启动迁移全部为幂等语句（IF NOT EXISTS / ON CONFLICT / 条件回填），每次启动全量执行，
-# 无版本戳表；历史改名数据搬运段自带「新表已有数据则跳过」守卫，重复执行无副作用。
+# 无版本戳表。
 
 # 启动增量迁移涉及的表：init_db 每次启动先做列存在性预检，
 # 列已存在（绝大多数重启）时完全跳过对应 ALTER，避免 ACCESS EXCLUSIVE 锁排队
 _MIGRATION_TABLES = (
     "eval_runs", "eval_run_items", "studio_pipeline_artifacts",
-    "graph_schema_type",
+    "graph_schema_type", "sync_model_catalog",
 )
-
 
 async def _load_column_guard(conn):
     """读取迁移目标表的列元数据。
@@ -137,6 +139,319 @@ async def _drop_not_null_if_needed(conn, guard, table: str, column: str, ddl: st
     from sqlalchemy import text
 
     await conn.execute(text(ddl))
+
+
+async def _ensure_default_qa_config(conn) -> bool:
+    """空配置表时恢复 v1.6 的问答编排默认配置。
+
+    v3 将 ``rag_qa_config_defaults`` 归并到问答配置表 ``qa_configs``。如果新表先被
+    ``create_all`` 创建、而默认配置又不存在（例如从种子文件重建数据库），
+    ``GET /qa/config`` 会永久返回 404。
+
+    这里按稳定业务键解析外键，只有全部依赖均存在且配置表从未有过记录时才补种：
+    既不依赖备份里的自增 ID，也不会覆盖用户配置或用户主动软删除的记录。
+    """
+    from sqlalchemy import text
+
+    refs = (
+        await conn.execute(
+            text("""
+                SELECT
+                    (SELECT id FROM public.ai_llm_configs
+                     WHERE model_key = 'Alibaba/qwen3.8-flash'
+                       AND is_enabled = true AND deleted_flag = false LIMIT 1) AS fast_llm_id,
+                    (SELECT id FROM public.ai_llm_configs
+                     WHERE model_key = 'Alibaba/qwen3.8-max'
+                       AND is_enabled = true AND deleted_flag = false LIMIT 1) AS optimize_llm_id,
+                    (SELECT id FROM public.ai_prompt_templates
+                     WHERE template_code = 'rag_query_advanced_v1'
+                       AND is_enabled = true AND deleted_flag = false LIMIT 1) AS answer_prompt_id,
+                    (SELECT id FROM public.ai_prompt_templates
+                     WHERE template_code = 'intent_routing_json_v2'
+                       AND is_enabled = true AND deleted_flag = false LIMIT 1) AS intent_prompt_id,
+                    (SELECT id FROM public.ai_prompt_templates
+                     WHERE template_code = 'retrieval_plan_json_v2'
+                       AND is_enabled = true AND deleted_flag = false LIMIT 1) AS rewrite_prompt_id,
+                    (SELECT id FROM public.ai_prompt_templates
+                     WHERE template_code = 'prompt_optimize_contract_v2'
+                       AND is_enabled = true AND deleted_flag = false LIMIT 1) AS optimize_prompt_id,
+                    (SELECT id FROM public.ai_prompt_templates
+                     WHERE template_code = 'ragas_context_precision_v1'
+                       AND is_enabled = true AND deleted_flag = false LIMIT 1) AS eval_prompt_id,
+                    (SELECT id FROM public.ai_prompt_templates
+                     WHERE template_code = 'graph_extract_v1'
+                       AND is_enabled = true AND deleted_flag = false LIMIT 1) AS graph_prompt_id,
+                    (SELECT id FROM public.ai_rerank_configs
+                     WHERE model_key = 'Alibaba/qwen3-rerank'
+                       AND is_enabled = true AND deleted_flag = false LIMIT 1) AS rerank_id,
+                    (SELECT id FROM public.ai_embedding_configs
+                     WHERE model_key = 'Alibaba/text-embedding-v4'
+                       AND is_enabled = true AND deleted_flag = false LIMIT 1) AS embedding_id
+            """)
+        )
+    ).mappings().one()
+    missing = [name for name, value in refs.items() if value is None]
+    if missing:
+        logger.warning("[数据库] 跳过问答默认配置恢复，缺少依赖: %s", ", ".join(missing))
+        return False
+
+    fast_id = refs["fast_llm_id"]
+    rewrite_scene = {
+        "enabled": True,
+        "llm_config_id": fast_id,
+        "llm_parameters": {
+            "extra_headers": None,
+            "provider_extra": {},
+            "default_parameters": {},
+        },
+        "max_query_chars": 1000,
+        "prompt_template_id": refs["rewrite_prompt_id"],
+        "prompt_template_mode": "system",
+    }
+    answer_llm_config = {
+        "llm_config_id": fast_id,
+        "llm_parameters": {},
+        "prompt_template_id": refs["answer_prompt_id"],
+        "prompt_template_mode": "system",
+    }
+    fast_llm_config = {
+        "intent": {
+            "llm_config_id": fast_id,
+            "llm_parameters": {
+                "extra_headers": None,
+                "provider_extra": {},
+                "default_parameters": {},
+            },
+            "prompt_template_id": refs["intent_prompt_id"],
+        },
+        "prompt_optimize": {
+            "llm_config_id": refs["optimize_llm_id"],
+            "llm_parameters": {
+                "extra_headers": None,
+                "provider_extra": {},
+                "default_parameters": {},
+            },
+            "prompt_template_id": refs["optimize_prompt_id"],
+        },
+        "eval": {
+            "llm_config_id": fast_id,
+            "llm_parameters": {
+                "extra_headers": None,
+                "provider_extra": {
+                    "enable_thinking": True,
+                    "thinking_budget": 8192,
+                    "incremental_output": True,
+                },
+                "default_parameters": {
+                    "top_p": 0.8,
+                    "max_tokens": 128000,
+                    "temperature": 0,
+                },
+            },
+            "prompt_template_id": refs["eval_prompt_id"],
+        },
+        "graph_extract": {
+            "llm_config_id": fast_id,
+            "llm_parameters": {
+                "extra_headers": None,
+                "provider_extra": {
+                    "enable_thinking": False,
+                    "thinking_budget": 4096,
+                    "incremental_output": True,
+                },
+                "default_parameters": {
+                    "top_p": 0.8,
+                    "max_tokens": 128000,
+                    "temperature": 0,
+                },
+            },
+            "prompt_template_id": refs["graph_prompt_id"],
+        },
+    }
+    retrieval_config = {
+        "top_k": 20,
+        "graph_id": None,
+        "retrieve_n": 50,
+        "graph_store": "neo4j",
+        "dense_weight": 1.0,
+        "mode_routing": None,
+        "rerank_top_n": 20,
+        "enable_rerank": True,
+        "rewrite_scene": rewrite_scene,
+        "sparse_weight": 1.0,
+        "graph_max_hops": 2,
+        "retrieval_mode": "mix",
+        "query_decompose": None,
+        "rerank_model_id": refs["rerank_id"],
+        "adaptive_routing": None,
+        "rerank_threshold": 0.5,
+        "parent_max_tokens": 8000,
+        "graph_result_limit": 20,
+        "parent_inject_mode": "full",
+        "sparse_quota_terms": 3,
+        "sparse_quota_top_k": 3,
+        "graph_source_enrich": True,
+        "web_search_fallback": None,
+        "enable_hybrid_search": True,
+        "parent_window_tokens": 600,
+        "similarity_threshold": 0.3,
+        "enable_graph_retrieve": True,
+        "enable_parent_context": False,
+        "graph_text_unit_top_k": 6,
+        "inject_parent_content": True,
+        "graph_mix_inject_quota": 8,
+        "graph_bridge_embed_rank": True,
+        "hybrid_fallback_strategy": "dense_only",
+        "graph_edge_type_allowlist": [],
+        "graph_global_inject_quota": 6,
+        "graph_global_result_limit": 16,
+        "graph_global_vector_top_k": 32,
+        "graph_source_enrich_top_k": 12,
+        "graph_bridge_candidate_limit": 200,
+        "graph_source_enrich_max_chars": 800,
+    }
+    knowledge_base = {
+        "provider": "milvus",
+        "dimension": 1024,
+        "vector_db_name": "Milvus",
+        "collection_name": "story_fanren",
+        "collection_names": ["knowledge_news"],
+        "embedding_config_id": refs["embedding_id"],
+    }
+
+    result = await conn.execute(
+        text("""
+            INSERT INTO public.qa_configs
+                (name, description, answer_llm_config, fast_llm_config,
+                 retrieval_config, rewrite_scene, knowledge_base, is_active, deleted_flag)
+            SELECT
+                '默认配置', NULL, CAST(:answer AS jsonb), CAST(:fast AS jsonb),
+                CAST(:retrieval AS jsonb), CAST(:rewrite AS jsonb),
+                CAST(:knowledge_base AS jsonb), true, false
+            WHERE NOT EXISTS (SELECT 1 FROM public.qa_configs)
+        """),
+        {
+            "answer": json.dumps(answer_llm_config, ensure_ascii=False),
+            "fast": json.dumps(fast_llm_config, ensure_ascii=False),
+            "retrieval": json.dumps(retrieval_config, ensure_ascii=False),
+            "rewrite": json.dumps(rewrite_scene, ensure_ascii=False),
+            "knowledge_base": json.dumps(knowledge_base, ensure_ascii=False),
+        },
+    )
+    return bool(result.rowcount)
+
+
+async def _backfill_agent_preset_stages(conn) -> None:
+    """把历史预设升级为完整 RAG Agent 预设。
+
+    意图/规划仅在新列为空时从旧全局配置回填；检索数量同时收敛到
+    Agent 预设的最低质量基线（初召回 >= 20，最终上下文 >= 10）。
+    """
+    from sqlalchemy import text
+
+    await conn.execute(text("""
+        UPDATE public.qa_presets AS preset
+        SET intent_config = CASE
+                WHEN preset.intent_config = '{}'::jsonb
+                THEN COALESCE(config.fast_llm_config->'intent', '{}'::jsonb)
+                ELSE preset.intent_config
+            END,
+            planner_config = CASE
+                WHEN preset.planner_config = '{}'::jsonb
+                THEN COALESCE(config.rewrite_scene, config.retrieval_config->'rewrite_scene', '{}'::jsonb)
+                ELSE preset.planner_config
+            END,
+            retrieval_config = jsonb_set(
+                jsonb_set(
+                    jsonb_set(
+                        preset.retrieval_config,
+                        '{top_k}',
+                        to_jsonb(GREATEST(COALESCE((preset.retrieval_config->>'top_k')::int, 10), 10)),
+                        true
+                    ),
+                    '{similarity_threshold}',
+                    to_jsonb(GREATEST(COALESCE((preset.retrieval_config->>'similarity_threshold')::numeric, 0.2), 0.2)),
+                    true
+                ),
+                '{retrieve_n}',
+                to_jsonb(GREATEST(
+                    COALESCE((preset.retrieval_config->>'retrieve_n')::int, 20),
+                    COALESCE((preset.retrieval_config->>'top_k')::int, 10),
+                    20
+                )),
+                true
+            ),
+            schema_version = 1,
+            revision = GREATEST(COALESCE(preset.revision, 1), 1)
+        FROM (
+            SELECT fast_llm_config, retrieval_config, rewrite_scene
+            FROM public.qa_configs
+            WHERE is_active = true AND deleted_flag = false
+            ORDER BY updated_at DESC
+            LIMIT 1
+        ) AS config
+        WHERE preset.deleted_flag = false
+    """))
+    await conn.execute(text("""
+        UPDATE public.qa_presets
+        SET retrieval_config = jsonb_set(
+            retrieval_config,
+            '{rerank_top_n}',
+            to_jsonb(LEAST(
+                GREATEST(
+                    COALESCE((retrieval_config->>'rerank_top_n')::int, 10),
+                    COALESCE((retrieval_config->>'top_k')::int, 10)
+                ),
+                COALESCE((retrieval_config->>'retrieve_n')::int, 20)
+            )),
+            true
+        )
+        WHERE deleted_flag = false
+    """))
+
+
+async def _backfill_logical_knowledge_bases(conn) -> None:
+    """从既有 Collection 元数据幂等建立逻辑知识库及主 Collection 绑定。
+
+    ``*_graphrag`` 是图谱流程派生的索引集合，不能作为独立知识库展示或参与
+    问答选择，因此明确排除。以映射表的 collection_metadata_id 唯一约束作为
+    幂等守卫，保留已人工建立的未来绑定。
+    """
+    from sqlalchemy import text
+
+    await conn.execute(text("""
+        WITH missing_collections AS (
+            SELECT cm.id, cm.provider, cm.vector_db_name, cm.collection_name
+            FROM public.studio_collection_metadata AS cm
+            LEFT JOIN public.knowledge_base_collections AS binding
+              ON binding.collection_metadata_id = cm.id
+            WHERE cm.deleted_flag = false
+              AND binding.id IS NULL
+              AND lower(cm.collection_name) NOT LIKE '%\\_graphrag' ESCAPE '\\'
+        ), created_knowledge_bases AS (
+            INSERT INTO public.knowledge_bases
+                (name, description, status, settings, deleted_flag)
+            SELECT
+                collection_name,
+                '由既有向量 Collection 自动建立的逻辑知识库',
+                'ready',
+                jsonb_build_object(
+                    'source', 'collection_metadata_backfill',
+                    'provider', provider,
+                    'vector_db_name', vector_db_name,
+                    'collection_name', collection_name,
+                    'collection_metadata_id', id
+                ),
+                false
+            FROM missing_collections
+            RETURNING id, (settings->>'collection_metadata_id')::bigint AS collection_metadata_id
+        )
+        INSERT INTO public.knowledge_base_collections
+            (knowledge_base_id, collection_metadata_id, role, is_primary, deleted_flag)
+        SELECT id, collection_metadata_id, 'primary', true, false
+        FROM created_knowledge_bases
+        ON CONFLICT (collection_metadata_id) DO NOTHING
+    """))
 
 
 async def init_db() -> None:
@@ -210,6 +525,14 @@ async def _init_schema(is_pg: bool) -> None:
                 for schema in sorted(schemas):
                     await conn.execute(CreateSchema(schema, if_not_exists=True))
                 await conn.run_sync(SQLModel.metadata.create_all)
+                # 逻辑知识库从既有 Collection 元数据反向补全。仅 PG 执行：该段使用
+                # jsonb CTE；sqlite 测试库由 SQLModel 建表即可，无须历史回填。
+                if is_pg:
+                    try:
+                        await _backfill_logical_knowledge_bases(conn)
+                    except Exception as e:
+                        degraded.append("逻辑知识库回填")
+                        logger.warning("[数据库] 回填逻辑知识库失败 错误=%s", e)
                 # create_all 不会给已有表加列；评测重试依赖 sample_config，
                 # 执行链路追踪依赖 eval_run_items.pipeline_trace
                 try:
@@ -313,6 +636,15 @@ async def _init_schema(is_pg: bool) -> None:
                         "CREATE INDEX IF NOT EXISTS idx_studio_pipeline_artifacts_job_id "
                         "ON public.studio_pipeline_artifacts (job_id)"
                     ))
+                    # KB 归属列：知识库文档/分块精确计数的数据源（无归属的历史行为空，
+                    # 启动时按历史 store 任务回填，见 artifact_registry_service）
+                    await _ensure_column(conn, column_guard, "public.studio_pipeline_artifacts", "kb_id",
+                                         "ALTER TABLE public.studio_pipeline_artifacts "
+                                         "ADD COLUMN IF NOT EXISTS kb_id bigint")
+                    await conn.execute(text(
+                        "CREATE INDEX IF NOT EXISTS idx_studio_pipeline_artifacts_kb_id "
+                        "ON public.studio_pipeline_artifacts (kb_id)"
+                    ))
                 except Exception as e:
                     degraded.append("产物登记表增量列")
                     logger.warning("[数据库] 补齐产物登记表增量列失败 错误=%s", e)
@@ -325,15 +657,60 @@ async def _init_schema(is_pg: bool) -> None:
                     degraded.append("评测提示词模板列")
                     logger.warning("[数据库] 补齐 eval_runs.judge_prompt_template_id 列失败 错误=%s", e)
 
+                # 目录快照嵌入模型维度列表列（多维度）：create_all 不给已有表加列
+                try:
+                    await _ensure_column(conn, column_guard, "public.sync_model_catalog", "output_vector_sizes",
+                                         "ALTER TABLE public.sync_model_catalog "
+                                         "ADD COLUMN IF NOT EXISTS output_vector_sizes jsonb")
+                except Exception as e:
+                    degraded.append("目录维度列表列")
+                    logger.warning("[数据库] 补齐 sync_model_catalog.output_vector_sizes 失败 错误=%s", e)
+
+                # 资源绑定改造 Phase 1：向量/图存储演进为连接实例模型；
+                # runtime_profiles 三表由 create_all 直接建（新表无存量）
+                try:
+                    await _ensure_column(conn, column_guard, "public.ai_vector_databases", "engine_type",
+                                         "ALTER TABLE public.ai_vector_databases ADD COLUMN IF NOT EXISTS engine_type varchar(32) NOT NULL DEFAULT 'milvus'")
+                    await _ensure_column(conn, column_guard, "public.ai_vector_databases", "connection_config",
+                                         "ALTER TABLE public.ai_vector_databases ADD COLUMN IF NOT EXISTS connection_config jsonb NOT NULL DEFAULT '{}'::jsonb")
+                    await _ensure_column(conn, column_guard, "public.ai_vector_databases", "capabilities",
+                                         "ALTER TABLE public.ai_vector_databases ADD COLUMN IF NOT EXISTS capabilities jsonb NOT NULL DEFAULT '{}'::jsonb")
+                    await _ensure_column(conn, column_guard, "public.ai_vector_databases", "enabled",
+                                         "ALTER TABLE public.ai_vector_databases ADD COLUMN IF NOT EXISTS enabled boolean NOT NULL DEFAULT true")
+                    await _ensure_column(conn, column_guard, "public.ai_graph_stores", "engine_type",
+                                         "ALTER TABLE public.ai_graph_stores ADD COLUMN IF NOT EXISTS engine_type varchar(32) NOT NULL DEFAULT 'neo4j'")
+                    await _ensure_column(conn, column_guard, "public.ai_graph_stores", "connection_config",
+                                         "ALTER TABLE public.ai_graph_stores ADD COLUMN IF NOT EXISTS connection_config jsonb NOT NULL DEFAULT '{}'::jsonb")
+                    await _ensure_column(conn, column_guard, "public.ai_graph_stores", "enabled",
+                                         "ALTER TABLE public.ai_graph_stores ADD COLUMN IF NOT EXISTS enabled boolean NOT NULL DEFAULT true")
+                except Exception as e:
+                    degraded.append("连接实例列")
+                    logger.warning("[数据库] 补齐连接实例列失败 错误=%s", e)
+                # 资源绑定改造 Phase 2：知识库资源路由绑定列
+                try:
+                    await _ensure_column(conn, column_guard, "public.knowledge_bases", "ingest_runtime_version_id",
+                                         "ALTER TABLE public.knowledge_bases ADD COLUMN IF NOT EXISTS ingest_runtime_version_id bigint")
+                    await _ensure_column(conn, column_guard, "public.knowledge_bases", "graph_runtime_version_id",
+                                         "ALTER TABLE public.knowledge_bases ADD COLUMN IF NOT EXISTS graph_runtime_version_id bigint")
+                    await _ensure_column(conn, column_guard, "public.knowledge_bases", "graph_namespace",
+                                         "ALTER TABLE public.knowledge_bases ADD COLUMN IF NOT EXISTS graph_namespace varchar(128)")
+                    await _ensure_column(conn, column_guard, "public.knowledge_bases", "runtime_fingerprint",
+                                         "ALTER TABLE public.knowledge_bases ADD COLUMN IF NOT EXISTS runtime_fingerprint varchar(256)")
+                    await _ensure_column(conn, column_guard, "public.knowledge_base_collections", "vector_store_id",
+                                         "ALTER TABLE public.knowledge_base_collections ADD COLUMN IF NOT EXISTS vector_store_id bigint")
+                except Exception as e:
+                    degraded.append("知识库绑定列")
+                    logger.warning("[数据库] 补齐知识库绑定列失败 错误=%s", e)
+
                 try:
                     result = await conn.execute(text(
-                        "SELECT id FROM public.cfg_prompt_template WHERE template_type = 20 AND deleted_flag = false LIMIT 1"
+                        "SELECT id FROM public.ai_prompt_templates WHERE template_type = 20 AND deleted_flag = false LIMIT 1"
                     ))
                     row = result.fetchone()
                     eval_tpl_id = row[0] if row else None
                     if not eval_tpl_id:
                         ins_res = await conn.execute(text("""
-                            INSERT INTO public.cfg_prompt_template (
+                            INSERT INTO public.ai_prompt_templates (
                                 template_code, template_name, template_type, language, version,
                                 system_prompt, user_prompt_template, variables, description, is_enabled
                             ) VALUES (
@@ -354,7 +731,7 @@ async def _init_schema(is_pg: bool) -> None:
 
                     if eval_tpl_id:
                         await conn.execute(text(f"""
-                            UPDATE public.cfg_qa_config
+                            UPDATE public.qa_configs
                             SET fast_llm_config = jsonb_set(
                                 fast_llm_config,
                                 '{{eval,prompt_template_id}}',
@@ -374,7 +751,7 @@ async def _init_schema(is_pg: bool) -> None:
                 try:
                     graph_tpl_row = (
                         await conn.execute(text(
-                            "SELECT id FROM public.cfg_prompt_template "
+                            "SELECT id FROM public.ai_prompt_templates "
                             "WHERE template_type = 19 AND deleted_flag = false LIMIT 1"
                         ))
                     ).fetchone()
@@ -387,7 +764,7 @@ async def _init_schema(is_pg: bool) -> None:
 
                         ins_res = await conn.execute(
                             text("""
-                                INSERT INTO public.cfg_prompt_template (
+                                INSERT INTO public.ai_prompt_templates (
                                     template_code, template_name, template_type, language, version,
                                     system_prompt, user_prompt_template, variables, description, is_enabled
                                 ) VALUES (
@@ -415,14 +792,14 @@ async def _init_schema(is_pg: bool) -> None:
                     if graph_tpl_id:
                         # 场景缺省回退到评测/意图 LLM；提示词绑定到 19-图谱抽取模板
                         await conn.execute(text(
-                            "UPDATE public.cfg_qa_config "
+                            "UPDATE public.qa_configs "
                             "SET fast_llm_config = jsonb_set("
                             "fast_llm_config, '{graph_extract}', '{}'::jsonb, true) "
                             "WHERE is_active = true AND deleted_flag = false "
                             "AND fast_llm_config->'graph_extract' IS NULL"
                         ))
                         await conn.execute(text(
-                            "UPDATE public.cfg_qa_config "
+                            "UPDATE public.qa_configs "
                             "SET fast_llm_config = jsonb_set("
                             "fast_llm_config, '{graph_extract,llm_config_id}', to_jsonb(COALESCE("
                             "(fast_llm_config->'graph_extract'->>'llm_config_id')::int, "
@@ -434,7 +811,7 @@ async def _init_schema(is_pg: bool) -> None:
                             "OR fast_llm_config->'intent'->>'llm_config_id' IS NOT NULL)"
                         ))
                         await conn.execute(text(
-                            "UPDATE public.cfg_qa_config "
+                            "UPDATE public.qa_configs "
                             "SET fast_llm_config = jsonb_set("
                             "fast_llm_config, '{graph_extract,prompt_template_id}', "
                             "to_jsonb(CAST(:tpl_id AS int)), true) "
@@ -445,72 +822,104 @@ async def _init_schema(is_pg: bool) -> None:
                     degraded.append("图谱种子")
                     logger.warning("[数据库] 初始化图谱抽取提示词种子或补齐绑定失败 错误=%s", e)
 
-                # 系统预置问答模版种子（cfg_qa_presets；is_system=1 不可编辑删除，幂等 NOT EXISTS）。
-                # WeKnora agent_type_presets 口径：预设不钦定具体知识库，只带 kb_filter 能力约束——
+                # 系统 RAG Agent 预设种子（表 qa_presets）。
+                # 预设口径：不钦定具体知识库，只带 kb_filter 能力约束——
                 # 初始无知识库时种子依然成立，建库后自动适配。
                 # 注意：JSON 字面量含 ":10" 会被 text() 误判绑定参数，用 exec_driver_sql 直通
                 try:
+                    await _ensure_column(
+                        conn, column_guard, "public.qa_presets", "intent_config",
+                        "ALTER TABLE public.qa_presets ADD COLUMN IF NOT EXISTS "
+                        "intent_config jsonb NOT NULL DEFAULT '{}'::jsonb",
+                    )
+                    await _ensure_column(
+                        conn, column_guard, "public.qa_presets", "planner_config",
+                        "ALTER TABLE public.qa_presets ADD COLUMN IF NOT EXISTS "
+                        "planner_config jsonb NOT NULL DEFAULT '{}'::jsonb",
+                    )
+                    await _ensure_column(
+                        conn, column_guard, "public.qa_presets", "schema_version",
+                        "ALTER TABLE public.qa_presets ADD COLUMN IF NOT EXISTS "
+                        "schema_version integer NOT NULL DEFAULT 1",
+                    )
+                    await _ensure_column(
+                        conn, column_guard, "public.qa_presets", "revision",
+                        "ALTER TABLE public.qa_presets ADD COLUMN IF NOT EXISTS "
+                        "revision integer NOT NULL DEFAULT 1",
+                    )
                     await conn.exec_driver_sql("""
-                        INSERT INTO public.cfg_qa_presets
+                        INSERT INTO public.qa_presets
                             (name, description, enabled, is_current, is_system,
-                             kb_filter, retrieval_config, context_config, deleted_flag)
+                             kb_filter, retrieval_config, context_config, deleted_flag, schema_version)
                         SELECT * FROM (VALUES
                             ('通用问答', '日常知识问答默认模版：hybrid 混合检索，精度与召回均衡；要求知识库已启用混合索引', true, true, true,
                              '{"all_of":["hybrid"]}'::jsonb,
-                             '{"retrieve_n":10,"top_k":5,"similarity_threshold":0.5,"retrieval_mode":"hybrid","enable_rerank":true}'::jsonb,
+                             '{"retrieve_n":30,"top_k":20,"similarity_threshold":0.3,"retrieval_mode":"hybrid","enable_rerank":true,"rerank_top_n":30}'::jsonb,
                              '{"enable_parent_context":true,"inject_parent_content":true,"parent_inject_mode":"window","parent_window_tokens":600,"parent_max_tokens":8000}'::jsonb,
-                             false),
+                             false, 2),
                             ('幻觉敏感', '对抗性与桥接类问题推荐：mix 全路径检索，图证据抗幻觉（新闻/事实类语料定论）；要求知识库已构建图谱', true, false, true,
                              '{"all_of":["graph"]}'::jsonb,
-                             '{"retrieve_n":12,"top_k":6,"similarity_threshold":0.4,"retrieval_mode":"mix","enable_rerank":true}'::jsonb,
+                             '{"retrieve_n":30,"top_k":20,"similarity_threshold":0.3,"retrieval_mode":"mix","enable_rerank":true,"rerank_top_n":30}'::jsonb,
                              '{"enable_parent_context":true,"inject_parent_content":true,"parent_inject_mode":"window","parent_window_tokens":600,"parent_max_tokens":8000}'::jsonb,
-                             false),
+                             false, 2),
                             ('快速问答', '低延迟优先：vector 稠密直检，关闭重排；任意知识库可用', true, false, true,
                              NULL,
-                             '{"retrieve_n":8,"top_k":4,"similarity_threshold":0.5,"retrieval_mode":"vector","enable_rerank":false}'::jsonb,
+                             '{"retrieve_n":30,"top_k":20,"similarity_threshold":0.3,"retrieval_mode":"vector","enable_rerank":false}'::jsonb,
                              '{"enable_parent_context":false,"inject_parent_content":true,"parent_inject_mode":"window","parent_window_tokens":600,"parent_max_tokens":8000}'::jsonb,
-                             false)
+                             false, 2)
                         ) AS seed(name, description, enabled, is_current, is_system,
-                                  kb_filter, retrieval_config, context_config, deleted_flag)
+                                  kb_filter, retrieval_config, context_config, deleted_flag, schema_version)
                         WHERE NOT EXISTS (
-                            SELECT 1 FROM public.cfg_qa_presets WHERE is_system = true
+                            SELECT 1 FROM public.qa_presets WHERE is_system = true
                         )
                     """)
                     # 恰好一个当前模版：无任何 is_current 时回退到「通用问答」系统模版
                     await conn.execute(text("""
-                        UPDATE public.cfg_qa_presets SET is_current = true
+                        UPDATE public.qa_presets SET is_current = true
                         WHERE is_system = true AND name = '通用问答'
-                          AND NOT EXISTS (SELECT 1 FROM public.cfg_qa_presets WHERE is_current = true)
+                          AND NOT EXISTS (SELECT 1 FROM public.qa_presets WHERE is_current = true)
                     """))
+                    # R5 召回默认值收敛（一次性，schema_version 守卫避免覆盖用户后续调整）：
+                    # 系统预设统一 TopN 20 · 阈值 0.3 · 候选 TopK 30；开重排的行补 rerank_top_n=30
+                    # 满足 top_k ≤ rerank_top_n ≤ retrieve_n。JSON 字面量含冒号，须走 exec_driver_sql。
+                    await conn.exec_driver_sql("""
+                        UPDATE public.qa_presets
+                        SET retrieval_config = CASE
+                                WHEN COALESCE((retrieval_config->>'enable_rerank')::boolean, false)
+                                THEN jsonb_set(
+                                    retrieval_config || '{"top_k":20,"retrieve_n":30,"similarity_threshold":0.3}'::jsonb,
+                                    '{rerank_top_n}', '30'::jsonb, true)
+                                ELSE retrieval_config || '{"top_k":20,"retrieve_n":30,"similarity_threshold":0.3}'::jsonb
+                            END,
+                            schema_version = 2
+                        WHERE is_system = true AND schema_version < 2
+                    """)
                     # 一次性列收敛：knowledge_bases（具体绑定，已废弃）→ kb_filter（能力约束）
                     await conn.execute(text(
-                        "ALTER TABLE public.cfg_qa_presets DROP COLUMN IF EXISTS knowledge_bases"
+                        "ALTER TABLE public.qa_presets DROP COLUMN IF EXISTS knowledge_bases"
                     ))
                     await conn.execute(text(
-                        "ALTER TABLE public.cfg_qa_presets ADD COLUMN IF NOT EXISTS kb_filter jsonb"
+                        "ALTER TABLE public.qa_presets ADD COLUMN IF NOT EXISTS kb_filter jsonb"
                     ))
                     # 存量系统预设按名回填能力约束（种子 NOT EXISTS 只管首次；此处幂等按 NULL 判定）
                     await conn.execute(text("""
-                        UPDATE public.cfg_qa_presets SET kb_filter = '{"all_of":["hybrid"]}'::jsonb
+                        UPDATE public.qa_presets SET kb_filter = '{"all_of":["hybrid"]}'::jsonb
                         WHERE is_system = true AND name = '通用问答' AND kb_filter IS NULL
                     """))
                     await conn.execute(text("""
-                        UPDATE public.cfg_qa_presets SET kb_filter = '{"all_of":["graph"]}'::jsonb
+                        UPDATE public.qa_presets SET kb_filter = '{"all_of":["graph"]}'::jsonb
                         WHERE is_system = true AND name = '幻觉敏感' AND kb_filter IS NULL
                     """))
                 except Exception as e:
                     degraded.append("系统问答模版种子")
                     logger.warning("[数据库] 初始化系统问答模版种子失败 错误=%s", e)
 
-                # M2a/M2d（v2）：模型配置表凭据列——api_key_cipher / model_key / protocol / credential_id。
+                # M2a/M2d（v2）：模型配置表凭据列——model_key / protocol / credential_id。
                 # 新表（目录三表、凭据、厂商档案、图库连接、用量台账、会话/消息）由 create_all 建表。
                 # 注意：先补齐全部列，再建索引（事务内先建索引会因列不存在而中断整段迁移）。
+                # R4 收紧：api_key_env / api_key_cipher 死列退役（运行时只认 credential_id 绑定）。
                 try:
-                    for table in ("cfg_llm_config", "cfg_embedding_config", "cfg_rerank_config"):
-                        await _ensure_column(
-                            conn, column_guard, f"public.{table}", "api_key_cipher",
-                            f"ALTER TABLE public.{table} ADD COLUMN IF NOT EXISTS api_key_cipher text",
-                        )
+                    for table in ("ai_llm_configs", "ai_embedding_configs", "ai_rerank_configs"):
                         await _ensure_column(
                             conn, column_guard, f"public.{table}", "model_key",
                             f"ALTER TABLE public.{table} ADD COLUMN IF NOT EXISTS model_key varchar(256)",
@@ -520,30 +929,114 @@ async def _init_schema(is_pg: bool) -> None:
                             f"ALTER TABLE public.{table} ADD COLUMN IF NOT EXISTS credential_id bigint",
                         )
                     await _ensure_column(
-                        conn, column_guard, "public.cfg_llm_config", "protocol",
-                        "ALTER TABLE public.cfg_llm_config ADD COLUMN IF NOT EXISTS protocol varchar(32)",
+                        conn, column_guard, "public.ai_llm_configs", "protocol",
+                        "ALTER TABLE public.ai_llm_configs ADD COLUMN IF NOT EXISTS protocol varchar(32)",
                     )
                     await _ensure_column(
-                        conn, column_guard, "public.cfg_web_search_config", "credential_id",
-                        "ALTER TABLE public.cfg_web_search_config ADD COLUMN IF NOT EXISTS credential_id bigint",
+                        conn, column_guard, "public.ai_web_search_configs", "credential_id",
+                        "ALTER TABLE public.ai_web_search_configs ADD COLUMN IF NOT EXISTS credential_id bigint",
                     )
-                    await _ensure_column(
-                        conn, column_guard, "public.cfg_web_search_config", "api_key_cipher",
-                        "ALTER TABLE public.cfg_web_search_config ADD COLUMN IF NOT EXISTS api_key_cipher text",
-                    )
-                    for table in ("cfg_llm_config", "cfg_embedding_config", "cfg_rerank_config",
-                                  "cfg_web_search_config"):
+                    for table in ("ai_llm_configs", "ai_embedding_configs", "ai_rerank_configs",
+                                  "ai_web_search_configs"):
                         await conn.execute(text(
                             f"CREATE INDEX IF NOT EXISTS ix_{table}_credential_id "
                             f"ON public.{table} (credential_id)"
                         ))
+                        await conn.execute(text(
+                            f"ALTER TABLE public.{table} DROP COLUMN IF EXISTS api_key_cipher"
+                        ))
+                        await conn.execute(text(
+                            f"ALTER TABLE public.{table} DROP COLUMN IF EXISTS api_key_env"
+                        ))
                     await conn.execute(text(
-                        "CREATE INDEX IF NOT EXISTS ix_cfg_llm_config_model_key "
-                        "ON public.cfg_llm_config (model_key)"
+                        "CREATE INDEX IF NOT EXISTS ix_ai_llm_configs_model_key "
+                        "ON public.ai_llm_configs (model_key)"
                     ))
                 except Exception as e:
                     degraded.append("模型配置凭据列")
                     logger.warning("[数据库] 补齐模型配置凭据列失败 错误=%s", e)
+
+                # R3（凭据显式绑定）：厂商注册表能力列 + 凭据表唯一口径调整
+                # （删 category、provider 唯一 → name 唯一、放开同厂商多凭据）。
+                try:
+                    await _ensure_column(
+                        conn, column_guard, "public.sync_provider_profile", "capabilities",
+                        "ALTER TABLE public.sync_provider_profile "
+                        "ADD COLUMN IF NOT EXISTS capabilities jsonb",
+                    )
+                    await _ensure_column(
+                        conn, column_guard, "public.ai_vector_databases", "credential_id",
+                        "ALTER TABLE public.ai_vector_databases "
+                        "ADD COLUMN IF NOT EXISTS credential_id bigint",
+                    )
+                    await conn.execute(text(
+                        "CREATE INDEX IF NOT EXISTS ix_ai_vector_databases_credential_id "
+                        "ON public.ai_vector_databases (credential_id)"
+                    ))
+                    await conn.execute(text(
+                        "ALTER TABLE public.ai_credentials DROP COLUMN IF EXISTS category"
+                    ))
+                    await conn.execute(text(
+                        "DROP INDEX IF EXISTS ux_ai_credentials_provider_active"
+                    ))
+                    await conn.execute(text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS ux_ai_credentials_name_active "
+                        "ON public.ai_credentials (name) WHERE deleted_flag = false"
+                    ))
+                except Exception as e:
+                    degraded.append("凭据绑定表结构调整")
+                    logger.warning("[数据库] 凭据绑定表结构调整失败 错误=%s", e)
+
+                # R3：存量配置行按厂商回填 credential_id（幂等：仅补 NULL 行）。
+                # 多凭据厂商取最早一条（与旧运行时 ORDER BY id LIMIT 1 口径一致）；
+                # UI 不提供「解绑」，重启重填无副作用。别名组归一见
+                # engine.provider.credentials.provider_lookup_candidates。
+                try:
+                    from foundation.engine.provider.credentials import (
+                        provider_lookup_candidates,
+                    )
+
+                    _BINDING_TABLES = (
+                        "ai_llm_configs", "ai_embedding_configs", "ai_rerank_configs",
+                        "ai_web_search_configs", "ai_vector_databases",
+                    )
+                    _backfilled = 0
+                    for _table in _BINDING_TABLES:
+                        _providers = (
+                            await conn.execute(text(
+                                f"SELECT DISTINCT provider FROM public.{_table} "
+                                "WHERE credential_id IS NULL AND deleted_flag = false "
+                                "AND provider IS NOT NULL"
+                            ))
+                        ).scalars().all()
+                        for _provider in _providers:
+                            for _candidate in provider_lookup_candidates(str(_provider)):
+                                _cred_id = (
+                                    await conn.execute(text(
+                                        "SELECT id FROM public.ai_credentials "
+                                        "WHERE provider = :p AND deleted_flag = false "
+                                        "AND status = 'active' ORDER BY id LIMIT 1"
+                                    ), {"p": _candidate})
+                                ).scalar()
+                                if _cred_id is None:
+                                    continue
+                                _n = (
+                                    await conn.execute(text(
+                                        f"UPDATE public.{_table} SET credential_id = :cid "
+                                        "WHERE credential_id IS NULL AND deleted_flag = false "
+                                        "AND provider = :p"
+                                    ), {"cid": _cred_id, "p": _provider})
+                                ).rowcount
+                                _backfilled += int(_n or 0)
+                                break
+                    if _backfilled:
+                        logger.info(
+                            "[数据库] 存量配置凭据回填完成：%d 行绑定 credential_id",
+                            _backfilled,
+                        )
+                except Exception as e:
+                    degraded.append("存量配置凭据回填")
+                    logger.warning("[数据库] 存量配置凭据回填失败 错误=%s", e)
 
                 # v3（模型维度收敛）：目录/厂商表改名 sync_*（新表由 create_all 建立），
                 # 旧表数据迁移后删除；sync_log / alerts 两表废弃，直接删。
@@ -584,13 +1077,13 @@ async def _init_schema(is_pg: bool) -> None:
                         logger.warning("[数据库] 目录/厂商表改名迁移失败 错误=%s", e)
 
                 # 表改名收尾（一次性数据搬运，幂等守卫：新表已有数据/旧表不存在则跳过）：
-                # - rag_qa_config_defaults → cfg_qa_config（预设配置归 cfg_ 域）
+                # - rag_qa_config_defaults → qa_configs（预设配置归 qa_ 域）
                 # - rag_llm_cache → graph_llm_cache（图谱域归 graph_ 前缀）
                 # 仅对 PG 有意义（create_all 在 sqlite 测试库不会建出旧表）。
                 if is_pg:
                     try:
                         for old_t, new_t in (
-                            ("rag_qa_config_defaults", "cfg_qa_config"),
+                            ("rag_qa_config_defaults", "qa_configs"),
                             ("rag_llm_cache", "graph_llm_cache"),
                         ):
                             old_exists = (
@@ -626,6 +1119,17 @@ async def _init_schema(is_pg: bool) -> None:
                         degraded.append("旧表改名数据搬运")
                         logger.warning("[数据库] rag_* 旧表改名迁移失败 错误=%s", e)
 
+                    # 旧表和 seed 均没有配置行时，以 v1.6 已验证配置自愈。
+                    # 必须放在旧表搬运之后，避免抢先插入导致历史行被跳过。
+                    try:
+                        if await _ensure_default_qa_config(conn):
+                            logger.info("[数据库] 已恢复问答编排默认配置")
+                        await _backfill_agent_preset_stages(conn)
+                        logger.info("[数据库] 已补齐 RAG Agent 预设的意图/规划节")
+                    except Exception as e:  # noqa: BLE001 - 单个自愈段失败不得阻断启动
+                        degraded.append("问答默认配置恢复")
+                        logger.warning("[数据库] 恢复问答编排默认配置失败 错误=%s", e)
+
                 # 兜底清理历史版本戳表（快路径机制已退役）
                 if is_pg:
                     try:
@@ -652,6 +1156,42 @@ async def _init_schema(is_pg: bool) -> None:
 
 _sync_engine = None
 _SyncSessionLocal = None
+
+
+def run_with_isolated_engine(fn):
+    """在工作线程的独立事件循环 + NullPool 临时引擎上执行 fn(session_factory)。
+
+    供「同步上下文（线程池任务 / 路由 to_thread）复用异步查询链」的场景使用。
+    绝不能在该场景直接用全局 AsyncSessionLocal + asyncio.run：asyncpg 连接
+    绑定创建它的事件循环，临时循环上建的连接回到全局池后，主循环 checkout
+    即 "Future attached to a different loop"（毒化连接 + 随机 500，
+    历史 254 例）。NullPool 用后即焚，跨循环零残留。
+
+    fn 收到绑定临时引擎的 session_factory，返回协程；本函数阻塞至完成
+    （工作线程内调用；主循环线程直接调用会因 asyncio.run 嵌套循环报错，
+    异步上下文请直接 await 全局 AsyncSessionLocal）。
+    """
+    from sqlalchemy.pool import NullPool
+    from sqlmodel.ext.asyncio.session import AsyncSession as _SqlModelAsyncSession
+
+    _engine = create_async_engine(
+        DATABASE_URL,
+        poolclass=NullPool,
+        connect_args={
+            "server_settings": {"application_name": pg_application_name("iso")},
+        },
+    )
+    _factory = async_sessionmaker(
+        _engine, class_=_SqlModelAsyncSession, expire_on_commit=False
+    )
+
+    async def _run():
+        try:
+            return await fn(_factory)
+        finally:
+            await _engine.dispose()
+
+    return asyncio.run(_run())
 
 
 def get_sync_db() -> Session:
@@ -682,6 +1222,7 @@ def get_sync_db() -> Session:
             pool_size=5,
             max_overflow=10,
             pool_recycle=3600,
+            connect_args={"application_name": pg_application_name("sync")},
         )
         _SyncSessionLocal = sessionmaker(bind=_sync_engine, autocommit=False, autoflush=False)
 

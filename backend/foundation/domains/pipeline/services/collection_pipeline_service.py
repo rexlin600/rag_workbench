@@ -7,6 +7,7 @@ import logging
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from foundation.domains.ai_config.api import build_vector_config
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.domains.pipeline.schemas.req.collection_req import CollectionCreate
 from foundation.domains.pipeline.schemas.resp.collection_resp import (
@@ -61,18 +62,8 @@ class CollectionService:
         if not vector_db.enable:
             raise ValueError(f"向量数据库 {provider}/{vector_db_name} 未启用")
 
-        # 转换 parameters 列表为字典
-        config = {}
-        if isinstance(vector_db.parameters, list):
-            for param in vector_db.parameters:
-                name = param.get("name")
-                value = param.get("value")
-                if value is None or value == "":
-                    value = param.get("default")
-                if name:
-                    config[name] = value
-        else:
-            config = vector_db.parameters
+        # parameters 键值 + credential_id（敏感参数由策略经凭据链解密）
+        config = build_vector_config(vector_db)
 
         return CollectionStrategyFactory.get_strategy(vector_db_name, config)
 
@@ -95,40 +86,36 @@ class CollectionService:
 
         result = strategy.create_collection(data, index_type=index_type)
 
-        if data.enable_hybrid_search or data.enable_parent_child:
+        try:
+            # 无论是否开启 hybrid/parent-child，都登记 Collection 元数据。逻辑知识库
+            # 由该写路径自动建立并绑定主 Collection，避免新建集合只能等下次启动回填。
+            metadata_service = CollectionMetadataService(self.session)
+            await metadata_service.upsert_collection_metadata(
+                provider=provider,
+                vector_db_name=vector_db_name,
+                collection_name=data.name,
+                embedding_provider=data.embedding_provider or "",
+                embedding_model=data.embedding_model or "",
+                embedding_model_name=data.embedding_model,
+                dimension=data.dimension,
+                enable_hybrid_search=data.enable_hybrid_search,
+                enable_parent_child=data.enable_parent_child,
+            )
+        except Exception as e:
+            logger.error(
+                "[集合创建] Collection 元数据或逻辑知识库落盘失败，回滚已创建集合 provider=%s vdb=%s name=%s 错误=%s",
+                provider, vector_db_name, data.name, e,
+            )
             try:
-                metadata_service = CollectionMetadataService(self.session)
-                if data.enable_hybrid_search:
-                    await metadata_service.set_hybrid_flag(
-                        provider=provider,
-                        vector_db_name=vector_db_name,
-                        collection_name=data.name,
-                        enable_hybrid_search=True,
-                        dimension=data.dimension,
-                    )
-                if data.enable_parent_child:
-                    await metadata_service.set_parent_child_flag(
-                        provider=provider,
-                        vector_db_name=vector_db_name,
-                        collection_name=data.name,
-                        enable_parent_child=True,
-                        dimension=data.dimension,
-                    )
-            except Exception as e:
+                strategy.delete_collection(data.name)
+            except Exception as rollback_err:
                 logger.error(
-                    "[集合创建] 集合标志（hybrid/parent_child）落盘失败，回滚已创建集合 provider=%s vdb=%s name=%s 错误=%s",
-                    provider, vector_db_name, data.name, e,
+                    "[集合创建] 回滚 delete_collection 失败 provider=%s vdb=%s name=%s 错误=%s；请手动清理",
+                    provider, vector_db_name, data.name, rollback_err,
                 )
-                try:
-                    strategy.delete_collection(data.name)
-                except Exception as rollback_err:
-                    logger.error(
-                        "[集合创建] 回滚 delete_collection 失败 provider=%s vdb=%s name=%s 错误=%s；请手动清理",
-                        provider, vector_db_name, data.name, rollback_err,
-                    )
-                raise RuntimeError(
-                    f"集合 '{data.name}' 元数据写入失败已回滚: {e}"
-                ) from e
+            raise RuntimeError(
+                f"集合 '{data.name}' 元数据或知识库绑定写入失败已回滚: {e}"
+            ) from e
         return result
 
     async def list_collections(

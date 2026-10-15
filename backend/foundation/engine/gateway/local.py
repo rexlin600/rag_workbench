@@ -38,28 +38,27 @@ _DEFAULT_EMBED_DIMENSION = 1024
 
 _LLM_SELECT = text(
     """
-    SELECT id, provider, model_name, base_url, api_key_env,
-           credential_id, api_key_cipher,
+    SELECT id, provider, model_name, base_url, credential_id,
            default_parameters, provider_extra, extra_headers,
            supports_streaming, supports_reasoning
-    FROM cfg_llm_config
+    FROM ai_llm_configs
     WHERE id = :config_id AND deleted_flag = false AND is_enabled = true
     """
 )
 _EMBED_SELECT = text(
     """
     SELECT id, provider, model_name, is_local, dimensions, max_input_length,
-           tokenizer_path, base_url, api_key_env, credential_id, api_key_cipher,
+           tokenizer_path, base_url, credential_id,
            model_config_extra
-    FROM cfg_embedding_config
+    FROM ai_embedding_configs
     WHERE id = :config_id AND deleted_flag = false AND is_enabled = true
     """
 )
 _RERANK_SELECT = text(
     """
     SELECT id, provider, model_name, base_url, tokenizer_path,
-           parameters, score_min, score_max, credential_id, api_key_cipher
-    FROM cfg_rerank_config
+           parameters, score_min, score_max, credential_id
+    FROM ai_rerank_configs
     WHERE id = :config_id AND deleted_flag = false AND is_enabled = true
     """
 )
@@ -71,15 +70,13 @@ class ConfigNotFoundError(ProviderError):
 
 # --------------------------------------------------------------------- 配置装配
 def _llm_row_to_view(row: Any) -> SimpleNamespace:
-    """cfg_llm_config 行 → LLMFactory/LLMRunnable 的 duck-type 配置。"""
+    """ai_llm_configs 行 → LLMFactory/LLMRunnable 的 duck-type 配置。"""
     return SimpleNamespace(
         id=row.id,
         provider=row.provider,
         model_name=row.model_name,
         base_url=row.base_url,
-        api_key_env=row.api_key_env,
         credential_id=getattr(row, "credential_id", None),
-        api_key_cipher=getattr(row, "api_key_cipher", None),
         default_parameters=dict(row.default_parameters or {}),
         provider_extra=dict(row.provider_extra or {}),
         extra_headers=dict(row.extra_headers) if row.extra_headers else None,
@@ -89,7 +86,7 @@ def _llm_row_to_view(row: Any) -> SimpleNamespace:
 
 
 def _embed_row_to_config(row: Any) -> SimpleNamespace:
-    """cfg_embedding_config 行 → (配置视图, 策略 model_config dict)。
+    """ai_embedding_configs 行 → (配置视图, 策略 model_config dict)。
 
     dict 形状与 qa ``_embed_config_from_record`` 一致：显式列覆盖 model_config_extra。
     """
@@ -103,16 +100,14 @@ def _embed_row_to_config(row: Any) -> SimpleNamespace:
         "is_local": bool(row.is_local),
         "tokenizer_path": row.tokenizer_path,
         "base_url": row.base_url,
-        "api_key_env": row.api_key_env,
         "credential_id": getattr(row, "credential_id", None),
-        "api_key_cipher": getattr(row, "api_key_cipher", None),
     }
     view = SimpleNamespace(id=row.id, provider=row.provider, model_name=row.model_name)
     return view, model_config
 
 
 def _rerank_row_to_config(row: Any) -> tuple[SimpleNamespace, dict[str, Any]]:
-    """cfg_rerank_config 行 → (配置视图, 策略 model_config dict)。
+    """ai_rerank_configs 行 → (配置视图, 策略 model_config dict)。
 
     只携带非空键：rerank 策略经 _get_config_value 读取，显式 None 会覆盖
     策略内置默认端点。parameters（JSON 数组 [{name,value,default}]）原样透传。
@@ -124,8 +119,6 @@ def _rerank_row_to_config(row: Any) -> tuple[SimpleNamespace, dict[str, Any]]:
         model_config["tokenizer_path"] = row.tokenizer_path
     if getattr(row, "credential_id", None):
         model_config["credential_id"] = row.credential_id
-    if getattr(row, "api_key_cipher", None):
-        model_config["api_key_cipher"] = row.api_key_cipher
     if row.parameters:
         model_config["parameters"] = row.parameters
     if row.score_min is not None:

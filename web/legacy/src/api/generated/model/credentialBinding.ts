@@ -11,7 +11,7 @@ import type { CredentialBindingConfigType } from './credentialBindingConfigType.
  * 单条绑定关系：某配置行（4 张配置表之一）当前引用的凭据槽位
  */
 export interface CredentialBinding {
-  /** 配置表（cfg_llm / cfg_embedding / cfg_rerank / cfg_web_search_config） */
+  /** 配置表（ai_llm / ai_embedding / ai_rerank / ai_web_search_configs） */
   config_type: CredentialBindingConfigType;
   /** 配置行 ID */
   config_id: number;

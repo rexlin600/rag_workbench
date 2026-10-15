@@ -97,16 +97,16 @@ def _strip_keys(raw: Any, system_keys: set) -> dict[str, Any]:
 
 
 class Neo4jGraphStorage(BaseGraphStorage):
-    """本机 / 远程 Neo4j。配置键：uri, user, password, database；可读 NEO4J_*。"""
+    """本机 / 远程 Neo4j。配置键：uri, user, password, database。
+
+    资源绑定改造约束：config 必须由上层经 GraphStoreRuntimeResolver 从数据库
+    配置解析而来；策略层不再回退读取 NEO4J_* 环境变量。
+    """
 
     def __init__(self, config: dict | None = None):
         super().__init__(config)
         self._driver = None
-        self._database = (
-            (config or {}).get("database")
-            or os.getenv("NEO4J_DATABASE")
-            or "neo4j"
-        )
+        self._database = (config or {}).get("database") or "neo4j"
 
     def get_capabilities(self) -> GraphStorageCapability:
         return GraphStorageCapability(
@@ -118,9 +118,14 @@ class Neo4jGraphStorage(BaseGraphStorage):
 
     def _resolve_auth(self) -> tuple[str, str, str]:
         cfg = self.config or {}
-        uri = cfg.get("uri") or os.getenv("NEO4J_URI") or "bolt://localhost:7687"
-        user = cfg.get("user") or os.getenv("NEO4J_USER") or "neo4j"
-        password = cfg.get("password") or os.getenv("NEO4J_PASSWORD") or ""
+        uri = cfg.get("uri")
+        user = cfg.get("user") or "neo4j"
+        password = cfg.get("password") or ""
+        if not uri:
+            raise ValueError(
+                "Neo4j 连接缺少 uri：必须由图存储连接实例（ai_graph_stores）解析提供，"
+                "不再回退环境变量"
+            )
         return uri, user, password
 
     def _driver_or_connect(self):

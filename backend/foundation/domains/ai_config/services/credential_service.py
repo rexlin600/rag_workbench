@@ -1,73 +1,68 @@
-"""凭据库 G2 服务层：cfg_credential 的 CRUD、绑定槽位与轮换。
+"""凭据库服务层：ai_credentials 的 CRUD 与轮换（R3 显式绑定口径）。
 
 安全口径（方案 B §2.5 M2d / G2）：
 - 明文仅存在于请求体解析瞬间，落库前一律 ``encrypt_secret``；
-- 对外只出掩码（``mask_secret``），永不回显明文；
-- 删除前检查 4 张配置表（llm/embedding/rerank/web_search）的 credential_id
-  引用，仍被引用则由路由层转 409。
+- 列表/详情只出掩码（``mask_secret``）；唯一可回显明文的入口是
+  ``reveal``（编辑页「小眼睛」查看原值）。
 
-错误以 ``ValueError`` 抛出（foundation 不得依赖 Web 层），由路由映射为统一错误体。
+绑定口径（R3）：
+- 展示名全局唯一（服务层校验 + 部分唯一索引兜底）；同一厂商允许多条凭据
+  （生产/测试等账号隔离）；
+- 配置行经 ``credential_id`` 显式绑定凭据，兼容性由厂商注册表
+  ``sync_provider_profile.capabilities`` 决定（见 ``credential_binding``）；
+- 被引用的凭据不可删除（``CredentialInUseError``，路由映射 409）。
+
+错误以 ``ValueError`` 抛出（foundation 不得依赖 Web 层），其中重名以
+``DuplicateCredentialNameError``、被引用以 ``CredentialInUseError`` 表达，
+由路由映射为 409。
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
 from datetime import datetime, timezone
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.ai_config.models.credential import Credential
-from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
-from foundation.domains.ai_config.models.llm_config import LLMConfig
-from foundation.domains.ai_config.models.rerank_config import RerankConfig
-from foundation.domains.ai_config.models.web_search_config import WebSearchConfig
 from foundation.domains.ai_config.schemas.req.credential_req import (
-    CredentialBindingsUpdateReq,
     CredentialCreateReq,
     CredentialRotationReq,
     CredentialUpdateReq,
 )
-from foundation.domains.ai_config.schemas.resp.credential_resp import (
-    CredentialBindingItem,
-    CredentialItem,
+from foundation.domains.ai_config.schemas.resp.credential_resp import CredentialItem
+from foundation.domains.ai_config.services.credential_binding import (
+    CredentialInUseError,
+    credential_usage,
 )
-from foundation.infra.secrets import encrypt_secret, mask_secret
+from foundation.infra.secrets import (
+    decrypt_secret,
+    encrypt_secret,
+    mask_secret,
+    try_decrypt,
+)
 
 logger = logging.getLogger(__name__)
-
-# 4 张配置表的引用槽位：config_type → (模型类, 展示名取值器, 表名)
-CONFIG_TABLES: dict[str, tuple[type, Callable[[object], str], str]] = {
-    "llm": (
-        LLMConfig,
-        lambda row: row.model_display_name or row.model_name,
-        "cfg_llm_config",
-    ),
-    "embedding": (
-        EmbeddingConfig,
-        lambda row: row.model_display_name or row.model_name,
-        "cfg_embedding_config",
-    ),
-    "rerank": (
-        RerankConfig,
-        lambda row: row.model_display_name or row.model_name,
-        "cfg_rerank_config",
-    ),
-    "web_search": (
-        WebSearchConfig,
-        lambda row: row.config_name,
-        "cfg_web_search_config",
-    ),
-}
 
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+class DuplicateCredentialNameError(ValueError):
+    """展示名已被占用（业务口径：名字全局唯一）。"""
+
+
+def _invalidate_engine_key_caches() -> None:
+    """凭据密钥变化后清空内嵌旧钥的适配器缓存（轮换/更新即刻生效）。"""
+    from foundation.engine.provider.credentials import invalidate_key_caches
+
+    invalidate_key_caches()
+
+
 class CredentialService:
-    """cfg_credential 服务层。"""
+    """ai_credentials 服务层。"""
 
     def __init__(self, session: AsyncSession):
         self.session = session
@@ -77,6 +72,19 @@ class CredentialService:
         if row is None or row.deleted_flag:
             return None
         return row
+
+    async def find_by_provider(self, provider: str) -> Credential | None:
+        """按厂商取最早一条有效凭据（迁移期运行时厂商兜底解析用；
+        R3 起同厂商可有多条，绑定解析不走此方法）。"""
+        stmt = (
+            select(Credential)
+            .where(
+                Credential.provider == provider,
+                Credential.deleted_flag == False,  # noqa: E712
+            )
+            .order_by(Credential.id)
+        )
+        return (await self.session.execute(stmt)).scalars().first()
 
     async def list(
         self,
@@ -88,7 +96,7 @@ class CredentialService:
         sort_specs: list[tuple[str, bool]] | None = None,
     ) -> tuple[list[Credential], int]:
         """分页 + 过滤 + 排序（默认 -created_at）。"""
-        stmt = select(Credential).where(Credential.deleted_flag == False)
+        stmt = select(Credential).where(Credential.deleted_flag == False)  # noqa: E712
         if provider:
             stmt = stmt.where(Credential.provider == provider)
         if credential_type:
@@ -109,36 +117,56 @@ class CredentialService:
         rows = (await self.session.execute(stmt)).scalars().all()
         return list(rows), int(total)
 
+    async def _ensure_name_free(self, name: str, *, exclude_id: int | None = None) -> None:
+        """校验展示名未被占用（软删行不占坑）；占用则抛 DuplicateCredentialNameError。"""
+        stmt = select(Credential).where(
+            Credential.name == name,
+            Credential.deleted_flag == False,  # noqa: E712
+        )
+        existing = (await self.session.execute(stmt)).scalars().first()
+        if existing is not None and existing.id != exclude_id:
+            raise DuplicateCredentialNameError(
+                f"凭据名「{name}」已存在（厂商 {existing.provider}），请换一个展示名"
+            )
+
     async def create(self, req: CredentialCreateReq) -> Credential:
-        """创建凭据：提交即加密（写后即焚）。"""
+        """创建凭据：展示名唯一，同厂商允许多条；提交即加密（写后即焚）。"""
+        await self._ensure_name_free(req.name)
         row = Credential(
             name=req.name,
             provider=req.provider,
             credential_type=req.credential_type,
+            endpoint=(req.endpoint or "").strip() or None,
             status="active",
         )
-        self._apply_secrets(row, req.api_key, req.access_key, req.secret_key)
+        self._apply_secrets(row, req.api_key, req.access_key, req.secret_key, req.username, req.password)
         self.session.add(row)
         await self.session.flush()
         await self.session.refresh(row)
+        _invalidate_engine_key_caches()
         return row
 
     async def update(self, row: Credential, req: CredentialUpdateReq) -> Credential:
-        """全量更新；密钥留空 = 不变。"""
+        """全量更新；密钥留空 = 不变；展示名唯一性校验。"""
+        if req.name != row.name:
+            await self._ensure_name_free(req.name, exclude_id=row.id)
         row.name = req.name
         row.provider = req.provider
         row.credential_type = req.credential_type
-        self._apply_secrets(row, req.api_key, req.access_key, req.secret_key)
+        row.endpoint = (req.endpoint or "").strip() or None
+        secrets_changed = self._apply_secrets(row, req.api_key, req.access_key, req.secret_key, req.username, req.password)
         await self.session.flush()
         await self.session.refresh(row)
+        if secrets_changed:
+            _invalidate_engine_key_caches()
         return row
 
     async def rotate(self, row: Credential, req: CredentialRotationReq) -> Credential:
         """密钥轮换：新密文覆盖写入，rotated_at 刷新，状态保持 active。"""
         if req.api_key and row.credential_type != "api_key":
-            raise ValueError("凭据类型为 ak_sk，不接受 api_key 轮换")
+            raise ValueError("凭据类型为 ak_sk/basic，不接受 api_key 轮换")
         if (req.access_key or req.secret_key) and row.credential_type != "ak_sk":
-            raise ValueError("凭据类型为 api_key，不接受 access_key/secret_key 轮换")
+            raise ValueError("凭据类型为 api_key/basic，不接受 access_key/secret_key 轮换")
         if req.api_key:
             row.api_key_cipher = encrypt_secret(req.api_key)
         if req.access_key:
@@ -148,110 +176,80 @@ class CredentialService:
         row.rotated_at = _utcnow()
         await self.session.flush()
         await self.session.refresh(row)
+        _invalidate_engine_key_caches()
         return row
 
-    async def delete(self, row: Credential) -> list[tuple[str, int]]:
-        """软删；仍被配置行引用时返回引用清单（路由转 409）。"""
-        refs = await self.find_references(row.id)
-        if refs:
-            return refs
+    async def delete(self, row: Credential) -> None:
+        """软删；被配置引用时拒绝（R3 删除保护，引用明细见 credential_usage）。"""
+        usage = await credential_usage(self.session, int(row.id))
+        if usage["total"] > 0:
+            names = "、".join(
+                f"{item['kind_label']}「{item['name']}」" for item in usage["items"][:5]
+            )
+            suffix = "等" if usage["total"] > 5 else ""
+            raise CredentialInUseError(
+                f"凭据「{row.name}」正被 {usage['total']} 个配置引用（{names}{suffix}），"
+                "请先在相关配置中改绑其他凭据后再删除"
+            )
         row.deleted_flag = True
         await self.session.flush()
-        return []
+        _invalidate_engine_key_caches()
 
-    # -------------------------------------------------------------- bindings
-    async def find_references(self, credential_id: int) -> list[tuple[str, int]]:
-        """4 张配置表中引用该凭据的（config_type, config_id）清单。"""
-        refs: list[tuple[str, int]] = []
-        for config_type, (model, _, _) in CONFIG_TABLES.items():
-            stmt = select(model.id).where(
-                model.credential_id == credential_id,
-                model.deleted_flag == False,
-            )
-            refs.extend((config_type, int(rid)) for rid in (await self.session.execute(stmt)).scalars())
-        return refs
-
-    async def bound_config_ids(self, credential_id: int) -> list[int]:
-        return sorted(rid for _, rid in await self.find_references(credential_id))
-
-    async def bindings(self, credential_id: int) -> list[CredentialBindingItem]:
-        """当前引用该凭据的槽位清单。"""
-        items: list[CredentialBindingItem] = []
-        for config_type in ("llm", "embedding", "rerank", "web_search"):
-            model, name_of, _ = CONFIG_TABLES[config_type]
-            stmt = select(model).where(
-                model.credential_id == credential_id,
-                model.deleted_flag == False,
-            )
-            for row in (await self.session.execute(stmt)).scalars():
-                items.append(
-                    CredentialBindingItem(
-                        config_type=config_type,
-                        config_id=int(row.id),
-                        config_name=name_of(row),
-                        credential_id=credential_id,
-                    )
-                )
-        items.sort(key=lambda item: (item.config_type, item.config_id))
-        return items
-
-    async def apply_bindings(self, req: CredentialBindingsUpdateReq) -> None:
-        """整体变更绑定：逐槽校验存在性后切换 credential_id FK。
-
-        校验失败抛 ValueError（由路由映射 404/422）。
-        """
-        for item in req.items:
-            if item.credential_id is not None:
-                target = await self.get(item.credential_id)
-                if target is None:
-                    raise ValueError(f"目标凭据不存在: {item.credential_id}")
-        for item in req.items:
-            config_type = item.config_type
-            if config_type not in CONFIG_TABLES:
-                raise ValueError(f"未知配置表: {config_type}")
-            model = CONFIG_TABLES[config_type][0]
-            config_row = await self.session.get(model, item.config_id)
-            if config_row is None or config_row.deleted_flag:
-                raise ValueError(f"{config_type} 配置行不存在: {item.config_id}")
-            config_row.credential_id = item.credential_id
-
-    async def unbind_stale_slots(self, credential_id: int, touched: set[tuple[str, int]]) -> int:
-        """整体切换口径：仍绑定该凭据、但未出现在请求体槽位中的配置行 → 解绑。"""
-        count = 0
-        for config_type, (model, _, _) in CONFIG_TABLES.items():
-            stmt = select(model).where(
-                model.credential_id == credential_id,
-                model.deleted_flag == False,
-            )
-            for row in (await self.session.execute(stmt)).scalars():
-                if (config_type, int(row.id)) not in touched:
-                    row.credential_id = None
-                    count += 1
-        return count
+    async def reveal(self, row: Credential) -> dict[str, str | None]:
+        """解密出明文（编辑页「小眼睛」查看原值的唯一入口）。"""
+        base: dict[str, str | None] = {"endpoint": row.endpoint}
+        if row.credential_type == "api_key":
+            return {
+                **base,
+                "api_key": decrypt_secret(row.api_key_cipher) if row.api_key_cipher else None,
+                "access_key": None,
+                "secret_key": None,
+                "username": None,
+                "password": None,
+            }
+        if row.credential_type == "basic":
+            return {
+                **base,
+                "api_key": None,
+                "access_key": None,
+                "secret_key": None,
+                "username": decrypt_secret(row.username_cipher) if row.username_cipher else None,
+                "password": decrypt_secret(row.password_cipher) if row.password_cipher else None,
+            }
+        return {
+            **base,
+            "api_key": None,
+            "access_key": try_decrypt(row.access_key_cipher),
+            "secret_key": try_decrypt(row.secret_key_cipher),
+            "username": None,
+            "password": None,
+        }
 
     # ----------------------------------------------------------------- masks
     @staticmethod
-    def to_item(row: Credential, bound_config_ids: list[int]) -> CredentialItem:
-        """凭据行 → 掩码出参（永不回显明文）。"""
+    def to_item(row: Credential) -> CredentialItem:
+        """凭据行 → 掩码出参（明文仅经 reveal 回显；endpoint 为非密钥明文直出）。"""
+        api_mask = ak_mask = sk_mask = username_mask = None
         if row.credential_type == "api_key":
             api_mask = mask_secret(row.api_key_cipher)
-            ak_mask = sk_mask = None
+        elif row.credential_type == "basic":
+            username_mask = mask_secret(row.username_cipher)
         else:
             ak_mask = mask_secret(row.access_key_cipher)
             sk_mask = mask_secret(row.secret_key_cipher)
-            api_mask = None
         return CredentialItem(
             id=row.id,
             name=row.name,
             provider=row.provider,
             credential_type=row.credential_type,
+            endpoint=row.endpoint,
             api_key_masked=api_mask,
             access_key_masked=ak_mask,
             secret_key_masked=sk_mask,
+            username_masked=username_mask,
             status=row.status,
             rotated_at=row.rotated_at,
             created_at=row.created_at,
-            bound_config_ids=bound_config_ids,
         )
 
     @staticmethod
@@ -260,13 +258,31 @@ class CredentialService:
         api_key: str | None,
         access_key: str | None,
         secret_key: str | None,
-    ) -> None:
-        """按类型校验并加密写入；留空（None/空串）= 不变。"""
+        username: str | None = None,
+        password: str | None = None,
+    ) -> bool:
+        """按类型校验并加密写入；留空（None/空串）= 不变。
+
+        返回是否有密钥发生变化（供调用方决定是否清适配器密钥缓存）。
+        """
+        changed = False
         if row.credential_type == "api_key":
             if not (row.api_key_cipher or (api_key or "").strip()):
                 raise ValueError("api_key 类型凭据必须提供 api_key 明文")
             if (api_key or "").strip():
                 row.api_key_cipher = encrypt_secret(api_key)
+                changed = True
+        elif row.credential_type == "basic":
+            if not (
+                row.username_cipher and row.password_cipher
+            ) and not ((username or "").strip() and (password or "").strip()):
+                raise ValueError("basic 类型凭据必须同时提供用户名与密码明文")
+            if (username or "").strip():
+                row.username_cipher = encrypt_secret(username)
+                changed = True
+            if (password or "").strip():
+                row.password_cipher = encrypt_secret(password)
+                changed = True
         else:
             if not (
                 row.access_key_cipher
@@ -275,5 +291,8 @@ class CredentialService:
                 raise ValueError("ak_sk 类型凭据必须同时提供 access_key 与 secret_key 明文")
             if (access_key or "").strip():
                 row.access_key_cipher = encrypt_secret(access_key)
+                changed = True
             if (secret_key or "").strip():
                 row.secret_key_cipher = encrypt_secret(secret_key)
+                changed = True
+        return changed

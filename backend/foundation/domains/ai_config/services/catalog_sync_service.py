@@ -1,12 +1,15 @@
 """同步目录服务：内置目录 → sync_model_catalog / sync_provider_profile。
 
-数据源为仓库内置目录（``foundation/engine/provider/data``，WeKnora
-对齐的 LiteLLM 风格模型清单），纯本地读取、无网络依赖：
+数据源为仓库内置目录（``foundation/engine/provider/data``；数据依据以
+厂商官方文档为核心，见该目录 README「目录维护」），纯本地读取、无网络依赖：
 
 - ``model_key`` 归一化为 ``provider/model``（provider 即目录 JSON 的一级键）；
 - 渠道字段同步直映射；``display_name`` 等本地列只写一次，再同步不覆盖；
 - 源中消失的条目标 ``deprecated`` 不删；纯通配家族条目（无固定 id）不入库；
-- 厂商档案与模型经 ``provider`` 关联，是系统内选择厂商/模型的唯一数据源。
+- 厂商档案与模型经 ``provider`` 关联，是系统内选择厂商/模型的唯一数据源；
+- 不常见厂商（``EXCLUDED_PROVIDERS``）连同其下属模型不参与同步；
+- 厂商档案按 provider 名称排序入库，display_name 国内厂商取中文、
+  国外厂商保留英文（generic 固定「自定义（OpenAI兼容）」）。
 """
 
 from __future__ import annotations
@@ -14,10 +17,11 @@ from __future__ import annotations
 import json
 import logging
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.ai_config.models.model_catalog import ModelCatalog
@@ -25,13 +29,33 @@ from foundation.domains.ai_config.models.provider_profile import ProviderProfile
 from foundation.domains.ai_config.schemas.resp.catalog_resp import (
     CatalogModelItem,
     CatalogProviderItem,
+    ProviderOptionItem,
+)
+from foundation.domains.ai_config.services.credential_connection_probe import (
+    describe_provider_test,
 )
 from foundation.engine.provider.catalog_service import normalize_model_type
 
 logger = logging.getLogger(__name__)
 
 _DATA_DIR = Path(__file__).resolve().parents[3] / "engine" / "provider" / "data"
-SYNC_SOURCE = "litellm_json"
+SYNC_SOURCE = "builtin_catalog"
+
+# 内置目录中不常见/不适合作内置选项的厂商：同步时整体排除（含其下属模型）。
+# 保留口径：generic + 国内主流厂商 + OpenAI/Anthropic/OpenRouter/Jina。
+EXCLUDED_PROVIDERS: frozenset[str] = frozenset({
+    "azure_openai",
+    "gemini",
+    "gpustack",
+    "modelscope",
+    "novita",
+    "nvidia",
+    "requesty",
+})
+
+# generic 本质是 OpenAI 兼容接入的兼容模式，显示名固定用中文文案。
+GENERIC_PROVIDER = "generic"
+GENERIC_DISPLAY_NAME = "自定义（OpenAI兼容）"
 
 # capability 筛选参数 → 目录快照布尔列（D5 口径的显式能力位）
 CAPABILITY_COLUMNS: dict[str, str] = {
@@ -40,13 +64,38 @@ CAPABILITY_COLUMNS: dict[str, str] = {
     "audio_input": "supports_audio_input",
 }
 
+# 厂商 model_types → 绑定能力（capabilities）的推导映射。
+# capabilities 是「配置 ↔ 凭据」绑定兼容性的唯一规则来源：
+# 厂商总能力 = model_types 推导（下表）∪ providers.json 条目的 capabilities 显式补充
+# （infra 厂商 model_types 为空、能力全靠显式声明；vllm/asr 不对应配置表，不推导）。
+MODEL_TYPE_TO_CAPABILITY: dict[str, str] = {
+    "chat": "llm",
+    "embedding": "embedding",
+    "rerank": "rerank",
+}
+BINDING_CAPABILITIES: tuple[str, ...] = ("llm", "embedding", "rerank", "vector", "websearch")
+
+
+def provider_capabilities(definition: dict[str, Any]) -> list[str]:
+    """厂商定义 → 能力声明（model_types 推导 ∪ 显式补充，稳定排序）。"""
+    derived = (
+        MODEL_TYPE_TO_CAPABILITY.get(str(mt))
+        for mt in definition.get("model_types") or []
+    )
+    merged = {c for c in derived if c} | set(definition.get("capabilities") or [])
+    return sorted(merged)
+
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+@lru_cache(maxsize=1)
 def _load_builtin_docs() -> tuple[dict[str, Any], dict[str, list[dict[str, Any]]]]:
-    """读取内置厂商定义与模型目录（纯本地 JSON，无网络）。"""
+    """读取内置厂商定义与模型目录（纯本地 JSON，无网络）。
+
+    进程内缓存：内置数据静态不变，返回值各调用方共享、只读不可改。
+    """
     with open(_DATA_DIR / "providers.json", encoding="utf-8") as f:
         providers_doc = json.load(f)
     with open(_DATA_DIR / "models.generated.json", encoding="utf-8") as f:
@@ -54,10 +103,28 @@ def _load_builtin_docs() -> tuple[dict[str, Any], dict[str, list[dict[str, Any]]
     return providers_doc.get("providers", {}), models_doc.get("providers", {})
 
 
-def _cost_per_1m(pricing_raw: dict[str, Any]) -> dict[str, Any] | None:
-    """原始计费快照 → $/1M 单源出参（用户决策 #5）。
+def _strip_excluded(doc: dict[str, Any]) -> dict[str, Any]:
+    """剔除不常见厂商（含其下属模型），口径同 ``EXCLUDED_PROVIDERS``。"""
+    return {key: value for key, value in doc.items() if key not in EXCLUDED_PROVIDERS}
 
-    口径判断：v < 0.001 视为 per-token（×1e6），否则已是 $/1M 直值。
+
+def _provider_display_name(provider_id: str, definition: dict[str, Any]) -> str:
+    """厂商显示名：国内厂商取 zh-CN 中文，国外厂商保留英文。
+
+    内置定义里国外厂商的 ``labels.zh-CN`` 与英文 ``label`` 相同，国内厂商
+    才有中文译名，故优先取 zh-CN 即满足口径；generic 走固定兼容模式文案。
+    """
+    if provider_id == GENERIC_PROVIDER:
+        return GENERIC_DISPLAY_NAME
+    zh = str((definition.get("labels") or {}).get("zh-CN") or "").strip()
+    return zh or str(definition.get("label") or "").strip() or provider_id
+
+
+def _cost_per_1m(pricing_raw: dict[str, Any]) -> dict[str, Any] | None:
+    """原始计费快照 → 原币 /1M 出参（用户决策 #5；currency 标注原币）。
+
+    口径判断：v < 0.001 视为 per-token（×1e6），否则已是 /1M 直值；
+    currency 缺省 USD，CNY 为厂商刊例原币（元/百万 tokens，不换算）。
     """
     cost = pricing_raw.get("cost")
     if not isinstance(cost, dict):
@@ -90,6 +157,7 @@ def _cost_per_1m(pricing_raw: dict[str, Any]) -> dict[str, Any] | None:
         "input_per_1m": converted,
         "output_per_1m": converted_out,
         "cache_read_per_1m": _conv("cache_read"),
+        "currency": str(cost.get("currency") or "USD").upper(),
     }
 
 
@@ -97,6 +165,10 @@ def to_catalog_item(row: ModelCatalog) -> CatalogModelItem:
     """目录快照行 → CatalogModel 出参。"""
     model_name = row.model_key.split("/", 1)[1] if "/" in row.model_key else row.model_key
     pricing_raw = row.pricing_raw or {}
+    # dimensions 单源为快照列 output_vector_sizes；旧数据无列表时回退单值默认维度
+    dimensions = row.output_vector_sizes
+    if dimensions is None and row.output_vector_size is not None:
+        dimensions = [row.output_vector_size]
     return CatalogModelItem(
         model_key=row.model_key,
         provider=row.provider,
@@ -109,6 +181,7 @@ def to_catalog_item(row: ModelCatalog) -> CatalogModelItem:
         context_window=row.context_window,
         max_output_tokens=row.max_output_tokens,
         dimension=row.output_vector_size,
+        dimensions=dimensions,
         cost=_cost_per_1m(pricing_raw),
         # 目录 `source` 出参为参数文档出处；快照表的 provenance 作为兜底
         source=str(pricing_raw.get("source") or row.source or ""),
@@ -132,6 +205,8 @@ class CatalogSyncService:
     async def sync_catalog(self) -> dict[str, int]:
         """执行一次目录同步（本地内置目录），返回统计。"""
         providers, catalog_doc = _load_builtin_docs()
+        providers = _strip_excluded(providers)
+        catalog_doc = _strip_excluded(catalog_doc)
         now = _utcnow()
         existing_rows = (
             (await self.session.execute(select(ModelCatalog))).scalars().all()
@@ -144,7 +219,7 @@ class CatalogSyncService:
         created = updated = deprecated = 0
         pattern_skipped = 0
 
-        for provider, entries in catalog_doc.items():
+        for provider, entries in sorted(catalog_doc.items()):
             for entry in entries:
                 if entry.get("deprecated"):
                     continue
@@ -205,6 +280,7 @@ class CatalogSyncService:
         row.context_window = entry.get("context_window")
         row.max_output_tokens = entry.get("max_output_tokens")
         row.output_vector_size = entry.get("dimension")
+        row.output_vector_sizes = entry.get("dimensions") or None
         row.input_modalities = entry.get("input") or ["text"]
         input_modalities = row.input_modalities
         row.supports_reasoning = bool(entry.get("reasoning"))
@@ -216,7 +292,13 @@ class CatalogSyncService:
 
     # ----------------------------------------------------------------- seed
     async def ensure_seeded(self) -> None:
-        """目录首灌：sync_model_catalog 为空时从内置目录导入（幂等）。"""
+        """目录首灌（幂等）：sync_model_catalog 为空时全量导入内置目录。
+
+        存量库（模型已有数据）则增量对齐：厂商档案刷新 display_name/
+        排除厂商下线、定向下线被排除厂商的存量模型，并按内置目录定向
+        刷新渠道字段（窗口/输出上限/模态/能力位/计费快照/维度列表等
+        纯同步列）——内置定义变更无需手动触发同步即生效。
+        """
         count = (
             await self.session.execute(
                 select(func.count()).select_from(ModelCatalog).where(
@@ -224,55 +306,132 @@ class CatalogSyncService:
                 )
             )
         ).scalar_one()
+        if count > 0:
+            # 历史版本的渠道同步标记统一归一到现名（幂等；manual 为本地自定义不受影响）
+            await self.session.execute(
+                update(ModelCatalog)
+                .where(ModelCatalog.source.not_in((SYNC_SOURCE, "manual")))
+                .values(source=SYNC_SOURCE)
+            )
         if count == 0:
             await self.sync_catalog()
+            return
+        await self.ensure_provider_profiles()
+        await self._deprecate_excluded_provider_models()
+        await self._refresh_channel_fields()
+
+    async def _refresh_channel_fields(self) -> None:
+        """存量行 → 内置目录定向刷新渠道字段（幂等）。
+
+        存量库不重跑全量同步（避免误弃用手工条目），但窗口/输出上限/
+        模态/能力位/计费快照（pricing_raw）/维度列表等纯同步列须随
+        内置定义刷新才能在启动后生效；本地列（display_name 等）与
+        生命周期（status）不在刷新范围。
+        """
+        _, catalog_doc = _load_builtin_docs()
+        catalog_doc = _strip_excluded(catalog_doc)
+        entries_by_key: dict[str, dict[str, Any]] = {}
+        for provider, entries in catalog_doc.items():
+            for entry in entries:
+                if entry.get("id") and not entry.get("deprecated"):
+                    entries_by_key[f"{provider}/{entry['id'].strip()}"] = entry
+        if not entries_by_key:
+            return
+        rows = (
+            (
+                await self.session.execute(
+                    select(ModelCatalog).where(
+                        ModelCatalog.model_key.in_(entries_by_key),
+                        ModelCatalog.deleted_flag == False,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for row in rows:
+            self._apply_entry(row, entries_by_key[row.model_key])
+        await self.session.flush()
+
+    async def _deprecate_excluded_provider_models(self) -> None:
+        """被排除厂商的存量活跃模型 → deprecated（不删行）。"""
+        await self.session.execute(
+            update(ModelCatalog)
+            .where(
+                ModelCatalog.provider.in_(EXCLUDED_PROVIDERS),
+                ModelCatalog.status == "active",
+                ModelCatalog.deleted_flag == False,
+            )
+            .values(status="deprecated")
+        )
 
     async def ensure_provider_profiles(
         self, providers: dict[str, Any] | None = None
     ) -> None:
-        """sync_provider_profile 首灌（为空时从内置厂商定义写入）。"""
-        count = (
-            await self.session.execute(
-                select(func.count()).select_from(ProviderProfile).where(
-                    ProviderProfile.deleted_flag == False
-                )
-            )
-        ).scalar_one()
-        if count > 0:
-            return
+        """sync_provider_profile 增量对齐内置厂商定义（幂等，非仅首灌）。
+
+        - 按 provider 名称排序入库；
+        - display_name 国内厂商取中文、国外厂商保留英文，generic 固定
+          「自定义（OpenAI兼容）」；其余字段随内置定义刷新（纯同步表）；
+        - 内置定义中消失（含被排除）的活跃档案 → 标 deprecated 不删行。
+        """
         if providers is None:
             providers, _ = _load_builtin_docs()
-        for provider_id, definition in providers.items():
-            profile = ProviderProfile(
-                provider=provider_id,
-                display_name=definition.get("label") or provider_id,
-                api_base=next(
-                    (url for url in definition.get("default_base_urls", {}).values() if url),
-                    None,
-                ),
-                docs_url=definition.get("website") or None,
-                env_keys=(
-                    [definition["api_key_env_default"]]
-                    if definition.get("api_key_env_default")
-                    else None
-                ),
-                icon=f"{provider_id}.svg",
-                provider_profile={
-                    "labels": definition.get("labels", {}),
-                    "description": definition.get("description", ""),
-                    "model_types": definition.get("model_types", []),
-                    "default_base_urls": definition.get("default_base_urls", {}),
-                    "requires_auth": definition.get("requires_auth", True),
-                    "auth": definition.get("auth", "bearer"),
-                    "api_key_env_default": definition.get("api_key_env_default", ""),
-                    "extra_fields": definition.get("extra_fields", []),
-                    "order": definition.get("order", 99),
-                },
-                status="active",
-                synced_at=_utcnow(),
+            providers = _strip_excluded(providers)
+        existing: dict[str, ProviderProfile] = {
+            row.provider: row
+            for row in (
+                await self.session.execute(
+                    select(ProviderProfile).where(
+                        ProviderProfile.deleted_flag == False
+                    )
+                )
             )
-            self.session.add(profile)
+            .scalars()
+            .all()
+        }
+        now = _utcnow()
+        for provider_id, definition in sorted(providers.items()):
+            row = existing.get(provider_id)
+            if row is None:
+                row = ProviderProfile(provider=provider_id)
+                self.session.add(row)
+            self._apply_profile(row, definition)
+            row.synced_at = now
+        # 内置定义中消失的活跃档案 → deprecated（不删行）
+        for provider_id, row in existing.items():
+            if provider_id not in providers and row.status == "active":
+                row.status = "deprecated"
         await self.session.flush()
+
+    @staticmethod
+    def _apply_profile(row: ProviderProfile, definition: dict[str, Any]) -> None:
+        """内置厂商定义 → 档案字段（同步数据，随定义刷新）。"""
+        row.display_name = _provider_display_name(row.provider, definition)
+        row.api_base = next(
+            (url for url in definition.get("default_base_urls", {}).values() if url),
+            None,
+        )
+        row.docs_url = definition.get("website") or None
+        row.env_keys = (
+            [definition["api_key_env_default"]]
+            if definition.get("api_key_env_default")
+            else None
+        )
+        row.capabilities = provider_capabilities(definition)
+        row.icon = f"{row.provider}.svg"
+        row.provider_profile = {
+            "labels": definition.get("labels", {}),
+            "description": definition.get("description", ""),
+            "model_types": definition.get("model_types", []),
+            "default_base_urls": definition.get("default_base_urls", {}),
+            "requires_auth": definition.get("requires_auth", True),
+            "auth": definition.get("auth", "bearer"),
+            "api_key_env_default": definition.get("api_key_env_default", ""),
+            "extra_fields": definition.get("extra_fields", []),
+            "order": definition.get("order", 99),
+        }
+        row.status = "active"
 
     # --------------------------------------------------------------- queries
     async def model_count(self) -> int:
@@ -365,6 +524,54 @@ class CatalogSyncService:
                     icon_url=f"/api/v1/models/providers/{profile.provider}/icon",
                     model_types=model_types,
                     models=[to_catalog_item(row) for row in rows],
+                )
+            )
+        return items
+
+    async def list_provider_options(
+        self, capability: str | None = None
+    ) -> list[ProviderOptionItem]:
+        """厂商选项（轻量，无模型清单）：凭据建档 / 配置绑定凭据下拉的数据源。
+
+        capability 给定时只返回该能力下可用的厂商（如 websearch →
+        tavily/serpapi/bing/zhipu/aliyun）。requires_auth / auth 取自
+        providers.json 原始定义（存于 provider_profile JSONB）。
+        """
+        await self.ensure_provider_profiles()
+        rows = (
+            (
+                await self.session.execute(
+                    select(ProviderProfile)
+                    .where(
+                        ProviderProfile.deleted_flag == False,  # noqa: E712
+                        ProviderProfile.status == "active",
+                    )
+                    .order_by(ProviderProfile.provider)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        items: list[ProviderOptionItem] = []
+        for row in rows:
+            capabilities = row.capabilities or []
+            if capability and capability not in capabilities:
+                continue
+            extra = row.provider_profile or {}
+            # 认证方式(auth: bearer/api_key) → 凭据形态(credential_type) 的口径映射
+            auth = str(extra.get("auth") or "bearer")
+            test_support = describe_provider_test(row.provider)
+            items.append(
+                ProviderOptionItem(
+                    value=row.provider,
+                    label=row.display_name or row.provider,
+                    capabilities=capabilities,
+                    requires_auth=bool(extra.get("requires_auth", True)),
+                    default_credential_type="api_key" if auth in ("bearer", "api_key") else auth,
+                    icon_url=f"/api/v1/models/providers/{row.provider}/icon",
+                    credential_test_supported=test_support.supported,
+                    credential_test_requires_endpoint=test_support.requires_endpoint,
+                    credential_test_note=test_support.note,
                 )
             )
         return items

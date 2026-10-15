@@ -20,10 +20,7 @@ test('新建 LLM 配置：目录选择 → 保存 → 列表出现新行', async
     // 目录（厂商 + 模型）
     { url: '/api/v1/models/providers', json: [fixtures.catalogProvider()] },
     { url: '/api/v1/vector/stores/types', json: [] },
-    { url: '/api/v1/models', json: pageOf([{ id: 'openai/gpt-4o-mini', name: 'gpt-4o-mini', model_key: 'openai/gpt-4o-mini', provider: 'openai', mode: 'llm', source: 'litellm', cost: { input_per_1m: 2.5, output_per_1m: 10, cache_read_per_1m: 1.25 } }]) },
-    // 凭据（保存前置校验必选）
-    { url: '/api/v1/credentials', json: { items: [{ id: 5, name: 'OpenAI Key', provider: 'openai', credential_type: 'api_key', api_key_masked: 'sk-***', status: 'active', created_at: '' }], total: 1, page: 1, size: 100 } },
-    { url: /\/api\/v1\/credentials\/\d+\/bindings/, json: { credential_id: 5, items: [] } },
+    { url: '/api/v1/models', json: pageOf([{ id: 'openai/gpt-4o-mini', name: 'gpt-4o-mini', model_key: 'openai/gpt-4o-mini', provider: 'openai', mode: 'llm', source: 'builtin_catalog', cost: { input_per_1m: 2.5, output_per_1m: 10, cache_read_per_1m: 1.25 } }]) },
   ])
   // 连接测试（保存前自动触发）+ 创建 mutation
   await page.route('**/api/v1/llm/configs', async (route) => {
@@ -47,9 +44,10 @@ test('新建 LLM 配置：目录选择 → 保存 → 列表出现新行', async
 
   // 抽屉表单
   await page.fill('input[placeholder="如：OpenAI 生产主力"]', 'GPT-4o mini E2E')
-  // CatalogPicker：显式选中目录模型（mock 目录返回 openai/gpt-4o-mini）+ 选择凭据
-  await page.selectOption('[aria-label="从目录选择大模型（仅展示模型名）"]', 'openai/gpt-4o-mini')
-  await page.selectOption('[aria-label="凭据"]', { label: 'OpenAI Key' })
+  // CatalogPicker（ProviderCombobox 弹层下拉）：点开触发器 → 选中目录模型
+  //（mock 目录返回 openai/gpt-4o-mini）；凭据按厂商自动匹配，无需选择
+  await page.getByRole('button', { name: '从目录选择大模型（仅展示模型名）' }).click()
+  await page.getByRole('option', { name: /gpt-4o-mini/ }).click()
   await page.getByRole('button', { name: '测试并保存' }).click()
 
   // 保存成功 toast + 列表出现新行

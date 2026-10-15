@@ -30,9 +30,9 @@ _BUILTIN_DESCRIPTION = "默认向量数据库：本服务启动连接的 Postgre
 
 
 def _parse_pg_parameters(parameters: Any) -> dict[str, Any]:
-    """cfg_vector_database.parameters（list[dict]）→ 连接参数字典，空值回退 default。
+    """ai_vector_databases.parameters（list[dict]）→ 连接参数字典，空值回退 default。
 
-    与运行时 collection_pipeline_service._get_strategy 的解析口径一致，
+    与运行时装配 ``vector_runtime.build_vector_config`` 的解析口径一致，
     保证启动探测连接的库 == 之后集合管理实际操作的库。
     """
     if isinstance(parameters, dict):

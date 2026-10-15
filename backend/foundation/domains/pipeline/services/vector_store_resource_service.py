@@ -3,6 +3,7 @@ import logging
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from foundation.domains.ai_config.api import build_vector_config
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.engine.provider.vector.base import (
     VectorDataListResponse,
@@ -36,18 +37,8 @@ class VectorDataManageService:
         if not vector_db.enable:
             raise ValueError(f"向量数据库 {provider}/{vector_db_name} 未启用")
 
-        # 转换 parameters 列表为字典
-        config = {}
-        if isinstance(vector_db.parameters, list):
-            for param in vector_db.parameters:
-                name = param.get("name")
-                value = param.get("value")
-                if value is None or value == "":
-                    value = param.get("default")
-                if name:
-                    config[name] = value
-        else:
-            config = vector_db.parameters
+        # parameters 键值 + credential_id（敏感参数由策略经凭据链解密）
+        config = build_vector_config(vector_db)
 
         return VectorStoreStrategyFactory.get_strategy(vector_db_name, config)
 

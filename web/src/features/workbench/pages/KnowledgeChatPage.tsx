@@ -87,11 +87,12 @@ export function Component() {
         .map((c) => ({
           key: `${c.provider}/${c.model_name}`,
           label: c.model_display_name || c.model_name,
+          provider: c.provider,
         })),
     [llmQuery.data],
   )
 
-  // ── Composer 运行时选择（默认取当前模版 / 第一个可用模型） ──
+  // ── Composer 运行时选择（默认取当前预设 / 第一个可用模型） ──
   const [presetId, setPresetId] = useState<number | undefined>(undefined)
   const [modelKey, setModelKey] = useState<string | undefined>(undefined)
   const [effort, setEffort] = useState<ReasoningEffort>('off')
@@ -138,7 +139,7 @@ export function Component() {
   }, [models, modelKey])
 
   const currentPreset: Preset | undefined = presets.find((p) => p.id === presetId)
-  // 模板 kb_filter 能力约束：过滤可选知识库（请求侧后端仍权威校验）
+  // 预设 kb_filter 能力约束：过滤可选知识库（请求侧后端仍权威校验）
   const filter = currentPreset?.kb_filter ?? null
   const selectableKbs = useMemo(() => {
     const anyOf = filter?.any_of ?? []
@@ -546,7 +547,7 @@ export function Component() {
               <Download className="ic-sm ic" />
               导出
             </button>
-            <a className="btn ghost icon" href="/workbench/presets" title="问答模板管理" aria-label="问答模板管理">
+            <a className="btn ghost icon" href="/system/agent-presets" title="Agent 预设管理" aria-label="Agent 预设管理">
               <Settings2 className="ic" />
             </a>
             <button type="button" className="btn ghost icon" title="Light / Dark" aria-label="切换主题" onClick={toggleTheme}>

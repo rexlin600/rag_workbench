@@ -21,9 +21,10 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
+from foundation.infra.settings.jobs import EVAL_WORKER_POLL_INTERVAL
 from foundation.services.worker_loop import WorkerLoop
 
-POLL_INTERVAL = float(os.getenv("EVAL_WORKER_POLL_INTERVAL", "2"))
+POLL_INTERVAL = EVAL_WORKER_POLL_INTERVAL
 # 同一 worker 只执行一个评测 run。
 CONCURRENCY = 1
 HEARTBEAT_INTERVAL = 15.0

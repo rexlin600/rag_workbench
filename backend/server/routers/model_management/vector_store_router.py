@@ -1,7 +1,7 @@
 """向量存储配置管理路由（model_management 域 · 目标契约路径 /vector/stores）。
 
 行为来源：``server/routers_legacy/ai_config/vector_database_router.py``：
-- 类型目录（WeKnora 兼容契约）与真实连接探针原样保留；
+- 类型目录与真实连接探针原样保留；
 - 创建时内置库（PostgreSQL）拦截、已剔除类型（Chroma）拦截、目录白名单校验；
 - (provider, vector_db_name) 唯一键被软删行占用时复活为最新配置，活跃重名 409；
 - 列表过滤已剔除类型的历史配置行并修正 total；
@@ -55,6 +55,10 @@ class VectorDatabaseCreateReq(BaseModel):
     parameters: list[dict[str, Any]] = []
     enable: bool = True
     hybrid_support: str = "none"
+    credential_id: int | None = Field(
+        default=None,
+        description="绑定凭据 ID（需鉴权厂商必选；本地/免鉴权可空）",
+    )
 
 
 class VectorStoreView(BaseModel):
@@ -87,7 +91,7 @@ class VectorStorePage(Page[VectorStoreView]):
 
 
 class VectorStoreType(BaseModel):
-    """向量数据库类型目录条目（WeKnora 兼容契约）。"""
+    """向量数据库类型目录条目。"""
 
     model_config = ConfigDict(extra="allow")
 
@@ -98,10 +102,17 @@ class VectorStoreType(BaseModel):
 
 
 class VectorStoreConnectionTestReq(BaseModel):
-    """连接测试请求：type 为类型目录标识，parameters 为连接参数键值对。"""
+    """连接测试请求：type 为类型目录标识，parameters 为连接参数键值对。
+
+    敏感参数（账号/密码、API Key）不在 parameters 中传输，经 credential_id
+    由服务端解密后合并进探针参数——请求体不出现明文密钥。
+    """
 
     type: str = Field(max_length=64)
     parameters: dict[str, Any] = {}
+    credential_id: int | None = Field(
+        default=None, description="绑定凭据 ID：服务端解析敏感参数后探测"
+    )
 
 
 def _view(db) -> VectorStoreView:
@@ -129,9 +140,29 @@ async def test_vector_store_connection_endpoint(
 ):
     """按类型做真实可达性探测：PostgreSQL 额外校验 pgvector 扩展，Milvus 走 pymilvus 真连接。"""
     started = time.perf_counter()
-    ok, message = _vs_store_probes.test_vector_store_connection(data.type, data.parameters)
+    params = _merge_credential_params(data.credential_id, data.parameters)
+    ok, message = _vs_store_probes.test_vector_store_connection(data.type, params)
     latency_ms = int((time.perf_counter() - started) * 1000)
     return ConnectionTestResult(ok=ok, message=message, latency_ms=latency_ms)
+
+
+def _merge_credential_params(
+    credential_id: int | None, parameters: dict[str, Any]
+) -> dict[str, Any]:
+    """凭据链解析敏感参数并合并进探针参数（优先级与运行时策略一致：凭据优先）。
+
+    未绑定或凭据不可用时原样返回 parameters，探针按缺凭据口径报错。
+    """
+    if not credential_id:
+        return parameters or {}
+    from foundation.engine.provider.credentials import resolve_runtime_credential
+
+    cred = resolve_runtime_credential({"credential_id": credential_id}) or {}
+    merged = dict(parameters or {})
+    for key in ("api_key", "username", "password", "endpoint"):
+        if cred.get(key):
+            merged[key] = cred[key]
+    return merged
 
 
 @router.get("", operation_id="listVectorStores", response_model=VectorStorePage,

@@ -12,6 +12,9 @@ from foundation.domains.ai_config.models.web_search_config import WebSearchConfi
 from foundation.domains.ai_config.repository.web_search_config import (
     WebSearchConfigRepository,
 )
+from foundation.domains.ai_config.services.credential_binding import (
+    validate_credential_binding,
+)
 from foundation.domains.qa.services.qa_config_resolver import invalidate_qa_config_cache
 
 logger = logging.getLogger(__name__)
@@ -19,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 class WebSearchConfigCRUDService:
     def __init__(self, session: AsyncSession):
+        self.session = session
         self.repo = WebSearchConfigRepository(session)
 
     @staticmethod
@@ -33,6 +37,9 @@ class WebSearchConfigCRUDService:
         return await self.repo.get_by_id(config_id)
 
     async def create(self, data: dict[str, Any]) -> WebSearchConfig:
+        await validate_credential_binding(
+            self.session, "websearch", data.get("credential_id"), data.get("provider")
+        )
         config = await self.repo.add(WebSearchConfig(**data))
         self._invalidate_runtime_caches()
         return config
@@ -41,6 +48,12 @@ class WebSearchConfigCRUDService:
         config = await self.repo.get_by_id(config_id)
         if not config:
             return None
+        await validate_credential_binding(
+            self.session,
+            "websearch",
+            data.get("credential_id", config.credential_id),
+            data.get("provider", config.provider),
+        )
         config = await self.repo.update_fields(config, data)
         self._invalidate_runtime_caches()
         return config

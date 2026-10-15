@@ -39,11 +39,14 @@ class WebSearchConfigCreateReq(BaseModel):
     provider: str = Field(max_length=64)
     provider_display_name: str = Field(max_length=128)
     config_name: str = Field(max_length=256)
-    api_key_env: str = Field(max_length=128)
     base_url: str | None = None
     parameters: dict[str, Any] = {}
     is_enabled: bool = True
     description: str | None = None
+    credential_id: int | None = Field(
+        default=None,
+        description="绑定凭据 ID（ai_credentials.id；需鉴权厂商必选）",
+    )
 
 
 class WebSearchConfigView(BaseModel):
@@ -54,7 +57,6 @@ class WebSearchConfigView(BaseModel):
     provider: str
     provider_display_name: str
     config_name: str
-    api_key_env: str
     base_url: str | None = None
     parameters: dict[str, Any] = {}
     is_enabled: bool = True

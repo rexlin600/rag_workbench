@@ -341,6 +341,9 @@
           },
           "422": {
             "$ref": "#/components/responses/ValidationError"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           }
         },
         "x-contract-status": "proposed",
@@ -381,6 +384,9 @@
           },
           "422": {
             "$ref": "#/components/responses/ValidationError"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           }
         },
         "x-contract-status": "proposed",
@@ -401,7 +407,7 @@
       },
       "delete": {
         "operationId": "deleteCredential",
-        "summary": "删除凭据（仍被配置行引用时 409，先解绑）",
+        "summary": "删除凭据（软删；业务按厂商自动匹配，无引用检查）",
         "tags": [
           "model_management"
         ],
@@ -412,11 +418,18 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
           "422": {
             "$ref": "#/components/responses/ValidationError"
+          },
+          "409": {
+            "description": "凭据正被配置引用，无法删除（code=credential_in_use，detail 含引用清单）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "x-contract-status": "proposed",
@@ -523,100 +536,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Credential"
-                }
-              }
-            }
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationError"
-          }
-        },
-        "x-contract-status": "proposed",
-        "x-source": "方案 B §7.3 前端联调 P0 规格；J1 待签收",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "description": "资源 ID",
-            "schema": {
-              "type": "integer",
-              "minimum": 1
-            }
-          }
-        ],
-        "x-contract-group": "G2 · 凭据库"
-      }
-    },
-    "/credentials/{id}/bindings": {
-      "get": {
-        "operationId": "getCredentialBindings",
-        "summary": "查看绑定关系（被 4 张配置表引用的槽位清单）",
-        "description": "表结构见方案 B §2.5.1 cfg_credential；对应 credentials 绑定面板。",
-        "tags": [
-          "model_management"
-        ],
-        "responses": {
-          "200": {
-            "description": "绑定关系清单",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CredentialBindings"
-                }
-              }
-            }
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationError"
-          }
-        },
-        "x-contract-status": "proposed",
-        "x-source": "方案 B §7.3 前端联调 P0 规格；J1 待签收",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "description": "资源 ID",
-            "schema": {
-              "type": "integer",
-              "minimum": 1
-            }
-          }
-        ],
-        "x-contract-group": "G2 · 凭据库"
-      },
-      "put": {
-        "operationId": "updateCredentialBindings",
-        "summary": "整体变更绑定关系（切换配置行的 credential_id FK）",
-        "description": "整表提交：以请求体为准整体切换；对应 model-configs 抽屉凭据选择器。",
-        "tags": [
-          "model_management"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CredentialBindingsUpdate"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "变更后的绑定关系清单",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CredentialBindings"
                 }
               }
             }
@@ -782,14 +701,14 @@
     "/qa/presets": {
       "get": {
         "operationId": "listPresets",
-        "summary": "问答模版列表（行即全量四节配置；只读端点 /qa/config/presets 保留兼容）",
-        "description": "对应 qa-presets 模版卡片。非分页：一次性返回全量（沿袭现 /qa/config/presets 只读全量口径）。",
+        "summary": "Agent 预设列表（行即完整问答链路配置；只读端点 /qa/config/presets 保留兼容）",
+        "description": "对应 Agent 预设卡片。非分页：一次性返回全量（沿袭现 /qa/config/presets 只读全量口径）。",
         "tags": [
           "qa"
         ],
         "responses": {
           "200": {
-            "description": "模版全量列表",
+            "description": "Agent 预设全量列表",
             "content": {
               "application/json": {
                 "schema": {
@@ -807,11 +726,11 @@
         },
         "x-contract-status": "proposed",
         "x-source": "方案 B §7.3 前端联调 P0 规格；J1 待签收",
-        "x-contract-group": "G5 · 问答模版"
+        "x-contract-group": "G5 · Agent 预设"
       },
       "post": {
         "operationId": "createPreset",
-        "summary": "创建模版（基本信息 / 知识库 / 检索 / 上下文四节）",
+        "summary": "创建 Agent 预设（意图 / 规划 / 召回 / 检索模式 / 重排 / 上下文）",
         "tags": [
           "qa"
         ],
@@ -827,7 +746,7 @@
         },
         "responses": {
           "200": {
-            "description": "创建成功，返回模版",
+            "description": "创建成功，返回 Agent 预设",
             "content": {
               "application/json": {
                 "schema": {
@@ -842,19 +761,19 @@
         },
         "x-contract-status": "proposed",
         "x-source": "方案 B §7.3 前端联调 P0 规格；J1 待签收",
-        "x-contract-group": "G5 · 问答模版"
+        "x-contract-group": "G5 · Agent 预设"
       }
     },
     "/qa/presets/{id}": {
       "get": {
         "operationId": "getPreset",
-        "summary": "模版详情（编辑抽屉回填）",
+        "summary": "Agent 预设详情（编辑抽屉回填）",
         "tags": [
           "qa"
         ],
         "responses": {
           "200": {
-            "description": "模版详情",
+            "description": "Agent 预设详情",
             "content": {
               "application/json": {
                 "schema": {
@@ -884,11 +803,11 @@
             }
           }
         ],
-        "x-contract-group": "G5 · 问答模版"
+        "x-contract-group": "G5 · Agent 预设"
       },
       "put": {
         "operationId": "updatePreset",
-        "summary": "更新模版（四节全量提交）",
+        "summary": "全量更新 Agent 预设",
         "tags": [
           "qa"
         ],
@@ -904,7 +823,7 @@
         },
         "responses": {
           "200": {
-            "description": "更新成功，返回模版",
+            "description": "更新成功，返回 Agent 预设",
             "content": {
               "application/json": {
                 "schema": {
@@ -934,11 +853,11 @@
             }
           }
         ],
-        "x-contract-group": "G5 · 问答模版"
+        "x-contract-group": "G5 · Agent 预设"
       },
       "patch": {
         "operationId": "patchPreset",
-        "summary": "部分更新模版（含 is_current 当前模版切换，N2）",
+        "summary": "部分更新 Agent 预设（含 is_current 默认预设切换，N2）",
         "tags": [
           "qa"
         ],
@@ -954,7 +873,7 @@
         },
         "responses": {
           "200": {
-            "description": "更新成功，返回模版（is_current 切换为幂等切换：原当前行自动回退）",
+            "description": "更新成功，返回 Agent 预设（is_current 切换为幂等切换：原默认行自动回退）",
             "content": {
               "application/json": {
                 "schema": {
@@ -984,11 +903,11 @@
             }
           }
         ],
-        "x-contract-group": "G5 · 问答模版"
+        "x-contract-group": "G5 · Agent 预设"
       },
       "delete": {
         "operationId": "deletePreset",
-        "summary": "删除模版（删除 is_current 行自动回退系统默认）",
+        "summary": "删除 Agent 预设（删除 is_current 行自动回退系统默认）",
         "tags": [
           "qa"
         ],
@@ -1017,7 +936,7 @@
             }
           }
         ],
-        "x-contract-group": "G5 · 问答模版"
+        "x-contract-group": "G5 · Agent 预设"
       }
     },
     "/system/middleware": {
@@ -1282,6 +1201,43 @@
         ]
       }
     },
+    "/models/providers/{provider_id}/icon": {
+      "get": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "getModelProviderIcon",
+        "summary": "厂商标识图标（SVG，未知厂商回退通用图标）",
+        "x-contract-status": "proposed",
+        "responses": {
+          "200": {
+            "description": "SVG 图标",
+            "content": {
+              "image/svg+xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-source": "server/routers/model_management/catalog_router.py getModelProviderIcon + data/icons/*.svg",
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "厂商标识（providers.json 规范 slug，如 openai / aliyun / milvus）"
+          }
+        ]
+      }
+    },
     "/llm/configs": {
       "get": {
         "tags": [
@@ -1514,7 +1470,7 @@
           "model_management"
         ],
         "operationId": "setLlmConfigStatus",
-        "summary": "configs状态更新",
+        "summary": "configs状态更新（禁用被业务引用的模型 → 409，detail.references 列出占用位置）",
         "x-contract-status": "proposed",
         "parameters": [
           {
@@ -1550,9 +1506,19 @@
           },
           "default": {
             "$ref": "#/components/responses/ValidationError"
+          },
+          "409": {
+            "description": "模型仍被业务引用（问答默认配置 / Agent 预设），替换后重试；detail.references 为 ModelReferenceItem[]",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
-        "x-source": "backend/server/routers/ai_config/*_config_router.py + 方案 B §7.2 N2 (LLM)；enable/disable 合并"
+        "x-source": "backend/server/routers/ai_config/*_config_router.py + 方案 B §7.2 N2 (LLM)；enable/disable 合并 + 模型启停引用拦截（model_reference_service）"
       }
     },
     "/llm/configs/{id}/connection-tests": {
@@ -1574,6 +1540,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LLMConfigConnectionTestReq"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "成功",
@@ -4961,6 +4937,21 @@
           },
           {
             "$ref": "#/components/parameters/Size"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "题目状态筛选（all 全部 / valid 有效 / invalid 无效；无效题运行评测时跳过）",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "valid",
+                "invalid"
+              ],
+              "default": "all"
+            }
           }
         ],
         "responses": {
@@ -5252,7 +5243,19 @@
             "$ref": "#/components/parameters/Page"
           },
           {
-            "$ref": "#/components/parameters/Size"
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "description": "每页条数（1-200；case 下钻大页）",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 20
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Sort"
           }
         ],
         "responses": {
@@ -5271,6 +5274,52 @@
           }
         },
         "x-source": "EvalRunItemResp + 总览 §5.3 分页"
+      }
+    },
+    "/eval/runs/{run_id}/items/{item_id}": {
+      "get": {
+        "tags": [
+          "eval"
+        ],
+        "operationId": "getEvalRunItem",
+        "summary": "单题评测详情",
+        "x-contract-status": "proposed",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalRunItemDetailResp"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-source": "eval_run_router.py get_run_item；列表轻量化，命中分块/链路追踪由本操作按需下发"
       }
     },
     "/eval/runs/{run_id}/retries": {
@@ -5579,6 +5628,1355 @@
             }
           }
         }
+      }
+    },
+    "/credentials/{id}/reveal": {
+      "get": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "revealCredential",
+        "summary": "查看凭据明文（编辑页「小眼睛」解码查看原值）",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "凭据 ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "解密后的凭据明文",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialReveal"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "description": "按凭据类型解密回显原值（api_key 或 access_key + secret_key）；对应 credentials 编辑弹窗「小眼睛」。",
+        "x-contract-status": "proposed",
+        "x-contract-group": "G2 · 凭据库"
+      }
+    },
+    "/models/providers/options": {
+      "get": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "listProviderOptions",
+        "summary": "厂商选项（轻量，无模型清单）：凭据建档/绑定下拉数据源",
+        "parameters": [
+          {
+            "name": "capability",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "llm",
+                "embedding",
+                "rerank",
+                "vector",
+                "websearch"
+              ]
+            },
+            "description": "能力过滤，只返回声明该能力的厂商"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "厂商选项列表（value/label/capabilities/requires_auth/default_credential_type/icon_url）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProviderOption"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误体",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/credentials/bindable": {
+      "get": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "listBindableCredentials",
+        "summary": "可绑定凭据候选（配置绑定凭据下拉的数据源；掩码返回）",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "llm",
+                "embedding",
+                "rerank",
+                "websearch",
+                "vector"
+              ]
+            },
+            "description": "配置类型"
+          },
+          {
+            "name": "provider",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "配置行厂商（给定时按同厂商别名组过滤）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "兼容凭据列表（active + 同厂商 + 注册表能力含 kind）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Credential"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "统一错误体",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/credentials/{id}/usage": {
+      "get": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "getCredentialUsage",
+        "summary": "凭据引用反查（跨配置表统计引用；删除保护与引用展示共用）",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "引用明细（total + items[{kind,kind_label,config_id,name}]）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialUsage"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "统一错误体",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "统一错误体",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/knowledge-bases": {
+      "get": {
+        "tags": [
+          "pipeline"
+        ],
+        "summary": "List Knowledge Bases",
+        "operationId": "listKnowledgeBases",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/KnowledgeBaseView"
+                  },
+                  "type": "array",
+                  "title": "Response Listknowledgebases"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "pipeline"
+        ],
+        "summary": "Create Knowledge Base",
+        "operationId": "createKnowledgeBase",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgeBaseCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeBaseView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/knowledge-bases/{kb_id}": {
+      "get": {
+        "tags": [
+          "pipeline"
+        ],
+        "summary": "Get Knowledge Base",
+        "operationId": "getKnowledgeBase",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Kb Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeBaseView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "pipeline"
+        ],
+        "summary": "Update Knowledge Base",
+        "description": "业务信息（名称/描述）可编辑；数据契约（运行时绑定）不在本接口。",
+        "operationId": "updateKnowledgeBase",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Kb Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgeBaseUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeBaseView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/knowledge-bases/{kb_id}/graph-runtime": {
+      "post": {
+        "tags": [
+          "pipeline"
+        ],
+        "summary": "Bind Graph Runtime",
+        "description": "启用图谱：绑定已发布图谱运行时并生成稳定图命名空间。",
+        "operationId": "bindKnowledgeBaseGraphRuntime",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Kb Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgeBaseGraphBindRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeBaseView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/knowledge-bases/{kb_id}/runtime": {
+      "get": {
+        "tags": [
+          "pipeline"
+        ],
+        "summary": "Get Knowledge Base Runtime",
+        "description": "运行时与资源详情：绑定版本、角色资源（业务名+状态）、能力校验、主 Collection。",
+        "operationId": "getKnowledgeBaseRuntime",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Kb Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Getknowledgebaseruntime"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/runtime-profiles": {
+      "get": {
+        "tags": [
+          "pipeline"
+        ],
+        "summary": "List Runtime Profiles",
+        "operationId": "listRuntimeProfiles",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProfileView"
+                  },
+                  "type": "array",
+                  "title": "Response Listruntimeprofiles"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "pipeline"
+        ],
+        "summary": "Create Runtime Profile",
+        "operationId": "createRuntimeProfile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/runtime-profiles/{profile_id}/versions": {
+      "post": {
+        "tags": [
+          "pipeline"
+        ],
+        "summary": "Create Version",
+        "description": "新建草稿版本；copy_from_version_id 提供时复制既有版本（草稿化复制）。",
+        "operationId": "createRuntimeProfileVersion",
+        "parameters": [
+          {
+            "name": "profile_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Profile Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/runtime-profiles/versions/{version_id}/publish": {
+      "post": {
+        "tags": [
+          "pipeline"
+        ],
+        "summary": "Publish Version",
+        "description": "草稿 → 发布（不可变）；同方案旧发布版本转 deprecated。",
+        "operationId": "publishRuntimeProfileVersion",
+        "parameters": [
+          {
+            "name": "version_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Version Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionPublishRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/runtime-profiles/versions/{version_id}": {
+      "get": {
+        "tags": [
+          "pipeline"
+        ],
+        "summary": "Get Version",
+        "operationId": "getRuntimeProfileVersion",
+        "parameters": [
+          {
+            "name": "version_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Version Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/file-storages": {
+      "get": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "listFileStorages",
+        "summary": "查询文件存储实例列表",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileStoragePage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/Size"
+          }
+        ],
+        "x-source": "server/routers/model_management/file_storage_router.py + 数据与扩展（数据存储 → 文件存储 Tab）"
+      },
+      "post": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "createFileStorage",
+        "summary": "创建文件存储实例",
+        "responses": {
+          "201": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileStorageView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileStorageCreateReq"
+              }
+            }
+          }
+        },
+        "x-source": "server/routers/model_management/file_storage_router.py + 数据与扩展（数据存储 → 文件存储 Tab）"
+      }
+    },
+    "/file-storages/types": {
+      "get": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "listFileStorageTypes",
+        "summary": "查询支持的文件存储类型（含字段 schema）",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FileStorageType"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/file_storage_router.py + 数据与扩展（数据存储 → 文件存储 Tab）"
+      }
+    },
+    "/file-storages/connection-tests": {
+      "post": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "testFileStorageConnection",
+        "summary": "测试文件存储连接",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionTestResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileStorageConnectionTestReq"
+              }
+            }
+          }
+        },
+        "x-source": "server/routers/model_management/file_storage_router.py + 数据与扩展（数据存储 → 文件存储 Tab）"
+      }
+    },
+    "/file-storages/{id}": {
+      "get": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "getFileStorage",
+        "summary": "获取文件存储实例详情",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileStorageView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "x-source": "server/routers/model_management/file_storage_router.py + 数据与扩展（数据存储 → 文件存储 Tab）"
+      },
+      "put": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "updateFileStorage",
+        "summary": "全量更新文件存储实例",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileStorageView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileStorageCreateReq"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "x-source": "server/routers/model_management/file_storage_router.py + 数据与扩展（数据存储 → 文件存储 Tab）"
+      },
+      "delete": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "deleteFileStorage",
+        "summary": "删除文件存储实例（软删；内置本地磁盘不可删）",
+        "responses": {
+          "204": {
+            "description": "成功"
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "x-source": "server/routers/model_management/file_storage_router.py + 数据与扩展（数据存储 → 文件存储 Tab）"
+      }
+    },
+    "/file-storages/{id}/status": {
+      "patch": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "setFileStorageStatus",
+        "summary": "更新文件存储实例状态（启用/禁用）",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileStorageView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnabledPatch"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "x-source": "server/routers/model_management/file_storage_router.py + 数据与扩展（数据存储 → 文件存储 Tab）"
+      }
+    },
+    "/parsing-engines": {
+      "get": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "listParsingEngines",
+        "summary": "查询解析引擎实例列表",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParsingEnginePage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/Size"
+          }
+        ],
+        "x-source": "server/routers/model_management/parsing_engine_router.py + 数据与扩展（扩展引擎 → 解析引擎 Tab）"
+      },
+      "post": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "createParsingEngine",
+        "summary": "创建解析引擎实例（远程引擎）",
+        "responses": {
+          "201": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParsingEngineView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParsingEngineCreateReq"
+              }
+            }
+          }
+        },
+        "x-source": "server/routers/model_management/parsing_engine_router.py + 数据与扩展（扩展引擎 → 解析引擎 Tab）"
+      }
+    },
+    "/parsing-engines/types": {
+      "get": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "listParsingEngineTypes",
+        "summary": "查询支持的解析引擎类型（含字段 schema）",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ParsingEngineType"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/parsing_engine_router.py + 数据与扩展（扩展引擎 → 解析引擎 Tab）"
+      }
+    },
+    "/parsing-engines/catalog": {
+      "get": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "listParsingEngineCatalog",
+        "summary": "查询内置解析方式目录（loader 注册表）",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ParsingEngineLoaderCatalogItem"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/parsing_engine_router.py + 数据与扩展（扩展引擎 → 解析引擎 Tab）"
+      }
+    },
+    "/parsing-engines/connection-tests": {
+      "post": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "testParsingEngineConnection",
+        "summary": "测试解析引擎连接",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionTestResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParsingEngineConnectionTestReq"
+              }
+            }
+          }
+        },
+        "x-source": "server/routers/model_management/parsing_engine_router.py + 数据与扩展（扩展引擎 → 解析引擎 Tab）"
+      }
+    },
+    "/parsing-engines/{id}": {
+      "get": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "getParsingEngine",
+        "summary": "获取解析引擎实例详情",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParsingEngineView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "x-source": "server/routers/model_management/parsing_engine_router.py + 数据与扩展（扩展引擎 → 解析引擎 Tab）"
+      },
+      "put": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "updateParsingEngine",
+        "summary": "更新解析引擎实例（内置行仅允许启停与备注维护）",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParsingEngineView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParsingEngineCreateReq"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "x-source": "server/routers/model_management/parsing_engine_router.py + 数据与扩展（扩展引擎 → 解析引擎 Tab）"
+      },
+      "delete": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "deleteParsingEngine",
+        "summary": "删除解析引擎实例（软删；内置引擎不可删除）",
+        "responses": {
+          "204": {
+            "description": "成功"
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "x-source": "server/routers/model_management/parsing_engine_router.py + 数据与扩展（扩展引擎 → 解析引擎 Tab）"
+      }
+    },
+    "/parsing-engines/{id}/status": {
+      "patch": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "setParsingEngineStatus",
+        "summary": "更新解析引擎状态（启用/停用）",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParsingEngineView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnabledPatch"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "x-source": "server/routers/model_management/parsing_engine_router.py + 数据与扩展（扩展引擎 → 解析引擎 Tab）"
+      }
+    },
+    "/parsing-engines/{id}/connection-tests": {
+      "post": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "testParsingEngineById",
+        "summary": "已保存解析引擎连通测试",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionTestResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "x-source": "server/routers/model_management/parsing_engine_router.py + 数据与扩展（扩展引擎 → 解析引擎 Tab）"
+      }
+    },
+    "/graph-stores/types": {
+      "get": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "listGraphStoreTypes",
+        "summary": "查询支持的图数据库类型（含字段 schema）",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GraphStoreType"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/graph_store_router.py + 数据与扩展（数据存储 → 图数据库 Tab，多引擎类型目录）"
       }
     }
   },
@@ -6041,7 +7439,7 @@
       },
       "Credential": {
         "type": "object",
-        "description": "凭据（掩码返回，永不回显明文；cfg_credential 行）",
+        "description": "凭据（掩码返回；同一厂商至多一条；ai_credentials 行）",
         "required": [
           "id",
           "name",
@@ -6049,8 +7447,7 @@
           "credential_type",
           "status",
           "rotated_at",
-          "created_at",
-          "bound_config_ids"
+          "created_at"
         ],
         "properties": {
           "id": {
@@ -6069,7 +7466,8 @@
             "type": "string",
             "enum": [
               "api_key",
-              "ak_sk"
+              "ak_sk",
+              "basic"
             ],
             "description": "凭据类型"
           },
@@ -6115,12 +7513,19 @@
             "format": "date-time",
             "description": "创建时间"
           },
-          "bound_config_ids": {
-            "type": "array",
-            "items": {
-              "type": "integer"
-            },
-            "description": "绑定该凭据的配置行 ID 清单（4 张配置表：llm/embedding/rerank/web_search）"
+          "endpoint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "服务接入点地址（明文，非密钥）"
+          },
+          "username_masked": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "用户名掩码（basic 类型）"
           }
         }
       },
@@ -6146,7 +7551,8 @@
             "type": "string",
             "enum": [
               "api_key",
-              "ak_sk"
+              "ak_sk",
+              "basic"
             ],
             "description": "凭据类型"
           },
@@ -6164,6 +7570,31 @@
             "type": "string",
             "writeOnly": true,
             "description": "SecretKey 明文（仅 ak_sk 类型必填）"
+          },
+          "endpoint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512,
+            "description": "服务接入点地址（明文，非密钥；中间件/本地服务常用）"
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128,
+            "writeOnly": true,
+            "description": "用户名明文（仅 basic 类型必填）"
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "writeOnly": true,
+            "description": "密码明文（仅 basic 类型必填）"
           }
         }
       },
@@ -6188,8 +7619,10 @@
             "type": "string",
             "enum": [
               "api_key",
-              "ak_sk"
-            ]
+              "ak_sk",
+              "basic"
+            ],
+            "description": "凭据类型"
           },
           "api_key": {
             "type": "string",
@@ -6205,12 +7638,37 @@
             "type": "string",
             "writeOnly": true,
             "description": "重填则覆盖，留空 = 不变"
+          },
+          "endpoint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512,
+            "description": "服务接入点地址（明文，非密钥；中间件/本地服务常用）"
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128,
+            "writeOnly": true,
+            "description": "用户名明文（仅 basic 类型必填）"
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "writeOnly": true,
+            "description": "密码明文（仅 basic 类型必填）"
           }
         }
       },
       "CredentialRotation": {
         "type": "object",
-        "description": "密钥轮换请求体（至少一项；旧密钥加密归档，rotated_at 刷新）",
+        "description": "密钥轮换请求体（api_key / ak_sk 类型；至少一项，basic 类型经编辑更新）",
         "minProperties": 1,
         "properties": {
           "api_key": {
@@ -6227,104 +7685,6 @@
             "type": "string",
             "writeOnly": true,
             "description": "新 SecretKey（ak_sk 类型）"
-          }
-        }
-      },
-      "CredentialBinding": {
-        "type": "object",
-        "description": "单条绑定关系：某配置行（4 张配置表之一）当前引用的凭据槽位",
-        "required": [
-          "config_type",
-          "config_id",
-          "config_name",
-          "credential_id"
-        ],
-        "properties": {
-          "config_type": {
-            "type": "string",
-            "enum": [
-              "llm",
-              "embedding",
-              "rerank",
-              "web_search"
-            ],
-            "description": "配置表（cfg_llm / cfg_embedding / cfg_rerank / cfg_web_search_config）"
-          },
-          "config_id": {
-            "type": "integer",
-            "description": "配置行 ID"
-          },
-          "config_name": {
-            "type": "string",
-            "description": "配置行展示名"
-          },
-          "credential_id": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "description": "当前绑定的凭据 ID，未绑定为 null"
-          }
-        }
-      },
-      "CredentialBindings": {
-        "type": "object",
-        "description": "绑定关系清单（GET 返回 / PUT 变更后返回）",
-        "required": [
-          "credential_id",
-          "items"
-        ],
-        "properties": {
-          "credential_id": {
-            "type": "integer",
-            "description": "目标凭据 ID"
-          },
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CredentialBinding"
-            }
-          }
-        }
-      },
-      "CredentialBindingsUpdate": {
-        "type": "object",
-        "description": "整体变更绑定关系请求体（PUT：以请求体为准切换 credential_id FK）",
-        "required": [
-          "items"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": [
-                "config_type",
-                "config_id",
-                "credential_id"
-              ],
-              "properties": {
-                "config_type": {
-                  "type": "string",
-                  "enum": [
-                    "llm",
-                    "embedding",
-                    "rerank",
-                    "web_search"
-                  ]
-                },
-                "config_id": {
-                  "type": "integer"
-                },
-                "credential_id": {
-                  "type": [
-                    "integer",
-                    "null"
-                  ],
-                  "description": "切换到的凭据 ID；null = 解绑"
-                }
-              }
-            }
           }
         }
       },
@@ -6548,34 +7908,93 @@
           }
         }
       },
+      "PresetIntentConfig": {
+        "type": "object",
+        "description": "Agent 意图识别阶段配置",
+        "required": [
+          "llm_config_id",
+          "prompt_template_id"
+        ],
+        "properties": {
+          "llm_config_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "prompt_template_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "llm_parameters": {
+            "type": "object",
+            "additionalProperties": true,
+            "default": {}
+          }
+        }
+      },
+      "PresetPlannerConfig": {
+        "type": "object",
+        "description": "Agent 检索规划阶段配置",
+        "required": [
+          "llm_config_id",
+          "prompt_template_id"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "llm_config_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "prompt_template_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "llm_parameters": {
+            "type": "object",
+            "additionalProperties": true,
+            "default": {}
+          },
+          "max_query_chars": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1000
+          }
+        }
+      },
       "Preset": {
         "type": "object",
-        "description": "问答模版（行即全量四节配置：基本信息 / 知识库 / 检索 / 上下文）",
+        "description": "Agent 预设：封装一次在线问答所需的意图识别、检索规划与检索策略",
         "required": [
           "id",
           "name",
           "enabled",
           "is_current",
+          "intent_config",
+          "planner_config",
           "retrieval_config",
           "context_config",
           "created_at",
-          "is_system"
+          "is_system",
+          "schema_version",
+          "revision"
         ],
         "properties": {
           "id": {
             "type": "integer",
-            "description": "模版 ID"
+            "description": "Agent 预设 ID"
           },
           "name": {
             "type": "string",
-            "description": "模版名"
+            "description": "Agent 预设名称"
           },
           "description": {
             "type": [
               "string",
               "null"
             ],
-            "description": "模版描述"
+            "description": "适用场景说明"
           },
           "enabled": {
             "type": "boolean",
@@ -6583,11 +8002,17 @@
           },
           "is_current": {
             "type": "boolean",
-            "description": "是否当前模版（全局唯一；切换走 PATCH）"
+            "description": "是否默认预设（全局唯一；切换走 PATCH）"
           },
           "is_system": {
             "type": "boolean",
-            "description": "系统预置模版（不可编辑/删除，仅可切换为当前模版）"
+            "description": "是否系统预置"
+          },
+          "intent_config": {
+            "$ref": "#/components/schemas/PresetIntentConfig"
+          },
+          "planner_config": {
+            "$ref": "#/components/schemas/PresetPlannerConfig"
           },
           "retrieval_config": {
             "$ref": "#/components/schemas/PresetRetrievalConfig"
@@ -6599,6 +8024,14 @@
             "type": "string",
             "format": "date-time",
             "description": "创建时间"
+          },
+          "schema_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
           },
           "kb_filter": {
             "anyOf": [
@@ -6615,9 +8048,11 @@
       },
       "PresetCreate": {
         "type": "object",
-        "description": "创建模版请求体（四节配置）",
+        "description": "创建 Agent 预设",
         "required": [
           "name",
+          "intent_config",
+          "planner_config",
           "retrieval_config",
           "context_config"
         ],
@@ -6632,6 +8067,12 @@
           "enabled": {
             "type": "boolean",
             "default": true
+          },
+          "intent_config": {
+            "$ref": "#/components/schemas/PresetIntentConfig"
+          },
+          "planner_config": {
+            "$ref": "#/components/schemas/PresetPlannerConfig"
           },
           "retrieval_config": {
             "$ref": "#/components/schemas/PresetRetrievalConfig"
@@ -6654,9 +8095,11 @@
       },
       "PresetUpdate": {
         "type": "object",
-        "description": "全量更新模版请求体（PUT 四节全量提交）",
+        "description": "全量更新 Agent 预设",
         "required": [
           "name",
+          "intent_config",
+          "planner_config",
           "retrieval_config",
           "context_config"
         ],
@@ -6672,6 +8115,12 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "intent_config": {
+            "$ref": "#/components/schemas/PresetIntentConfig"
+          },
+          "planner_config": {
+            "$ref": "#/components/schemas/PresetPlannerConfig"
           },
           "retrieval_config": {
             "$ref": "#/components/schemas/PresetRetrievalConfig"
@@ -6694,7 +8143,7 @@
       },
       "PresetPatch": {
         "type": "object",
-        "description": "部分更新模版请求体（PATCH；含 is_current 当前模版切换，N2）",
+        "description": "部分更新 Agent 预设（含默认预设切换）",
         "minProperties": 1,
         "properties": {
           "name": {
@@ -6712,6 +8161,12 @@
           "is_current": {
             "type": "boolean",
             "description": "设为当前模版（原当前行自动回退）"
+          },
+          "intent_config": {
+            "$ref": "#/components/schemas/PresetIntentConfig"
+          },
+          "planner_config": {
+            "$ref": "#/components/schemas/PresetPlannerConfig"
           },
           "retrieval_config": {
             "$ref": "#/components/schemas/PresetRetrievalConfig"
@@ -7572,34 +9027,18 @@
             ],
             "title": "Generated Answer"
           },
-          "retrieved_contexts": {
+          "retrieved_context_count": {
             "anyOf": [
               {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
+                "type": "integer",
+                "minimum": 0
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Retrieved Contexts"
-          },
-          "pipeline_trace": {
-            "anyOf": [
-              {
-                "items": {
-                  "additionalProperties": true,
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pipeline Trace"
+            "title": "Retrieved Context Count",
+            "description": "命中分块数量（未产生检索结果为 null）；分块正文不随列表下发"
           },
           "faithfulness": {
             "anyOf": [
@@ -7727,7 +9166,50 @@
           "status",
           "item_tokens_used"
         ],
-        "title": "EvalRunItemResp"
+        "title": "EvalRunItemResp",
+        "description": "逐题列表项（轻量化）：命中分块正文与链路追踪不随分页列表下发，经 getEvalRunItem 按需获取"
+      },
+      "EvalRunItemDetailResp": {
+        "description": "单题详情：在列表项基础上额外下发命中分块正文与链路追踪",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/EvalRunItemResp"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "retrieved_contexts": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Retrieved Contexts"
+              },
+              "pipeline_trace": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Pipeline Trace"
+              }
+            }
+          }
+        ]
       },
       "EvalRunItemPage": {
         "type": "object",
@@ -8902,17 +10384,6 @@
             ],
             "title": "Base Url"
           },
-          "api_key_env": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Api Key Env"
-          },
           "api_version": {
             "anyOf": [
               {
@@ -9023,6 +10494,13 @@
             "type": "boolean",
             "title": "Is Enabled",
             "default": true
+          },
+          "credential_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "绑定凭据 ID（ai_credentials.id；需鉴权厂商必选，本地/免鉴权可空；null=未绑定）"
           }
         },
         "type": "object",
@@ -9033,6 +10511,19 @@
           "model_display_name"
         ],
         "title": "LLMConfigCreateReq"
+      },
+      "LLMConfigConnectionTestReq": {
+        "type": "object",
+        "properties": {
+          "credential_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "指定本次测试使用的凭据（须与配置同厂商且启用）；缺省时使用配置绑定的凭据（只认 credential_id，无厂商兜底）"
+          }
+        }
       },
       "LLMConfigView": {
         "allOf": [
@@ -9072,7 +10563,16 @@
             }
           }
         ],
-        "description": "LLM 配置目标响应；敏感值仅返回掩码或环境变量名。"
+        "description": "LLM 配置目标响应；敏感值仅返回掩码或环境变量名。",
+        "properties": {
+          "credential_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "绑定凭据 ID（ai_credentials.id；需鉴权厂商必选，本地/免鉴权可空；null=未绑定）"
+          }
+        }
       },
       "LLMConfigPage": {
         "type": "object",
@@ -9183,17 +10683,6 @@
             ],
             "title": "Base Url"
           },
-          "api_key_env": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Api Key Env"
-          },
           "model_config_extra": {
             "additionalProperties": true,
             "type": "object",
@@ -9204,6 +10693,13 @@
             "type": "boolean",
             "title": "Is Enabled",
             "default": true
+          },
+          "credential_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "绑定凭据 ID（ai_credentials.id；需鉴权厂商必选，本地/免鉴权可空；null=未绑定）"
           }
         },
         "type": "object",
@@ -9253,7 +10749,16 @@
             }
           }
         ],
-        "description": "Embedding 配置目标响应；敏感值仅返回掩码或环境变量名。"
+        "description": "Embedding 配置目标响应；敏感值仅返回掩码或环境变量名。",
+        "properties": {
+          "credential_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "绑定凭据 ID（ai_credentials.id；需鉴权厂商必选，本地/免鉴权可空；null=未绑定）"
+          }
+        }
       },
       "EmbeddingConfigPage": {
         "type": "object",
@@ -9334,17 +10839,6 @@
             ],
             "title": "Base Url"
           },
-          "api_key_env": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Api Key Env"
-          },
           "auth_type": {
             "type": "string",
             "title": "Auth Type",
@@ -9375,6 +10869,13 @@
             "type": "boolean",
             "title": "Is Enabled",
             "default": true
+          },
+          "credential_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "绑定凭据 ID（ai_credentials.id；需鉴权厂商必选，本地/免鉴权可空；null=未绑定）"
           }
         },
         "type": "object",
@@ -9424,7 +10925,16 @@
             }
           }
         ],
-        "description": "Rerank 配置目标响应；敏感值仅返回掩码或环境变量名。"
+        "description": "Rerank 配置目标响应；敏感值仅返回掩码或环境变量名。",
+        "properties": {
+          "credential_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "绑定凭据 ID（ai_credentials.id；需鉴权厂商必选，本地/免鉴权可空；null=未绑定）"
+          }
+        }
       },
       "RerankConfigPage": {
         "type": "object",
@@ -9537,17 +11047,6 @@
               }
             ],
             "title": "Base Url"
-          },
-          "api_key_env": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Api Key Env"
           },
           "supports_reasoning": {
             "anyOf": [
@@ -9663,6 +11162,13 @@
               }
             ],
             "title": "Extra Headers"
+          },
+          "credential_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "绑定凭据 ID（ai_credentials.id；需鉴权厂商必选，本地/免鉴权可空；null=未绑定）"
           }
         },
         "type": "object",
@@ -9725,6 +11231,13 @@
             "type": "string",
             "title": "Hybrid Support",
             "default": "none"
+          },
+          "credential_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "绑定凭据 ID（ai_credentials.id；需鉴权厂商必选，本地/免鉴权可空；null=未绑定）"
           }
         },
         "type": "object",
@@ -9849,6 +11362,18 @@
             "type": "object",
             "title": "Parameters",
             "default": {}
+          },
+          "credential_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credential Id",
+            "description": "绑定凭据 ID：服务端解析敏感参数（账号/密码、API Key）后探测，请求体不出现明文密钥"
           }
         },
         "type": "object",
@@ -9856,7 +11381,7 @@
           "type"
         ],
         "title": "VectorStoreConnectionTestReq",
-        "description": "连接测试请求：type 为类型目录标识，parameters 为连接参数键值对"
+        "description": "连接测试请求：type 为类型目录标识，parameters 为非敏感连接参数键值对；敏感参数经 credential_id 由服务端解密合并"
       },
       "WebSearchConfigCreateReq": {
         "properties": {
@@ -9874,11 +11399,6 @@
             "type": "string",
             "maxLength": 256,
             "title": "Config Name"
-          },
-          "api_key_env": {
-            "type": "string",
-            "maxLength": 128,
-            "title": "Api Key Env"
           },
           "base_url": {
             "anyOf": [
@@ -9912,14 +11432,20 @@
               }
             ],
             "title": "Description"
+          },
+          "credential_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "绑定凭据 ID（ai_credentials.id；需鉴权厂商必选，本地/免鉴权可空；null=未绑定）"
           }
         },
         "type": "object",
         "required": [
           "provider",
           "provider_display_name",
-          "config_name",
-          "api_key_env"
+          "config_name"
         ],
         "title": "WebSearchConfigCreateReq"
       },
@@ -9960,7 +11486,16 @@
             }
           }
         ],
-        "description": "目标资源响应提案；密钥仅返回掩码或环境变量名。"
+        "description": "目标资源响应提案；密钥仅返回掩码或环境变量名。",
+        "properties": {
+          "credential_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "绑定凭据 ID（ai_credentials.id；需鉴权厂商必选，本地/免鉴权可空；null=未绑定）"
+          }
+        }
       },
       "WebSearchConfigPage": {
         "type": "object",
@@ -11273,6 +12808,16 @@
               "null"
             ]
           },
+          "dimensions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer"
+            },
+            "description": "输出向量维度列表（从大到小排序；单维度模型仅一个元素）"
+          },
           "cost": {
             "$ref": "#/components/schemas/CatalogModelCost"
           },
@@ -12101,7 +13646,7 @@
           }
         },
         "additionalProperties": false,
-        "description": "原型上下文节；持久化时并入 cfg_qa_config.retrieval_config 对应字段。"
+        "description": "原型上下文节；持久化时并入 qa_configs.retrieval_config 对应字段。"
       },
       "PresetRetrievalConfig": {
         "type": "object",
@@ -12115,19 +13660,19 @@
         "properties": {
           "retrieve_n": {
             "type": "integer",
-            "minimum": 1,
-            "description": "候选 TopK；原型 ps-topk"
+            "minimum": 20,
+            "description": "初始召回候选数；不得低于系统基线 20"
           },
           "top_k": {
             "type": "integer",
-            "minimum": 1,
-            "description": "最终进入上下文的 TopN；原型 ps-topn"
+            "minimum": 10,
+            "description": "最终进入上下文的候选数；不得低于系统基线 10"
           },
           "similarity_threshold": {
             "type": "number",
-            "minimum": 0,
+            "minimum": 0.2,
             "maximum": 1,
-            "description": "相似度阈值；原型 ps-thresh"
+            "description": "相似度阈值；不得低于系统基线 0.2"
           },
           "retrieval_mode": {
             "type": "string",
@@ -12156,7 +13701,7 @@
           }
         },
         "additionalProperties": true,
-        "description": "模版检索节核心字段；未展示的既有 RetrievalConfig 高级字段原样保留，避免编辑模版时丢失。"
+        "description": "Agent 预设的召回、检索模式与重排序配置；高级字段在编辑时原样保留。"
       },
       "QaAnswerResult": {
         "type": "object",
@@ -12232,6 +13777,12 @@
             "type": "boolean",
             "description": "是否默认连接",
             "default": true
+          },
+          "engine_type": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "引擎类型（neo4j/memgraph 已适配；falkordb/nebula 支持注册与连接测试）",
+            "default": "neo4j"
           }
         }
       },
@@ -12280,6 +13831,10 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "engine_type": {
+            "type": "string",
+            "default": "neo4j"
           }
         }
       },
@@ -12355,7 +13910,7 @@
       },
       "CatalogModelCost": {
         "type": "object",
-        "description": "目录计费快照（单位统一 $/1M tokens 单源，用户决策 #5；由 per-token 原生单价 ×1e6 换算）",
+        "description": "目录计费快照（原币 /1M tokens + 货币标注，用户决策 #5；疑似 per-token 小额值防御性换算为 /1M）",
         "required": [
           "input_per_1m",
           "output_per_1m"
@@ -12363,24 +13918,32 @@
         "properties": {
           "input_per_1m": {
             "type": "number",
-            "description": "输入单价 $/1M tokens"
+            "description": "输入单价 /1M tokens（原币）"
           },
           "output_per_1m": {
             "type": "number",
-            "description": "输出单价 $/1M tokens"
+            "description": "输出单价 /1M tokens（原币）"
           },
           "cache_read_per_1m": {
             "type": [
               "number",
               "null"
             ],
-            "description": "缓存读单价 $/1M tokens"
+            "description": "缓存读单价 /1M tokens（原币）"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "USD",
+              "CNY"
+            ],
+            "description": "计价货币；缺省 USD。CNY 为厂商刊例原币（元/百万 tokens），不换算"
           }
         }
       },
       "PresetKBFilter": {
         "type": "object",
-        "description": "知识库能力过滤（WeKnora kb_filter 口径）：预设不钦定具体知识库，只约束可搭配库的能力位。能力位：hybrid（混合索引）、graph（已完成图谱产物）。全部谓词为空 = 任意知识库。",
+        "description": "知识库能力过滤（kb_filter 口径）：预设不钦定具体知识库，只约束可搭配库的能力位。能力位：hybrid（混合索引）、graph（已完成图谱产物）。全部谓词为空 = 任意知识库。",
         "properties": {
           "any_of": {
             "type": "array",
@@ -12417,6 +13980,1291 @@
           }
         },
         "additionalProperties": false
+      },
+      "CredentialReveal": {
+        "type": "object",
+        "description": "凭据明文（编辑页「小眼睛」解码查看原值；按类型只填充对应字段：api_key / ak_sk / basic）",
+        "required": [
+          "credential_id",
+          "credential_type"
+        ],
+        "properties": {
+          "credential_id": {
+            "type": "integer",
+            "description": "凭据 ID"
+          },
+          "credential_type": {
+            "type": "string",
+            "enum": [
+              "api_key",
+              "ak_sk",
+              "basic"
+            ],
+            "description": "凭据类型"
+          },
+          "api_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "api_key 明文（仅 api_key 类型）"
+          },
+          "access_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "AccessKey 明文（仅 ak_sk 类型）"
+          },
+          "secret_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "SecretKey 明文（仅 ak_sk 类型）"
+          },
+          "endpoint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "服务接入点地址（明文，非密钥）"
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "用户名明文（仅 basic 类型）"
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "密码明文（仅 basic 类型）"
+          }
+        }
+      },
+      "ModelReferenceItem": {
+        "type": "object",
+        "description": "模型配置业务引用位置（禁用拦截 409 时 detail.references 逐项）",
+        "required": [
+          "scene",
+          "target"
+        ],
+        "properties": {
+          "scene": {
+            "type": "string",
+            "description": "引用场景，如「问答默认配置 · 应答 LLM」「Agent 预设「客服」 · 意图识别 LLM」"
+          },
+          "target": {
+            "type": "string",
+            "description": "所在业务对象名（问答默认配置名 / Agent 预设名）"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProviderOption": {
+        "type": "object",
+        "description": "厂商选项（轻量，无模型清单）",
+        "properties": {
+          "value": {
+            "type": "string",
+            "description": "厂商标识（注册表规范 slug）"
+          },
+          "label": {
+            "type": "string",
+            "description": "显示名"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "llm",
+                "embedding",
+                "rerank",
+                "vector",
+                "websearch"
+              ]
+            },
+            "description": "能力声明"
+          },
+          "requires_auth": {
+            "type": "boolean",
+            "description": "是否必须凭据（false=本地/免鉴权，绑定可空）"
+          },
+          "default_credential_type": {
+            "type": "string",
+            "description": "默认凭据形态: api_key|ak_sk|basic"
+          },
+          "icon_url": {
+            "type": "string",
+            "description": "图标地址"
+          },
+          "credential_test_supported": {
+            "type": "boolean",
+            "description": "是否支持凭据连通性测试（false 时前端屏蔽测试按钮）"
+          },
+          "credential_test_requires_endpoint": {
+            "type": "boolean",
+            "description": "测试是否要求凭据已填写接入点地址（Endpoint）"
+          },
+          "credential_test_note": {
+            "type": "string",
+            "description": "不可测试原因 / 补充提示（可测试时可为空串）"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "capabilities",
+          "requires_auth",
+          "icon_url",
+          "credential_test_supported",
+          "credential_test_requires_endpoint",
+          "credential_test_note"
+        ]
+      },
+      "CredentialUsage": {
+        "type": "object",
+        "description": "凭据引用反查结果",
+        "properties": {
+          "total": {
+            "type": "integer",
+            "description": "引用总数"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "description": "配置类型"
+                },
+                "kind_label": {
+                  "type": "string",
+                  "description": "配置类型中文名"
+                },
+                "config_id": {
+                  "type": "integer",
+                  "description": "引用方配置 ID"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "引用方配置名"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "total",
+          "items"
+        ]
+      },
+      "BindingInput": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "resource_type": {
+            "type": "string",
+            "title": "Resource Type"
+          },
+          "resource_id": {
+            "type": "integer",
+            "title": "Resource Id"
+          },
+          "parameters": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Parameters"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "resource_type",
+          "resource_id"
+        ],
+        "title": "BindingInput"
+      },
+      "BindingView": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "resource_type": {
+            "type": "string",
+            "title": "Resource Type"
+          },
+          "resource_id": {
+            "type": "integer",
+            "title": "Resource Id"
+          },
+          "parameters": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Parameters"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "resource_type",
+          "resource_id",
+          "id"
+        ],
+        "title": "BindingView"
+      },
+      "Body_uploadPipelineFile": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "上传文件（15 类 loader 支持格式）"
+          },
+          "library_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Library Id",
+            "description": "归属知识库（可选，暂未落库绑定）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_uploadPipelineFile"
+      },
+      "DocumentStatusPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentStatus"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "size"
+        ],
+        "title": "DocumentStatusPage",
+        "description": "文档到达态分页（draft: PaginatedDocumentStatusResponse）"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "KnowledgeBaseCreateRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "ingest_runtime_version_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingest Runtime Version Id",
+            "description": "已发布加工运行时版本；省略时自动采用工作区推荐版本"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "KnowledgeBaseCreateRequest",
+        "description": "轻量创建：名称 + 已发布加工运行时版本（工作区推荐可由服务端解析）。"
+      },
+      "KnowledgeBaseGraphBindRequest": {
+        "properties": {
+          "graph_runtime_version_id": {
+            "type": "integer",
+            "title": "Graph Runtime Version Id",
+            "description": "已发布图谱运行时版本"
+          }
+        },
+        "type": "object",
+        "required": [
+          "graph_runtime_version_id"
+        ],
+        "title": "KnowledgeBaseGraphBindRequest"
+      },
+      "KnowledgeBaseUpdateRequest": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "title": "KnowledgeBaseUpdateRequest"
+      },
+      "KnowledgeBaseView": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "ingest_runtime_version_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingest Runtime Version Id"
+          },
+          "graph_runtime_version_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Graph Runtime Version Id"
+          },
+          "graph_namespace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Graph Namespace"
+          },
+          "runtime_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Fingerprint"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "document_count": {
+            "type": "integer",
+            "title": "Document Count",
+            "default": 0
+          },
+          "chunk_count": {
+            "type": "integer",
+            "title": "Chunk Count",
+            "default": 0
+          },
+          "primary_collection": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Collection"
+          },
+          "auxiliary_collection_count": {
+            "type": "integer",
+            "title": "Auxiliary Collection Count",
+            "default": 0
+          },
+          "ingest_runtime_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingest Runtime Name"
+          },
+          "ingest_vector_store_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingest Vector Store Name"
+          },
+          "ingest_embedding_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingest Embedding Model"
+          },
+          "graph_runtime_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Graph Runtime Name"
+          },
+          "graph_store_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Graph Store Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "status",
+          "ingest_runtime_version_id",
+          "graph_runtime_version_id",
+          "graph_namespace",
+          "runtime_fingerprint"
+        ],
+        "title": "KnowledgeBaseView"
+      },
+      "ProfileCreateRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "scope": {
+            "type": "string",
+            "title": "Scope"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "scope"
+        ],
+        "title": "ProfileCreateRequest"
+      },
+      "ProfileView": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "scope": {
+            "type": "string",
+            "title": "Scope"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "current_version_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Version Id"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/VersionView"
+            },
+            "type": "array",
+            "title": "Versions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "scope",
+          "description",
+          "current_version_id"
+        ],
+        "title": "ProfileView"
+      },
+      "RecordContent": {
+        "properties": {
+          "items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Total"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "total"
+        ],
+        "title": "RecordContent",
+        "description": "记录内容 JSON 视图（draft: getPipelineRecordContent 200 json schema）"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "VersionCreateRequest": {
+        "properties": {
+          "settings": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Settings"
+          },
+          "bindings": {
+            "items": {
+              "$ref": "#/components/schemas/BindingInput"
+            },
+            "type": "array",
+            "title": "Bindings"
+          },
+          "copy_from_version_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copy From Version Id",
+            "description": "复制既有版本为草稿（资源变更迁移路径第一步）"
+          }
+        },
+        "type": "object",
+        "title": "VersionCreateRequest"
+      },
+      "VersionPublishRequest": {
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "title": "VersionPublishRequest"
+      },
+      "VersionView": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "profile_id": {
+            "type": "integer",
+            "title": "Profile Id"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "settings": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Settings"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "bindings": {
+            "items": {
+              "$ref": "#/components/schemas/BindingView"
+            },
+            "type": "array",
+            "title": "Bindings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "profile_id",
+          "version",
+          "state",
+          "settings",
+          "published_at"
+        ],
+        "title": "VersionView"
+      },
+      "FileStorageCreateReq": {
+        "type": "object",
+        "required": [
+          "storage_type",
+          "storage_name"
+        ],
+        "properties": {
+          "storage_type": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "存储类型（local/minio/s3/oss/cos/kodo）"
+          },
+          "storage_name": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "实例唯一名称（同类型内唯一）"
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connection_config": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "非敏感连接参数（敏感键剥离，经 credential_id 托管）"
+          },
+          "credential_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "FileStorageView": {
+        "type": "object",
+        "required": [
+          "storage_type",
+          "storage_name",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "storage_type": {
+            "type": "string"
+          },
+          "storage_name": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connection_config": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "credential_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "is_builtin": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FileStoragePage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "size"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FileStorageView"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "FileStorageType": {
+        "type": "object",
+        "required": [
+          "type",
+          "display_name",
+          "connection_fields"
+        ],
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "connection_fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        },
+        "additionalProperties": true
+      },
+      "FileStorageConnectionTestReq": {
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "parameters": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "credential_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ParsingEngineCreateReq": {
+        "type": "object",
+        "required": [
+          "engine_type",
+          "engine_name"
+        ],
+        "properties": {
+          "engine_type": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "引擎类型（builtin/mineru/paddleocr_vl/opendataloader/cloud_http）"
+          },
+          "engine_name": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "实例唯一名称（同类型内唯一）"
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "base_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512,
+            "description": "远程引擎服务地址（内置为空）"
+          },
+          "parameters": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "非敏感调用参数（敏感键剥离，经 credential_id 托管）"
+          },
+          "supported_formats": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "credential_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "ParsingEngineView": {
+        "type": "object",
+        "required": [
+          "engine_type",
+          "engine_name",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "engine_type": {
+            "type": "string"
+          },
+          "engine_name": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "base_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parameters": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "supported_formats": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "credential_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "is_builtin": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ParsingEnginePage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "size"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ParsingEngineView"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "ParsingEngineType": {
+        "type": "object",
+        "required": [
+          "type",
+          "display_name",
+          "connection_fields"
+        ],
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "connection_fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        },
+        "additionalProperties": true
+      },
+      "ParsingEngineLoaderCatalogItem": {
+        "type": "object",
+        "required": [
+          "loader_id",
+          "name",
+          "extensions"
+        ],
+        "properties": {
+          "loader_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "extensions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ParsingEngineConnectionTestReq": {
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "parameters": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "credential_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "GraphStoreType": {
+        "type": "object",
+        "required": [
+          "type",
+          "display_name",
+          "connection_fields"
+        ],
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "connection_fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        },
+        "additionalProperties": true
       }
     }
   },

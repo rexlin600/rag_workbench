@@ -6,10 +6,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import time
 import weakref as _weakref
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from sqlalchemy import select
@@ -33,13 +32,13 @@ from foundation.domains.qa.schemas.dto.qa_config_sections_dto import (
     IntentLLMConfig,
     RetrievalConfig,
 )
+from foundation.infra.settings.retrieval import QA_CONFIG_CACHE_TTL as _CACHE_TTL
 from foundation.services.base_service import BaseService
 
 logger = logging.getLogger(__name__)
 
 # 模块级 TTL 缓存：(ResolvedQAConfig, expire_timestamp)
 _resolved_cache: tuple[ResolvedQAConfig, float] | None = None
-_CACHE_TTL = int(os.getenv("QA_CONFIG_CACHE_TTL", "30"))
 
 # Cache Stampede 防护：按 event loop 懒创建 asyncio.Lock（与 cache.py Redis 客户端同模式）
 # 问题：缓存 TTL 过期时，并发协程同时绕过缓存检查，全部发起 DB 查询（雷击效应）
@@ -257,8 +256,23 @@ class QAConfigResolver(BaseService):
                     _ws_result = await self.session.execute(_ws_stmt)
                     _ws_orm = _ws_result.scalar_one_or_none()
                     if _ws_orm:
-                        api_key_env = (_ws_orm.api_key_env or "").strip()
-                        api_key = os.environ.get(api_key_env, "") if api_key_env else ""
+                        # 凭据库唯一合法密钥源：按厂商匹配 ai_credentials 解密；
+                        # 环境变量与配置行密文都不是密钥来源
+                        # （与 engine.provider.credentials 口径一致）。
+                        from foundation.engine.provider.credentials import (
+                            resolve_runtime_api_key,
+                        )
+
+                        api_key = resolve_runtime_api_key(
+                            {"provider": _ws_orm.provider}
+                        )
+                        if not api_key:
+                            logger.warning(
+                                "[配置解析器] WebSearch 降级配置 id=%s（provider=%s）"
+                                "在凭据库中无对应厂商凭据，密钥解析失败",
+                                _ws_orm.id,
+                                _ws_orm.provider,
+                            )
                         ws_runtime = WebSearchRuntimeConfig(
                             provider=_ws_orm.provider,
                             api_key=api_key,
@@ -302,3 +316,60 @@ class QAConfigResolver(BaseService):
                 _CACHE_TTL,
             )
             return result
+
+    async def resolve_for_agent(
+        self,
+        intent_config: dict[str, Any] | None,
+        planner_config: dict[str, Any] | None,
+    ) -> ResolvedQAConfig:
+        """在全局兼容配置上叠加所选 Agent 预设的意图与规划节。
+
+        返回新的 dataclass，不修改 ``resolve_active`` 的模块级 TTL 缓存对象。
+        旧调用未传 Agent 配置时仍使用全局值。
+        """
+        resolved = await self.resolve_active()
+        if not intent_config and not planner_config:
+            return resolved
+
+        llm_svc = LLMConfigService(self.session)
+        intent_dto = (
+            IntentLLMConfig.model_validate(intent_config)
+            if intent_config
+            else resolved.intent_llm_config
+        )
+        retrieval_dto = resolved.retrieval_config
+        if planner_config:
+            retrieval_dto = RetrievalConfig.model_validate(
+                {**resolved.retrieval_config.model_dump(), "rewrite_scene": planner_config}
+            )
+        planner_dto = retrieval_dto.rewrite_scene
+
+        intent_llm = await llm_svc.get_by_id(intent_dto.llm_config_id)
+        intent_prompt = await require_prompt_template(
+            self.session,
+            template_id=intent_dto.prompt_template_id,
+            expected_type=12,
+            scene_name="Agent 预设·意图识别",
+        )
+
+        rewrite_llm = resolved.rewrite_llm
+        rewrite_prompt = resolved.rewrite_prompt_template
+        if planner_dto is not None:
+            rewrite_llm = await llm_svc.get_by_id(planner_dto.llm_config_id)
+            rewrite_prompt = await require_prompt_template(
+                self.session,
+                template_id=planner_dto.prompt_template_id,
+                expected_type=2,
+                scene_name="Agent 预设·检索规划",
+            )
+
+        return replace(
+            resolved,
+            intent_llm_config=intent_dto,
+            retrieval_config=retrieval_dto,
+            intent_llm=intent_llm,
+            rewrite_llm=rewrite_llm,
+            rewrite_scene=planner_dto,
+            intent_prompt_template=intent_prompt,
+            rewrite_prompt_template=rewrite_prompt,
+        )

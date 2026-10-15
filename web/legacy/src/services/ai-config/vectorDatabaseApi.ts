@@ -19,7 +19,7 @@ export interface VectorDatabase {
 
 export type VectorDatabaseListResponse = ListResponse<VectorDatabase>
 
-/** 类型目录字段 schema（对齐 WeKnora VectorStoreFieldInfo） */
+/** 类型目录字段 schema */
 export interface VectorStoreFieldInfo {
   name: string
   type: 'string' | 'number' | 'boolean'

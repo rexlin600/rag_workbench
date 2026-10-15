@@ -1,6 +1,6 @@
 """
 WebSearch 配置 ORM 模型
-对应数据库表: cfg_web_search_config
+对应数据库表: ai_web_search_configs
 """
 from datetime import datetime
 from typing import Any
@@ -15,12 +15,8 @@ class WebSearchConfigBase(SQLModel):
     provider: str = Field(max_length=64, description="供应商标识 (Tavily/SerpAPI/Bing)", index=True)
     provider_display_name: str = Field(max_length=128, description="供应商显示名称")
     config_name: str = Field(max_length=256, description="用户自定义配置名称")
-    api_key_env: str = Field(max_length=128, description="API Key 环境变量名（不存密钥本身）；M2 迁移后由凭据绑定替代")
     credential_id: int | None = Field(
-        default=None, index=True, description="绑定凭据 ID（cfg_credential.id；可空）"
-    )
-    api_key_cipher: str | None = Field(
-        default=None, sa_column=Column(Text), description="API Key 密文（AES-256-GCM，回退用）"
+        default=None, index=True, description="绑定凭据 ID（ai_credentials.id；需鉴权厂商必填）"
     )
     base_url: str | None = Field(default=None, max_length=512, description="自定义端点")
     parameters: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON), description="供应商专属参数")
@@ -31,9 +27,9 @@ class WebSearchConfigBase(SQLModel):
 class WebSearchConfig(WebSearchConfigBase, table=True):
     """WebSearch 配置表模型"""
 
-    __tablename__ = "cfg_web_search_config"
+    __tablename__ = "ai_web_search_configs"
     __table_args__ = (
-        UniqueConstraint("provider", "config_name", name="uk_cfg_web_search_config_provider_name"),
+        UniqueConstraint("provider", "config_name", name="uk_ai_web_search_configs_provider_name"),
     )
 
     id: int | None = Field(

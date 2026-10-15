@@ -43,7 +43,7 @@ export function ModelMgmtSnapshotDrawer({
         ...fallback,
         modelKey: catalog.model_key,
         title: catalog.id || catalog.name,
-        from: `来自目录快照 · ${catalog.source || 'litellm'}`,
+        from: `来自目录快照 · ${catalog.source || '内置目录'}`,
         capabilities: mode === 'llm' ? catalog : undefined,
       }
     : fallback
@@ -55,7 +55,7 @@ export function ModelMgmtSnapshotDrawer({
       onClose={onClose}
       wide
       title={`${card.title} · 目录快照`}
-      subtitle={`${card.modelKey || '（无目录条目）'} · LiteLLM 口径`}
+      subtitle={`${card.modelKey || '（无目录条目）'} · 目录口径`}
       footer={
         <>
           <button type="button" className="btn" onClick={onClose}>

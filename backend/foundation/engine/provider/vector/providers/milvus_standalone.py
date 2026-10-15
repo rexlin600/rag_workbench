@@ -180,10 +180,20 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         # 获取连接参数
         host = self.config.get("host", "localhost")
         port = self.config.get("port", 19530)
-        user = self.config.get("user", "")
-        password = self.config.get("password", "")
         db_name = self.config.get("db_name", "default") or "default"
         timeout = self.config.get("timeout", 30)
+        # 账号/密码：凭据库唯一合法源（credential_id 显式绑定）；
+        # username 为目录字段名，pymilvus 入参为 user
+        from foundation.engine.provider.credentials import resolve_runtime_credential
+
+        cred = resolve_runtime_credential(self.config) or {}
+        user = (
+            cred.get("username")
+            or self.config.get("username")
+            or self.config.get("user")
+            or ""
+        )
+        password = cred.get("password") or self.config.get("password") or ""
 
         try:
             self._client = MilvusClient(

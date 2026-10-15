@@ -8,7 +8,7 @@ skip / 新增 / 更新（扣旧账→失效缓存→重抽）/ 对账清理（�
 "是否需要重抽"的增量缓存与报告。
 
 粒度决策（docs/g1b-complete-plan.md §6）：文档级重抽是主流做法
-（MS GraphRAG update / LightRAG / flexible-graphrag 均文档级）；
+（MS GraphRAG update 等主流方案均文档级）；
 「全篇重抽」只是逻辑边界——缓存键含块原文，未变块自动命中 0 token。
 
 执行顺序（更新路径的正确性关键）：扣旧账（精确删除旧 doc_id 贡献）→

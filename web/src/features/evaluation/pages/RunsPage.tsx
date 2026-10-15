@@ -1,6 +1,6 @@
 // R2-D: 已迁移 shadcn 标准件（局部 overlay 锁滚动改由 Radix Dialog 接管）
 /** RunsPage — /eval/runs 评测任务。
- *  原型 eval-runs.html：13 列大表 + 模式 Tab + 三过滤器 + 终止/删除/重试 + 导出 CSV（待排期）
+ *  原型 eval-runs.html：13 列大表 + 模式 Tab + 三过滤器 + 终止/删除/重试
  *  + 新建评测任务分节抽屉（数据集 / 检索模式胶囊 / judge 模型 / 题集抽样 / 运行环境 / 高级检索参数）
  *  + 详情抽屉（judge_model / 快照 / 逐题结果分页）；运行中行 1s→10s 退避轮询。 */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -11,11 +11,10 @@ import {
   AlertTriangle,
   BarChart3,
   CheckCircle2,
+  CircleAlert,
   Cpu,
   Database,
-  Download,
   Eye,
-  Files,
   Filter,
   Info,
   Layers,
@@ -45,7 +44,7 @@ import {
 } from '@/api/generated/eval/eval'
 import { useListLlmConfigs } from '@/api/generated/model-management/model-management'
 import { useListVectorCollections } from '@/api/generated/pipeline/pipeline'
-import { useGetQaConfig } from '@/api/generated/qa/qa'
+import { useGetQaConfig, useListQaRetrievalModes } from '@/api/generated/qa/qa'
 import type { AxiosResponse } from 'axios'
 import type {
   EvalRunItemResp,
@@ -55,9 +54,12 @@ import type {
   VectorCollectionView,
 } from '@/api/generated/model'
 import { formatRelativeTime, formatScore } from '@/lib/format'
+import { DEFAULT_PAGE_SIZE } from '@/lib/pagination'
 import { cn } from '@/lib/utils'
+import { ProviderIconSelect } from '@/features/model-management/components/ModelMgmtProviderIcon'
 import {
   EVAL_MODES,
+  EVAL_MODE_TABS,
   formatErrorRate,
   formatTokens,
   modeLabel,
@@ -74,16 +76,20 @@ import {
   EvalPager,
   EvalStatusBadge,
 } from '../components/EvalBits'
+import { CaseDetailDialog } from '../components/CaseDetailDialog'
 import { useBackoffPolling } from '../hooks/useBackoffPolling'
+import { useEvalModeCounts } from '../hooks/useEvalModeCounts'
 
 const RUNS_KEY = ['/api/v1/eval/runs']
-const PAGE_SIZE = 20
+/** 逐题结果分页默认 10 条（每页可选 10/20/50/100/200）。 */
+const ITEM_PAGE_SIZE = 10
 
 /* ================= 通用小件 ================= */
 
-/** 新建抽屉的分节（① ② ③ 折叠面板，对齐原型 .sec）。 */
+/** 折叠分节（新建抽屉 ① ② ③ / 详情抽屉快照区共用；no/icon 可选）。 */
 function FormSection({
   no,
+  icon,
   title,
   cnt,
   open,
@@ -91,7 +97,8 @@ function FormSection({
   right,
   children,
 }: {
-  no: string
+  no?: string
+  icon?: React.ReactNode
   title: string
   cnt?: string
   open: boolean
@@ -103,7 +110,8 @@ function FormSection({
     <div style={{ borderTop: '1px solid var(--border)' }}>
       <details open={open} onToggle={(e) => onOpen(e.currentTarget.open)} style={{ borderBottom: '1px solid var(--border)' }}>
         <summary style={{ listStyle: 'none', cursor: 'pointer', userSelect: 'none', display: 'flex', alignItems: 'center', gap: 8, padding: '13px 2px', fontSize: 14.5, fontWeight: 600 }}>
-          <span style={{ width: 20, height: 20, borderRadius: 5, flex: 'none', background: 'var(--primary)', color: 'var(--primary-fg)', fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{no}</span>
+          {no ? <span style={{ width: 20, height: 20, borderRadius: 5, flex: 'none', background: 'var(--primary)', color: 'var(--primary-fg)', fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{no}</span> : null}
+          {icon}
           {title}
           {cnt ? <span style={{ fontSize: 11.5, fontWeight: 400, color: 'var(--muted-fg)', marginLeft: 2 }}>{cnt}</span> : null}
           <span style={{ marginLeft: 'auto' }}>{right}</span>
@@ -255,7 +263,7 @@ function CreateRunDrawer({
       onClose={onClose}
       wide
       title="新建评测任务"
-      sub="检索参数在提交时快照归档，运行期间修改问答编排不影响本次评测"
+      sub="检索参数在提交时快照归档，运行期间修改默认问答配置不影响本次评测"
       icon={<Play className="ic-lg" style={{ color: 'var(--primary)' }} />}
       footer={
         <>
@@ -301,7 +309,7 @@ function CreateRunDrawer({
               </button>
             ))}
           </div>
-          <div className="help">按次覆盖问答编排默认模式，并归档进本次运行档案（跨模式指标不可直接对比）</div>
+          <div className="help">按次覆盖默认检索模式，并归档进本次运行档案（跨模式指标不可直接对比）</div>
         </div>
         <div style={grid2}>
           <div className="field">
@@ -333,27 +341,28 @@ function CreateRunDrawer({
         <div style={grid2}>
           <div className="field">
             <label className="label" htmlFor="ev-vdb">向量库 Provider<span className="req">*</span></label>
-            <input className="input mono" id="ev-vdb" value={provider} onChange={(e) => onProvider(e.target.value.trim())} placeholder="如 milvus（预填问答编排）" />
-            <div className="help">与向量库名共同定位集合列表；预填问答编排的知识库连接</div>
+            <input className="input mono" id="ev-vdb" value={provider} onChange={(e) => onProvider(e.target.value.trim())} placeholder="如 milvus（预填默认配置）" />
+            <div className="help">与向量库名共同定位集合列表；预填默认知识库连接</div>
           </div>
           <div className="field">
             <label className="label" htmlFor="ev-vdbn">向量库名<span className="req">*</span></label>
-            <input className="input mono" id="ev-vdbn" value={db} onChange={(e) => onDb(e.target.value.trim())} placeholder="如 prod（预填问答编排）" />
+            <input className="input mono" id="ev-vdbn" value={db} onChange={(e) => onDb(e.target.value.trim())} placeholder="如 prod（预填默认配置）" />
             <div className="help">切换后集合列表随之刷新</div>
           </div>
           <div className="field">
             <label className="label" htmlFor="ev-col">知识库集合</label>
-            <select
-              className="select"
+            <ProviderIconSelect
               id="ev-col"
+              ariaLabel="知识库集合"
               value={colId ?? (collection ? `${collection.provider}/${collection.db}/${collection.name}` : '')}
-              onChange={(e) => setColId(e.target.value)}
-            >
-              {collections.length === 0 ? <option value="">{provider && db ? '该向量库暂无集合' : '请先填写向量库 Provider / 名称'}</option> : null}
-              {collections.map((c) => (
-                <option key={`${c.provider}/${c.db}/${c.name}`} value={`${c.provider}/${c.db}/${c.name}`}>{label(c)}</option>
-              ))}
-            </select>
+              onValueChange={setColId}
+              placeholder={provider && db ? '该向量库暂无集合' : '请先填写向量库 Provider / 名称'}
+              options={collections.map((c) => ({
+                value: `${c.provider}/${c.db}/${c.name}`,
+                label: label(c),
+                iconProvider: c.provider ?? null,
+              }))}
+            />
             <div className="help">被测检索链路使用的向量库实例与集合</div>
           </div>
           <div className="field">
@@ -363,12 +372,18 @@ function CreateRunDrawer({
           </div>
           <div className="field">
             <label className="label" htmlFor="ev-judge">评测 LLM<span className="req">*</span></label>
-            <select className="select" id="ev-judge" value={judgeId ?? ''} onChange={(e) => setJudgeId(Number(e.target.value) || null)}>
-              <option value="" disabled>请选择 Judge 模型…</option>
-              {llms.map((c) => (
-                <option key={c.id} value={c.id}>{c.model_display_name}（{c.model_name}）</option>
-              ))}
-            </select>
+            <ProviderIconSelect
+              id="ev-judge"
+              ariaLabel="评测 LLM"
+              value={judgeId != null ? String(judgeId) : ''}
+              onValueChange={(v) => setJudgeId(Number(v) || null)}
+              placeholder="请选择 Judge 模型…"
+              options={llms.map((c) => ({
+                value: String(c.id),
+                label: `${c.model_display_name}（${c.model_name}）`,
+                iconProvider: c.provider,
+              }))}
+            />
             <div className="help">评测判分模型；提交时随运行归档（契约字段 llm_config_id 兼容保留）</div>
           </div>
         </div>
@@ -385,19 +400,19 @@ function CreateRunDrawer({
             className={cn('text-[11.5px]', deviates.length ? 'font-semibold' : 'font-normal')}
             style={deviates.length ? { color: 'var(--warn)', background: 'var(--warn-soft)', border: '1px solid color-mix(in oklab, var(--warn) 35%, transparent)', borderRadius: 999, padding: '0 7px' } : { color: 'var(--muted-fg)' }}
           >
-            {deviates.length ? `与编排不一致 ×${deviates.length}` : '与问答编排一致'}
+            {deviates.length ? `与默认配置不一致 ×${deviates.length}` : '与默认配置一致'}
           </span>
         }
       >
         <div className="callout info" style={{ marginBottom: 12, padding: '8px 12px', fontSize: 12.5 }}>
           <Info className="ic ic-sm" style={{ color: 'var(--info)', flex: 'none', marginTop: 2 }} />
           <div className="flex1">
-            以下参数预填当前问答编排值，仅影响本次运行；发起后整体快照归档。<span style={{ color: 'var(--warn)' }}>琥珀色标记</span>表示与编排不一致。
+            以下参数预填当前默认值，仅影响本次运行；发起后整体快照归档。<span style={{ color: 'var(--warn)' }}>琥珀色标记</span>表示与默认配置不一致。
           </div>
         </div>
         {deviates.length > 0 ? (
           <p style={{ fontSize: 12, color: 'var(--warn)', background: 'var(--warn-soft)', border: '1px solid color-mix(in oklab, var(--warn) 30%, transparent)', borderRadius: 'var(--radius-sm)', padding: '6px 10px', margin: '0 0 12px' }}>
-            与问答编排不一致：{deviates.map((f) => `${f.label} ${String(baseline[f.key])}→${String(advValues[f.key])}`).join(' · ')}
+            与默认配置不一致：{deviates.map((f) => `${f.label} ${String(baseline[f.key])}→${String(advValues[f.key])}`).join(' · ')}
           </p>
         ) : null}
         <div style={grid2}>
@@ -446,7 +461,7 @@ function CreateRunDrawer({
 
       <div className="help row wrap" style={{ gap: 5, marginTop: 8 }}>
         <Info className="ic ic-sm" style={{ flex: 'none' }} />
-        评测题为单轮提问（无会话历史），规划检索按「首轮免改写」跳过；应答 LLM 取问答编排实时配置。
+        评测题为单轮提问（无会话历史），规划检索按「首轮免改写」跳过；评测 LLM 取任务模型实时配置。
       </div>
     </EvalDrawer>
   )
@@ -498,12 +513,17 @@ export function Component() {
   const [filterStatus, setFilterStatus] = useState<string>('')
   const [keyword, setKeyword] = useState('')
   const [page, setPage] = useState(1)
+  const [size, setSize] = useState<number>(DEFAULT_PAGE_SIZE)
 
   const [drawerCreate, setDrawerCreate] = useState(false)
   const [detailId, setDetailId] = useState<number | null>(null)
   const [retryTarget, setRetryTarget] = useState<EvalRunResp | null>(null)
   const [delTarget, setDelTarget] = useState<EvalRunResp | null>(null)
   const [itemPage, setItemPage] = useState(1)
+  const [itemSize, setItemSize] = useState<number>(ITEM_PAGE_SIZE)
+  const [secEnv, setSecEnv] = useState(false)
+  const [secParam, setSecParam] = useState(false)
+  const [activeItem, setActiveItem] = useState<EvalRunItemResp | null>(null)
 
   /* ---- 列表（运行中退避轮询 1s→10s） ---- */
   const hasActiveRun = useCallback((data: unknown) => {
@@ -511,7 +531,7 @@ export function Component() {
     return Boolean(items?.some((r) => statusMeta(r.status).active))
   }, [])
   const pollInterval = useBackoffPolling(hasActiveRun)
-  const runsQuery = useListEvalRuns(runsParams({ page, size: PAGE_SIZE, mode: tab, evalSetId: filterSet || undefined }), {
+  const runsQuery = useListEvalRuns(runsParams({ page, size, mode: tab, evalSetId: filterSet || undefined }), {
     query: { refetchInterval: pollInterval },
   })
   const allRuns = useMemo(() => unwrap(runsQuery.data)?.items ?? [], [runsQuery.data])
@@ -529,11 +549,16 @@ export function Component() {
     [allRuns, filterStatus, keyword],
   )
   const total = unwrap(runsQuery.data)?.total ?? runs.length
-  const tabCounts = useMemo(() => {
-    const c: Record<string, number> = { all: allRuns.length }
-    for (const r of allRuns) c[r.retrieval_mode ?? ''] = (c[r.retrieval_mode ?? ''] ?? 0) + 1
-    return c
-  }, [allRuns])
+
+  /* ---- 模式 Tab：标签以 /qa/retrieval-modes 下发为准（离线回退静态表）；
+       计数为服务端全量 total（列表按页返回，当前页凑数会少计/切 Tab 清零） ---- */
+  const modesQuery = useListQaRetrievalModes()
+  const modeTabs = useMemo(() => {
+    const live = unwrap(modesQuery.data)?.modes
+    const modes = live?.length ? live.map((m) => ({ value: m.value as string, label: m.label })) : EVAL_MODE_TABS.slice(1)
+    return [{ value: 'all', label: '全部' }, ...modes]
+  }, [modesQuery.data])
+  const tabCounts = useEvalModeCounts(modeTabs)
 
   /* ---- 最优运行（当前页完成态中 RAGAS 最高 → 列表加粗） ---- */
   const bestRunId = useMemo(() => {
@@ -558,7 +583,7 @@ export function Component() {
   const qaQuery = useGetQaConfig()
   const qaConfig = unwrap(qaQuery.data)
 
-  /* 运行环境：provider / db 预填问答编排 knowledge_base，可改 */
+  /* 运行环境：provider / db 预填默认 knowledge_base，可改 */
   const [vecProvider, setVecProvider] = useState('')
   const [vecDb, setVecDb] = useState('')
   const kbSynced = useRef(false)
@@ -584,7 +609,7 @@ export function Component() {
   /* ---- 详情 ---- */
   const detailQuery = useGetEvalRun(detailId ?? 0, { query: { enabled: detailId != null } })
   const detail = unwrap(detailQuery.data) ?? allRuns.find((r) => r.id === detailId) ?? null
-  const runItemsQuery = useListEvalRunItems(detailId ?? 0, { page: itemPage, size: 10 }, { query: { enabled: detailId != null } })
+  const runItemsQuery = useListEvalRunItems(detailId ?? 0, { page: itemPage, size: itemSize }, { query: { enabled: detailId != null } })
   const runItems = unwrap(runItemsQuery.data)?.items ?? []
 
   /* ---- mutations ---- */
@@ -683,13 +708,15 @@ export function Component() {
       </div>
 
       <div className="content">
-        {/* 模式 Tab + 数据集管理入口 + 导出 CSV（P1-14 待排期） */}
+        {/* 模式 Tab（六模式全称，占满整行） */}
         <div className="toolbar">
-          <div className="tabs">
-            {[{ value: 'all', label: '全部' }, ...EVAL_MODES.filter((m) => m.value !== 'global' && m.value !== 'mix')].map((m) => (
+          <div className="tabs" role="tablist" aria-label="按检索模式过滤">
+            {modeTabs.map((m) => (
               <button
                 key={m.value}
                 type="button"
+                role="tab"
+                aria-selected={tab === m.value}
                 className={cn('tab', tab === m.value && 'active')}
                 onClick={() => { setTab(m.value); setPage(1) }}
               >
@@ -698,15 +725,6 @@ export function Component() {
               </button>
             ))}
           </div>
-          <span className="spacer" />
-          <button type="button" className="btn ghost" disabled title="导出 CSV · 待排期（P1-14 后端接口未定）">
-            <Download className="ic" />
-            导出 CSV · 待排期
-          </button>
-          <Link className="btn ghost" to="/eval/datasets" title="管理评测数据集与题集条目">
-            <Files className="ic" />
-            数据集管理 →
-          </Link>
         </div>
 
         {/* 三过滤器：数据集 / 状态 / 关键词 */}
@@ -782,7 +800,7 @@ export function Component() {
                   <th className="num" title="context_recall">上下文召回率</th>
                   <th className="num" title="ragas_score">RAGAS 综合分</th>
                   <th className="num" title="被测应答 + 评测 Judge 合计">Token 用量</th>
-                  <th style={{ width: 186 }}>操作</th>
+                  <th style={{ width: 160 }}>操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -793,8 +811,7 @@ export function Component() {
                       <td>{r.eval_set_name ?? `#${r.eval_set_id}`}</td>
                       <td>
                         <span
-                          className="cell-main"
-                          style={{ cursor: 'pointer' }}
+                          className="cell-main cell-link"
                           title="点击查看详情"
                           onClick={() => { setDetailId(r.id); setItemPage(1) }}
                         >
@@ -804,10 +821,19 @@ export function Component() {
                       </td>
                       <td><EvalModePill mode={r.retrieval_mode} /></td>
                       <td>
-                        <EvalStatusBadge status={r.status} />
-                        {r.error_message ? (
-                          <div className="cell-sub" style={{ color: 'var(--destructive)' }} title={r.error_message}>{r.error_message}</div>
-                        ) : null}
+                        {/* 失败原因不再平铺：感叹号图标悬浮展示，避免长错误撑高行 */}
+                        <span className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
+                          {r.error_message ? (
+                            <span
+                              title={r.error_message}
+                              style={{ display: 'inline-flex', cursor: 'help', color: 'var(--destructive)', flex: 'none' }}
+                              aria-label="失败原因"
+                            >
+                              <CircleAlert className="ic ic-sm" />
+                            </span>
+                          ) : null}
+                          <EvalStatusBadge status={r.status} />
+                        </span>
                       </td>
                       <td className="num">{r.scored_items}/{r.total_items}</td>
                       <td className="num">
@@ -829,26 +855,19 @@ export function Component() {
                             <Eye className="ic ic-sm" />
                             <span>详情</span>
                           </button>
-                          <button
-                            type="button"
-                            className="op-link"
-                            disabled={active}
-                            title={active ? '运行中不可重试' : '重试（从失败处）'}
-                            onClick={() => setRetryTarget(r)}
-                          >
-                            <RotateCw className="ic ic-sm" />
-                            <span>重试</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="op-link"
-                            disabled={!active}
-                            title={active ? '终止该评测任务（题间生效）' : '任务已结束'}
-                            onClick={() => void doCancel(r)}
-                          >
-                            <StopCircle className="ic ic-sm" />
-                            终止
-                          </button>
+                          {/* 不可用的动作不渲染：运行中无重试，已结束无终止 */}
+                          {!active && (
+                            <button type="button" className="op-link" title="重试（从失败处）" onClick={() => setRetryTarget(r)}>
+                              <RotateCw className="ic ic-sm" />
+                              <span>重试</span>
+                            </button>
+                          )}
+                          {active && (
+                            <button type="button" className="op-link" title="终止该评测任务（题间生效）" onClick={() => void doCancel(r)}>
+                              <StopCircle className="ic ic-sm" />
+                              终止
+                            </button>
+                          )}
                           <button type="button" className="op-link danger" title="删除" onClick={() => setDelTarget(r)}>
                             <Trash2 className="ic ic-sm" />
                             删除
@@ -864,10 +883,10 @@ export function Component() {
         )}
         <EvalPager
           page={page}
-          size={PAGE_SIZE}
+          size={size}
           total={total}
           onPage={setPage}
-          sizeOptions={[PAGE_SIZE]}
+          onSize={(s) => { setSize(s); setPage(1) }}
         />
         <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
           指标口径：忠实度 / 答案相关性 / 上下文精确率 / 上下文召回率 / RAGAS 综合分由 RAGAS 计算；QA 异常率 = 判题失败与超时占比；Token 用量含被测应答与评测 Judge。<b className="ok-c">加粗</b>为当前最优运行；跨检索模式的指标不可直接对比。
@@ -893,7 +912,7 @@ export function Component() {
       {/* ---- 任务详情抽屉 ---- */}
       <EvalDrawer
         open={detailId != null}
-        onClose={() => setDetailId(null)}
+        onClose={() => { setDetailId(null); setActiveItem(null) }}
         wide
         title={detail?.name ?? `run-${detailId ?? ''}`}
         sub={detail ? `${detail.eval_set_name ?? `#${detail.eval_set_id}`} · run-${detail.id} · ${formatRelativeTime(detail.created_at)}` : '—'}
@@ -901,16 +920,17 @@ export function Component() {
         badge={detail ? <EvalStatusBadge status={detail.status} /> : null}
         footer={
           <>
-            <button
-              type="button"
-              className="btn"
-              disabled={!detail || statusMeta(detail.status).active}
-              title={detail && statusMeta(detail.status).active ? '运行中不可重试' : '重试（从失败处）'}
-              onClick={() => detail && setRetryTarget(detail)}
-            >
-              <RotateCw className="ic" />
-              重试
-            </button>
+            {!detail || statusMeta(detail.status).active ? null : (
+              <button
+                type="button"
+                className="btn"
+                title="重试（从失败处）"
+                onClick={() => setRetryTarget(detail)}
+              >
+                <RotateCw className="ic" />
+                重试
+              </button>
+            )}
             <button type="button" className="btn danger" onClick={() => detail && setDelTarget(detail)}>
               <Trash2 className="ic" />
               删除
@@ -935,7 +955,8 @@ export function Component() {
               <i style={{ width: `${detailProgressPct}%` }} />
             </div>
 
-            <div className="grid g4" style={{ marginBottom: 6 }}>
+            {/* 指标卡（紧凑：给逐题结果让空间） */}
+            <div className="grid g4f" style={{ gap: 8, marginBottom: 10 }}>
               {[
                 { icon: <Target className="ic ic-sm" />, k: '忠实度', v: formatScore(detail.avg_faithfulness) },
                 { icon: <Quote className="ic ic-sm" />, k: '答案相关性', v: formatScore(detail.avg_answer_relevancy) },
@@ -945,28 +966,35 @@ export function Component() {
                 { icon: <Sigma className="ic ic-sm" style={{ color: 'var(--primary)' }} />, k: 'RAGAS 综合分', v: formatScore(detail.avg_ragas_score) },
                 { icon: <Cpu className="ic ic-sm" />, k: 'Token 用量', v: formatTokens(detail.eval_tokens_used) },
               ].map((s) => (
-                <div key={s.k} className="stat">
-                  <div className="k">{s.icon}{s.k}</div>
-                  <div className="v num" style={{ fontSize: 19 }}>{s.v}</div>
+                <div key={s.k} className="stat" style={{ padding: '8px 12px' }}>
+                  <div className="k" style={{ fontSize: 11.5 }}>{s.icon}{s.k}</div>
+                  <div className="v num" style={{ fontSize: 15.5, marginTop: 2 }}>{s.v}</div>
                 </div>
               ))}
             </div>
 
-            <div className="row" style={{ gap: 7, fontSize: 13, fontWeight: 600, margin: '18px 0 6px' }}>
-              <Database className="ic ic-sm" style={{ color: 'var(--muted-fg)' }} />
-              运行环境（快照）
-            </div>
-            <KvGrid rows={envSnapshotRows(detail)} />
+            {/* 快照区（默认折叠，点开查看） */}
+            <FormSection
+              icon={<Database className="ic ic-sm" style={{ color: 'var(--muted-fg)' }} />}
+              title="运行环境（快照）"
+              open={secEnv}
+              onOpen={setSecEnv}
+            >
+              <KvGrid rows={envSnapshotRows(detail)} />
+            </FormSection>
+            <FormSection
+              icon={<SlidersHorizontal className="ic ic-sm" style={{ color: 'var(--muted-fg)' }} />}
+              title="检索参数（快照）"
+              open={secParam}
+              onOpen={setSecParam}
+            >
+              <KvGrid rows={paramSnapshotRows(detail)} />
+            </FormSection>
 
-            <div className="row" style={{ gap: 7, fontSize: 13, fontWeight: 600, margin: '18px 0 6px' }}>
-              <SlidersHorizontal className="ic ic-sm" style={{ color: 'var(--muted-fg)' }} />
-              检索参数（快照）
-            </div>
-            <KvGrid rows={paramSnapshotRows(detail)} />
-
-            <div className="row" style={{ gap: 7, fontSize: 13, fontWeight: 600, margin: '18px 0 6px' }}>
+            <div className="row" style={{ gap: 7, fontSize: 13, fontWeight: 600, margin: '14px 0 6px' }}>
               <List className="ic ic-sm" style={{ color: 'var(--muted-fg)' }} />
               逐题结果
+              <span className="muted" style={{ fontSize: 11.5, fontWeight: 400 }}>点击行查看逐题详情</span>
             </div>
             {runItems.length === 0 ? (
               <div className="muted" style={{ fontSize: 12.5 }}>暂无逐题结果{statusMeta(detail.status).active ? '（运行中，完成后可下钻）' : ''}</div>
@@ -987,7 +1015,12 @@ export function Component() {
                     </thead>
                     <tbody>
                       {runItems.map((it: EvalRunItemResp) => (
-                        <tr key={it.id}>
+                        <tr
+                          key={it.id}
+                          style={{ cursor: 'pointer' }}
+                          title="点击查看逐题详情"
+                          onClick={() => setActiveItem(it)}
+                        >
                           <td className="num">#{it.eval_set_item_id}</td>
                           <td><span className="truncate" style={{ display: 'block', maxWidth: 260 }}>{it.question}</span></td>
                           <td className="num">{formatScore(it.faithfulness)}</td>
@@ -1007,10 +1040,10 @@ export function Component() {
                 </div>
                 <EvalPager
                   page={itemPage}
-                  size={10}
+                  size={itemSize}
                   total={unwrap(runItemsQuery.data)?.total ?? runItems.length}
                   onPage={setItemPage}
-                  sizeOptions={[10]}
+                  onSize={(s) => { setItemSize(s); setItemPage(1) }}
                 />
               </>
             )}
@@ -1024,6 +1057,14 @@ export function Component() {
           <div className="empty"><LoaderCircle className="ic ic-spin" /></div>
         )}
       </EvalDrawer>
+
+      {/* ---- 逐题详情弹窗（共享组件：左=问题/期望/实际回答 markdown 渲染，右=命中分块折叠懒加载） ---- */}
+      <CaseDetailDialog
+        open={!!activeItem}
+        onClose={() => setActiveItem(null)}
+        runId={detailId ?? 0}
+        item={activeItem}
+      />
 
       {/* ---- 重试确认 ---- */}
       <EvalConfirmDialog

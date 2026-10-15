@@ -16,12 +16,22 @@ export function unwrap<T>(resp: AxiosResponse<T> | null | undefined): T | undefi
  * ------------------------------------------------------------------ */
 export type EvalMode = (typeof EvalRunCreateReqRetrievalMode)[keyof typeof EvalRunCreateReqRetrievalMode]
 
+/** 六模式中文标签：同步自后端单一定义源
+ *  backend/foundation/domains/qa/schemas/retrieval_mode.py RETRIEVAL_MODE_LABELS；
+ *  运行时优先以 GET /qa/retrieval-modes 下发为准，此静态表仅作离线/降级回退。 */
 export const EVAL_MODES: { value: EvalMode; label: string }[] = [
-  { value: 'hybrid', label: '混合' },
-  { value: 'vector', label: '稠密' },
-  { value: 'local', label: '本地' },
-  { value: 'global', label: '全局' },
-  { value: 'graph', label: '图谱' },
+  { value: 'vector', label: '向量检索' },
+  { value: 'hybrid', label: '混合检索' },
+  { value: 'local', label: '图局部检索' },
+  { value: 'global', label: '图全局检索' },
+  { value: 'graph', label: '图谱检索' },
+  { value: 'mix', label: '综合检索' },
+]
+
+/** 评测任务 Tab：全部 + 六模式（对齐旧版 rag_workbench 全称口径）。 */
+export const EVAL_MODE_TABS: { value: string; label: string }[] = [
+  { value: 'all', label: '全部' },
+  ...EVAL_MODES,
 ]
 
 export function modeLabel(mode: string | null | undefined): string {

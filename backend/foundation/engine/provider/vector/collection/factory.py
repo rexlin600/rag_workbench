@@ -38,23 +38,20 @@ class CollectionStrategyFactory:
     @classmethod
     def get_strategy(cls, vector_db_name: str, provider_config: dict[str, Any]) -> BaseCollectionStrategy:
         """
-        根据数据库名称获取对应的策略实例
+        根据引擎类型获取对应的策略实例
 
         Args:
-            vector_db_name: 数据库标识名 (如 Milvus, Chroma)
-            provider_config: 配置参数
+            vector_db_name: 引擎类型名 (如 Milvus, PostgreSQL, DashVector)
+            provider_config: 配置参数——必须由上层经 Runtime Resolver 从
+                数据库配置解析而来；工厂不再合并环境变量（资源绑定改造约束）。
 
         Returns:
             BaseCollectionStrategy: 策略实例
         """
         cls._init_strategies()
 
-        from foundation.utils.datahub.vector_db_env_util import build_vector_db_config
-        env_config = build_vector_db_config(vector_db_name)
-        effective_config = {**provider_config, **env_config}
-
         strategy_class = cls._strategies.get(vector_db_name)
         if not strategy_class:
             raise ValueError(f"不支持的向量数据库集合管理: {vector_db_name}")
 
-        return strategy_class(effective_config)
+        return strategy_class(provider_config)

@@ -14,7 +14,6 @@ LLM_PAYLOAD = {
     "model_name": "deepseek-chat",
     "model_display_name": "DeepSeek Chat",
     "base_url": "https://api.deepseek.com/v1",
-    "api_key_env": "DEEPSEEK_API_KEY",
 }
 
 
@@ -130,6 +129,65 @@ async def test_set_llm_config_status(client):
     assert resp.json()["is_enabled"] is True
 
 
+async def test_disable_llm_config_blocked_by_business_reference(client, db_session):
+    """被问答默认配置 / Agent 预设引用的模型禁用 → 409 + detail.references 全量占用位置。"""
+    from foundation.domains.qa.models.qa_config_defaults import QAConfigDefaults
+    from foundation.domains.qa.models.qa_preset import QaPreset
+
+    body = await _create(client)
+    cfg_id = body["id"]
+
+    db_session.add(
+        QAConfigDefaults(
+            name="默认配置",
+            answer_llm_config={"llm_config_id": cfg_id},
+            fast_llm_config={
+                "intent": {"llm_config_id": cfg_id},
+                "eval": {"llm_config_id": cfg_id + 1},  # 别的模型，不计入
+            },
+            retrieval_config={"rewrite_scene": {"llm_config_id": cfg_id, "enabled": True}},
+            is_active=True,
+        )
+    )
+    db_session.add(
+        QaPreset(
+            name="客服Bot",
+            intent_config={"llm_config_id": cfg_id, "prompt_template_id": 12},
+            planner_config={"llm_config_id": cfg_id, "prompt_template_id": 2},
+        )
+    )
+    await db_session.commit()
+
+    resp = await client.patch(f"/llm/configs/{cfg_id}/status", json={"enabled": False})
+    assert resp.status_code == 409
+    err = resp.json()
+    assert err["code"] == "conflict"
+    refs = err["detail"]["references"]
+    assert {r["scene"] for r in refs} == {
+        "问答默认配置 · 应答 LLM",
+        "问答默认配置 · 意图识别 LLM",
+        "问答默认配置 · 查询重写 LLM",
+        "Agent 预设「客服Bot」 · 意图识别 LLM",
+        "Agent 预设「客服Bot」 · 检索规划 LLM",
+    }
+    assert all(r["target"] for r in refs)
+
+    # 启用不受拦截
+    assert (
+        await client.patch(f"/llm/configs/{cfg_id}/status", json={"enabled": True})
+    ).status_code == 200
+
+    # 引用清理后可禁用
+    from sqlalchemy import delete
+
+    await db_session.execute(delete(QaPreset))
+    await db_session.execute(delete(QAConfigDefaults))
+    await db_session.commit()
+    resp = await client.patch(f"/llm/configs/{cfg_id}/status", json={"enabled": False})
+    assert resp.status_code == 200
+    assert resp.json()["is_enabled"] is False
+
+
 async def test_set_llm_config_status_404_and_422(client):
     assert (await client.patch("/llm/configs/999/status", json={"enabled": True})).status_code == 404
     resp = await client.patch("/llm/configs/1/status", json={"enabled": "not-a-bool"})
@@ -158,7 +216,7 @@ async def test_test_llm_config_connection(client, monkeypatch):
 
     from foundation.domains.ai_config.services import llm_connection_probe
 
-    def _ok_probe(config):  # 路由侧同步调用探针，stub 同步
+    def _ok_probe(config, credential_id=None):  # 路由侧同步调用探针，stub 同步
         return True, "服务可达且鉴权通过"
 
     monkeypatch.setattr(llm_connection_probe, "test_llm_config_connection", _ok_probe)
@@ -169,7 +227,7 @@ async def test_test_llm_config_connection(client, monkeypatch):
     assert "服务可达" in result["message"]
     assert isinstance(result["latency_ms"], int)
 
-    def _fail_probe(config):
+    def _fail_probe(config, credential_id=None):
         return False, "缺少 base_url：无法确定探测端点"
 
     monkeypatch.setattr(llm_connection_probe, "test_llm_config_connection", _fail_probe)
@@ -178,6 +236,135 @@ async def test_test_llm_config_connection(client, monkeypatch):
     assert resp.json()["ok"] is False
 
 
+async def test_test_llm_config_connection_with_explicit_credential(client, monkeypatch):
+    """显式指定凭据：校验存在/同厂商后以该凭据探测；缺省 body 走配置链路。"""
+    body = await _create(client)
+    cred = (await client.post("/credentials", json={
+        "name": "DeepSeek 测试钥",
+        "provider": "deepseek",
+        "credential_type": "api_key",
+        "api_key": "sk-test-1234567890abcdef",
+    })).json()
+
+    from foundation.domains.ai_config.services import llm_connection_probe
+    captured: dict = {}
+
+    def _probe(config, credential_id=None):
+        captured["credential_id"] = credential_id
+        return True, "服务可达且鉴权通过"
+
+    monkeypatch.setattr(llm_connection_probe, "test_llm_config_connection", _probe)
+
+    # 显式凭据：透传给探针
+    resp = await client.post(
+        f"/llm/configs/{body['id']}/connection-tests", json={"credential_id": cred["id"]}
+    )
+    assert resp.status_code == 200, resp.text
+    assert captured["credential_id"] == cred["id"]
+
+    # 省略 body → credential_id=None（按配置链路：绑定凭据优先，否则厂商兜底）
+    resp = await client.post(f"/llm/configs/{body['id']}/connection-tests")
+    assert resp.status_code == 200
+    assert captured["credential_id"] is None
+
+    # 未知凭据 → 404
+    resp = await client.post(
+        f"/llm/configs/{body['id']}/connection-tests", json={"credential_id": 9999}
+    )
+    assert resp.status_code == 404
+
+    # 厂商不一致 → 422
+    other = (await client.post("/credentials", json={
+        "name": "OpenAI 别家钥",
+        "provider": "openai",
+        "credential_type": "api_key",
+        "api_key": "sk-other-1234567890abcdef",
+    })).json()
+    resp = await client.post(
+        f"/llm/configs/{body['id']}/connection-tests", json={"credential_id": other["id"]}
+    )
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "invalid_request"
+
+
+async def test_test_llm_config_connection_archived_credential_rejected(client, db_session, monkeypatch):
+    """凭据已停用 → 422，不发起探测。"""
+    body = await _create(client)
+    cred = (await client.post("/credentials", json={
+        "name": "DeepSeek 停用钥",
+        "provider": "deepseek",
+        "credential_type": "api_key",
+        "api_key": "sk-test-1234567890abcdef",
+    })).json()
+
+    from foundation.domains.ai_config.models.credential import Credential
+    from foundation.domains.ai_config.services import llm_connection_probe
+
+    row = await db_session.get(Credential, cred["id"])
+    row.status = "archived"
+    await db_session.commit()
+
+    def _probe(config, credential_id=None):  # pragma: no cover - 不应被调用
+        raise AssertionError("停用凭据不应触发探测")
+
+    monkeypatch.setattr(llm_connection_probe, "test_llm_config_connection", _probe)
+    resp = await client.post(
+        f"/llm/configs/{body['id']}/connection-tests", json={"credential_id": cred["id"]}
+    )
+    assert resp.status_code == 422
+    assert "停用" in resp.json()["message"]
+
+
 async def test_test_llm_config_connection_404(client):
     resp = await client.post("/llm/configs/999/connection-tests")
     assert resp.status_code == 404
+
+
+async def test_create_requires_credential_when_provider_needs_auth(client, db_session):
+    """R4 收紧：注册表在册且 requires_auth=true 的厂商，未绑定凭据 → 422。"""
+    from foundation.domains.ai_config.services.catalog_sync_service import (
+        CatalogSyncService,
+    )
+
+    await CatalogSyncService(db_session).ensure_provider_profiles()  # deepseek 入册
+
+    resp = await client.post("/llm/configs", json=LLM_PAYLOAD)
+    assert resp.status_code == 422, resp.text
+    assert "必须绑定凭据" in resp.json()["message"]
+
+    # 建凭据并绑定 → 201
+    cred = (
+        await client.post(
+            "/credentials",
+            json={
+                "name": "DeepSeek 主钥",
+                "provider": "deepseek",
+                "credential_type": "api_key",
+                "api_key": "sk-test-1234567890abcdef",
+            },
+        )
+    ).json()
+    resp = await client.post("/llm/configs", json={**LLM_PAYLOAD, "credential_id": cred["id"]})
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["credential_id"] == cred["id"]
+
+
+async def test_create_allows_unbound_when_provider_free_of_auth(client, db_session):
+    """R4 收紧：注册表 requires_auth=false 的厂商（如 pgvector），不绑凭据可保存。"""
+    from foundation.domains.ai_config.models.vector_database import VectorDatabase
+    from foundation.domains.ai_config.services.catalog_sync_service import (
+        CatalogSyncService,
+    )
+
+    await CatalogSyncService(db_session).ensure_provider_profiles()  # pgvector 入册（免鉴权）
+
+    svc_payload = {
+        "provider": "PostgreSQL",
+        "provider_display_name": "PostgreSQL（pgvector）",
+        "vector_db_name": "pg_local",
+        "vector_db_display_name": "本地 pgvector",
+        "parameters": [{"name": "uri", "value": "postgresql://localhost:5432/grwb"}],
+    }
+    resp = await client.post("/vector/stores", json=svc_payload)
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["credential_id"] is None

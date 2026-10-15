@@ -5,6 +5,15 @@ from datetime import datetime
 from sqlalchemy import select
 
 from foundation.domains.qa.models.chat_session import ChatMessage, ChatSession
+from foundation.domains.qa.services.chat_session_service import ChatSessionService
+
+
+async def _get_session_row(db_session, session_id: int) -> ChatSession:
+    return (
+        (await db_session.execute(select(ChatSession).where(ChatSession.id == session_id)))
+        .scalars()
+        .one()
+    )
 
 
 async def test_create_session_defaults_title(client):
@@ -17,6 +26,18 @@ async def test_create_session_defaults_title(client):
     # D8：时间带时区 ISO8601 UTC
     assert datetime.fromisoformat(body["created_at"]).utcoffset() is not None
     assert datetime.fromisoformat(body["updated_at"]).utcoffset() is not None
+
+
+async def test_create_session_persists_naive_utc(client, db_session):
+    """回归（线上 500）：库内时间列必须 naive UTC——asyncpg 向 timestamp
+    列绑 aware datetime 直接 DataError；aiosqlite 会原样往返 tzinfo，
+    故 SQLite 上断言 tzinfo is None 同样能抓住 aware 写入。"""
+    resp = await client.post("/qa/sessions", json={})
+    assert resp.status_code == 200
+
+    row = await _get_session_row(db_session, resp.json()["id"])
+    assert row.created_at is not None and row.created_at.tzinfo is None
+    assert row.updated_at is not None and row.updated_at.tzinfo is None
 
 
 async def test_create_session_with_title(client):
@@ -116,6 +137,36 @@ async def test_update_session_rename_and_pin(client, db_session):
     # 空 body → 422（minProperties）
     resp = await client.patch(f"/qa/sessions/{session.id}", json={})
     assert resp.status_code == 422
+
+
+async def test_update_session_persists_naive_utc(client, db_session):
+    """回归（线上 500）：预存会话 PATCH 时 updated_at 以 naive UTC 落库，
+    存量会话存在时 aware 绑定曾让 asyncpg 直接 DataError → 500。"""
+    session = ChatSession(title="预存会话")
+    db_session.add(session)
+    await db_session.commit()
+
+    resp = await client.patch(f"/qa/sessions/{session.id}", json={"pinned": True})
+    assert resp.status_code == 200
+
+    row = await _get_session_row(db_session, session.id)
+    assert row.updated_at is not None and row.updated_at.tzinfo is None
+
+
+async def test_append_message_touches_session_in_naive_utc(db_session):
+    """回归（线上 500）：问答主链追加消息触碰 updated_at 同样必须 naive UTC。"""
+    session = ChatSession(title="追问会话")
+    db_session.add(session)
+    await db_session.commit()
+
+    svc = ChatSessionService(db_session)
+    await svc.append_message(
+        session.id, role="user", content="问题", status="completed"
+    )
+
+    row = await _get_session_row(db_session, session.id)
+    assert row.message_count == 1
+    assert row.updated_at is not None and row.updated_at.tzinfo is None
 
 
 async def test_update_session_404(client):

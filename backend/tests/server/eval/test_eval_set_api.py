@@ -231,6 +231,54 @@ async def test_list_items_set_not_found(client):
     assert resp.status_code == 404
 
 
+async def test_list_items_status_filter(client):
+    """status=valid/invalid 按 raw_extra.invalid 布尔口径过滤并返回过滤后 total。"""
+    set_id = await _make_set(client)
+    await client.post(
+        f"/eval/sets/{set_id}/items",
+        json={
+            "items": [
+                {"question": "Q1", "ground_truth": "A1"},
+                {"question": "Q2", "ground_truth": "A2", "raw_extra": {"invalid": True}},
+                {"question": "Q3", "ground_truth": "A3"},
+                {"question": "Q4", "ground_truth": "A4", "raw_extra": {"invalid": True}},
+            ]
+        },
+    )
+
+    resp = await client.get(f"/eval/sets/{set_id}/items")
+    assert resp.json()["total"] == 4
+
+    resp = await client.get(
+        f"/eval/sets/{set_id}/items", params={"status": "invalid"}
+    )
+    body = resp.json()
+    assert body["total"] == 2
+    assert [r["question"] for r in body["items"]] == ["Q2", "Q4"]
+
+    resp = await client.get(
+        f"/eval/sets/{set_id}/items", params={"status": "valid"}
+    )
+    body = resp.json()
+    assert body["total"] == 2
+    assert [r["question"] for r in body["items"]] == ["Q1", "Q3"]
+
+    # 过滤 + 分页叠加
+    resp = await client.get(
+        f"/eval/sets/{set_id}/items",
+        params={"status": "invalid", "page": 2, "size": 1},
+    )
+    body = resp.json()
+    assert body["total"] == 2
+    assert [r["question"] for r in body["items"]] == ["Q4"]
+
+    # 非法枚举 → 422
+    resp = await client.get(
+        f"/eval/sets/{set_id}/items", params={"status": "bogus"}
+    )
+    assert resp.status_code == 422
+
+
 async def test_add_items_json(client):
     set_id = await _make_set(client)
     resp = await client.post(

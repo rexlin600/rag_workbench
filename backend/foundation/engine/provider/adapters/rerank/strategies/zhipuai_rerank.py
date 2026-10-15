@@ -22,17 +22,14 @@ class ZhipuRerankStrategy(BaseRerankStrategy):
     def __init__(self, provider: str, model_name: str, model_config: dict[str, Any]):
         super().__init__(provider, model_name, model_config)
 
-        # R2 决策 #12：凭据优先链（credential_id → api_key_cipher →
-        # api_key_env → provider 默认 ZHIPUAI_API_KEY），不再直接 os.getenv
+        # 凭据库唯一合法密钥源（credential_id → ai_credentials 实时解密）
         from foundation.engine.provider.credentials import resolve_runtime_api_key
 
         api_key = resolve_runtime_api_key({"provider": "zhipu", **(model_config or {})})
 
         if not api_key:
             raise ValueError(
-                "智谱 AI Rerank 需要 API Key。请绑定凭据（credential_id / api_key_cipher）"
-                "或设置环境变量：\n"
-                "  - ZHIPUAI_API_KEY"
+                "智谱 AI Rerank 需要 API Key：请在凭据库创建凭据并绑定到本配置（credential_id）"
             )
 
         self.api_key = api_key.strip() if api_key else None

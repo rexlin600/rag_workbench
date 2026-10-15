@@ -1,12 +1,5 @@
-// R2-D: 下拉轮子已迁移 shadcn 标准件
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { MoreHorizontal, Play } from 'lucide-react'
 import type { LLMConfigView, PromptView } from '@/api/generated/model'
+import { ModelMgmtProviderIcon } from '@/features/model-management/components/ModelMgmtProviderIcon'
 import type { RoleBinding, RoleDef } from '@/features/system/llmRoles'
 
 /** 角色卡（原型 qa-agents.html .role-card 直译）：名称/徽章/职责 + 绑定摘要 + 配置入口。 */
@@ -18,7 +11,6 @@ export function RoleCard({
   saving,
   onOpen,
   onToggle,
-  onTest,
 }: {
   def: RoleDef
   binding: RoleBinding
@@ -27,7 +19,6 @@ export function RoleCard({
   saving: boolean
   onOpen: () => void
   onToggle: (next: boolean) => void
-  onTest: () => void
 }) {
   const Icon = def.icon
 
@@ -36,6 +27,7 @@ export function RoleCard({
   const llmName = llm ? llm.model_display_name || llm.model_name : '未绑定'
   const promptName = prompt?.template_name ?? '未绑定'
   const temperature = typeof binding.params.temperature === 'number' ? binding.params.temperature : null
+  const flowStep = def.key === 'intent' ? '02' : def.key === 'plan' ? '03' : null
 
   return (
     <div
@@ -53,7 +45,7 @@ export function RoleCard({
         <div className="flex1" style={{ minWidth: 0 }}>
           <div className="row" style={{ gap: 8 }}>
             <h3 style={{ margin: 0 }}>{def.name}</h3>
-            <span className="badge neutral">{def.badge}</span>
+            <span className="badge neutral">{flowStep ? `${flowStep} · ${def.badge}` : def.badge}</span>
           </div>
         </div>
         <label title={def.required ? '必选角色（链路强制启用）' : '启用 / 停用'}>
@@ -74,7 +66,10 @@ export function RoleCard({
       </div>
       <div className="pc-f">
         <span className="metrics num">
-          <span>{llmName}</span>
+          <span className="row" style={{ gap: 5 }}>
+            {llm && <ModelMgmtProviderIcon provider={llm.provider} size="xs" />}
+            {llmName}
+          </span>
           <span className="sep">·</span>
           <span>{promptName}</span>
           <span className="sep">·</span>
@@ -83,22 +78,6 @@ export function RoleCard({
         <button className="btn sm" onClick={onOpen}>
           配置
         </button>
-        {/* R2-D: 下拉轮子换 shadcn DropdownMenu */}
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            className="btn ghost icon sm inline-flex"
-            onClick={(e) => e.stopPropagation()}
-            aria-label={`${def.name} 更多操作`}
-          >
-            <MoreHorizontal className="ic" aria-hidden />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()} className="menu min-w-[8rem]">
-            <DropdownMenuItem className="item cursor-pointer" onSelect={onTest}>
-              <Play className="ic ic-sm" aria-hidden />
-              测试角色
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
       </div>
     </div>
   )

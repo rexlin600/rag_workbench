@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Path, Request, Response, status
+from fastapi import APIRouter, Depends, Path, Query, Request, Response, status
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import UploadFile
@@ -193,13 +193,20 @@ async def delete_eval_set(
 )
 async def list_eval_set_items(
     set_id: int = Path(ge=1),
+    status_query: str = Query(
+        "all",
+        alias="status",
+        pattern="^(all|valid|invalid)$",
+        description="题目状态筛选：all 全部 / valid 有效 / invalid 无效（无效题在运行评测时跳过）",
+    ),
     paging: PaginationParams = Depends(pagination_deps()),
     session: AsyncSession = Depends(get_session),
 ) -> Page[EvalSetItemView]:
     if not await eval_api.get_set(session, set_id):
         raise not_found("评测集", set_id)
     rows, total = await eval_api.list_set_items(
-        session, set_id=set_id, page=paging.page, page_size=paging.size
+        session, set_id=set_id, page=paging.page, page_size=paging.size,
+        status=status_query,
     )
     return Page.build([eval_set_item_view(r) for r in rows], total, paging)
 

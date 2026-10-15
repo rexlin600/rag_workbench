@@ -196,12 +196,13 @@ cp backend/.env.example backend/.env
 ```
 
 > [!IMPORTANT]
-> **`JWT_SECRET_KEY`、`AUTH_EXEMPT_PATHS`、`ROLE_USER_API_WHITELIST` 是启动硬性要求** —— 配置层在 import 时校验，缺失会直接抛 `RuntimeError` 拒绝启动。
-> 这三项是历史鉴权体系留下的配置契约，**当前应用已无鉴权中间件**（详见[已知限制](#已知限制与安全说明)）。本地开发填入任意占位值即可，生产环境请填入真实随机值：
+> `JWT_SECRET_KEY`、`AUTH_EXEMPT_PATHS`、`ROLE_USER_API_WHITELIST` 是历史鉴权体系留下的配置契约，**当前应用已无鉴权中间件**（详见[已知限制](#已知限制与安全说明)）：缺失时启动仅告警并使用内置默认值，不阻断启动。本地开发填占位值即可，生产环境请填入真实随机值：
 >
 > ```bash
 > python -c "import secrets; print(secrets.token_urlsafe(48))"
 > ```
+
+`.env` 按 §1-§8 域分节，与 `foundation/infra/settings/` 代码分模块（core / gateway / retrieval / parsing / jobs）镜像，**所有影响运行行为的参数均已显式列出（含默认值），直接改值重启即生效**。
 
 **端口与 API 地址只在后端 `.env` 声明一处**，前端不维护自己的 `.env` —— `web/vite.config.ts` 会自动读取并派生：
 
@@ -322,7 +323,7 @@ server / ingest / benchmark  →  foundation     （foundation 是共享基座�
 `ingest` / `benchmark` 是轮询守护进程，各以 `__main__.py` 提供 `python -m <包名>` 入口。
 三个进程入口都以 `import foundation.domains` 注册全部领域 ORM（`create_all` 依赖，漏导入会静默缺表）。
 
-**数据库表名按域加前缀**：`cfg_` 共享配置、`studio_` 文档加工、`rag_` 问答、`eval_` 评测。`schema.sql` 会重建本应用业务表（不 `DROP SCHEMA public`，也不动其它 schema）。
+**数据库表名按域加前缀**：`ai_` 模型/凭据等共享配置、`qa_` 问答（配置/预设/会话）、`studio_` 文档加工、`eval_` 评测、`graph_` 图谱、`sync_` 目录同步、`gw_` 网关台账（存量 `cfg_*` 表由启动迁移自动改名）。`schema.sql` 会重建本应用业务表（不 `DROP SCHEMA public`，也不动其它 schema）。
 
 ---
 
@@ -350,7 +351,7 @@ server / ingest / benchmark  →  foundation     （foundation 是共享基座�
 
 - 指标：`faithfulness`、`answer_relevancy`、`context_precision`、`context_recall` + RAGAS 综合分 + P95 + 引用覆盖率
 - 执行：独立 `benchmark` worker 进程（`python -m benchmark`，图谱构建已拆至 `ingest`），`FOR UPDATE SKIP LOCKED` 原子领取 + 心跳租约
-- 裁判提示词由 `cfg_prompt_template`（type 20）驱动，**代码零硬编码**；Judge 模型与参数在创建 run 时快照落库
+- 裁判提示词由 `ai_prompt_templates`（type 20）驱动，**代码零硬编码**；Judge 模型与参数在创建 run 时快照落库
 
 **最新运营点（Golden_News_V12，2026-09-24）**
 
@@ -417,7 +418,7 @@ Linux 对应 `~/.local/share/rag-workbench`、`~/.cache/rag-workbench`、`~/.loc
 ## 贡献
 
 1. Fork 并创建特性分支
-2. **新增任何 LLM 调用前，必须同时定义：业务开关、模型配置、提示词模板类型与 ID、模板变量契约、结构化输出契约、失败行为与可观测信息、保存时与运行时测试**（七项缺一不可）；提示词必须存放在 `cfg_prompt_template` 库表中。见[工程宪法 §08](./docs/工程介绍.html#s8)
+2. **新增任何 LLM 调用前，必须同时定义：业务开关、模型配置、提示词模板类型与 ID、模板变量契约、结构化输出契约、失败行为与可观测信息、保存时与运行时测试**（七项缺一不可）；提示词必须存放在 `ai_prompt_templates` 库表中。见[工程宪法 §08](./docs/工程介绍.html#s8)
 3. 修改检索或接入图谱后，请用同一 Golden 题集回归对照
 4. 后端改动跑 `uv run pytest`，前端改动跑 `npm run lint && npm run build`
 

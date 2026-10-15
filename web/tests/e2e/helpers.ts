@@ -49,7 +49,6 @@ export const fixtures = {
     model_type: 'chat',
     description: null,
     base_url: 'https://api.openai.com/v1',
-    api_key_env: null,
     supports_reasoning: false,
     supports_streaming: true,
     supports_vision: false,

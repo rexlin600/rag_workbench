@@ -36,6 +36,12 @@ class QaAnswerRequest(BaseModel):
         min_length=1,
         description="本次覆盖模版知识库（组合标识 provider/db/collection）；省略时用模版挂接或默认编排",
     )
+    knowledge_base_ids: list[int] | None = Field(
+        None,
+        min_length=1,
+        description="资源绑定改造：按逻辑知识库 ID 指定检索范围（每个知识库按自身绑定的"
+        "运行时独立解析向量存储/图存储后并行召回）；与 libraries 二选一，同时提供时优先本字段",
+    )
     model_key: str | None = Field(
         None, min_length=1, description="本次覆盖模版模型，格式 provider/model"
     )

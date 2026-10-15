@@ -1,4 +1,4 @@
-"""graph_global 双层关键词抽取（轻图内核，对齐 LightRAG ll/hl 语义）。
+"""graph_global 双层关键词抽取（轻图内核，ll/hl 双层语义）。
 
 查询期一次 LLM 调用抽取两组检索关键词：
 - ll_keywords（低层/实体级）：具体实体与细节锚点（人物/机构/事件/数值），

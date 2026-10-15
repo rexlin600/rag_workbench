@@ -601,7 +601,7 @@ export const useRotateCredential = <TError = AxiosError<NotFoundResponse | Valid
       return useMutation(getRotateCredentialMutationOptions(options), queryClient);
     }
     /**
- * 表结构见方案 B §2.5.1 cfg_credential；对应 credentials 绑定面板。
+ * 表结构见方案 B §2.5.1 ai_credentials；对应 credentials 绑定面板。
  * @summary 查看绑定关系（被 4 张配置表引用的槽位清单）
  */
 export const getCredentialBindings = (

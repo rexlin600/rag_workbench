@@ -72,6 +72,37 @@ def _json(status: int, code: str, message: str, detail: Any = None) -> JSONRespo
 def register_exception_handlers(app: FastAPI) -> None:
     """注册全局异常处理器；映射关系见模块 docstring。"""
 
+    from foundation.domains.ai_config.services.credential_binding import (
+        CredentialInUseError,
+        IncompatibleCredentialError,
+    )
+    from foundation.domains.ai_config.services.vector_database_crud_service import (
+        SensitiveParameterError,
+    )
+
+    # 具体异常类型注册专用 handler（Starlette 对注册类型不重抛，与 Exception
+    # 兜底不同）——绑定校验错误由 5 个配置 CRUD 服务抛出，统一在此映射 4xx。
+    @app.exception_handler(IncompatibleCredentialError)
+    async def credential_incompatible_handler(
+        request: Request, exc: IncompatibleCredentialError
+    ) -> JSONResponse:
+        logger.warning("[绑定校验失败] %s", str(exc))
+        return _json(422, "credential_incompatible", str(exc))
+
+    @app.exception_handler(SensitiveParameterError)
+    async def sensitive_parameter_handler(
+        request: Request, exc: SensitiveParameterError
+    ) -> JSONResponse:
+        logger.warning("[敏感参数拦截] %s", str(exc))
+        return _json(422, "sensitive_parameter", str(exc))
+
+    @app.exception_handler(CredentialInUseError)
+    async def credential_in_use_handler(
+        request: Request, exc: CredentialInUseError
+    ) -> JSONResponse:
+        logger.warning("[凭据被引用] %s", str(exc))
+        return _json(409, "credential_in_use", str(exc))
+
     @app.exception_handler(ApiError)
     async def api_error_handler(request: Request, exc: ApiError) -> JSONResponse:
         if exc.http_status >= 500:

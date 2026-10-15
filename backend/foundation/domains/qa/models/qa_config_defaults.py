@@ -1,6 +1,6 @@
 """
 知识问答默认配置 ORM 模型
-对应数据库表: cfg_qa_config（预设配置；原 cfg_qa_config）
+对应数据库表: qa_configs（预设配置；原 qa_configs）
 """
 
 from datetime import datetime
@@ -58,7 +58,7 @@ class QAConfigDefaultsBase(SQLModel):
 class QAConfigDefaults(QAConfigDefaultsBase, table=True):
     """知识问答默认配置表模型（ORM 模型）"""
 
-    __tablename__ = "cfg_qa_config"
+    __tablename__ = "qa_configs"
 
     id: int | None = Field(
         default=None,
@@ -87,5 +87,5 @@ class QAConfigDefaults(QAConfigDefaultsBase, table=True):
     )
 
     __table_args__ = (
-        UniqueConstraint("name", name="uk_cfg_qa_config_name"),
+        UniqueConstraint("name", name="uk_qa_configs_name"),
     )

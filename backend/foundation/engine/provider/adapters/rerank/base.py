@@ -244,6 +244,8 @@ class BaseRerankStrategy(ABC):
             return self.model_config[key]
 
         parameters = self.model_config.get("parameters", [])
+        if isinstance(parameters, dict):
+            return parameters.get(key, default)
         if isinstance(parameters, list):
             for param in parameters:
                 if param.get("name") == key:

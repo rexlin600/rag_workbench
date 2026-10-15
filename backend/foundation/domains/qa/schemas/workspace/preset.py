@@ -1,5 +1,4 @@
-"""G5 问答模版 schema（三节：基本信息 / 检索 / 上下文 + 知识库能力约束；对齐 WeKnora
-agent_type_presets 的 kb_filter 口径——预设不钦定具体知识库，只约束其能力位）。"""
+"""RAG Agent 预设：意图识别、检索规划、召回策略与知识库能力约束。"""
 
 from datetime import datetime
 from typing import Any, Literal
@@ -12,8 +11,36 @@ RetrievalModeLiteral = Literal[
 ]
 
 
+class PresetIntentConfig(BaseModel):
+    """Agent 预设的意图识别节。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    llm_config_id: int = Field(..., ge=1, description="意图识别 LLM 配置 ID")
+    prompt_template_id: int = Field(..., ge=1, description="意图识别提示词模板 ID（类型 12）")
+    llm_parameters: dict[str, Any] = Field(default_factory=dict, description="LLM 参数覆盖")
+
+
+class PresetPlannerConfig(BaseModel):
+    """Agent 预设的检索规划节。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = Field(True, description="是否启用检索规划")
+    llm_config_id: int = Field(..., ge=1, description="检索规划 LLM 配置 ID")
+    prompt_template_id: int = Field(..., ge=1, description="检索规划提示词模板 ID（类型 2）")
+    llm_parameters: dict[str, Any] = Field(default_factory=dict, description="LLM 参数覆盖")
+    max_query_chars: int = Field(1000, ge=1, le=10000, description="规划查询最大字符数")
+
+    @model_validator(mode="after")
+    def _require_enabled(self) -> "PresetPlannerConfig":
+        if not self.enabled:
+            raise PydanticCustomError("planner_required", "Agent 预设必须启用检索规划")
+        return self
+
+
 class PresetKBFilter(BaseModel):
-    """知识库能力过滤（WeKnora kb_filter 口径）：约束预设可搭配的知识库能力位，
+    """知识库能力过滤（kb_filter 口径）：约束预设可搭配的知识库能力位，
     不指定任何具体库。谓词为空 = 任意知识库均可。
 
     能力位：hybrid（BM25+向量混合索引，studio_collection_metadata.enable_hybrid_search）、
@@ -44,13 +71,13 @@ class PresetKBFilter(BaseModel):
 
 
 class PresetRetrievalConfig(BaseModel):
-    """模版检索节核心字段；未展示的既有 RetrievalConfig 高级字段原样保留。"""
+    """Agent 预设检索节；未展示的既有 RetrievalConfig 高级字段原样保留。"""
 
     model_config = ConfigDict(extra="allow")
 
-    retrieve_n: int = Field(..., ge=1, description="候选 TopK；原型 ps-topk")
-    top_k: int = Field(..., ge=1, description="最终进入上下文的 TopN；原型 ps-topn")
-    similarity_threshold: float = Field(..., ge=0.0, le=1.0, description="相似度阈值；原型 ps-thresh")
+    retrieve_n: int = Field(..., ge=20, description="初始召回候选数（质量下限 20）")
+    top_k: int = Field(..., ge=10, description="最终进入上下文的条数（质量下限 10）")
+    similarity_threshold: float = Field(..., ge=0.2, le=1.0, description="相似度阈值（质量下限 0.2）")
     retrieval_mode: RetrievalModeLiteral = Field(..., description="检索模式（六模式）")
     enable_rerank: bool = Field(..., description="是否启用精排")
     rerank_model_id: int | None = Field(None, description="Rerank 模型 ID")
@@ -70,7 +97,7 @@ class PresetRetrievalConfig(BaseModel):
 
 
 class PresetContextConfig(BaseModel):
-    """原型上下文节；持久化时并入 cfg_qa_config.retrieval_config 对应字段。"""
+    """原型上下文节；持久化时并入 qa_configs.retrieval_config 对应字段。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -82,7 +109,7 @@ class PresetContextConfig(BaseModel):
 
 
 class Preset(BaseModel):
-    """问答模版（行即全量四节配置）。"""
+    """RAG Agent 预设（在线问答全链路配置）。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -90,16 +117,20 @@ class Preset(BaseModel):
     name: str
     description: str | None = None
     enabled: bool
-    is_current: bool = Field(..., description="是否当前模版（全局唯一；切换走 PATCH）")
+    is_current: bool = Field(..., description="是否默认预设（全局唯一；切换走 PATCH）")
     is_system: bool = Field(
-        False, description="系统预置模版：不可编辑、不可删除（PUT/PATCH/DELETE → 409）"
+        False, description="系统预置：名称不可修改且不可删除，其他配置可维护"
     )
+    intent_config: PresetIntentConfig
+    planner_config: PresetPlannerConfig
     retrieval_config: PresetRetrievalConfig
     context_config: PresetContextConfig
     kb_filter: dict[str, list[str]] | None = Field(
         None, description="知识库能力过滤（kb_filter）；null = 任意知识库"
     )
     created_at: datetime
+    schema_version: int = 1
+    revision: int = 1
 
     @field_validator("kb_filter", mode="before")
     @classmethod
@@ -114,40 +145,46 @@ class Preset(BaseModel):
 
 
 class PresetCreate(BaseModel):
-    """创建模版请求体（四节配置）。"""
+    """创建 RAG Agent 预设。"""
 
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(..., min_length=1, max_length=200)
     description: str | None = None
     enabled: bool = True
+    intent_config: PresetIntentConfig
+    planner_config: PresetPlannerConfig
     retrieval_config: PresetRetrievalConfig
     context_config: PresetContextConfig
     kb_filter: PresetKBFilter | None = None
 
 
 class PresetUpdate(BaseModel):
-    """全量更新模版请求体（PUT 四节全量提交）。"""
+    """全量更新 RAG Agent 预设。"""
 
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(..., min_length=1)
     description: str | None = None
     enabled: bool | None = None
+    intent_config: PresetIntentConfig
+    planner_config: PresetPlannerConfig
     retrieval_config: PresetRetrievalConfig
     context_config: PresetContextConfig
     kb_filter: PresetKBFilter | None = None
 
 
 class PresetPatch(BaseModel):
-    """部分更新模版请求体（PATCH；含 is_current 当前模版切换，N2）。"""
+    """部分更新 Agent 预设（含默认预设切换）。"""
 
     model_config = ConfigDict(extra="forbid")
 
     name: str | None = None
     description: str | None = None
     enabled: bool | None = None
-    is_current: bool | None = Field(None, description="设为当前模版（原当前行自动回退）")
+    is_current: bool | None = Field(None, description="设为默认预设（原默认项自动回退）")
+    intent_config: PresetIntentConfig | None = None
+    planner_config: PresetPlannerConfig | None = None
     retrieval_config: PresetRetrievalConfig | None = None
     context_config: PresetContextConfig | None = None
     kb_filter: PresetKBFilter | None = None

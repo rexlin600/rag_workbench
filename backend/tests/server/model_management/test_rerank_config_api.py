@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from foundation.domains.ai_config.models.rerank_config import RerankConfig
+
 pytestmark = pytest.mark.asyncio
 
 
@@ -41,6 +43,27 @@ async def test_list_rerank_configs(client):
     body = (await client.get("/rerank/configs")).json()
     assert body["total"] == 2
     assert {i["model_name"] for i in body["items"]} == {"r1", "r2"}
+
+
+async def test_list_normalizes_legacy_parameters(client, db_session):
+    """存量行 parameters 为旧版参数定义列表时，出参归一化为契约 dict。"""
+    db_session.add(
+        RerankConfig(
+            provider="siliconflow",
+            provider_display_name="SiliconFlow",
+            model_name="BAAI/bge-reranker-v2-m3",
+            model_display_name="bge-reranker-v2-m3",
+            parameters=[
+                {"name": "top_n", "type": "number", "default": 10},
+                {"name": "normalize", "type": "boolean", "default": True},
+                {"name": "no_default"},
+            ],
+        )
+    )
+    await db_session.commit()
+
+    body = (await client.get("/rerank/configs")).json()
+    assert body["items"][0]["parameters"] == {"top_n": 10, "normalize": True}
 
 
 async def test_get_rerank_config(client):

@@ -181,6 +181,7 @@ class EmbeddingDocumentService:
             "is_local": embedding_model.is_local,
             "max_input_length": max_input_length,
             "tokenizer_path": embedding_model.tokenizer_path,
+            "credential_id": getattr(embedding_model, "credential_id", None),
         }
         embedding_strategy = EmbeddingStrategyFactory.create(
             provider=provider,
@@ -433,6 +434,7 @@ class EmbeddingDocumentService:
             "is_local": embedding_model.is_local,
             "max_input_length": max_input_length,
             "tokenizer_path": embedding_model.tokenizer_path,
+            "credential_id": getattr(embedding_model, "credential_id", None),
         }
         embedding_strategy = EmbeddingStrategyFactory.create(
             provider=provider,

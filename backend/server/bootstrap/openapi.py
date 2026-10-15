@@ -30,7 +30,7 @@ OPENAPI_DESCRIPTION = """
 
 ### 约定
 
-- 业务表按域前缀：`cfg_` 共享配置、`studio_` 文档加工、`rag_` 问答、`eval_` 评测
+- 业务表按域前缀：`ai_` 模型/凭据等共享配置、`qa_` 问答（配置/预设/会话）、`studio_` 文档加工、`eval_` 评测、`graph_` 图谱、`sync_` 目录同步、`gw_` 网关台账
 - 配置目录软删除（`deleted_flag`），列表默认不返回已删记录
 - 追踪 ID：请求可传 `X-Request-ID`，响应原样回写
 

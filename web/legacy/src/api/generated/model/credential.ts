@@ -9,7 +9,7 @@ import type { CredentialCredentialType } from './credentialCredentialType.ts';
 import type { CredentialStatus } from './credentialStatus.ts';
 
 /**
- * 凭据（掩码返回，永不回显明文；cfg_credential 行）
+ * 凭据（掩码返回，永不回显明文；ai_credentials 行）
  */
 export interface Credential {
   /** 凭据 ID */

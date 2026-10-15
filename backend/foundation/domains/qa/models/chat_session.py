@@ -5,12 +5,19 @@
 - qa_chat_messages：消息（markdown 正文 + 引用指针 JSONB + 可选思考/用量）
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import TIMESTAMP, BigInteger, Boolean, Index, Integer, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, Field, SQLModel
+
+
+def utc_now_naive() -> datetime:
+    """当前 UTC（naive）。库内时间列为 naive UTC 口径（D8）：
+    asyncpg 向 timestamp 列绑定 aware datetime 直接 DataError；
+    server_default CURRENT_TIMESTAMP 在 PG 时区非 UTC 时落的是本地墙钟。"""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 class ChatSession(SQLModel, table=True):
@@ -33,14 +40,20 @@ class ChatSession(SQLModel, table=True):
     )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP,
+            default=utc_now_naive,
+            server_default=func.current_timestamp(),
+            nullable=False,
+        ),
     )
     updated_at: datetime | None = Field(
         default=None,
         sa_column=Column(
             TIMESTAMP,
+            default=utc_now_naive,
+            onupdate=utc_now_naive,
             server_default=func.current_timestamp(),
-            onupdate=func.current_timestamp(),
             nullable=False,
         ),
         description="最近活跃时间",
@@ -82,7 +95,12 @@ class ChatMessage(SQLModel, table=True):
     )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP,
+            default=utc_now_naive,
+            server_default=func.current_timestamp(),
+            nullable=False,
+        ),
     )
     deleted_flag: bool = Field(
         default=False, sa_column=Column(Boolean, nullable=False, default=False)

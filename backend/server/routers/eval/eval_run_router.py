@@ -13,6 +13,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, Path, Query, Request, Response, status
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,6 +23,7 @@ from foundation.domains.eval import api as eval_api
 from foundation.domains.eval.api import (
     EvalJudgeNotConfiguredError,
     EvalRunCreateReq,
+    EvalRunItem,
     EvalRunNotCancelableError,
     EvalRunNotRetryableError,
 )
@@ -29,8 +32,10 @@ from foundation.domains.qa.api import RetrievalMode
 from foundation.infra.database import get_session
 from server.routers.eval.schemas import (
     ERROR_RESPONSES,
+    EvalRunItemDetailView,
     EvalRunItemView,
     EvalRunView,
+    eval_run_item_detail_view,
     eval_run_item_view,
     eval_run_view,
     json_payload,
@@ -43,6 +48,23 @@ router = APIRouter(prefix="/eval/runs", tags=["eval"])
 
 # 逐题状态过滤白名单（draft 未声明该参数，作为增强参数提供）
 _RUN_ITEM_STATUSES = ("pending_answer", "pending_score", "scored", "error", "timeout")
+
+# 逐题排序白名单（契约 /eval/runs/{run_id}/items ?sort=）：分析看板 case 下钻
+# 默认传 faithfulness 升序（最差优先），null 恒排最后，id 升序兜底稳定序
+_ITEM_SORT_COLUMNS = {
+    "eval_set_item_id": EvalRunItem.eval_set_item_id,
+    "faithfulness": EvalRunItem.faithfulness,
+}
+
+
+def _item_order_by(paging: PaginationParams) -> list[Any]:
+    order: list[Any] = [
+        (_ITEM_SORT_COLUMNS[spec.field].desc() if spec.descending else _ITEM_SORT_COLUMNS[spec.field].asc()).nulls_last()
+        for spec in paging.sort_specs
+    ]
+    if not order:
+        return [EvalRunItem.id.asc()]
+    return [*order, EvalRunItem.id.asc()]
 
 
 @router.get(
@@ -179,7 +201,9 @@ async def delete_eval_run(
 )
 async def list_eval_run_items(
     run_id: int = Path(ge=1),
-    paging: PaginationParams = Depends(pagination_deps()),
+    paging: PaginationParams = Depends(
+        pagination_deps(("eval_set_item_id", "faithfulness"))
+    ),
     status_filter: str | None = Query(
         None,
         alias="status",
@@ -199,8 +223,30 @@ async def list_eval_run_items(
         page=paging.page,
         page_size=paging.size,
         status=status_filter,
+        order_by=_item_order_by(paging),
     )
     return Page.build([eval_run_item_view(r) for r in rows], total, paging)
+
+
+@router.get(
+    "/{run_id}/items/{item_id}",
+    operation_id="getEvalRunItem",
+    response_model=EvalRunItemDetailView,
+    responses=ERROR_RESPONSES,
+    summary="单题评测详情",
+)
+async def get_eval_run_item(
+    run_id: int = Path(ge=1),
+    item_id: int = Path(ge=1),
+    session: AsyncSession = Depends(get_session),
+) -> EvalRunItemDetailView:
+    """单题详情，含命中分块与链路追踪（列表轻量化，大字段按需拉取）。"""
+    if not await eval_api.get_run(session, run_id):
+        raise not_found("评估运行", run_id)
+    row = await eval_api.get_run_item(session, run_id, item_id)
+    if row is None:
+        raise not_found("评测题目", item_id)
+    return eval_run_item_detail_view(row)
 
 
 @router.post(

@@ -5,14 +5,16 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
 
+const { createMutate } = vi.hoisted(() => ({ createMutate: vi.fn() }))
+
 const retrievalBase = {
   retrieve_n: 24,
-  top_k: 8,
+  top_k: 10,
   similarity_threshold: 0.35,
   retrieval_mode: 'hybrid' as const,
   enable_rerank: true,
   rerank_model_id: 3,
-  rerank_top_n: 8,
+  rerank_top_n: 10,
 }
 const contextBase = {
   enable_parent_context: false,
@@ -22,19 +24,20 @@ const contextBase = {
   parent_max_tokens: 8000,
 }
 
+const agentFields = { intent_config: { llm_config_id: 1, prompt_template_id: 11, llm_parameters: {} }, planner_config: { enabled: true, llm_config_id: 1, prompt_template_id: 12, llm_parameters: {}, max_query_chars: 1000 }, schema_version: 1, revision: 1, is_system: false }
 const presetsFixture = {
   data: [
-    { id: 11, name: '快速问答', description: '低延迟优先', enabled: true, is_current: false, retrieval_config: retrievalBase, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
-    { id: 12, name: '精准检索', description: '混合检索 + 重排序', enabled: true, is_current: false, retrieval_config: retrievalBase, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
-    { id: 13, name: '深度研究', description: '全局检索 + 图谱扩展 + 长上下文', enabled: true, is_current: true, retrieval_config: { ...retrievalBase, retrieval_mode: 'global' }, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
-    { id: 14, name: '代码库问答', description: '仓库语料专用', enabled: false, is_current: false, retrieval_config: { ...retrievalBase, retrieval_mode: 'graph' }, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
-    { id: 15, name: '通用问答', description: '系统预置', enabled: true, is_current: false, is_system: true, retrieval_config: retrievalBase, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
+    { ...agentFields, id: 11, name: '快速问答', description: '低延迟优先', enabled: true, is_current: false, retrieval_config: retrievalBase, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
+    { ...agentFields, id: 12, name: '精准检索', description: '混合检索 + 重排序', enabled: true, is_current: false, retrieval_config: retrievalBase, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
+    { ...agentFields, id: 13, name: '深度研究', description: '全局检索 + 图谱扩展 + 长上下文', enabled: true, is_current: true, retrieval_config: { ...retrievalBase, retrieval_mode: 'global' }, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
+    { ...agentFields, id: 14, name: '代码库问答', description: '仓库语料专用', enabled: false, is_current: false, retrieval_config: { ...retrievalBase, retrieval_mode: 'graph' }, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
+    { ...agentFields, id: 15, name: '通用问答', description: '系统预置', enabled: true, is_current: false, is_system: true, retrieval_config: retrievalBase, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
   ],
 }
 
 vi.mock('@/api/generated/qa/qa', () => ({
   useListPresets: vi.fn(() => ({ data: presetsFixture, isLoading: false })),
-  useCreatePreset: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
+  useCreatePreset: vi.fn(() => ({ mutate: createMutate, isPending: false })),
   useUpdatePreset: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
   usePatchPreset: vi.fn(() => ({ mutate: vi.fn() })),
   useDeletePreset: vi.fn(() => ({ mutateAsync: vi.fn() })),
@@ -42,6 +45,8 @@ vi.mock('@/api/generated/qa/qa', () => ({
 }))
 
 vi.mock('@/api/generated/model-management/model-management', () => ({
+  useListLlmConfigs: vi.fn(() => ({ data: { data: { items: [{ id: 1, model_name: 'qwen', model_display_name: 'Qwen', is_enabled: true }] } } })),
+  useListPrompts: vi.fn(() => ({ data: { data: { items: [{ id: 11, template_name: '意图', template_type: 12, is_enabled: true }, { id: 12, template_name: '规划', template_type: 2, is_enabled: true }] } } })),
   useListVectorStores: vi.fn(() => ({ data: { data: { items: [], total: 0, page: 1, size: 50 } } })),
   useListRerankConfigs: vi.fn(() => ({
     data: {
@@ -77,65 +82,87 @@ function renderPage() {
 }
 
 describe('PresetsPage', () => {
-  it('渲染模版卡片、当前使用徽章与计数', () => {
+  it('渲染预设卡片、当前使用徽章与计数', () => {
     renderPage()
 
-    expect(screen.getByText('问答模板', { selector: 'h1' })).toBeInTheDocument()
+    expect(screen.getByText('Agent 预设', { selector: 'h1' })).toBeInTheDocument()
     expect(screen.getByText('快速问答')).toBeInTheDocument()
     expect(screen.getByText('深度研究')).toBeInTheDocument()
     expect(screen.getByText('代码库问答')).toBeInTheDocument()
     expect(screen.getAllByText('当前使用').length).toBe(1)
     expect(
-      screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '共 5 个模板 · 4 个启用'),
+      screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '共 5 个预设 · 4 个启用'),
     ).toBeInTheDocument()
     // 卡片指标：TopN 与重排模型
     expect(
-      screen.getAllByText((_, el) => Boolean(el?.textContent?.includes('TopN 8'))).length,
+      screen.getAllByText((_, el) => Boolean(el?.textContent?.includes('TopN 10'))).length,
     ).toBeGreaterThan(0)
     expect(screen.getAllByText(/重排/).length).toBeGreaterThan(0)
-    // 系统预置模版带「系统」徽章（fixture 共 5 行：4 自定义 + 1 系统）
+    // 系统预设带「系统」徽章（fixture 共 5 行：4 自定义 + 1 系统）
     expect(screen.getByText('系统')).toBeInTheDocument()
   })
 
-  it('系统预置模版不可进入编辑（配置按钮禁用，点卡片提示）', async () => {
-    const { toast } = await import('sonner')
+  it('系统预设可打开配置（名称锁定，说明/启用可改）', () => {
     renderPage()
 
+    // 「配置」按钮对所有预设可用，系统预设同样打开编辑抽屉
     const buttons = screen.getAllByText('配置')
-    const systemBtn = buttons[buttons.length - 1] as HTMLButtonElement // 通用问答（系统）
-    expect(systemBtn).toBeDisabled()
-    // 点卡片主体：toast 提示而非打开抽屉
-    fireEvent.click(screen.getByText('通用问答'))
-    expect(screen.queryByText('模板配置')).not.toBeInTheDocument()
-    expect(toast.info).toHaveBeenCalledWith(expect.stringContaining('系统预置模版不可编辑'))
+    fireEvent.click(buttons[buttons.length - 1]) // 通用问答（系统）
+    expect(screen.getByText('配置 Agent 预设')).toBeInTheDocument()
+
+    // 名称锁定；说明与启用可改；保存可用
+    const nameInput = screen.getByLabelText(/预设名称/) as HTMLInputElement
+    expect(nameInput).toHaveValue('通用问答')
+    expect(nameInput).toBeDisabled()
+    expect(screen.getByLabelText('适用场景')).not.toBeDisabled()
+    expect(screen.getByRole('switch')).not.toBeDisabled()
+    expect(screen.getByText('保存预设')).toBeInTheDocument()
+    expect(screen.queryByText('复制为自定义预设')).not.toBeInTheDocument()
   })
 
-  it('点击「配置」打开四节折叠抽屉并回填', () => {
+  it('点系统预设卡片主体打开配置抽屉', () => {
+    renderPage()
+
+    fireEvent.click(screen.getByText('通用问答'))
+    expect(screen.getByText('配置 Agent 预设')).toBeInTheDocument()
+  })
+
+  it('点击「配置」打开抽屉：仅①基本信息默认展开，名称锁定', () => {
     renderPage()
 
     const buttons = screen.getAllByText('配置')
     fireEvent.click(buttons[0]) // 快速问答
 
-    expect(screen.getByText('模板配置')).toBeInTheDocument()
-    expect(screen.getByText(/当前编辑：快速问答/)).toBeInTheDocument()
-    // ①② 默认展开，③④ 折叠标签可见
+    expect(screen.getByText('配置 Agent 预设')).toBeInTheDocument()
+    // 八节标签按在线链路顺序展示
     expect(screen.getByText('基本信息')).toBeInTheDocument()
-    expect(screen.getByText('知识库')).toBeInTheDocument()
-    expect(screen.getByText('检索配置')).toBeInTheDocument()
+    expect(screen.getByText('知识库约束')).toBeInTheDocument()
+    expect(screen.getByText('意图识别')).toBeInTheDocument()
+    expect(screen.getByText('检索规划')).toBeInTheDocument()
+    expect(screen.getByText('召回配置')).toBeInTheDocument()
+    expect(screen.getByText('检索模式')).toBeInTheDocument()
+    expect(screen.getByText('重排序')).toBeInTheDocument()
     expect(screen.getByText('上下文')).toBeInTheDocument()
-    // 基本信息：名称与说明回填
-    expect(screen.getByLabelText(/模板名/)).toHaveValue('快速问答')
-    expect(screen.getByLabelText('说明')).toHaveValue('低延迟优先')
+    // 基本信息：名称锁定回填，说明回填
+    const nameInput = screen.getByLabelText(/预设名称/) as HTMLInputElement
+    expect(nameInput).toHaveValue('快速问答')
+    expect(nameInput).toBeDisabled()
+    expect(screen.getByLabelText('适用场景')).toHaveValue('低延迟优先')
     // 保存按钮存在
-    expect(screen.getByText('保存模板')).toBeInTheDocument()
+    expect(screen.getByText('保存预设')).toBeInTheDocument()
   })
 
-  it('「新建模板」打开抽屉为新建模式（无当前编辑摘要）', () => {
+  it('「新建 Agent 预设」默认使用 20 / 0.2 / 10 质量基线，重排/上下文默认关闭', () => {
     renderPage()
 
-    fireEvent.click(screen.getByText('新建模板'))
-    expect(screen.getByRole('heading', { name: '新建模板' })).toBeInTheDocument()
-    expect(screen.queryByText(/当前编辑：/)).not.toBeInTheDocument()
-    expect(screen.getByLabelText(/模板名/)).toHaveValue('')
+    fireEvent.click(screen.getByText('新建 Agent 预设'))
+    expect(screen.getByRole('heading', { name: '新建 Agent 预设' })).toBeInTheDocument()
+    expect(screen.getByLabelText(/预设名称/)).toHaveValue('')
+    expect(screen.getByText('初始候选').closest('label')?.querySelector('input')).toHaveValue(20)
+    expect(screen.getByText('相似度阈值').closest('label')?.querySelector('input')).toHaveValue(0.2)
+    expect(screen.getByText('最终上下文').closest('label')?.querySelector('input')).toHaveValue(10)
+    expect(screen.getByText('启用二阶段精排').closest('label')?.querySelector('input')).not.toBeChecked()
+    expect(screen.getByText('启用父块上下文注入').closest('label')?.querySelector('input')).not.toBeChecked()
+    expect(screen.getByText('保存预设')).toBeDisabled()
   })
 })

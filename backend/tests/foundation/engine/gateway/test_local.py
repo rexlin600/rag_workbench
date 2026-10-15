@@ -53,7 +53,7 @@ _RERANK_ROW = SimpleNamespace(
     score_min=0.0,
     score_max=1.0,
 )
-_ROWS = {"cfg_llm_config": _LLM_ROW, "cfg_embedding_config": _EMBED_ROW, "cfg_rerank_config": _RERANK_ROW}
+_ROWS = {"ai_llm_configs": _LLM_ROW, "ai_embedding_configs": _EMBED_ROW, "ai_rerank_configs": _RERANK_ROW}
 
 
 class _FakeResult:

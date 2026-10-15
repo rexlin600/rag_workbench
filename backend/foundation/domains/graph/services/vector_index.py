@@ -79,7 +79,7 @@ def relation_vector_content(
     """关系行正文：头 -[类型]-> 尾 + 依据摘要（多源 quote 拼接，字符截断）。
 
     quote 是向量信号的主要来源；无 quote 的关系退化为三元组骨架，仍可被
-    hl 关键词的语义近邻命中（LightRAG 关系描述同款兜底）。
+    hl 关键词的语义近邻命中（常用兜底）。
     """
     frm = entity_names.get(relation.from_entity_id) or relation.from_entity_id
     to = entity_names.get(relation.to_entity_id) or relation.to_entity_id

@@ -24,8 +24,38 @@ from foundation.domains.pipeline.services.vector_store_pipeline_service import (
     VectorStoreService,
 )
 from foundation.infra.database import get_sync_db
+from foundation.infra.settings import jobs as _job_settings
 
 logger = logging.getLogger(__name__)
+
+
+def _snapshot_graph_adapter(params: dict):
+    """快照 → GraphDomainAdapter；无快照图绑定时报错（不回退 'neo4j'）。
+
+    运行于 worker 线程：经 run_with_isolated_engine 在临时循环 + NullPool
+    引擎上解析，不碰全局池（asyncpg 连接跨事件循环复用会毒化整池）。"""
+    snapshot = params.get("runtime_snapshot") or {}
+    graph_store_id = (snapshot.get("resources") or {}).get("graph_store_id")
+    if not graph_store_id:
+        raise ValueError(
+            "任务缺少 runtime_snapshot 的 graph_store_id：图谱任务必须绑定知识库的"
+            "图谱运行时（资源绑定改造后不再回退 'neo4j' 默认资源）"
+        )
+    from foundation.domains.ai_config.services.runtime_resolver import (
+        GraphStoreRuntimeResolver,
+    )
+    from foundation.engine.provider.graph.factory import GraphStorageFactory
+    from foundation.infra.database import run_with_isolated_engine
+
+    async def _resolve(session_factory):
+        async with session_factory() as session:
+            store = await GraphStoreRuntimeResolver.resolve(session, int(graph_store_id))
+            return store, GraphStoreRuntimeResolver.build_config(store)
+
+    store, config = run_with_isolated_engine(_resolve)
+    return GraphStorageFactory.get_adapter(
+        GraphStoreRuntimeResolver.engine_type(store), config
+    ), (snapshot.get("graph_namespace") or "")
 
 
 def run_pipeline_job(manager: PipelineJobManager, job: PipelineJob) -> None:
@@ -41,19 +71,24 @@ def run_pipeline_job(manager: PipelineJobManager, job: PipelineJob) -> None:
     if runner is None:
         raise ValueError(f"不支持的任务类型: {job.job_type}")
 
-    # 任务上下文透传给产物登记：完成登记据此回填占位行。
+    # 任务上下文透传给产物登记：完成登记据此回填占位行；
+    # knowledge_base_id 同步透传，产物登记据此写 kb_id 归属列。
     # 在 asyncio.run 之前设置，load 的内部事件循环同样可见。
     from foundation.domains.pipeline.services.artifact_registry_service import (
         current_job_id,
+        current_kb_id,
     )
 
+    job_kb_id = job.params.get("knowledge_base_id")
     token = current_job_id.set(job.id)
+    kb_token = current_kb_id.set(int(job_kb_id) if job_kb_id else None)
     try:
         # 目录扫描等前置工作前的首条反馈，消除"提交后页面无变化"的静默段
         manager.publish(job.id, {"type": "progress", "message": _START_MESSAGES.get(job.job_type)})
         runner(manager, job)
     finally:
         current_job_id.reset(token)
+        current_kb_id.reset(kb_token)
 
 
 _START_MESSAGES = {
@@ -153,6 +188,7 @@ def _run_store(manager: PipelineJobManager, job: PipelineJob) -> None:
     sync_db = get_sync_db()
     try:
         service = VectorStoreService()
+        stored = False
         for event in service.store_vectors_stream(
             file_path=params["file_path"],
             provider=params["provider"],
@@ -165,7 +201,19 @@ def _run_store(manager: PipelineJobManager, job: PipelineJob) -> None:
             schema_types=params.get("schema_types"),
         ):
             if isinstance(event, dict):
+                if event.get("type") == "done":
+                    stored = True
                 manager.publish(job.id, event)
+        # 入库成功即文档进入知识库：按 doc 系谱回填产物归属（load/chunk/embed
+        # 任务自身不携带 KB 上下文，此处是归属的最终落点；失败仅告警）
+        if stored and params.get("knowledge_base_id"):
+            from foundation.domains.pipeline.services.artifact_registry_service import (
+                attribute_doc_lineage_safely,
+            )
+
+            attribute_doc_lineage_safely(
+                params["file_path"], int(params["knowledge_base_id"])
+            )
     finally:
         sync_db.close()
 
@@ -198,12 +246,14 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
             QAConfigResolver,
         )
         from foundation.engine.provider.graph.factory import GraphStorageFactory
-        from foundation.infra.config import config as _config
+        from foundation.infra.settings.core import DATABASE_URL as _DATABASE_URL
+        from foundation.infra.settings.core import pg_application_name as _pg_name
 
         sync_engine = _create_sync_engine(
-            _config.DATABASE_URL.replace("+asyncpg", ""),
+            _DATABASE_URL.replace("+asyncpg", ""),
             poolclass=_SyncNullPool,
             isolation_level="AUTOCOMMIT",
+            connect_args={"application_name": _pg_name("graph-task-sync")},
         )
         sync_db = sessionmaker(bind=sync_engine)()
         try:
@@ -214,15 +264,18 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
             from sqlalchemy.pool import NullPool
             from sqlmodel.ext.asyncio.session import AsyncSession as _AsyncSession
 
-            from foundation.infra.config import config as _config
+            from foundation.infra.settings.core import DATABASE_URL as _DATABASE_URL
 
             engine = create_async_engine(
-                _config.DATABASE_URL,
+                _DATABASE_URL,
                 poolclass=NullPool,
                 # AUTOCOMMIT：构建跨越多个 LLM 长步骤，禁止会话在只读查询后
                 # 停留 idle in transaction（其 ACCESS SHARE 锁会堵死重启时的
                 # 启动迁移 DDL，形成全库锁队列）；各写入语句本就按步骤独立提交。
                 isolation_level="AUTOCOMMIT",
+                connect_args={
+                    "server_settings": {"application_name": _pg_name("graph-task")}
+                },
             )
             session_factory = sessionmaker(engine, class_=_AsyncSession, expire_on_commit=False)
             async with session_factory() as session:
@@ -270,24 +323,24 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
                         "message": message,
                     })
 
+                graph_adapter, graph_ns = _snapshot_graph_adapter(params)
+
                 service = GraphExtractService(
                     llm_config=llm,
                     template_system=system_prompt,
                     template_user=user_prompt,
                     entity_types=schema_types,
                     relation_types=relation_types,
-                    adapter=GraphStorageFactory.get_adapter(
-                        params.get("graph_store") or "neo4j", {}
-                    ),
+                    adapter=graph_adapter,
                     cache=LlmResponseCache(session_factory),
                     dry_run=bool(params.get("dry_run")),
                     dry_sample=params.get("dry_run_sample") or "head",
                     concurrency=int(
-                        params.get("concurrency") or _config.GRAPH_EXTRACT_CONCURRENCY
+                        params.get("concurrency") or _job_settings.GRAPH_EXTRACT_CONCURRENCY
                     ),
                     rate_limit_retries=int(
                         params.get("rate_limit_retries")
-                        or _config.GRAPH_EXTRACT_RATE_RETRIES
+                        or _job_settings.GRAPH_EXTRACT_RATE_RETRIES
                     ),
                     llm_parameters=scene.get("llm_parameters") or {},
                     progress=progress,
@@ -329,6 +382,7 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
                             stage="graph",
                             metadata=meta_line,
                             file_path=Path(path),
+                            kb_id=params.get("knowledge_base_id"),
                         )
                 except Exception as e:
                     logger.warning("[图谱构建] 产物登记失败 collection=%s 错误=%s",
@@ -389,18 +443,23 @@ def _run_graph_index(manager: PipelineJobManager, job: PipelineJob) -> None:
             create_embed_fn,
         )
         from foundation.engine.provider.graph.factory import GraphStorageFactory
-        from foundation.infra.config import config as _config
+        from foundation.infra.settings.core import DATABASE_URL as _DATABASE_URL
+        from foundation.infra.settings.core import pg_application_name as _pg_name
 
         # sync：产物登记（AUTOCOMMIT 专用引擎，同图谱构建理由）
         sync_engine = _create_sync_engine(
-            _config.DATABASE_URL.replace("+asyncpg", ""),
+            _DATABASE_URL.replace("+asyncpg", ""),
             poolclass=_SyncNullPool,
             isolation_level="AUTOCOMMIT",
+            connect_args={"application_name": _pg_name("graph-index-sync")},
         )
         sync_db = sessionmaker(bind=sync_engine)()
         # async：嵌入配置解析（独立引擎，绑定本循环）
         async_engine = create_async_engine(
-            _config.DATABASE_URL, poolclass=_AsyncNullPool, isolation_level="AUTOCOMMIT",
+            _DATABASE_URL, poolclass=_AsyncNullPool, isolation_level="AUTOCOMMIT",
+            connect_args={
+                "server_settings": {"application_name": _pg_name("graph-index")}
+            },
         )
         session_factory = sessionmaker(
             async_engine, class_=_AsyncSession, expire_on_commit=False
@@ -421,9 +480,13 @@ def _run_graph_index(manager: PipelineJobManager, job: PipelineJob) -> None:
                 emb_dim = int(params.get("dimension") or 1024)
                 embed_fn = await create_embed_fn(emb_provider, emb_model, emb_dim, session)
 
-                adapter = GraphStorageFactory.get_adapter(
-                    params.get("graph_store") or "neo4j", {}
-                )
+                # 快照优先：按知识库图谱运行时绑定的图存储实例连接
+                if (params.get("runtime_snapshot") or {}).get("resources", {}).get("graph_store_id"):
+                    adapter, _graph_ns = _snapshot_graph_adapter(params)
+                else:
+                    adapter = GraphStorageFactory.get_adapter(
+                        params.get("graph_store") or "neo4j", {}
+                    )
                 _report(10, "读取图谱快照")
                 import asyncio as _aio
 
@@ -518,6 +581,7 @@ def _run_graph_index(manager: PipelineJobManager, job: PipelineJob) -> None:
                     stage="graph_index",
                     metadata=meta_line,
                     file_path=Path(artifact_path),
+                    kb_id=params.get("knowledge_base_id"),
                 )
             except Exception as e:
                 logger.warning(
@@ -572,7 +636,10 @@ async def _run_graph_sync(
                 "file_path": row.file_path,
             })
 
-    storage = GraphStorageFactory.get_storage(params.get("graph_store") or "neo4j", {})
+    if (params.get("runtime_snapshot") or {}).get("resources", {}).get("graph_store_id"):
+        storage, _graph_ns = _snapshot_graph_adapter(params)
+    else:
+        storage = GraphStorageFactory.get_storage(params.get("graph_store") or "neo4j", {})
     cache = service.cache
     # 构建状态事实源在图：从 :BuildState 读（原 graph_document_state 表已下线）
     import asyncio as _aio

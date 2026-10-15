@@ -21,14 +21,18 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 import foundation.domains.ai_config.models  # noqa: F401  触发模型包聚合注册
 from foundation.domains.ai_config.models.credential import Credential
 from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
+from foundation.domains.ai_config.models.file_storage import FileStorage
 from foundation.domains.ai_config.models.graph_store import GraphStore
 from foundation.domains.ai_config.models.llm_config import LLMConfig
 from foundation.domains.ai_config.models.model_catalog import ModelCatalog
+from foundation.domains.ai_config.models.parsing_engine import ParsingEngine
 from foundation.domains.ai_config.models.prompt_template import PromptTemplate
 from foundation.domains.ai_config.models.provider_profile import ProviderProfile
 from foundation.domains.ai_config.models.rerank_config import RerankConfig
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.domains.ai_config.models.web_search_config import WebSearchConfig
+from foundation.domains.qa.models.qa_config_defaults import QAConfigDefaults
+from foundation.domains.qa.models.qa_preset import QaPreset
 from foundation.infra.database import get_session
 from server.bootstrap.errors import register_exception_handlers
 from server.routers.model_management import router as model_management_router
@@ -51,10 +55,15 @@ _DOMAIN_TABLES = [
     RerankConfig.__table__,
     VectorDatabase.__table__,
     WebSearchConfig.__table__,
+    FileStorage.__table__,
+    ParsingEngine.__table__,
     Credential.__table__,
     ModelCatalog.__table__,
     ProviderProfile.__table__,
     PromptTemplate.__table__,
+    # 模型禁用引用扫描（model_reference_service）查这两张业务表
+    QAConfigDefaults.__table__,
+    QaPreset.__table__,
 ]
 
 

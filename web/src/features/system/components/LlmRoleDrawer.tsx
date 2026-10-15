@@ -1,8 +1,12 @@
 // R2-D: 已迁移 shadcn 标准件
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { useTestLlmConfigConnection } from '@/api/generated/model-management/model-management'
-import type { ConnectionTestResult, LLMConfigView, PromptView } from '@/api/generated/model'
+import { useListBindableCredentials, useTestLlmConfigConnection } from '@/api/generated/model-management/model-management'
+import type {
+  ConnectionTestResult,
+  LLMConfigView,
+  PromptView,
+} from '@/api/generated/model'
 import { Bot, ChevronRight, Info, Play } from 'lucide-react'
 import { toast } from 'sonner'
 import {
@@ -12,7 +16,11 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { ProviderIconSelect } from '@/features/model-management/components/ModelMgmtProviderIcon'
 import type { RoleBinding, RoleBindingInput, RoleDef } from '@/features/system/llmRoles'
+
+/** 「未绑定」哨兵值（radix Select 不允许空字符串选项） */
+const NONE_LLM = '__none__'
 
 /** 数字入参解析：空/非法回退 null（保存时跳过该键）。 */
 function num(v: string): number | null {
@@ -27,7 +35,11 @@ function clamp(v: number, min: number, max: number): number {
 
 const llmLabel = (c: LLMConfigView) => `${c.provider} · ${c.model_display_name || c.model_name}`
 
-/** 角色配置抽屉（三节折叠）：① 绑定 ② LLM 参数 ③ 测试连接。 */
+/** 角色配置抽屉（三节折叠）：① 绑定（LLM + 提示词） ② LLM 参数 ③ 测试连接（凭据选择 + 连通性测试）。
+
+凭据库是唯一合法密钥源：运行时按 LLM 配置绑定的凭据解析（只认 credential_id）；
+测试连接可选定厂商下任一凭据发起（仅本次测试生效，不改配置绑定）。
+凭据缺失时测试与运行时调用都会失败，去凭据库为该厂商创建凭据并绑定即可。 */
 export function LlmRoleDrawer({
   def,
   binding,
@@ -55,6 +67,8 @@ export function LlmRoleDrawer({
   const [retry, setRetry] = useState('')
   const [errors, setErrors] = useState<{ llm?: string; prompt?: string }>({})
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null)
+  /** 测试用凭据：'' = 使用配置绑定的凭据（只认 credential_id） */
+  const [credentialChoice, setCredentialChoice] = useState('')
 
   const testMutation = useTestLlmConfigConnection()
 
@@ -70,6 +84,7 @@ export function LlmRoleDrawer({
     setRetry(typeof p.max_retries === 'number' ? String(p.max_retries) : '')
     setErrors({})
     setTestResult(null)
+    setCredentialChoice('')
     // 仅在抽屉打开 / 切换角色时回填，避免查询刷新重置正在编辑的表单
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, def.key])
@@ -90,6 +105,16 @@ export function LlmRoleDrawer({
   const llmById = new Map(llms.map((c) => [c.id, c]))
   const boundLlm = llmId ? llmById.get(Number(llmId)) : undefined
   const boundPrompt = promptOptions.find((p) => String(p.id) === promptId)
+
+  // 测试用凭据候选：绑定 LLM 的同厂商可绑定凭据（active + 别名组等价 + 能力匹配）
+  const providerParam = boundLlm?.provider?.trim() || undefined
+  const bindableQuery = useListBindableCredentials(
+    providerParam ? { kind: 'llm', provider: providerParam } : { kind: 'llm' },
+  )
+  const credentialOptions = useMemo(() => {
+    const data: unknown = bindableQuery.data?.data
+    return Array.isArray(data) ? data : []
+  }, [bindableQuery.data])
 
   const buildInput = (): RoleBindingInput => {
     const params: Record<string, unknown> = { ...binding.params }
@@ -112,7 +137,7 @@ export function LlmRoleDrawer({
     }
   }
 
-  const onSaveClick = () => {
+  const onSaveClick = async () => {
     const input = buildInput()
     // 后端校验口径：llm 与提示词成对必填（必选角色强制；可选角色绑定即须成对）
     const nextErrors: { llm?: string; prompt?: string } = {}
@@ -131,7 +156,10 @@ export function LlmRoleDrawer({
     }
     setTestResult(null)
     try {
-      const resp = await testMutation.mutateAsync({ id })
+      const resp = await testMutation.mutateAsync({
+        id,
+        data: credentialChoice ? { credential_id: Number(credentialChoice) } : undefined,
+      })
       setTestResult(resp.data)
       if (resp.data.ok) {
         toast.success(`${def.name}：测试通过${resp.data.latency_ms != null ? ` · ${resp.data.latency_ms}ms` : ''}`)
@@ -166,7 +194,7 @@ export function LlmRoleDrawer({
             <div className="flex1">{def.duty}</div>
           </div>
 
-          {/* ── ① 绑定（默认展开：LLM + 提示词模板） ── */}
+          {/* ── ① 绑定（默认展开：LLM + 凭据 + 提示词模板） ── */}
           <details className="sec" open>
             <summary>
               <span className="sec-no">1</span>绑定
@@ -181,22 +209,24 @@ export function LlmRoleDrawer({
                   <label className="label" htmlFor="role-llm">
                     LLM 绑定<span className="req">*</span>
                   </label>
-                  <select
-                    className={`select${errors.llm ? ' err' : ''}`}
+                  <ProviderIconSelect
                     id="role-llm"
-                    value={llmId}
-                    onChange={(e) => {
-                      setLlmId(e.target.value)
+                    ariaLabel="LLM 绑定"
+                    invalid={!!errors.llm}
+                    value={llmId || NONE_LLM}
+                    onValueChange={(value) => {
+                      setLlmId(value === NONE_LLM ? '' : value)
                       setErrors((er) => ({ ...er, llm: undefined }))
                     }}
-                  >
-                    <option value="">未绑定</option>
-                    {llms.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {llmLabel(c)}
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: NONE_LLM, label: '未绑定', iconProvider: null },
+                      ...llms.map((c) => ({
+                        value: String(c.id),
+                        label: llmLabel(c),
+                        iconProvider: c.provider,
+                      })),
+                    ]}
+                  />
                   {errors.llm ? (
                     <span className="err-msg">{errors.llm}</span>
                   ) : (
@@ -316,14 +346,42 @@ export function LlmRoleDrawer({
             </div>
           </details>
 
-          {/* ── ③ 测试连接（默认折叠） ── */}
+          {/* ── ③ 测试连接（默认折叠）：凭据选择 + 连通性测试 ── */}
           <details className="sec">
             <summary>
               <span className="sec-no">3</span>测试连接
-              <span className="cnt">{boundLlm ? llmLabel(boundLlm) : '未绑定 LLM'}</span>
+              <span className="cnt">
+                {boundLlm ? llmLabel(boundLlm) : '未绑定 LLM'}
+              </span>
               <ChevronRight className="ic ic-sm chev" aria-hidden />
             </summary>
             <div className="sec-b">
+              <div className="field">
+                <label className="label" htmlFor="role-test-credential">
+                  测试凭据
+                </label>
+                <select
+                  className="select"
+                  id="role-test-credential"
+                  value={credentialChoice}
+                  onChange={(e) => {
+                    setCredentialChoice(e.target.value)
+                    setTestResult(null)
+                  }}
+                >
+                  <option value="">按配置绑定的凭据解析</option>
+                  {credentialOptions.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name} · {o.provider}
+                      {o.api_key_masked ? ` · ${o.api_key_masked}` : ''}
+                      {boundLlm?.credential_id === o.id ? '（配置绑定）' : ''}
+                    </option>
+                  ))}
+                </select>
+                <span className="help">
+                  候选为该 LLM 厂商下的可用凭据；指定后以该凭据发起本次测试（不改变配置绑定）
+                </span>
+              </div>
               <div className="field" style={{ marginBottom: 0 }}>
                 <span className="label">连通性测试</span>
                 <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
@@ -349,7 +407,9 @@ export function LlmRoleDrawer({
                       </span>
                     ))}
                 </div>
-                <span className="help">对当前绑定的 LLM 配置发起一次连通性测试（不产生角色调用）</span>
+                <span className="help">
+                  对当前绑定的 LLM 配置发起一次连通性测试（不产生角色调用）；测试结果会注明实际使用的凭据来源
+                </span>
               </div>
             </div>
           </details>

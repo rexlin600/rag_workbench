@@ -83,6 +83,16 @@ async def lifespan(app: FastAPI):
                         await ai_config_api.ensure_builtin_vector_database(
                             _session, pgvector_available=pg_ready
                         )
+
+                        # 数据与扩展：内置文件存储（本地磁盘）+ 内置解析引擎（loader 目录）
+                        try:
+                            await ai_config_api.ensure_builtin_file_storage(_session)
+                        except Exception as e:  # noqa: BLE001
+                            logger.warning("[启动] 内置文件存储实例保障失败 错误=%s", e)
+                        try:
+                            await ai_config_api.ensure_builtin_parsing_engines(_session)
+                        except Exception as e:  # noqa: BLE001
+                            logger.warning("[启动] 内置解析引擎目录灌入失败 错误=%s", e)
                 except Exception as e:
                     logger.warning("[启动] 内置默认向量库保障失败 错误=%s", e)
 
@@ -97,16 +107,24 @@ async def lifespan(app: FastAPI):
                             async with engine.connect() as _conn:
                                 await _conn.execute(_text("SELECT pg_advisory_lock(94001)"))
                                 try:
-                                    return await asyncio.to_thread(
+                                    registered = await asyncio.to_thread(
                                         pipeline_api.backfill_artifacts_from_dirs
                                     )
+                                    attributed = await asyncio.to_thread(
+                                        pipeline_api.backfill_kb_attribution
+                                    )
+                                    return registered, attributed
                                 finally:
                                     await _conn.execute(_text("SELECT pg_advisory_unlock(94001)"))
-                        return await asyncio.to_thread(pipeline_api.backfill_artifacts_from_dirs)
+                        registered = await asyncio.to_thread(pipeline_api.backfill_artifacts_from_dirs)
+                        attributed = await asyncio.to_thread(pipeline_api.backfill_kb_attribution)
+                        return registered, attributed
 
-                    registered = await _backfill_locked()
+                    registered, attributed = await _backfill_locked()
                     if registered:
                         logger.info("[启动] 产物登记存量回填完成 数量=%d", registered)
+                    if attributed:
+                        logger.info("[启动] 产物 KB 归属存量回填完成 行数=%d", attributed)
                 except Exception as e:
                     logger.warning("[启动] 产物登记存量回填失败 错误=%s", e)
             else:

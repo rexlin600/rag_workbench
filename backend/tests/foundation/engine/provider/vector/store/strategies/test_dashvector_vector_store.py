@@ -405,7 +405,10 @@ class TestDashVectorInitClient:
         with patch.dict(os.environ, _CLEAN_ENV):
             for k in _CLEAN_ENV:
                 os.environ.pop(k, None)
-            with pytest.raises(ValueError, match="Api-Key"):
+            with patch(
+                "foundation.engine.provider.credentials.resolve_runtime_credential",
+                return_value=None,
+            ), pytest.raises(ValueError, match="Api-Key"):
                 strategy._init_client()
 
     def test_init_client_raises_when_missing_endpoint(self):
@@ -415,17 +418,22 @@ class TestDashVectorInitClient:
 
         mock_dashvector = MagicMock()
         strategy = DashVectorVectorStoreStrategy.__new__(DashVectorVectorStoreStrategy)
-        strategy.config = {"api_key": "some-key"}
+        strategy.config = {}
         strategy._connection_error = None
         strategy.dashvector = mock_dashvector
 
         with patch.dict(os.environ, _CLEAN_ENV):
             for k in _CLEAN_ENV:
                 os.environ.pop(k, None)
-            with pytest.raises(ValueError, match="Endpoint"):
+            # R4 收紧：绑定凭据提供 api_key 但无 endpoint → 报 Endpoint 缺失
+            with patch(
+                "foundation.engine.provider.credentials.resolve_runtime_credential",
+                return_value={"api_key": "sk-bound", "endpoint": None},
+            ), pytest.raises(ValueError, match="Endpoint"):
                 strategy._init_client()
 
-    def test_init_client_reads_api_key_from_env(self):
+    def test_init_client_ignores_api_key_from_env(self):
+        # R4 收紧：环境变量与配置行明文 Key 都不是密钥来源——未绑定凭据即缺钥报错
         from foundation.engine.provider.vector.providers.dashvector import (
             DashVectorVectorStoreStrategy,
         )
@@ -437,6 +445,30 @@ class TestDashVectorInitClient:
         strategy.dashvector = mock_dashvector
 
         with patch.dict(os.environ, {"DASHVECTOR_API_KEY": "env-key", "DASHVECTOR_ENDPOINT": "https://env.endpoint.com"}):
+            with patch(
+                "foundation.engine.provider.credentials.resolve_runtime_credential",
+                return_value=None,
+            ), pytest.raises(ValueError, match="Api-Key"):
+                strategy._init_client()
+
+        mock_dashvector.Client.assert_not_called()
+
+    def test_init_client_prefers_credential_store(self):
+        # R4 收紧：key + endpoint 只取自绑定凭据，配置行明文 Key/endpoint 不参与
+        from foundation.engine.provider.vector.providers.dashvector import (
+            DashVectorVectorStoreStrategy,
+        )
+
+        mock_dashvector = MagicMock()
+        strategy = DashVectorVectorStoreStrategy.__new__(DashVectorVectorStoreStrategy)
+        strategy.config = {"api_key": "cfg-key", "endpoint": "cfg-endpoint"}
+        strategy._connection_error = None
+        strategy.dashvector = mock_dashvector
+
+        with patch(
+            "foundation.engine.provider.credentials.resolve_runtime_credential",
+            return_value={"api_key": "cred-key", "endpoint": "cred-endpoint"},
+        ):
             strategy._init_client()
 
-        mock_dashvector.Client.assert_called_once_with(api_key="env-key", endpoint="https://env.endpoint.com")
+        mock_dashvector.Client.assert_called_once_with(api_key="cred-key", endpoint="cred-endpoint")

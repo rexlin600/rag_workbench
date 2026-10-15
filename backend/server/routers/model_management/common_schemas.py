@@ -34,6 +34,15 @@ ERROR_RESPONSES: dict[str, Any] = {
     }
 }
 
+# 409 语义（被引用删除/禁用拦截等）：与 bootstrap/errors.conflict 对应，
+# detail 携带结构化补充（如禁用模型时的 references 占用列表）
+CONFLICT_RESPONSE: dict[str, Any] = {
+    "409": {
+        "model": ErrorBody,
+        "description": "冲突：目标仍被业务引用或状态冲突（统一错误体，detail 携带结构化补充）",
+    }
+}
+
 
 class EnabledPatch(BaseModel):
     """启用/禁用合并后的状态更新请求。"""

@@ -10,10 +10,8 @@ LLM ChatModel 工厂（LangChain 时代）
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
-import os
 import re
 import threading
 from typing import Any
@@ -110,61 +108,41 @@ from foundation.engine.provider.endpoints import normalize_base_url as _normaliz
 
 
 def _resolve_api_key(llm_config: LLMConfigLike) -> str:
-    """按「凭据唯一依据」解析 API Key（R2 用户决策 #12 + #1 终版口径）。
+    """按「凭据库唯一合法源」解析 API Key。
 
-    解析链（命中即返回）：credential_id → cfg_credential 解密 →
-    配置行 api_key_cipher 解密。环境变量不再是运行时密钥来源。
+    唯一来源：配置的 provider → ai_credentials 按厂商匹配实时解密。
+    环境变量与配置行 api_key_cipher 都不是密钥来源。
 
     实现收敛到 ``engine.provider.credentials.resolve_runtime_api_key``；
-    本函数保留函数签名，未命中时抛出指引绑定凭据的错误。
+    本函数保留函数签名，未命中时抛出指引按厂商创建凭据的错误。
     """
     from foundation.engine.provider.credentials import resolve_runtime_api_key
 
     api_key = resolve_runtime_api_key(llm_config)
     if api_key:
-        credential_id = getattr(llm_config, "credential_id", None)
-        if credential_id:
-            logger.info(
-                "[LLM工厂] API Key 经凭据解析 provider=%s model=%s credential_id=%s",
-                llm_config.provider, llm_config.model_name, credential_id,
-            )
+        logger.info(
+            "[LLM工厂] API Key 经凭据库按厂商解析 provider=%s model=%s",
+            llm_config.provider, llm_config.model_name,
+        )
         return api_key
 
     raise ValueError(
-        "未找到可用的 API Key：请为该配置绑定凭据（凭据库页，credential_id / api_key_cipher）——"
+        "未找到可用的 API Key：请到凭据库为本配置的厂商创建凭据（同一厂商一条，唯一合法密钥源）——"
         f"环境变量不再是运行时密钥来源 (provider={llm_config.provider}, model={llm_config.model_name})"
-    )
-
-    raise ValueError(
-        f"环境变量 {env_var!r} 未设置或为空 "
-        f"(provider={llm_config.provider}, model={llm_config.model_name})"
     )
 
 
 def _cache_key(llm_config: LLMConfigLike) -> str:
     """缓存键：覆盖所有影响底层 ChatModel 实例的可变字段。
 
-    密钥侧：环境变量路径取 env 值摘要；凭据路径取 credential_id +
-    api_key_cipher 密文摘要（轮换会生成新 nonce 密文 → 缓存键变化 →
-    重建 ChatModel），不解密明文、不额外查库。
+    密钥侧只含 credential_id（凭据库是唯一密钥源，构建时实时解析）；
+    凭据轮换由 ``credentials.invalidate_key_caches`` 统一清缓存，
+    因此键里无需密文摘要，也不解密明文、不额外查库。
     """
-    env_var = (getattr(llm_config, "api_key_env", None) or "").strip()
-    api_key_digest: str | None = None
-    if env_var:
-        raw = (os.getenv(env_var) or "").strip()
-        if raw:
-            api_key_digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
-
-    cipher = getattr(llm_config, "api_key_cipher", None)
-    if not api_key_digest and cipher:
-        api_key_digest = hashlib.sha256(str(cipher).encode("utf-8")).hexdigest()[:16]
-
     payload = {
         "id": llm_config.id,
         "model_name": llm_config.model_name,
         "base_url": llm_config.base_url,
-        "api_key_env": env_var or None,
-        "api_key_digest": api_key_digest,
         "credential_id": getattr(llm_config, "credential_id", None),
         "default_parameters": dict(llm_config.default_parameters or {}),
         "provider_extra": dict(llm_config.provider_extra or {}),

@@ -1,8 +1,8 @@
-"""评测任务 6 操作行为测试（/eval/runs*）。
+"""评测任务 7 操作行为测试（/eval/runs*）。
 
 覆盖：Judge 配置收口（未配置 422）、创建入队（pending + 归档派生列）、
 详情联表、列表过滤（retrieval_mode 的 hybrid 回填口径 / eval_set_id）、
-逐题列表状态过滤、失败重试（409/200）与软删 204。
+逐题列表状态过滤、单题详情（命中分块按需拉取）、失败重试（409/200）与软删 204。
 """
 
 from __future__ import annotations
@@ -254,6 +254,105 @@ async def test_list_run_items_with_status_filter(client, db_session):
     assert resp.status_code == 422
 
     resp = await client.get("/eval/runs/9999/items")
+    assert resp.status_code == 404
+
+
+async def test_list_run_items_sort_and_page_size(client, db_session):
+    """sort 白名单 + faithfulness null 恒排最后 + size 上限 200（分析看板 case 下钻）。"""
+    set_id = await _make_set(client)
+    run = await _seed_run(db_session, set_id=set_id, status="done")
+    for i, (score, status) in enumerate(
+        [(0.9, "scored"), (None, "error"), (0.4, "scored")], start=1
+    ):
+        db_session.add(
+            EvalRunItem(
+                eval_run_id=run.id,
+                eval_set_item_id=i,
+                question=f"Q{i}",
+                ground_truth=f"A{i}",
+                status=status,
+                faithfulness=score,
+                item_tokens_used=10,
+            )
+        )
+    await db_session.commit()
+
+    # 缺省 id 升序（既有口径不变）
+    resp = await client.get(f"/eval/runs/{run.id}/items")
+    assert [i["eval_set_item_id"] for i in resp.json()["items"]] == [1, 2, 3]
+
+    # faithfulness 升序 = 最差优先，未得分（null）恒排最后
+    resp = await client.get(f"/eval/runs/{run.id}/items", params={"sort": "faithfulness"})
+    body = resp.json()
+    assert [i["faithfulness"] for i in body["items"]] == [0.4, 0.9, None]
+
+    # 降序同理 null 最后
+    resp = await client.get(f"/eval/runs/{run.id}/items", params={"sort": "-faithfulness"})
+    assert [i["faithfulness"] for i in resp.json()["items"]] == [0.9, 0.4, None]
+
+    # 白名单外字段 → 422
+    resp = await client.get(f"/eval/runs/{run.id}/items", params={"sort": "question"})
+    assert resp.status_code == 422
+
+    # 大页（契约放宽到 200，供 case 下钻一次拉取）
+    resp = await client.get(f"/eval/runs/{run.id}/items", params={"size": 200})
+    assert resp.status_code == 200
+    assert resp.json()["size"] == 200
+
+
+async def test_get_run_item_detail_lazy_contexts(client, db_session):
+    """列表轻量化：不下发 retrieved_contexts/pipeline_trace，仅带计数；
+    单题详情接口按需下发大字段。"""
+    set_id = await _make_set(client)
+    run = await _seed_run(db_session, set_id=set_id, status="done")
+    item = EvalRunItem(
+        eval_run_id=run.id,
+        eval_set_item_id=1,
+        question="Q1",
+        ground_truth="A1",
+        status="scored",
+        generated_answer="答",
+        retrieved_contexts=["块一", "块二"],
+        pipeline_trace=[{"step": "retrieve"}],
+        faithfulness=0.9,
+        item_tokens_used=10,
+    )
+    db_session.add(item)
+    await db_session.commit()
+
+    listed = (await client.get(f"/eval/runs/{run.id}/items")).json()["items"]
+    assert listed[0]["retrieved_context_count"] == 2
+    assert "retrieved_contexts" not in listed[0]
+    assert "pipeline_trace" not in listed[0]
+
+    resp = await client.get(f"/eval/runs/{run.id}/items/{item.id}")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["retrieved_contexts"] == ["块一", "块二"]
+    assert body["pipeline_trace"] == [{"step": "retrieve"}]
+    assert body["retrieved_context_count"] == 2
+    assert body["generated_answer"] == "答"
+
+    # 未产生检索结果的题目：计数为 null，详情 contexts 为 null
+    item2 = EvalRunItem(
+        eval_run_id=run.id,
+        eval_set_item_id=2,
+        question="Q2",
+        ground_truth="A2",
+        status="error",
+        item_tokens_used=0,
+    )
+    db_session.add(item2)
+    await db_session.commit()
+    listed = (await client.get(f"/eval/runs/{run.id}/items")).json()["items"]
+    assert listed[1]["retrieved_context_count"] is None
+    detail = (await client.get(f"/eval/runs/{run.id}/items/{item2.id}")).json()
+    assert detail["retrieved_contexts"] is None
+
+    # 404：run 不存在 / 题目不属于该 run
+    resp = await client.get(f"/eval/runs/9999/items/{item.id}")
+    assert resp.status_code == 404
+    resp = await client.get(f"/eval/runs/{run.id}/items/9999")
     assert resp.status_code == 404
 
 

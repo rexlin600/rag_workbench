@@ -31,25 +31,25 @@ sys.path.insert(0, str(BACKEND_DIR))
 
 # 迁移 v2 允许新增的列（不参与校验和）
 EXCLUDED_COLUMNS = {
-    "cfg_llm_config": {"api_key_cipher", "model_key", "protocol", "credential_id"},
-    "cfg_embedding_config": {"api_key_cipher", "model_key", "credential_id"},
-    "cfg_rerank_config": {"api_key_cipher", "model_key", "credential_id"},
-    "cfg_web_search_config": {"credential_id", "api_key_cipher"},
+    "ai_llm_configs": {"api_key_cipher", "model_key", "protocol", "credential_id"},
+    "ai_embedding_configs": {"api_key_cipher", "model_key", "credential_id"},
+    "ai_rerank_configs": {"api_key_cipher", "model_key", "credential_id"},
+    "ai_web_search_configs": {"credential_id", "api_key_cipher"},
 }
 
 # 存量表清单（19 业务表）
 LEGACY_TABLES = [
-    "cfg_embedding_config", "cfg_llm_config", "cfg_prompt_template", "cfg_rerank_config",
-    "cfg_vector_database", "cfg_web_search_config",
+    "ai_embedding_configs", "ai_llm_configs", "ai_prompt_templates", "ai_rerank_configs",
+    "ai_vector_databases", "ai_web_search_configs",
     "eval_run_items", "eval_runs", "eval_set_items", "eval_sets",
-    "graph_build_state", "graph_schema_type", "graph_llm_cache", "cfg_qa_config",
+    "graph_build_state", "graph_schema_type", "graph_llm_cache", "qa_configs",
     "studio_chunking_strategies", "studio_collection_metadata", "studio_document_loaders",
     "studio_pipeline_artifacts", "studio_pipeline_jobs",
 ]
 
 NEW_TABLES = [
-    "cfg_credential", "sync_model_catalog", "sync_provider_profile",
-    "cfg_graph_store", "gw_usage_ledger",
+    "ai_credentials", "sync_model_catalog", "sync_provider_profile",
+    "ai_graph_stores", "gw_usage_ledger",
     "qa_chat_sessions", "qa_chat_messages",
 ]
 

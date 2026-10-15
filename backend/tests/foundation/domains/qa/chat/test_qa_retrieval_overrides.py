@@ -80,7 +80,7 @@ def _install(monkeypatch, *, adaptive_routing=None):
         rerank_model=None,
     )
     resolver = MagicMock()
-    resolver.resolve_active = AsyncMock(return_value=resolved_stub)
+    resolver.resolve_for_agent = AsyncMock(return_value=resolved_stub)
     monkeypatch.setattr(qa_module, "QAConfigResolver", MagicMock(return_value=resolver))
     monkeypatch.setattr(graph_orchestrator, "graph_paths_available", AsyncMock(return_value=True))
     monkeypatch.setattr(

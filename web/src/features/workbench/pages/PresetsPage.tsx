@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useQueries } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ArrowRight, Copy, Info, MoreHorizontal, Moon, Plus, SlidersHorizontal, Sparkles, Star, Target, Trash2, Wrench, Zap } from 'lucide-react'
+import { Copy, MoreHorizontal, Moon, Plus, SlidersHorizontal, Sparkles, Star, Target, Trash2, Wrench, Zap } from 'lucide-react'
 import type { Preset } from '@/api/generated/model'
 import {
   getListPresetsQueryKey,
@@ -12,7 +12,7 @@ import {
   usePatchPreset,
   useUpdatePreset,
 } from '@/api/generated/qa/qa'
-import { useListRerankConfigs, useListVectorStores } from '@/api/generated/model-management/model-management'
+import { useListLlmConfigs, useListPrompts, useListRerankConfigs, useListVectorStores } from '@/api/generated/model-management/model-management'
 import { getListVectorCollectionsQueryOptions } from '@/api/generated/pipeline/pipeline'
 import { useTheme } from '@/app/layout/ThemeProvider'
 import { ConfirmDialog } from '../components/ConfirmDialog'
@@ -26,14 +26,14 @@ import {
 const CARD_ICONS = [Sparkles, Zap, Target, Wrench, SlidersHorizontal]
 
 /**
- * 系统预置模版判定（契约 R2：出参 is_system=true 不可编辑/删除，PUT/PATCH/DELETE → 409
+ * 系统预设判定（契约 R2：出参 is_system=true 不可编辑/删除，PUT/PATCH/DELETE → 409
  * code=system_preset_readonly）。生成类型暂未携带该字段，向后兼容直读。
  */
 export function presetIsSystem(p: Preset): boolean {
   return Boolean((p as { is_system?: boolean }).is_system)
 }
 
-/** 问答模板（/workbench/presets）：模版卡片 + 四节折叠配置抽屉；应答模型在问答页即时选择。 */
+/** Agent 预设：将在线问答的意图、规划和检索策略封装为可复用方案。 */
 export function Component() {
   const queryClient = useQueryClient()
   const { toggle: toggleTheme } = useTheme()
@@ -74,9 +74,17 @@ export function Component() {
   )
 
   const rerankQuery = useListRerankConfigs({ page: 1, size: 100 })
-  const rerankModels = (rerankQuery.data?.data.items ?? [])
+  const rerankModels = useMemo(() => (rerankQuery.data?.data.items ?? [])
     .filter((c) => c.is_enabled !== false)
-    .map((c) => ({ id: c.id, label: c.model_display_name || c.model_name }))
+    .map((c) => ({ id: c.id, label: c.model_display_name || c.model_name, provider: c.provider })), [rerankQuery.data])
+  const llmQuery = useListLlmConfigs({ page: 1, size: 200 })
+  const llmOptions = useMemo(() => (llmQuery.data?.data.items ?? [])
+    .filter((item) => item.is_enabled !== false)
+    .map((item) => ({ id: item.id, label: item.model_display_name || item.model_name, provider: item.provider })), [llmQuery.data])
+  const promptQuery = useListPrompts({ page: 1, size: 200 })
+  const promptOptions = useMemo(() => (promptQuery.data?.data.items ?? [])
+    .filter((item) => item.is_enabled !== false)
+    .map((item) => ({ id: item.id, label: item.template_name, templateType: item.template_type })), [promptQuery.data])
 
   // ── 抽屉 / 弹窗状态 ──
   const [drawer, setDrawer] = useState<{ mode: 'create' | 'edit'; preset: Preset | null } | null>(null)
@@ -110,6 +118,8 @@ export function Component() {
             name: values.name,
             description: values.description || null,
             enabled: values.enabled,
+            intent_config: values.intent_config,
+            planner_config: values.planner_config,
             retrieval_config: values.retrieval_config,
             context_config: values.context_config,
             kb_filter: values.kb_filter as import('@/api/generated/model').PresetKBFilter | null,
@@ -117,7 +127,7 @@ export function Component() {
         },
         {
           onSuccess: () => {
-            toast.success(`已保存模板：${values.name}`)
+            toast.success(`已保存预设：${values.name}`)
             invalidate()
             setDrawer(null)
           },
@@ -131,6 +141,8 @@ export function Component() {
           name: values.name,
           description: values.description || undefined,
           enabled: values.enabled,
+          intent_config: values.intent_config,
+          planner_config: values.planner_config,
           retrieval_config: values.retrieval_config,
           context_config: values.context_config,
           kb_filter: values.kb_filter as import('@/api/generated/model').PresetKBFilter | null,
@@ -138,7 +150,7 @@ export function Component() {
       },
       {
         onSuccess: () => {
-          toast.success(`已创建模板：${values.name}`)
+          toast.success(`已创建预设：${values.name}`)
           invalidate()
           setDrawer(null)
         },
@@ -153,6 +165,8 @@ export function Component() {
           name: `${p.name} 副本`,
           description: p.description ?? undefined,
           enabled: true,
+          intent_config: p.intent_config,
+          planner_config: p.planner_config,
           retrieval_config: p.retrieval_config,
           context_config: p.context_config,
           kb_filter: p.kb_filter,
@@ -160,7 +174,7 @@ export function Component() {
       },
       {
         onSuccess: () => {
-          toast.success(`已复制模板：${p.name} 副本`)
+          toast.success(`已复制预设：${p.name} 副本`)
           invalidate()
         },
       },
@@ -171,7 +185,7 @@ export function Component() {
     patchPreset.mutate(
       { id: p.id, data: { is_current: true } },
       { onSuccess: () => {
-        toast.success(`已设为当前模板：${p.name}`)
+        toast.success(`已设为当前预设：${p.name}`)
         invalidate()
       } },
     )
@@ -192,7 +206,7 @@ export function Component() {
     setDeleteBusy(true)
     try {
       await deletePreset.mutateAsync({ id: deleting.id })
-      toast.success(`已删除模板：${deleting.name}`)
+      toast.success(`已删除预设：${deleting.name}`)
       invalidate()
       setDeleting(null)
     } catch {
@@ -212,14 +226,14 @@ export function Component() {
             <div className="breadcrumb">
               <span>系统配置</span>
               <span>/</span>
-              <span>问答模板</span>
+              <span>Agent 预设</span>
             </div>
-            <h1>问答模板</h1>
+            <h1>Agent 预设</h1>
           </div>
           <div className="actions">
             <button type="button" className="btn primary" id="btn-new-preset" onClick={() => setDrawer({ mode: 'create', preset: null })}>
               <Plus className="ic-sm ic" />
-              新建模板
+              新建 Agent 预设
             </button>
             <button type="button" className="btn ghost icon" title="切换 Light / Dark" aria-label="切换主题" onClick={toggleTheme}>
               <Moon className="ic" />
@@ -231,22 +245,22 @@ export function Component() {
       <main className="content">
         <div className="toolbar">
           <span className="muted" style={{ fontSize: 12.5 }}>
-            共 <b className="num">{presets.length}</b> 个模板 · <b className="num">{enabledCount}</b> 个启用
+            共 <b className="num">{presets.length}</b> 个预设 · <b className="num">{enabledCount}</b> 个启用
           </span>
           <span className="spacer" />
         </div>
 
         {presetsQuery.isLoading ? (
           <div className="empty">
-            <div className="e-t">加载模板中…</div>
+            <div className="e-t">加载预设中…</div>
           </div>
         ) : presets.length === 0 ? (
           <div className="empty">
             <div className="e-ic">
               <SlidersHorizontal className="ic-lg" />
             </div>
-            <div className="e-t">暂无问答模板</div>
-            <p>新建一个模板，配置知识库能力约束与检索策略后即可在问答页使用。</p>
+            <div className="e-t">暂无 Agent 预设</div>
+            <p>新建一个方案，配置意图识别、检索规划、召回与上下文策略后即可在问答页使用。</p>
           </div>
         ) : (
           <div className="grid g3" id="preset-grid">
@@ -260,10 +274,6 @@ export function Component() {
                   style={{ cursor: 'pointer', opacity: p.enabled ? undefined : 0.55 }}
                   onClick={(e) => {
                     if (e.target instanceof Element && e.target.closest('.switch, label, .btn, .dropdown, a')) return
-                    if (presetIsSystem(p)) {
-                      toast.info('系统预置模版不可编辑；可复制为自定义模板后修改')
-                      return
-                    }
                     setDrawer({ mode: 'edit', preset: p })
                   }}
                 >
@@ -308,7 +318,11 @@ export function Component() {
                     </label>
                   </div>
                   <div className="pc-b" style={{ padding: '10px 16px 0' }}>
-                    <p className="line-clamp-2" style={{ margin: 0, fontSize: 12.5, color: 'var(--muted-fg)', lineHeight: 1.6 }}>
+                    {/* 固定两行高度：不足两行也占位，保证各卡片虚线分隔线在同一水平线 */}
+                    <p
+                      className="line-clamp-2"
+                      style={{ margin: 0, fontSize: 12.5, color: 'var(--muted-fg)', lineHeight: 1.6, height: '3.2em' }}
+                    >
                       {p.description || '约束知识库能力并配置检索策略'}
                     </p>
                   </div>
@@ -336,8 +350,6 @@ export function Component() {
                     <button
                       type="button"
                       className="btn sm"
-                      disabled={presetIsSystem(p)}
-                      title={presetIsSystem(p) ? '系统预置模版不可编辑；可复制为自定义模板后修改' : undefined}
                       onClick={() => setDrawer({ mode: 'edit', preset: p })}
                     >
                       配置
@@ -365,7 +377,7 @@ export function Component() {
                             }}
                           >
                             <Copy className="ic-sm ic" />
-                            复制模板
+                            复制预设
                           </button>
                           <button
                             type="button"
@@ -384,14 +396,14 @@ export function Component() {
                             type="button"
                             className="item danger"
                             disabled={presetIsSystem(p)}
-                            title={presetIsSystem(p) ? '系统预置模版不可删除' : undefined}
+                            title={presetIsSystem(p) ? '系统预设不可删除' : undefined}
                             onClick={() => {
                               setMenuFor(null)
                               setDeleting(p)
                             }}
                           >
                             <Trash2 className="ic-sm ic" />
-                            删除模板
+                            删除预设
                           </button>
                         </div>
                       )}
@@ -402,17 +414,6 @@ export function Component() {
             })}
           </div>
         )}
-
-        <div className="callout info" style={{ marginTop: 24 }}>
-          <Info className="ic" style={{ color: 'var(--info)', flex: 'none' }} />
-          <div className="flex1">
-            问答页仅显示此处已<b>启用</b>的模板。每个模板配置知识库能力约束、检索和上下文；知识库在问答页按会话选择，应答模型与思考强度同页即时选择。
-            <a href="/workbench/chat" className="row nowrap" style={{ display: 'inline-flex', gap: 4, marginLeft: 4 }}>
-              前往知识问答
-              <ArrowRight className="ic-sm ic" />
-            </a>
-          </div>
-        </div>
       </main>
 
       <PresetDrawer
@@ -420,6 +421,8 @@ export function Component() {
         mode={drawer?.mode ?? 'create'}
         preset={drawer?.preset ?? null}
         kbOptions={kbOptions}
+        llmOptions={llmOptions}
+        promptOptions={promptOptions}
         rerankModels={rerankModels}
         saving={createPreset.isPending || updatePreset.isPending}
         onClose={() => setDrawer(null)}
@@ -428,9 +431,9 @@ export function Component() {
 
       <ConfirmDialog
         open={deleting != null}
-        title="删除模板"
-        message={`将删除模板「${deleting?.name ?? ''}」；若为当前模板，删除后自动回退系统默认。`}
-        confirmLabel="删除模板"
+        title="删除预设"
+        message={`将删除预设「${deleting?.name ?? ''}」；若为当前预设，删除后自动回退系统默认。`}
+        confirmLabel="删除预设"
         busy={deleteBusy}
         onConfirm={() => void confirmDelete()}
         onCancel={() => setDeleting(null)}

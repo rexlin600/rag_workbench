@@ -57,8 +57,12 @@ class WorkerLoop:
     claim_error_retry_delay: float = field(default=1.0)
     stop_event: threading.Event = field(default_factory=threading.Event, repr=False)
 
-    def request_stop(self, signum: int | None = None) -> None:
-        """置停止位（信号处理器或测试直接调用），当前轮结束后不再领取。"""
+    def request_stop(self, signum: int | None = None, frame=None) -> None:
+        """置停止位（信号处理器或测试直接调用），当前轮结束后不再领取。
+
+        frame 仅用于满足 signal.signal 处理器协议的 (signum, frame) 双参签名，
+        本身不使用。
+        """
         if signum is not None:
             logger.info("[%s] 收到信号 %s，准备排水退出", self.name, signum)
         self.stop_event.set()

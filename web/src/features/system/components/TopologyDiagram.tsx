@@ -210,7 +210,11 @@ export function TopologyDiagram({
         {MW_NODES.map((node) => renderNode(node))}
       </svg>
 
-      <div className="hovercard" style={hover ? { left: hover.left, top: hover.top } : undefined} aria-hidden={!hover}>
+      <div
+        className={`hovercard${hover ? ' show' : ''}`}
+        style={hover ? { left: hover.left, top: hover.top } : undefined}
+        aria-hidden={!hover}
+      >
         {hoverNode && (
           <>
             <div className="h-t">{hoverNode.label}</div>

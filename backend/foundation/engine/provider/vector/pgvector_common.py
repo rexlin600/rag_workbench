@@ -28,7 +28,11 @@ def normalize_metric(metric: str | None) -> str:
 
 
 def build_connect_kwargs(config: dict[str, Any]) -> dict[str, Any]:
-    """由配置行参数构造 psycopg2 连接参数；留空则回退本服务 DATABASE_URL。"""
+    """由配置行参数构造 psycopg2 连接参数；留空则回退本服务 DATABASE_URL。
+
+    独立实例（host 非空）的账号/密码经凭据链解析（credential_id 显式绑定，
+    凭据库唯一合法源）；``parameters`` 中不再携带敏感明文。
+    """
     host = str(config.get("host") or "").strip()
     if not host:
         from foundation.infra.config import DATABASE_URL
@@ -41,12 +45,15 @@ def build_connect_kwargs(config: dict[str, Any]) -> dict[str, Any]:
             "user": unquote(parsed.username or "postgres"),
             "password": unquote(parsed.password or ""),
         }
+    from foundation.engine.provider.credentials import resolve_runtime_credential
+
+    cred = resolve_runtime_credential(config) or {}
     return {
         "host": host,
         "port": int(config.get("port") or 5432),
         "dbname": str(config.get("database") or "postgres"),
-        "user": str(config.get("username") or "postgres"),
-        "password": str(config.get("password") or ""),
+        "user": str(cred.get("username") or config.get("username") or "postgres"),
+        "password": str(cred.get("password") or config.get("password") or ""),
     }
 
 

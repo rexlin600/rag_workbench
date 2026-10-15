@@ -3,14 +3,13 @@ import { toast } from 'sonner'
 import { CircleHelp, Database, Moon, Network, RefreshCw, Sun } from 'lucide-react'
 import { useGetSystemMiddleware, useGetSystemServices } from '@/api/generated/system/system'
 import { useTheme } from '@/app/layout/ThemeProvider'
-import { EventLog } from '@/features/system/components/EventLog'
 import { ServiceCard } from '@/features/system/components/ServiceCard'
 import { TopologyDiagram } from '@/features/system/components/TopologyDiagram'
 import '@/features/system/styles.css'
 
 const POLL_MS = 10_000
 
-/** 服务拓扑（/system）：中间件监控 · 服务拓扑 · 近期事件。 */
+/** 服务拓扑（/system）：中间件监控 · 服务拓扑。 */
 export function Component() {
   const { theme, toggle } = useTheme()
   const queryClient = useQueryClient()
@@ -25,9 +24,7 @@ export function Component() {
   const onRefresh = async () => {
     try {
       await queryClient.invalidateQueries({ queryKey: ['/api/v1/system'] })
-      toast.success('已刷新', {
-        description: `中间件 / 拓扑 / 事件时间线已更新（${new Date().toLocaleTimeString('zh-CN', { hour12: false })}）`,
-      })
+      toast.success('已刷新')
     } catch {
       /* 全局 onError 已 toast */
     }
@@ -79,7 +76,7 @@ export function Component() {
             </span>
             <span className="spacer" />
             <span className="muted" style={{ fontSize: 11.5 }}>
-              异常将联动服务拓扑与近期事件告警
+              异常将联动服务拓扑告警
             </span>
           </div>
           <div className="card-b">
@@ -125,9 +122,6 @@ export function Component() {
             <TopologyDiagram services={services} middlewares={middlewares} />
           </div>
         </div>
-
-        {/* ③ 近期事件 */}
-        <EventLog />
       </div>
     </div>
   )

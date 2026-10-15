@@ -17,6 +17,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.eval.models.eval_run import EvalRun  # noqa: F401
+from foundation.domains.eval.models.eval_run import EvalRunItem  # noqa: F401
 from foundation.domains.eval.schemas.eval_run_schema import (  # noqa: F401
     EvalRunCreateReq,
 )
@@ -77,11 +78,19 @@ async def get_run_items(
     page: int = 1,
     page_size: int = 20,
     status: str | None = None,
+    order_by: list[Any] | None = None,
 ) -> tuple[list[Any], int]:
-    """逐题评测结果分页。"""
+    """逐题评测结果分页（order_by：路由层白名单排序表达式）。"""
     return await EvalRunService(db).get_run_items(
-        run_id=run_id, page=page, page_size=page_size, status=status
+        run_id=run_id, page=page, page_size=page_size, status=status, order_by=order_by
     )
+
+
+async def get_run_item(
+    db: AsyncSession, run_id: int, item_id: int
+) -> Any | None:
+    """单题详情（含 retrieved_contexts，逐题弹窗展开命中分块时按需拉取）。"""
+    return await EvalRunService(db).get_run_item(run_id, item_id)
 
 
 async def delete_run(db: AsyncSession, run_id: int) -> bool:
@@ -147,10 +156,15 @@ async def delete_set(db: AsyncSession, set_id: int) -> bool:
 
 
 async def list_set_items(
-    db: AsyncSession, *, set_id: int, page: int = 1, page_size: int = 20
+    db: AsyncSession,
+    *,
+    set_id: int,
+    page: int = 1,
+    page_size: int = 20,
+    status: str = "all",
 ) -> tuple[list[Any], int]:
     return await EvalSetService(db).list_items(
-        set_id=set_id, page=page, page_size=page_size
+        set_id=set_id, page=page, page_size=page_size, status=status
     )
 
 

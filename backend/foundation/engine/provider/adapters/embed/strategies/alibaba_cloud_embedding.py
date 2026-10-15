@@ -33,8 +33,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
         try:
             import dashscope
             self.dashscope = dashscope
-            # R2 决策 #12：凭据优先链（credential_id → api_key_cipher →
-            # api_key_env → provider 默认 DASHSCOPE_API_KEY），不再直接 os.getenv
+            # 凭据库唯一合法密钥源（credential_id → ai_credentials 实时解密）
             from foundation.engine.provider.credentials import resolve_runtime_api_key
 
             api_key = resolve_runtime_api_key({"provider": "alibaba", **(model_config or {})})
@@ -43,7 +42,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                 self.client = dashscope
             else:
                 self.logger.warning(
-                    "未能解析 API Key（凭据链未命中且环境变量 DASHSCOPE_API_KEY 未设置）"
+                    "未能解析 API Key：请在凭据库创建凭据并绑定到本配置（唯一合法密钥源）"
                 )
         except ImportError:
             self.logger.error("未安装 dashscope 库，无法使用 Alibaba Cloud 嵌入策略")
@@ -248,8 +247,8 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
     def _embed_impl(self, text: str, dimension: int) -> list[float]:
         if not self.client:
             raise RuntimeError(
-                "Alibaba Cloud 客户端未初始化，请设置环境变量：\n"
-                "  - DASHSCOPE_API_KEY"
+                "Alibaba Cloud 客户端未初始化：请到「凭据库」创建厂商为 alibaba_cloud 的凭据\n"
+                "并绑定到本嵌入配置（凭据库是唯一合法密钥源）"
             )
 
         from dashscope import TextEmbedding
@@ -280,8 +279,8 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                     if result.status_code == 401:
                         error_msg += (
                             "\n提示：API Key 可能无效或已过期。请检查：\n"
-                            "  1. API Key 是否正确设置（环境变量：DASHSCOPE_API_KEY）\n"
-                            "  2. API Key 是否有效（可在阿里云控制台查看）"
+                            "  1. 凭据库中的阿里云（DashScope）凭据是否正确绑定到本配置\n"
+                            "  2. 凭据的 API Key 是否有效（可在阿里云控制台查看）"
                         )
                         self.logger.error(error_msg)
                         raise ValueError(error_msg)
@@ -339,8 +338,8 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
     ) -> list[list[float]]:
         if not self.client:
             raise RuntimeError(
-                "Alibaba Cloud 客户端未初始化，请设置环境变量：\n"
-                "  - DASHSCOPE_API_KEY"
+                "Alibaba Cloud 客户端未初始化：请到「凭据库」创建厂商为 alibaba_cloud 的凭据\n"
+                "并绑定到本嵌入配置（凭据库是唯一合法密钥源）"
             )
 
         from dashscope import TextEmbedding
@@ -468,8 +467,8 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
     def embed_batch(self, texts: list[str], dimension: int) -> list[list[float]]:
         if not self.client:
             raise RuntimeError(
-                "Alibaba Cloud 客户端未初始化，请设置环境变量：\n"
-                "  - DASHSCOPE_API_KEY"
+                "Alibaba Cloud 客户端未初始化：请到「凭据库」创建厂商为 alibaba_cloud 的凭据\n"
+                "并绑定到本嵌入配置（凭据库是唯一合法密钥源）"
             )
 
         if not texts:
@@ -489,8 +488,8 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
         """子批粒度流式嵌入：按 as_completed 乱序到达推进度。"""
         if not self.client:
             raise RuntimeError(
-                "Alibaba Cloud 客户端未初始化，请设置环境变量：\n"
-                "  - DASHSCOPE_API_KEY"
+                "Alibaba Cloud 客户端未初始化：请到「凭据库」创建厂商为 alibaba_cloud 的凭据\n"
+                "并绑定到本嵌入配置（凭据库是唯一合法密钥源）"
             )
 
         if not texts:

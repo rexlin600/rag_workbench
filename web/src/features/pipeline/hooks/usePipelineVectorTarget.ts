@@ -6,7 +6,9 @@ import {
 
 /**
  * 解析向量库路由参数：知识库（态 1）以 vector collection 为主键，
- * provider/db 取自 /vector/stores 第一个启用的实例，契约未就绪时回落到常量。
+ * provider/db 取自 /vector/stores —— 优先首个启用的本地实例（pgvector/Milvus
+ * 自托管、不依赖外部凭据；远程云实例凭据缺失时集合接口会 500 拖空列表），
+ * 再退回首个启用实例，契约未就绪时回落到常量。
  */
 export interface PipelineVectorTarget {
   provider: string
@@ -17,7 +19,11 @@ export interface PipelineVectorTarget {
 
 export function usePipelineVectorTarget(): PipelineVectorTarget {
   const { data } = useListVectorStores({ size: 20 })
-  const first = data?.data?.items?.find((s) => s.enable !== false) ?? data?.data?.items?.[0]
+  const items = data?.data?.items ?? []
+  const first =
+    items.find((s) => s.enable !== false && s.is_local) ??
+    items.find((s) => s.enable !== false) ??
+    items[0]
   if (!first) {
     return { provider: PIPELINE_PROVIDER_FALLBACK, db: PIPELINE_DB_FALLBACK, resolved: false }
   }

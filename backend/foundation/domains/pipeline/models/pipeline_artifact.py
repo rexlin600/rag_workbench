@@ -85,6 +85,12 @@ class PipelineArtifactBase(SQLModel):
         sa_column=Column(Text, nullable=True),
         description="失败原因（status=failed 时）",
     )
+    kb_id: int | None = Field(
+        default=None,
+        sa_column=Column(BigInteger, nullable=True, index=True),
+        description="归属知识库 ID（knowledge_bases.id）：任务携带 KB 上下文时登记写入，"
+        "store 入库成功后按 doc 系谱回填；历史无归属产物为空",
+    )
 
 
 class PipelineArtifact(PipelineArtifactBase, table=True):

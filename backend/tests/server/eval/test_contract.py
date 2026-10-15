@@ -1,4 +1,4 @@
-"""eval 域契约测试（评测集 7 操作 + 评测任务 6 操作，共 13 操作）。
+"""eval 域契约测试（评测集 7 操作 + 评测任务 8 操作，共 15 操作）。
 
 断言每个操作出现在 ``app.openapi()``，且方法/路径形状/operationId/响应状态码
 与 ``docs/frontend-redesign/api/openapi-draft.json`` 中 tag=eval 的操作一一对应
@@ -74,7 +74,7 @@ def _draft_ops() -> dict[tuple[str, str], dict]:
 
 
 def test_domain_operation_count():
-    assert len(_draft_ops()) == 14  # R2：+cancelEvalRun（用户决策 #7）
+    assert len(_draft_ops()) == 15  # R2：+cancelEvalRun；+getEvalRunItem（逐题详情按需拉分块）
 
 
 def test_operations_match_draft(contract_app):

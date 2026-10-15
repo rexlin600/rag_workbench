@@ -17,6 +17,7 @@ from foundation.domains.ai_config.services.rerank_config_crud_service import (
     RerankConfigCRUDService,
 )
 from foundation.infra.database import get_session
+from foundation.utils.parameter_util import extract_default_values
 from server.bootstrap.errors import not_found
 from server.routers.model_management.common_schemas import (
     ERROR_RESPONSES,
@@ -42,13 +43,16 @@ class RerankConfigCreateReq(BaseModel):
     description: str | None = None
     is_local: bool = False
     base_url: str | None = None
-    api_key_env: str | None = None
     auth_type: str = "bearer"
     parameters: dict[str, Any] = {}
     score_direction: str = "higher_better"
     score_min: float = 0.0
     score_max: float = 1.0
     is_enabled: bool = True
+    credential_id: int | None = Field(
+        default=None,
+        description="绑定凭据 ID（需鉴权厂商必选；本地/免鉴权可空）",
+    )
 
 
 class RerankConfigView(BaseModel):
@@ -63,7 +67,6 @@ class RerankConfigView(BaseModel):
     description: str | None = None
     is_local: bool = False
     base_url: str | None = None
-    api_key_env: str | None = None
     auth_type: str = "bearer"
     parameters: dict[str, Any] = {}
     score_direction: str = "higher_better"
@@ -79,6 +82,15 @@ class RerankConfigView(BaseModel):
     @classmethod
     def _ensure_utc(cls, v):
         return as_utc_datetime(v)
+
+    @field_validator("parameters", mode="before")
+    @classmethod
+    def _normalize_legacy_parameters(cls, v):
+        # 存量行 parameters 为旧版参数定义列表（[{name, default, ...}]）；
+        # 运行时网关按原样透传，故仅出参归一化为契约 dict（name → default）。
+        if isinstance(v, list):
+            return extract_default_values(v)
+        return v or {}
 
 
 class RerankConfigPage(Page[RerankConfigView]):

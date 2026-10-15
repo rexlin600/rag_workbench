@@ -15,6 +15,8 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 
+from foundation.infra.database import get_session
+
 from foundation.domains.pipeline.services.artifact_registry_service import (
     insert_processing_placeholder_safely,
 )
@@ -158,6 +160,54 @@ def _build_store_params(params: dict[str, Any]) -> tuple[dict[str, Any], str]:
     return out, str(collection_name)
 
 
+def _kb_id_of(params: dict[str, Any], job_type: str) -> int | None:
+    """任务参数 → 知识库 ID（显式 knowledge_base_id 优先；兼容期按
+    collection_name 反查，反查失败必须报错，不静默落默认资源）。"""
+    from foundation.domains.pipeline.services.pipeline_resource_snapshot import (
+        find_kb_id_by_collection_name_sync,
+    )
+
+    kb_id = params.get("knowledge_base_id")
+    if kb_id:
+        return int(kb_id)
+    collection_name = params.get("collection_name")
+    if collection_name:
+        kb_id = find_kb_id_by_collection_name_sync(str(collection_name))
+        if kb_id is None:
+            raise invalid_request(
+                f"{job_type} 任务无法从 collection_name={collection_name!r} 反查知识库绑定，"
+                "请显式传入 knowledge_base_id（资源绑定改造：不再回退默认资源）"
+            )
+        return int(kb_id)
+    return None
+
+
+async def _attach_runtime_snapshot(
+    job_type: str, job_params: dict[str, Any], params: dict[str, Any], session: Any = None
+) -> None:
+    """按知识库解析资源快照并写入 job_params.runtime_snapshot。"""
+    from foundation.domains.pipeline.services.pipeline_resource_snapshot import (
+        build_runtime_snapshot,
+    )
+    from foundation.infra.database import AsyncSessionLocal
+
+    kb_id = _kb_id_of(params, job_type)
+    if not kb_id:
+        return
+    if session is None:
+        async with AsyncSessionLocal() as s:
+            snapshot = await build_runtime_snapshot(
+                s, kb_id, require_graph=(job_type in ("graph_extract", "graph_index"))
+            )
+    else:
+        snapshot = await build_runtime_snapshot(
+            session, kb_id, require_graph=(job_type in ("graph_extract", "graph_index"))
+        )
+    if snapshot:
+        job_params["knowledge_base_id"] = kb_id
+        job_params["runtime_snapshot"] = snapshot
+
+
 def _build_graph_index_params(params: dict[str, Any]) -> tuple[dict[str, Any], str]:
     collection_name = _require(params, "collection_name", "graph_index")
     out = {
@@ -221,7 +271,9 @@ def _placeholder_stage_params(job_type: str, job_params: dict[str, Any]) -> dict
     response_model=PipelineJobView,
     responses=default_error_responses(),
 )
-async def create_pipeline_job(body: PipelineJobRequest) -> PipelineJobView:
+async def create_pipeline_job(
+    body: PipelineJobRequest, session: Any = Depends(get_session)
+) -> PipelineJobView:
     if body.job_type not in JOB_TYPE_API_VALUES:
         raise invalid_request(
             f"不支持的任务类型: {body.job_type}（允许: {', '.join(JOB_TYPE_API_VALUES)}）"
@@ -234,6 +286,15 @@ async def create_pipeline_job(body: PipelineJobRequest) -> PipelineJobView:
         )
     else:
         job_params, default_label = _BUILDERS[body.job_type](params)
+
+    # 资源绑定改造：store/graph_extract/graph_index 按知识库解析资源快照，
+    # Worker 仅按快照连接资源（graph_index 无独立 _build_graph_index_params 后缀处理）
+    if body.job_type in ("store", "graph_extract", "graph_index"):
+        await _attach_runtime_snapshot(body.job_type, job_params, params, session)
+    elif params.get("knowledge_base_id"):
+        # load/chunk/embed 无资源快照可解析，但显式携带 knowledge_base_id 时
+        # 透传给任务参数：runner 据此给产物登记行写 kb_id 归属列
+        job_params["knowledge_base_id"] = int(params["knowledge_base_id"])
 
     db_type = job_type_to_db(body.job_type)
     manager = get_pipeline_job_manager()
@@ -248,7 +309,8 @@ async def create_pipeline_job(body: PipelineJobRequest) -> PipelineJobView:
 
     if db_type in _PLACEHOLDER_STAGES:
         insert_processing_placeholder_safely(
-            db_type, job.id, label, _placeholder_stage_params(db_type, job_params)
+            db_type, job.id, label, _placeholder_stage_params(db_type, job_params),
+            kb_id=job_params.get("knowledge_base_id"),
         )
     return _job_view(job)
 

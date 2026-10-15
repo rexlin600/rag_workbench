@@ -101,6 +101,7 @@ code { font-family: var(--font-mono); font-size: 12px; background: var(--seconda
 .g2 { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
 .g3 { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .g4 { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.g4f { grid-template-columns: repeat(4, minmax(0, 1fr)); }   /* 固定 4 列：窄屏降为 2 列 */
 .divider { border: 0; border-top: 1px solid var(--border); margin: var(--sp-3) 0; }
 .flex1 { flex: 1; min-width: 0; }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -140,6 +141,7 @@ svg.ic-lg { width: 20px; height: 20px; }
   .page-head .actions, .page-head .breadcrumb { flex-wrap: wrap; }
   .content { padding: 16px 16px 32px; }
   .grid > * { min-width: 0; }
+  .g4f { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .table-wrap { max-width: 100%; min-width: 0; }
 }
 
@@ -205,6 +207,25 @@ svg.ic-lg { width: 20px; height: 20px; }
 .input:disabled, .select:disabled { background: var(--secondary); color: var(--muted-fg); cursor: not-allowed; }
 .input.mono { font-family: var(--font-mono); font-size: 12.5px; }
 .input.err, .textarea.err { border-color: var(--destructive); }
+/* 厂商图标下拉（ProviderIconSelect · radix Select）：观感对齐 .select，触发器/选项行内嵌厂商标识 */
+.iselect-trig { width: 100%; height: var(--ctrl-h); padding: 0 10px; font-size: 13px; font-family: var(--font-sans); color: var(--foreground); background: var(--card); border: 1px solid var(--input); border-radius: var(--radius-sm); transition: border-color .12s, box-shadow .12s; }
+.iselect-trig:focus-visible { outline: none; border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 22%, transparent); }
+.iselect-trig:disabled { background: var(--secondary); color: var(--muted-fg); cursor: not-allowed; }
+.iselect-trig[data-invalid] { border-color: var(--destructive); }
+.iselect-pop { max-height: 320px; background: var(--card); border: 1px solid var(--input); border-radius: var(--radius-sm); box-shadow: var(--shadow-pop); }
+.iselect-item { border-radius: var(--radius-sm); font-size: 13px; color: var(--foreground); }
+.iselect-item[data-highlighted] { background: var(--accent); color: var(--foreground); outline: none; }
+/* 统一下拉（ProviderCombobox，全站厂商/模型选择）：触发器复用 .iselect-trig，弹层 = 扁平选项行（选项 >10 自动带搜索框） */
+.pcombo-trig { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; text-align: left; }
+.pcombo-trig:focus-visible { outline: none; border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 22%, transparent); }
+.pcombo-pop { display: flex; flex-direction: column; gap: 8px; padding: 8px; background: var(--card); border: 1px solid var(--input); border-radius: var(--radius-sm); box-shadow: var(--shadow-pop); z-index: 60; }
+.pcombo-list { max-height: 264px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.pcombo-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; font-size: 13px; font-family: var(--font-sans); color: var(--foreground); background: transparent; border: none; border-radius: var(--radius-sm); cursor: pointer; text-align: left; }
+.pcombo-item.act { background: var(--accent); }
+.pcombo-item.sel { color: var(--primary); }
+.pcombo-empty { padding: 10px 8px; font-size: 12.5px; color: var(--muted-fg); }
+/* 场景筛选 chips（凭据表单/列表工具栏）：.pill 复用，data-on 点亮 */
+.pill[data-on='true'] { background: color-mix(in oklab, var(--primary) 12%, var(--card)); color: var(--primary); border-color: color-mix(in oklab, var(--primary) 35%, transparent); }
 .field { margin-bottom: 14px; }
 .field .help { font-size: 12px; color: var(--muted-fg); margin-top: 4px; }
 .field .err-msg { font-size: 12px; color: var(--destructive); margin-top: 4px; display: flex; align-items: center; gap: 4px; }
@@ -254,6 +275,9 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .tbl tbody tr.selected { background: var(--accent); }
 .tbl td.num, .tbl th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .tbl .cell-main { font-weight: 500; }
+/* 表格内可点击的主名称（与操作列 op-link 同语言：主色文字 · hover 下划线） */
+.cell-link { color: var(--primary); cursor: pointer; }
+.cell-link:hover { text-decoration: underline; }
 .tbl .cell-sub { font-size: 12px; color: var(--muted-fg); margin-top: 1px; }
 .tbl td .row { gap: 6px; }
 .sortable { cursor: pointer; }
@@ -290,7 +314,9 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 /* =============================================================
    Tabs / 分段控制
    ============================================================= */
-.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); overflow-x: auto; }
+/* 占满所在工具栏整行；窄屏仍可横向滚动但不显示滚动条（避免行尾出现竖线隔断观感） */
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); overflow-x: auto; flex: 1 1 auto; min-width: 0; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
 .tab {
   appearance: none; background: none; border: none; cursor: pointer;
   font-size: 13px; font-weight: 500; color: var(--muted-fg); font-family: var(--font-sans);
@@ -496,7 +522,7 @@ body:has(.drawer[data-open]) .mask, body:has(.dialog[data-open]) .mask { opacity
 .tbl td:last-child .btn.sm.ghost[data-act="del"] { color: var(--destructive); }
 
 /* ---- 分页器（→ 切块分页 / 数据集条目） ---- */
-.pager { display: flex; align-items: center; gap: 4px; justify-content: center; margin: 14px 0 2px; flex-wrap: wrap; }
+.pager { display: flex; align-items: center; gap: 4px; justify-content: flex-end; margin: 14px 0 2px; flex-wrap: wrap; }
 .pager button { min-width: 30px; height: 28px; padding: 0 8px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--card); color: var(--foreground); font-size: 12.5px; font-family: var(--font-mono); cursor: pointer; }
 .pager button:hover { background: var(--secondary); }
 .pager button.on { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); font-weight: 600; }

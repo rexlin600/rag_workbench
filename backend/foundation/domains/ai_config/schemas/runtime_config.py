@@ -12,7 +12,7 @@ class LLMRuntimeConfig:
     model_name: str
     model_display_name: str
     base_url: str | None
-    api_key_env: str | None
+    credential_id: int | None
     max_input_tokens: int | None
     max_output_tokens: int | None
     context_window: int | None

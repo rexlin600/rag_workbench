@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from pathlib import Path
 
 import grpc
@@ -19,12 +18,17 @@ import grpc
 from doc_parsing.gen import doc_parsing_pb2 as pb2
 from doc_parsing.gen import doc_parsing_pb2_grpc as pb2_grpc
 from doc_parsing.registry import is_registered, loader_catalog
+from foundation.infra.settings.core import LOG_LEVEL
+from foundation.infra.settings.parsing import (
+    PARSING_GRPC_BATCH_SIZE,
+    PARSING_GRPC_PORT,
+)
 
 logger = logging.getLogger(__name__)
 
 SERVICE_VERSION = "1.0.0"
 # 批次回传大小（chunks/批）：平衡流式时延与消息体积
-BATCH_SIZE = int(os.getenv("PARSING_GRPC_BATCH_SIZE", "16"))
+BATCH_SIZE = PARSING_GRPC_BATCH_SIZE
 
 
 # ── 文档来源解析 ─────────────────────────────────────────────────────────────
@@ -154,8 +158,8 @@ class DocParsingService(pb2_grpc.DocParsingServicer):
 
 def serve(port: int | None = None) -> None:
     """启动 gRPC 服务（python -m doc_parsing，:50052）。"""
-    port = port or int(os.getenv("PARSING_GRPC_PORT", "50052"))
-    logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
+    port = port or PARSING_GRPC_PORT
+    logging.basicConfig(level=LOG_LEVEL)
     server = grpc.server(
         options=[("grpc.max_receive_message_length", 64 * 1024 * 1024)]
     )

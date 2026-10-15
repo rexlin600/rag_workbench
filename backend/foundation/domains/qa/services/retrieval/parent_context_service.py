@@ -411,6 +411,7 @@ class ParentContextService:
                 if db_config:
                     provider_config = parameters_to_dict(db_config.parameters)
                     provider_config["hybrid_support"] = db_config.hybrid_support
+                    provider_config["credential_id"] = db_config.credential_id
             except Exception as e:
                 logger.warning("[父块注入] 加载向量库配置失败 错误=%s", str(e))
 

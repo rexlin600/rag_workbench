@@ -2,7 +2,6 @@
 DashVector 向量存储策略
 """
 import logging
-import os
 import time
 from typing import Any
 
@@ -38,23 +37,23 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
 
     def _init_client(self):
         """初始化 DashVector 客户端 - 复用 collection 策略的初始化模式"""
-        # 1. 尝试从配置或环境变量获取 Api-Key
-        # 优先级：配置 api_key > 配置 DASHVECTOR_API_KEY > 配置 DASHSCOPE_API_KEY
-        #        > 环境变量 DASHVECTOR_API_KEY > 环境变量 DASHSCOPE_API_KEY
-        api_key = (
-            self.config.get("api_key") or
-            self.config.get("DASHVECTOR_API_KEY") or
-            self.config.get("DASHSCOPE_API_KEY") or
-            os.getenv("DASHVECTOR_API_KEY") or
-            os.getenv("DASHSCOPE_API_KEY")
-        )
+        # 1. Api-Key 凭据库唯一合法源：credential_id 显式绑定（无厂商兜底、
+        #    无配置行明文 Key）。配置行 api_key / DASH*_API_KEY 不是密钥来源。
+        from foundation.engine.provider.credentials import resolve_runtime_credential
 
-        # 2. 尝试从配置或环境变量获取 Endpoint
-        # 优先级：配置 DASHVECTOR_ENDPOINT > 配置 endpoint > 环境变量 DASHVECTOR_ENDPOINT
+        cred = resolve_runtime_credential(
+            {
+                "credential_id": self.config.get("credential_id"),
+                "provider": "dashvector",
+            }
+        ) or {}
+        api_key = cred.get("api_key")
+
+        # 2. Endpoint（部署配置，非密钥）：凭据库 endpoint > 配置行
         endpoint = (
-            self.config.get("DASHVECTOR_ENDPOINT") or
-            self.config.get("endpoint") or
-            os.getenv("DASHVECTOR_ENDPOINT")
+            cred.get("endpoint")
+            or self.config.get("DASHVECTOR_ENDPOINT")
+            or self.config.get("endpoint")
         )
 
         if not api_key or not endpoint:
@@ -63,8 +62,15 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                 f"Status: api_key={'OK' if api_key else 'MISSING'}, "
                 f"endpoint={'OK' if endpoint else 'MISSING'}"
             )
+        if not api_key:
             raise ValueError(
-                "DashVector 需要配置 Api-Key (DASHVECTOR_API_KEY) 和 Endpoint (DASHVECTOR_ENDPOINT)"
+                "DashVector 需要 Api-Key：请在向量库配置中绑定凭据"
+                "（到凭据库创建厂商为 dashvector 的凭据后选择绑定）"
+            )
+        if not endpoint:
+            raise ValueError(
+                "DashVector 需要 Endpoint：请在凭据库 dashvector 凭据中填写接入点地址，"
+                "或在向量库配置中填写 endpoint"
             )
 
         return self.dashvector.Client(api_key=api_key, endpoint=endpoint)

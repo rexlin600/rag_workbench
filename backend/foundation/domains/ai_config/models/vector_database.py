@@ -6,7 +6,7 @@ VectorDatabase ORM 模型
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import TIMESTAMP, BigInteger, Boolean, UniqueConstraint, func
+from sqlalchemy import TIMESTAMP, BigInteger, Boolean, String, UniqueConstraint, func, text
 from sqlmodel import JSON, Column, Field, SQLModel, Text
 
 
@@ -30,14 +30,43 @@ class VectorDatabaseBase(SQLModel):
         max_length=16,
         description="混合检索支持级别: native（原生支持 BM25 + 向量 RRF 融合）| none（不支持，纯向量检索）",
     )
+    credential_id: int | None = Field(
+        default=None,
+        index=True,
+        description="绑定凭据 ID（ai_credentials.id；可空=本地/免鉴权或未绑定）",
+    )
+    # 连接实例模型（资源绑定改造 Phase 1）：名称与引擎类型分离，
+    # 同一 engine_type 可挂多个连接实例，运行时以 id 选择。
+    engine_type: str = Field(
+        default="milvus",
+        sa_column=Column(
+            String(32), nullable=False, server_default="milvus", index=True
+        ),
+        description="引擎类型: milvus | pgvector | dashvector | chroma",
+    )
+    connection_config: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, server_default="{}"),
+        description="非敏感连接参数（host/port/database/timeout 等）",
+    )
+    capabilities: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, server_default="{}"),
+        description="能力清单（hybrid/sparse/filter/parent-fetch 等）",
+    )
+    enabled: bool = Field(
+        default=True,
+        sa_column=Column(Boolean, nullable=False, server_default="true", index=True),
+        description="是否允许新知识库绑定及运行时使用",
+    )
 
 
 class VectorDatabase(VectorDatabaseBase, table=True):
     """VectorDatabase 表模型"""
 
-    __tablename__ = "cfg_vector_database"
+    __tablename__ = "ai_vector_databases"
     __table_args__ = (
-        UniqueConstraint("provider", "vector_db_name", name="uk_cfg_vector_database_provider_name"),
+        UniqueConstraint("provider", "vector_db_name", name="uk_ai_vector_databases_provider_name"),
     )
 
     id: int | None = Field(

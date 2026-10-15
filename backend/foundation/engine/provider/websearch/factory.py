@@ -60,27 +60,28 @@ class WebSearchStrategyFactory:
 
     @classmethod
     def _with_resolved_api_key(cls, provider: str, config: Any) -> Any:
-        """R2 决策 #12：配置未带明文 api_key 时走凭据优先链解析。
+        """凭据库唯一合法密钥源：配置未带明文 api_key 时解析（绑定优先）。
 
-        只在 ``config.api_key`` 为空且配置对象携带 credential_id /
-        api_key_cipher / api_key_env 之一时尝试解析；命中后返回一个带
-        ``api_key`` 的浅拷贝配置（不修改调用方对象），未命中原样返回
-        （provider 策略自行按现有口径告警跳过）。
+        优先按配置对象的 ``credential_id`` 显式绑定取钥（R3）；未绑定时按
+        厂商兜底匹配。命中后返回一个带 ``api_key`` 的浅拷贝配置（不修改
+        调用方对象），未命中原样返回（provider 策略自行按现有口径告警跳过）。
         """
         api_key = getattr(config, "api_key", None)
+        if isinstance(config, dict):
+            api_key = config.get("api_key")
         if api_key:
-            return config
-        has_binding = any(
-            getattr(config, k, None)
-            for k in ("credential_id", "api_key_cipher", "api_key_env")
-        )
-        if not has_binding:
             return config
         from types import SimpleNamespace
 
         from foundation.engine.provider.credentials import resolve_runtime_api_key
 
-        resolved = resolve_runtime_api_key(config)
+        if isinstance(config, dict):
+            credential_id = config.get("credential_id")
+        else:
+            credential_id = getattr(config, "credential_id", None)
+        resolved = resolve_runtime_api_key(
+            {"provider": provider, "credential_id": credential_id}
+        )
         if not resolved:
             return config
         if isinstance(config, dict):

@@ -1,34 +1,46 @@
 /**
  * CredentialsPage — /models/credentials（原型 credentials.html）。
- * 凭据库：MASTER_KEY 警示 + 统计卡 + 掩码列表（useListCredentials）+
- * 新建/编辑（ApiKeyField 写后即焚，留空=不变）/ 测试 / 轮换（useRotateCredential）/
- * 管理绑定（useGetCredentialBindings + useUpdateCredentialBindings）；删除被引用 409 → 自动打开绑定面板。
+ * 凭据库（R3 显式绑定口径）：MASTER_KEY 警示 + 统计卡 + 掩码列表（useListCredentials）+
+ * 新建（厂商下拉来自注册表 useListProviderOptions——含模型厂商与 infra 厂商，附能力声明；
+ * ApiKeyField 写后即焚）/ 测试 / 轮换 / 编辑（仅元数据——密钥加密存储不可回显，
+ * 更换密钥一律走「轮换」）。
+ * 同厂商允许多条凭据（生产/测试等账号隔离），展示名全局唯一（重名 → 409）；
+ * 配置行经 credential_id 显式绑定凭据，兼容性由厂商注册表 capabilities 决定
+ * （绑定入口在各类模型配置抽屉；被引用的凭据不可删除 → 409）。
  */
 import '@/features/model-management/model-mgmt.css'
-import { CircleCheck, Clock, Copy, KeyRound, Link2, Pencil, Plus, PencilLine, Shield, ShieldAlert, Trash2 } from 'lucide-react'
+import { CircleCheck, Clock, KeyRound, Link2, Pencil, Plus, PencilLine, Search, Shield, ShieldAlert, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
   useCreateCredential,
   useDeleteCredential,
-  useGetCredentialBindings,
   useListCredentials,
+  useListProviderOptions,
   useRotateCredential,
   useTestCredentialConnection,
   useUpdateCredential,
-  useUpdateCredentialBindings,
 } from '@/api/generated/model-management/model-management'
-import type { AxiosError } from 'axios'
-import type { Credential as CredentialRow } from '@/api/generated/model'
-import { formatDate } from '@/lib/format'
-import { PROVIDER_BRANDS } from '../lib/catalog'
+import type { Credential as CredentialRow, ProviderOption } from '@/api/generated/model'
+import { DEFAULT_PAGE_SIZE } from '@/lib/pagination'
 import { ModelMgmtApiKeyField, maskedCredentialText, type ApiKeyFieldType } from '../components/ModelMgmtApiKeyField'
-import { ModelMgmtDialog } from '../components/ModelMgmtOverlay'
-import { ModelMgmtProviderIcon } from '../components/ModelMgmtProviderIcon'
+import { ModelMgmtDialog, ModelMgmtDrawer } from '../components/ModelMgmtOverlay'
+import { ModelMgmtProviderCapabilityPills } from '../components/ModelMgmtPills'
+import { ModelMgmtProviderIcon, ProviderIconSelect } from '../components/ModelMgmtProviderIcon'
 import { ModelMgmtPager } from '../components/ModelMgmtPager'
 
-const PAGE_SIZE = 20
+type Keys = { apiKey: string; accessKey: string; secretKey: string; username: string; password: string }
+const EMPTY_KEYS: Keys = { apiKey: '', accessKey: '', secretKey: '', username: '', password: '' }
+
+/** 场景（能力）筛选的中文口径；选项按注册表实际出现的能力动态生成。 */
+const CAPABILITY_LABELS: Record<string, string> = {
+  llm: '大模型',
+  embedding: '嵌入模型',
+  rerank: '重排模型',
+  vector: '向量库',
+  websearch: '网络搜索',
+}
 
 function ConfirmDialog({
   open,
@@ -71,10 +83,34 @@ function ConfirmDialog({
 export function Component() {
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
+  const [size, setSize] = useState<number>(DEFAULT_PAGE_SIZE)
   const [vendor, setVendor] = useState('all')
   const [typeFilter, setTypeFilter] = useState('all')
+  const [sceneFilter, setSceneFilter] = useState('all')
+  const [query, setQuery] = useState('')
 
-  const list = useListCredentials({ page, size: PAGE_SIZE })
+  const list = useListCredentials({ page, size })
+  const providersQuery = useListProviderOptions()
+  // Array.isArray 防御：意外响应形态按空列表处理
+  const providerOptions = useMemo(() => {
+    const data: unknown = providersQuery.data?.data
+    return (Array.isArray(data) ? data : []) as ProviderOption[]
+  }, [providersQuery.data])
+  /** provider → 注册表选项（能力徽章 / 默认凭据形态查表用）。 */
+  const optionByProvider = useMemo(() => {
+    const m = new Map<string, (typeof providerOptions)[number]>()
+    for (const o of providerOptions) m.set(o.value, o)
+    return m
+  }, [providerOptions])
+  /** 场景筛选选项：注册表实际出现的能力（按既定中文口径排序，未知能力原样列出）。 */
+  const sceneOptions = useMemo(() => {
+    const seen = new Set<string>()
+    for (const o of providerOptions) for (const c of o.capabilities ?? []) seen.add(c)
+    const known = Object.keys(CAPABILITY_LABELS).filter((c) => seen.has(c))
+    const extra = [...seen].filter((c) => !(c in CAPABILITY_LABELS)).sort()
+    return [...known, ...extra]
+  }, [providerOptions])
+
   const rows = useMemo(() => (list.data?.data?.items ?? []) as CredentialRow[], [list.data])
   const total = list.data?.data?.total ?? rows.length
 
@@ -83,13 +119,11 @@ export function Component() {
   const del = useDeleteCredential()
   const rotate = useRotateCredential()
   const test = useTestCredentialConnection()
-  const updateBindings = useUpdateCredentialBindings()
 
   /* 弹窗状态 */
   const [createOpen, setCreateOpen] = useState(false)
   const [editing, setEditing] = useState<CredentialRow | null>(null)
   const [rotating, setRotating] = useState<CredentialRow | null>(null)
-  const [binding, setBinding] = useState<CredentialRow | null>(null)
   const [deleting, setDeleting] = useState<CredentialRow | null>(null)
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['/api/v1/credentials'] })
@@ -97,6 +131,16 @@ export function Component() {
   const filtered = rows.filter((r) => {
     if (vendor !== 'all' && r.provider !== vendor) return false
     if (typeFilter !== 'all' && r.credential_type !== typeFilter) return false
+    if (sceneFilter !== 'all') {
+      const caps = (optionByProvider.get(r.provider)?.capabilities ?? []) as string[]
+      if (!caps.includes(sceneFilter)) return false
+    }
+    if (query.trim()) {
+      const q = query.trim().toLowerCase()
+      const hay = [r.name, r.provider, r.endpoint ?? '', optionByProvider.get(r.provider)?.label ?? '']
+        .join(' ').toLowerCase()
+      if (!hay.includes(q)) return false
+    }
     return true
   })
 
@@ -177,19 +221,56 @@ export function Component() {
         </div>
 
         <div className="toolbar">
-          <select className="select" style={{ width: 150 }} aria-label="厂商筛选" value={vendor} onChange={(e) => setVendor(e.target.value)}>
-            <option value="all">全部厂商</option>
-            {PROVIDER_BRANDS.map((b) => (
-              <option key={b.value} value={b.value}>
-                {b.label}
-              </option>
-            ))}
-          </select>
-          <select className="select" style={{ width: 140 }} aria-label="类型筛选" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
-            <option value="all">全部类型</option>
-            <option value="api_key">API Key</option>
-            <option value="ak_sk">AK · SK</option>
-          </select>
+          <div className="field" style={{ minWidth: 220, flex: '0 1 260px' }}>
+            <div className="row" style={{ gap: 6 }}>
+              <Search className="ic ic-sm" style={{ color: 'var(--muted-fg)' }} />
+              <input
+                className="input"
+                style={{ border: 'none', boxShadow: 'none', padding: 0 }}
+                aria-label="搜索凭据"
+                placeholder="搜索名称 / 厂商 / 接入点"
+                value={query}
+                onChange={(e) => { setQuery(e.target.value); setPage(1) }}
+              />
+            </div>
+          </div>
+          <div style={{ width: 150 }}>
+            <ProviderIconSelect
+              ariaLabel="场景筛选"
+              value={sceneFilter}
+              onValueChange={(v) => { setSceneFilter(v); setPage(1) }}
+              options={[
+                { value: 'all', label: '全部场景', iconProvider: null },
+                ...sceneOptions.map((c) => ({ value: c, label: CAPABILITY_LABELS[c] ?? c, iconProvider: null, noValueHint: true })),
+              ]}
+            />
+          </div>
+          <div style={{ width: 210 }}>
+            <ProviderIconSelect
+              ariaLabel="厂商筛选"
+              value={vendor}
+              onValueChange={(v) => { setVendor(v); setPage(1) }}
+              placeholder="全部厂商"
+              searchPlaceholder="搜索厂商…"
+              options={[
+                { value: 'all', label: '全部厂商', iconProvider: null },
+                ...providerOptions.map((o) => ({ value: o.value, label: o.label || o.value, iconUrl: o.icon_url || null })),
+              ]}
+            />
+          </div>
+          <div style={{ width: 140 }}>
+            <ProviderIconSelect
+              ariaLabel="类型筛选"
+              value={typeFilter}
+              onValueChange={(v) => { setTypeFilter(v); setPage(1) }}
+              options={[
+                { value: 'all', label: '全部类型', iconProvider: null },
+                { value: 'api_key', label: 'API Key', iconProvider: null, noValueHint: true },
+                { value: 'ak_sk', label: 'AK · SK', iconProvider: null, noValueHint: true },
+                { value: 'basic', label: '账号密码', iconProvider: null, noValueHint: true },
+              ]}
+            />
+          </div>
         </div>
 
         <div className="table-wrap">
@@ -198,104 +279,106 @@ export function Component() {
               <tr>
                 <th>名称</th>
                 <th>厂商</th>
+                <th>能力</th>
                 <th>密钥</th>
-                <th>绑定资源</th>
                 <th>状态</th>
-                <th className="sortable">添加时间</th>
-                <th style={{ width: 250 }}>操作</th>
+                <th style={{ width: 220 }}>操作</th>
               </tr>
             </thead>
             <tbody>
-              {filtered.map((r) => (
-                <tr key={r.id}>
-                  <td className="cell-main">{r.name}</td>
-                  <td>
-                    <div className="row">
-                      <ModelMgmtProviderIcon provider={r.provider} />
-                      {r.provider}
-                    </div>
-                  </td>
-                  <td>
-                    <div className="key-cell">
-                      <span className="mono">{maskedCredentialText(r)}</span>
-                      {r.credential_type === 'ak_sk' ? <span className="badge neutral">AK·SK</span> : null}
-                      <button
-                        type="button"
-                        className="btn ghost icon sm"
-                        title="复制掩码（明文永不回显）"
-                        aria-label="复制掩码"
-                        onClick={() => {
-                          void navigator.clipboard?.writeText(maskedCredentialText(r))
-                          toast.success('掩码已复制（明文永不回显）')
-                        }}
-                      >
-                        <Copy className="ic ic-sm" />
-                      </button>
-                    </div>
-                  </td>
-                  <td>
-                    {r.bound_config_ids?.length ? (
-                      <span className="badge neutral" title={`配置行 ID：${r.bound_config_ids.join(', ')}`}>
-                        {r.bound_config_ids.length} 项绑定
-                      </span>
-                    ) : (
-                      <span className="muted">未绑定 · 通过「绑定」关联</span>
-                    )}
-                  </td>
-                  <td>
-                    {r.status === 'active' ? (
-                      <span className="badge ok">
-                        <span className="dot" />
-                        有效
-                      </span>
-                    ) : (
-                      <span className="badge neutral">已停用</span>
-                    )}
-                  </td>
-                  <td className="num">{formatDate(r.created_at)}</td>
-                  <td>
-                    <div className="row wrap" style={{ gap: 8 }}>
-                      <button
-                        type="button"
-                        className="op-link"
-                        title={r.status === 'active' ? '测试连接' : '凭据已停用 · 无法测试'}
-                        disabled={r.status !== 'active' || test.isPending}
-                        onClick={() =>
-                          test.mutate(
-                            { id: r.id },
-                            {
-                              onSuccess: (resp) => {
-                                const result = resp.data
-                                if (result.ok) toast.success(`密钥有效${result.latency_ms != null ? ` · 延迟 ${result.latency_ms}ms` : ''}`)
-                                else toast.error(`测试失败：${result.message}`)
+              {filtered.map((r) => {
+                const option = optionByProvider.get(r.provider)
+                /* 测试按钮可测性：不可测厂商（联网搜索/本地推理/未入册标识）与
+                 * 缺 Endpoint 的向量库凭据一律禁用，悬浮给出原因（后端
+                 * credential_test_* 字段是唯一口径）。 */
+                const testBlockedReason =
+                  r.status !== 'active'
+                    ? '凭据已停用 · 无法测试'
+                    : !option
+                      ? '厂商未入注册表 · 暂不支持自动连通性测试'
+                      : option.credential_test_supported === false
+                        ? option.credential_test_note || '该厂商暂不支持自动连通性测试'
+                        : option.credential_test_requires_endpoint && !r.endpoint
+                          ? '该厂商接入点为实例专属地址，请先在凭据中填写 Endpoint 后再测试'
+                          : null
+                return (
+                  <tr key={r.id}>
+                    <td className="cell-main">
+                      {r.name}
+                      {r.endpoint ? <div className="cell-sub mono">{r.endpoint}</div> : null}
+                    </td>
+                    <td>
+                      <div className="row">
+                        <ModelMgmtProviderIcon provider={r.provider} />
+                        {r.provider}
+                      </div>
+                    </td>
+                    <td>
+                      {/* 能力胶囊不换行（row 无 wrap），整行平铺；删去时间列后列宽充足 */}
+                      <div className="row" style={{ gap: 4 }}>
+                        {option ? (
+                          <ModelMgmtProviderCapabilityPills capabilities={option.capabilities} />
+                        ) : (
+                          <span className="cell-sub">未入注册表</span>
+                        )}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="key-cell">
+                        <span className="mono">{maskedCredentialText(r)}</span>
+                        {r.credential_type === 'ak_sk' ? <span className="badge neutral">AK·SK</span> : null}
+                      </div>
+                    </td>
+                    <td>
+                      {r.status === 'active' ? (
+                        <span className="badge ok">
+                          <span className="dot" />
+                          有效
+                        </span>
+                      ) : (
+                        <span className="badge neutral">已停用</span>
+                      )}
+                    </td>
+                    <td>
+                      <div className="row wrap" style={{ gap: 8 }}>
+                        <button
+                          type="button"
+                          className="op-link"
+                          title={testBlockedReason ?? '测试连接'}
+                          disabled={!!testBlockedReason || test.isPending}
+                          onClick={() =>
+                            test.mutate(
+                              { id: r.id },
+                              {
+                                onSuccess: (resp) => {
+                                  const result = resp.data
+                                  if (result.ok) toast.success(`密钥有效${result.latency_ms != null ? ` · 延迟 ${result.latency_ms}ms` : ''}`)
+                                  else toast.error(`测试失败：${result.message}`)
+                                },
                               },
-                            },
-                          )
-                        }
-                      >
-                        <Link2 className="ic ic-sm" />
-                        <span>测试</span>
-                      </button>
-                      <button type="button" className="op-link" title="编辑" onClick={() => setEditing(r)}>
-                        <Pencil className="ic ic-sm" />
-                        <span>编辑</span>
-                      </button>
-                      <button type="button" className="op-link" title="管理绑定" onClick={() => setBinding(r)}>
-                        <Link2 className="ic ic-sm" />
-                        <span>绑定</span>
-                      </button>
-                      <button type="button" className="op-link" title="轮换密钥" onClick={() => setRotating(r)}>
-                        <PencilLine className="ic ic-sm" />
-                        <span>轮换</span>
-                      </button>
-                      <button type="button" className="op-link danger" title="删除" onClick={() => setDeleting(r)}>
-                        <Trash2 className="ic ic-sm" />
-                        <span>删除</span>
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                            )
+                          }
+                        >
+                          <Link2 className="ic ic-sm" />
+                          <span>测试</span>
+                        </button>
+                        <button type="button" className="op-link" title="编辑" onClick={() => setEditing(r)}>
+                          <Pencil className="ic ic-sm" />
+                          <span>编辑</span>
+                        </button>
+                        <button type="button" className="op-link" title="轮换密钥" onClick={() => setRotating(r)}>
+                          <PencilLine className="ic ic-sm" />
+                          <span>轮换</span>
+                        </button>
+                        <button type="button" className="op-link danger" title="删除" onClick={() => setDeleting(r)}>
+                          <Trash2 className="ic ic-sm" />
+                          <span>删除</span>
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
           {filtered.length === 0 ? (
@@ -304,15 +387,21 @@ export function Component() {
                 <KeyRound className="ic" />
               </div>
               <div className="e-t">暂无凭据</div>
-              <p>点击右上角「新建凭据」创建第一条密钥（提交即 AES-GCM 加密入库、写后即焚）。</p>
+              <p>点击右上角「新建凭据」创建密钥（提交即 AES-GCM 加密入库、写后即焚）。同厂商可建多条凭据（生产/测试隔离），在各模型配置中选择绑定。</p>
             </div>
           ) : null}
         </div>
-        <ModelMgmtPager total={total} page={page} onPageChange={setPage} />
+        <ModelMgmtPager
+          total={total}
+          page={page}
+          size={size}
+          onPageChange={setPage}
+          onSizeChange={(s) => { setSize(s); setPage(1) }}
+        />
       </main>
 
-      {/* ===== 新建凭据 ===== */}
-      <CreateCredentialDialog
+      {/* ===== 新建凭据（右侧抽屉：字段较多，与模型配置类抽屉一致） ===== */}
+      <CreateCredentialDrawer
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         busy={create.isPending}
@@ -324,14 +413,14 @@ export function Component() {
         }}
       />
 
-      {/* ===== 编辑凭据（密钥留空 = 不变） ===== */}
+      {/* ===== 编辑凭据（回显厂商信息；密钥留空 = 不变，眼睛解码查看原值） ===== */}
       <CredentialFormDialog
         open={!!editing}
         title="编辑凭据"
         editing={editing}
         busy={update.isPending}
         onClose={() => setEditing(null)}
-        onSubmit={async (name, provider, type, keys) => {
+        onSubmit={async (name, provider, type, endpoint, keys) => {
           if (!editing) return
           await update.mutateAsync({
             id: editing.id,
@@ -339,12 +428,15 @@ export function Component() {
               name,
               provider,
               credential_type: type,
+              endpoint: endpoint || undefined,
               api_key: keys.apiKey || undefined,
               access_key: keys.accessKey || undefined,
               secret_key: keys.secretKey || undefined,
+              username: keys.username || undefined,
+              password: keys.password || undefined,
             },
           })
-          toast.success(`凭据已更新：${name}${keys.apiKey || keys.accessKey || keys.secretKey ? ' · 新密钥已加密入库' : ''}`)
+          toast.success(`凭据已更新：${name}${keys.apiKey || keys.accessKey || keys.secretKey || keys.username || keys.password ? ' · 新密钥已加密入库' : ''}`)
           await invalidate()
           setEditing(null)
         }}
@@ -359,7 +451,7 @@ export function Component() {
         rotateMode
         busy={rotate.isPending}
         onClose={() => setRotating(null)}
-        onSubmit={async (_name, _provider, type, keys) => {
+        onSubmit={async (_name, _provider, type, _endpoint, keys) => {
           if (!rotating) return
           if (type === 'ak_sk' && !keys.accessKey && !keys.secretKey) {
             toast.error('请填写至少一项新密钥')
@@ -379,25 +471,10 @@ export function Component() {
         }}
       />
 
-      {/* ===== 管理绑定 ===== */}
-      {binding ? (
-        <BindingsDialog
-          credential={binding}
-          busy={updateBindings.isPending}
-          onClose={() => setBinding(null)}
-          onSave={async (items) => {
-            await updateBindings.mutateAsync({ id: binding.id, data: { items } })
-            toast.success(`绑定关系已更新 · ${items.filter((it) => it.credential_id === binding.id).length} 项配置使用该凭据`)
-            await invalidate()
-            setBinding(null)
-          }}
-        />
-      ) : null}
-
       <ConfirmDialog
         open={!!deleting}
         title="删除凭据"
-        message={`确认删除凭据「${deleting?.name ?? ''}」？若仍被模型配置引用将返回 409，可先解绑。`}
+        message={`确认删除凭据「${deleting?.name ?? ''}」？被模型配置引用的凭据无法删除（需先改绑）。`}
         busy={del.isPending}
         onCancel={() => setDeleting(null)}
         onConfirm={() => {
@@ -410,14 +487,6 @@ export function Component() {
                 setDeleting(null)
                 void invalidate()
               },
-              onError: (error) => {
-                const status = (error as AxiosError).response?.status
-                if (status === 409) {
-                  toast.info('凭据仍被引用（409），已为你打开绑定面板以解绑')
-                  setBinding(deleting)
-                  setDeleting(null)
-                }
-              },
             },
           )
         }}
@@ -428,7 +497,105 @@ export function Component() {
 
 /* ================= 新建/编辑/轮换共享表单弹窗 ================= */
 
-type Keys = { apiKey: string; accessKey: string; secretKey: string }
+/** 厂商选择：注册表统一数据源（useListProviderOptions，含模型厂商 + infra 厂商 + 能力声明）。
+ * 交互与模型配置抽屉的厂商下拉（CatalogPicker）同款：ProviderIconSelect 扁平列表 +
+ * 弹层内搜索（选项 >10 自动出现）+ 尾部特殊项「手动输入标识」（对应 CatalogPicker 的
+ * 自定义厂商项）。选中后展示能力徽章与免鉴权提示，并自动带出默认凭据形态。 */
+function ProviderField({
+  value,
+  onChange,
+  onOptionChange,
+}: {
+  value: string
+  onChange: (provider: string) => void
+  /** 选中注册表项时回调（供调用方联动凭据形态等；手动输入时不触发）。 */
+  onOptionChange?: (option: { default_credential_type?: string; requires_auth: boolean; capabilities: string[] }) => void
+}) {
+  const providersQuery = useListProviderOptions()
+  // Array.isArray 防御：意外响应形态按空列表处理
+  const providerList = useMemo(() => {
+    const data: unknown = providersQuery.data?.data
+    return (Array.isArray(data) ? data : []) as ProviderOption[]
+  }, [providersQuery.data])
+  const MANUAL_PROVIDER = '__manual_provider__'
+  const options = useMemo(
+    () => [
+      ...providerList.map((o) => ({ value: o.value, label: o.label || o.value, iconUrl: o.icon_url || null })),
+      // 尾部特殊项（CatalogPicker「自定义」同款形态）：未入注册表的自部署服务
+      { value: MANUAL_PROVIDER, label: '不在列表？手动输入标识', iconProvider: null, noValueHint: true },
+    ],
+    [providerList],
+  )
+  const selected = useMemo(
+    () => providerList.find((o) => o.value === value) ?? null,
+    [providerList, value],
+  )
+  const [manual, setManual] = useState(false)
+
+  if (manual) {
+    return (
+      <div className="field">
+        <span className="label">
+          厂商标识 <span className="req">*</span>
+        </span>
+        <input
+          className="input mono"
+          placeholder="如 milvus-内网、neo4j-集群（自定义服务标识）"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        <span className="help">
+          手动输入标识（未入注册表的自部署服务；绑定兼容性按厂商名匹配）
+          {' · '}
+          <button type="button" className="op-link" onClick={() => { setManual(false); onChange('') }}>
+            改从列表选择
+          </button>
+        </span>
+      </div>
+    )
+  }
+
+  return (
+    <div className="field">
+      <span className="label">
+        厂商 <span className="req">*</span>
+      </span>
+      <ProviderIconSelect
+        ariaLabel="厂商"
+        value={value}
+        onValueChange={(v) => {
+          // 尾部特殊项：切换为手动输入（CatalogPicker 自定义项同款处理）
+          if (v === MANUAL_PROVIDER) {
+            setManual(true)
+            onChange('')
+            return
+          }
+          onChange(v)
+          const o = providerList.find((x) => x.value === v)
+          if (o) onOptionChange?.({ default_credential_type: o.default_credential_type, requires_auth: o.requires_auth, capabilities: [...o.capabilities] })
+        }}
+        placeholder="选择厂商…"
+        searchPlaceholder="搜索厂商（如 elasticsearch / 腾讯 / Milvus）"
+        emptyHint="没有匹配的厂商，可清空搜索或选手动输入标识"
+        options={
+          options.some((o) => o.value === value) || !value
+            ? options
+            : [{ value, label: value }, ...options]
+        }
+      />
+      <span className="help">
+        {selected ? (
+          <span className="row wrap" style={{ gap: 4, marginTop: 6 }}>
+            <ModelMgmtProviderCapabilityPills capabilities={selected.capabilities} />
+            {selected.requires_auth ? null : <span className="cell-sub">免鉴权可用（凭据可选）</span>}
+          </span>
+        ) : (
+          '列表来自厂商注册表（含向量库/搜索等）；支持搜索定位，未入册服务选手动输入'
+        )}
+      </span>
+    </div>
+  )
+}
 
 function CredentialFormDialog({
   open,
@@ -447,21 +614,23 @@ function CredentialFormDialog({
   rotateMode?: boolean
   busy?: boolean
   onClose: () => void
-  onSubmit: (name: string, provider: string, type: ApiKeyFieldType, keys: Keys) => Promise<void>
+  onSubmit: (name: string, provider: string, type: ApiKeyFieldType, endpoint: string, keys: Keys) => Promise<void>
 }) {
   const [name, setName] = useState('')
   const [provider, setProvider] = useState('openai')
   const [type, setType] = useState<ApiKeyFieldType>('api_key')
-  const [keys, setKeys] = useState<Keys>({ apiKey: '', accessKey: '', secretKey: '' })
+  const [endpoint, setEndpoint] = useState('')
+  const [keys, setKeys] = useState<Keys>(EMPTY_KEYS)
   const [initializedFor, setInitializedFor] = useState<number | null>(null)
 
-  // 打开时按编辑行回填（密钥不回显：写后即焚，仅掩码回显）
+  // 打开时按编辑行回显名称/厂商/接入点等元数据；密钥不回显，更换一律走「轮换」
   if (open && editing && initializedFor !== editing.id) {
     setInitializedFor(editing.id)
     setName(editing.name)
     setProvider(editing.provider)
     setType(editing.credential_type as ApiKeyFieldType)
-    setKeys({ apiKey: '', accessKey: '', secretKey: '' })
+    setEndpoint(editing.endpoint ?? '')
+    setKeys(EMPTY_KEYS)
   }
   if (!open && initializedFor !== null) setInitializedFor(null)
 
@@ -481,7 +650,7 @@ function CredentialFormDialog({
             type="button"
             className="btn primary"
             disabled={busy}
-            onClick={() => void onSubmit(name.trim(), provider, type, keys)}
+            onClick={() => void onSubmit(name.trim(), provider.trim(), type, endpoint.trim(), keys)}
           >
             <Shield className="ic ic-sm" />
             {rotateMode ? '确认轮换' : '保存'}
@@ -493,32 +662,57 @@ function CredentialFormDialog({
         <span className="label">
           名称 <span className="req">*</span>
         </span>
-        <input className="input" placeholder="如：OpenAI · 生产密钥" value={name} onChange={(e) => setName(e.target.value)} />
+        <input className="input" placeholder="如：OpenAI · 生产密钥（全局唯一）" value={name} onChange={(e) => setName(e.target.value)} />
       </div>
-      <div className="field">
-        <span className="label">厂商</span>
-        <select className="select" value={provider} onChange={(e) => setProvider(e.target.value)}>
-          {PROVIDER_BRANDS.map((b) => (
-            <option key={b.value} value={b.value}>
-              {b.label}
-            </option>
-          ))}
-        </select>
-      </div>
+      {!rotateMode ? (
+        <ProviderField
+          value={provider}
+          onChange={setProvider}
+          onOptionChange={(o) => {
+            if (o.default_credential_type === 'api_key' || o.default_credential_type === 'ak_sk' || o.default_credential_type === 'basic') {
+              setType(o.default_credential_type)
+            }
+          }}
+        />
+      ) : null}
       <div className="field">
         <span className="label">凭据类型</span>
-        <select className="select" value={type} onChange={(e) => setType(e.target.value as ApiKeyFieldType)}>
-          <option value="api_key">API Key</option>
-          <option value="ak_sk">AK · SK</option>
-        </select>
-        <span className="help">大部分厂商仅需 API Key；火山方舟 / 百度千帆 / 阿里云 RAM 等为 AK·SK 双密钥</span>
+        <ProviderIconSelect
+          ariaLabel="凭据类型"
+          value={type}
+          onValueChange={(v) => setType(v as ApiKeyFieldType)}
+          options={[
+            { value: 'api_key', label: 'API Key', iconProvider: null, noValueHint: true },
+            { value: 'ak_sk', label: 'AK · SK', iconProvider: null, noValueHint: true },
+            { value: 'basic', label: '账号密码', iconProvider: null, noValueHint: true },
+          ]}
+        />
+        <span className="help">大部分厂商仅需 API Key；火山方舟 / 阿里云 RAM 为 AK·SK；自部署服务常用账号密码</span>
       </div>
-      <ModelMgmtApiKeyField idPrefix="mm-cred" type={type} editMode={!rotateMode} onChange={setKeys} />
+      {!rotateMode ? (
+        <div className="field">
+          <span className="label">接入点地址（Endpoint，可选）</span>
+          <input
+            className="input mono"
+            placeholder="如 vrs-xxx.dashvector.cn-beijing.aliyuncs.com 或 bolt://localhost:7687"
+            value={endpoint}
+            onChange={(e) => setEndpoint(e.target.value)}
+          />
+          <span className="help">连接地址为非密钥明文存储；向量库/自部署服务常需填写</span>
+        </div>
+      ) : null}
+      {rotateMode ? (
+        <ModelMgmtApiKeyField idPrefix="mm-cred" type={type} onChange={setKeys} />
+      ) : (
+        <div className="field">
+          <span className="help">密钥加密存储、明文不可回显；如需更换密钥请在列表中使用「轮换」。</span>
+        </div>
+      )}
     </ModelMgmtDialog>
   )
 }
 
-function CreateCredentialDialog({
+function CreateCredentialDrawer({
   open,
   onClose,
   busy,
@@ -527,16 +721,31 @@ function CreateCredentialDialog({
   open: boolean
   onClose: () => void
   busy?: boolean
-  onCreate: (body: { name: string; provider: string; credential_type: 'api_key' | 'ak_sk'; api_key?: string; access_key?: string; secret_key?: string }) => Promise<void>
+  onCreate: (body: {
+    name: string
+    provider: string
+    credential_type: 'api_key' | 'ak_sk' | 'basic'
+    endpoint?: string
+    api_key?: string
+    access_key?: string
+    secret_key?: string
+    username?: string
+    password?: string
+  }) => Promise<void>
 }) {
   const [name, setName] = useState('')
   const [provider, setProvider] = useState('openai')
   const [type, setType] = useState<ApiKeyFieldType>('api_key')
-  const [keys, setKeys] = useState<Keys>({ apiKey: '', accessKey: '', secretKey: '' })
+  const [endpoint, setEndpoint] = useState('')
+  const [keys, setKeys] = useState<Keys>(EMPTY_KEYS)
 
   const submit = async () => {
     if (!name.trim()) {
       toast.error('请填写凭据名称')
+      return
+    }
+    if (!provider.trim()) {
+      toast.error('请选择或填写厂商/服务标识')
       return
     }
     if (type === 'api_key' && !keys.apiKey.trim()) {
@@ -547,24 +756,33 @@ function CreateCredentialDialog({
       toast.error('请填写 AccessKey ID 与 Secret Key')
       return
     }
+    if (type === 'basic' && (!keys.username.trim() || !keys.password.trim())) {
+      toast.error('请填写用户名与密码')
+      return
+    }
     await onCreate({
       name: name.trim(),
-      provider,
+      provider: provider.trim(),
       credential_type: type,
+      endpoint: endpoint.trim() || undefined,
       api_key: keys.apiKey.trim() || undefined,
       access_key: keys.accessKey.trim() || undefined,
       secret_key: keys.secretKey.trim() || undefined,
+      username: keys.username.trim() || undefined,
+      password: keys.password.trim() || undefined,
     })
     setName('')
-    setKeys({ apiKey: '', accessKey: '', secretKey: '' })
+    setProvider('openai')
+    setType('api_key')
+    setEndpoint('')
+    setKeys(EMPTY_KEYS)
   }
 
   return (
-    <ModelMgmtDialog
+    <ModelMgmtDrawer
       open={open}
       onClose={onClose}
       title="新建凭据"
-      icon={<KeyRound className="ic-lg" style={{ color: 'var(--primary)' }} />}
       label="新建凭据"
       footer={
         <>
@@ -582,123 +800,42 @@ function CreateCredentialDialog({
         <span className="label">
           名称 <span className="req">*</span>
         </span>
-        <input className="input" placeholder="如：OpenAI · 生产密钥" value={name} onChange={(e) => setName(e.target.value)} />
+        <input className="input" placeholder="如：阿里云百炼_2389322（全局唯一，可按账号/用途命名）" value={name} onChange={(e) => setName(e.target.value)} />
       </div>
-      <div className="field">
-        <span className="label">厂商</span>
-        <select className="select" value={provider} onChange={(e) => setProvider(e.target.value)}>
-          {PROVIDER_BRANDS.map((b) => (
-            <option key={b.value} value={b.value}>
-              {b.label}
-            </option>
-          ))}
-        </select>
-      </div>
+      <ProviderField
+        value={provider}
+        onChange={setProvider}
+        onOptionChange={(o) => {
+          if (o.default_credential_type === 'api_key' || o.default_credential_type === 'ak_sk' || o.default_credential_type === 'basic') {
+            setType(o.default_credential_type)
+          }
+        }}
+      />
       <div className="field">
         <span className="label">凭据类型</span>
-        <select className="select" value={type} onChange={(e) => setType(e.target.value as ApiKeyFieldType)}>
-          <option value="api_key">API Key</option>
-          <option value="ak_sk">AK · SK</option>
-        </select>
-        <span className="help">大部分厂商仅需 API Key；火山方舟 / 百度千帆 / 阿里云 RAM 等为 AK·SK 双密钥</span>
+        <ProviderIconSelect
+          ariaLabel="凭据类型"
+          value={type}
+          onValueChange={(v) => setType(v as ApiKeyFieldType)}
+          options={[
+            { value: 'api_key', label: 'API Key', iconProvider: null, noValueHint: true },
+            { value: 'ak_sk', label: 'AK · SK', iconProvider: null, noValueHint: true },
+            { value: 'basic', label: '账号密码', iconProvider: null, noValueHint: true },
+          ]}
+        />
+        <span className="help">大部分厂商仅需 API Key；火山方舟 / 阿里云 RAM 为 AK·SK；自部署服务常用账号密码</span>
+      </div>
+      <div className="field">
+        <span className="label">接入点地址（Endpoint，可选）</span>
+        <input
+          className="input mono"
+          placeholder="如 vrs-xxx.dashvector.cn-beijing.aliyuncs.com 或 bolt://localhost:7687"
+          value={endpoint}
+          onChange={(e) => setEndpoint(e.target.value)}
+        />
+        <span className="help">连接地址为非密钥明文存储；向量库/自部署服务常需填写</span>
       </div>
       <ModelMgmtApiKeyField idPrefix="mm-cred-new" type={type} onChange={setKeys} />
-    </ModelMgmtDialog>
-  )
-}
-
-/* ================= 管理绑定弹窗 ================= */
-
-function BindingsDialog({
-  credential,
-  busy,
-  onClose,
-  onSave,
-}: {
-  credential: CredentialRow
-  busy?: boolean
-  onClose: () => void
-  onSave: (items: Array<{ config_type: 'llm' | 'embedding' | 'rerank' | 'web_search'; config_id: number; credential_id: number | null }>) => Promise<void>
-}) {
-  const bindingsQuery = useGetCredentialBindings(credential.id)
-  const items = bindingsQuery.data?.data?.items ?? []
-  const [checked, setChecked] = useState<Record<string, boolean>>({})
-  const [initializedFor, setInitializedFor] = useState<number | null>(null)
-
-  const key = (configType: string, configId: number) => `${configType}:${configId}`
-  if (items.length && initializedFor !== credential.id) {
-    setInitializedFor(credential.id)
-    setChecked(Object.fromEntries(items.map((it) => [key(it.config_type, it.config_id), it.credential_id === credential.id])))
-  }
-
-  const CONFIG_TYPE_LABEL: Record<string, string> = {
-    llm: 'LLM',
-    embedding: 'Embed',
-    rerank: 'Rerank',
-    web_search: 'WebSearch',
-  }
-
-  return (
-    <ModelMgmtDialog
-      open
-      onClose={onClose}
-      title={`管理绑定 · ${credential.name}`}
-      icon={<Link2 className="ic-lg" style={{ color: 'var(--primary)' }} />}
-      label="管理绑定"
-      width={560}
-      footer={
-        <>
-          <button type="button" className="btn" onClick={onClose}>
-            取消
-          </button>
-          <button
-            type="button"
-            className="btn primary"
-            disabled={busy || items.length === 0}
-            onClick={() =>
-              void onSave(
-                items.map((it) => ({
-                  config_type: it.config_type,
-                  config_id: it.config_id,
-                  // 勾选 → 绑到本凭据；取消勾选且原本绑在本凭据 → 解绑；绑定到其他凭据的保持不变
-                  credential_id: checked[key(it.config_type, it.config_id)]
-                    ? credential.id
-                    : it.credential_id === credential.id
-                      ? null
-                      : it.credential_id,
-                })),
-              )
-            }
-          >
-            <Link2 className="ic ic-sm" />
-            保存绑定
-          </button>
-        </>
-      }
-    >
-      <p style={{ marginBottom: 10 }}>勾选使用此凭据的模型配置，保存后绑定关系立即生效（配置侧凭据下拉同步更新）：</p>
-      {items.length === 0 ? (
-        <div className="muted" style={{ fontSize: 13 }}>
-          暂无可绑定的配置行（先到大模型 / 嵌入 / 重排 / 网络搜索页创建配置）。
-        </div>
-      ) : (
-        <div className="bind-list">
-          {items.map((it) => (
-            <label className="bind-row" key={key(it.config_type, it.config_id)}>
-              <input
-                type="checkbox"
-                className="checkbox"
-                checked={!!checked[key(it.config_type, it.config_id)]}
-                onChange={(e) => setChecked((c) => ({ ...c, [key(it.config_type, it.config_id)]: e.target.checked }))}
-              />
-              <span className="flex1">
-                {it.config_name} <span className="mono">{it.config_type}</span>
-              </span>
-              <span className="badge neutral">{CONFIG_TYPE_LABEL[it.config_type] ?? it.config_type}</span>
-            </label>
-          ))}
-        </div>
-      )}
-    </ModelMgmtDialog>
+    </ModelMgmtDrawer>
   )
 }

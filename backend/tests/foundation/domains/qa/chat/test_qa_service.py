@@ -34,7 +34,7 @@ def _llm(*, max_input_tokens=8192, context_window=8192) -> LLMRuntimeConfig:
         model_name="test-model",
         model_display_name="test-model",
         base_url=None,
-        api_key_env=None,
+        credential_id=None,
         max_input_tokens=max_input_tokens,
         max_output_tokens=1024,
         context_window=context_window,

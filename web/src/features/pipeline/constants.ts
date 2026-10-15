@@ -10,9 +10,11 @@ import type {
  * R5 文档状态机：status ∈ parsed/chunked/embedded/indexed/graphed/failed
  * 完成 = indexed ∪ graphed；failed 附 fail_stage + fail_reason
  * ------------------------------------------------------------------ */
-/** 契约未就绪时 provider/db 的兜底值（vector/stores 列表解析失败时使用）。 */
+/** 契约未就绪时 provider/db 的兜底值（vector/stores 列表解析失败时使用）。
+ * 对齐种子默认实例 ai_vector_databases（provider=milvus / vector_db_name=Milvus）：
+ * 集合路径的 db 参数是实例名，不是 Milvus 内部 database 名（milvus/default 422）。 */
 export const PIPELINE_PROVIDER_FALLBACK = 'milvus'
-export const PIPELINE_DB_FALLBACK = 'default'
+export const PIPELINE_DB_FALLBACK = 'Milvus'
 
 export type DocStatus = DocumentStatusStatus
 

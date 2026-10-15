@@ -57,6 +57,8 @@ class SimilaritySearchRequest(BaseModel):
     graph_mix_inject_quota: int = Field(8, ge=0, le=50, description="mix 系模式图证据块最终注入席位上限，0 不限")
     rerank_provider: str | None = None
     rerank_model: str | None = None
+    # R3 显式绑定：rerank 配置行绑定的凭据（None=未绑定，策略侧按厂商兜底）
+    rerank_credential_id: int | None = None
     recall_top_k: int | None = Field(50, ge=1, le=1000)
     rerank_top_n: int | None = Field(10, ge=1, le=200)
     rerank_threshold: float | None = Field(None, ge=0.0, le=1.0)

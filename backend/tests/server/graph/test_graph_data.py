@@ -52,7 +52,11 @@ def _adapter_with_data() -> GraphDomainAdapter:
 @pytest.fixture
 async def client(monkeypatch):
     adapter = _adapter_with_data()
-    monkeypatch.setattr(gdr, "_adapter", lambda graph_store="neo4j": adapter)
+
+    async def _fake_adapter(graph_store="neo4j", graph_id=None):
+        return adapter
+
+    monkeypatch.setattr(gdr, "_adapter", _fake_adapter)
 
     async def _noop(*a, **k):
         return None

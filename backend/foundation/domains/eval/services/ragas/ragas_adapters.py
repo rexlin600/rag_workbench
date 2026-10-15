@@ -7,7 +7,6 @@ LangchainLLMWrapper / LangchainEmbeddingsWrapper 接口，不修改任何现有�
 
 from __future__ import annotations
 
-import os
 from types import MethodType
 from typing import Any
 
@@ -24,6 +23,7 @@ from foundation.engine.provider.adapters.embed.base import BaseEmbeddingStrategy
 from foundation.engine.provider.adapters.embed.query_executor import run_query_embedding
 from foundation.engine.provider.adapters.llm.factory import _get_or_build_chat_model
 from foundation.infra.rate_limit import get_process_semaphore_pool
+from foundation.infra.settings.jobs import RAGAS_MAX_TOKENS
 
 # RAGAS 评分任务不需要 thinking 模式，且需要足够的 max_tokens 以完整输出评分结果。
 #
@@ -42,13 +42,7 @@ _THINKING_OBJECT_PROVIDERS = frozenset({"deepseek", "zhipuai", "zhipu_ai", "doub
 # Judge 参数唯一入口：问答编排 → 工具配置 → 评测 LLM 分区的 llm_parameters。
 # 评分链不做任何隐藏参数改写（无温度收敛、无环境变量覆盖）：
 # 未覆盖的参数沿用模型 default_parameters，显式覆盖的参数原样生效。
-_ragas_max_tokens_env = os.getenv("RAGAS_MAX_TOKENS")
-try:
-    _RAGAS_MAX_TOKENS: int | None = (
-        max(256, int(_ragas_max_tokens_env)) if _ragas_max_tokens_env else None
-    )
-except ValueError:
-    _RAGAS_MAX_TOKENS = None
+_RAGAS_MAX_TOKENS: int | None = RAGAS_MAX_TOKENS
 
 
 def _attach_async_provider_limiter(chat_model: Any, provider: str) -> Any:

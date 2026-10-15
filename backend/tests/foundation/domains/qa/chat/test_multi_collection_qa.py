@@ -71,7 +71,7 @@ def _install(monkeypatch, search_impl):
     monkeypatch.setattr(service, "_apply_session_kb_snapshot", _no_snapshot)
 
     resolver = MagicMock()
-    resolver.resolve_active = AsyncMock(
+    resolver.resolve_for_agent = AsyncMock(
         return_value=SimpleNamespace(
             retrieval_config=_retrieval_config(),
             rewrite_llm=None,

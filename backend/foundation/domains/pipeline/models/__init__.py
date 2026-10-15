@@ -8,6 +8,11 @@ from foundation.domains.pipeline.models.collection_metadata import (
     CollectionMetadata,
     CollectionMetadataBase,
 )
+from foundation.domains.pipeline.models.knowledge_base import (
+    KnowledgeBase,
+    KnowledgeBaseBase,
+    KnowledgeBaseCollection,
+)
 from foundation.domains.pipeline.models.document_loader import (
     DocumentLoader,
     DocumentLoaderBase,
@@ -21,6 +26,7 @@ from foundation.domains.pipeline.models.pipeline_job import PipelineJob
 __all__ = [
     'ChunkingStrategy', 'ChunkingStrategyBase',
     'CollectionMetadata', 'CollectionMetadataBase',
+    'KnowledgeBase', 'KnowledgeBaseBase', 'KnowledgeBaseCollection',
     'DocumentLoader', 'DocumentLoaderBase',
     'PipelineArtifact', 'PipelineArtifactBase',
     'PipelineJob',

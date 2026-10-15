@@ -8,16 +8,23 @@ import pytest
 
 def _build_strategy():
     from foundation.engine.provider.adapters.rerank.strategies.alibaba_rerank import AlibabaRerankStrategy
-    from foundation.infra.secrets import encrypt_secret
-    # R2 终版：env 不再是密钥来源，fixture 改用配置行密文
-    return AlibabaRerankStrategy("Alibaba", "gte-rerank", {"api_key_cipher": encrypt_secret("test-api-key")})
+    # 严格口径：密钥经凭据库解析（credential_id → ai_credentials），测试内打桩
+    with patch(
+        "foundation.engine.provider.credentials.resolve_runtime_api_key",
+        return_value="test-api-key",
+    ):
+        return AlibabaRerankStrategy("Alibaba", "gte-rerank", {"credential_id": 1})
 
 
 class TestAlibabaRerankStrategy:
     def test_init_raises_without_api_key(self):
+        # 凭据库未命中（打桩避免连接真实库）且无配置行密文 → 必须抛错
         with patch.dict(os.environ, {}, clear=True):
             from foundation.engine.provider.adapters.rerank.strategies.alibaba_rerank import AlibabaRerankStrategy
-            with pytest.raises(ValueError, match="API Key"):
+            with patch(
+                "foundation.engine.provider.credentials.resolve_runtime_api_key",
+                return_value=None,
+            ), pytest.raises(ValueError, match="API Key"):
                 AlibabaRerankStrategy("Alibaba", "gte-rerank", {})
 
     def test_init_success(self):

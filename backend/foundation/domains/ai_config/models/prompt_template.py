@@ -56,9 +56,9 @@ class PromptTemplateBase(SQLModel):
 class PromptTemplate(PromptTemplateBase, table=True):
     """提示词模板表模型"""
 
-    __tablename__ = "cfg_prompt_template"
+    __tablename__ = "ai_prompt_templates"
     __table_args__ = (
-        UniqueConstraint("template_code", "version", name="uk_cfg_prompt_template_version"),
+        UniqueConstraint("template_code", "version", name="uk_ai_prompt_templates_version"),
     )
 
     id: int | None = Field(

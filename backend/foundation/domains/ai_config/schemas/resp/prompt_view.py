@@ -1,6 +1,6 @@
 """提示词响应模型（对齐 openapi-draft：PromptView / PromptOptimizationResult）。
 
-``credential_id`` 为契约预留位：cfg_prompt_template 无凭据列，恒为 null。
+``credential_id`` 为契约预留位：ai_prompt_templates 无凭据列，恒为 null。
 """
 
 from __future__ import annotations

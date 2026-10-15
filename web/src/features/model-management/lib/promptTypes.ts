@@ -1,6 +1,9 @@
 /**
- * 提示词模板类型元数据（draft Prompt schema：template_type 为 1-30 的整数编码，
- * 前端按 1-10 映射原型 prompt-templates.html 的 10 类型胶囊；未知编码回退灰色胶囊）。
+ * 提示词模板类型元数据（draft Prompt schema：template_type 为整数编码）。
+ * 标签与后端唯一权威来源对齐，勿在前端另行发明编码：
+ * - 名称字典：foundation/domains/ai_config/schemas/dto/prompt_template_dto.py TEMPLATE_TYPE_CHOICES（1-20）
+ * - 参数契约：foundation/utils/template_params.py TEMPLATE_TYPE_SPECS（含 22 图谱关键词）
+ * 未知编码回退灰色胶囊（显示「类型 N」），列表仍可见、可筛选（按模板名搜索）。
  */
 
 export interface PromptTypeMeta {
@@ -10,28 +13,37 @@ export interface PromptTypeMeta {
   key: string
   label: string
   cls: 'blue' | 'violet' | 'green' | 'orange' | 'gray' | 'cyan' | 'rose'
-  /** 该类型需同时维护用户提示词（系统 + 用户双段） */
-  duo: boolean
 }
 
 export const PROMPT_TYPES: PromptTypeMeta[] = [
-  { code: 1, key: 'rag', label: 'RAG 问答', cls: 'blue', duo: true },
-  { code: 2, key: 'intent', label: '意图路由', cls: 'violet', duo: false },
-  { code: 3, key: 'plan', label: '检索规划', cls: 'green', duo: false },
-  { code: 4, key: 'rewrite', label: '查询改写', cls: 'cyan', duo: false },
-  { code: 5, key: 'scoring', label: '评分准则', cls: 'orange', duo: false },
-  { code: 6, key: 'extract', label: '抽取模板', cls: 'rose', duo: false },
-  { code: 7, key: 'graph', label: '图谱摘要', cls: 'violet', duo: false },
-  { code: 8, key: 'rerank', label: '重排说明', cls: 'rose', duo: false },
-  { code: 9, key: 'table', label: '表格问答', cls: 'blue', duo: true },
-  { code: 10, key: 'guide', label: '用户引导', cls: 'gray', duo: false },
+  { code: 1, key: 'rag', label: 'RAG查询', cls: 'blue' },
+  { code: 2, key: 'plan', label: '规划检索', cls: 'green' },
+  { code: 3, key: 'hyde', label: 'HyDE', cls: 'cyan' },
+  { code: 4, key: 'rerank', label: '重排序', cls: 'rose' },
+  { code: 5, key: 'summary', label: '内容摘要', cls: 'orange' },
+  { code: 6, key: 'expand', label: '查询扩展', cls: 'cyan' },
+  { code: 7, key: 'decompose', label: '查询分解', cls: 'violet' },
+  { code: 8, key: 'code_qa', label: '编程问答', cls: 'blue' },
+  { code: 9, key: 'translate', label: '文本翻译', cls: 'green' },
+  { code: 10, key: 'refine', label: '答案精炼', cls: 'orange' },
+  { code: 11, key: 'format', label: '格式转换', cls: 'gray' },
+  { code: 12, key: 'intent', label: '意图识别', cls: 'violet' },
+  { code: 13, key: 'doc_classify', label: '文档分级', cls: 'gray' },
+  { code: 14, key: 'optimize', label: '提示词优化', cls: 'rose' },
+  { code: 15, key: 'compress', label: '上下文压缩', cls: 'cyan' },
+  { code: 16, key: 'direct', label: '直接生成', cls: 'blue' },
+  { code: 17, key: 'profile', label: '用户画像提炼', cls: 'violet' },
+  { code: 18, key: 'memory', label: '长期记忆抽取', cls: 'green' },
+  { code: 19, key: 'graph_extract', label: '图谱抽取', cls: 'rose' },
+  { code: 20, key: 'ragas', label: 'RAGAS评测', cls: 'orange' },
+  { code: 22, key: 'graph_keyword', label: '图谱关键词', cls: 'violet' },
 ]
 
 const BY_CODE = new Map(PROMPT_TYPES.map((t) => [t.code, t]))
 
 export function promptTypeMeta(code: number | null | undefined): PromptTypeMeta {
-  if (code === null || code === undefined) return PROMPT_TYPES[9]
-  return BY_CODE.get(code) ?? { code, key: `type-${code}`, label: `类型 ${code}`, cls: 'gray', duo: false }
+  if (code === null || code === undefined) return PROMPT_TYPES[0]
+  return BY_CODE.get(code) ?? { code, key: `type-${code}`, label: `类型 ${code}`, cls: 'gray' }
 }
 
 /** 语言编码：1=中文 2=英文 3=多语言（draft Prompt schema language 字段）。 */

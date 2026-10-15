@@ -5,6 +5,11 @@
 （name/type/required/sensitive/default/description，数值字段支持 min/max/enum），
 前端据此动态渲染注册表单，后端用作防御性校验。
 
+敏感字段口径：``sensitive=true`` 的字段（password / api_key / 与其成对的
+username）不在表单中出现、不允许明文落 ``parameters``，统一经
+``credential_id`` 托管到凭据库（AES-GCM 加密）；连接地址类字段（host /
+port / endpoint / addr）为部署配置，保持明文。
+
 与 WeKnora 的差异：
 - ``postgresql`` 作为内置默认类型进入目录（use_default_connection=True），
   连接信息即本服务启动所连的 PostgreSQL（pgvector），不可删除；
@@ -19,7 +24,7 @@ from __future__ import annotations
 import threading
 from typing import Any
 
-# 内置默认向量库的保留标识（cfg_vector_database 的 provider / vector_db_name）
+# 内置默认向量库的保留标识（ai_vector_databases 的 provider / vector_db_name）
 BUILTIN_POSTGRES_PROVIDER = "PostgreSQL"
 BUILTIN_POSTGRES_DB_NAME = "PostgreSQL"
 BUILTIN_KEY = (BUILTIN_POSTGRES_PROVIDER, BUILTIN_POSTGRES_DB_NAME)
@@ -35,7 +40,7 @@ _FIELD_DEFAULTS = {
 
 
 def _field(name: str, **kw: Any) -> dict[str, Any]:
-    """字段 schema，缺省值对齐 WeKnora 的 VectorStoreFieldInfo。"""
+    """字段 schema 与缺省值定义。"""
     field = {"name": name, **_FIELD_DEFAULTS}
     field.update(kw)
     return field
@@ -56,8 +61,8 @@ def _builtin_types() -> list[dict[str, Any]]:
                 _field("host", required=False, description="主机（留空则使用本服务 DATABASE_URL）"),
                 _field("port", type="number", required=False, default=5432, description="端口"),
                 _field("database", required=False, description="数据库名"),
-                _field("username", required=False, default="postgres", description="用户名"),
-                _field("password", required=False, sensitive=True, description="密码"),
+                _field("username", required=False, sensitive=True, description="用户名（与密码成对，托管凭据库）"),
+                _field("password", required=False, sensitive=True, description="密码（托管凭据库）"),
             ],
             "index_fields": [
                 _field("metric_type", required=False, default="COSINE",
@@ -67,8 +72,8 @@ def _builtin_types() -> list[dict[str, Any]]:
     ]
 
 
-def _weknora_types() -> list[dict[str, Any]]:
-    """对齐 WeKnora GetVectorStoreTypes 的类型清单（剔除 Chroma）。"""
+def _registry_types() -> list[dict[str, Any]]:
+    """基础类型清单（剔除 Chroma）。"""
     return [
         {
             "type": "elasticsearch",
@@ -78,8 +83,8 @@ def _weknora_types() -> list[dict[str, Any]]:
             "description": "Elasticsearch 8.x dense_vector / knn 检索",
             "connection_fields": [
                 _field("addr", required=True, default="http://localhost:9200", description="URL"),
-                _field("username", required=False, default="elastic", description="Username"),
-                _field("password", required=False, sensitive=True, description="Password"),
+                _field("username", required=False, sensitive=True, description="Username（与密码成对，托管凭据库）"),
+                _field("password", required=False, sensitive=True, description="Password（托管凭据库）"),
             ],
             "index_fields": [
                 _field("index_name", required=False, default="foundation", description="Index Name"),
@@ -115,7 +120,7 @@ def _weknora_types() -> list[dict[str, Any]]:
                 _field("host", required=True, default="localhost", description="Host"),
                 _field("port", type="number", required=False, default=19530, description="Port"),
                 _field("db_name", required=False, default="default", description="Database Name"),
-                _field("username", required=False, default="root", description="Username"),
+                _field("username", required=False, sensitive=True, description="Username（与密码成对，托管凭据库）"),
                 _field("password", required=False, sensitive=True, description="Password"),
                 _field("secure", type="boolean", required=False, default=False, description="Use TLS"),
             ],
@@ -153,7 +158,7 @@ def _weknora_types() -> list[dict[str, Any]]:
             "description": "腾讯云向量数据库 Tencent Cloud VectorDB",
             "connection_fields": [
                 _field("addr", required=True, default="http://localhost:8080", description="Address"),
-                _field("username", required=True, description="Username"),
+                _field("username", required=True, sensitive=True, description="Username（与 API Key 成对，托管凭据库）"),
                 _field("api_key", required=True, sensitive=True, description="API Key"),
                 _field("database", required=False, default="foundation", description="Database"),
             ],
@@ -191,7 +196,7 @@ def _weknora_types() -> list[dict[str, Any]]:
                 _field("addr", required=True, default="localhost:9030", description="FE MySQL Address (host:port)"),
                 _field("http_port", type="number", required=False, default=8030, description="FE HTTP Port (Stream Load)"),
                 _field("database", required=True, default="foundation", description="Database"),
-                _field("username", required=False, default="root", description="Username"),
+                _field("username", required=False, sensitive=True, description="Username（与密码成对，托管凭据库）"),
                 _field("password", required=False, sensitive=True, description="Password"),
             ],
             "index_fields": [
@@ -208,7 +213,7 @@ def _weknora_types() -> list[dict[str, Any]]:
             "description": "OpenSearch 2.x k-NN 检索",
             "connection_fields": [
                 _field("addr", required=True, default="https://localhost:9200", description="URL"),
-                _field("username", required=False, default="admin", description="Username"),
+                _field("username", required=False, sensitive=True, description="Username（与密码成对，托管凭据库）"),
                 _field("password", required=False, sensitive=True, description="Password"),
                 _field("insecure_skip_verify", type="boolean", required=False, default=False,
                        description="跳过 TLS 证书校验（仅自签名开发集群）"),
@@ -234,7 +239,7 @@ class VectorStoreCatalogService:
     """向量数据库类型目录（进程内单例，数据为常量）。"""
 
     def __init__(self) -> None:
-        self._types: list[dict[str, Any]] = _builtin_types() + _weknora_types()
+        self._types: list[dict[str, Any]] = _builtin_types() + _registry_types()
         self._by_type: dict[str, dict[str, Any]] = {t["type"]: t for t in self._types}
 
     def list_types(self, include_builtin: bool = True) -> list[dict[str, Any]]:
@@ -257,6 +262,23 @@ class VectorStoreCatalogService:
 
     def is_removed_type(self, type_name: str | None) -> bool:
         return (type_name or "").strip().lower() in REMOVED_TYPES
+
+    def sensitive_field_names(self, type_name: str | None) -> set[str]:
+        """该类型标记 ``sensitive`` 的字段名集合（连接 + 索引字段）。
+
+        敏感字段（password / api_key / 与其成对的 username）不允许明文落
+        ``ai_vector_databases.parameters``，只准经 ``credential_id`` 托管到
+        凭据库；保存校验与存量迁移共用本集合做切分依据。
+        """
+        entry = self.get_type(type_name)
+        if not entry:
+            return set()
+        names: set[str] = set()
+        for group in ("connection_fields", "index_fields"):
+            for field in entry.get(group) or []:
+                if isinstance(field, dict) and field.get("sensitive") and field.get("name"):
+                    names.add(str(field["name"]))
+        return names
 
 
 _SERVICE: VectorStoreCatalogService | None = None

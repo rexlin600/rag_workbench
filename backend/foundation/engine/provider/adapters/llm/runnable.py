@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from collections.abc import AsyncGenerator
 from typing import Any
 
@@ -36,6 +35,7 @@ from foundation.engine.provider.adapters.llm.types import (
     build_messages,
 )
 from foundation.infra.rate_limit import get_process_semaphore_pool
+from foundation.infra.settings.gateway import LLM_GLOBAL_RATE_LIMIT_ENABLED
 
 # 流式调用整体期限（秒）：SSE wedged 流不会触发 request_timeout，超过期限
 # 降级为单次 ainvoke（非流式路径超时可用）；正常流式（含深度思考长回答）
@@ -48,9 +48,7 @@ logger = logging.getLogger(__name__)
 
 # ── 全局 LLM 并发限制（默认启用，跨评测线程 / event loop）───────────────────
 _provider_call_pool = get_process_semaphore_pool()
-_LLM_RATE_LIMIT_ENABLED: bool = os.getenv(
-    "LLM_GLOBAL_RATE_LIMIT_ENABLED", "true"
-).lower() not in ("0", "false", "no", "off")
+_LLM_RATE_LIMIT_ENABLED: bool = LLM_GLOBAL_RATE_LIMIT_ENABLED
 
 
 async def _acquire_llm_lease(provider: str):
@@ -96,7 +94,7 @@ def _translate_api_error(exc: Exception, provider: str, model_name: str) -> str:
     if "401" in raw or "Authentication" in raw or "Invalid API Key" in raw:
         return (
             f"LLM API 认证失败（{provider}/{model_name}）："
-            f"API Key 无效或已过期，请检查 LLM 配置中的 api_key_env 环境变量。"
+            f"API Key 无效或已过期，请在凭据库更新密钥或轮换后重试。"
         )
 
     if "403" in raw or "Permission" in raw or "Forbidden" in raw:
@@ -128,7 +126,7 @@ def _translate_api_error(exc: Exception, provider: str, model_name: str) -> str:
         return (
             f"LLM API 连接失败（{provider}/{model_name}）："
             f"无法连接到 API 服务，请检查：① 网络与代理配置（当前 HTTPS_PROXY={_proxy_hint()}）；"
-            f"② base_url 是否正确；③ 对应厂商的 API Key 环境变量是否已设置且有效。"
+            f"② base_url 是否正确；③ 凭据库绑定是否有效。"
         )
 
     return f"LLM 调用失败（{provider}/{model_name}）：{raw}"

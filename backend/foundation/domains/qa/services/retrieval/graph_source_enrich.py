@@ -331,6 +331,7 @@ async def build_source_store(    provider: str | None, vector_db_name: str, sess
             if db_config:
                 provider_config = parameters_to_dict(db_config.parameters)
                 provider_config["hybrid_support"] = db_config.hybrid_support
+                provider_config["credential_id"] = db_config.credential_id
         from foundation.engine.provider.vector.factory import (
             VectorSearchStrategyFactory,
         )

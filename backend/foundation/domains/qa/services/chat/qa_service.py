@@ -8,7 +8,6 @@ import copy
 import difflib
 import json
 import logging
-import os
 import re
 import time
 from collections.abc import AsyncGenerator
@@ -66,6 +65,10 @@ from foundation.engine.provider.adapters.llm.types import (
 from foundation.engine.provider.adapters.llm.types import (
     build_messages as _build_messages,
 )
+from foundation.infra.settings.retrieval import (
+    MAX_CONTEXT_DOCS,
+    REWRITE_SKIP_NO_HISTORY,
+)
 from foundation.utils.logging_ctx_util import request_id_var
 from foundation.utils.tokenizer_util import count_llm_tokens
 
@@ -75,13 +78,6 @@ logger = logging.getLogger(__name__)
 def _get_llm_stream_chunk_type():
     return _LLMStreamChunkType
 
-# 知识问答配置：最大上下文文档数
-MAX_CONTEXT_DOCS = int(os.getenv("MAX_CONTEXT_DOCS", "50"))
-# 首 Token 优化：无对话历史也无记忆注入时首轮免改写（改写是首 Token 前的
-# 一次完整 LLM 往返）；设为 0/false 可恢复逐轮改写
-REWRITE_SKIP_NO_HISTORY = os.getenv("REWRITE_SKIP_NO_HISTORY", "1").strip().lower() not in {
-    "0", "false", "no", "off",
-}
 
 
 def _merge_retrieval_overrides(retrieval_config: Any, overrides: Any) -> Any:
@@ -760,7 +756,10 @@ class DocumentQAService:
         # Step 0: 解析默认配置（JSONB）。检索策略默认取编排实时值；请求级
         # retrieval_overrides（评测按 run 快照）按字段覆盖，快照另锁库身份。
         await recorder.start("resolve_config", "正在加载问答编排")
-        resolved = await QAConfigResolver(self.session).resolve_active()
+        resolved = await QAConfigResolver(self.session).resolve_for_agent(
+            getattr(request, "agent_intent_config", None),
+            getattr(request, "agent_planner_config", None),
+        )
         retrieval_config = resolved.retrieval_config
         # 合并发生在 TTL 缓存之后：浅拷贝 resolved 再替换顶层字段，
         # 缓存中的共享实例不受影响；rerank 开关/模型被覆盖时按快照重解析
@@ -1665,6 +1664,9 @@ class DocumentQAService:
             # Rerank 配置
             rerank_provider=rerank_model.provider if enable_rerank else None,
             rerank_model=rerank_model.model_name if enable_rerank else None,
+            rerank_credential_id=(
+                getattr(rerank_model, "credential_id", None) if enable_rerank else None
+            ),
             recall_top_k=retrieval_config.retrieve_n if need_wider_recall else None,
             # 精排候选数可独立配置；最终进模型条数仍由 top_k 控制。
             # 纯图路阈值置空：rerank 只负责重排合并池，不做分数滤池。

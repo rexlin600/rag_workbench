@@ -158,7 +158,12 @@ class EvalRunView(BaseModel):
 
 
 class EvalRunItemView(BaseModel):
-    """逐题评测结果视图（draft EvalRunItemResp）。"""
+    """逐题评测结果视图（draft EvalRunItemResp，列表轻量化口径）。
+
+    retrieved_contexts / pipeline_trace 为大字段，不随分页列表下发；
+    列表仅携带 retrieved_context_count 供「命中 N 块」展示，分块正文
+    由 getEvalRunItem 详情接口按需拉取。
+    """
 
     id: int
     eval_run_id: int
@@ -167,8 +172,7 @@ class EvalRunItemView(BaseModel):
     ground_truth: str
     status: str
     generated_answer: str | None = None
-    retrieved_contexts: list[str] | None = None
-    pipeline_trace: list[dict[str, Any]] | None = None
+    retrieved_context_count: int | None = None
     faithfulness: float | None = None
     answer_relevancy: float | None = None
     context_precision: float | None = None
@@ -180,6 +184,13 @@ class EvalRunItemView(BaseModel):
     citation_valid: bool | None = None
     error_message: str | None = None
     created_at: UtcDateTime = None
+
+
+class EvalRunItemDetailView(EvalRunItemView):
+    """单题详情视图（draft EvalRunItemDetailResp）：额外下发命中分块正文与链路追踪。"""
+
+    retrieved_contexts: list[str] | None = None
+    pipeline_trace: list[dict[str, Any]] | None = None
 
 
 # ─── ORM 行 → 视图映射 ──────────────────────────────────────────────────────
@@ -265,8 +276,11 @@ def eval_run_item_view(row: Any) -> EvalRunItemView:
         ground_truth=row.ground_truth,
         status=row.status,
         generated_answer=row.generated_answer,
-        retrieved_contexts=row.retrieved_contexts,
-        pipeline_trace=row.pipeline_trace,
+        retrieved_context_count=(
+            len(row.retrieved_contexts)
+            if row.retrieved_contexts is not None
+            else None
+        ),
         faithfulness=row.faithfulness,
         answer_relevancy=row.answer_relevancy,
         context_precision=row.context_precision,
@@ -278,4 +292,12 @@ def eval_run_item_view(row: Any) -> EvalRunItemView:
         citation_valid=row.citation_valid,
         error_message=row.error_message,
         created_at=row.created_at,
+    )
+
+
+def eval_run_item_detail_view(row: Any) -> EvalRunItemDetailView:
+    return EvalRunItemDetailView(
+        **eval_run_item_view(row).model_dump(),
+        retrieved_contexts=row.retrieved_contexts,
+        pipeline_trace=row.pipeline_trace,
     )

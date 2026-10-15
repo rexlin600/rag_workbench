@@ -35,7 +35,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
-import os
 import random
 import re
 import time
@@ -49,6 +48,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.eval.models.eval_run import EvalRun, EvalRunItem
 from foundation.domains.eval.models.eval_set import EvalSetItem
+from foundation.infra.settings import jobs as _job_settings
+from foundation.infra.settings.gateway import (
+    embed_query_max_retries_alibaba,
+    embed_query_max_retries_zhipuai,
+    embed_query_request_timeout_alibaba,
+    embed_query_request_timeout_zhipuai,
+)
 from foundation.services.base_service import BaseService
 
 logger = logging.getLogger(__name__)
@@ -56,24 +62,13 @@ logger = logging.getLogger(__name__)
 ORPHAN_INTERRUPT_MESSAGE = "服务重启，后台任务已中断，请重试"
 _SCORE_SENTINEL = object()
 
-# 四项核心指标（与 EvalRunItem 字段名 / LightRAG 对齐；不含 AnswerCorrectness）
+# 四项核心指标（与 EvalRunItem 字段名对齐；不含 AnswerCorrectness）
 _METRIC_KEYS: list[str] = [
     "faithfulness",
     "answer_relevancy",
     "context_precision",
     "context_recall",
 ]
-
-
-def _positive_int_env(name: str, default: int, maximum: int | None = None) -> int:
-    raw = os.getenv(name)
-    try:
-        value = int(raw) if raw is not None and raw.strip() else default
-    except ValueError:
-        logger.warning("[EvalRun] %s=%r 非法，使用默认值 %d", name, raw, default)
-        value = default
-    value = max(1, value)
-    return min(value, maximum) if maximum is not None else value
 
 
 def _ragas_metric_timeout(total_timeout: float) -> int:
@@ -83,12 +78,7 @@ def _ragas_metric_timeout(total_timeout: float) -> int:
     Faithfulness 的 statement 生成和 NLI 判断等全部串行调用，并非单次 HTTP
     请求超时。父沙箱另有题级硬期限，指标预算只需保留 10 秒清理余量。
     """
-    raw = os.getenv("RAGAS_TIMEOUT", "300")
-    try:
-        configured = max(1, int(raw))
-    except ValueError:
-        logger.warning("[EvalRun] RAGAS_TIMEOUT=%r 非法，使用默认值 300", raw)
-        configured = 300
+    configured = _job_settings.ragas_timeout()
     return min(configured, max(10, int(max(10.0, total_timeout - 10.0))))
 
 
@@ -459,7 +449,7 @@ def _citation_coverage(qa_rows: list[dict[str, Any]]) -> float | None:
 
 
 def compute_ragas_score(scores: dict[str, float | None]) -> float:
-    """与 LightRAG eval_rag_quality 对齐：有效分项均值；无有效分项返回 0.0。"""
+    """口径：有效分项均值；无有效分项返回 0.0。"""
     valid: list[float] = []
     for key in _METRIC_KEYS:
         v = scores.get(key)
@@ -534,9 +524,15 @@ def _safe_score(v: Any) -> float | None:
 
 
 def _ragas_llm_snapshot(llm_cfg: Any) -> dict[str, Any]:
-    """只提取子进程重建 Judge 所需的无密钥配置。"""
+    """只提取子进程重建 Judge 所需的配置（不含任何密钥材料）。
+
+    凭据库是唯一合法密钥源：子进程按 ``credential_id`` 实时查
+    ``ai_credentials`` 解密；环境变量与配置行密文都不是密钥来源，
+    故不传 ``api_key_env`` / ``api_key_cipher``。
+    """
     fields = (
-        "id", "provider", "model_name", "base_url", "api_key_env",
+        "id", "provider", "model_name", "base_url",
+        "credential_id",
         "default_parameters", "provider_extra", "extra_headers",
     )
     snapshot = {field: getattr(llm_cfg, field, None) for field in fields}
@@ -888,8 +884,13 @@ class EvalRunService(BaseService):
         page: int = 1,
         page_size: int = 20,
         status: str | None = None,
+        order_by: list[Any] | None = None,
     ) -> tuple[list[EvalRunItem], int]:
-        """逐题结果分页；status 可选过滤（pending_answer/pending_score/scored/error/timeout）。"""
+        """逐题结果分页；status 可选过滤（pending_answer/pending_score/scored/error/timeout）。
+
+        order_by 为路由层按白名单装配的 SQLAlchemy 表达式（缺省 id 升序），
+        分析看板 case 下钻按 faithfulness 升序（最差优先）翻页。
+        """
         base = select(EvalRunItem).where(EvalRunItem.eval_run_id == run_id)
         if status:
             base = base.where(EvalRunItem.status == status)
@@ -899,7 +900,7 @@ class EvalRunService(BaseService):
         rows = list(
             (
                 await self.session.execute(
-                    base.order_by(EvalRunItem.id.asc())
+                    base.order_by(*(order_by or [EvalRunItem.id.asc()]))
                     .offset((page - 1) * page_size)
                     .limit(page_size)
                 )
@@ -908,6 +909,13 @@ class EvalRunService(BaseService):
             .all()
         )
         return rows, total
+
+    async def get_run_item(self, run_id: int, item_id: int) -> EvalRunItem | None:
+        """单题详情（含 retrieved_contexts 大字段，供逐题弹窗按需拉取）。"""
+        stmt = select(EvalRunItem).where(
+            EvalRunItem.id == item_id, EvalRunItem.eval_run_id == run_id
+        )
+        return (await self.session.execute(stmt)).scalar_one_or_none()
 
     async def create_run(
         self,
@@ -1102,6 +1110,7 @@ async def _do_execute_run(
         DB_ECHO,
         DB_POOL_RECYCLE,
     )
+    from foundation.infra.settings.core import pg_application_name
     from foundation.utils.app_context_util import session_local_override
 
     # 评测线程专属 DB 连接池：QA 会话在整个问答链路期间持续占用连接，
@@ -1110,9 +1119,9 @@ async def _do_execute_run(
     # QueuePool limit reached，进而让检索服务静默降级为默认 Embedding 配置。
     # 默认 30 + 20 = 50，覆盖当前最高 provider 并发（20 QA + 20 评分）仍留余量；
     # 如后续调高某 provider 并发上限，需同步调大本值或用环境变量覆盖。
-    _eval_pool_size = int(os.getenv("EVAL_DB_POOL_SIZE", "30"))
-    _eval_max_overflow = int(os.getenv("EVAL_DB_MAX_OVERFLOW", "20"))
-    _eval_pool_timeout = int(os.getenv("EVAL_DB_POOL_TIMEOUT", "60"))
+    _eval_pool_size = _job_settings.EVAL_DB_POOL_SIZE
+    _eval_max_overflow = _job_settings.EVAL_DB_MAX_OVERFLOW
+    _eval_pool_timeout = _job_settings.EVAL_DB_POOL_TIMEOUT
 
     # 创建专属于当前后台线程 event loop 的数据库 engine
     thread_engine = create_async_engine(
@@ -1124,6 +1133,7 @@ async def _do_execute_run(
         echo=DB_ECHO,
         connect_args={
             "timeout": 10,
+            "server_settings": {"application_name": pg_application_name("eval-run")},
         },
         pool_pre_ping=True,
         # AUTOCOMMIT：评测运行横跨 QA 并发与 RAGAS 评分多个长阶段，逐语句提交
@@ -1288,7 +1298,7 @@ async def _inner_do_execute_run(
     # 两阶段模型，两个阶段绝不重叠。QA=4 能覆盖 I/O 等待且低于查询嵌入池
     # 默认容量 8；评分=2 是因为每题会展开多个 Judge 请求。上限避免错误的
     # 环境变量恢复成历史上按 Provider=20 无界放大的模式。
-    qa_concurrency = _positive_int_env("EVAL_QA_CONCURRENCY", 4, maximum=8)
+    qa_concurrency = min(8, _job_settings.eval_qa_concurrency())
     logger.info(
         "[EvalRun] run_id=%d QA流水线并发=%d Judge=%s Judge进程级并发=%d",
         run_id, qa_concurrency, llm_provider, judge_concurrency,
@@ -1313,27 +1323,20 @@ async def _inner_do_execute_run(
             "is_local": embed_cfg.is_local,
             "tokenizer_path": embed_cfg.tokenizer_path,
             "base_url": embed_cfg.base_url,
-            "api_key_env": embed_cfg.api_key_env,
+            # 凭据库唯一合法密钥源：子进程策略按 credential_id 实时查库解密
+            "credential_id": embed_cfg.credential_id,
         }
         embed_provider_lower = (embed_cfg.provider or "").lower()
         if embed_provider_lower in {"alibaba", "alibaba_cloud", "aliyun", "dashscope"}:
             embed_model_config.update({
-                "request_timeout": float(
-                    os.getenv("EMBED_QUERY_TIMEOUT_ALIBABA", "30")
-                ),
-                "max_retries": int(
-                    os.getenv("EMBED_QUERY_MAX_RETRIES_ALIBABA", "1")
-                ),
+                "request_timeout": embed_query_request_timeout_alibaba(),
+                "max_retries": embed_query_max_retries_alibaba(),
                 "short_connection": True,
             })
         elif embed_provider_lower in {"zhipuai", "zhipu_ai", "bigmodel", "z.ai"}:
             embed_model_config.update({
-                "request_timeout": float(
-                    os.getenv("EMBED_QUERY_TIMEOUT_ZHIPUAI", "30")
-                ),
-                "max_retries": int(
-                    os.getenv("EMBED_QUERY_MAX_RETRIES_ZHIPUAI", "1")
-                ),
+                "request_timeout": embed_query_request_timeout_zhipuai(),
+                "max_retries": embed_query_max_retries_zhipuai(),
             })
         ragas_embedding_payload = {
             "provider": embed_cfg.provider,
@@ -1361,26 +1364,16 @@ async def _inner_do_execute_run(
     QARow = dict[str, Any]
     # 这些是评测系统的安全上限，而非由部署环境任意放大的容量旋钮。曾有
     # worker 将它们覆盖成 1200s/1800s，导致已经失效的题目长期占住调度者。
-    _QA_ITEM_TIMEOUT = min(
-        500, max(1, int(os.getenv("EVAL_QA_ITEM_TIMEOUT", "500")))
-    )
-    _QA_ATTEMPT_TIMEOUT = min(
-        240.0, max(0.1, float(os.getenv("EVAL_QA_ATTEMPT_TIMEOUT", "240")))
-    )
-    _QA_MAX_ATTEMPTS = min(
-        2, max(1, int(os.getenv("EVAL_QA_MAX_ATTEMPTS", "2")))
-    )
-    _QA_RETRY_DELAY = max(0.0, float(os.getenv("EVAL_QA_RETRY_DELAY", "1")))
-    _SCORE_ITEM_TIMEOUT = min(
-        360.0, max(30.0, float(os.getenv("EVAL_SCORE_ITEM_TIMEOUT", "360")))
-    )
+    _QA_ITEM_TIMEOUT = min(500, max(1, _job_settings.EVAL_QA_ITEM_TIMEOUT))
+    _QA_ATTEMPT_TIMEOUT = min(240.0, max(0.1, _job_settings.EVAL_QA_ATTEMPT_TIMEOUT))
+    _QA_MAX_ATTEMPTS = min(2, max(1, _job_settings.EVAL_QA_MAX_ATTEMPTS))
+    _QA_RETRY_DELAY = max(0.0, _job_settings.EVAL_QA_RETRY_DELAY)
+    _SCORE_ITEM_TIMEOUT = min(360.0, max(30.0, _job_settings.EVAL_SCORE_ITEM_TIMEOUT))
     # ContextPrecision 会逐条上下文调用 Judge；把 20~50 条完整检索结果直接
     # 交给它会使“单题评分”退化成分钟级串行任务。评测 QA 仍使用全量 top-k，
     # 这里只限制评分抽样，且固定取相关度排序靠前的证据以保证可复现。
-    _RAGAS_MAX_CONTEXTS = min(
-        12, max(1, int(os.getenv("EVAL_RAGAS_MAX_CONTEXTS", "8")))
-    )
-    _score_concurrency = _positive_int_env("EVAL_SCORE_CONCURRENCY", 2, maximum=4)
+    _RAGAS_MAX_CONTEXTS = min(12, max(1, _job_settings.RAGAS_MAX_CONTEXTS))
+    _score_concurrency = min(4, _job_settings.eval_score_concurrency())
     # QA 阶段结束后才开始评分。仅保留有限待评分项，避免大 run 的内存队列
     # 无界增长；消费者数与评分并发同步。
     score_queue: asyncio.Queue = asyncio.Queue(maxsize=_score_concurrency * 2)
@@ -1462,9 +1455,7 @@ async def _inner_do_execute_run(
             # RunConfig.timeout 是「单个完整指标」预算，不是单次 HTTP 请求预算。
             # Faithfulness 至少串行执行 statement 生成和 NLI 判断，不能按四个
             # 指标均分题级预算；父沙箱仍以题级总预算做最终硬终止。
-            ragas_retries = min(
-                1, max(0, int(os.getenv("RAGAS_MAX_RETRIES", "0")))
-            )
+            ragas_retries = min(1, max(0, _job_settings.RAGAS_MAX_RETRIES))
             ragas_request_timeout = _ragas_metric_timeout(_SCORE_ITEM_TIMEOUT)
             logger.info(
                 "[EvalRun] run_id=%d item_id=%d RAGAS预算 总=%.0fs 单指标=%ds SDK重试=%d 指标=%d",
@@ -1553,7 +1544,7 @@ async def _inner_do_execute_run(
                     val = scores.get(key)
                     if val is not None:
                         scores_acc[key].append(val)
-                # LightRAG：仅成功写出 metrics 的题计入综合分均值
+                # 仅成功写出 metrics 的题计入综合分均值
                 scores_acc["ragas_score"].append(float(scores["ragas_score"]))
         except (asyncio.TimeoutError, RagasSandboxTimeout):
             err = f"RAGAS 评分超时（总预算 {_SCORE_ITEM_TIMEOUT:.0f}s）"
@@ -1743,10 +1734,10 @@ async def _inner_do_execute_run(
 
     avg_ragas = _avg(scores_acc["ragas_score"])
     if avg_ragas is None:
-        avg_ragas = 0.0  # LightRAG：无可计入题时综合分为 0
+        avg_ragas = 0.0  # 无可计入题时综合分为 0
     qa_error_count, qa_error_rate = _compute_qa_error_rate(qa_rows)
     qa_error_threshold = min(
-        1.0, max(0.0, float(os.getenv("EVAL_QA_ERROR_RATE_THRESHOLD", "0.2")))
+        1.0, max(0.0, _job_settings.EVAL_QA_ERROR_RATE_THRESHOLD)
     )
     qa_gate_failed = qa_error_rate > qa_error_threshold
 

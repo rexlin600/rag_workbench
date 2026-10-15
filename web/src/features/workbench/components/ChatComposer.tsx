@@ -9,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import type { LibraryRef } from '@/api/generated/model'
+import { ModelMgmtProviderIcon } from '@/features/model-management/components/ModelMgmtProviderIcon'
 
 export type ReasoningEffort = 'off' | 'minimal' | 'low' | 'medium' | 'high'
 
@@ -27,6 +28,8 @@ export interface ComposerModelOption {
   /** provider/model（QaAnswerRequest.model_key） */
   key: string
   label: string
+  /** 厂商标识（下拉与触发器显示厂商标识图标；缺省不显示） */
+  provider?: string
 }
 
 export interface ComposerKbOption {
@@ -60,7 +63,8 @@ export interface ChatComposerProps {
 /** 底部输入区：Enter 发送 · Shift+Enter 换行；左下预设下拉，右下模型与思考强度合并下拉。 */
 export function ChatComposer(props: ChatComposerProps) {
   const { value, onChange, streaming } = props
-  const modelLabel = props.models.find((m) => m.key === props.modelKey)?.label ?? props.modelKey ?? '默认模型'
+  const currentModel = props.models.find((m) => m.key === props.modelKey)
+  const modelLabel = currentModel?.label ?? props.modelKey ?? '默认模型'
 
   const send = () => {
     if (streaming) return
@@ -130,28 +134,28 @@ export function ChatComposer(props: ChatComposerProps) {
           <select
             className="select"
             id="q-preset"
-            aria-label="问答模板"
-            title="问答模板（在问答模板页维护）"
+            aria-label="Agent 预设"
+            title="Agent 预设（在系统配置中维护）"
             style={{ width: 160, height: 28, fontSize: 10.5 }}
             value={props.presetId != null ? String(props.presetId) : ''}
             onChange={(e) => props.onPresetChange(e.target.value ? Number(e.target.value) : undefined)}
             disabled={props.presets.length === 0}
           >
-            {props.presets.length === 0 && <option value="">默认模板</option>}
+            {props.presets.length === 0 && <option value="">默认预设</option>}
             {props.presets.map((p) => (
               <option key={p.id} value={String(p.id)}>
                 {p.name}
               </option>
             ))}
           </select>
-          <a className="btn icon sm ghost" href="/workbench/presets" title="问答模板管理" aria-label="问答模板管理">
+          <a className="btn icon sm ghost" href="/system/agent-presets" title="Agent 预设管理" aria-label="Agent 预设管理">
             <Settings2 className="ic-sm ic" />
           </a>
           <select
             className="select"
             id="q-libraries"
             aria-label="知识库"
-            title="本次会话检索的知识库（模板只约束能力，具体库在此选择）"
+            title="本次会话检索的知识库（预设只约束能力，具体库在此选择）"
             style={{ width: 170, height: 28, fontSize: 10.5 }}
             value=""
             onChange={(e) => {
@@ -193,6 +197,9 @@ export function ChatComposer(props: ChatComposerProps) {
               title="选择模型与思考强度"
             >
               <SlidersHorizontal className="ic-sm ic" />
+              {currentModel?.provider && (
+                <ModelMgmtProviderIcon provider={currentModel.provider} size="sm" />
+              )}
               <span className="truncate">{modelLabel}</span>
               <span className="muted">·</span>
               <span>思考{effortLabel(props.effort)}</span>
@@ -218,6 +225,7 @@ export function ChatComposer(props: ChatComposerProps) {
                     value={m.key}
                     className="item cursor-pointer font-mono text-[11.5px] data-[highlighted]:text-primary data-[state=checked]:text-primary"
                   >
+                    {m.provider && <ModelMgmtProviderIcon provider={m.provider} size="xs" />}
                     {m.label}
                   </DropdownMenuRadioItem>
                 ))}
@@ -259,7 +267,7 @@ export function ChatComposer(props: ChatComposerProps) {
       <div className="field c-foot" style={{ margin: '7px auto 0', maxWidth: 900, pointerEvents: 'auto' }}>
         <span className="help spread mono" style={{ margin: 0, fontSize: 10 }}>
           <span className="row wrap" style={{ gap: 5 }}>
-            <span>{props.presets.find((p) => p.id === props.presetId)?.name ?? '默认模板'}</span>
+            <span>{props.presets.find((p) => p.id === props.presetId)?.name ?? '默认预设'}</span>
             <span>·</span>
             <span>{modelLabel}</span>
             <span>·</span>

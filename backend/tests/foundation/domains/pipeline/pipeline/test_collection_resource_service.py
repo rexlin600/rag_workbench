@@ -255,10 +255,20 @@ class TestCollectionMetadataService:
             CollectionMetadataService,
         )
 
-        svc = CollectionMetadataService(session=session)
-        result = await svc.delete_collection_metadata("Milvus", "Milvus", "test_col")
+        # 删除物理 Collection 元数据前，需先解除其逻辑知识库绑定；这里隔离
+        # 绑定服务，仍只验证元数据服务自身的删除职责。
+        with patch(
+            "foundation.domains.pipeline.services.collection_resource_service."
+            "KnowledgeBaseBindingService"
+        ) as binding_service_cls:
+            binding_service = binding_service_cls.return_value
+            binding_service.detach_collection = AsyncMock()
+
+            svc = CollectionMetadataService(session=session)
+            result = await svc.delete_collection_metadata("Milvus", "Milvus", "test_col")
 
         assert result is True
+        binding_service.detach_collection.assert_awaited_once_with(record.id)
         session.delete.assert_called_once_with(record)
 
     @pytest.mark.asyncio

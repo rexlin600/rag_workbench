@@ -11,6 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.ai_config.models.llm_config import LLMConfig
 from foundation.domains.ai_config.repository.llm_config import LLMConfigRepository
+from foundation.domains.ai_config.services.credential_binding import (
+    validate_credential_binding,
+)
 from foundation.domains.ai_config.services.llm_config_service import LLMConfigService
 from foundation.domains.qa.services.qa_config_resolver import (
     invalidate_qa_config_cache,
@@ -21,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 class LLMConfigCRUDService:
     def __init__(self, session: AsyncSession):
+        self.session = session
         self.repo = LLMConfigRepository(session)
 
     @staticmethod
@@ -36,6 +40,9 @@ class LLMConfigCRUDService:
         return await self.repo.get_by_id(config_id)
 
     async def create(self, data: dict[str, Any]) -> LLMConfig:
+        await validate_credential_binding(
+            self.session, "llm", data.get("credential_id"), data.get("provider")
+        )
         config = await self.repo.add(LLMConfig(**data))
         self._invalidate_runtime_caches()
         return config
@@ -44,6 +51,12 @@ class LLMConfigCRUDService:
         config = await self.repo.get_by_id(config_id)
         if not config:
             return None
+        await validate_credential_binding(
+            self.session,
+            "llm",
+            data.get("credential_id", config.credential_id),
+            data.get("provider", config.provider),
+        )
         config = await self.repo.update_fields(config, data)
         self._invalidate_runtime_caches()
         return config

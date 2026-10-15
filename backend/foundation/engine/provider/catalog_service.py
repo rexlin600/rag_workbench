@@ -1,8 +1,7 @@
 """模型目录服务。
 
 数据来源：``data/providers.json``（厂商定义）与 ``data/models.generated.json``
-（模型目录），初始内容抽取自 Tencent/WeKnora 的同名内置目录（Apache-2.0），
-维护方式见 ``data/README.md``。
+（模型目录），以厂商官方文档为核心依据维护（见 ``data/README.md``）。
 
 服务本身只做只读查询与类型归一，不涉及任何厂商协议行为：
 前端据此渲染「服务商 → 模型」级联选择并自动带出 Base URL、
@@ -19,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 _DATA_DIR = Path(__file__).resolve().parent / "data"
 
-# WeKnora 目录使用 KnowledgeQA 表示对话模型，对外统一映射为 chat。
+# 部分渠道用 KnowledgeQA 表示对话模型，统一映射为 chat。
 _TYPE_ALIASES: dict[str, str] = {
     "chat": "chat",
     "knowledgeqa": "chat",

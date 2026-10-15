@@ -389,8 +389,11 @@ class ModelGatewayService(pb2_grpc.ModelGatewayServicer):
 
 def serve(port: int | None = None) -> None:
     """启动 gRPC 服务（python -m model_gateway，:50051）。"""
-    port = port or int(os.getenv("GATEWAY_GRPC_PORT", "50051"))
-    logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
+    from foundation.infra.settings.core import LOG_LEVEL
+    from foundation.infra.settings.gateway import GATEWAY_GRPC_PORT
+
+    port = port or GATEWAY_GRPC_PORT
+    logging.basicConfig(level=LOG_LEVEL)
     server = grpc.server(
         options=[("grpc.max_receive_message_length", 64 * 1024 * 1024)]
     )

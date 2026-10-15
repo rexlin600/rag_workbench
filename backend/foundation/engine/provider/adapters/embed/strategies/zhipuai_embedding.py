@@ -4,7 +4,6 @@
 使用官方 zai-sdk: https://github.com/bigmodel-dev/sdk
 """
 
-import os
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -18,6 +17,10 @@ from requests.exceptions import (
 from urllib3.exceptions import SSLError as URLLib3SSLError
 
 from foundation.engine.provider.adapters.embed.base import BaseEmbeddingStrategy
+from foundation.infra.settings.gateway import (
+    EMBED_MAX_RETRIES_ZHIPUAI,
+    EMBED_REQUEST_TIMEOUT_ZHIPUAI,
+)
 from foundation.utils.tokenizer_util import count_tokens
 
 
@@ -32,8 +35,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
         try:
             from zai import ZhipuAiClient
             self.ZhipuAiClient = ZhipuAiClient
-            # R2 决策 #12：凭据优先链（credential_id → api_key_cipher →
-            # api_key_env → provider 默认 ZHIPUAI_API_KEY），不再直接 os.getenv
+            # 凭据库唯一合法密钥源（credential_id → ai_credentials 实时解密）
             from foundation.engine.provider.credentials import resolve_runtime_api_key
 
             api_key = resolve_runtime_api_key({"provider": "zhipu", **(model_config or {})})
@@ -43,7 +45,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
                     request_timeout = float(
                         model_config.get(
                             "request_timeout",
-                            os.getenv("EMBED_REQUEST_TIMEOUT_ZHIPUAI", "30"),
+                            EMBED_REQUEST_TIMEOUT_ZHIPUAI,
                         )
                     )
                     # 重试由本策略统一处理，禁用 SDK 内层重试，避免 4×4 的
@@ -57,7 +59,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
                     self.logger.warning("API Key 为空字符串")
             else:
                 self.logger.warning(
-                    "未能解析 API Key（凭据链未命中且环境变量 ZHIPUAI_API_KEY 未设置）"
+                    "未能解析 API Key：请在凭据库创建凭据并绑定到本配置（唯一合法密钥源）"
                 )
         except ImportError:
             self.logger.error("未安装 zai-sdk 库，无法使用智谱 AI 嵌入策略")
@@ -67,7 +69,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
         self.max_retries = int(
             model_config.get(
                 "max_retries",
-                os.getenv("EMBED_MAX_RETRIES_ZHIPUAI", "3"),
+                EMBED_MAX_RETRIES_ZHIPUAI,
             )
         )
         self.retry_delay = 1  # 初始延迟（秒）
@@ -198,8 +200,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
         """
         if not self.client:
             raise RuntimeError(
-                "智谱 AI 客户端未初始化，请设置环境变量：\n"
-                "  - ZHIPUAI_API_KEY"
+                "智谱 AI 客户端未初始化：请绑定凭据库凭据（credential_id）"
             )
 
         last_error = None
@@ -278,8 +279,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
         """
         if not self.client:
             raise RuntimeError(
-                "智谱 AI 客户端未初始化，请设置环境变量：\n"
-                "  - ZHIPUAI_API_KEY"
+                "智谱 AI 客户端未初始化：请绑定凭据库凭据（credential_id）"
             )
 
         batch_num = batch_index + 1
@@ -370,8 +370,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
         """
         if not self.client:
             raise RuntimeError(
-                "智谱 AI 客户端未初始化，请设置环境变量：\n"
-                "  - ZHIPUAI_API_KEY"
+                "智谱 AI 客户端未初始化：请绑定凭据库凭据（credential_id）"
             )
 
         if not texts:
@@ -416,8 +415,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
         """子批粒度流式嵌入：token-aware 切分 + 并发 + 乱序到达推进度。"""
         if not self.client:
             raise RuntimeError(
-                "智谱 AI 客户端未初始化，请设置环境变量：\n"
-                "  - ZHIPUAI_API_KEY"
+                "智谱 AI 客户端未初始化：请绑定凭据库凭据（credential_id）"
             )
 
         if not texts:

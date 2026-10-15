@@ -26,6 +26,9 @@ logger = logging.getLogger(__name__)
 # 当前线程正在执行的流水线任务ID：runner 线程入口设置，
 # register_artifact_safely 读取它把产物登记回填到对应占位行
 current_job_id: ContextVar[str | None] = ContextVar("pipeline_job_id", default=None)
+# 当前任务的知识库归属（job_params.knowledge_base_id）：runner 线程入口设置，
+# 产物登记据此写 kb_id 归属列（知识库文档/分块精确计数的数据源）
+current_kb_id: ContextVar[int | None] = ContextVar("pipeline_kb_id", default=None)
 
 # 阶段 → metadata 行内阶段信息键 / 下游阶段
 STAGE_INFO_KEY = {
@@ -93,18 +96,19 @@ def register_artifact_safely(
     session 为 None 时跳过（产物照常落盘，等待启动回填补登记）。
     当前线程带有任务上下文（current_job_id）且存在 processing 占位行时，
     优先把产物字段回填到占位行（列表页"处理中"记录转为完成态）；
-    无占位行时退回普通登记。
+    无占位行时退回普通登记。kb_id 归属取当前任务上下文（current_kb_id）。
     """
     if session is None:
         return
     try:
         service = ArtifactRegistryService(session)
         job_id = current_job_id.get()
+        kb_id = current_kb_id.get()
         if job_id and service.complete_placeholder(
-            job_id, stage, metadata, file_path, upstream_artifact_id
+            job_id, stage, metadata, file_path, upstream_artifact_id, kb_id=kb_id
         ):
             return
-        service.register(stage, metadata, file_path, upstream_artifact_id)
+        service.register(stage, metadata, file_path, upstream_artifact_id, kb_id=kb_id)
     except Exception as exc:
         try:
             session.rollback()
@@ -115,16 +119,45 @@ def register_artifact_safely(
         )
 
 
+def attribute_doc_lineage_safely(file_path: str | Path, kb_id: int | None) -> int:
+    """store 入库成功后的归属回填入口：失败只告警（自建会话）。
+
+    把入库文件（embed 产物）对应 doc 系谱的全部登记行打上 kb_id——
+    load/chunk/embed 任务通常不携带 KB 上下文，入库动作才是文档
+    真正进入知识库的时刻。返回回填行数。
+    """
+    if not kb_id:
+        return 0
+    from foundation.infra.database import get_sync_db
+
+    sync_db = get_sync_db()
+    try:
+        return ArtifactRegistryService(sync_db).attribute_doc_lineage(file_path, int(kb_id))
+    except Exception as exc:
+        try:
+            sync_db.rollback()
+        except Exception:
+            pass
+        logger.warning(
+            "[产物登记] KB 归属回填失败 kb_id=%s path=%s 错误=%s", kb_id, file_path, exc
+        )
+        return 0
+    finally:
+        sync_db.close()
+
+
 def insert_processing_placeholder_safely(
     stage: str,
     job_id: str,
     label: str = "",
     stage_params: dict | None = None,
+    kb_id: int | None = None,
 ) -> None:
     """
     任务提交时插入 processing 占位行（自建会话）。
 
     占位行 doc_id/file_path 为空、artifact_id 用 pending:{job_id} 哨兵；
+    kb_id 归属随占位行落库（完成回填时原地保留）；
     失败只告警——任务照常执行，完成登记走 register 回退路径。
     """
     from foundation.infra.database import get_sync_db
@@ -132,7 +165,7 @@ def insert_processing_placeholder_safely(
     sync_db = get_sync_db()
     try:
         ArtifactRegistryService(sync_db).insert_processing_placeholder(
-            stage, job_id, label, stage_params
+            stage, job_id, label, stage_params, kb_id=kb_id
         )
     except Exception as exc:
         try:
@@ -194,6 +227,46 @@ def backfill_artifacts_from_dirs(dirs: dict[str, Path] | None = None) -> int:
     sync_db = get_sync_db()
     try:
         return ArtifactRegistryService(sync_db).backfill_dirs(dirs)
+    finally:
+        sync_db.close()
+
+
+def backfill_kb_attribution() -> int:
+    """
+    存量归属回填：按历史 store 任务记录补 kb_id（幂等，启动时调用）。
+
+    资源绑定改造前的 store 任务无 knowledge_base_id，对应产物保持无归属。
+    按任务时间升序回放（后入库覆盖先入库，与线上回填语义一致）。
+    """
+    from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
+    from foundation.infra.database import get_sync_db
+
+    sync_db = get_sync_db()
+    attributed = 0
+    try:
+        rows = sync_db.execute(
+            select(JobRow)
+            .where(JobRow.job_type == "store", JobRow.status == "done")
+            .order_by(JobRow.created_at, JobRow.id)
+        ).scalars().all()
+        registry = ArtifactRegistryService(sync_db)
+        for row in rows:
+            params = row.params or {}
+            kb_id = params.get("knowledge_base_id")
+            file_path = params.get("file_path")
+            if not kb_id or not file_path:
+                continue
+            try:
+                attributed += registry.attribute_doc_lineage(str(file_path), int(kb_id))
+            except Exception as exc:
+                logger.warning(
+                    "[产物登记] 存量归属回填单条失败 job=%s kb=%s 错误=%s",
+                    row.id, kb_id, exc,
+                )
+                sync_db.rollback()
+        if attributed:
+            logger.info("[产物登记] 存量 KB 归属回填完成 行数=%d", attributed)
+        return attributed
     finally:
         sync_db.close()
 
@@ -327,12 +400,14 @@ class ArtifactRegistryService:
         metadata: dict,
         file_path: Path,
         upstream_artifact_id: str | None = None,
+        kb_id: int | None = None,
     ) -> PipelineArtifact:
         """
         产物写盘成功后登记（按 artifact_id / file_path 幂等 upsert）
 
         stage: load / chunk / embed
         metadata: 产物文件 metadata 行完整内容（含阶段摘要）
+        kb_id: 归属知识库；提供时写入（幂等重登不清洗既有归属）
         """
         artifact_id = str(metadata.get("id") or "")
         doc_id = str(metadata.get("doc_id") or "")
@@ -351,6 +426,8 @@ class ArtifactRegistryService:
             self.session.add(row)
 
         self._apply_metadata(row, stage, metadata, file_path, upstream_artifact_id)
+        if kb_id is not None:
+            row.kb_id = int(kb_id)
         row.status = "completed"
         row.error_message = None
 
@@ -365,6 +442,7 @@ class ArtifactRegistryService:
         job_id: str,
         label: str = "",
         stage_params: dict | None = None,
+        kb_id: int | None = None,
     ) -> PipelineArtifact:
         """插入 processing 占位行（任务提交时立即可见于列表页）"""
         row = PipelineArtifact(
@@ -374,6 +452,7 @@ class ArtifactRegistryService:
             stage_params=stage_params,
             status="processing",
             job_id=job_id,
+            kb_id=int(kb_id) if kb_id is not None else None,
         )
         self.session.add(row)
         self.session.commit()
@@ -386,6 +465,7 @@ class ArtifactRegistryService:
         metadata: dict,
         file_path: Path,
         upstream_artifact_id: str | None = None,
+        kb_id: int | None = None,
     ) -> bool:
         """
         任务完成后回填占位行。返回是否原地回填；False 时调用方走 register 兜底。
@@ -395,6 +475,7 @@ class ArtifactRegistryService:
           返回 False 由 register 更新既有行。
         - 占位行不存在（提交时插入失败/已被删除）→ 返回 False，由 register
           兜底登记，产物不因占位行缺失而失去列表可见性。
+        - kb_id 提供时补写（占位行插入失败后 register 兜底路径的归属对齐）。
         """
         placeholder = self.session.execute(
             select(PipelineArtifact).where(
@@ -418,6 +499,8 @@ class ArtifactRegistryService:
             return False
 
         self._apply_metadata(placeholder, stage, metadata, file_path, upstream_artifact_id)
+        if kb_id is not None:
+            placeholder.kb_id = int(kb_id)
         placeholder.status = "completed"
         placeholder.error_message = None
         self.session.commit()
@@ -434,6 +517,30 @@ class ArtifactRegistryService:
                 PipelineArtifact.status == "processing",
             )
             .values(status="failed", error_message=error_message[:2000])
+        )
+        self.session.commit()
+        return int(result.rowcount or 0)
+
+    # ---------- KB 归属 ----------
+
+    def attribute_doc_lineage(self, file_path: str | Path, kb_id: int) -> int:
+        """
+        按入库文件定位 doc 系谱，把同 doc_id 的全部登记行打上 kb_id。
+
+        store 任务入库成功后调用：embed 产物文件 → doc_id → 全系谱归属。
+        幂等（重复调用写同值）；返回更新行数；文件无登记行返回 0。
+        """
+        from sqlalchemy import update
+
+        row = self.session.execute(
+            select(PipelineArtifact).where(PipelineArtifact.file_path == str(file_path))
+        ).scalars().first()
+        if row is None or not row.doc_id:
+            return 0
+        result = self.session.execute(
+            update(PipelineArtifact)
+            .where(PipelineArtifact.doc_id == row.doc_id)
+            .values(kb_id=int(kb_id))
         )
         self.session.commit()
         return int(result.rowcount or 0)

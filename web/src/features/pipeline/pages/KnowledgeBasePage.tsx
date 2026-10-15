@@ -1,17 +1,14 @@
 import { Link, useNavigate, useParams } from 'react-router'
-import { useQueryClient } from '@tanstack/react-query'
-import { toast } from 'sonner'
 import {
   ArrowRight,
   ChevronLeft,
-  Download,
+  Cpu,
   Eye,
   FileText,
   History,
   Layers,
   Moon,
   Network,
-  Pencil,
   Plus,
   RefreshCw,
   Sun,
@@ -19,27 +16,28 @@ import {
   Upload,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { DocumentStatus, VectorCollectionView } from '@/api/generated/model'
+import type { DocumentStatus } from '@/api/generated/model'
 import {
-  getListVectorCollectionsQueryKey,
-  useCreateVectorCollection,
-  useDeleteVectorCollection,
+  useListKnowledgeBases,
   useListPipelineDocuments,
   useListPipelineJobs,
-  useListVectorCollections,
 } from '@/api/generated/pipeline/pipeline'
 import { useTheme } from '@/app/layout/ThemeProvider'
+import { apiErrorMessage } from '@/lib/apiError'
 import { formatDate } from '@/lib/format'
+import { DEFAULT_PAGE_SIZE } from '@/lib/pagination'
 import { cn } from '@/lib/utils'
 import { PipelineDeleteDocDialog } from '@/features/pipeline/components/PipelineDeleteDocDialog'
 import { PipelineExtChip, PipelineStatusCell } from '@/features/pipeline/components/PipelineDocStatus'
 import { PipelineJobTable } from '@/features/pipeline/components/PipelineJobTable'
 import { PipelinePager } from '@/features/pipeline/components/PipelinePager'
 import { PipelineRerunDrawer } from '@/features/pipeline/components/PipelineRerunDrawer'
-import { PipelineDialog, PipelineDropdown } from '@/features/pipeline/components/PipelineShell'
 import { PipelineUploadDrawer } from '@/features/pipeline/components/PipelineUploadDrawer'
 import { useJobPolling } from '@/features/pipeline/hooks/useJobPolling'
 import { usePipelineVectorTarget } from '@/features/pipeline/hooks/usePipelineVectorTarget'
+import {
+  KnowledgeBaseLightCreateDialog,
+} from '@/features/pipeline/components/KnowledgeBaseRuntime'
 import {
   LIFECYCLE_TABS,
   asDocuments,
@@ -50,23 +48,20 @@ import {
 import '@/features/pipeline/pipeline.css'
 
 
-/** LibraryRef → ref_key（provider::db::collection；空 provider/db 收敛为内置 pgvector）。 */
-const DEFAULT_REF = { provider: '', db: 'default' }
+/** LibraryRef → ref_key（provider::db::collection）。 */
 function refKeyOf(r: { provider?: string; db?: string; collection: string }): string {
   return `${r.provider ?? ''}::${r.db ?? ''}::${r.collection}`
 }
 
 /** 知识库页（原型 knowledge-base.html 两态）：
- * 态 1 /pipeline/libraries —— 库卡片网格（vector collection 为主键，12/页）；
+ * 态 1 /pipeline/libraries —— 逻辑知识库卡片网格；
  * 态 2 /pipeline/libraries/:id —— 库内文档分页表格（16/页，R5 到达态 + 瞬时执行中覆盖）。
  *
- * 契约口径（contract-first，迭代 3 联调校准）：
- * - 「知识库」= vector collection；态 1 经 useListVectorCollections 取列表，
- *   provider/db 由 /vector/stores 首个实例解析（兜底 milvus/default）。
- * - :id 传 ref_key（provider::db::collection，契约 R2 LibraryRef 组合标识）；
- *   文档列表按 provider/db/collection 三 query 服务端过滤（16/页服务端分页）。
- * - 卡片统计（文档/分块/实体）契约无 per-collection 聚合端点，前端按
- *   DocumentStatus.collection 聚合最近 100 条文档。 */
+ * 契约口径：
+ * - 列表只以 knowledge_bases 为业务主键；Collection 是知识库运行时的物理资产，
+ *   不在此页单独展示，避免同一资产被重复计数或把 GraphRAG 派生 Collection 误认为知识库。
+ * - 兼容历史直链的 :id 仍使用 ref_key（provider::db::collection）；该页只承担存量
+ *   文档处理入口，provider/db 只用于上传时定位实际物理资源。 */
 export function Component() {
   const { id } = useParams()
   return (
@@ -79,85 +74,9 @@ export function Component() {
 /* ================= 态 1 · 知识库卡片网格 ================= */
 
 function LibraryListView() {
-  const navigate = useNavigate()
-  const queryClient = useQueryClient()
   const { theme, toggle } = useTheme()
-  const { provider, db } = usePipelineVectorTarget()
 
-  const [page, setPage] = useState(1)
-  const pageSize = 12
-  const collections = useListVectorCollections(provider, db, { page, size: pageSize })
-  const items = collections.data?.data?.items ?? []
-  const total = collections.data?.data?.total ?? 0
-
-  // 卡片统计：按 collection 名称聚合文档（契约无聚合端点）
-  const docs = useListPipelineDocuments({ page: 1, size: 100 })
-  const stats = new Map<string, { docs: number; chunks: number; entities: number }>()
-  for (const doc of docs.data?.data?.items ?? []) {
-    if (!doc.collection) continue
-    const s = stats.get(doc.collection) ?? { docs: 0, chunks: 0, entities: 0 }
-    s.docs += 1
-    s.chunks += doc.chunk_count
-    s.entities += doc.entity_count
-    stats.set(doc.collection, s)
-  }
-
-  const refreshList = () => {
-    void queryClient.invalidateQueries({ queryKey: getListVectorCollectionsQueryKey(provider, db) })
-  }
-
-  /* 新建 */
   const [createOpen, setCreateOpen] = useState(false)
-  const createMutation = useCreateVectorCollection()
-
-  /* 重命名：契约无集合更新端点 → 仅更新本地缓存（toast 说明） */
-  const [renaming, setRenaming] = useState<string | null>(null)
-
-  const commitRename = (oldName: string, nextName: string) => {
-    setRenaming(null)
-    const name = nextName.trim()
-    if (!name || name === oldName) return
-    queryClient.setQueryData(
-      getListVectorCollectionsQueryKey(provider, db, { page, size: pageSize }),
-      (prev: { data?: { items?: VectorCollectionView[] } } | undefined) => {
-        if (!prev?.data) return prev
-        return {
-          ...prev,
-          data: {
-            ...prev.data,
-            items: (prev.data.items ?? []).map((c) => (c.name === oldName ? { ...c, name } : c)),
-          },
-        }
-      },
-    )
-    toast.info(`已重命名：${name}（本地生效 · 契约 v0.2 暂无集合重命名接口，刷新后还原）`)
-  }
-
-  /* 删除 */
-  const [deleteTarget, setDeleteTarget] = useState<VectorCollectionView | null>(null)
-  const deleteMutation = useDeleteVectorCollection()
-
-  const exportCsv = () => {
-    const rows = [
-      ['name', 'description', 'dimension', 'metric_type', 'provider', 'db'],
-      ...items.map((c) => [
-        c.name,
-        c.description ?? '',
-        String(c.dimension),
-        c.metric_type ?? '',
-        c.provider ?? provider,
-        c.db ?? db,
-      ]),
-    ]
-    const csv = rows.map((r) => r.map((v) => `"${v.replaceAll('"', '""')}"`).join(',')).join('\n')
-    const blob = new Blob([`\ufeff${csv}`], { type: 'text/csv;charset=utf-8' })
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = 'kb-export.csv'
-    a.click()
-    a.remove()
-    toast.success(`知识库清单已导出 → kb-export.csv（${items.length} 个）`)
-  }
 
   return (
     <>
@@ -183,282 +102,16 @@ function LibraryListView() {
       </header>
 
       <main className="content">
-        <section>
-          <div className="kb-grid">
-            {items.map((c) => {
-              const s = stats.get(c.name)
-              return (
-                <article
-                  className="card kb-card"
-                  key={c.name}
-                  title={`进入 ${c.name}`}
-                  onClick={(e) => {
-                    if (
-                      e.target instanceof Element &&
-                      e.target.closest("button, a, .dropdown, [contenteditable='true']")
-                    )
-                      return
-                    navigate(`/pipeline/libraries/${encodeURIComponent(c.name)}`)
-                  }}
-                >
-                  <div className="card-b">
-                    <div className="spread">
-                      <h3
-                        className="truncate"
-                        contentEditable={renaming === c.name}
-                        suppressContentEditableWarning
-                        onBlur={(e) => commitRename(c.name, e.currentTarget.textContent ?? '')}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault()
-                            e.currentTarget.blur()
-                          }
-                          if (e.key === 'Escape') e.currentTarget.blur()
-                        }}
-                      >
-                        {c.name}
-                      </h3>
-                      <span className="badge ok">
-                        <span className="dot" />
-                        已就绪
-                      </span>
-                    </div>
-                    <div className="mini">
-                      <span>
-                        <FileText className="ic-sm ic" />
-                        文档<b className="num">{s?.docs ?? 0}</b>
-                      </span>
-                      <span>
-                        <Layers className="ic-sm ic" />
-                        分块<b className="num">{(s?.chunks ?? 0).toLocaleString()}</b>
-                      </span>
-                      <span>
-                        <Network className="ic-sm ic" />
-                        实体<b className="num">{(s?.entities ?? 0).toLocaleString()}</b>
-                      </span>
-                    </div>
-                  </div>
-                  <div className="kb-foot">
-                    <button
-                      className="btn sm kb-enter"
-                      onClick={() => navigate(`/pipeline/libraries/${encodeURIComponent(c.name)}`)}
-                    >
-                      <ArrowRight className="ic-sm ic" />
-                      进入文档
-                    </button>
-                    <span className="flex1" />
-                    <PipelineDropdown
-                      button={<span aria-hidden>···</span>}
-                      items={[
-                        {
-                          key: 'rename',
-                          label: '重命名',
-                          icon: <Pencil className="ic-sm ic" />,
-                          onSelect: () => setRenaming(c.name),
-                        },
-                        {
-                          key: 'export',
-                          label: '导出清单',
-                          icon: <Download className="ic-sm ic" />,
-                          onSelect: exportCsv,
-                        },
-                        {
-                          key: 'del',
-                          label: '删除知识库',
-                          icon: <Trash2 className="ic-sm ic" />,
-                          danger: true,
-                          sepBefore: true,
-                          onSelect: () => setDeleteTarget(c),
-                        },
-                      ]}
-                    />
-                  </div>
-                </article>
-              )
-            })}
-            {items.length === 0 && !collections.isLoading && (
-              <div className="empty" style={{ gridColumn: '1 / -1' }}>
-                <div className="e-t">暂无知识库</div>
-                <p>点击右上角「新建知识库」创建第一个 collection，随后上传文档开始加工</p>
-              </div>
-            )}
-          </div>
-
-          <PipelinePager page={page} size={pageSize} total={total} onPage={setPage} />
-        </section>
+        <LogicalKnowledgeBaseSection onCreateClick={() => setCreateOpen(true)} />
       </main>
 
-      {/* 新建知识库 */}
-      <CreateLibraryDialog
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        onSubmit={(data) =>
-          createMutation.mutate(
-            { provider, db, data },
-            {
-              onSuccess: (res) => {
-                toast.success(`已创建知识库：${res.data.name} · 可通过「更多操作 → 重命名」改名`)
-                setCreateOpen(false)
-                refreshList()
-              },
-            },
-          )
-        }
-        submitting={createMutation.isPending}
-      />
+      {/* 新建知识库（资源绑定改造：轻量创建，自动绑定工作区推荐运行时） */}
+      <KnowledgeBaseLightCreateDialog open={createOpen} onOpenChange={setCreateOpen} />
 
-      {/* 删除知识库（危险确认） */}
-      <PipelineDialog
-        open={deleteTarget != null}
-        onClose={() => setDeleteTarget(null)}
-        title="删除知识库"
-        icon={<Trash2 className="ic-lg" style={{ color: 'var(--destructive)' }} />}
-        footer={
-          <>
-            <button className="btn" onClick={() => setDeleteTarget(null)}>
-              取消
-            </button>
-            <button
-              className="btn danger"
-              disabled={deleteMutation.isPending}
-              onClick={() => {
-                if (!deleteTarget) return
-                deleteMutation.mutate(
-                  { provider, db, name: deleteTarget.name },
-                  {
-                    onSuccess: () => {
-                      toast.success(`已删除知识库：${deleteTarget.name}`)
-                      setDeleteTarget(null)
-                      refreshList()
-                    },
-                  },
-                )
-              }}
-            >
-              <Trash2 className="ic-sm ic" />
-              确认删除
-            </button>
-          </>
-        }
-      >
-        <p style={{ color: 'var(--foreground)' }}>
-          将删除知识库 <b>{deleteTarget?.name}</b>（collection 及其向量数据）。此操作不可撤销，已入库文档的产出物需另行在文档列表清理。
-        </p>
-      </PipelineDialog>
     </>
   )
 }
 
-function CreateLibraryDialog({
-  open,
-  onClose,
-  onSubmit,
-  submitting,
-}: {
-  open: boolean
-  onClose: () => void
-  onSubmit: (data: {
-    name: string
-    description?: string | null
-    dimension: number
-    metric_type?: string
-    embedding_model?: string
-  }) => void
-  submitting?: boolean
-}) {
-  const [name, setName] = useState('')
-  const [description, setDescription] = useState('')
-  const [dimension, setDimension] = useState(1024)
-  const [metric, setMetric] = useState('COSINE')
-  const valid = /^[a-zA-Z0-9_-]{3,32}$/.test(name)
-
-  return (
-    <PipelineDialog
-      open={open}
-      onClose={onClose}
-      title="新建知识库"
-      icon={<Plus className="ic-lg" style={{ color: 'var(--primary)' }} />}
-      footer={
-        <>
-          <button className="btn" onClick={onClose}>
-            取消
-          </button>
-          <button
-            className="btn primary"
-            disabled={!valid || submitting}
-            onClick={() =>
-              onSubmit({
-                name,
-                description: description || null,
-                dimension,
-                metric_type: metric,
-                embedding_model: 'bge-m3',
-              })
-            }
-          >
-            <Plus className="ic-sm ic" />
-            创建
-          </button>
-        </>
-      }
-    >
-      <div className="field">
-        <label className="label" htmlFor="kb-name">
-          名称<span className="req">*</span>
-        </label>
-        <input
-          id="kb-name"
-          className={cn('input mono', name.length > 0 && !valid && 'err')}
-          value={name}
-          placeholder="如 kb_prod"
-          onChange={(e) => setName(e.target.value)}
-        />
-        <span className="help">3-32 位字母 / 数字 / 下划线 / 中划线（collection 命名契约）</span>
-      </div>
-      <div className="form-2col">
-        <div className="field">
-          <label className="label" htmlFor="kb-dim">
-            向量维度
-          </label>
-          <input
-            id="kb-dim"
-            className="input"
-            type="number"
-            value={dimension}
-            onChange={(e) => setDimension(Number(e.target.value) || 0)}
-          />
-        </div>
-        <div className="field">
-          <label className="label" htmlFor="kb-metric">
-            度量类型
-          </label>
-          <select
-            id="kb-metric"
-            className="select"
-            value={metric}
-            onChange={(e) => setMetric(e.target.value)}
-          >
-            <option>COSINE</option>
-            <option>IP</option>
-            <option>L2</option>
-          </select>
-        </div>
-      </div>
-      <div className="field">
-        <label className="label" htmlFor="kb-desc">
-          描述
-        </label>
-        <input
-          id="kb-desc"
-          className="input"
-          value={description}
-          placeholder="可选"
-          onChange={(e) => setDescription(e.target.value)}
-        />
-      </div>
-    </PipelineDialog>
-  )
-}
 
 /* ================= 态 2 · 库内文档分页表格 ================= */
 
@@ -466,24 +119,29 @@ function LibraryDocsView({ libId }: { libId: string }) {
   const navigate = useNavigate()
   const { theme, toggle } = useTheme()
 
-  // 态 2 :id = ref_key（provider::db::collection）；旧 collection-only 链接兜底为内置 pgvector
+  // 态 2 :id = ref_key（provider::db::collection）；旧 collection-only / 缺
+  // provider·db 的链接回落到当前解析的向量库实例（不再用 ''/'default' 猜测值）
+  const { provider: resolvedProvider, db: resolvedDb } = usePipelineVectorTarget()
   const rawKey = decodeURIComponent(libId)
   const parts = rawKey.split('::')
-  const [refProvider, refDb, refCollection] =
-    parts.length === 3 ? parts : ([DEFAULT_REF.provider, DEFAULT_REF.db, rawKey] as const)
+  const legacy = parts.length !== 3 || !parts[0] || !parts[1]
+  const refProvider = legacy ? resolvedProvider : parts[0]
+  const refDb = legacy ? resolvedDb : parts[1]
+  const refCollection = parts.length === 3 ? parts[2] : rawKey
   const libraryName = refCollection
 
   const [filter, setFilter] = useState<LifecycleFilter>('all')
   const [page, setPage] = useState(1)
-  const pageSize = 16
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
 
   /* 瞬时进度轮询（1s→10s 退避 + 页面隐藏暂停）：
    * activeFlag 由上一帧数据推导（useEffect 回写），refetchInterval 随之联动。 */
   const [activeFlag, setActiveFlag] = useState(false)
   const poll = useJobPolling(activeFlag)
 
+  // 文档列表仅按 collection 服务端过滤（provider 命名漂移容错，见文件头契约口径）
   const docsQuery = useListPipelineDocuments(
-    { page, size: pageSize, provider: refProvider, db: refDb, collection: refCollection },
+    { page, size: pageSize, collection: refCollection },
     { query: { refetchInterval: poll } },
   )
   const allDocs = asDocuments(docsQuery.data?.data?.items as unknown[] | undefined)
@@ -638,7 +296,21 @@ function LibraryDocsView({ libId }: { libId: string }) {
                     </td>
                   </tr>
                 ))}
-                {visible.length === 0 && !docsQuery.isLoading && (
+                {docsQuery.isError && (
+                  <tr>
+                    <td colSpan={8}>
+                      <div className="empty">
+                        <div className="e-t">文档列表加载失败</div>
+                        <p>{apiErrorMessage(docsQuery.error)}</p>
+                        <button className="btn sm" onClick={() => void docsQuery.refetch()}>
+                          <RefreshCw className="ic-sm ic" />
+                          重试
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                )}
+                {!docsQuery.isError && visible.length === 0 && !docsQuery.isLoading && (
                   <tr>
                     <td colSpan={8}>
                       <div className="empty">
@@ -657,6 +329,7 @@ function LibraryDocsView({ libId }: { libId: string }) {
             size={pageSize}
             total={docsTotal}
             onPage={setPage}
+            onSize={(s) => { setPageSize(s); setPage(1) }}
             info={`每页 ${pageSize} · 共 ${docsTotal} 个`}
           />
         </section>
@@ -695,5 +368,106 @@ function LibraryDocsView({ libId }: { libId: string }) {
         doc={deleteDoc}
       />
     </>
+  )
+}
+
+
+/** 逻辑知识库区（资源绑定改造）：每张卡 = knowledge_bases 行——
+ * 加工运行时（嵌入模型/向量存储实例）、图谱运行时（未启用显示「未配置」）、
+ * 数据资产概要。连接实例仅显示业务名称，不展示 host/密码等连接细节。 */
+function LogicalKnowledgeBaseSection({ onCreateClick }: { onCreateClick: () => void }) {
+  const navigate = useNavigate()
+  const knowledgeBases = useListKnowledgeBases()
+  const rows = knowledgeBases.data?.data ?? []
+
+  if (knowledgeBases.isLoading) {
+    return (
+      <section>
+        <div className="card"><div className="card-b">加载逻辑知识库…</div></div>
+      </section>
+    )
+  }
+  return (
+    <section>
+      <div className="spread" style={{ marginBottom: 8 }}>
+        <h2 style={{ fontSize: 15, fontWeight: 600 }}>逻辑知识库（运行时绑定）</h2>
+      </div>
+      <div className="kb-grid">
+        {rows.map((kb) => (
+          <article
+            className="card kb-card"
+            key={kb.id}
+            onClick={(e) => {
+              if (e.target instanceof Element && e.target.closest('button, a, .dropdown')) return
+              navigate(`/pipeline/kb/${kb.id}`)
+            }}
+          >
+            <div className="card-b">
+              <div className="spread">
+                <h3 className="truncate">{kb.name}</h3>
+                <span className={kb.status === 'ready' ? 'badge ok' : 'badge'}>
+                  <span className="dot" />
+                  {kb.status === 'ready' ? '就绪' : kb.status === 'provisioning' ? '资源准备中' : kb.status}
+                </span>
+              </div>
+              <div className="mini">
+                <span>
+                  <FileText className="ic-sm ic" />
+                  文档<b className="num">{kb.document_count}</b>
+                </span>
+                <span>
+                  <Layers className="ic-sm ic" />
+                  分块<b className="num">{(kb.chunk_count ?? 0).toLocaleString()}</b>
+                </span>
+                <span>
+                  <Cpu className="ic-sm ic" />
+                  {kb.ingest_runtime_name ?? '未绑定运行时'}
+                </span>
+              </div>
+              <div className="mini">
+                <span>嵌入 {kb.ingest_embedding_model ?? '—'}</span>
+                <span>向量库 {kb.ingest_vector_store_name ?? '—'}</span>
+              </div>
+              <div className="mini">
+                <span>
+                  <Network className="ic-sm ic" />
+                  图谱 {kb.graph_runtime_name ? `${kb.graph_runtime_name}` : '未配置'}
+                </span>
+              </div>
+            </div>
+            <div className="kb-foot">
+              <button className="btn sm kb-enter" onClick={() => navigate(`/pipeline/kb/${kb.id}`)}>
+                <ArrowRight className="ic-sm ic" />
+                进入工作台
+              </button>
+            </div>
+          </article>
+        ))}
+        {knowledgeBases.isError ? (
+          <div className="empty kb-grid-message">
+            <div className="e-t">知识库列表加载失败</div>
+            <p>{apiErrorMessage(knowledgeBases.error)}</p>
+            <button className="btn sm" onClick={() => void knowledgeBases.refetch()}>
+              <RefreshCw className="ic-sm ic" />
+              重试
+            </button>
+          </div>
+        ) : null}
+        {!knowledgeBases.isError && rows.length === 0 ? (
+          <div className="empty kb-grid-message">
+            <div className="e-t">暂无逻辑知识库</div>
+            <p>新建知识库后，会绑定工作区推荐的数据加工运行时；首次导入时再创建 Collection。</p>
+          </div>
+        ) : null}
+        <article className="card kb-card kb-card-new" onClick={onCreateClick}>
+          <div className="card-b" style={{ display: 'grid', placeItems: 'center', minHeight: 140 }}>
+            <button className="btn ghost">
+              <Plus className="ic-sm ic" />
+              新建逻辑知识库
+            </button>
+          </div>
+        </article>
+      </div>
+    </section>
   )
 }

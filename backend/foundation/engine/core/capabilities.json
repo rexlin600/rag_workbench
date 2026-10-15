@@ -112,7 +112,6 @@
     "openrouter": "OPENROUTER_API_KEY",
     "requesty": "REQUESTY_API_KEY",
     "qiniu": "QINIU_API_KEY",
-    "gpustack": "GPUSTACK_API_KEY",
-    "litellm": "LITELLM_API_KEY"
+    "gpustack": "GPUSTACK_API_KEY"
   }
 }

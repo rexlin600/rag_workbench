@@ -1,8 +1,8 @@
 """厂商档案 sync_provider_profile（同步数据，系统选厂商的唯一数据源）。
 
-种子 = 现 providers.json + 26 SVG；icon 列存 SVG 文件名，接口经
-``GET /models/providers`` 提供展示信息；api_base 等参数在选择厂商后
-由页面自动带出。
+种子 = 现 providers.json + 35 SVG（icons/，全厂商覆盖 + 搜索类 brave/searxng）；
+icon 列存 SVG 文件名，图标经 ``GET /models/providers/{id}/icon`` 出图
+（未知厂商回退 generic.svg）；api_base 等参数在选择厂商后由页面自动带出。
 """
 
 from datetime import datetime
@@ -27,7 +27,13 @@ class ProviderProfile(SQLModel, table=True):
     env_keys: list[str] | None = Field(
         default=None, sa_column=Column(JSONB), description="密钥环境变量名列表"
     )
-    npm_pkg: str | None = Field(default=None, max_length=128, description="SDK 包名（LiteLLM 口径）")
+    npm_pkg: str | None = Field(default=None, max_length=128, description="SDK 包名")
+    capabilities: list[str] | None = Field(
+        default=None,
+        sa_column=Column(JSONB),
+        description="厂商能力声明: llm|embedding|rerank|vector|websearch"
+        "（= model_types 推导 ∪ providers.json capabilities 显式补充；绑定兼容性的唯一规则来源）",
+    )
     icon: str | None = Field(default=None, max_length=128, description="SVG 图标名")
     brand_color: str | None = Field(default=None, max_length=16, description="品牌色")
     provider_profile: dict[str, Any] | None = Field(

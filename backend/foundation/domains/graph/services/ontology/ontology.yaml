@@ -16,7 +16,7 @@
 #   4. 时间只把「可复用时间段」节点化（时期），精确时间走属性。
 #
 # 设计依据：Neo4j POLE+O / Microsoft GraphRAG（关系不枚举 + prompt-tune）/
-#           LightRAG（few-shot + 描述）/ create-context-graph（ontology description）。
+#           社区实践（few-shot + 描述）/ create-context-graph（ontology description）。
 # =============================================================================
 version: "2.0"
 

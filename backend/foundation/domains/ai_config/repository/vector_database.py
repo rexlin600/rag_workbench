@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 # 连接配置中的 provider 是底层引擎归属；请求侧可能使用托管服务品牌。
 # Zilliz 的检索协议/能力与 Milvus 共用，不能因展示名称大小写或品牌别名而
-# 丢失 cfg_vector_database.hybrid_support，进而静默退化为纯向量。
+# 丢失 ai_vector_databases.hybrid_support，进而静默退化为纯向量。
 _PROVIDER_ENGINE_ALIASES = {"zilliz": "milvus"}
 
 

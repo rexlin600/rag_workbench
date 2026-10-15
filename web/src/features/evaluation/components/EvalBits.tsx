@@ -4,6 +4,7 @@
 import { type ReactNode } from 'react'
 import { CheckCircle2, Info, LoaderCircle, TriangleAlert, XCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { PAGE_SIZE_OPTIONS } from '@/lib/pagination'
 import {
   Dialog,
   DialogContent,
@@ -68,21 +69,22 @@ export function EvalStatusBadge({ status }: { status: string | null | undefined 
   )
 }
 
-/* ---------------- 分页器（每页 select · 共 N 条 · shadcn Pagination 页码窗口 + 省略号） ---------------- */
+/* ---------------- 分页器（每页 select · 共 N 条 · shadcn Pagination 页码窗口 + 省略号；底脚右下对齐） ---------------- */
 export function EvalPager({
   page,
   size,
   total,
   onPage,
   onSize,
-  sizeOptions = [20, 50, 100],
+  sizeOptions = PAGE_SIZE_OPTIONS,
 }: {
   page: number
   size: number
   total: number
   onPage: (p: number) => void
+  /** 传入则展示每页条数选择（缺省为固定 size、不渲染选择器）。 */
   onSize?: (s: number) => void
-  sizeOptions?: number[]
+  sizeOptions?: readonly number[]
 }) {
   const pages = Math.max(1, Math.ceil(total / size))
   let visible: number[]
@@ -101,21 +103,25 @@ export function EvalPager({
   const linkCls =
     'size-[28px] min-w-[30px] border px-2 font-mono text-[12.5px] disabled:pointer-events-none disabled:opacity-45'
   return (
-    <Pagination className="pager mx-0 mt-3.5 mb-0.5 w-auto flex-wrap" aria-label="分页">
+    <Pagination className="pager justify-end mx-0 mt-3.5 mb-0.5 w-auto flex-wrap" aria-label="分页">
       <span className="info mr-2.5 flex items-center gap-1 text-xs text-muted-foreground">
         每页
-        <Select value={String(size)} onValueChange={(v) => onSize?.(Number(v))}>
-          <SelectTrigger className="h-[26px] w-[62px] px-1.5 text-xs" aria-label="每页行数">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {sizeOptions.map((s) => (
-              <SelectItem key={s} value={String(s)}>
-                {s}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        {onSize ? (
+          <Select value={String(size)} onValueChange={(v) => onSize(Number(v))}>
+            <SelectTrigger className="h-[26px] w-[62px] px-1.5 text-xs" aria-label="每页行数">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {sizeOptions.map((s) => (
+                <SelectItem key={s} value={String(s)}>
+                  {s}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : (
+          <span className="num">{size}</span>
+        )}
         · 共 <span className="num">{total}</span> 条
       </span>
       <PaginationContent>
@@ -227,6 +233,8 @@ export function EvalDialog({
   title,
   icon,
   badge,
+  wide,
+  xwide,
   footer,
   children,
 }: {
@@ -235,6 +243,10 @@ export function EvalDialog({
   title: ReactNode
   icon?: ReactNode
   badge?: ReactNode
+  /** 宽版（760px）：题目编辑等需要更大渲染空间的表单。 */
+  wide?: boolean
+  /** 超宽版（920px）：逐题详情左右分栏（正文 + 命中分块侧栏）。 */
+  xwide?: boolean
   footer?: ReactNode
   children: ReactNode
 }) {
@@ -243,14 +255,23 @@ export function EvalDialog({
       <DialogContent
         showCloseButton={false}
         aria-label={typeof title === 'string' ? title : '弹窗'}
-        className="top-[14vh] left-1/2 translate-x-[-50%] translate-y-0 rounded-[10px] border border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(520px,92vw)]"
+        className={cn(
+          'top-[14vh] left-1/2 translate-x-[-50%] translate-y-0 rounded-[10px] border border-border bg-card p-0 text-card-foreground shadow-pop',
+          // 限高 + 头/底固定、正文滚动：长内容（逐题答案/命中分块）不再溢出视口被裁切
+          'max-h-[80vh] grid-rows-[auto_minmax(0,1fr)_auto]',
+          xwide
+            ? 'sm:max-w-[min(920px,94vw)]'
+            : wide
+              ? 'sm:max-w-[min(760px,94vw)]'
+              : 'sm:max-w-[min(520px,92vw)]',
+        )}
       >
         <DialogHeader className="dialog-h flex items-center gap-2.5 px-[18px] pt-3.5 pr-12">
           {icon}
           <DialogTitle className="text-[15px]">{title}</DialogTitle>
           {badge}
         </DialogHeader>
-        <div className="dialog-b px-[18px] pb-1 pt-3 text-[13.5px] text-muted-foreground">{children}</div>
+        <div className="dialog-b min-h-0 overflow-y-auto px-[18px] pb-1 pt-3 text-[13.5px] text-muted-foreground">{children}</div>
         {footer ? <div className="dialog-f flex justify-end gap-2 px-[18px] py-3.5">{footer}</div> : null}
       </DialogContent>
     </Dialog>

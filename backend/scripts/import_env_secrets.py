@@ -8,7 +8,7 @@
 同时回填：
 - ``model_key`` = provider + "/" + model_name（目录引用键，未入目录时保持可空，
   由目录同步/人工绑定补齐）
-- ``NEO4J_*`` → ``cfg_graph_store``（首次建 default 连接行）
+- ``NEO4J_*`` → ``ai_graph_stores``（首次建 default 连接行）
 
 用法::
 
@@ -45,7 +45,7 @@ async def main(dry_run: bool) -> int:
     missing_env: list[tuple[str, int, str]] = []
 
     async with AsyncSessionLocal() as session:
-        for table in ("cfg_llm_config", "cfg_embedding_config", "cfg_rerank_config"):
+        for table in ("ai_llm_configs", "ai_embedding_configs", "ai_rerank_configs"):
             rows = (
                 await session.execute(
                     text(
@@ -79,7 +79,7 @@ async def main(dry_run: bool) -> int:
         if not dry_run:
             await session.commit()
 
-    # NEO4J_* → cfg_graph_store（M3）
+    # NEO4J_* → ai_graph_stores（M3）
     neo4j_uri = os.environ.get("NEO4J_URI", "").strip()
     neo4j_user = os.environ.get("NEO4J_USER", "").strip()
     neo4j_password = os.environ.get("NEO4J_PASSWORD", "").strip()
@@ -88,13 +88,13 @@ async def main(dry_run: bool) -> int:
     if neo4j_uri:
         async with AsyncSessionLocal() as session:
             exists = (
-                await session.execute(text("SELECT 1 FROM public.cfg_graph_store LIMIT 1"))
+                await session.execute(text("SELECT 1 FROM public.ai_graph_stores LIMIT 1"))
             ).fetchone()
             if not exists:
                 if not dry_run:
                     await session.execute(
                         text(
-                            'INSERT INTO public.cfg_graph_store (name, uri, "user", password_cipher, database, is_default, deleted_flag) '
+                            'INSERT INTO public.ai_graph_stores (name, uri, "user", password_cipher, database, is_default, deleted_flag) '
                             "VALUES ('default', :uri, :user, :cipher, :database, true, false)"
                         ),
                         {
@@ -113,7 +113,7 @@ async def main(dry_run: bool) -> int:
         print(f"{mode}环境变量缺失（跳过，不算失败）: {len(missing_env)} 行")
         for table, rid, env_name in missing_env[:20]:
             print(f"  - {table}#{rid} 缺 {env_name}")
-    print(f"{mode}cfg_graph_store 种子: {'写入' if graph_store_done else '跳过（无 NEO4J_URI 或已存在）'}")
+    print(f"{mode}ai_graph_stores 种子: {'写入' if graph_store_done else '跳过（无 NEO4J_URI 或已存在）'}")
     return 0
 
 

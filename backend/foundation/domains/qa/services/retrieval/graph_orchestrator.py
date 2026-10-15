@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -31,6 +30,10 @@ from foundation.domains.qa.services.retrieval.graph_source_enrich import (
     build_source_store,
 )
 from foundation.domains.qa.services.retrieval.search_service import create_embed_fn
+from foundation.infra.settings.retrieval import (
+    graph_global_total_timeout_seconds,
+    graph_local_total_timeout_seconds,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -222,7 +225,7 @@ async def run_graph_paths(
         await recorder.start("graph_retrieve", "正在执行图检索")
         try:
             async with asyncio.timeout(
-                float(os.getenv("GRAPH_LOCAL_TOTAL_TIMEOUT_SECONDS", "45"))
+                graph_local_total_timeout_seconds()
             ):
                 # 源文回捞用的向量库策略（按 embedding_id 反查文档集合；
                 # 装配失败返回 None → 富化跳过，不影响图检索本身）。
@@ -294,7 +297,7 @@ async def run_graph_paths(
         await recorder.start("graph_global", "正在执行全局图检索")
         try:
             async with asyncio.timeout(
-                float(os.getenv("GRAPH_GLOBAL_TOTAL_TIMEOUT_SECONDS", "60"))
+                graph_global_total_timeout_seconds()
             ):
                 global_embed_fn = await _ensure_graph_embed_fn()
                 keyword_service = await _build_keyword_service(session, resolved)

@@ -383,9 +383,21 @@ async def test_preset_resolution_and_model_override(
         "/qa/presets",
         json={
             "name": "图检索模版",
+            "intent_config": {
+                "llm_config_id": 1,
+                "prompt_template_id": 2,
+                "llm_parameters": {"temperature": 0.1},
+            },
+            "planner_config": {
+                "enabled": True,
+                "llm_config_id": 1,
+                "prompt_template_id": 4,
+                "llm_parameters": {"temperature": 0.2},
+                "max_query_chars": 1200,
+            },
             "retrieval_config": {
                 "retrieve_n": 60,
-                "top_k": 6,
+                "top_k": 10,
                 "similarity_threshold": 0.4,
                 "retrieval_mode": "graph",
                 "enable_rerank": False,
@@ -426,6 +438,8 @@ async def test_preset_resolution_and_model_override(
     assert request.retrieval_overrides["retrieval_mode"] == "graph"
     assert request.retrieval_overrides["enable_parent_context"] is True
     assert request.retrieval_mode == "graph"
+    assert request.agent_intent_config["prompt_template_id"] == 2
+    assert request.agent_planner_config["max_query_chars"] == 1200
 
 
 # ── 停止语义（服务级直测：断开 / 取消 → canceled 持久化） ────────────────────
@@ -534,3 +548,40 @@ async def test_stream_persists_canceled_on_task_cancellation(
     assistant = next(m for m in messages if m.role == "assistant")
     assert assistant.status == "canceled"
     assert assistant.content.startswith("开头")
+
+
+# ── 资源绑定改造：knowledge_base_ids 检索单元路径 ────────────────────────────
+
+
+async def test_resolve_target_from_knowledge_base_ids(
+    db_session, seed_active_config, seed_knowledge_base
+):
+    """knowledge_base_ids → 每库独立检索单元 + 主单元物理参数回填。"""
+    from foundation.domains.qa.schemas.workspace.answer import QaAnswerRequest
+    from foundation.domains.qa.services.qa_answer_service import resolve_answer_target
+
+    payload = QaAnswerRequest(question="KB 问答", knowledge_base_ids=[seed_knowledge_base])
+    target = await resolve_answer_target(db_session, payload)
+    assert target.knowledge_base_ids == [seed_knowledge_base]
+    assert len(target.retrieval_units) == 1
+    unit = target.retrieval_units[0]
+    assert unit.knowledge_base_id == seed_knowledge_base
+    assert unit.vector_store_id is not None
+    assert unit.graph_store_id is not None
+    assert unit.collection_name == "qa_docs"
+    assert unit.embedding_model == "embedding-2"
+    # 主单元物理参数回填旧引擎字段（单库等价旧行为）
+    assert target.collection_name == "qa_docs"
+    assert target.vector_db_name == "qa_db"
+    # 快照可用于追溯
+    assert unit.runtime_snapshot["resources"]["vector_store_id"] == unit.vector_store_id
+
+
+async def test_resolve_target_kb_missing_raises(db_session, seed_active_config):
+    from foundation.domains.qa.schemas.workspace.answer import QaAnswerRequest
+    from foundation.domains.qa.services.qa_answer_service import resolve_answer_target
+    from foundation.domains.qa.services.qa_workspace_errors import QaInvalidRequestError
+
+    payload = QaAnswerRequest(question="缺失库", knowledge_base_ids=[99999])
+    with pytest.raises(QaInvalidRequestError, match="不可用"):
+        await resolve_answer_target(db_session, payload)

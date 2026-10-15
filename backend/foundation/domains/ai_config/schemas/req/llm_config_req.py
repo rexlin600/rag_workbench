@@ -1,8 +1,6 @@
 from typing import Any
 
-from pydantic import field_validator, model_validator
 from sqlmodel import Field, SQLModel
-from typing_extensions import Self
 
 from foundation.domains.ai_config.schemas.dto.llm_config_dto import LLMConfigBase
 
@@ -10,31 +8,14 @@ from foundation.domains.ai_config.schemas.dto.llm_config_dto import LLMConfigBas
 class LLMConfigCreate(LLMConfigBase):
     """创建LLM配置的请求模型"""
 
-    @model_validator(mode="after")
-    def api_key_env_required(self) -> Self:
-        """field_validator 在字段缺失（请求体未包含该 key）时不触发；
-        model_validator(after) 在完整模型组装后运行，能捕获 None 默认值。"""
-        v = self.api_key_env
-        if not v or not v.strip():
-            raise ValueError(
-                "api_key_env 不能为空：运行时通过该环境变量名解析 API 凭证，缺失将导致所有调用失败"
-            )
-        self.api_key_env = v.strip()
-        return self
+    credential_id: int | None = Field(
+        default=None,
+        description="绑定凭据 ID（ai_credentials.id；需鉴权厂商必选，本地/免鉴权可空）",
+    )
 
 
 class LLMConfigUpdate(SQLModel):
     """更新LLM配置的请求模型"""
-
-    @field_validator("api_key_env")
-    @classmethod
-    def api_key_env_not_blank(cls, v: str | None) -> str | None:
-        """PATCH 语义下 None 表示不修改该字段；若显式传入则不允许为空字符串。"""
-        if v is not None and not v.strip():
-            raise ValueError(
-                "api_key_env 不能为空字符串：若不需要更新该字段请省略，若指定则必须为有效的环境变量名"
-            )
-        return v.strip() if v is not None else None
 
     provider: str | None = Field(default=None, max_length=64, description="供应商标识")
     provider_display_name: str | None = Field(default=None, max_length=128, description="供应商显示名称")
@@ -43,7 +24,6 @@ class LLMConfigUpdate(SQLModel):
     model_type: str | None = Field(default=None, max_length=32, description="模型类型")
     description: str | None = Field(default=None, description="模型描述信息")
     base_url: str | None = Field(default=None, max_length=512, description="API 基础地址")
-    api_key_env: str | None = Field(default=None, max_length=64, description="API Key 环境变量名")
     api_version: str | None = Field(default=None, max_length=64, description="API 版本")
     region: str | None = Field(default=None, max_length=64, description="区域/机房")
     auth_type: str | None = Field(default=None, max_length=32, description="认证方式")
@@ -58,6 +38,10 @@ class LLMConfigUpdate(SQLModel):
     provider_extra: dict[str, Any] | None = Field(default=None, description="厂商私有 body 字段")
     extra_headers: dict[str, str] | None = Field(default=None, description="厂商私有 HTTP 请求头")
     is_enabled: bool | None = Field(default=None, description="模型是否启用")
+    credential_id: int | None = Field(
+        default=None,
+        description="绑定凭据 ID（ai_credentials.id；None=保持/未绑定）",
+    )
 
 
 class LLMConfigTestRequest(SQLModel):

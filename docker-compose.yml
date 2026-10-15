@@ -8,8 +8,20 @@ services:
     image: pgvector/pgvector:pg18
     container_name: rag-postgres
     restart: unless-stopped
-    # 库内 naive 时间戳统一北京时间口径（与应用层 datetime.now() 一致）
-    command: ["postgres", "-c", "timezone=Asia/Shanghai"]
+    # 库内 naive 时间戳统一北京时间口径（与应用层 datetime.now() 一致）；
+    # max_connections=200：后端三进程（API/eval_runner/ingest）各持全局 async+sync
+    # 池，eval_runner 评测运行另有 30+20 专属池，满载合计约 145，默认 100 会触发
+    # "sorry, too many clients already"；
+    # idle_in_transaction_session_timeout=15min：QA prepare 等读事务若卡死在
+    # 外部调用上会无限期持有连接并锁住启动迁移 DDL，超时兜底强杀
+    command:
+      - postgres
+      - -c
+      - timezone=Asia/Shanghai
+      - -c
+      - max_connections=200
+      - -c
+      - idle_in_transaction_session_timeout=15min
     environment:
       POSTGRES_USER: ${DB_USER:-postgres}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-123456}

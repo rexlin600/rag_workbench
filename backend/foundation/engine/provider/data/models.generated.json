@@ -743,9 +743,27 @@
     "name": "Qwen3.7 Text Embedding",
     "type": "Embedding",
     "dimension": 1024,
-    "source": "https://help.aliyun.com/zh/model-studio/embedding",
+    "dimensions": [
+     2560,
+     2048,
+     1536,
+     1024,
+     768,
+     512,
+     256
+    ],
+    "source": "https://help.aliyun.com/zh/model-studio/model-pricing",
     "compat": {
      "max_batch_size": 20
+    },
+    "context_window": 131072,
+    "input": [
+     "text"
+    ],
+    "cost": {
+     "input": 0.5,
+     "output": 0,
+     "currency": "CNY"
     }
    },
    {
@@ -753,9 +771,24 @@
     "name": "Qwen3.7 Text Embedding Flash",
     "type": "Embedding",
     "dimension": 1024,
-    "source": "https://help.aliyun.com/zh/model-studio/embedding",
+    "dimensions": [
+     1024,
+     768,
+     512,
+     256
+    ],
+    "source": "https://help.aliyun.com/zh/model-studio/model-pricing",
     "compat": {
      "max_batch_size": 20
+    },
+    "context_window": 131072,
+    "input": [
+     "text"
+    ],
+    "cost": {
+     "input": 0.125,
+     "output": 0,
+     "currency": "CNY"
     }
    },
    {
@@ -763,20 +796,54 @@
     "name": "Tongyi text-embedding-v4",
     "type": "Embedding",
     "dimension": 1024,
-    "source": "https://help.aliyun.com/zh/model-studio/embedding",
+    "dimensions": [
+     2048,
+     1536,
+     1024,
+     768,
+     512,
+     256,
+     128,
+     64
+    ],
+    "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
     "compat": {
      "max_batch_size": 10
-    }
+    },
+    "cost": {
+     "input": 0.07,
+     "output": 0
+    },
+    "context_window": 8192,
+    "input": [
+     "text"
+    ]
    },
    {
     "id": "text-embedding-v3",
     "name": "Tongyi text-embedding-v3",
     "type": "Embedding",
     "dimension": 1024,
-    "source": "https://help.aliyun.com/zh/model-studio/embedding",
+    "dimensions": [
+     1024,
+     768,
+     512,
+     256,
+     128,
+     64
+    ],
+    "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
     "compat": {
      "max_batch_size": 10
-    }
+    },
+    "cost": {
+     "input": 0.07,
+     "output": 0
+    },
+    "context_window": 8192,
+    "input": [
+     "text"
+    ]
    },
    {
     "name": "text-embedding-v2 (fixed 1536 dimensions)",
@@ -803,11 +870,20 @@
     "name": "Tongyi Embedding Vision Plus",
     "type": "Embedding",
     "dimension": 1152,
-    "source": "https://help.aliyun.com/zh/model-studio/multimodal-embedding-api-reference",
+    "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
     "compat": {
      "api": "dashscope-embeddings",
      "dimensions_field": ""
-    }
+    },
+    "cost": {
+     "input": 0.09,
+     "output": 0
+    },
+    "context_window": 1024,
+    "input": [
+     "text",
+     "image"
+    ]
    },
    {
     "name": "tongyi-embedding-vision-flash (fixed 768 dimensions)",
@@ -867,24 +943,44 @@
     "id": "qwen3-rerank",
     "name": "Qwen3 Rerank",
     "type": "Rerank",
-    "source": "https://help.aliyun.com/zh/model-studio/text-rerank-api"
+    "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+    "cost": {
+     "input": 0.1,
+     "output": 0
+    },
+    "context_window": 4000,
+    "input": [
+     "text"
+    ]
    },
    {
     "id": "gte-rerank-v2",
     "name": "GTE Rerank v2",
     "type": "Rerank",
-    "source": "https://help.aliyun.com/zh/model-studio/text-rerank-api"
+    "source": "https://help.aliyun.com/zh/model-studio/model-pricing",
+    "context_window": 4000,
+    "input": [
+     "text"
+    ],
+    "cost": {
+     "input": 0.8,
+     "output": 0,
+     "currency": "CNY"
+    }
    },
    {
     "id": "qwen3-asr-flash",
     "name": "Qwen3 ASR Flash",
     "type": "ASR",
-    "source": "https://help.aliyun.com/zh/model-studio/qwen-asr-api-reference",
+    "source": "https://www.alibabacloud.com/help/en/model-studio/asr-model",
     "compat": {
      "api": "openai-chat-audio",
      "max_encoded_bytes": 10485760,
      "language_param": "asr_options"
-    }
+    },
+    "input": [
+     "audio"
+    ]
    },
    {
     "name": "Other Alibaba recognition models (not callable with the audio in the request)",
@@ -1954,9 +2050,15 @@
      "text"
     ],
     "context_window": 32000,
-    "source": "https://cloud.tencent.com/document/product/1729/104753",
+    "source": "https://cloud.tencent.com/document/product/1759/104197",
     "thinking_levels": {
      "off": null
+    },
+    "max_output_tokens": 65536,
+    "cost": {
+     "input": 1,
+     "output": 4,
+     "currency": "CNY"
     }
    },
    {
@@ -1969,9 +2071,14 @@
     ],
     "context_window": 28000,
     "max_output_tokens": 20000,
-    "source": "https://cloud.tencent.com/document/product/1729/104753",
+    "source": "https://cloud.tencent.com/document/product/1729/97731",
     "thinking_levels": {
      "off": null
+    },
+    "cost": {
+     "input": 3,
+     "output": 9,
+     "currency": "CNY"
     }
    },
    {
@@ -1998,7 +2105,12 @@
     ],
     "context_window": 224000,
     "max_output_tokens": 32000,
-    "source": "https://cloud.tencent.com/document/product/1729/104753"
+    "source": "https://cloud.tencent.com/document/product/1729/97731",
+    "cost": {
+     "input": 0.5,
+     "output": 2,
+     "currency": "CNY"
+    }
    },
    {
     "id": "hunyuan-2.0-thinking-20251109",
@@ -2007,7 +2119,14 @@
     "input": [
      "text"
     ],
-    "source": "https://cloud.tencent.com/document/product/1729/127293"
+    "source": "https://cloud.tencent.com/document/product/1759/104197",
+    "context_window": 131072,
+    "max_output_tokens": 65536,
+    "cost": {
+     "input": 1,
+     "output": 4,
+     "currency": "CNY"
+    }
    },
    {
     "id": "hunyuan-2.0-instruct-20251111",
@@ -2016,7 +2135,14 @@
     "input": [
      "text"
     ],
-    "source": "https://cloud.tencent.com/document/product/1729/127293"
+    "source": "https://cloud.tencent.com/document/product/1759/104197",
+    "context_window": 131072,
+    "max_output_tokens": 16384,
+    "cost": {
+     "input": 0.8,
+     "output": 2,
+     "currency": "CNY"
+    }
    },
    {
     "id": "hunyuan-vision-1.5-instruct",
@@ -2028,7 +2154,12 @@
     ],
     "context_window": 24000,
     "max_output_tokens": 16000,
-    "source": "https://cloud.tencent.com/document/product/1729/104753"
+    "source": "https://cloud.tencent.com/document/product/1729/97731",
+    "cost": {
+     "input": 3,
+     "output": 9,
+     "currency": "CNY"
+    }
    },
    {
     "id": "hunyuan-turbos-vision-video",
@@ -2041,7 +2172,12 @@
     ],
     "context_window": 24000,
     "max_output_tokens": 8000,
-    "source": "https://cloud.tencent.com/document/product/1729/104753"
+    "source": "https://cloud.tencent.com/document/product/1729/97731",
+    "cost": {
+     "input": 3,
+     "output": 9,
+     "currency": "CNY"
+    }
    },
    {
     "id": "hunyuan-turbos-vision",
@@ -2053,7 +2189,12 @@
     ],
     "context_window": 32000,
     "max_output_tokens": 8000,
-    "source": "https://cloud.tencent.com/document/product/1729/104753"
+    "source": "https://cloud.tencent.com/document/product/1729/97731",
+    "cost": {
+     "input": 3,
+     "output": 9,
+     "currency": "CNY"
+    }
    },
    {
     "id": "hunyuan-lite",
@@ -2075,7 +2216,16 @@
     "name": "Hunyuan Embedding",
     "type": "Embedding",
     "dimension": 1024,
-    "source": "https://cloud.tencent.com/document/product/1729/111007"
+    "source": "https://cloud.tencent.com/document/product/1729/97731",
+    "context_window": 1024,
+    "input": [
+     "text"
+    ],
+    "cost": {
+     "input": 0.7,
+     "output": 0.7,
+     "currency": "CNY"
+    }
    }
   ],
   "jina": [
@@ -2109,7 +2259,10 @@
     "type": "Embedding",
     "dimension": 1024,
     "context_window": 32768,
-    "source": "https://jina.ai/models/"
+    "source": "https://jina.ai/embeddings/",
+    "input": [
+     "text"
+    ]
    },
    {
     "id": "jina-embeddings-v5-text-nano",
@@ -2117,7 +2270,10 @@
     "type": "Embedding",
     "dimension": 768,
     "context_window": 8192,
-    "source": "https://jina.ai/models/"
+    "source": "https://jina.ai/embeddings/",
+    "input": [
+     "text"
+    ]
    },
    {
     "id": "jina-embeddings-v4",
@@ -2125,7 +2281,15 @@
     "type": "Embedding",
     "dimension": 2048,
     "context_window": 32768,
-    "source": "https://jina.ai/models/jina-embeddings-v4/"
+    "source": "https://jina.ai/embeddings/",
+    "cost": {
+     "input": 0,
+     "output": 0
+    },
+    "input": [
+     "text",
+     "image"
+    ]
    },
    {
     "id": "jina-embeddings-v3",
@@ -2133,7 +2297,10 @@
     "type": "Embedding",
     "dimension": 1024,
     "context_window": 8192,
-    "source": "https://jina.ai/models/jina-embeddings-v3/"
+    "source": "https://jina.ai/embeddings/",
+    "input": [
+     "text"
+    ]
    },
    {
     "id": "jina-code-embeddings-1.5b",
@@ -2141,7 +2308,10 @@
     "type": "Embedding",
     "dimension": 1536,
     "context_window": 32768,
-    "source": "https://jina.ai/models/"
+    "source": "https://jina.ai/embeddings/",
+    "input": [
+     "text"
+    ]
    },
    {
     "id": "jina-code-embeddings-0.5b",
@@ -2149,38 +2319,53 @@
     "type": "Embedding",
     "dimension": 896,
     "context_window": 32768,
-    "source": "https://jina.ai/models/"
+    "source": "https://jina.ai/embeddings/",
+    "input": [
+     "text"
+    ]
    },
    {
     "id": "jina-reranker-v3.5",
     "name": "Jina Reranker v3.5",
     "type": "Rerank",
     "context_window": 131072,
-    "source": "https://jina.ai/reranker/"
+    "source": "https://jina.ai/reranker/",
+    "input": [
+     "text"
+    ]
    },
    {
     "id": "jina-reranker-v3",
     "name": "Jina Reranker v3",
     "type": "Rerank",
     "context_window": 131072,
-    "source": "https://jina.ai/models/jina-reranker-v3/"
+    "source": "https://jina.ai/reranker/",
+    "input": [
+     "text"
+    ]
    },
    {
     "id": "jina-reranker-m0",
     "name": "Jina Reranker m0 (multimodal)",
     "type": "Rerank",
     "context_window": 10000,
-    "source": "https://jina.ai/reranker/"
+    "source": "https://jina.ai/reranker/",
+    "input": [
+     "text",
+     "image"
+    ]
    },
    {
     "id": "jina-reranker-v2-base-multilingual",
     "name": "Jina Reranker v2 Base Multilingual",
     "type": "Rerank",
     "context_window": 1024,
-    "source": "https://jina.ai/reranker/"
+    "source": "https://jina.ai/reranker/",
+    "input": [
+     "text"
+    ]
    }
   ],
-  "litellm": [],
   "lkeap": [
    {
     "name": "DeepSeek R1 family (always-on reasoning)",
@@ -2212,7 +2397,12 @@
     ],
     "context_window": 131072,
     "max_output_tokens": 32768,
-    "source": "https://cloud.tencent.com/document/product/1772/115963"
+    "source": "https://cloud.tencent.com/document/buy-guide/1772/111126",
+    "cost": {
+     "input": 2,
+     "output": 3,
+     "currency": "CNY"
+    }
    },
    {
     "id": "deepseek-v3.1-terminus",
@@ -2223,7 +2413,12 @@
     ],
     "context_window": 131072,
     "max_output_tokens": 32768,
-    "source": "https://cloud.tencent.com/document/product/1772/115963"
+    "source": "https://cloud.tencent.com/document/buy-guide/1772/111126",
+    "cost": {
+     "input": 4,
+     "output": 12,
+     "currency": "CNY"
+    }
    },
    {
     "id": "deepseek-r1-0528",
@@ -2234,9 +2429,14 @@
     ],
     "context_window": 131072,
     "max_output_tokens": 16384,
-    "source": "https://cloud.tencent.com/document/product/1772/115963",
+    "source": "https://cloud.tencent.com/document/buy-guide/1772/111126",
     "thinking_levels": {
      "off": null
+    },
+    "cost": {
+     "input": 4,
+     "output": 16,
+     "currency": "CNY"
     }
    },
    {
@@ -2248,7 +2448,12 @@
     ],
     "context_window": 131072,
     "max_output_tokens": 16384,
-    "source": "https://cloud.tencent.com/document/product/1772/115963"
+    "source": "https://cloud.tencent.com/document/buy-guide/1772/111126",
+    "cost": {
+     "input": 2,
+     "output": 8,
+     "currency": "CNY"
+    }
    },
    {
     "id": "deepseek-r1",
@@ -2284,13 +2489,26 @@
     ],
     "context_window": 131072,
     "max_output_tokens": 32768,
-    "source": "https://cloud.tencent.com/document/product/1772/115963"
+    "source": "https://cloud.tencent.com/document/buy-guide/1772/111126",
+    "cost": {
+     "input": 4,
+     "output": 12,
+     "currency": "CNY"
+    }
    },
    {
     "id": "lke-reranker-base",
     "name": "LKE Reranker Base",
     "type": "Rerank",
-    "source": "https://cloud.tencent.com/document/product/1772/115339"
+    "source": "https://cloud.tencent.com/document/buy-guide/1772/111126",
+    "input": [
+     "text"
+    ],
+    "cost": {
+     "input": 0.1,
+     "output": 0,
+     "currency": "CNY"
+    }
    }
   ],
   "longcat": [
@@ -2411,7 +2629,10 @@
     "id": "mimo-v2.5-asr",
     "name": "MiMo V2.5 ASR",
     "type": "ASR",
-    "source": "https://mimo.mi.com/docs/en-US/quick-start/usage-guide/audio/Speech-Recognition"
+    "source": "https://mimo.mi.com/static/docs/quick-start/usage-guide/audio/Speech-Recognition.md",
+    "input": [
+     "audio"
+    ]
    }
   ],
   "minimax": [
@@ -2542,9 +2763,14 @@
     ],
     "context_window": 204800,
     "max_output_tokens": 131072,
-    "source": "https://platform.minimax.io/docs/guides/text-generation",
+    "source": "https://platform.minimax.io/docs/pricing/overview",
     "thinking_levels": {
      "off": null
+    },
+    "cost": {
+     "input": 0.6,
+     "output": 2.4,
+     "cache_read": 0.03
     }
    },
    {
@@ -2569,7 +2795,10 @@
     "id": "asr-1.0",
     "name": "MiniMax ASR 1.0",
     "type": "ASR",
-    "source": "https://platform.minimax.io/docs/api-reference/speech-to-text"
+    "source": "https://platform.minimax.io/docs/api-reference/speech-to-text.md",
+    "input": [
+     "audio"
+    ]
    }
   ],
   "modelscope": [
@@ -3375,19 +3604,31 @@
     "type": "Embedding",
     "dimension": 2048,
     "context_window": 4096,
-    "source": "https://docs.api.nvidia.com/nim/reference/nvidia-nemotron-3-embed-1b-infer"
+    "source": "https://build.nvidia.com/nvidia/nemotron-3-embed-1b",
+    "input": [
+     "text"
+    ]
    },
    {
     "id": "nvidia/llama-nemotron-rerank-vl-1b-v2",
     "name": "Llama Nemotron Rerank VL 1B v2",
     "type": "Rerank",
-    "source": "https://build.nvidia.com"
+    "source": "https://build.nvidia.com/nvidia/llama-nemotron-rerank-vl-1b-v2",
+    "context_window": 10240,
+    "input": [
+     "text",
+     "image"
+    ]
    },
    {
     "id": "nvidia/nv-rerankqa-mistral-4b-v3",
     "name": "NV-RerankQA Mistral 4B v3",
     "type": "Rerank",
-    "source": "https://build.nvidia.com"
+    "source": "https://build.nvidia.com/nvidia/nv-rerankqa-mistral-4b-v3",
+    "context_window": 512,
+    "input": [
+     "text"
+    ]
    }
   ],
   "openai": [
@@ -3934,7 +4175,10 @@
      "input": 0.02,
      "output": 0
     },
-    "source": "https://developers.openai.com/api/docs/models"
+    "source": "https://platform.openai.com/docs/guides/embeddings",
+    "input": [
+     "text"
+    ]
    },
    {
     "id": "text-embedding-3-large",
@@ -3946,34 +4190,60 @@
      "input": 0.13,
      "output": 0
     },
-    "source": "https://developers.openai.com/api/docs/models"
+    "source": "https://platform.openai.com/docs/guides/embeddings",
+    "input": [
+     "text"
+    ]
    },
    {
     "id": "whisper-1",
     "name": "Whisper",
     "type": "ASR",
-    "source": "https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create",
+    "source": "https://platform.openai.com/docs/models/whisper-1",
     "compat": {
      "response_format": "verbose_json"
-    }
+    },
+    "input": [
+     "audio"
+    ]
    },
    {
     "id": "gpt-transcribe",
     "name": "GPT Transcribe",
     "type": "ASR",
-    "source": "https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create"
+    "source": "https://platform.openai.com/docs/models/gpt-transcribe",
+    "input": [
+     "text",
+     "audio"
+    ]
    },
    {
     "id": "gpt-4o-transcribe",
     "name": "GPT-4o Transcribe",
     "type": "ASR",
-    "source": "https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create"
+    "source": "https://platform.openai.com/docs/pricing",
+    "cost": {
+     "input": 6.0,
+     "output": 10.0
+    },
+    "input": [
+     "text",
+     "audio"
+    ]
    },
    {
     "id": "gpt-4o-mini-transcribe",
     "name": "GPT-4o mini Transcribe",
     "type": "ASR",
-    "source": "https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create"
+    "source": "https://platform.openai.com/docs/pricing",
+    "cost": {
+     "input": 3.0,
+     "output": 5.0
+    },
+    "input": [
+     "text",
+     "audio"
+    ]
    },
    {
     "id": "text-embedding-ada-002",
@@ -3985,10 +4255,13 @@
      "input": 0.1,
      "output": 0
     },
-    "source": "https://developers.openai.com/api/docs/models",
+    "source": "https://platform.openai.com/docs/guides/embeddings",
     "compat": {
      "dimensions_field": ""
-    }
+    },
+    "input": [
+     "text"
+    ]
    }
   ],
   "openrouter": [
@@ -4389,7 +4662,12 @@
     ],
     "context_window": 128000,
     "max_output_tokens": 65536,
-    "source": "https://cloud.baidu.com/doc/qianfan-docs/s/Wm95lyynv"
+    "source": "https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya",
+    "cost": {
+     "input": 6,
+     "output": 24,
+     "currency": "CNY"
+    }
    },
    {
     "id": "ernie-4.5-turbo-128k",
@@ -4412,7 +4690,12 @@
     ],
     "context_window": 32000,
     "max_output_tokens": 12288,
-    "source": "https://cloud.baidu.com/doc/qianfan-docs/s/7m95lyy43"
+    "source": "https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya",
+    "cost": {
+     "input": 3,
+     "output": 9,
+     "currency": "CNY"
+    }
    },
    {
     "id": "ernie-x1-turbo-32k",
@@ -4447,30 +4730,65 @@
     "name": "Embedding-V1",
     "type": "Embedding",
     "dimension": 384,
-    "source": "https://cloud.baidu.com/doc/qianfan-api/s/Fm7u3ropn"
+    "source": "https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya",
+    "context_window": 384,
+    "input": [
+     "text"
+    ],
+    "cost": {
+     "input": 0.5,
+     "output": 0,
+     "currency": "CNY"
+    }
    },
    {
     "id": "bge-large-zh",
     "name": "BGE Large ZH",
     "type": "Embedding",
     "dimension": 1024,
-    "source": "https://cloud.baidu.com/doc/qianfan-api/s/Fm7u3ropn"
+    "source": "https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya",
+    "context_window": 512,
+    "input": [
+     "text"
+    ],
+    "cost": {
+     "input": 0.5,
+     "output": 0,
+     "currency": "CNY"
+    }
    },
    {
     "id": "tao-8k",
     "name": "Tao-8K",
     "type": "Embedding",
     "dimension": 1024,
-    "source": "https://cloud.baidu.com/doc/qianfan/s/rmh4stp0j",
+    "source": "https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya",
     "compat": {
      "max_batch_size": 1
+    },
+    "context_window": 8192,
+    "input": [
+     "text"
+    ],
+    "cost": {
+     "input": 0.5,
+     "output": 0,
+     "currency": "CNY"
     }
    },
    {
     "id": "bce-reranker-base",
     "name": "BCE Reranker Base",
     "type": "Rerank",
-    "source": "https://cloud.baidu.com/doc/qianfan-docs/s/7m95lyy43"
+    "source": "https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya",
+    "input": [
+     "text"
+    ],
+    "cost": {
+     "input": 0.5,
+     "output": 0,
+     "currency": "CNY"
+    }
    }
   ],
   "qiniu": [
@@ -4484,7 +4802,12 @@
     ],
     "context_window": 256000,
     "max_output_tokens": 64000,
-    "source": "https://www.qiniu.com/ai/models"
+    "source": "https://www.qiniu.com/ai/models",
+    "cost": {
+     "input": 1.2,
+     "output": 7.2,
+     "currency": "CNY"
+    }
    },
    {
     "id": "z-ai/glm-5",
@@ -4495,7 +4818,12 @@
     ],
     "context_window": 200000,
     "max_output_tokens": 128000,
-    "source": "https://www.qiniu.com/ai/models"
+    "source": "https://www.qiniu.com/ai/models",
+    "cost": {
+     "input": 4,
+     "output": 18,
+     "currency": "CNY"
+    }
    },
    {
     "id": "z-ai/glm-4.7",
@@ -4506,7 +4834,12 @@
     ],
     "context_window": 200000,
     "max_output_tokens": 200000,
-    "source": "https://api.qnaigc.com/v1/market/models"
+    "source": "https://www.qiniu.com/ai/models",
+    "cost": {
+     "input": 3.168,
+     "output": 12.528,
+     "currency": "CNY"
+    }
    },
    {
     "id": "minimax/minimax-m2.5",
@@ -4517,7 +4850,12 @@
     ],
     "context_window": 204800,
     "max_output_tokens": 128000,
-    "source": "https://www.qiniu.com/ai/models"
+    "source": "https://www.qiniu.com/ai/models",
+    "cost": {
+     "input": 2.1,
+     "output": 8.4,
+     "currency": "CNY"
+    }
    },
    {
     "id": "doubao-seed-2.0-pro",
@@ -4530,7 +4868,12 @@
     ],
     "context_window": 256000,
     "max_output_tokens": 128000,
-    "source": "https://www.qiniu.com/ai/models"
+    "source": "https://www.qiniu.com/ai/model/doubao-seed-2.0-pro",
+    "cost": {
+     "input": 3.2,
+     "output": 16,
+     "currency": "CNY"
+    }
    },
    {
     "id": "moonshotai/kimi-k2.5",
@@ -4543,7 +4886,12 @@
     ],
     "context_window": 256000,
     "max_output_tokens": 256000,
-    "source": "https://www.qiniu.com/ai/models"
+    "source": "https://www.qiniu.com/ai/models",
+    "cost": {
+     "input": 4,
+     "output": 21,
+     "currency": "CNY"
+    }
    },
    {
     "id": "xiaomi/mimo-v2-flash",
@@ -4570,7 +4918,13 @@
     ],
     "context_window": 128000,
     "max_output_tokens": 32000,
-    "source": "https://apidocs.qnaigc.com/397639742e0"
+    "source": "https://www.qiniu.com/ai/model/deepseek/deepseek-v3.2-251201",
+    "cost": {
+     "input": 2,
+     "output": 3,
+     "cache_read": 0.2,
+     "currency": "CNY"
+    }
    },
    {
     "id": "deepseek-r1",
@@ -4609,7 +4963,7 @@
     ],
     "context_window": 1050000,
     "max_output_tokens": 128000,
-    "source": "https://docs.requesty.ai/frameworks/openai",
+    "source": "https://router.requesty.ai/v1/models",
     "compat": {
      "supports_temperature": false
     },
@@ -4618,6 +4972,11 @@
      "minimal": "min",
      "xhigh": "xhigh",
      "max": "xhigh"
+    },
+    "cost": {
+     "input": 10,
+     "output": 50,
+     "cache_read": 1
     }
    },
    {
@@ -4630,7 +4989,7 @@
     ],
     "context_window": 1050000,
     "max_output_tokens": 128000,
-    "source": "https://docs.requesty.ai/frameworks/openai",
+    "source": "https://router.requesty.ai/v1/models",
     "compat": {
      "supports_temperature": false
     },
@@ -4639,6 +4998,11 @@
      "minimal": "min",
      "xhigh": "xhigh",
      "max": "xhigh"
+    },
+    "cost": {
+     "input": 5,
+     "output": 30,
+     "cache_read": 0.5
     }
    },
    {
@@ -4651,7 +5015,7 @@
     ],
     "context_window": 1050000,
     "max_output_tokens": 128000,
-    "source": "https://docs.requesty.ai/frameworks/openai",
+    "source": "https://router.requesty.ai/v1/models",
     "compat": {
      "supports_temperature": false
     },
@@ -4660,6 +5024,11 @@
      "minimal": "min",
      "xhigh": "xhigh",
      "max": "xhigh"
+    },
+    "cost": {
+     "input": 2.5,
+     "output": 15,
+     "cache_read": 0.25
     }
    },
    {
@@ -4672,12 +5041,17 @@
     ],
     "context_window": 1000000,
     "max_output_tokens": 128000,
-    "source": "https://docs.requesty.ai/frameworks/openai",
+    "source": "https://router.requesty.ai/v1/models",
     "thinking_levels": {
      "off": null,
      "minimal": "low",
      "xhigh": "xhigh",
      "max": "max"
+    },
+    "cost": {
+     "input": 5,
+     "output": 25,
+     "cache_read": 0.5
     }
    },
    {
@@ -4690,12 +5064,17 @@
     ],
     "context_window": 1000000,
     "max_output_tokens": 128000,
-    "source": "https://docs.requesty.ai/frameworks/openai",
+    "source": "https://router.requesty.ai/v1/models",
     "thinking_levels": {
      "off": null,
      "minimal": "low",
      "xhigh": "xhigh",
      "max": "max"
+    },
+    "cost": {
+     "input": 2,
+     "output": 10,
+     "cache_read": 0.2
     }
    },
    {
@@ -4710,12 +5089,17 @@
     ],
     "context_window": 1048576,
     "max_output_tokens": 65536,
-    "source": "https://docs.requesty.ai/frameworks/openai",
+    "source": "https://router.requesty.ai/v1/models",
     "thinking_levels": {
      "off": null,
      "minimal": "min",
      "xhigh": "high",
      "max": "high"
+    },
+    "cost": {
+     "input": 0.75,
+     "output": 3.75,
+     "cache_read": 0.075
     }
    },
    {
@@ -4730,12 +5114,17 @@
     ],
     "context_window": 1048576,
     "max_output_tokens": 65536,
-    "source": "https://docs.requesty.ai/frameworks/openai",
+    "source": "https://router.requesty.ai/v1/models",
     "thinking_levels": {
      "off": null,
      "minimal": "min",
      "xhigh": "high",
      "max": "high"
+    },
+    "cost": {
+     "input": 2,
+     "output": 12,
+     "cache_read": 0.2
     }
    },
    {
@@ -4750,12 +5139,17 @@
     ],
     "context_window": 1048576,
     "max_output_tokens": 65536,
-    "source": "https://docs.requesty.ai/frameworks/openai",
+    "source": "https://router.requesty.ai/v1/models",
     "thinking_levels": {
      "off": null,
      "minimal": "min",
      "xhigh": "high",
      "max": "high"
+    },
+    "cost": {
+     "input": 1.5,
+     "output": 7,
+     "cache_read": 0.15
     }
    },
    {
@@ -4767,7 +5161,12 @@
     ],
     "context_window": 1000000,
     "max_output_tokens": 131072,
-    "source": "https://docs.requesty.ai/frameworks/openai"
+    "source": "https://router.requesty.ai/v1/models",
+    "cost": {
+     "input": 1.32,
+     "output": 3.96,
+     "cache_read": 0.044
+    }
    },
    {
     "id": "zai/glm-5.2",
@@ -4778,7 +5177,12 @@
     ],
     "context_window": 1048576,
     "max_output_tokens": 131072,
-    "source": "https://docs.requesty.ai/frameworks/openai"
+    "source": "https://router.requesty.ai/v1/models",
+    "cost": {
+     "input": 1.4,
+     "output": 4.4,
+     "cache_read": 0.26
+    }
    },
    {
     "id": "moonshot/kimi-k3",
@@ -4791,19 +5195,32 @@
     ],
     "context_window": 1048576,
     "max_output_tokens": 262144,
-    "source": "https://docs.requesty.ai/frameworks/openai"
+    "source": "https://router.requesty.ai/v1/models",
+    "cost": {
+     "input": 3,
+     "output": 15,
+     "cache_read": 0.3
+    }
    },
    {
     "id": "openai/gpt-4o-transcribe",
     "name": "GPT-4o Transcribe",
     "type": "ASR",
-    "source": "https://docs.requesty.ai/api-reference/endpoint/audio-transcriptions-create"
+    "source": "https://requesty.ai/models",
+    "cost": {
+     "input": 2.5,
+     "output": 10
+    }
    },
    {
     "id": "openai/gpt-4o-mini-transcribe",
     "name": "GPT-4o mini Transcribe",
     "type": "ASR",
-    "source": "https://docs.requesty.ai/api-reference/endpoint/audio-transcriptions-create"
+    "source": "https://requesty.ai/models",
+    "cost": {
+     "input": 1.25,
+     "output": 5
+    }
    },
    {
     "id": "openai/whisper-1",
@@ -5136,55 +5553,112 @@
     "name": "BGE-M3",
     "type": "Embedding",
     "dimension": 1024,
-    "source": "https://api-docs.siliconflow.cn/docs/api/embeddings-post",
+    "source": "https://siliconflow.cn/pricing",
     "compat": {
      "dimensions_field": ""
-    }
+    },
+    "cost": {
+     "input": 0,
+     "output": 0
+    },
+    "context_window": 8192,
+    "input": [
+     "text"
+    ]
    },
    {
     "id": "Qwen/Qwen3-Embedding-8B",
     "name": "Qwen3 Embedding 8B",
     "type": "Embedding",
     "dimension": 4096,
-    "source": "https://api-docs.siliconflow.cn/docs/api/embeddings-post"
+    "source": "https://www.siliconflow.com/models",
+    "cost": {
+     "input": 0.04,
+     "output": 0
+    },
+    "context_window": 32768,
+    "input": [
+     "text"
+    ]
    },
    {
     "id": "Qwen/Qwen3-Embedding-4B",
     "name": "Qwen3 Embedding 4B",
     "type": "Embedding",
     "dimension": 2560,
-    "source": "https://api-docs.siliconflow.cn/docs/api/embeddings-post"
+    "source": "https://www.siliconflow.com/models",
+    "cost": {
+     "input": 0.02,
+     "output": 0
+    },
+    "context_window": 32768,
+    "input": [
+     "text"
+    ]
    },
    {
     "id": "Qwen/Qwen3-Embedding-0.6B",
     "name": "Qwen3 Embedding 0.6B",
     "type": "Embedding",
     "dimension": 1024,
-    "source": "https://api-docs.siliconflow.cn/docs/api/embeddings-post"
+    "source": "https://www.siliconflow.com/models",
+    "cost": {
+     "input": 0.01,
+     "output": 0
+    },
+    "context_window": 32768,
+    "input": [
+     "text"
+    ]
    },
    {
     "id": "BAAI/bge-reranker-v2-m3",
     "name": "BGE Reranker v2 M3",
     "type": "Rerank",
-    "source": "https://api-docs.siliconflow.cn/docs/api/rerank-post"
+    "source": "https://siliconflow.cn/pricing",
+    "cost": {
+     "input": 0,
+     "output": 0
+    },
+    "input": [
+     "text"
+    ]
    },
    {
     "id": "Qwen/Qwen3-Reranker-8B",
     "name": "Qwen3 Reranker 8B",
     "type": "Rerank",
-    "source": "https://api-docs.siliconflow.cn/docs/api/rerank-post"
+    "source": "https://www.siliconflow.com/models",
+    "cost": {
+     "input": 0.04,
+     "output": 0
+    },
+    "context_window": 32768,
+    "input": [
+     "text"
+    ]
    },
    {
     "id": "FunAudioLLM/SenseVoiceSmall",
     "name": "SenseVoice Small",
     "type": "ASR",
-    "source": "https://api-docs.siliconflow.cn/docs/api/audio-transcriptions-post"
+    "source": "https://siliconflow.cn/pricing",
+    "cost": {
+     "input": 0,
+     "output": 0
+    },
+    "input": [
+     "audio"
+    ]
    },
    {
     "id": "TeleAI/TeleSpeechASR",
     "name": "TeleSpeechASR",
     "type": "ASR",
-    "source": "https://api-docs.siliconflow.cn/docs/api/audio-transcriptions-post"
+    "source": "https://docs.siliconflow.com/en/api-reference/audio/create-audio-transcriptions.md",
+    "input": [
+     "audio"
+    ]
    }
   ],
   "volcengine": [
@@ -5199,7 +5673,13 @@
     ],
     "context_window": 1024000,
     "max_output_tokens": 256000,
-    "source": "https://docs.volcengine.com/docs/ark/model-list?lang=zh"
+    "source": "https://www.volcengine.com/docs/82379/1099320",
+    "cost": {
+     "input": 6,
+     "output": 30,
+     "cache_read": 1.2,
+     "currency": "CNY"
+    }
    },
    {
     "id": "doubao-seed-2-1-pro-260628",
@@ -5399,7 +5879,13 @@
     ],
     "context_window": 1000000,
     "max_output_tokens": 393216,
-    "source": "https://docs.volcengine.com/docs/ark/model-list?lang=zh"
+    "source": "https://www.volcengine.com/docs/82379/1099320",
+    "cost": {
+     "input": 2,
+     "output": 8,
+     "cache_read": 0.04,
+     "currency": "CNY"
+    }
    },
    {
     "id": "deepseek-v4-pro-ga-260813",
@@ -5503,26 +5989,56 @@
     "name": "Doubao Embedding Vision (251215)",
     "type": "Embedding",
     "dimension": 2048,
-    "source": "https://docs.volcengine.com/docs/ark/multimodal-vectorization-api?lang=zh"
+    "source": "https://www.volcengine.com/pricing?product=ark_bd",
+    "context_window": 131072,
+    "input": [
+     "text",
+     "image",
+     "video"
+    ],
+    "cost": {
+     "input": 0.7,
+     "output": 0,
+     "currency": "CNY"
+    }
    },
    {
     "id": "doubao-embedding-vision-250615",
     "name": "Doubao Embedding Vision",
     "type": "Embedding",
     "dimension": 2048,
-    "source": "https://docs.volcengine.com/docs/ark/multimodal-vectorization-api?lang=zh"
+    "source": "https://www.volcengine.com/pricing?product=ark_bd",
+    "context_window": 131072,
+    "input": [
+     "text",
+     "image",
+     "video"
+    ],
+    "cost": {
+     "input": 0.7,
+     "output": 0,
+     "currency": "CNY"
+    }
    },
    {
     "id": "doubao-seed-rerank",
     "name": "Doubao Seed Rerank",
     "type": "Rerank",
-    "source": "https://www.volcengine.com/docs/84313/1254474"
+    "source": "https://docs.volcengine.com/docs/vector_database_vikingdb/Rerank",
+    "input": [
+     "text",
+     "image",
+     "video"
+    ]
    },
    {
     "id": "base-multilingual-rerank",
     "name": "Base Multilingual Rerank",
     "type": "Rerank",
-    "source": "https://www.volcengine.com/docs/84313/1254474"
+    "source": "https://docs.volcengine.com/docs/vector_database_vikingdb/Rerank",
+    "input": [
+     "text"
+    ]
    }
   ],
   "zhipu": [
@@ -5760,9 +6276,24 @@
     "name": "Embedding-3",
     "type": "Embedding",
     "dimension": 2048,
-    "source": "https://docs.bigmodel.cn/api-reference/模型-api/文本嵌入",
+    "dimensions": [
+     2048,
+     1024,
+     512,
+     256
+    ],
+    "source": "https://docs.bigmodel.cn/cn/guide/start/pricing",
     "compat": {
      "max_batch_size": 64
+    },
+    "context_window": 8192,
+    "input": [
+     "text"
+    ],
+    "cost": {
+     "input": 0.5,
+     "output": 0,
+     "currency": "CNY"
     }
    },
    {
@@ -5770,22 +6301,48 @@
     "name": "Embedding-2",
     "type": "Embedding",
     "dimension": 1024,
-    "source": "https://docs.bigmodel.cn/api-reference/模型-api/文本嵌入",
+    "source": "https://docs.bigmodel.cn/cn/guide/start/pricing",
     "compat": {
      "dimensions_field": ""
+    },
+    "context_window": 8192,
+    "input": [
+     "text"
+    ],
+    "cost": {
+     "input": 0.5,
+     "output": 0,
+     "currency": "CNY"
     }
    },
    {
     "id": "rerank",
     "name": "Rerank",
     "type": "Rerank",
-    "source": "https://docs.bigmodel.cn/api-reference/模型-api/文本重排序"
+    "source": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+    "context_window": 4096,
+    "input": [
+     "text"
+    ],
+    "cost": {
+     "input": 0.8,
+     "output": 0,
+     "currency": "CNY"
+    }
    },
    {
     "id": "glm-asr-2512",
     "name": "GLM-ASR-2512 (at most 30 s per file)",
     "type": "ASR",
-    "source": "https://docs.bigmodel.cn/api-reference/模型-api/语音转文本"
+    "source": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+    "input": [
+     "audio"
+    ],
+    "cost": {
+     "input": 16,
+     "output": 0,
+     "currency": "CNY"
+    }
    }
   ]
  }

@@ -45,9 +45,12 @@ class EmbeddingConfigCreateReq(BaseModel):
     max_input_length: int | None = None
     tokenizer_path: str | None = None
     base_url: str | None = None
-    api_key_env: str | None = None
     model_config_extra: dict[str, Any] = {}
     is_enabled: bool = True
+    credential_id: int | None = Field(
+        default=None,
+        description="绑定凭据 ID（需鉴权厂商必选；本地/免鉴权可空）",
+    )
 
 
 class EmbeddingConfigView(BaseModel):
@@ -65,7 +68,6 @@ class EmbeddingConfigView(BaseModel):
     max_input_length: int | None = None
     tokenizer_path: str | None = None
     base_url: str | None = None
-    api_key_env: str | None = None
     model_config_extra: dict[str, Any] = {}
     is_enabled: bool = True
     id: int

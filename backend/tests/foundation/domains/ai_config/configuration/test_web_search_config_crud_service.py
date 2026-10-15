@@ -8,6 +8,18 @@ from foundation.domains.ai_config.services.web_search_config_crud_service import
 )
 
 
+
+@pytest.fixture(autouse=True)
+def _no_registry_lookup(monkeypatch):
+    """绑定校验的注册表查询打桩：mock session 上无法走真查询，
+    按「厂商未入册 → 不强制绑定」路径放行（校验本身有专项测试）。"""
+    import foundation.domains.ai_config.services.credential_binding as binding
+
+    async def _none(session, provider):
+        return None
+
+    monkeypatch.setattr(binding, "registry_profile_for", _none)
+
 @pytest.fixture
 def mock_session():
     session = AsyncMock()
@@ -24,7 +36,6 @@ def _make_config(config_id=1, provider="Tavily", config_name="Tavily 默认", en
         provider=provider,
         provider_display_name=provider,
         config_name=config_name,
-        api_key_env="TAVILY_API_KEY",
         is_enabled=enabled,
         deleted_flag=deleted,
         parameters={},
@@ -41,8 +52,8 @@ def _mock_exec_result(item):
 
 
 class TestWebSearchConfigCRUDService:
-    def test_tablename_is_cfg_prefix(self):
-        assert WebSearchConfig.__tablename__ == "cfg_web_search_config"
+    def test_tablename_is_ai_prefix(self):
+        assert WebSearchConfig.__tablename__ == "ai_web_search_configs"
 
     async def test_create_success(self, mock_session):
         service = WebSearchConfigCRUDService(mock_session)
@@ -50,7 +61,6 @@ class TestWebSearchConfigCRUDService:
             "provider": "Tavily",
             "provider_display_name": "Tavily",
             "config_name": "Tavily 默认",
-            "api_key_env": "TAVILY_API_KEY",
             "parameters": {},
         }
         await service.create(data)

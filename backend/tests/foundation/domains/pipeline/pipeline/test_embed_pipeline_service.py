@@ -26,6 +26,7 @@ def _make_embedding_model(dimensions=None, enabled=True, tokenizer_path=None, ma
     m.tokenizer_path = tokenizer_path
     m.max_input_length = max_input_length
     m.model_display_name = "Test Embedding"
+    m.credential_id = None  # R3 显式绑定列；显式置 None 防 MagicMock 泄漏进 cache key 的 json.dumps
     return m
 
 

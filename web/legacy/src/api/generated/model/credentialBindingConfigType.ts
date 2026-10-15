@@ -7,7 +7,7 @@
  */
 
 /**
- * 配置表（cfg_llm / cfg_embedding / cfg_rerank / cfg_web_search_config）
+ * 配置表（ai_llm / ai_embedding / ai_rerank / ai_web_search_configs）
  */
 export type CredentialBindingConfigType = typeof CredentialBindingConfigType[keyof typeof CredentialBindingConfigType];
 

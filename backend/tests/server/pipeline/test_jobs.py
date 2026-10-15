@@ -95,7 +95,7 @@ async def test_create_store_job_bad_dimension_422(app, client, manager):
 
 
 async def test_create_graph_extract_job_enqueued(
-    app, client, manager, sync_db, tmp_path
+    app, client, manager, sync_db, tmp_path, bound_kb
 ):
     chunk_file = write_artifact_file(
         tmp_path, "chunk-1", [{"id": "ck1", "content": "c"}],
@@ -143,7 +143,7 @@ async def test_create_graph_extract_job_enqueued(
     assert row.job_type == "graph"
 
 
-async def test_create_graph_index_job_enqueued(app, client, manager):
+async def test_create_graph_index_job_enqueued(app, client, manager, bound_kb):
     resp = await client.post(
         "/api/v1/pipeline/jobs",
         json={
@@ -162,7 +162,7 @@ async def test_create_job_unknown_type_422(app, client, manager):
     assert resp.status_code == 422
 
 
-async def test_list_jobs_filter_by_type(app, client, manager):
+async def test_list_jobs_filter_by_type(app, client, manager, bound_kb):
     await client.post(
         "/api/v1/pipeline/jobs",
         json={
@@ -191,7 +191,7 @@ async def test_get_job_404(app, client, manager):
     assert resp.status_code == 404
 
 
-async def test_cancel_graph_job(app, client, manager):
+async def test_cancel_graph_job(app, client, manager, bound_kb):
     created = (
         await client.post(
             "/api/v1/pipeline/jobs",

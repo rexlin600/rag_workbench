@@ -35,7 +35,10 @@ class TestDashVectorSearchStrategy:
             from foundation.engine.provider.vector.providers.dashvector import (
                 DashVectorSearchStrategy,
             )
-            with pytest.raises(ValueError, match="Api-Key"):
+            with patch(
+                "foundation.engine.provider.credentials.resolve_runtime_credential",
+                return_value=None,
+            ), pytest.raises(ValueError, match="Api-Key"):
                 DashVectorSearchStrategy({"endpoint": "ep"})
 
     def test_similarity_search_success(self):

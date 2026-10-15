@@ -34,16 +34,6 @@ class LLMConfigBase(SQLModel):
         max_length=512,
         description="API 基础地址 (留空=目录 endpoint 默认，填值=覆盖)",
     )
-    api_key_env: str | None = Field(
-        default=None,
-        max_length=64,
-        description="API Key 环境变量名 (如 DEEPSEEK_API_KEY)；M2 迁移后由 api_key_cipher 替代",
-    )
-    api_key_cipher: str | None = Field(
-        default=None,
-        sa_column=Column(Text),
-        description="API Key 密文（AES-256-GCM；M2b 由环境变量回填）",
-    )
     model_key: str | None = Field(
         default=None,
         max_length=256,
@@ -58,7 +48,7 @@ class LLMConfigBase(SQLModel):
     credential_id: int | None = Field(
         default=None,
         index=True,
-        description="绑定凭据 ID（cfg_credential.id；可空）",
+        description="绑定凭据 ID（ai_credentials.id；可空）",
     )
     api_version: str | None = Field(
         default=None, max_length=64, description="API 版本 (部分厂商需要)"
@@ -109,9 +99,9 @@ class LLMConfigBase(SQLModel):
 class LLMConfig(LLMConfigBase, table=True):
     """LLM配置表模型"""
 
-    __tablename__ = "cfg_llm_config"
+    __tablename__ = "ai_llm_configs"
     __table_args__ = (
-        UniqueConstraint("provider", "model_name", name="uk_cfg_llm_config_provider_model"),
+        UniqueConstraint("provider", "model_name", name="uk_ai_llm_configs_provider_model"),
     )
 
     id: int | None = Field(

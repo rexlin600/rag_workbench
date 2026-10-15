@@ -21,14 +21,17 @@ class ModelCatalog(SQLModel, table=True):
     __table_args__ = (Index("ix_sync_model_catalog_provider_mode", "provider", "mode"),)
 
     model_key: str = Field(max_length=256, description="provider/model 唯一键", index=True)
-    provider: str = Field(max_length=128, description="litellm_provider")
+    provider: str = Field(max_length=128, description="厂商标识（model_key 前缀）")
     display_name: str | None = Field(default=None, max_length=256, description="本地可编辑展示名")
     mode: str | None = Field(
         default=None, max_length=64, description="chat/embedding/rerank/completion/…"
     )
     context_window: int | None = Field(default=None, description="上下文窗口")
     max_output_tokens: int | None = Field(default=None, description="最大输出 tokens")
-    output_vector_size: int | None = Field(default=None, description="输出向量维度")
+    output_vector_size: int | None = Field(default=None, description="输出向量默认维度")
+    output_vector_sizes: list[int] | None = Field(
+        default=None, sa_column=Column(JSONB), description="输出向量维度列表（从大到小排序）"
+    )
     input_modalities: list[str] | None = Field(
         default=None, sa_column=Column(JSONB), description="输入模态"
     )
@@ -39,9 +42,9 @@ class ModelCatalog(SQLModel, table=True):
         default=None, sa_column=Column(JSONB), description="原始条目整包快照（计费/能力/对账）"
     )
     source: str = Field(
-        default="litellm_json",
+        default="builtin_catalog",
         max_length=32,
-        description="来源: litellm_json | manual（自定义模型入快照表）",
+        description="来源: builtin_catalog | manual（自定义模型入快照表）",
     )
     status: str = Field(
         default="active",

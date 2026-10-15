@@ -623,7 +623,7 @@ class GraphExtractService:
             if not isinstance(rel, dict):
                 continue
             # 关系谓词不设闸门：relation_types 仅作提示词引导，越界谓词保留原始 type
-            # （对齐 Microsoft GraphRAG / LightRAG「关系不枚举」原则）
+            # （对齐主流图抽取「关系不枚举」原则）
             rtype = str(rel.get("type") or "").strip()
             rel_quote = str(rel.get("quote") or "")
             rel_sources = self._sources_from_refs(

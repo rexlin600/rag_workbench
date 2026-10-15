@@ -61,7 +61,8 @@ def _draft_ops() -> dict[tuple[str, str], dict]:
 
 
 def test_domain_operation_count():
-    assert len(_draft_ops()) == 19
+    # R3 显式绑定新增 3 操作：listProviderOptions / listBindableCredentials / getCredentialUsage
+    assert len(_draft_ops()) == 22
 
 
 def test_operations_match_draft(contract_app):
@@ -103,8 +104,7 @@ def test_response_models_declared(contract_app):
                 "createCredential",
                 "updateCredential",
                 "deleteCredential",
-                "getCredentialBindings",
-                "updateCredentialBindings",
+                "revealCredential",
                 "testCredentialConnection",
                 "rotateCredential",
                 "listPrompts",

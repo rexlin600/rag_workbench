@@ -14,7 +14,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from foundation.domains.qa.models.chat_session import ChatMessage, ChatSession
+from foundation.domains.qa.models.chat_session import ChatMessage, ChatSession, utc_now_naive
 from foundation.services.base_service import BaseService
 
 DEFAULT_SESSION_TITLE = "新对话"
@@ -109,7 +109,9 @@ class ChatSessionService(BaseService):
             row.title = title.strip() or row.title
         if pinned is not None:
             row.pinned = pinned
-        row.updated_at = datetime.now(timezone.utc)
+        # naive UTC 落库（D8）：aware 值会被 asyncpg 拒绝（naive 列），
+        # 存量会话存在时 PATCH 直接 500
+        row.updated_at = utc_now_naive()
         await self.session.commit()
         await self.session.refresh(row)
         return row
@@ -178,7 +180,7 @@ class ChatSessionService(BaseService):
         session_row = await self.get_session(session_id)
         if session_row is not None:
             session_row.message_count = int(session_row.message_count or 0) + 1
-            session_row.updated_at = datetime.now(timezone.utc)
+            session_row.updated_at = utc_now_naive()
         await self.session.commit()
         await self.session.refresh(row)
         return row

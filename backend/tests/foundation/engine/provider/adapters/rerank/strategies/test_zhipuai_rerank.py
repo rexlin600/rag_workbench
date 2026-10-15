@@ -8,9 +8,12 @@ import pytest
 
 def _build_strategy():
     from foundation.engine.provider.adapters.rerank.strategies.zhipuai_rerank import ZhipuRerankStrategy
-    from foundation.infra.secrets import encrypt_secret
-    # R2 终版：env 不再是密钥来源，fixture 改用配置行密文
-    return ZhipuRerankStrategy("ZhipuAI", "rerank-2", {"api_key_cipher": encrypt_secret("test-zhipu-key")})
+    # 严格口径：密钥经凭据库解析（credential_id → ai_credentials），测试内打桩
+    with patch(
+        "foundation.engine.provider.credentials.resolve_runtime_api_key",
+        return_value="test-zhipu-key",
+    ):
+        return ZhipuRerankStrategy("ZhipuAI", "rerank-2", {"credential_id": 1})
 
 
 class TestZhipuRerankStrategy:

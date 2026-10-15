@@ -22,7 +22,7 @@ def _to_runtime_config(orm: LLMConfig) -> LLMRuntimeConfig:
         model_name=orm.model_name,
         model_display_name=orm.model_display_name,
         base_url=orm.base_url,
-        api_key_env=orm.api_key_env,
+        credential_id=getattr(orm, "credential_id", None),
         max_input_tokens=orm.max_input_tokens,
         max_output_tokens=orm.max_output_tokens,
         context_window=orm.context_window,

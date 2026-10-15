@@ -25,6 +25,24 @@ from foundation.infra.database import get_session
 from server.bootstrap.errors import register_exception_handlers
 from server.routers.pipeline import router as pipeline_router
 
+# sqlite 编译期降级（与 tests/server/model_management/conftest.py 同口径）：
+# JSONB→JSON、BigInteger 主键→INTEGER（保留自增）。模块级注册，保证任何
+# 建表顺序下都生效。
+from sqlalchemy import BigInteger as _BigInteger  # noqa: E402
+from sqlalchemy.dialects.postgresql import JSONB as _JSONB  # noqa: E402
+from sqlalchemy.ext.compiler import compiles as _compiles  # noqa: E402
+
+
+@_compiles(_JSONB, "sqlite")
+def _jsonb_sqlite(type_, compiler, **kw):
+    return "JSON"
+
+
+@_compiles(_BigInteger, "sqlite")
+def _bigint_sqlite(type_, compiler, **kw):
+    return "INTEGER"
+
+
 _TABLES = [
     JobRow.__table__,
     PipelineArtifact.__table__,
@@ -33,6 +51,89 @@ _TABLES = [
     VectorDatabase.__table__,
     CollectionMetadata.__table__,
 ]
+
+
+@pytest.fixture
+def bound_kb(sync_db):
+    """资源绑定改造：为 jobs 测试准备「collection_name=lib1 → 知识库」的合法绑定链。
+
+    返回 knowledge_base_id；graph/store 类任务提交按此反查资源快照，
+    反查失败报错（不再回退默认资源）。
+    """
+    from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
+    from foundation.domains.ai_config.models.graph_store import GraphStore
+    from foundation.domains.ai_config.models.runtime_profile import (
+        RuntimeProfile,
+        RuntimeProfileBinding,
+        RuntimeProfileVersion,
+    )
+    from foundation.domains.pipeline.models.knowledge_base import (
+        KnowledgeBase,
+        KnowledgeBaseCollection,
+    )
+
+    engine = sync_db.get_bind()
+    SQLModel.metadata.create_all(engine, tables=[GraphStore.__table__])
+
+    engine = sync_db.get_bind()
+    SQLModel.metadata.create_all(
+        engine,
+        tables=[
+            VectorDatabase.__table__,
+            EmbeddingConfig.__table__,
+            RuntimeProfile.__table__,
+            RuntimeProfileVersion.__table__,
+            RuntimeProfileBinding.__table__,
+            KnowledgeBase.__table__,
+            KnowledgeBaseCollection.__table__,
+        ],
+    )
+    store = VectorDatabase(
+        provider="milvus", provider_display_name="Milvus",
+        vector_db_name="Milvus", vector_db_display_name="Milvus",
+        parameters=[], connection_config={"host": "localhost"},
+    )
+    sync_db.add(store)
+    emb = EmbeddingConfig(provider="Alibaba", provider_display_name="阿里云",
+                          model_name="emb-test", model_display_name="emb-test",
+                          model_type="embedding", dimensions=1024)
+    sync_db.add(emb)
+    sync_db.flush()
+    profile = RuntimeProfile(name="ingest-test", scope="knowledge_ingest")
+    sync_db.add(profile)
+    sync_db.flush()
+    version = RuntimeProfileVersion(profile_id=profile.id, version=1, state="published")
+    sync_db.add(version)
+    sync_db.flush()
+    sync_db.add(RuntimeProfileBinding(version_id=version.id, role="vector_store",
+                                      resource_type="vector_store", resource_id=store.id))
+    sync_db.add(RuntimeProfileBinding(version_id=version.id, role="embedding",
+                                      resource_type="embedding_config", resource_id=emb.id))
+    graph_row = GraphStore(name="G-test", engine_type="neo4j", uri="bolt://localhost:7687")
+    sync_db.add(graph_row)
+    sync_db.flush()
+    graph_profile = RuntimeProfile(name="graph-test", scope="knowledge_graph")
+    sync_db.add(graph_profile)
+    sync_db.flush()
+    graph_version = RuntimeProfileVersion(profile_id=graph_profile.id, version=1, state="published")
+    sync_db.add(graph_version)
+    sync_db.flush()
+    sync_db.add(RuntimeProfileBinding(version_id=graph_version.id, role="graph_store",
+                                      resource_type="graph_store", resource_id=graph_row.id))
+    kb = KnowledgeBase(name="测试库", status="ready", ingest_runtime_version_id=version.id,
+                       graph_runtime_version_id=graph_version.id)
+    sync_db.add(kb)
+    sync_db.flush()
+    meta = CollectionMetadata(provider="milvus", vector_db_name="Milvus",
+                              collection_name="lib1", dimension=1024)
+    sync_db.add(meta)
+    sync_db.flush()
+    sync_db.add(KnowledgeBaseCollection(knowledge_base_id=kb.id,
+                                        collection_metadata_id=meta.id,
+                                        role="primary", is_primary=True,
+                                        vector_store_id=store.id))
+    sync_db.commit()
+    return kb.id
 
 
 @pytest.fixture

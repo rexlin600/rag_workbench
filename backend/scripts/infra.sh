@@ -77,7 +77,7 @@ ensure_env_file() {
         fi
     fi
 
-    # 不再维护根目录 .env 软链：所有脚本与前端都直接读 .env；
+    # 不再维护根目录 .env 软链：所有脚本与前端都直接读 backend/.env；
     # 本脚本通过 --env-file 把它传给 docker compose，故根软链已冗余。
 }
 

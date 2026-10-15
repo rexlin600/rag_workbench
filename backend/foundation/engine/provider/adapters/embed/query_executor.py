@@ -20,6 +20,7 @@ from functools import partial
 from typing import Any, TypeVar
 
 from foundation.infra.rate_limit import get_process_semaphore_pool
+from foundation.infra.settings.gateway import EMBED_QUERY_EXECUTOR_WORKERS
 
 _T = TypeVar("_T")
 
@@ -32,7 +33,7 @@ def _positive_int_env(name: str, default: int) -> int:
     return value if value > 0 else default
 
 
-_WORKERS = _positive_int_env("EMBED_QUERY_EXECUTOR_WORKERS", 8)
+_WORKERS = EMBED_QUERY_EXECUTOR_WORKERS
 _CAPACITY = _positive_int_env("EMBED_QUERY_EXECUTOR_CAPACITY", _WORKERS)
 _EXECUTOR = ThreadPoolExecutor(
     max_workers=_WORKERS,

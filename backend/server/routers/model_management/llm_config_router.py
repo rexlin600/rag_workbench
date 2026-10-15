@@ -18,12 +18,18 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.ai_config.services import llm_connection_probe
+from foundation.domains.ai_config.services.credential_service import CredentialService
 from foundation.domains.ai_config.services.llm_config_crud_service import (
     LLMConfigCRUDService,
 )
+from foundation.domains.ai_config.services.model_reference_service import (
+    list_llm_config_references,
+)
+from foundation.engine.provider.credentials import provider_lookup_candidates
 from foundation.infra.database import get_session
-from server.bootstrap.errors import not_found
+from server.bootstrap.errors import conflict, invalid_request, not_found
 from server.routers.model_management.common_schemas import (
+    CONFLICT_RESPONSE,
     ERROR_RESPONSES,
     ConnectionTestResult,
     EnabledPatch,
@@ -49,7 +55,6 @@ class LLMConfigCreateReq(BaseModel):
     model_type: str = "chat"
     description: str | None = None
     base_url: str | None = None
-    api_key_env: str | None = None
     api_version: str | None = None
     region: str | None = None
     auth_type: str = "bearer"
@@ -64,6 +69,10 @@ class LLMConfigCreateReq(BaseModel):
     provider_extra: dict[str, Any] = {}
     extra_headers: dict[str, str] | None = None
     is_enabled: bool = True
+    credential_id: int | None = Field(
+        default=None,
+        description="绑定凭据 ID（需鉴权厂商必选；本地/免鉴权可空）",
+    )
 
 
 class LLMConfigUpdateReq(BaseModel):
@@ -76,7 +85,10 @@ class LLMConfigUpdateReq(BaseModel):
     model_type: str | None = Field(default=None, max_length=32)
     description: str | None = None
     base_url: str | None = None
-    api_key_env: str | None = None
+    credential_id: int | None = Field(
+        default=None,
+        description="绑定凭据 ID（None=保持/未绑定）",
+    )
     supports_reasoning: bool | None = None
     supports_streaming: bool | None = None
     supports_vision: bool | None = None
@@ -101,7 +113,6 @@ class LLMConfigView(BaseModel):
     model_type: str = "chat"
     description: str | None = None
     base_url: str | None = None
-    api_key_env: str | None = None
     api_version: str | None = None
     region: str | None = None
     auth_type: str = "bearer"
@@ -206,14 +217,22 @@ async def patch_llm_config(
 
 
 @router.patch("/{config_id}/status", operation_id="setLlmConfigStatus",
-              response_model=LLMConfigView, responses=ERROR_RESPONSES,
-              summary="更新 LLM 配置状态（启用/禁用合并）")
+              response_model=LLMConfigView, responses={**ERROR_RESPONSES, **CONFLICT_RESPONSE},
+              summary="更新 LLM 配置状态（启用/禁用合并；禁用被业务引用的模型 → 409）")
 async def set_llm_config_status(
     data: EnabledPatch,
     config_id: int = Path(ge=1),
     session: AsyncSession = Depends(get_session),
 ):
     svc = LLMConfigCRUDService(session)
+    if not data.enabled:
+        references = await list_llm_config_references(session, config_id)
+        if references:
+            locations = "、".join(f"{r['scene']}" for r in references)
+            raise conflict(
+                f"模型仍被 {len(references)} 处业务引用，替换后才可禁用：{locations}",
+                detail={"references": references},
+            )
     config = await svc.toggle_enable(config_id, data.enabled)
     if not config:
         raise not_found("LLM配置", config_id)
@@ -233,11 +252,23 @@ async def delete_llm_config(
         raise not_found("LLM配置", config_id)
 
 
+class LLMConfigConnectionTestReq(BaseModel):
+    """连通性测试可选参数（body 可整体省略 = 使用配置绑定的凭据）。"""
+
+    credential_id: int | None = Field(
+        default=None,
+        ge=1,
+        description="指定本次测试使用的凭据（须与配置同厂商且启用）；"
+        "缺省时使用配置绑定的凭据（只认 credential_id，无厂商兜底）",
+    )
+
+
 @router.post("/{config_id}/connection-tests", operation_id="testLlmConfigConnection",
              response_model=ConnectionTestResult, responses=ERROR_RESPONSES,
              summary="LLM 配置连通性测试")
 async def test_llm_config_connection(
     config_id: int = Path(ge=1),
+    data: LLMConfigConnectionTestReq | None = None,
     session: AsyncSession = Depends(get_session),
 ):
     """按配置做真实可达性探测（端点可达 + 鉴权验证，见 llm_connection_probe）。"""
@@ -245,7 +276,21 @@ async def test_llm_config_connection(
     config = await svc.get_by_id(config_id)
     if not config:
         raise not_found("LLM配置", config_id)
+    credential_id = data.credential_id if data is not None else None
+    if credential_id is not None:
+        credential = await CredentialService(session).get(credential_id)
+        if credential is None:
+            raise not_found("凭据", credential_id)
+        if credential.status != "active":
+            raise invalid_request(f"凭据已停用（#{credential_id}），无法用于测试")
+        candidates = {c.lower() for c in provider_lookup_candidates(config.provider)}
+        if str(credential.provider or "").strip().lower() not in candidates:
+            raise invalid_request(
+                f"凭据厂商（{credential.provider}）与配置厂商（{config.provider}）不一致"
+            )
     started = time.perf_counter()
-    ok, message = llm_connection_probe.test_llm_config_connection(config)
+    ok, message = llm_connection_probe.test_llm_config_connection(
+        config, credential_id=credential_id
+    )
     latency_ms = int((time.perf_counter() - started) * 1000)
     return ConnectionTestResult(ok=ok, message=message, latency_ms=latency_ms)

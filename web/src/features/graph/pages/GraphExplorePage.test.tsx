@@ -58,8 +58,8 @@ const entities = [
     sources: [{ doc_id: 'doc-12', chunk_id: 'chk-102', quote: null }],
   },
   {
-    id: 'ent_lightrag',
-    name: 'LightRAG',
+    id: 'ent_graph_engine',
+    name: '图检索引擎',
     type: '技术',
     aliases: [],
     description: '轻量图谱增强检索。',
@@ -80,9 +80,9 @@ const relations = [
     id: 'rel-1',
     type: '对比',
     from_entity_id: 'ent_graphrag',
-    to_entity_id: 'ent_lightrag',
+    to_entity_id: 'ent_graph_engine',
     from_name: 'GraphRAG',
-    to_name: 'LightRAG',
+    to_name: '图检索引擎',
     confidence: 0.9,
   },
   {
@@ -176,13 +176,13 @@ describe('GraphExplorePage', () => {
     const detail = await screen.findByText('GraphRAG')
     expect(detail).toBeVisible()
 
-    // 两条关联关系（→ LightRAG 对比 / → Milvus 存储于）
-    expect(screen.getByText('LightRAG')).toBeVisible()
+    // 两条关联关系（→ 图检索引擎 对比 / → Milvus 存储于）
+    expect(screen.getByText('图检索引擎')).toBeVisible()
     expect(screen.getByText('Milvus')).toBeVisible()
 
-    fireEvent.click(screen.getByText('LightRAG'))
-    // 切换后右栏标题仍含 LightRAG（详情标题）
-    await waitFor(() => expect(screen.getAllByText('LightRAG').length).toBeGreaterThan(0))
+    fireEvent.click(screen.getByText('图检索引擎'))
+    // 切换后右栏标题仍含 图检索引擎（详情标题）
+    await waitFor(() => expect(screen.getAllByText('图检索引擎').length).toBeGreaterThan(0))
   })
 
   it('Schema 管理抽屉：点击打开，展示实体/关系类型词表', async () => {

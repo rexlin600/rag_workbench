@@ -1,13 +1,14 @@
-"""G5 问答模版服务（R2：持久化于独立表 cfg_qa_presets，脱离 cfg_qa_config JSONB）。
+"""G5 问答模版服务（R2：持久化于独立表 qa_presets，脱离 qa_configs JSONB）。
 
-存储口径（对齐 WeKnora agent_type_presets）：
+存储口径：
 - 模版行即全量四节配置（基本信息 / 检索 retrieval_config / 上下文 context_config /
   知识库能力过滤 kb_filter）；预设不钦定具体知识库，只约束可搭配库的能力位。
-- ``is_system=true`` 的系统预置模版（迁移种子）不可编辑、不可删除：
-  PUT / PATCH / DELETE 一律 409（system_preset_readonly）。
+- ``is_system=true`` 的系统预置模版（迁移种子）配置可编辑（R3 放开）：
+  说明 / 启用 / 检索 / 上下文 / 知识库过滤均可改；仅名称不可改（422 invalid_request）、
+  不可删除（DELETE → 409 system_preset_readonly）。
 - 全局只允许一个 ``is_current``，切换与删除在同一事务内完成；删除当前模版后
   is_current 回退系统模版「通用问答」。
-- 旧 JSONB 兼容：cfg_qa_config.answer_llm_config.presets 里运行时写入的历史
+- 旧 JSONB 兼容：qa_configs.answer_llm_config.presets 里运行时写入的历史
   用户模版在首次访问时幂等迁移到表（按 name 判重），迁移完清空该 JSONB 键。
 """
 
@@ -27,8 +28,10 @@ from foundation.domains.qa.schemas.dto.qa_config_sections_dto import RetrievalCo
 from foundation.domains.qa.schemas.workspace.preset import (
     PresetContextConfig,
     PresetCreate,
+    PresetIntentConfig,
     PresetKBFilter,
     PresetPatch,
+    PresetPlannerConfig,
     PresetRetrievalConfig,
     PresetUpdate,
 )
@@ -84,6 +87,19 @@ def _normalize_legacy_item(raw: Any, fallback_id: int) -> dict[str, Any] | None:
     name = str(raw.get("name") or f"模版 {fallback_id}")
     retrieval = dict(_default_retrieval_dict())
     retrieval.update(raw.get("retrieval_config") or {})
+    retrieval["top_k"] = max(int(retrieval.get("top_k") or 0), 10)
+    retrieval["retrieve_n"] = max(
+        int(retrieval.get("retrieve_n") or 0), retrieval["top_k"], 20
+    )
+    retrieval["similarity_threshold"] = max(
+        float(retrieval.get("similarity_threshold") or 0), 0.2
+    )
+    # 历史默认 rerank_top_n=10 可能低于升级后的 top_k；迁移时收敛到合法链路，
+    # 即便重排关闭也保证该可选字段不会使响应模型校验失败。
+    retrieval["rerank_top_n"] = min(
+        max(int(retrieval.get("rerank_top_n") or 0), int(retrieval["top_k"])),
+        int(retrieval["retrieve_n"]),
+    )
     context = dict(_default_context_dict())
     context.update(raw.get("context_config") or {})
     return {
@@ -94,8 +110,12 @@ def _normalize_legacy_item(raw: Any, fallback_id: int) -> dict[str, Any] | None:
         "is_current": bool(raw.get("is_current") or raw.get("is_default")),
         "is_system": False,
         "kb_filter": _normalize_kb_filter(raw.get("kb_filter")),
+        "intent_config": raw.get("intent_config") or {},
+        "planner_config": raw.get("planner_config") or {},
         "retrieval_config": retrieval,
         "context_config": context,
+        "schema_version": 1,
+        "revision": 1,
     }
 
 
@@ -136,12 +156,26 @@ class QaPresetsService(BaseService):
         existing_names = set(
             (await self.session.execute(select(QaPreset.name).where(QaPreset.deleted_flag.is_(False)))).scalars()
         )
+        default_intent = dict((record.fast_llm_config or {}).get("intent") or {})
+        # rewrite_scene 含 prompt_template_mode 等规划节之外的字段，
+        # 按模型字段投影，避免 extra=forbid 校验拒绝迁移行
+        default_planner = {
+            key: value
+            for key, value in dict(
+                record.rewrite_scene
+                or (record.retrieval_config or {}).get("rewrite_scene")
+                or {}
+            ).items()
+            if key in PresetPlannerConfig.model_fields
+        }
         fallback_id = 1
         for raw in raw_presets:
             item = _normalize_legacy_item(raw, fallback_id)
             fallback_id += 1
             if item is None or item["name"] in existing_names:
                 continue
+            item["intent_config"] = item["intent_config"] or default_intent
+            item["planner_config"] = item["planner_config"] or default_planner
             self.session.add(QaPreset(**item))
             existing_names.add(item["name"])
 
@@ -152,7 +186,7 @@ class QaPresetsService(BaseService):
             if key != PRESETS_JSON_KEY
         }
         await self.session.commit()
-        logger.info("[问答模版] 旧 JSONB 模版已迁移到 cfg_qa_presets 表（%d 项候选）", len(raw_presets))
+        logger.info("[问答模版] 旧 JSONB 模版已迁移到 qa_presets 表（%d 项候选）", len(raw_presets))
 
     # ── 表驱动 CRUD ───────────────────────────────────────────────────────────
 
@@ -181,42 +215,88 @@ class QaPresetsService(BaseService):
             "is_current": bool(row.is_current),
             "is_system": bool(row.is_system),
             "kb_filter": row.kb_filter,
+            "intent_config": dict(row.intent_config or {}),
+            "planner_config": dict(row.planner_config or {}),
             "retrieval_config": dict(row.retrieval_config or {}),
             "context_config": dict(row.context_config or {}),
+            "schema_version": int(row.schema_version or 1),
+            "revision": int(row.revision or 1),
             "created_at": created_at,
         }
+
+    async def _validate_agent_sections(
+        self,
+        *,
+        intent: PresetIntentConfig | None,
+        planner: PresetPlannerConfig | None,
+    ) -> None:
+        """校验 Agent 阶段引用：模型必须启用，提示词类型必须与阶段匹配。"""
+        from foundation.domains.ai_config.services.llm_config_service import (
+            LLMConfigService,
+        )
+        from foundation.domains.ai_config.services.required_prompt_template_service import (
+            require_prompt_template,
+        )
+
+        llm_service = LLMConfigService(self.session)
+        for section, label, prompt_type in (
+            (intent, "意图识别", 12),
+            (planner, "检索规划", 2),
+        ):
+            if section is None:
+                continue
+            llm = await llm_service.get_orm_by_id(section.llm_config_id)
+            if llm is None or llm.deleted_flag or not llm.is_enabled:
+                raise QaInvalidRequestError(
+                    f"{label}引用的 LLM 配置不存在或未启用",
+                    detail={"llm_config_id": section.llm_config_id},
+                )
+            try:
+                await require_prompt_template(
+                    self.session,
+                    template_id=section.prompt_template_id,
+                    expected_type=prompt_type,
+                    scene_name=label,
+                )
+            except (ValueError, LookupError) as exc:
+                raise QaInvalidRequestError(
+                    f"{label}提示词模板不存在、未启用或类型不匹配",
+                    detail={"prompt_template_id": section.prompt_template_id},
+                ) from exc
 
     def _validate_sections(self, *, name: str, retrieval: Any, context: Any, kb_filter: Any) -> dict[str, Any] | None:
         """落库前校验：检索节约束（top_k ≤ rerank_top_n ≤ retrieve_n → 422）
         与高级字段必须是 RetrievalConfig 合法键。"""
-        legal_keys = set(RetrievalConfig.model_fields)
-        raw_retrieval = dict(retrieval or {})
-        try:
-            PresetRetrievalConfig.model_validate(raw_retrieval)
-        except ValidationError as exc:
-            raise QaInvalidRequestError(
-                f"模版「{name}」检索节配置不合法",
-                detail=exc.errors(include_url=False),
-            ) from exc
-        extras = {key for key in raw_retrieval if key not in PresetRetrievalConfig.model_fields}
-        illegal = extras - legal_keys
-        if illegal:
-            raise QaInvalidRequestError(
-                f"模版「{name}」检索节含 RetrievalConfig 不支持的字段: {sorted(illegal)}"
-            )
-        try:
-            PresetContextConfig.model_validate(context or {})
-        except ValidationError as exc:
-            raise QaInvalidRequestError(
-                f"模版「{name}」上下文节配置不合法",
-                detail=exc.errors(include_url=False),
-            ) from exc
+        if retrieval is not None:
+            legal_keys = set(RetrievalConfig.model_fields)
+            raw_retrieval = dict(retrieval or {})
+            try:
+                PresetRetrievalConfig.model_validate(raw_retrieval)
+            except ValidationError as exc:
+                raise QaInvalidRequestError(
+                    f"Agent 预设「{name}」检索节配置不合法",
+                    detail=exc.errors(include_url=False),
+                ) from exc
+            extras = {key for key in raw_retrieval if key not in PresetRetrievalConfig.model_fields}
+            illegal = extras - legal_keys
+            if illegal:
+                raise QaInvalidRequestError(
+                    f"Agent 预设「{name}」检索节含 RetrievalConfig 不支持的字段: {sorted(illegal)}"
+                )
+        if context is not None:
+            try:
+                PresetContextConfig.model_validate(context or {})
+            except ValidationError as exc:
+                raise QaInvalidRequestError(
+                    f"Agent 预设「{name}」上下文节配置不合法",
+                    detail=exc.errors(include_url=False),
+                ) from exc
         if kb_filter is not None:
             try:
                 PresetKBFilter.model_validate(kb_filter)
             except ValidationError as exc:
                 raise QaInvalidRequestError(
-                    f"模版「{name}」知识库能力过滤配置不合法",
+                    f"Agent 预设「{name}」知识库能力过滤配置不合法",
                     detail=exc.errors(include_url=False),
                 ) from exc
         return kb_filter
@@ -264,8 +344,21 @@ class QaPresetsService(BaseService):
         if row.is_system:
             raise QaSystemPresetReadonlyError(row.name, int(row.id))
 
+    @staticmethod
+    def _assert_name_immutable_for_system(row: QaPreset, new_name: str) -> None:
+        """系统预置模版配置可编辑（R3），仅名称保持稳定（问答页下拉身份）。"""
+        if row.is_system and new_name != row.name:
+            raise QaInvalidRequestError(
+                f"系统预置模版「{row.name}」名称不可修改",
+                detail={"preset_id": int(row.id)},
+            )
+
     async def create_preset(self, payload: PresetCreate) -> dict[str, Any]:
         await self._ensure_migrated()
+        await self._validate_agent_sections(
+            intent=payload.intent_config,
+            planner=payload.planner_config,
+        )
         kb_filter = self._validate_sections(
             name=payload.name,
             retrieval=payload.retrieval_config.model_dump(),
@@ -284,8 +377,12 @@ class QaPresetsService(BaseService):
             is_current=not has_current,
             is_system=False,
             kb_filter=kb_filter,
+            intent_config=payload.intent_config.model_dump(),
+            planner_config=payload.planner_config.model_dump(),
             retrieval_config=payload.retrieval_config.model_dump(),
             context_config=payload.context_config.model_dump(),
+            schema_version=1,
+            revision=1,
         )
         self.session.add(row)
         await self.session.commit()
@@ -299,7 +396,11 @@ class QaPresetsService(BaseService):
     async def update_preset(self, preset_id: int, payload: PresetUpdate) -> dict[str, Any]:
         await self._ensure_migrated()
         row = await self._require_row(preset_id)
-        self._assert_not_system(row, "编辑")
+        self._assert_name_immutable_for_system(row, payload.name)
+        await self._validate_agent_sections(
+            intent=payload.intent_config,
+            planner=payload.planner_config,
+        )
         kb_filter = self._validate_sections(
             name=payload.name,
             retrieval=payload.retrieval_config.model_dump(),
@@ -313,8 +414,11 @@ class QaPresetsService(BaseService):
         if payload.enabled is not None:
             row.enabled = payload.enabled
         row.kb_filter = kb_filter
+        row.intent_config = payload.intent_config.model_dump()
+        row.planner_config = payload.planner_config.model_dump()
         row.retrieval_config = payload.retrieval_config.model_dump()
         row.context_config = payload.context_config.model_dump()
+        row.revision = int(row.revision or 1) + 1
         await self.session.commit()
         await self.session.refresh(row)
         return self._row_view(row)
@@ -322,16 +426,22 @@ class QaPresetsService(BaseService):
     async def patch_preset(self, preset_id: int, payload: PresetPatch) -> dict[str, Any]:
         await self._ensure_migrated()
         row = await self._require_row(preset_id)
-        if payload.is_current is not True:
-            # is_current 切换本身允许作用于系统模版（对齐「模版可切换不可编辑」）；
-            # 其余字段变更一律 409
-            self._assert_not_system(row, "编辑")
         if payload.name is not None:
+            self._assert_name_immutable_for_system(row, payload.name)
             row.name = payload.name
         if "description" in payload.model_fields_set:
             row.description = payload.description
         if payload.enabled is not None:
             row.enabled = payload.enabled
+        if payload.intent_config is not None or payload.planner_config is not None:
+            await self._validate_agent_sections(
+                intent=payload.intent_config,
+                planner=payload.planner_config,
+            )
+        if payload.intent_config is not None:
+            row.intent_config = payload.intent_config.model_dump()
+        if payload.planner_config is not None:
+            row.planner_config = payload.planner_config.model_dump()
         if payload.retrieval_config is not None:
             self._validate_sections(
                 name=row.name,
@@ -359,6 +469,8 @@ class QaPresetsService(BaseService):
                     name=row.name, retrieval=None, context=None, kb_filter=kb_filter
                 )
             row.kb_filter = kb_filter
+        if set(payload.model_fields_set) - {"is_current"}:
+            row.revision = int(row.revision or 1) + 1
         if payload.is_current is True:
             # 同一事务内保证全局唯一当前模版：其余行自动回退
             others = await self._list_rows()

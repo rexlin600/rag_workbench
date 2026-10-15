@@ -1,12 +1,12 @@
 import { NavLink } from 'react-router'
 import {
   MessageSquareText, Boxes, KeyRound, ScanText, Folder, Network,
-  List, History, Gauge, Activity, Zap, Bot, Moon, Sun,
+  List, History, Gauge, Activity, Zap, Bot, Moon, Sun, Database, Blocks,
 } from 'lucide-react'
 import { useTheme } from '@/app/layout/ThemeProvider'
 
-/** 五域导航（与后端五域一一对应；每域 ≤5 项不折叠）。原型 index.html 直译。 */
-const NAV: { group: string; items: { to: string; label: string; icon: typeof Boxes; badge?: string }[] }[] = [
+/** 六域导航（与后端六域一一对应；每域 ≤5 项不折叠）。原型 index.html 直译。 */
+const NAV: { group: string; items: { to: string; label: string; icon: typeof Boxes; badge?: string; end?: boolean }[] }[] = [
   {
     group: '工作台 · 问答',
     items: [{ to: '/workbench/chat', label: '知识问答', icon: MessageSquareText, badge: '核心' }],
@@ -14,9 +14,16 @@ const NAV: { group: string; items: { to: string; label: string; icon: typeof Box
   {
     group: '模型管理',
     items: [
-      { to: '/models/configs/llm', label: '模型配置', icon: Boxes },
       { to: '/models/credentials', label: '凭据库', icon: KeyRound },
+      { to: '/models/configs/llm', label: '模型配置', icon: Boxes },
       { to: '/models/prompts', label: '提示词模板', icon: ScanText },
+    ],
+  },
+  {
+    group: '数据与扩展',
+    items: [
+      { to: '/data/storages/vector', label: '数据存储', icon: Database },
+      { to: '/data/engines/parsing', label: '扩展引擎', icon: Blocks },
     ],
   },
   {
@@ -37,9 +44,9 @@ const NAV: { group: string; items: { to: string; label: string; icon: typeof Box
   {
     group: '系统配置',
     items: [
-      { to: '/system', label: '服务拓扑', icon: Activity },
-      { to: '/workbench/presets', label: '问答模板', icon: Zap },
-      { to: '/system/llm-roles', label: '问答编排', icon: Bot },
+      { to: '/system', label: '服务拓扑', icon: Activity, end: true },
+      { to: '/system/agent-presets', label: 'Agent 预设', icon: Zap },
+      { to: '/system/task-models', label: '任务模型', icon: Bot },
     ],
   },
 ]
@@ -61,10 +68,11 @@ export function SideNav() {
         {NAV.map((section) => (
           <div key={section.group}>
             <div className="grp">{section.group}</div>
-            {section.items.map(({ to, label, icon: Icon, badge }) => (
+            {section.items.map(({ to, label, icon: Icon, badge, end }) => (
               <NavLink
                 key={to}
                 to={to}
+                end={end}
                 className={({ isActive }) => (isActive ? 'active' : undefined)}
               >
                 <Icon className="ic" aria-hidden />

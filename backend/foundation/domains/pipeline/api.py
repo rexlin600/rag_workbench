@@ -28,6 +28,7 @@ from foundation.domains.pipeline.models.pipeline_job import (  # noqa: F401
 from foundation.domains.pipeline.services.artifact_registry_service import (
     ArtifactRegistryService,
     backfill_artifacts_from_dirs,
+    backfill_kb_attribution,
     fail_placeholder_safely,
     insert_processing_placeholder_safely,
     register_artifact_safely,
@@ -57,6 +58,12 @@ from foundation.domains.pipeline.services.load_resource_service import (
 from foundation.domains.pipeline.services.pipeline_job_manager import (
     get_pipeline_job_manager,
 )
+from foundation.domains.pipeline.services.knowledge_base_runtime_service import (  # noqa: F401
+    KnowledgeBaseResolutionError,
+    KnowledgeBaseRuntimeService,
+    ResolvedKnowledgeBaseRuntime,
+    compute_runtime_fingerprint,
+)
 from foundation.domains.pipeline.services.vector_store_resource_service import (
     VectorDataManageService,
 )
@@ -67,6 +74,7 @@ __all__ = [
     "PipelineArtifact",
     "PipelineJob",
     "backfill_artifacts_from_dirs",
+    "backfill_kb_attribution",
     "create_chunk_strategy",
     "create_collection",
     "create_loader",

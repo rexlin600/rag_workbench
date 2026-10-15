@@ -12,6 +12,12 @@ from pathlib import Path
 
 import pytest
 
+from foundation.domains.ai_config.services.catalog_sync_service import (
+    EXCLUDED_PROVIDERS,
+    GENERIC_DISPLAY_NAME,
+    GENERIC_PROVIDER,
+)
+
 pytestmark = pytest.mark.asyncio
 
 
@@ -24,22 +30,30 @@ DATA_DIR = (
 )
 
 
+def _builtin_providers() -> dict:
+    doc = json.loads((DATA_DIR / "providers.json").read_text(encoding="utf-8"))
+    return doc["providers"]
+
+
 def _builtin_catalog_models() -> list[dict]:
     doc = json.loads((DATA_DIR / "models.generated.json").read_text(encoding="utf-8"))
     return [
         {"model_key": f"{provider}/{entry['id']}", "provider": provider, "entry": entry}
         for provider, entries in doc["providers"].items()
+        if provider not in EXCLUDED_PROVIDERS
         for entry in entries
         if entry.get("id") and not entry.get("deprecated")
     ]
 
 
 async def test_list_providers_cascade(client):
-    """厂商级联（行为等价移植）：厂商数、deepseek 存在、模型字段齐全。"""
+    """厂商级联（行为等价移植）：排除不常见厂商后全量在内、字段齐全。"""
     resp = await client.get("/models/providers")
     assert resp.status_code == 200
     data = resp.json()
-    assert len(data) >= 20
+    expected = {pid for pid in _builtin_providers() if pid not in EXCLUDED_PROVIDERS}
+    assert {p["value"] for p in data} == expected
+    assert EXCLUDED_PROVIDERS.isdisjoint(p["value"] for p in data)
     deepseek = next(p for p in data if p["value"] == "deepseek")
     assert deepseek["label"]
     assert deepseek["website"]
@@ -48,6 +62,21 @@ async def test_list_providers_cascade(client):
     for model in deepseek["models"]:
         assert {"id", "name", "type", "reasoning", "input"} <= set(model.keys())
         assert model["model_key"].startswith("deepseek/")
+
+
+async def test_provider_display_names(client):
+    """显示名口径：国内厂商中文、国外厂商英文、generic 固定兼容模式文案。"""
+    resp = await client.get("/models/providers")
+    assert resp.status_code == 200
+    by_value = {p["value"]: p for p in resp.json()}
+    assert by_value[GENERIC_PROVIDER]["label"] == GENERIC_DISPLAY_NAME
+    # 国内厂商：zh-CN 中文译名
+    assert by_value["aliyun"]["label"] == "阿里云 DashScope"
+    assert by_value["zhipu"]["label"] == "智谱 BigModel"
+    assert by_value["volcengine"]["label"] == "火山引擎 Volcengine"
+    # 国外厂商：保留英文
+    assert by_value["openai"]["label"] == "OpenAI"
+    assert by_value["anthropic"]["label"] == "Anthropic"
 
 
 async def test_list_models_first_seed_and_pagination(client):
@@ -122,15 +151,22 @@ async def test_list_providers_mode_filter(client):
 
 
 async def test_cost_unit_normalized_per_1m(client):
-    """成本 $/1M 单源（决策 #5）：出参统一为 $/1M，per-token ×1e6，$/1M 直值原样。"""
+    """成本原币 /1M（决策 #5 修订）：currency 标注 USD/CNY，per-token ×1e6，直值原样。"""
     from foundation.domains.ai_config.services.catalog_sync_service import (
         _cost_per_1m,
     )
 
-    # $/1M 直值：原样透出
+    # /1M 直值：原样透出，currency 缺省 USD
     direct = _cost_per_1m({"cost": {"input": 2.5, "output": 7.5, "cache_read": 0.5}})
     assert direct == {
         "input_per_1m": 2.5, "output_per_1m": 7.5, "cache_read_per_1m": 0.5,
+        "currency": "USD",
+    }
+    # CNY 原币：数值原样、货币透传（不换算）
+    cny = _cost_per_1m({"cost": {"input": 3, "output": 9, "currency": "CNY"}})
+    assert cny == {
+        "input_per_1m": 3, "output_per_1m": 9, "cache_read_per_1m": None,
+        "currency": "CNY",
     }
     # per-token：×1e6 换算（v<0.001 判定）
     per_token = _cost_per_1m({"cost": {"input": 2.5e-6, "output": 7.5e-6, "cache_read": 5e-7}})
@@ -141,9 +177,85 @@ async def test_cost_unit_normalized_per_1m(client):
     assert _cost_per_1m({}) is None
     assert _cost_per_1m({"cost": {"input": 1}}) is None
 
-    # 接口出参：内置目录带 cost 的条目必须是 CatalogModelCost 形状且量级为 $/1M
+    # 接口出参：内置目录带 cost 的条目必须是 CatalogModelCost 形状且量级为 /1M
     resp = await client.get("/models/detail", params={"model_key": "anthropic/claude-opus-5"})
     assert resp.status_code == 200
     cost = resp.json()["cost"]
-    assert set(cost) == {"input_per_1m", "output_per_1m", "cache_read_per_1m"}
+    assert set(cost) == {"input_per_1m", "output_per_1m", "cache_read_per_1m", "currency"}
+    assert cost["currency"] == "USD"
     assert 0 < cost["input_per_1m"] < 1000
+
+
+async def test_provider_icon_serves_svg_with_fallback(client):
+    """厂商标识：内置 slug 直出；旧标识别名归一；未知厂商回退 generic。"""
+    ok, header = await client.get("/models/providers/openai/icon"), {
+        "content-type": "image/svg+xml",
+        "cache-control": "public, max-age=86400",
+    }
+    assert ok.status_code == 200
+    assert ok.headers["content-type"] == header["content-type"]
+    assert ok.headers["cache-control"] == header["cache-control"]
+    assert ok.text.lstrip().startswith("<svg")
+
+    # 别名：配置行/凭据残留的旧标识（dashscope→aliyun）
+    aliased = await client.get("/models/providers/dashscope/icon")
+    direct = await client.get("/models/providers/aliyun/icon")
+    assert aliased.status_code == 200
+    assert aliased.content == direct.content
+
+    # 引擎运行时标识（存量配置行的真实值）：引擎凭据别名组唯一口径
+    for runtime, expect_slug in (
+        ("Alibaba", "aliyun"),  # rerank/embed/向量库行历史值
+        ("Z.ai", "zhipu"),  # 智谱海外品牌
+        ("ZhipuAI", "zhipu"),
+        ("qwen", "aliyun"),
+        ("PostgreSQL", "pgvector"),  # 向量库配置行工厂风格值
+        ("HuggingFace", "huggingface"),
+        ("Bailian", "aliyun"),
+    ):
+        resp = await client.get(f"/models/providers/{runtime}/icon")
+        assert resp.status_code == 200, runtime
+        expect = (DATA_DIR / "icons" / f"{expect_slug}.svg").read_text(encoding="utf-8")
+        assert resp.text == expect, runtime
+
+    # 未知厂商 → generic 兜底（前端 <img> 永远有图可显）
+    fallback = await client.get("/models/providers/no_such_vendor/icon")
+    generic = (DATA_DIR / "icons" / "generic.svg").read_text(encoding="utf-8")
+    assert fallback.status_code == 200
+    assert fallback.text == generic
+
+
+async def test_provider_icon_rejects_unsafe_id(client):
+    """标识仅允许 [a-z0-9_.-]，防路径穿越与任意文件读取（. 无法构造分隔符）。"""
+    for bad in ("Bad Name", "openai%2F..", "a*b"):
+        resp = await client.get(f"/models/providers/{bad}/icon")
+        assert resp.status_code >= 400, bad
+
+
+async def test_provider_options_credential_test_flags(client):
+    """厂商选项带凭据可测试性：模型厂商可测；向量库可测但需 Endpoint；
+    联网搜索厂商不可测并给出原因（前端据此屏蔽测试按钮 + 悬浮提示）。"""
+    resp = await client.get("/models/providers/options")
+    assert resp.status_code == 200
+    options = {item["value"]: item for item in resp.json()}
+
+    # 模型厂商：有默认端点，直接可测
+    openai = options["openai"]
+    assert openai["credential_test_supported"] is True
+    assert openai["credential_test_requires_endpoint"] is False
+
+    # 向量库厂商：接入点实例专属 → 可测但要求凭据填了 Endpoint
+    dashvector = options["dashvector"]
+    assert dashvector["credential_test_supported"] is True
+    assert dashvector["credential_test_requires_endpoint"] is True
+    assert "Endpoint" in dashvector["credential_test_note"]
+
+    # 联网搜索厂商：验证会消耗搜索配额 → 不可测 + 原因
+    tavily = options["tavily"]
+    assert tavily["credential_test_supported"] is False
+    assert "搜索配额" in tavily["credential_test_note"]
+
+    # PostgreSQL 系向量库：未填接入点回落本服务 DATABASE_URL
+    pgvector = options["pgvector"]
+    assert pgvector["credential_test_supported"] is True
+    assert pgvector["credential_test_requires_endpoint"] is False

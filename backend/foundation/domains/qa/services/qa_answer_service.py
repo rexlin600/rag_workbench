@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -74,6 +75,25 @@ REASONING_EFFORT_LEVELS = ("minimal", "low", "medium", "high")
 
 
 @dataclass
+class RetrievalUnit:
+    """多知识库检索执行单元：每个知识库按自身运行时独立解析资源（资源绑定改造）。"""
+
+    knowledge_base_id: int
+    knowledge_base_name: str
+    vector_store_id: int | None
+    graph_store_id: int | None
+    graph_namespace: str | None
+    provider: str
+    vector_db_name: str
+    collection_name: str
+    collection_names: list[str] = field(default_factory=list)
+    embedding_provider: str = ""
+    embedding_model: str = ""
+    dimension: int | None = None
+    runtime_snapshot: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
 class AnswerTarget:
     """旧引擎物理参数解析结果。"""
 
@@ -87,6 +107,11 @@ class AnswerTarget:
     retrieval_overrides: dict[str, Any] = field(default_factory=dict)
     answer_llm_config_id: int | None = None
     preset_id: int | None = None
+    intent_config: dict[str, Any] = field(default_factory=dict)
+    planner_config: dict[str, Any] = field(default_factory=dict)
+    # 资源绑定改造：knowledge_base_ids 请求路径下填充；每个知识库独立单元
+    retrieval_units: list[RetrievalUnit] = field(default_factory=list)
+    knowledge_base_ids: list[int] = field(default_factory=list)
 
 
 # ── 请求解析 ──────────────────────────────────────────────────────────────────
@@ -162,7 +187,7 @@ def _assert_kb_filter_satisfied(
     caps: set[str],
     primary: Any,
 ) -> None:
-    """WeKnora kb_filter 谓词（any_of/all_of/none_of）校验，失败 422。
+    """kb_filter 谓词（any_of/all_of/none_of）校验，失败 422。
 
     能力位口径：hybrid = enable_hybrid_search；graph = 该集合存在已完成的
     graph / graph_index 产物登记（与运行时 graph_paths_available 同源）。
@@ -216,7 +241,7 @@ async def resolve_answer_target(
 ) -> AnswerTarget:
     """按请求/模版解析知识库与检索配置。
 
-    预设不钦定具体知识库（WeKnora agent_type_presets 口径）：知识库由请求
+    预设不钦定具体知识库：知识库由请求
     libraries 组合标识（LibraryRef）指定；预设只通过 kb_filter 能力约束校验
     所选库是否合法。
     """
@@ -224,11 +249,16 @@ async def resolve_answer_target(
 
     preset = await QaPresetsService(session).resolve_effective_preset(payload.preset_id)
 
+    # 资源绑定改造：knowledge_base_ids 优先——每个知识库按自身绑定运行时
+    # 独立解析资源（向量存储/图存储/主 Collection），再统一融合。
+    if payload.knowledge_base_ids:
+        return await _resolve_target_from_knowledge_bases(session, payload, preset)
+
     # 知识库：仅请求指定（模版不再挂接具体库）；组合标识 → 物理 collection
     library_refs = payload.libraries or []
     if not library_refs:
         raise QaInvalidRequestError(
-            "未指定知识库：请求 libraries 未提供（模版不再绑定具体知识库）"
+            "未指定知识库：请求 knowledge_base_ids / libraries 均未提供"
         )
     unique_keys: dict[tuple[str, str, str], Any] = {}
     for ref in library_refs:
@@ -257,7 +287,7 @@ async def resolve_answer_target(
         and row.collection_name != primary.collection_name
     ]
 
-    # 预设 kb_filter 能力约束校验（不满足 → 422，与 WeKnora 运行时权威过滤同思想）
+    # 预设 kb_filter 能力约束校验（不满足 → 422，运行时权威过滤）
     kb_filter = (preset or {}).get("kb_filter")
     if kb_filter:
         caps = await _collection_capabilities(session, primary, secondary)
@@ -301,6 +331,138 @@ async def resolve_answer_target(
         retrieval_overrides=retrieval_overrides,
         answer_llm_config_id=answer_llm_config_id,
         preset_id=(preset or {}).get("id"),
+        intent_config=dict((preset or {}).get("intent_config") or {}),
+        planner_config=dict((preset or {}).get("planner_config") or {}),
+    )
+
+
+async def _resolve_target_from_knowledge_bases(
+    session: AsyncSession, payload: QaAnswerRequest, preset: dict[str, Any] | None
+) -> AnswerTarget:
+    """knowledge_base_ids → 每库独立检索单元（资源绑定改造 Phase 6）。
+
+    每个知识库经 KnowledgeBaseRuntimeService 唯一解析其加工运行时、向量存储
+    实例与主 Collection；校验知识库状态与资源启用状态；跨库不共用连接。
+    """
+    from foundation.domains.pipeline.services.knowledge_base_runtime_service import (
+        KnowledgeBaseResolutionError,
+        KnowledgeBaseRuntimeService,
+    )
+
+    kb_ids: list[int] = []
+    for kb_id in payload.knowledge_base_ids or []:
+        if kb_id not in kb_ids:
+            kb_ids.append(int(kb_id))
+
+    service = KnowledgeBaseRuntimeService(session)
+    units: list[RetrievalUnit] = []
+    for kb_id in kb_ids:
+        try:
+            resolved = await service.resolve(kb_id)
+        except KnowledgeBaseResolutionError as e:
+            raise QaInvalidRequestError(f"知识库 {kb_id} 不可用: {e}") from e
+        if resolved.status not in ("ready",):
+            raise QaInvalidRequestError(
+                f"知识库 {kb_id}（{resolved.name}）状态为 {resolved.status}，不可参与问答"
+            )
+        store = resolved.vector_store()
+        if store is None:
+            raise QaInvalidRequestError(
+                f"知识库 {kb_id}（{resolved.name}）的加工运行时缺少 vector_store 绑定"
+            )
+        primary_meta = resolved.primary_collection
+        if primary_meta is None:
+            raise QaInvalidRequestError(f"知识库 {kb_id}（{resolved.name}）尚无主 Collection")
+        embedding = resolved.embedding()
+        graph_store_row = resolved.graph_store()
+        secondary = [m.collection_name for m in resolved.auxiliary_collections
+                     if m.collection_name != primary_meta.collection_name]
+        units.append(
+            RetrievalUnit(
+                knowledge_base_id=kb_id,
+                knowledge_base_name=resolved.name,
+                vector_store_id=store.id,
+                graph_store_id=graph_store_row.id if graph_store_row else None,
+                graph_namespace=resolved.graph_namespace,
+                provider=primary_meta.provider or "",
+                vector_db_name=primary_meta.vector_db_name or "",
+                collection_name=primary_meta.collection_name,
+                collection_names=secondary,
+                embedding_provider=(embedding.provider if embedding else "") or primary_meta.embedding_provider or "",
+                embedding_model=(embedding.model_name if embedding else "") or primary_meta.embedding_model or "",
+                dimension=primary_meta.dimension,
+                runtime_snapshot=resolved.snapshot(),
+            )
+        )
+
+    # 预设 kb_filter 能力约束按主单元校验（与旧行为等价的运行时权威过滤）
+    kb_filter = (preset or {}).get("kb_filter")
+    primary_unit = units[0]
+    if kb_filter:
+        caps: set[str] = set()
+        from foundation.domains.ai_config.services.runtime_resolver import (
+            VectorStoreRuntimeResolver,
+        )
+        vs_row = await VectorStoreRuntimeResolver.resolve(session, primary_unit.vector_store_id)
+        if getattr(vs_row, "hybrid_support", "none") == "native":
+            caps.add("hybrid")
+        try:
+            from foundation.domains.qa.services.retrieval.graph_orchestrator import (
+                graph_paths_available,
+            )
+            for collection in [primary_unit.collection_name, *primary_unit.collection_names]:
+                if await graph_paths_available(session, {"collection_name": collection}):
+                    caps.add("graph")
+                    break
+        except Exception:
+            pass
+        # 适配 kb_filter 断言的属性口径（id/collection_name）
+        primary_view = SimpleNamespace(
+            id=primary_unit.knowledge_base_id,
+            collection_name=primary_unit.collection_name,
+        )
+        _assert_kb_filter_satisfied(preset, kb_filter, caps, primary_view)
+
+    # 检索覆盖：编排实时值 ← 模版四节 ← 评测快照（与 libraries 路径一致）
+    retrieval_overrides: dict[str, Any] = {}
+    if preset:
+        retrieval = dict(preset.get("retrieval_config") or {})
+        retrieval.update(preset.get("context_config") or {})
+        retrieval_overrides.update(retrieval)
+    if payload.retrieval_snapshot:
+        retrieval_overrides.update(payload.retrieval_snapshot)
+
+    answer_llm_config_id: int | None = None
+    if payload.model_key:
+        answer_llm_config_id = await _resolve_llm_config_id_by_model_key(
+            session, payload.model_key
+        )
+    effort = (payload.runtime_overrides or {}).reasoning_effort if payload.runtime_overrides else None
+    capability_llm_id = answer_llm_config_id
+    if capability_llm_id is None:
+        capability_llm_id = await _active_answer_llm_config_id(session)
+    await _assert_reasoning_support(session, capability_llm_id, effort)
+
+    # 主单元物理参数回填旧引擎字段（单库完全等价旧行为；多库检索单元保留归因）
+    primary_meta = units[0]
+    return AnswerTarget(
+        provider=primary_meta.provider,
+        vector_db_name=primary_meta.vector_db_name,
+        collection_name=primary_meta.collection_name,
+        collection_names=[
+            *primary_meta.collection_names,
+            *[u.collection_name for u in units[1:]],
+        ],
+        embedding_provider=primary_meta.embedding_provider,
+        embedding_model=primary_meta.embedding_model,
+        dimension=primary_meta.dimension,
+        retrieval_overrides=retrieval_overrides,
+        answer_llm_config_id=answer_llm_config_id,
+        preset_id=(preset or {}).get("id"),
+        intent_config=dict((preset or {}).get("intent_config") or {}),
+        planner_config=dict((preset or {}).get("planner_config") or {}),
+        retrieval_units=units,
+        knowledge_base_ids=kb_ids,
     )
 
 
@@ -340,6 +502,8 @@ def build_document_request(
         llm_parameters=llm_parameters,
         retrieval_mode=(target.retrieval_overrides or {}).get("retrieval_mode"),
         retrieval_overrides=target.retrieval_overrides or None,
+        agent_intent_config=target.intent_config or None,
+        agent_planner_config=target.planner_config or None,
         force_rag=payload.force_rag,
         eval_mode=bool(payload.retrieval_snapshot),
     )

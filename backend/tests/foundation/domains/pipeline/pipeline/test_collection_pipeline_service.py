@@ -49,6 +49,8 @@ def _make_collection_create_request(
     req.dimension = dimension
     req.enable_hybrid_search = enable_hybrid
     req.enable_parent_child = enable_parent_child
+    req.embedding_provider = "Alibaba"
+    req.embedding_model = "text-embedding-v4"
     req.parameters = {}
     req.schema_fields = []
     return req
@@ -98,7 +100,9 @@ class TestCreateCollection:
             CollectionService,
         )
 
-        with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)):
+        mock_metadata_svc = AsyncMock()
+        with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)), \
+             patch("foundation.domains.pipeline.services.collection_pipeline_service.CollectionMetadataService", return_value=mock_metadata_svc):
             await CollectionService(session=AsyncMock()).create_collection("Milvus", "Milvus", req)
 
         fields = {field["name"]: field for field in req.schema_fields}
@@ -119,14 +123,17 @@ class TestCreateCollection:
         mock_strategy = MagicMock()
         mock_strategy.create_collection.return_value = collection_info
 
-        with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)):
+        mock_metadata_svc = AsyncMock()
+        with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)), \
+             patch("foundation.domains.pipeline.services.collection_pipeline_service.CollectionMetadataService", return_value=mock_metadata_svc):
             svc = CollectionService(session=AsyncMock())
             result = await svc.create_collection("Milvus", "Milvus", req)
 
         assert result is collection_info
+        mock_metadata_svc.upsert_collection_metadata.assert_awaited_once()
 
     @pytest.mark.asyncio
-    async def test_create_collection_writes_hybrid_flag_when_enabled(self):
+    async def test_create_collection_writes_metadata_and_binding_when_enabled(self):
         collection_info = _make_collection_info()
         req = _make_collection_create_request(enable_hybrid=True)
 
@@ -134,7 +141,6 @@ class TestCreateCollection:
         mock_strategy.create_collection.return_value = collection_info
 
         mock_metadata_svc = AsyncMock()
-        mock_metadata_svc.set_hybrid_flag.return_value = MagicMock()
 
         from foundation.domains.pipeline.services.collection_pipeline_service import (
             CollectionService,
@@ -145,7 +151,17 @@ class TestCreateCollection:
             svc = CollectionService(session=AsyncMock())
             await svc.create_collection("Milvus", "Milvus", req)
 
-        mock_metadata_svc.set_hybrid_flag.assert_called_once()
+        mock_metadata_svc.upsert_collection_metadata.assert_awaited_once_with(
+            provider="Milvus",
+            vector_db_name="Milvus",
+            collection_name="test_col",
+            embedding_provider="Alibaba",
+            embedding_model="text-embedding-v4",
+            embedding_model_name="text-embedding-v4",
+            dimension=1536,
+            enable_hybrid_search=True,
+            enable_parent_child=False,
+        )
 
     @pytest.mark.asyncio
     async def test_create_collection_rollback_on_metadata_failure(self):
@@ -157,7 +173,7 @@ class TestCreateCollection:
         mock_strategy.delete_collection.return_value = True
 
         mock_metadata_svc = AsyncMock()
-        mock_metadata_svc.set_hybrid_flag.side_effect = RuntimeError("db write failed")
+        mock_metadata_svc.upsert_collection_metadata.side_effect = RuntimeError("db write failed")
 
         from foundation.domains.pipeline.services.collection_pipeline_service import (
             CollectionService,
@@ -166,7 +182,7 @@ class TestCreateCollection:
         with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)), \
              patch("foundation.domains.pipeline.services.collection_pipeline_service.CollectionMetadataService", return_value=mock_metadata_svc):
             svc = CollectionService(session=AsyncMock())
-            with pytest.raises(RuntimeError, match="元数据写入失败已回滚"):
+            with pytest.raises(RuntimeError, match="元数据或知识库绑定写入失败已回滚"):
                 await svc.create_collection("Milvus", "Milvus", req)
 
         mock_strategy.delete_collection.assert_called_once_with("rollback_col")
@@ -378,7 +394,7 @@ class TestCreateCollectionRollbackFailure:
         mock_strategy.delete_collection.side_effect = RuntimeError("cannot delete")
 
         mock_metadata_svc = AsyncMock()
-        mock_metadata_svc.set_hybrid_flag.side_effect = RuntimeError("metadata write failed")
+        mock_metadata_svc.upsert_collection_metadata.side_effect = RuntimeError("metadata write failed")
 
         from foundation.domains.pipeline.services.collection_pipeline_service import (
             CollectionService,
@@ -388,7 +404,7 @@ class TestCreateCollectionRollbackFailure:
              patch("foundation.domains.pipeline.services.collection_pipeline_service.CollectionMetadataService",
                    return_value=mock_metadata_svc):
             svc = CollectionService(session=AsyncMock())
-            with pytest.raises(RuntimeError, match="元数据写入失败已回滚"):
+            with pytest.raises(RuntimeError, match="元数据或知识库绑定写入失败已回滚"):
                 await svc.create_collection("Milvus", "Milvus", req)
 
         mock_strategy.delete_collection.assert_called_once_with("rollback_fail_col")

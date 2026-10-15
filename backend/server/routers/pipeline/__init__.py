@@ -8,6 +8,12 @@ from fastapi import APIRouter
 from server.routers.pipeline.chunk_strategy_router import (
     router as chunk_strategy_router,
 )
+from server.routers.pipeline.knowledge_base_router import (
+    router as knowledge_base_router,
+)
+from server.routers.pipeline.runtime_profile_router import (
+    router as runtime_profile_router,
+)
 from server.routers.pipeline.document_view_router import router as document_view_router
 from server.routers.pipeline.file_upload_router import router as file_upload_router
 from server.routers.pipeline.loader_router import router as loader_router
@@ -25,5 +31,7 @@ router.include_router(record_router)
 router.include_router(loader_router)
 router.include_router(chunk_strategy_router)
 router.include_router(vector_collection_router)
+router.include_router(knowledge_base_router)
+router.include_router(runtime_profile_router)
 
 __all__ = ["router"]

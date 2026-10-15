@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import time
 import weakref
 from typing import Any
@@ -35,6 +34,13 @@ from foundation.engine.provider.adapters.rerank.factory import RerankStrategyFac
 from foundation.engine.provider.vector.factory import VectorSearchStrategyFactory
 from foundation.engine.retrieval.sparse import _tokenize, pick_quota_terms
 from foundation.infra.rate_limit import get_process_semaphore_pool
+from foundation.infra.settings.gateway import (
+    embed_query_max_retries_alibaba,
+    embed_query_max_retries_zhipuai,
+    embed_query_request_timeout_alibaba,
+    embed_query_request_timeout_zhipuai,
+)
+from foundation.infra.settings.retrieval import RERANK_TIMEOUT_SECONDS
 from foundation.utils.parameter_util import parameters_to_dict
 
 logger = logging.getLogger(__name__)
@@ -42,8 +48,7 @@ logger = logging.getLogger(__name__)
 # 精排预算：超时/失败降级为精排前排序，保证回答可用性优先于精排收益。
 # 该值同时传给策略的 httpx timeout（此前 model_config 恒为空 dict，
 # 策略 timeout 永远是代码里的 30s 默认值，环境配置根本进不去）
-RERANK_TIMEOUT_SECONDS = float(os.getenv("RERANK_TIMEOUT_SECONDS", "3"))
-# 纯图路保送桥块钉回窗口的席位数上限（防小 top_k 场景被桥块占满）
+# _GRAPH_BRIDGE_PIN_MAX：纯图路保送桥块钉回窗口的席位数上限（防小 top_k 场景被桥块占满）
 _GRAPH_BRIDGE_PIN_MAX = 6
 
 _ALIBABA_EMBED_PROVIDERS = {"alibaba", "alibaba_cloud"}
@@ -56,15 +61,15 @@ def _query_embed_config(provider: str, config: dict) -> dict:
     if normalized in _ALIBABA_EMBED_PROVIDERS:
         return {
             **config,
-            "request_timeout": float(os.getenv("EMBED_QUERY_TIMEOUT_ALIBABA", "30")),
-            "max_retries": int(os.getenv("EMBED_QUERY_MAX_RETRIES_ALIBABA", "1")),
+            "request_timeout": embed_query_request_timeout_alibaba(),
+            "max_retries": embed_query_max_retries_alibaba(),
             "short_connection": True,
         }
     if normalized in _ZHIPU_EMBED_PROVIDERS:
         return {
             **config,
-            "request_timeout": float(os.getenv("EMBED_QUERY_TIMEOUT_ZHIPUAI", "30")),
-            "max_retries": int(os.getenv("EMBED_QUERY_MAX_RETRIES_ZHIPUAI", "1")),
+            "request_timeout": embed_query_request_timeout_zhipuai(),
+            "max_retries": embed_query_max_retries_zhipuai(),
         }
     return config
 
@@ -133,7 +138,11 @@ def _raw_to_items(
 
 
 def _embed_config_from_record(emb_record) -> dict:
-    """从 EmbeddingConfig ORM 组装策略配置；显式字段覆盖 model_config_extra。"""
+    """从 EmbeddingConfig ORM 组装策略配置；显式字段覆盖 model_config_extra。
+
+    凭据库是唯一合法密钥源：只带 credential_id（策略侧实时查库解密），
+    环境变量与配置行密文都不是密钥来源。
+    """
     extra = emb_record.model_config_extra or {}
     if not isinstance(extra, dict):
         extra = {}
@@ -144,7 +153,7 @@ def _embed_config_from_record(emb_record) -> dict:
         "is_local": emb_record.is_local,
         "tokenizer_path": emb_record.tokenizer_path,
         "base_url": emb_record.base_url,
-        "api_key_env": emb_record.api_key_env,
+        "credential_id": getattr(emb_record, "credential_id", None),
     }
 
 
@@ -228,6 +237,8 @@ async def search(
                 # hybrid_support 是 vector_database 表的独立列，不在 parameters JSON 内，
                 # 需显式合并，否则策略的 get_capabilities() 永远拿不到 native，会被静默降级。
                 provider_config["hybrid_support"] = db_config.hybrid_support
+                # credential_id 同为独立列：R3 显式绑定的运行时取钥依据（策略侧实时查库解密）
+                provider_config["credential_id"] = db_config.credential_id
                 logger.debug(
                     "[检索服务] 已加载数据库配置 provider=%s db=%s",
                     request.provider, request.vector_db_name,
@@ -665,7 +676,10 @@ async def search(
         rerank_strategy = RerankStrategyFactory.create(
             provider=request.rerank_provider,
             model_name=request.rerank_model,
-            model_config={"timeout": RERANK_TIMEOUT_SECONDS},
+            model_config={
+                "timeout": RERANK_TIMEOUT_SECONDS,
+                "credential_id": getattr(request, "rerank_credential_id", None),
+            },
         )
         try:
             async with _provider_call_pool.acquire(request.rerank_provider, "rerank"):

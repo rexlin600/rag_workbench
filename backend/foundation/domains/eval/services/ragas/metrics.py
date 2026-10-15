@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -30,12 +29,16 @@ from foundation.domains.ai_config.schemas.runtime_config import (
 from foundation.domains.ai_config.services.required_prompt_template_service import (
     render_required_template,
 )
+from foundation.infra.settings.jobs import (
+    EVAL_RAGAS_PRECISION_CONTEXTS,
+    eval_ragas_context_precision_concurrency,
+)
 
 
 class ConfiguredContextPrecisionPrompt(PydanticPrompt[QAC, Verification]):
     """配置驱动的 ContextPrecision Prompt。
 
-    提示词由外部「提示词模板管理（cfg_prompt_template）」统一驱动，
+    提示词由外部「提示词模板管理（ai_prompt_templates）」统一驱动，
     严格禁止在代码中写死提示词正文与判断准则。
     """
 
@@ -91,15 +94,11 @@ class ConfiguredContextPrecision(LLMContextPrecisionWithReference):
         # 8 条证据会线性放大成数分钟评分，且不会改善 QA 本身。仅取检索排序
         # 最靠前的少量证据作为可复现的评测样本；检索/生成仍保留完整上下文。
         try:
-            context_limit = int(os.getenv("EVAL_RAGAS_PRECISION_CONTEXTS", "2"))
-        except ValueError:
+            context_limit = max(1, EVAL_RAGAS_PRECISION_CONTEXTS)
+        except Exception:
             context_limit = 2
-        contexts = contexts[: min(4, max(1, context_limit))]
-        try:
-            concurrency = int(os.getenv("EVAL_RAGAS_CONTEXT_PRECISION_CONCURRENCY", "2"))
-        except ValueError:
-            concurrency = 2
-        concurrency = min(2, max(1, concurrency))
+        contexts = contexts[: min(4, context_limit)]
+        concurrency = min(2, max(1, eval_ragas_context_precision_concurrency()))
         semaphore = asyncio.Semaphore(concurrency)
 
         async def _judge(context: str):

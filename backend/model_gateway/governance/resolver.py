@@ -1,27 +1,25 @@
 """密钥解析（凭据链）：网关侧唯一取密钥入口，调用方永不传密钥。
 
-解析优先级（用户决策 12 的 engine ``_resolve_api_key`` 凭据链等价入口）：
+解析优先级（与 engine 主链口径一致，凭据库唯一合法密钥源）：
 
-1. ``credential_id`` → cfg_credential 行 → 对应密文列解密
+1. ``credential_id`` → ai_credentials 行 → 对应密文列解密
    （llm→api_key_cipher / embedding,rerank→api_key_cipher；access/secret
    双 key 型凭据合并为 "access:secret" 形态返回）；
-2. 配置行自带 ``api_key_cipher`` 密文解密；
-3. 配置行 ``api_key_env`` 环境变量；
-4. 兜底：engine providers.vendors 按 provider 推断默认环境变量。
+2. 配置行自带 ``api_key_cipher`` 密文解密。
 
-Wave2-H 的凭据链改造（cfg_credential 解密服务）在建——本模块对其延迟
-import，未就绪时逐级回退，保证任何时刻可运行。
+环境变量不是密钥来源（与 engine ``_resolve_api_key`` 同口径）；存量
+api_key_env 迁移用 backend/scripts/import_env_secrets.py（读真实进程
+环境变量，幂等回填凭据库）。
 """
 
 from __future__ import annotations
 
 import logging
-import os
 from typing import Any
 
 logger = logging.getLogger(__name__)
 
-# 凭据类型 → cfg_credential 密文列
+# 凭据类型 → ai_credentials 密文列
 _CREDENTIAL_CIPHER_FIELD = {
     "llm": "api_key_cipher",
     "embedding": "api_key_cipher",
@@ -38,7 +36,7 @@ def resolve_api_key(config_row: Any, *, kind: str = "llm") -> str:
 
     返回明文密钥（仅网关进程内存态，不落日志/台账明文）。
     """
-    # 1) credential_id → cfg_credential 密文解密
+    # 1) credential_id → ai_credentials 密文解密
     credential_id = getattr(config_row, "credential_id", None)
     if credential_id:
         key = _from_credential(credential_id, kind)
@@ -52,28 +50,16 @@ def resolve_api_key(config_row: Any, *, kind: str = "llm") -> str:
         if key:
             return key
 
-    # 3) 配置行指定的环境变量
-    env_var = (getattr(config_row, "api_key_env", None) or "").strip()
-    if env_var:
-        key = (os.getenv(env_var) or "").strip()
-        if key:
-            return key
-
-    # 4) engine vendors 按 provider 推断默认环境变量（engine _resolve_api_key 等价）
-    provider = getattr(config_row, "provider", "") or ""
-    for env_name in _vendor_env_names(provider):
-        key = (os.getenv(env_name) or "").strip()
-        if key:
-            return key
-
     raise KeyResolutionError(
         f"凭据链落空：config_id={getattr(config_row, 'id', None)} "
-        f"provider={provider!r} kind={kind!r}（credential/cipher/env 均未命中）"
+        f"provider={getattr(config_row, 'provider', '')!r} kind={kind!r}"
+        f"（credential/cipher 均未命中；请到「凭据库」创建凭据并绑定，"
+        f"存量 api_key_env 用 scripts/import_env_secrets.py 迁移）"
     )
 
 
 def _from_credential(credential_id: int, kind: str) -> str | None:
-    """cfg_credential 行密文解密；Wave2-H 解密服务未就绪时回退本地解密。"""
+    """ai_credentials 行密文解密；Wave2-H 解密服务未就绪时回退本地解密。"""
     session = _sync_session()
     if session is None:
         return None
@@ -82,7 +68,7 @@ def _from_credential(credential_id: int, kind: str) -> str | None:
 
         row = session.get(Credential, int(credential_id))
     except Exception:
-        logger.debug("[resolver] cfg_credential 读取失败 credential_id=%s", credential_id, exc_info=True)
+        logger.debug("[resolver] ai_credentials 读取失败 credential_id=%s", credential_id, exc_info=True)
         return None
     finally:
         session.close()
@@ -108,24 +94,6 @@ def _decrypt(cipher: str) -> str | None:
     except Exception:
         logger.debug("[resolver] 密文解密失败", exc_info=True)
         return None
-
-
-def _vendor_env_names(provider: str) -> list[str]:
-    """engine providers.vendors 的 provider → 默认环境变量名（旧新路径双兼容）。"""
-    for module_path in (
-        "foundation.engine.provider.vendors",     # R2 新布局
-        "foundation.engine.providers.vendors",    # 旧布局回退
-    ):
-        try:
-            module = __import__(module_path, fromlist=["api_key_env"])
-        except ImportError:
-            continue
-        try:
-            name = module.api_key_env(provider)
-            return [name] if name else []
-        except Exception:
-            return []
-    return []
 
 
 def _sync_session():

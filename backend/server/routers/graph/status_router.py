@@ -102,7 +102,17 @@ async def getGraphStatus(
 
     storage = None
     try:
-        storage = graph_api.get_storage(graph_store)
+        from foundation.domains.graph.services.graph_route_resolver import (
+            resolve_graph_adapter_for_scope_async,
+        )
+
+        resolved = (
+            await resolve_graph_adapter_for_scope_async(scopes[0]) if scopes else None
+        )
+        if resolved is not None:
+            storage = resolved[0]
+        else:
+            storage = graph_api.get_storage(graph_store)
     except Exception as e:  # pragma: no cover - 未知存储名
         logger.warning("[图谱状态] 存储工厂不可用: %s", e)
 
@@ -163,7 +173,12 @@ def _ledger_counts(scope: str) -> dict[str, int]:
 )
 async def createGraphCleanup(req: GraphCleanupRequest) -> GraphCleanupResult:
     def _cleanup() -> GraphCleanupResult:
-        adapter = graph_api.get_adapter("neo4j")
+        from foundation.domains.graph.services.graph_route_resolver import (
+            resolve_graph_adapter_for_scope,
+        )
+
+        resolved = resolve_graph_adapter_for_scope(req.collection)
+        adapter = resolved[0] if resolved is not None else graph_api.get_adapter("neo4j")
         try:
             presence = adapter.doc_presence([req.doc_id]) or {}
         except Exception as e:

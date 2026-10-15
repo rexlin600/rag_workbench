@@ -1,19 +1,25 @@
-"""图数据库连接管理路由（model_management 域 · /graph-stores）。
+"""图数据库连接管理路由（数据与扩展 · 数据存储 → 图数据库 · /graph-stores）。
 
-cfg_graph_store CRUD + 连通测试；密码仅回掩码。
+ai_graph_stores CRUD + 类型目录 + 连通测试；密码仅回掩码。
+engine_type 经 graph_store_registry 类型目录校验（neo4j / memgraph 已适配
+构图引擎；falkordb / nebula 支持注册与连通测试）。
 """
 
 import logging
 from datetime import datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, Path, status
 from pydantic import BaseModel, ConfigDict, Field
 
+from foundation.domains.ai_config.graph_store_registry import (
+    get_graph_store_catalog_service,
+)
 from foundation.domains.ai_config.services.graph_store_crud_service import (
     GraphStoreCRUDService,
 )
 from foundation.infra.database import get_session
-from server.bootstrap.errors import not_found
+from server.bootstrap.errors import invalid_request, not_found
 from server.routers.model_management.common_schemas import (
     ERROR_RESPONSES,
     sort_orm_rows,
@@ -30,6 +36,7 @@ class GraphStoreCreateReq(BaseModel):
     """创建/全量更新请求；password 留空表示更新时不改密码。"""
 
     name: str = Field(max_length=128)
+    engine_type: str = Field(default="neo4j", max_length=32)
     uri: str = Field(max_length=512)
     user: str | None = Field(default=None, max_length=128)
     password: str | None = None
@@ -43,6 +50,7 @@ class GraphStoreView(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     name: str
+    engine_type: str = "neo4j"
     uri: str
     user: str | None = None
     database: str | None = None
@@ -58,12 +66,35 @@ class GraphStoreConnTestResp(BaseModel):
     latency_ms: int | None = None
 
 
+class GraphStoreType(BaseModel):
+    """图数据库类型目录条目。"""
+
+    model_config = ConfigDict(extra="allow")
+
+    type: str
+    display_name: str
+    connection_fields: list[dict[str, Any]]
+
+
 class GraphStorePage(Page[GraphStoreView]):
     """图数据库连接分页响应。"""
 
 
 def _view(store) -> GraphStoreView:
     return GraphStoreView.model_validate(store)
+
+
+@router.get("/types", operation_id="listGraphStoreTypes",
+            response_model=list[GraphStoreType], responses=ERROR_RESPONSES,
+            summary="查询支持的图数据库类型（含字段 schema）")
+async def list_graph_store_types():
+    """返回类型目录：type / display_name / connection_fields。
+
+    neo4j 与 memgraph（Bolt 兼容）已适配构图引擎；falkordb / nebula
+    当前支持注册与连接测试，专用适配器按 roadmap 接入。
+    """
+    catalog = get_graph_store_catalog_service()
+    return [GraphStoreType.model_validate(t) for t in catalog.list_types()]
 
 
 @router.get("", operation_id="listGraphStores", response_model=GraphStorePage,
@@ -84,7 +115,10 @@ async def list_graph_stores(
              summary="创建图数据库连接")
 async def create_graph_store(data: GraphStoreCreateReq, session=Depends(get_session)):
     svc = GraphStoreCRUDService(session)
-    return _view(await svc.create(data.model_dump()))
+    try:
+        return _view(await svc.create(data.model_dump()))
+    except ValueError as exc:
+        raise invalid_request(str(exc)) from exc
 
 
 @router.get("/{store_id}", operation_id="getGraphStore", response_model=GraphStoreView,
@@ -103,7 +137,10 @@ async def update_graph_store(
     data: GraphStoreCreateReq, store_id: int = Path(ge=1), session=Depends(get_session)
 ):
     svc = GraphStoreCRUDService(session)
-    store = await svc.update(store_id, data.model_dump())
+    try:
+        store = await svc.update(store_id, data.model_dump())
+    except ValueError as exc:
+        raise invalid_request(str(exc)) from exc
     if not store:
         raise not_found("图数据库连接", store_id)
     return _view(store)

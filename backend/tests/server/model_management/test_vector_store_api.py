@@ -38,6 +38,59 @@ async def test_list_vector_store_types(client):
     assert pg["display_name"]
     assert isinstance(pg["connection_fields"], list)
     assert isinstance(pg["index_fields"], list)
+    # 敏感字段口径：username 与 password 均标记 sensitive（成对入凭据库）
+    pg_fields = {f["name"]: f for f in pg["connection_fields"]}
+    assert pg_fields["password"]["sensitive"] is True
+    assert pg_fields["username"]["sensitive"] is True
+    milvus_fields = {f["name"]: f for f in by_type["milvus"]["connection_fields"]}
+    assert milvus_fields["username"]["sensitive"] is True
+    assert milvus_fields["host"].get("sensitive") is not True
+
+
+async def test_create_vector_store_rejects_sensitive_parameters(client):
+    """parameters 携带敏感明文 → 422 拒绝保存（milvus: password/username；dashvector: api_key）。"""
+    cases = [
+        ("milvus", "milvus_pwd", "password"),
+        ("milvus", "milvus_user", "username"),
+        ("dashvector", "dashvector_key", "api_key"),
+    ]
+    for provider, db_name, field in cases:
+        resp = await client.post(
+            "/vector/stores",
+            json={
+                **VS_PAYLOAD,
+                "provider": provider,
+                "vector_db_name": db_name,
+                "vector_db_display_name": f"违规-{field}",
+                "parameters": [{"name": field, "value": "secret-value"}],
+            },
+        )
+        assert resp.status_code == 422, resp.text
+        body = resp.json()
+        assert body["code"] == "sensitive_parameter"
+        assert "凭据库" in body["message"]
+
+
+async def test_update_vector_store_rejects_sensitive_parameters(client):
+    await _create(client)
+    payload = {**VS_PAYLOAD, "parameters": [{"name": "password", "value": "p@ss"}]}
+    resp = await client.put("/vector/stores/milvus/milvus", json=payload)
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "sensitive_parameter"
+
+
+async def test_create_vector_store_allows_non_sensitive_parameters(client):
+    """非敏感字段（host 等）不受影响。"""
+    body = await _create(
+        client,
+        vector_db_name="milvus_clean",
+        vector_db_display_name="合法配置",
+        parameters=[
+            {"name": "host", "value": "10.0.0.8"},
+            {"name": "port", "value": 19530},
+        ],
+    )
+    assert {p["name"] for p in body["parameters"]} == {"host", "port"}
 
 
 async def test_test_vector_store_connection(client, monkeypatch):
@@ -72,6 +125,65 @@ async def test_test_vector_store_connection_unsupported_type(client):
 async def test_test_vector_store_connection_422(client):
     resp = await client.post("/vector/stores/connection-tests", json={"parameters": {}})
     assert resp.status_code == 422
+
+
+async def test_test_vector_store_connection_merges_credential(client, monkeypatch):
+    """带 credential_id：服务端解密合并敏感参数，凭据优先（与运行时策略一致）。"""
+    from foundation.domains.ai_config.vector_store_registry import probes as vs_probes
+    from foundation.engine.provider import credentials as creds
+
+    captured: dict = {}
+
+    def _probe(vs_type, params):
+        captured.update(params)
+        return True, "ok"
+
+    monkeypatch.setattr(vs_probes, "test_vector_store_connection", _probe)
+    monkeypatch.setattr(
+        creds,
+        "resolve_runtime_credential",
+        lambda cfg: {
+            "credential_type": "api_key",
+            "api_key": "vaulted-key",
+            "username": "u1",
+            "password": "p1",
+            "endpoint": "https://vaulted-ep",
+        },
+    )
+    resp = await client.post(
+        "/vector/stores/connection-tests",
+        json={
+            "type": "dashvector",
+            "parameters": {"endpoint": "https://form-ep"},
+            "credential_id": 9,
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is True
+    assert captured["api_key"] == "vaulted-key"
+    assert captured["endpoint"] == "https://vaulted-ep"
+    assert captured.get("password") == "p1"
+
+
+async def test_test_vector_store_connection_credential_miss(client, monkeypatch):
+    """凭据不可用：原样透传 parameters（探针按缺凭据口径报错）。"""
+    from foundation.domains.ai_config.vector_store_registry import probes as vs_probes
+    from foundation.engine.provider import credentials as creds
+
+    captured: dict = {}
+
+    def _probe(vs_type, params):
+        captured.update(params)
+        return False, "缺凭据"
+
+    monkeypatch.setattr(vs_probes, "test_vector_store_connection", _probe)
+    monkeypatch.setattr(creds, "resolve_runtime_credential", lambda cfg: None)
+    resp = await client.post(
+        "/vector/stores/connection-tests",
+        json={"type": "milvus", "parameters": {"host": "h"}, "credential_id": 404},
+    )
+    assert resp.status_code == 200
+    assert captured == {"host": "h"}
 
 
 async def test_list_vector_stores_filters_removed_types(client, db_session):

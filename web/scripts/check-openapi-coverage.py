@@ -10,24 +10,24 @@ from urllib.request import urlopen
 
 METHODS = {"get", "post", "put", "patch", "delete"}
 EXPECTED = {
-    "model_management": 50,
-    "pipeline": 28,
+    "model_management": 73,
+    "pipeline": 39,
     "graph": 15,
     "qa": 5,
-    "eval": 14,
+    "eval": 15,
     "G1 · qa 会话": 5,
-    "G2 · 凭据库": 8,
+    "G2 · 凭据库": 7,
     "G3 · 文档统一视图": 1,
     "G4 · 文件上传": 1,
-    "G5 · 问答模版": 6,
+    "G5 · Agent 预设": 6,
     "G6 · 系统监控": 3,
 }
 DOMAINS = {
-    "model_management": 58,
-    "pipeline": 30,
+    "model_management": 80,
+    "pipeline": 41,
     "graph": 15,
     "qa": 16,
-    "eval": 14,
+    "eval": 15,
     "system": 3,
 }
 P0_DOMAINS = {
@@ -35,7 +35,7 @@ P0_DOMAINS = {
     "G2 · 凭据库": "model_management",
     "G3 · 文档统一视图": "pipeline",
     "G4 · 文件上传": "pipeline",
-    "G5 · 问答模版": "qa",
+    "G5 · Agent 预设": "qa",
     "G6 · 系统监控": "system",
 }
 
@@ -82,8 +82,8 @@ def main():
     canonical_paths = [re.sub(r"\{[^{}]+\}", "{}", path) for path in paths]
     assert len(canonical_paths) == len(set(canonical_paths)), \
         "OpenAPI paths must not differ only by placeholder names"
-    assert len(paths) == 86, f"Expected 86 paths, found {len(paths)}"
-    assert len(operations) == 136, f"Expected 136 operations, found {len(operations)}"
+    assert len(paths) == 112, f"Expected 112 paths, found {len(paths)}"
+    assert len(operations) == 170, f"Expected 170 operations, found {len(operations)}"
     assert counts == EXPECTED, f"Domain operation mismatch: {counts - Counter(EXPECTED)}; missing: {Counter(EXPECTED) - counts}"
     assert domains == DOMAINS, f"Six-domain distribution mismatch: {domains}"
     assert {tag["name"] for tag in spec["tags"]} == set(DOMAINS), "OpenAPI tags must be the six domains"

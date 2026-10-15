@@ -1,12 +1,12 @@
 """graph_global 检索路径（轻图内核）：双层关键词 → 双路向量 → 图扩展 → 源文回捞。
 
-机制（对齐 LightRAG 双层检索 + 本项目图扩展复用）：
+机制（双层检索 + 本项目图扩展复用）：
 1. LLM 抽双层关键词（ll 实体级 / hl 主题级；graph_llm_cache 幂等，失败降级
    用检索句原文）；
 2. ll → 实体向量行 / hl → 关系向量行（``{graph_id}_graphrag`` 集合，
    ref_type 过滤，每路一条拼接问句嵌入）；
 3. 命中实体/关系端点作种子 → Neo4j 1 hop 受限展开（复用 expand 与
-   query-aware 打分；WeKnora 式截断治理：种子上限、行数上限）；
+   query-aware 打分；截断治理：种子上限、行数上限）；
 4. 证据块序列化（实体名由 id 批量回捞）+ 源文回捞。
 
 宏观/主题类问题的召回面由关系向量行承担（社区摘要退位后的替代）。
@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 
 _DEFAULT_RESULT_LIMIT = 8
 _DEFAULT_VECTOR_TOP_K = 16
-# WeKnora 式截断治理：图扩展种子数与关系候选行数上限（hub 实体防膨胀）
+# 截断治理：图扩展种子数与关系候选行数上限（hub 实体防膨胀）
 _MAX_SEED_ENTITIES = 8
 _MAX_RELATION_ROWS = 120
 
@@ -124,7 +124,7 @@ def _collect_sync(
     候选 = 关系向量命中（带分） ∪ 种子 1-hop 展开 ∪ 种子对直达边（向量
     命中的关系对象缺失时补齐）。排序：向量分数降序，同分按 query-aware
     打分（实体对 +40 / 谓词命中 +30 / 1-hop +20）。行数截断上限
-    ``_MAX_RELATION_ROWS``（WeKnora 式：截断可见，trace 透出）。
+    ``_MAX_RELATION_ROWS``（截断可见，trace 透出）。
     """
     seed_ids: list[str] = []
     seen_seed: set = set()

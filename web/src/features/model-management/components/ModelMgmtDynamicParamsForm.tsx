@@ -3,6 +3,7 @@
  * 目录契约无 supported_openai_params 字段，参数集按原型口径预设（lib/catalog.ts ParamFieldSpec）。
  */
 import type { ParamFieldSpec } from '../lib/catalog'
+import { ProviderIconSelect } from './ModelMgmtProviderIcon'
 
 function coerce(field: ParamFieldSpec, raw: string): unknown {
   if (field.type === 'number') {
@@ -37,18 +38,17 @@ export function ModelMgmtDynamicParamsForm({
             <div key={f.name}>
               <span className="label mono">{f.label}</span>
               {f.type === 'select' ? (
-                <select
-                  className="select"
-                  aria-label={f.label}
+                <ProviderIconSelect
+                  ariaLabel={f.label}
                   value={String(value ?? f.options?.[0] ?? '')}
-                  onChange={(e) => onChange({ ...values, [f.name]: coerce(f, e.target.value) })}
-                >
-                  {f.options?.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {f.optionLabels?.[opt] ?? opt}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={(v) => onChange({ ...values, [f.name]: coerce(f, v) })}
+                  options={(f.options ?? []).map((opt) => ({
+                    value: opt,
+                    label: f.optionLabels?.[opt] ?? opt,
+                    iconProvider: null,
+                    noValueHint: true,
+                  }))}
+                />
               ) : (
                 <input
                   className="input num"

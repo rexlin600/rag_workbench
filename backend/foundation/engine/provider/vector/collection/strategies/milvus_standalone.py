@@ -145,14 +145,25 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         # 获取连接参数
         host = self.config.get("host", "localhost")
         port = self.config.get("port", 19530)
-        user = self.config.get("user", "")
-        password = self.config.get("password", "")
         db_name = self.config.get("db_name", "default") or "default"
         timeout = float(self.config.get("timeout", 30))
+        # 账号/密码：凭据库唯一合法源（credential_id 显式绑定）；
+        # username 为目录字段名，pymilvus 入参为 user
+        from foundation.engine.provider.credentials import resolve_runtime_credential
 
-        # 构建连接 URI
+        cred = resolve_runtime_credential(self.config) or {}
+        user = (
+            cred.get("username")
+            or self.config.get("username")
+            or self.config.get("user")
+            or ""
+        )
+        password = cred.get("password") or self.config.get("password") or ""
+
+        # 构建连接 URI（缓存键含 credential_id：不同凭据不共用客户端）
         uri = f"http://{host}:{port}"
-        cache_key = f"{uri}:{user}:{db_name}:{timeout}"
+        cred_key = self.config.get("credential_id") or "-"
+        cache_key = f"{uri}:{user}:{db_name}:{timeout}:{cred_key}"
 
         try:
             cached = self._client_cache.get(cache_key)

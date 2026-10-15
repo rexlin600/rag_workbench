@@ -37,6 +37,11 @@ class GraphStorageFactory:
 
                 cls._strategies["neo4j"] = Neo4jGraphStorage
                 cls._strategies["Neo4j"] = Neo4jGraphStorage
+                # Memgraph 兼容 Bolt 协议与基础 Cypher，复用 Neo4j 适配器
+                #（连接 uri 用 bolt://memgraph:7687）；其余图数据库在
+                # graph_store_registry 目录中登记，待专用适配器补齐。
+                cls._strategies["memgraph"] = Neo4jGraphStorage
+                cls._strategies["Memgraph"] = Neo4jGraphStorage
             except Exception:
                 pass
 

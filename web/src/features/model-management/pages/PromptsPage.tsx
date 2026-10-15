@@ -1,11 +1,12 @@
 /**
  * PromptsPage — /models/prompts（原型 prompt-templates.html）。
- * 模糊搜索 + 类型下拉（契约 ListPromptsParams 无 q/type，过滤在当前页内做）+
- * 分页 20/页（服务端）+ 10 类型胶囊；PromptEditor 系统/用户双段 + 变量提取/速插 +
- * 试运行（契约无运行端点 → 置灰提示）+ 批量删除/启停（useBatchPrompts）。
+ * 模糊搜索 + 类型下拉（契约 ListPromptsParams 无 q/type，过滤在当前页内做；
+ * 类型全集对齐后端 TEMPLATE_TYPE_CHOICES 1-20 + TEMPLATE_TYPE_SPECS 22）+
+ * 分页服务端（每页可选 10/20/50/100/200，默认 20）+ 类型胶囊 + 启停 switch；PromptEditor 系统/用户双段始终展示 +
+ * 变量提取/速插 + 批量删除/启停（useBatchPrompts）。
  */
 import '@/features/model-management/model-mgmt.css'
-import { CircleHelp, Pencil, Play, Plus, Save, Search, Trash2, X } from 'lucide-react'
+import { CircleHelp, Pencil, Plus, Save, Search, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -19,6 +20,7 @@ import {
 } from '@/api/generated/model-management/model-management'
 import type { PromptView } from '@/api/generated/model'
 import { formatDate } from '@/lib/format'
+import { DEFAULT_PAGE_SIZE } from '@/lib/pagination'
 import {
   extractTemplateVars,
   nextVersion,
@@ -30,8 +32,6 @@ import {
 import { ModelMgmtDrawer } from '../components/ModelMgmtOverlay'
 import { ModelMgmtPager } from '../components/ModelMgmtPager'
 import { ModelMgmtPromptTypePill } from '../components/ModelMgmtPills'
-
-const PAGE_SIZE = 20
 
 function ConfirmDialog({
   open,
@@ -76,6 +76,7 @@ function ConfirmDialog({
 export function Component() {
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
+  const [size, setSize] = useState<number>(DEFAULT_PAGE_SIZE)
   const [q, setQ] = useState('')
   const [typeFilter, setTypeFilter] = useState('all')
   const [selected, setSelected] = useState<number[]>([])
@@ -83,7 +84,7 @@ export function Component() {
   const [deleting, setDeleting] = useState<PromptView | null>(null)
   const [batchConfirm, setBatchConfirm] = useState<null | 'delete' | 'enable' | 'disable'>(null)
 
-  const list = useListPrompts({ page, size: PAGE_SIZE })
+  const list = useListPrompts({ page, size })
   const rows: PromptView[] = list.data?.data?.items ?? []
   const total = list.data?.data?.total ?? 0
 
@@ -202,7 +203,6 @@ export function Component() {
                 <th style={{ width: 34 }} aria-label="选择" />
                 <th>模板名</th>
                 <th>类型</th>
-                <th>变量</th>
                 <th>版本</th>
                 <th>语言</th>
                 <th>状态</th>
@@ -212,10 +212,6 @@ export function Component() {
             </thead>
             <tbody>
               {filtered.map((r) => {
-                const rawVars = Object.keys(r.variables ?? {})
-                const displayVars = (
-                  rawVars.length ? rawVars : extractTemplateVars(r.system_prompt, r.user_prompt_template).map((v) => v.replace(/[{}]/g, ''))
-                ).map((v) => (v.startsWith('{{') ? v : `{{${v}}}`))
                 return (
                   <tr key={r.id}>
                     <td>
@@ -235,33 +231,35 @@ export function Component() {
                       <ModelMgmtPromptTypePill code={r.template_type} />
                     </td>
                     <td>
-                      <div className="mono truncate vars-cell">{displayVars.join(' ') || '—'}</div>
-                    </td>
-                    <td>
                       <span className="badge neutral">{r.version || 'v1'}</span>
                     </td>
                     <td>{promptLanguageLabel(r.language)}</td>
                     <td>
-                      {r.is_enabled === false ? (
-                        <button type="button" className="badge neutral" style={{ cursor: 'pointer' }} onClick={() =>
-                          setStatus.mutate(
-                            { id: r.id, data: { enabled: true } },
-                            { onSuccess: () => { toast.success(`已启用：${r.template_name}`); void invalidate() } },
-                          )
-                        }>
-                          已停用 · 点击启用
-                        </button>
-                      ) : (
-                        <button type="button" className="badge ok" style={{ cursor: 'pointer' }} onClick={() =>
-                          setStatus.mutate(
-                            { id: r.id, data: { enabled: false } },
-                            { onSuccess: () => { toast.success(`已停用：${r.template_name}`); void invalidate() } },
-                          )
-                        }>
-                          <span className="dot" />
-                          启用中 · 点击停用
-                        </button>
-                      )}
+                      <span className="row" style={{ gap: 8 }}>
+                        <input
+                          type="checkbox"
+                          className="switch"
+                          role="switch"
+                          aria-label={`${r.is_enabled === false ? '启用' : '停用'} ${r.template_name}`}
+                          checked={r.is_enabled !== false}
+                          disabled={setStatus.isPending}
+                          onChange={(e) => {
+                            const enabled = e.target.checked
+                            setStatus.mutate(
+                              { id: r.id, data: { enabled } },
+                              {
+                                onSuccess: () => {
+                                  toast.success(`${enabled ? '已启用' : '已停用'}：${r.template_name}`)
+                                  void invalidate()
+                                },
+                              },
+                            )
+                          }}
+                        />
+                        <span className="muted" style={{ fontSize: 12.5 }}>
+                          {r.is_enabled === false ? '已停用' : '启用中'}
+                        </span>
+                      </span>
                     </td>
                     <td className="num">{formatDate(r.updated_at ?? r.created_at ?? null)}</td>
                     <td>
@@ -296,7 +294,13 @@ export function Component() {
           ) : null}
         </div>
 
-        <ModelMgmtPager total={total} page={page} onPageChange={setPage} />
+        <ModelMgmtPager
+          total={total}
+          page={page}
+          size={size}
+          onPageChange={setPage}
+          onSizeChange={(s) => { setSize(s); setPage(1) }}
+        />
       </main>
 
       {editor ? (
@@ -418,8 +422,6 @@ function PromptEditor({
     })
   }
 
-  const meta = promptTypeMeta(draft.templateType)
-  const duo = meta.duo
   const patch = (p: Partial<EditorDraft>) => setDraft((d) => ({ ...d, ...p }))
 
   /* 变量表：从系统 + 用户双段文本提取（保序去重） */
@@ -440,14 +442,14 @@ function PromptEditor({
     '{{kb_scope}}': '知识库范围（kb id 清单）',
   }
 
-  /** 在系统提示词光标处插入 {{var}}（变量速插 chips） */
+  /** 在用户提示词光标处插入 {{var}}（变量速插 chips；变量契约在用户提示词侧，系统提示词须为静态文本） */
   const insertVar = (v: string) => {
-    const ta = document.getElementById('mm-pt-system') as HTMLTextAreaElement | null
+    const ta = document.getElementById('mm-pt-user') as HTMLTextAreaElement | null
     if (!ta) return
     const s = ta.selectionStart ?? ta.value.length
     const e = ta.selectionEnd ?? ta.value.length
     const next = ta.value.slice(0, s) + v + ta.value.slice(e)
-    patch({ systemPrompt: next })
+    patch({ userPrompt: next })
     requestAnimationFrame(() => {
       ta.focus()
       ta.selectionStart = ta.selectionEnd = s + v.length
@@ -492,11 +494,6 @@ function PromptEditor({
         <>
           <button type="button" className="btn" onClick={onClose}>
             取消
-          </button>
-          {/* 契约未提供试运行端点（仅 prompts/optimize 优化），按钮置灰并提示 */}
-          <button type="button" className="btn" disabled title="试运行端点待后端契约提供（当前仅提供 /prompts/optimize 优化）">
-            <Play className="ic ic-sm" />
-            试运行
           </button>
           <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>
             <Save className="ic ic-sm" />
@@ -544,9 +541,7 @@ function PromptEditor({
           value={draft.templateCode}
           onChange={(e) => patch({ templateCode: e.target.value })}
         />
-        <span className="help">
-          类型决定模板的使用位置；{PROMPT_TYPES.filter((t) => t.duo).map((t) => t.label).join(' / ')} 需同时维护用户提示词。
-        </span>
+        <span className="help">类型决定模板的使用位置与运行时变量契约。</span>
       </div>
 
       <div className="field">
@@ -558,6 +553,19 @@ function PromptEditor({
           value={draft.systemPrompt}
           onChange={(e) => patch({ systemPrompt: e.target.value })}
         />
+        <span className="help">系统提示词为静态背景说明，不能包含 {'{{var}}'} 变量（运行时契约校验）；留空则仅用用户提示词。</span>
+      </div>
+
+      <div className="field">
+        <span className="label">用户提示词</span>
+        <textarea
+          id="mm-pt-user"
+          className="textarea mono"
+          rows={3}
+          aria-label="用户提示词"
+          value={draft.userPrompt}
+          onChange={(e) => patch({ userPrompt: e.target.value })}
+        />
         <div className="row wrap var-chips" style={{ gap: 6, marginTop: 6 }}>
           <span className="muted" style={{ fontSize: 12 }}>
             点击插入变量：
@@ -568,22 +576,8 @@ function PromptEditor({
             </code>
           ))}
         </div>
-        <span className="help">变量使用 {'{{ }}'} 声明，运行时由检索和对话上下文自动填充。</span>
+        <span className="help">变量使用 {'{{ }}'} 声明，运行时由检索和对话上下文自动填充；留空保存时回退为 {'{{question}}'}。</span>
       </div>
-
-      {duo ? (
-        <div className="field">
-          <span className="label">用户提示词</span>
-          <textarea
-            className="textarea mono"
-            rows={3}
-            aria-label="用户提示词"
-            value={draft.userPrompt}
-            onChange={(e) => patch({ userPrompt: e.target.value })}
-          />
-          <span className="help">仅类型为「{PROMPT_TYPES.filter((t) => t.duo).map((t) => t.label).join(' / ')}」时显示并填写；留空则直接透传用户输入</span>
-        </div>
-      ) : null}
 
       <div className="field">
         <span className="label">变量</span>
@@ -619,7 +613,7 @@ function PromptEditor({
 
       <div className="field" style={{ marginBottom: 0 }}>
         <span className="help" style={{ marginTop: 0 }}>
-          提示词全局公用，不与具体模型绑定（渲染时由问答编排决定模型）。
+          提示词全局公用，不与具体模型绑定（渲染时由 Agent 预设或任务模型配置决定模型）。
         </span>
       </div>
     </ModelMgmtDrawer>

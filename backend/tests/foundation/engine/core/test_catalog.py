@@ -51,7 +51,7 @@ def _catalog_row(key: str, provider: str = "deepseek", mode: str = "chat") -> Si
         supports_vision=False,
         supports_audio_input=False,
         supports_reasoning=False,
-        source="litellm_json",
+        source="builtin_catalog",
         status="active",
     )
 

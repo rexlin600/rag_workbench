@@ -80,3 +80,33 @@ async def test_connection_test_unreachable(client):
     body = resp.json()
     assert body["ok"] is False
     assert body["message"]
+
+
+async def test_list_types_contains_bolt_engines(client):
+    resp = await client.get("/graph-stores/types")
+    assert resp.status_code == 200, resp.text
+    entries = {item["type"]: item for item in resp.json()}
+    assert {"neo4j", "memgraph", "falkordb", "nebula"} == set(entries)
+    assert entries["neo4j"]["runtime_ready"] is True
+    assert entries["memgraph"]["runtime_ready"] is True
+
+
+async def test_create_with_engine_type(client):
+    created = (
+        await client.post(
+            "/graph-stores",
+            json={**GS_PAYLOAD, "name": "memgraph-main", "engine_type": "memgraph"},
+        )
+    ).json()
+    assert created["engine_type"] == "memgraph"
+    got = (await client.get(f"/graph-stores/{created['id']}")).json()
+    assert got["engine_type"] == "memgraph"
+
+
+async def test_create_unknown_engine_type_422(client):
+    resp = await client.post(
+        "/graph-stores",
+        json={**GS_PAYLOAD, "engine_type": "orientdb"},
+    )
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "invalid_request"

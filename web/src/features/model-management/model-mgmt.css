@@ -76,6 +76,20 @@ html.dark .mm {
 .mm .cond-t { font-size: 13px; font-weight: 600; }
 .mm .chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
 
+/* ---- 抽屉分区（新建/编辑：1 基础配置 → 2 模型参数 → 3 其他）---- */
+.mm .mm-sec { border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px 16px; margin-bottom: 14px; }
+.mm .mm-sec:last-child { margin-bottom: 0; }
+.mm .mm-sec-h { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.mm .mm-sec-i {
+  width: 20px; height: 20px; border-radius: 6px; flex: none;
+  background: var(--primary); color: var(--primary-fg);
+  font-size: 12px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.mm .mm-sec-t { font-size: 13.5px; font-weight: 600; }
+.mm .mm-sec-hint { margin-left: auto; font-size: 12px; color: var(--muted-fg); }
+.mm .mm-sec-b .field:last-child { margin-bottom: 0; }
+
 /* ---- 凭据页：密钥列 / 绑定 chips ---- */
 .mm .key-cell { display: flex; align-items: center; gap: 6px; }
 .mm .binds { display: flex; flex-wrap: wrap; gap: 4px; max-width: 300px; }
@@ -91,6 +105,26 @@ html.dark .mm {
 }
 .mm .bind-row:hover { background: var(--secondary); }
 .mm .bind-row .mono { color: var(--muted-fg); }
+
+/* ---- 扩展引擎 · 解析引擎类型卡片（一行 3 个，点击进类型详情）---- */
+.mm .pe-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 1280px) { .mm .pe-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .mm .pe-grid { grid-template-columns: 1fr; } }
+.mm .pe-card {
+  display: flex; flex-direction: column; gap: 8px; padding: 14px 16px;
+  text-align: left; font: inherit; color: inherit; cursor: pointer;
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow-card); transition: border-color .12s, box-shadow .12s;
+}
+.mm .pe-card:hover { border-color: var(--ring); box-shadow: 0 2px 8px rgba(67, 52, 38, .08); }
+.mm .pe-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.mm .pe-card.unset { border-style: dashed; box-shadow: none; }
+.mm .pe-card .name { font-size: 14px; font-weight: 600; }
+.mm .pe-card .desc {
+  font-size: 12.5px; color: var(--muted-fg); line-height: 1.55; flex: 1;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.mm .pe-card .status { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted-fg); }
 
 /* ---- 提示词页：变量列 / 变量速插 ---- */
 .mm .vars-cell { max-width: 230px; }

@@ -21,13 +21,18 @@ export const PROVIDER_BRANDS: ProviderBrand[] = [
   { value: 'deepseek', label: 'DeepSeek', av: 'av-deepseek' },
   { value: 'qwen', label: 'Qwen（阿里百炼）', av: 'av-qwen' },
   { value: 'dashscope', label: 'Qwen（阿里百炼）', av: 'av-qwen' },
+  // 引擎运行时标识（存量配置行的真实值），与后端引擎凭据别名组同口径
+  { value: 'alibaba', label: 'Alibaba（阿里云百炼）', av: 'av-qwen' },
   { value: 'zhipuai', label: '智谱', av: 'av-zhipu' },
   { value: 'zhipu', label: '智谱', av: 'av-zhipu' },
+  { value: 'z.ai', label: 'Z.ai（智谱）', av: 'av-zhipu' },
+  { value: 'postgresql', label: 'PostgreSQL · pgvector', av: 'av-custom' },
+  { value: 'huggingface', label: 'HuggingFace', av: 'av-custom' },
   { value: 'siliconflow', label: 'SiliconFlow', av: 'av-siliconflow' },
   { value: 'volcano', label: '火山方舟', av: 'av-volcano' },
   { value: 'volcengine', label: '火山方舟', av: 'av-volcano' },
   { value: 'moonshot', label: 'Moonshot', av: 'av-moonshot' },
-  { value: 'custom', label: '自定义（OpenAI 兼容）', av: 'av-custom' },
+  { value: 'custom', label: '自定义（OpenAI兼容）', av: 'av-custom' },
 ]
 
 const BRAND_BY_VALUE = new Map(PROVIDER_BRANDS.map((b) => [b.value, b]))
@@ -47,6 +52,16 @@ export function providerBrand(provider: string | null | undefined): ProviderBran
 export function providerLabel(provider: string | null | undefined, displayName?: string | null): string {
   if (displayName && displayName.trim()) return displayName
   return providerBrand(provider).label
+}
+
+/**
+ * 厂商标识 SVG 地址（GET /models/providers/{id}/icon）。
+ * 后端负责旧标识别名归一（dashscope→aliyun 等）与 generic.svg 兜底，
+ * 因此任何 provider 值都有图可显；未知厂商返回通用图标。
+ */
+export function providerIconUrl(provider: string | null | undefined): string {
+  const key = (provider ?? '').trim().toLowerCase() || 'generic'
+  return `/api/v1/models/providers/${encodeURIComponent(key)}/icon`
 }
 
 /* ============ 目录匹配（配置行 ↔ 目录快照） ============ */
@@ -71,7 +86,7 @@ export function matchCatalogModel(
   )
 }
 
-/* ============ 能力中文胶囊（supports_* → 视觉/深度思考/JSON 输出/工具调用） ============ */
+/* ============ 能力中文胶囊（supports_* → 深度思考/视觉/JSON 输出/工具调用） ============ */
 
 export interface CapabilityFlag {
   key: 'vision' | 'reasoning' | 'json' | 'function'
@@ -79,9 +94,10 @@ export interface CapabilityFlag {
   cls: 'blue' | 'violet' | 'green' | 'orange'
 }
 
+/** 固定展示顺序：深度思考 → 视觉 → JSON 输出 → 工具调用（列表/抽屉/快照均按此排布）。 */
 export const LLM_CAPABILITIES: CapabilityFlag[] = [
-  { key: 'vision', label: '视觉', cls: 'blue' },
   { key: 'reasoning', label: '深度思考', cls: 'violet' },
+  { key: 'vision', label: '视觉', cls: 'blue' },
   { key: 'json', label: 'JSON 输出', cls: 'green' },
   { key: 'function', label: '工具调用', cls: 'orange' },
 ]
@@ -99,6 +115,23 @@ export function capabilityValue(model: CatalogModel | undefined, key: Capability
       return false // 同步目录不再提供 function_calling 能力位
   }
 }
+
+/* ============ 厂商能力胶囊（注册表 capabilities → 大模型/嵌入/重排/向量库/搜索） ============ */
+
+export interface ProviderCapabilityFlag {
+  key: string
+  label: string
+  cls: 'blue' | 'violet' | 'green' | 'orange' | 'cyan' | 'rose' | 'gray'
+}
+
+/** 固定展示顺序与配色，沿用 .pill 族语义：对话/LLM=蓝 · 向量化=青 · 重排=玫 · 向量库=紫 · 搜索=橙。 */
+export const PROVIDER_CAPABILITIES: ProviderCapabilityFlag[] = [
+  { key: 'llm', label: '大模型', cls: 'blue' },
+  { key: 'embedding', label: '嵌入', cls: 'cyan' },
+  { key: 'rerank', label: '重排', cls: 'rose' },
+  { key: 'vector', label: '向量库', cls: 'violet' },
+  { key: 'websearch', label: '搜索', cls: 'orange' },
+]
 
 /* ============ 动态默认参数预设（目录契约无 supported_openai_params 字段，按原型口径预设） ============ */
 

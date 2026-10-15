@@ -1,20 +1,25 @@
 """模型目录路由（tag=model_management）：目录列表 / 详情 / 厂商级联。
 
-行为来源：``server/routers_legacy/ai_config/model_catalog_router.py``（WeKnora
-对齐的内置目录），改造为读写 sync_model_catalog / sync_provider_profile 两表。
+行为来源：``server/routers_legacy/ai_config/model_catalog_router.py``（内置
+目录查询），改造为读写 sync_model_catalog / sync_provider_profile 两表。
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+import re
+
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.ai_config.models.model_catalog import ModelCatalog
+from foundation.engine.provider.catalog_service import get_model_catalog_service
+from foundation.engine.provider.credentials import provider_lookup_candidates
 from foundation.domains.ai_config.schemas.resp.catalog_resp import (
     CatalogModelItem,
     CatalogModelPage,
     CatalogProviderItem,
+    ProviderOptionItem,
 )
 from foundation.domains.ai_config.services.catalog_sync_service import (
     CAPABILITY_COLUMNS,
@@ -117,6 +122,23 @@ async def getModel(
 
 
 @router.get(
+    "/models/providers/options",
+    operation_id="listProviderOptions",
+    summary="厂商选项（轻量，无模型清单）：凭据建档/绑定下拉数据源",
+    response_model=list[ProviderOptionItem],
+    responses={"200": {"description": "成功"}, "default": _ERR},
+)
+async def listProviderOptions(
+    capability: str | None = Query(
+        None, description="能力过滤: llm | embedding | rerank | vector | websearch"
+    ),
+    session: AsyncSession = Depends(get_session),
+) -> list[ProviderOptionItem]:
+    """注册表全量厂商 + 能力声明 + 是否需凭据（凭据库建档与配置绑定共用）。"""
+    return await CatalogSyncService(session).list_provider_options(capability=capability)
+
+
+@router.get(
     "/models/providers",
     operation_id="listModelProviders",
     summary="模型厂商级联（sync_provider_profile + 目录模型聚合）",
@@ -135,3 +157,56 @@ async def listModelProviders(
     service = CatalogSyncService(session)
     await service.ensure_seeded()
     return await service.list_providers(mode=mode)
+
+
+# 图标层专属别名（引擎凭据别名组之外、目录 slug 的旧写法/品牌写法）。
+# 运行时标识组（Alibaba/Z.ai/qwen/postgresql…）复用
+# foundation.engine.provider.credentials 的 _PROVIDER_ALIAS_GROUPS 唯一口径。
+_ICON_ALIASES = {
+    "alibaba_cloud": "aliyun",
+    "bigmodel": "zhipu",
+    "doubao": "volcengine",
+    "google": "gemini",
+    "azure": "azure_openai",
+    "custom": "generic",
+}
+
+
+@router.get(
+    "/models/providers/{provider_id}/icon",
+    operation_id="getModelProviderIcon",
+    summary="厂商标识图标（SVG，未知厂商回退通用图标）",
+    responses={
+        "200": {
+            "description": "SVG 图标",
+            "content": {"image/svg+xml": {"schema": {"type": "string"}}},
+        },
+        "default": _ERR,
+    },
+)
+async def getModelProviderIcon(provider_id: str) -> Response:
+    """返回 ``icons/{provider_id}.svg``（providers.json 同目录）。
+
+    标识仅允许字母数字与 ``_-``（防路径穿越）；文件缺失时先按引擎别名组
+    归一（配置行的运行时值如 Alibaba / Z.ai / PostgreSQL），再按图标层
+    专属别名，仍无则回退 ``generic.svg``，保证前端 <img> 永远有图可显。
+    """
+    name = provider_id.strip().lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,63}", name):
+        raise invalid_request("非法的厂商标识", detail={"provider_id": provider_id})
+    icons_dir = get_model_catalog_service().data_dir / "icons"
+    candidates = [*provider_lookup_candidates(name), _ICON_ALIASES.get(name)]
+    for candidate in candidates:
+        path = icons_dir / f"{candidate}.svg" if candidate else None
+        if path is not None and path.is_file():
+            return Response(
+                content=path.read_text(encoding="utf-8"),
+                media_type="image/svg+xml",
+                headers={"Cache-Control": "public, max-age=86400"},
+            )
+    fallback = icons_dir / "generic.svg"
+    return Response(
+        content=fallback.read_text(encoding="utf-8"),
+        media_type="image/svg+xml",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )

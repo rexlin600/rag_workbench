@@ -124,23 +124,40 @@ class EvalSetService(BaseService):
 
     async def list_items(
         self, set_id: int, page: int = 1, page_size: int = 20,
+        *, status: str = "all",
     ) -> tuple[list[EvalSetItem], int]:
         base = select(EvalSetItem).where(
             EvalSetItem.eval_set_id == set_id,
             EvalSetItem.deleted_flag == False,
         )
-        total = (
-            await self.session.execute(
-                select(func.count()).select_from(base.subquery())
+        if status == "all":
+            total = (
+                await self.session.execute(
+                    select(func.count()).select_from(base.subquery())
+                )
+            ).scalar_one()
+            items_stmt = (
+                base.order_by(EvalSetItem.id.asc())
+                .offset((page - 1) * page_size)
+                .limit(page_size)
             )
-        ).scalar_one()
-        items_stmt = (
-            base.order_by(EvalSetItem.id.asc())
-            .offset((page - 1) * page_size)
-            .limit(page_size)
+            rows = list((await self.session.execute(items_stmt)).scalars().all())
+            return rows, total
+
+        # 有效/无效筛选：invalid 存于 raw_extra JSON，题集为黄金集量级，内存过滤
+        # （与题集列表 _sort_rows 同口径，避免跨方言 JSON 路径谓词）
+        rows = list(
+            (
+                await self.session.execute(base.order_by(EvalSetItem.id.asc()))
+            ).scalars().all()
         )
-        rows = list((await self.session.execute(items_stmt)).scalars().all())
-        return rows, total
+        rows = [
+            r for r in rows
+            if bool((r.raw_extra or {}).get("invalid")) == (status == "invalid")
+        ]
+        total = len(rows)
+        offset = (page - 1) * page_size
+        return rows[offset : offset + page_size], total
 
     async def bulk_add_items(
         self, set_id: int, items: list[dict[str, Any]]

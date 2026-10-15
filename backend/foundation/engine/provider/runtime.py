@@ -5,8 +5,12 @@
 """
 from __future__ import annotations
 
-import os
 from typing import Any
+
+from foundation.infra.settings.gateway import (
+    LLM_MAX_RETRIES,
+    LLM_REQUEST_TIMEOUT_SECONDS,
+)
 
 
 def request_timeout(config: Any) -> float:
@@ -14,7 +18,7 @@ def request_timeout(config: Any) -> float:
     override = getattr(config, "request_timeout_override", None)
     if isinstance(override, (int, float)) and not isinstance(override, bool):
         return float(override)
-    return float(os.getenv("LLM_REQUEST_TIMEOUT_SECONDS", "90"))
+    return LLM_REQUEST_TIMEOUT_SECONDS
 
 
 def max_retries(config: Any) -> int:
@@ -22,4 +26,4 @@ def max_retries(config: Any) -> int:
     override = getattr(config, "max_retries_override", None)
     if isinstance(override, int) and not isinstance(override, bool):
         return int(override)
-    return int(os.getenv("LLM_MAX_RETRIES", "1"))
+    return LLM_MAX_RETRIES

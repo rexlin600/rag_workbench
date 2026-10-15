@@ -1,8 +1,8 @@
 """基础设置：应用 / 存储 / 日志（config.py 按域拆分的 core 部分）。
 
-从环境变量读取；.env 只在 backend/ 一份，四个服务共享。
-新代码一律从 ``foundation.infra.settings`` 导入；``foundation.infra.config``
-保留为聚合 re-export（一个迁移周期后删除）。
+从环境变量读取；.env 只在 backend/ 一份，四个服务共享，§分节与
+settings 子模块镜像。新代码一律从 ``foundation.infra.settings`` 导入；
+``foundation.infra.config`` 保留为聚合 re-export（一个迁移周期后删除）。
 """
 
 import logging as _logging
@@ -18,15 +18,11 @@ BACKEND_DIR = _THIS_FILE.parents[3]       # backend/（后端 workspace 根，.e
 WORKSPACE_DIR = _THIS_FILE.parents[5]     # 上级 git 仓库（若有）
 BASE_DIR = BACKEND_DIR                    # backward-compatible export
 
-# 加载 .env：backend/（四个服务共享一份）
-for _env_candidate in [
-    BACKEND_DIR / ".env",
-]:
-    if _env_candidate.exists():
-        load_dotenv(_env_candidate)
-        break
+# 加载 .env：backend/（四个服务共享一份；§分节与 settings 子模块镜像）
+if (BACKEND_DIR / ".env").exists():
+    load_dotenv(BACKEND_DIR / ".env")
 else:
-    _logging.warning("未找到环境变量文件，请从 .env.example 复制创建")
+    _logging.warning("未找到 backend/.env，请从 backend/.env.example 复制创建")
 
 
 def _split_env_list(value: str) -> list[str]:
@@ -126,6 +122,29 @@ PARENT_CACHE_NEGATIVE_TTL_SECONDS = int(os.getenv("PARENT_CACHE_NEGATIVE_TTL_SEC
 # ─── 日志与模型资产 ──────────────────────────────────────────────────────────
 
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
+
+
+def uvicorn_access_level() -> str:
+    """uvicorn access log 的输出级别（DEBUG=不输出 / INFO=输出），运行时读 env。"""
+    return os.getenv("LOG_UVICORN_ACCESS", "DEBUG").upper()
+
+
+def log_filename() -> str:
+    """运行日志文件名（位于 RAGWB_LOG_DIR），运行时读 env。"""
+    return os.getenv("RAGWB_LOG_FILENAME", "foundation.log")
+
+
+def pg_application_name(suffix: str = "") -> str:
+    """pg_stat_activity 归属标识：默认按进程日志名推导（foundation/ingest/eval_runner）。
+
+    PG_APPLICATION_NAME 可整体覆盖；suffix 区分同进程内的任务级临时引擎
+    （如 ingest 的 NullPool 构建引擎）。
+    """
+    base = os.getenv("PG_APPLICATION_NAME") or os.path.basename(
+        os.getenv("RAGWB_LOG_FILENAME", "foundation.log")
+    ).removesuffix(".log")
+    return f"ragwb-{base}-{suffix}" if suffix else f"ragwb-{base}"
+
 
 # DashText BM25 稀疏模型（~81MB）；首次从该地址下载后缓存到 RAGWB_DATA_DIR/sparse_encoders/
 DASHTEXT_BM25_MODEL_URL = os.getenv(

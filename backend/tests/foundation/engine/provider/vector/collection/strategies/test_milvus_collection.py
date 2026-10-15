@@ -357,10 +357,32 @@ class TestMilvusInitClient:
         strategy = _build_strategy()
 
         mock_cached = MagicMock()
-        cache_key = "http://localhost:19530::default:30.0"
+        # 缓存键尾部为凭据维度（无 credential_id 时为 "-"）：
+        # 不同凭据不共用客户端
+        cache_key = "http://localhost:19530::default:30.0:-"
         MilvusStandaloneCollectionStrategy._client_cache[cache_key] = mock_cached
 
         with patch("pymilvus.MilvusClient"):
             result = strategy._init_client()
 
         assert result is mock_cached
+
+    def test_init_client_distinct_credential_not_shared(self):
+        """同 uri/user 但不同 credential_id：不命中彼此的客户端缓存。"""
+        from foundation.engine.provider.vector.collection.strategies.milvus_standalone import (
+            MilvusStandaloneCollectionStrategy,
+        )
+
+        MilvusStandaloneCollectionStrategy._client_cache = {}
+        strategy_a = _build_strategy()
+        strategy_b = _build_strategy()
+        strategy_a.config["credential_id"] = 1
+        strategy_b.config["credential_id"] = 2
+
+        with patch("pymilvus.MilvusClient") as client_cls:
+            client_cls.side_effect = [MagicMock(), MagicMock()]
+            client_a = strategy_a._init_client()
+            client_b = strategy_b._init_client()
+
+        assert client_a is not client_b
+        assert client_cls.call_count == 2

@@ -1,17 +1,21 @@
 /** 数字/价格/时长/相对时间格式化（方案 A lib/format.ts）。
- * 价格口径（契约 R2）：目录 cost 为 $/1M tokens 单源直出，无换算。 */
+ * 价格口径（契约 R2 修订）：目录 cost 为原币 /1M tokens（currency 标注 USD/CNY），无换算。 */
 
 export function formatNumber(value: number | null | undefined, digits = 2): string {
   if (value === null || value === undefined || Number.isNaN(value)) return '—'
   return value.toLocaleString('zh-CN', { maximumFractionDigits: digits })
 }
 
-/** $/1M tokens 单价直出展示（契约 R2 CatalogModelCost 口径）。 */
-export function formatPricePerMillion(perMillion: number | null | undefined): string {
+/** /1M tokens 单价直出展示（契约 CatalogModelCost 口径；currency 区分 $ / ¥）。 */
+export function formatPricePerMillion(
+  perMillion: number | null | undefined,
+  currency: string | null | undefined = 'USD',
+): string {
+  const symbol = (currency || 'USD') === 'CNY' ? '¥' : '$'
   if (perMillion === null || perMillion === undefined) return '—'
-  if (perMillion === 0) return '$0'
-  if (perMillion < 0.01) return `<$0.01`
-  return `$${perMillion.toLocaleString('en-US', { maximumFractionDigits: 2 })}`
+  if (perMillion === 0) return `${symbol}0`
+  if (perMillion < 0.01) return `<${symbol}0.01`
+  return `${symbol}${perMillion.toLocaleString('en-US', { maximumFractionDigits: 2 })}`
 }
 
 export function formatCost(cost: number | null | undefined): string {

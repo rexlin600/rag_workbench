@@ -5,7 +5,7 @@
 // - ConfigRef(kind, config_id) ↔ gateway.ConfigRef（只带 id，密钥是网关实现细节）
 // - Capabilities ↔ gateway.Capabilities（healthy / budget_remaining / version）
 //
-// 密钥经网关侧凭据链解析（cfg_credential 解密 → api_key_cipher → api_key_env
+// 密钥经网关侧凭据链解析（ai_credentials 解密 → api_key_cipher → api_key_env
 // 兜底），调用方永不传密钥。预算扣减与审计统一落 gw_usage_ledger。
 
 syntax = "proto3";
@@ -26,7 +26,7 @@ enum ChunkKind {
   CHUNK_KIND_PROGRESS = 6;
 }
 
-// 模型配置引用：cfg_llm_config / cfg_embedding_config / cfg_rerank_config 行主键。
+// 模型配置引用：ai_llm_configs / ai_embedding_configs / ai_rerank_configs 行主键。
 message ConfigRef {
   string kind = 1;      // "llm" | "embedding" | "rerank"
   int64 config_id = 2;

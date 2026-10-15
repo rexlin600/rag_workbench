@@ -7,6 +7,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.ai_config.models.rerank_config import RerankConfig
+from foundation.domains.ai_config.services.credential_binding import (
+    validate_credential_binding,
+)
 from foundation.domains.qa.services.qa_config_resolver import invalidate_qa_config_cache
 from foundation.services.base_service import BaseService
 
@@ -39,6 +42,9 @@ class RerankConfigCRUDService(BaseService):
         return result.scalar_one_or_none()
 
     async def create(self, data: dict[str, Any]) -> RerankConfig:
+        await validate_credential_binding(
+            self.session, "rerank", data.get("credential_id"), data.get("provider")
+        )
         config = RerankConfig(**data)
         self.session.add(config)
         await self.session.commit()
@@ -50,6 +56,12 @@ class RerankConfigCRUDService(BaseService):
         config = await self.get_by_id(config_id)
         if not config:
             return None
+        await validate_credential_binding(
+            self.session,
+            "rerank",
+            data.get("credential_id", config.credential_id),
+            data.get("provider", config.provider),
+        )
         for key, value in data.items():
             if hasattr(config, key) and value is not None:
                 setattr(config, key, value)

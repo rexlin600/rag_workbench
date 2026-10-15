@@ -1,6 +1,6 @@
 """模型网关契约（ModelGateway：模型调用的唯一入口，双形态承载）。
 
-- local 形态：进程内 dispatch 到 engine providers（凭据经 cfg_credential 解密）
+- local 形态：进程内 dispatch 到 engine providers（凭据经 ai_credentials 解密）
 - grpc 形态：model_gateway 服务的客户端（:50051，预算/审计集中）
 
 同一状态机两种承载；gRPC ChatChunk.kind 与 StreamChunk.type 一一对应。
@@ -43,7 +43,7 @@ class ChatMessageIn(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    """一次对话补全调用；config_ref 指向 cfg_llm_config 行（运行时经凭据链解密）。"""
+    """一次对话补全调用；config_ref 指向 ai_llm_configs 行（运行时经凭据链解密）。"""
 
     config_ref: "ConfigRef"
     messages: list[ChatMessageIn]

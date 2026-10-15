@@ -13,12 +13,12 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import time
 from datetime import datetime, timezone
 
 from foundation.infra.config import APP_VERSION
 from foundation.infra.logger import setup_logger
+from foundation.infra.settings.core import PORT
 from server.routers.system.schemas import ServiceNode
 
 logger = setup_logger(__name__)
@@ -58,10 +58,9 @@ def health_by_age(age: float | None) -> str:
 
 
 def _core_node() -> ServiceNode:
-    port = os.getenv("PORT", "8080")
     return ServiceNode(
         name="core",
-        endpoint=f"0.0.0.0:{port}",
+        endpoint=f"0.0.0.0:{PORT}",
         version=APP_VERSION,
         health="running",
         uptime_seconds=int(time.time() - _PROCESS_STARTED_AT),

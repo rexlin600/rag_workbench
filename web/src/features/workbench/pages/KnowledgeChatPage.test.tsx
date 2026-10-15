@@ -131,8 +131,8 @@ describe('KnowledgeChatPage', () => {
     expect(screen.getByText('暂无引用')).toBeInTheDocument()
     expect(screen.getByText('图谱关联')).toBeInTheDocument()
 
-    // Composer 默认选中当前模版与第一个模型
-    expect((screen.getByLabelText('问答模板') as HTMLSelectElement).value).toBe('11')
+    // Composer 默认选中当前预设与第一个模型
+    expect((screen.getByLabelText('Agent 预设') as HTMLSelectElement).value).toBe('11')
     expect(screen.getAllByText('gpt-4o').length).toBeGreaterThan(0)
   })
 
@@ -156,18 +156,18 @@ describe('KnowledgeChatPage', () => {
     fireEvent.change(kbSelect, { target: { value: 'news_kb' } })
 
     const textarea = screen.getByPlaceholderText(/输入问题/)
-    fireEvent.change(textarea, { target: { value: 'LightRAG 与 GraphRAG 的成本差异？' } })
+    fireEvent.change(textarea, { target: { value: '混合检索与图检索的成本差异？' } })
     fireEvent.keyDown(textarea, { key: 'Enter' })
 
     await waitFor(() => expect(createSessionMock).toHaveBeenCalledTimes(1))
-    expect(createSessionMock).toHaveBeenCalledWith({ data: { title: expect.stringContaining('LightRAG') } })
+    expect(createSessionMock).toHaveBeenCalledWith({ data: { title: expect.stringContaining('混合检索') } })
 
     await waitFor(() => expect(streamMock).toHaveBeenCalledTimes(1))
     const calls = streamMock.mock.calls as unknown as [string, Record<string, unknown>][]
     const [url, body] = calls[0]!
     expect(url).toBe('/api/v1/qa/answers')
     expect(body!).toMatchObject({
-      question: 'LightRAG 与 GraphRAG 的成本差异？',
+      question: '混合检索与图检索的成本差异？',
       session_id: 9,
       preset_id: 11,
       model_key: 'openai/gpt-4o',
@@ -176,7 +176,7 @@ describe('KnowledgeChatPage', () => {
     expect(body!.runtime_overrides).toBeUndefined()
 
     // 用户消息（靠右气泡）与生成中状态出现
-    expect(await screen.findByText('LightRAG 与 GraphRAG 的成本差异？')).toBeInTheDocument()
+    expect(await screen.findByText('混合检索与图检索的成本差异？')).toBeInTheDocument()
     expect(screen.getByText('生成中')).toBeInTheDocument()
     expect(screen.getByTitle('停止生成（Esc）')).toBeInTheDocument()
   })

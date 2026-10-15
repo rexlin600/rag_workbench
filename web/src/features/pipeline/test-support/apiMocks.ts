@@ -4,6 +4,7 @@ import { vi } from 'vitest'
 import { idleMutation, makeRecord, q } from '@/features/pipeline/test-support/fixtures'
 
 export interface PipelineApiMockOverrides {
+  knowledgeBases?: unknown
   documents?: unknown
   jobs?: unknown
   collections?: unknown
@@ -16,6 +17,7 @@ export function pipelineApiMock(over: PipelineApiMockOverrides = {}) {
   const documents = over.documents ?? { items: [], total: 0, page: 1, size: 16 }
   const jobs = over.jobs ?? { items: [], total: 0, page: 1, size: 8 }
   const collections = over.collections ?? { items: [], total: 0, page: 1, size: 12 }
+  const knowledgeBases = over.knowledgeBases ?? []
   const records = over.records ?? { items: [makeRecord()], total: 1, page: 1, size: 3 }
   const recordContent =
     over.recordContent ?? { items: [{ ts: '14:02:11', level: 'info', tag: '解析', message: '解析启动' }], total: 1 }
@@ -25,6 +27,10 @@ export function pipelineApiMock(over: PipelineApiMockOverrides = {}) {
     useListPipelineDocuments: vi.fn(() => q(documents)),
     useListPipelineJobs: vi.fn(() => q(jobs)),
     useListVectorCollections: vi.fn(() => q(collections)),
+    useListKnowledgeBases: vi.fn(() => q(knowledgeBases)),
+    useGetKnowledgeBaseRuntime: vi.fn(() => q({})),
+    useListRuntimeProfiles: vi.fn(() => q([])),
+    useCreateKnowledgeBase: vi.fn(() => idleMutation()),
     useGetVectorCollection: vi.fn(() => q(over.collection ?? { name: 'kb_prod', dimension: 1024, metric_type: 'COSINE', provider: 'milvus', db: 'default' })),
     useListPipelineRecords: vi.fn((_stage: unknown, _params?: unknown) => q(records)),
     useGetPipelineRecordContent: vi.fn(() => q(recordContent)),
@@ -60,7 +66,7 @@ export function modelMgmtApiMock() {
     getListModelsQueryKey: vi.fn((...rest: unknown[]) => ['/api/v1/models', ...rest]),
     useListVectorStores: vi.fn(() =>
       q({
-        items: [{ provider: 'milvus', vector_db_name: 'default', provider_display_name: 'Milvus', vector_db_display_name: 'Milvus 主库', enable: true }],
+        items: [{ provider: 'milvus', vector_db_name: 'default', provider_display_name: 'Milvus', vector_db_display_name: 'Milvus 主库', enable: true, is_local: true }],
         total: 1,
         page: 1,
         size: 20,
