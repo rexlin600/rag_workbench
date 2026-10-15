@@ -17,9 +17,27 @@ from foundation.domains.pipeline.models.knowledge_base import (
 )
 
 
+_DIRECT_PHYSICAL_NAME_RE = None  # 延迟编译，避免导入期开销
+
+
+def _direct_physical_name_re():
+    global _DIRECT_PHYSICAL_NAME_RE
+    if _DIRECT_PHYSICAL_NAME_RE is None:
+        import re
+
+        _DIRECT_PHYSICAL_NAME_RE = re.compile(r"^kb_\d+_r\d+_(primary|shard|graph_aux)$")
+    return _DIRECT_PHYSICAL_NAME_RE
+
+
 def is_derived_collection(collection_name: str) -> bool:
-    """图谱索引 Collection 不是用户可管理的知识库。"""
-    return (collection_name or "").strip().lower().endswith("_graphrag")
+    """图谱索引 / 知识库直配物理 Collection 不是独立用户可管理知识库。
+
+    直配物理名 ``kb_{kb_id}_r{revision}_{role}``` 由懒建服务创建并直接绑定
+    到既有知识库（knowledge_base_collections 携带 index_revision_id），不应
+    再按「collection 自动回填知识库」口径另建同名逻辑库。
+    """
+    name = (collection_name or "").strip().lower()
+    return name.endswith("_graphrag") or bool(_direct_physical_name_re().match(name))
 
 
 def legacy_collection_settings(record: CollectionMetadata) -> dict[str, object]:
