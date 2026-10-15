@@ -313,7 +313,7 @@ EXCLUDED_SEED_TABLES = {
     "graph_llm_cache",
     "studio_pipeline_artifacts",
     "studio_pipeline_jobs",
-    "studio_collection_metadata",
+    "kb_collection_metadata",
     "graph_build_state",
 }
 
@@ -376,9 +376,9 @@ def process_init(raw: str) -> str:
         "-- RAG Workbench 目录/配置种子数据",
         "-- 由 scripts/backup.sh 根据当前数据库生成",
         "-- 先跑 schema.sql，再跑本文件。",
-        "-- 仅纳入目录/配置类表：cfg_*、studio_document_loaders、studio_chunking_strategies、",
+        "-- 仅纳入目录/配置类表：cfg_*、kb_document_loaders、kb_chunking_strategies、",
         "--   qa_configs、graph_schema_type。",
-        "-- 不含 eval_*、graph_llm_cache、studio_pipeline_*、studio_collection_metadata、",
+        "-- 不含 eval_*、graph_llm_cache、kb_job_queue/kb_pipeline_artifacts、kb_collection_metadata、",
         "--   graph_build_state 及 rag_vectors 集合表等运行时/易失数据。",
         "-- graph_schema_type 仅导出预设词表包（collection_name=''），",
         "--   按集合维护的用户词表属于运行态数据，不入种子。",
