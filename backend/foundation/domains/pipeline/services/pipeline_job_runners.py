@@ -60,6 +60,7 @@ def _snapshot_graph_adapter(params: dict):
 
 def run_pipeline_job(manager: PipelineJobManager, job: PipelineJob) -> None:
     runners = {
+        "kb_dag": _run_kb_dag,
         "load": _run_load,
         "chunk": _run_chunk,
         "embed": _run_embed,
@@ -70,6 +71,21 @@ def run_pipeline_job(manager: PipelineJobManager, job: PipelineJob) -> None:
     runner = runners.get(job.job_type)
     if runner is None:
         raise ValueError(f"不支持的任务类型: {job.job_type}")
+
+    # 直配 DAG 阶段跟踪：携带 attempt_id 的任务在调度层驱动 StageRun
+    # （kb_dag 内部自管，不在此重复）；fencing——Attempt 已取消则不执行
+    attempt_id = job.params.get("attempt_id")
+    stage = _DAG_STAGE_BY_JOB.get(job.job_type)
+    tracked = bool(attempt_id) and stage is not None
+    if tracked and _dag_stage_guard(int(attempt_id)):
+        _dag_stage_event(int(attempt_id), stage, "running")
+        try:
+            runner(manager, job)
+        except Exception as exc:
+            _dag_stage_event(int(attempt_id), stage, "failed", error_code=type(exc).__name__)
+            raise
+        _dag_stage_event(int(attempt_id), stage, "succeeded", progress=100)
+        return
 
     # 任务上下文透传给产物登记：完成登记据此回填占位行；
     # knowledge_base_id 同步透传，产物登记据此写 kb_id 归属列。
@@ -91,7 +107,86 @@ def run_pipeline_job(manager: PipelineJobManager, job: PipelineJob) -> None:
         current_kb_id.reset(kb_token)
 
 
+def _run_kb_dag(manager: PipelineJobManager, job: PipelineJob) -> None:
+    """直配 DAG：一条任务执行 Attempt 全链（主链 → queryable → 富化分发）。"""
+    from foundation.domains.pipeline.services.kb_dag_orchestrator import KBDagOrchestrator
+
+    params = job.params
+    sync_db = get_sync_db()
+    try:
+        KBDagOrchestrator(sync_db, manager).run(
+            attempt_id=int(params["attempt_id"]),
+            fencing_token=str(params.get("fencing_token") or ""),
+        )
+    finally:
+        sync_db.close()
+
+
+#: 直配 DAG：任务类型 → document_processing_stage_runs 阶段名
+_DAG_STAGE_BY_JOB = {
+    "load": "parse",
+    "chunk": "chunk",
+    "embed": "embed",
+    "store": "vector_index",
+    "graph": "graph_extract",
+    "graph_index": "graph_index",
+}
+
+
+def _dag_stage_guard(attempt_id: int) -> bool:
+    """fencing：Attempt 已取消/终态时不再执行迟到任务。"""
+    from sqlalchemy import select as _select
+
+    from foundation.domains.pipeline.models.document_processing import (
+        DocumentProcessingAttempt as _Attempt,
+    )
+
+    sync_db = get_sync_db()
+    try:
+        attempt = sync_db.get(_Attempt, attempt_id)
+        return attempt is not None and attempt.status in ("queued", "running")
+    finally:
+        sync_db.close()
+
+
+def _dag_stage_event(
+    attempt_id: int, stage: str, status: str, *, progress: float | None = None, error_code: str | None = None
+) -> None:
+    """调度层回写 StageRun 状态（独立短事务，失败仅告警不影响任务本体）。"""
+    from sqlalchemy import select as _select
+
+    from foundation.domains.pipeline.models.document_processing import (
+        DocumentProcessingStageRun as _StageRun,
+    )
+
+    sync_db = get_sync_db()
+    try:
+        run = (
+            sync_db.execute(
+                _select(_StageRun).where(
+                    _StageRun.attempt_id == attempt_id,
+                    _StageRun.stage == stage,
+                    _StageRun.retry_count == 0,
+                )
+            )
+        ).scalar_one_or_none()
+        if run is None or run.status in ("succeeded", "failed", "cancelled"):
+            return
+        run.status = status
+        if progress is not None:
+            run.progress = progress
+        if error_code:
+            run.error_code = error_code
+        sync_db.commit()
+    except Exception:  # noqa: BLE001 - 阶段回写失败不阻断任务
+        logger.warning("[DAG] StageRun 回写失败 attempt=%s stage=%s", attempt_id, stage, exc_info=True)
+        sync_db.rollback()
+    finally:
+        sync_db.close()
+
+
 _START_MESSAGES = {
+    "kb_dag": "正在准备加工链…",
     "load": "正在读取文件…",
     "chunk": "正在定位源文件…",
     "embed": "正在定位源文件…",

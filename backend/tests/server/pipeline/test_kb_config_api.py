@@ -182,6 +182,48 @@ async def test_index_revisions_listing(client, session):
     assert len(body) == 1 and body[0]["state"] == "provisioning" and body[0]["revision"] == 1
 
 
+async def test_upload_document_enqueues_kb_dag(client, session, monkeypatch):
+    r = await _seed(session)
+    kb_id = (await client.post("/knowledge-bases/direct", json=_payload(r))).json()["knowledge_base_id"]
+
+    enqueued: list[tuple[str, dict]] = []
+
+    class _FakeManager:
+        def submit(self, job_type, params, label="", *, enqueue_only=False):
+            enqueued.append((job_type, params))
+            return type("J", (), {"id": "fake"})()
+
+    monkeypatch.setattr(
+        "foundation.domains.pipeline.services.pipeline_job_manager.get_pipeline_job_manager",
+        lambda: _FakeManager(),
+    )
+
+    # 懒建引擎打桩（不接真实向量库）
+    class _FakeStrategy:
+        def create_collection(self, data, index_type=None):
+            return data
+
+    monkeypatch.setattr(
+        "foundation.domains.pipeline.services.kb_collection_provisioning_service."
+        "CollectionStrategyFactory.get_strategy",
+        classmethod(lambda cls, name, config: _FakeStrategy()),
+    )
+
+    resp = await client.post(
+        f"/knowledge-bases/{kb_id}/documents",
+        files={"file": ("PRD.txt", b"hello kb dag", "text/plain")},
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["version_no"] == 1 and body["attempt_id"] > 0
+    assert body["collection"] == f"kb_{kb_id}_r1_primary"
+    assert len(enqueued) == 1
+    job_type, params = enqueued[0]
+    assert job_type == "kb_dag"
+    assert params["attempt_id"] == body["attempt_id"]
+    assert params["fencing_token"] == body["fencing_token"]
+
+
 async def test_update_config_not_found(client, session):
     resp = await client.put("/knowledge-bases/999/config", json={"name": "x"})
     assert resp.status_code == 422  # 载荷缺必填先被 pydantic 拦截

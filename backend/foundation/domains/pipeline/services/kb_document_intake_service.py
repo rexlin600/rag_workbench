@@ -20,18 +20,36 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
 from foundation.domains.ai_config.models.file_storage import FileStorage
+from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.domains.pipeline.models.document_processing import (
     DocumentProcessingAttempt,
     DocumentProcessingStageRun,
 )
 from foundation.domains.pipeline.models.kb_config import (
     KnowledgeBaseGraphConfig,
+    KnowledgeBaseIndexConfig,
     KnowledgeBaseMediaConfig,
     KnowledgeBaseModelBinding,
     KnowledgeBaseParserBinding,
     KnowledgeBaseProcessingConfig,
 )
+
+
+async def _embedding_config_id(kb_id: int, session) -> int:
+    """取 KB 嵌入绑定的目标配置行 ID（直配校验保证存在）。"""
+    binding = (
+        await session.execute(
+            select(KnowledgeBaseModelBinding).where(
+                KnowledgeBaseModelBinding.knowledge_base_id == kb_id,
+                KnowledgeBaseModelBinding.role == "embedding",
+            )
+        )
+    ).scalar_one_or_none()
+    if binding is None:
+        raise KBDocumentIntakeError(f"知识库 {kb_id} 缺少嵌入绑定")
+    return int(binding.embedding_config_id)
 from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
 from foundation.domains.pipeline.models.knowledge_document import (
     DocumentIndexState,
@@ -166,8 +184,26 @@ class KBDocumentIntakeService:
         revision = await provisioning.target_revision(kb)
         collection = await provisioning.ensure_primary_collection(kb_id)
 
-        # 6. 冻结快照 + Attempt（fencing_token）
+        # 6. 冻结快照 + Attempt（fencing_token）——worker 只消费快照，不回查配置漂移
         effective_config = await self._effective_config(kb_id, clean_overrides)
+        index_cfg_row = (
+            await self.session.execute(
+                select(KnowledgeBaseIndexConfig).where(
+                    KnowledgeBaseIndexConfig.knowledge_base_id == kb_id
+                )
+            )
+        ).scalar_one()
+        vector_db_row = await self.session.get(VectorDatabase, index_cfg_row.vector_database_id)
+        embedding_row = await self.session.get(
+            EmbeddingConfig, await _embedding_config_id(kb_id, self.session)
+        )
+        graph_cfg_row = (
+            await self.session.execute(
+                select(KnowledgeBaseGraphConfig).where(
+                    KnowledgeBaseGraphConfig.knowledge_base_id == kb_id
+                )
+            )
+        ).scalar_one_or_none()
         resource_snapshot = {
             "storage": {
                 "instance_id": storage_row.id,
@@ -186,6 +222,19 @@ class KBDocumentIntakeService:
                 "physical_name": collection.physical_collection_name,
                 "dimension": collection.dimension,
                 "distance_metric": collection.distance_metric,
+                "provider": vector_db_row.provider,
+                "vector_db_name": vector_db_row.vector_db_name,
+            },
+            "embedding": {
+                "config_id": embedding_row.id,
+                "provider": embedding_row.provider,
+                "model_name": embedding_row.model_name,
+                "dimension": collection.dimension,
+                "max_input_length": getattr(embedding_row, "max_input_length", None),
+            },
+            "graph": {
+                "graph_store_id": graph_cfg_row.graph_store_id if graph_cfg_row else None,
+                "namespace": (graph_cfg_row.namespace if graph_cfg_row else "") or "",
             },
         }
         attempt = DocumentProcessingAttempt(

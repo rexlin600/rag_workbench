@@ -152,12 +152,20 @@ async def upload_kb_document(
             raise invalid_request("overrides_json 必须是 JSON 对象") from exc
 
     tag_list = [t.strip() for t in (tags or "").split(",") if t.strip()]
+
+    async def _upload_stream():
+        while True:
+            chunk = await file.read(1024 * 1024)
+            if not chunk:
+                break
+            yield chunk
+
     svc = KBDocumentIntakeService(session)
     try:
         result = await svc.ingest_document(
             kb_id,
             filename=file.filename or "untitled",
-            content_stream=file,
+            content_stream=_upload_stream(),
             mime_type=file.content_type or "application/octet-stream",
             folder_path=folder_path,
             tags=tag_list,
@@ -166,6 +174,22 @@ async def upload_kb_document(
         )
     except KBDocumentIntakeError as exc:
         raise invalid_request(str(exc)) from exc
+
+    # DAG 入队：worker 领取后按冻结快照执行主链 → queryable → 富化
+    from foundation.domains.pipeline.services.pipeline_job_manager import (
+        get_pipeline_job_manager,
+    )
+
+    get_pipeline_job_manager().submit(
+        "kb_dag",
+        {
+            "attempt_id": result["attempt_id"],
+            "fencing_token": result["fencing_token"],
+            "knowledge_base_id": kb_id,
+        },
+        label=f"kb{kb_id}-attempt{result['attempt_id']}",
+        enqueue_only=True,
+    )
     return KBDocumentUploadResult(**result)
 
 
