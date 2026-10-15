@@ -23,9 +23,14 @@ def _as_bool(value: Any) -> bool:
     return str(value).strip().lower() in ("1", "true", "yes", "on")
 
 
-def _http_probe(url: str, auth: tuple[str, str] | None = None, verify: bool = True) -> tuple[bool, str]:
+def _http_probe(
+    url: str,
+    auth: tuple[str, str] | None = None,
+    verify: bool = True,
+    headers: dict[str, str] | None = None,
+) -> tuple[bool, str]:
     try:
-        resp = requests.get(url, auth=auth, verify=verify, timeout=_TIMEOUT)
+        resp = requests.get(url, auth=auth, verify=verify, headers=headers, timeout=_TIMEOUT)
     except requests.exceptions.SSLError as e:
         return False, f"TLS 校验失败：{e}（自签名集群可开启 insecure_skip_verify）"
     except requests.exceptions.ConnectionError as e:
@@ -165,15 +170,21 @@ def _probe_weaviate(params: dict[str, Any]) -> tuple[bool, str]:
     headers = {}
     if params.get("api_key"):
         headers["Authorization"] = f"Bearer {params['api_key']}"
-    return _http_probe(f"{scheme}://{host}/v1/.well-known/ready", verify=True)
+    return _http_probe(
+        f"{scheme}://{host}/v1/.well-known/ready", verify=True, headers=headers
+    )
 
 
 def _probe_tencent_vectordb(params: dict[str, Any]) -> tuple[bool, str]:
     addr = (params.get("addr") or "").rstrip("/")
-    auth = None
+    # 官方认证形态：Authorization: Bearer token=<username>:<api_key>
+    # （HTTP Basic 在真实托管实例上不被接受）
+    headers = {}
     if params.get("username") and params.get("api_key"):
-        auth = (params["username"], params["api_key"])
-    ok, msg = _http_probe(addr, auth=auth)
+        headers["Authorization"] = (
+            f"Bearer token={params['username']}:{params['api_key']}"
+        )
+    ok, msg = _http_probe(addr, headers=headers)
     if ok:
         return True, f"Tencent VectorDB 服务可达：{msg}"
     return ok, msg

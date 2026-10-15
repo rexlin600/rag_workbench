@@ -18,7 +18,7 @@ import { ModelMgmtPager } from '@/features/model-management/components/ModelMgmt
 import { ModelMgmtPill } from '@/features/model-management/components/ModelMgmtPills'
 import { ModelMgmtProviderIcon, ProviderIconSelect } from '@/features/model-management/components/ModelMgmtProviderIcon'
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination'
-import { vectorParamsToRecord, vectorUri } from './VectorDrawer'
+import { vectorIndexLabel, vectorParamsToRecord, vectorUri } from './VectorDrawer'
 
 function EnabledBadge({ on }: { on: boolean }) {
   return on ? (
@@ -157,6 +157,7 @@ function VectorRow({
   const collections = useListVectorCollections(row.provider, row.vector_db_name, { page: 1, size: 1 })
   const count = collections.data?.data?.total
   const params = vectorParamsToRecord(row.parameters)
+  const indexLabel = vectorIndexLabel(params)
   return (
     <tr>
       <td>
@@ -175,7 +176,7 @@ function VectorRow({
       </td>
       <td className="num">{count != null ? count : '…'}</td>
       <td>
-        <span className="badge neutral">{String(params.index_type ?? 'HNSW')}</span>
+        {indexLabel ? <span className="badge neutral">{indexLabel}</span> : <span className="muted">—</span>}
       </td>
       <td>
         {params.role === 'primary' ? (

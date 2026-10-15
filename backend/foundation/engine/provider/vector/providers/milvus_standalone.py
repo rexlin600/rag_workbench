@@ -195,9 +195,16 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         )
         password = cred.get("password") or self.config.get("password") or ""
 
+        # secure/use_tls 与类型目录、连接探针同口径：勾选 TLS 走 https
+        # （Zilliz Cloud 等托管实例强制 TLS；此前硬编码 http 会导致测试通过、运行失败）
+        secure = str(
+            self.config.get("secure") or self.config.get("use_tls") or ""
+        ).strip().lower() in ("1", "true", "yes", "on")
+        uri = f"{'https' if secure else 'http'}://{host}:{port}"
+
         try:
             self._client = MilvusClient(
-                uri=f"http://{host}:{port}", user=user or "", password=password or "",
+                uri=uri, user=user or "", password=password or "",
                 db_name=db_name, timeout=float(timeout),
             )
             register_milvus_client(self._connection_alias, self._client)

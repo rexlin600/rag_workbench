@@ -237,10 +237,27 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
                 return float
             return None
 
-        # 顶层 dtype/quantize_type/timeout 优先于 parameters[*] 透传值
-        top_dtype = data.dtype or data.parameters.get("dtype") or data.vector_type
-        top_quant = data.quantize_type or data.parameters.get("quantize_type")
-        top_timeout = data.timeout if data.timeout is not None else data.parameters.get("timeout")
+        # 顶层 dtype/quantize_type/timeout 优先于 parameters[*] 透传值；
+        # 向量库注册参数（strategy.config 的 index 键）作第三级默认——
+        # 注册表单「新建集合时的默认值」由此真正进入消费链
+        top_dtype = (
+            data.dtype
+            or data.parameters.get("dtype")
+            or self.config.get("dtype")
+            or data.vector_type
+        )
+        top_quant = (
+            data.quantize_type
+            or data.parameters.get("quantize_type")
+            or self.config.get("quantize_type")
+        )
+        top_timeout = (
+            data.timeout
+            if data.timeout is not None
+            else data.parameters.get("timeout")
+            if data.parameters.get("timeout") is not None
+            else self.config.get("timeout")
+        )
 
         # 构建基础创建参数（始终走 DashVector 单向量姿势）
         create_params: dict[str, Any] = {"name": data.name}

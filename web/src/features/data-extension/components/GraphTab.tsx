@@ -74,7 +74,7 @@ export function GraphTab({
               <th>地址</th>
               <th>数据库</th>
               <th>角色</th>
-              <th>连通状态</th>
+              <th>状态</th>
               <th style={{ width: 240 }}>操作</th>
             </tr>
           </thead>

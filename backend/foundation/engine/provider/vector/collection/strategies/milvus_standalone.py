@@ -160,8 +160,12 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         )
         password = cred.get("password") or self.config.get("password") or ""
 
-        # 构建连接 URI（缓存键含 credential_id：不同凭据不共用客户端）
-        uri = f"http://{host}:{port}"
+        # 构建连接 URI（缓存键含 credential_id：不同凭据不共用客户端）；
+        # secure/use_tls 与类型目录、连接探针同口径：勾选 TLS 走 https
+        secure = str(
+            self.config.get("secure") or self.config.get("use_tls") or ""
+        ).strip().lower() in ("1", "true", "yes", "on")
+        uri = f"{'https' if secure else 'http'}://{host}:{port}"
         cred_key = self.config.get("credential_id") or "-"
         cache_key = f"{uri}:{user}:{db_name}:{timeout}:{cred_key}"
 

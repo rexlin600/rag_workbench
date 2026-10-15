@@ -32,6 +32,57 @@ BUILTIN_KEY = (BUILTIN_POSTGRES_PROVIDER, BUILTIN_POSTGRES_DB_NAME)
 # 已从支持范围剔除的类型：目录不展示、列表过滤、工厂不再注册
 REMOVED_TYPES = {"chroma"}
 
+# 常用嵌入维度档位（pymilvus / dashvector 等官方均接受任意正整数，
+# 此处收敛为常用档位 + enum 校验；enum 取数值与 type=number 口径一致）
+DIMENSION_ENUM = [384, 768, 1024, 1536, 2048, 3072]
+
+# 字段名 → 表单行中文标签（前端 parseConnField 按 label 优先渲染；
+# 跨类型同名字段共享同一翻译，技术专名保留英文混排）
+_ZH_LABELS = {
+    # 连接字段
+    "host": "主机",
+    "port": "端口",
+    "http_port": "HTTP 端口",
+    "addr": "服务地址",
+    "endpoint": "接入点地址",
+    "database": "数据库名",
+    "db_name": "数据库名",
+    "username": "用户名",
+    "password": "密码",
+    "api_key": "API 密钥",
+    "secure": "TLS 加密",
+    "use_tls": "TLS 加密",
+    "insecure_skip_verify": "跳过证书校验",
+    "scheme": "访问协议",
+    "grpc_address": "gRPC 地址",
+    # 索引字段
+    "dimension": "向量维度",
+    "metric_type": "距离度量",
+    "metric": "距离度量",
+    "distance": "距离度量",
+    "similarity": "距离度量",
+    "space_type": "距离空间",
+    "index_type": "索引类型",
+    "dtype": "向量数据类型",
+    "quantize_type": "量化类型",
+    "index_name": "索引名",
+    "collection_name": "集合名",
+    "collection_prefix": "集合名前缀",
+    "shard_number": "分片数",
+    "shards_num": "分片数",
+    "desired_shard_count": "分片数",
+    "number_of_shards": "分片数",
+    "buckets_num": "分桶数",
+    "replication_factor": "副本数",
+    "replica_number": "副本数",
+    "number_of_replicas": "副本数",
+    "replication_num": "副本数",
+    "hnsw_m": "HNSW 图度（M）",
+    "hnsw_ef_construction": "HNSW 建图候选",
+    "hnsw_ef_search": "HNSW 检索候选",
+    "knn_engine": "k-NN 引擎",
+}
+
 _FIELD_DEFAULTS = {
     "type": "string",
     "required": False,
@@ -40,8 +91,8 @@ _FIELD_DEFAULTS = {
 
 
 def _field(name: str, **kw: Any) -> dict[str, Any]:
-    """字段 schema 与缺省值定义。"""
-    field = {"name": name, **_FIELD_DEFAULTS}
+    """字段 schema 与缺省值定义（label 默认取中文名录，可按调用覆盖）。"""
+    field = {"name": name, "label": _ZH_LABELS.get(name, name), **_FIELD_DEFAULTS}
     field.update(kw)
     return field
 
@@ -65,6 +116,8 @@ def _builtin_types() -> list[dict[str, Any]]:
                 _field("password", required=False, sensitive=True, description="密码（托管凭据库）"),
             ],
             "index_fields": [
+                _field("dimension", type="number", required=True, default=768,
+                       enum=DIMENSION_ENUM, description="向量维度（建集合时的默认值，pgvector 建表必填）"),
                 _field("metric_type", required=False, default="COSINE",
                        enum=["COSINE", "L2", "IP"], description="默认距离度量（建集合时可覆盖）"),
             ],
@@ -85,11 +138,22 @@ def _registry_types() -> list[dict[str, Any]]:
                 _field("addr", required=True, default="http://localhost:9200", description="URL"),
                 _field("username", required=False, sensitive=True, description="Username（与密码成对，托管凭据库）"),
                 _field("password", required=False, sensitive=True, description="Password（托管凭据库）"),
+                _field("insecure_skip_verify", type="boolean", required=False, default=False,
+                       description="跳过 TLS 证书校验（仅自签名开发集群）"),
             ],
             "index_fields": [
                 _field("index_name", required=False, default="foundation", description="Index Name"),
+                _field("dimension", type="number", required=True, default=768,
+                       enum=DIMENSION_ENUM, description="dense_vector 维度（建索引后不可改）"),
+                _field("similarity", required=False, default="cosine",
+                       enum=["cosine", "l2_norm", "dot_product", "max_inner_product"],
+                       description="距离度量（需 index=true 的 knn 检索）"),
                 _field("number_of_shards", type="number", required=False, default=4, min=1, max=64, description="Shards"),
                 _field("number_of_replicas", type="number", required=False, default=1, min=0, max=10, description="Replicas"),
+                _field("hnsw_m", type="number", required=False, default=16, min=2, max=100, immutable=True,
+                       description="HNSW 图度（M），建索引后不可变"),
+                _field("hnsw_ef_construction", type="number", required=False, default=100, min=2, max=4096, immutable=True,
+                       description="HNSW 建索引候选列表"),
             ],
         },
         {
@@ -100,12 +164,17 @@ def _registry_types() -> list[dict[str, Any]]:
             "description": "Qdrant 向量数据库（gRPC/HTTP）",
             "connection_fields": [
                 _field("host", required=True, default="localhost", description="Host"),
-                _field("port", type="number", required=False, default=6334, description="Port"),
+                _field("port", type="number", required=False, default=6334,
+                       description="端口（REST 6333；6334 为 gRPC，连接测试按 REST 6333 探测）"),
                 _field("api_key", required=False, sensitive=True, description="API Key"),
                 _field("use_tls", type="boolean", required=False, default=False, description="Use TLS"),
             ],
             "index_fields": [
                 _field("collection_prefix", required=False, default="foundation_embeddings", description="Collection Prefix"),
+                _field("dimension", type="number", required=True, default=768,
+                       enum=DIMENSION_ENUM, description="向量维度（VectorParams.size，建集合必填）"),
+                _field("distance", required=False, default="Cosine",
+                       enum=["Cosine", "Dot", "Euclid", "Manhattan"], description="距离度量"),
                 _field("shard_number", type="number", required=False, default=1, min=1, description="Shard Number"),
                 _field("replication_factor", type="number", required=False, default=1, min=1, description="Replication Factor"),
             ],
@@ -126,9 +195,12 @@ def _registry_types() -> list[dict[str, Any]]:
             ],
             "index_fields": [
                 _field("dimension", type="number", required=True, default=768,
-                       enum=["384", "768", "1024", "1536", "2048"], description="向量维度"),
+                       enum=DIMENSION_ENUM, description="向量维度（建集合时的默认值）"),
                 _field("metric_type", required=True, default="COSINE",
                        enum=["COSINE", "L2", "IP"], description="距离度量类型"),
+                _field("index_type", required=False, default="AUTOINDEX",
+                       enum=["AUTOINDEX", "HNSW", "IVF_FLAT", "FLAT"],
+                       description="索引类型（建集合默认值；AUTOINDEX 由 Milvus 自动选型）"),
             ],
         },
         {
@@ -136,7 +208,8 @@ def _registry_types() -> list[dict[str, Any]]:
             "display_name": "DashVector",
             "builtin": False,
             "runtime_ready": True,
-            "description": "阿里云 DashVector 全托管向量数据库（已适配检索引擎）",
+            "description": "阿里云 DashVector 全托管向量数据库（已适配检索引擎）。"
+                           "动态 Schema：建集合时声明 fields_schema 过滤字段，写入未声明字段自动扩展",
             "connection_fields": [
                 _field("endpoint", required=True,
                        default="https://dashvector.cn-hangzhou.aliyuncs.com",
@@ -145,9 +218,14 @@ def _registry_types() -> list[dict[str, Any]]:
             ],
             "index_fields": [
                 _field("dimension", type="number", required=True, default=768,
-                       enum=["384", "768", "1024", "1536", "2048"], description="向量维度"),
+                       enum=DIMENSION_ENUM, description="向量维度（建集合时的默认值）"),
                 _field("metric", required=False, default="cosine",
-                       enum=["cosine", "dotproduct"], description="距离度量方式"),
+                       enum=["cosine", "dotproduct", "euclidean"],
+                       description="距离度量方式（开启混合检索的集合将强制 dotproduct）"),
+                _field("dtype", required=False, default="float", enum=["float", "int"],
+                       description="向量数据类型（建集合默认值；float 双精度 / int 省内存）"),
+                _field("quantize_type", required=False, enum=["FLOAT16", "INT8"],
+                       description="量化类型（建集合默认值，透传 extra_params；不填=不量化）"),
             ],
         },
         {
@@ -164,7 +242,11 @@ def _registry_types() -> list[dict[str, Any]]:
             ],
             "index_fields": [
                 _field("collection_name", required=False, default="foundation_embeddings", description="Collection Name"),
-                _field("shards_num", type="number", required=False, default=1, min=1, description="Shards"),
+                _field("dimension", type="number", required=True, default=768,
+                       enum=DIMENSION_ENUM, description="向量维度（VectorIndex 必填）"),
+                _field("metric_type", required=False, default="COSINE",
+                       enum=["COSINE", "IP", "L2"], description="距离度量（VectorIndex）"),
+                _field("shards_num", type="number", required=False, default=1, min=1, max=100, description="Shards"),
                 _field("replica_number", type="number", required=False, default=1, min=0, description="Replicas"),
             ],
         },
@@ -182,6 +264,10 @@ def _registry_types() -> list[dict[str, Any]]:
             ],
             "index_fields": [
                 _field("collection_prefix", required=False, default="RagWorkbench_embeddings", description="Collection Prefix"),
+                _field("dimension", type="number", required=True, default=768,
+                       enum=DIMENSION_ENUM, description="向量维度（无内置 vectorizer 时必填）"),
+                _field("distance", required=False, default="cosine",
+                       enum=["cosine", "dot", "l2-squared", "manhattan"], description="距离度量"),
                 _field("desired_shard_count", type="number", required=False, default=1, min=1, description="Shard Count"),
                 _field("replication_factor", type="number", required=False, default=1, min=1, description="Replication Factor"),
             ],
@@ -191,7 +277,7 @@ def _registry_types() -> list[dict[str, Any]]:
             "display_name": "Apache Doris",
             "builtin": False,
             "runtime_ready": False,
-            "description": "Apache Doris 2.1+ 向量检索（FE MySQL 协议 + Stream Load）",
+            "description": "Apache Doris 向量检索（FE MySQL 协议 + Stream Load；ANN 索引需 3.0+，2.1 为暴力检索）",
             "connection_fields": [
                 _field("addr", required=True, default="localhost:9030", description="FE MySQL Address (host:port)"),
                 _field("http_port", type="number", required=False, default=8030, description="FE HTTP Port (Stream Load)"),
@@ -201,6 +287,11 @@ def _registry_types() -> list[dict[str, Any]]:
             ],
             "index_fields": [
                 _field("collection_prefix", required=False, default="foundation_embeddings", description="Table Prefix"),
+                _field("dimension", type="number", required=True, default=768,
+                       enum=DIMENSION_ENUM, description="向量维度（ANN 索引属性 dim，建表必填）"),
+                _field("metric_type", required=False, default="l2_distance",
+                       enum=["l2_distance", "inner_product"],
+                       description="距离度量（ANN 索引不支持 cosine）"),
                 _field("buckets_num", type="number", required=False, default=10, min=1, description="Buckets per table"),
                 _field("replication_num", type="number", required=False, default=1, min=1, description="Replication Num"),
             ],
@@ -220,16 +311,21 @@ def _registry_types() -> list[dict[str, Any]]:
             ],
             "index_fields": [
                 _field("index_name", required=False, default="foundation", description="Index Name"),
+                _field("dimension", type="number", required=True, default=768,
+                       enum=DIMENSION_ENUM, description="向量维度（k-NN mapping dimension，建索引后不可改）"),
+                _field("space_type", required=False, default="cosinesiml",
+                       enum=["l2", "cosinesimil", "innerproduct"], immutable=True,
+                       description="距离空间（lucene 引擎仅支持 l2 / cosinesimil）"),
                 _field("number_of_shards", type="number", required=False, default=4, min=1, max=64, description="Shards"),
                 _field("number_of_replicas", type="number", required=False, default=1, min=0, max=10, description="Replicas"),
                 _field("hnsw_m", type="number", required=False, default=16, min=2, max=100, immutable=True,
                        description="HNSW 图度（M），建索引后不可变"),
-                _field("hnsw_ef_construction", type="number", required=False, default=100, min=2, max=4096, immutable=True,
-                       description="HNSW 建索引候选列表"),
-                _field("hnsw_ef_search", type="number", required=False, default=100, min=1, max=10000, immutable=True,
-                       description="HNSW 检索候选列表"),
-                _field("knn_engine", required=False, default="lucene", enum=["lucene", "faiss"], immutable=True,
-                       description="k-NN 后端"),
+                _field("hnsw_ef_construction", type="number", required=False, default=512, min=2, max=4096, immutable=True,
+                       description="HNSW 建索引候选列表（官方默认 512）"),
+                _field("hnsw_ef_search", type="number", required=False, default=100, min=1, max=10000,
+                       description="HNSW 检索候选列表（可运行时调整；lucene 引擎忽略）"),
+                _field("knn_engine", required=False, default="lucene", enum=["lucene", "faiss", "nmslib"], immutable=True,
+                       description="k-NN 后端（官方 2.x 默认 nmslib；lucene 仅支持 l2/cosinesimil）"),
             ],
         },
     ]

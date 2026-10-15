@@ -13,7 +13,10 @@ const vectorPage = {
       vector_db_display_name: 'Milvus 主库',
       description: null,
       is_local: false,
-      parameters: [{ name: 'uri', value: 'http://127.0.0.1:19530' }],
+      parameters: [
+        { name: 'uri', value: 'http://127.0.0.1:19530' },
+        { name: 'index_type', value: 'HNSW' },
+      ],
       enable: true,
       hybrid_support: 'none',
       id: 1,
@@ -141,7 +144,7 @@ describe('DataStoragesPage', () => {
     expect(screen.getByRole('tab', { name: /^图数据库/ })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByText('生产 Neo4j')).toBeInTheDocument()
     expect(screen.getAllByText('neo4j').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getByRole('columnheader', { name: '连通状态' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '状态' })).toBeInTheDocument()
   })
 
   it('文件存储 Tab：内置实例带「内置」徽标且无删除按钮', () => {

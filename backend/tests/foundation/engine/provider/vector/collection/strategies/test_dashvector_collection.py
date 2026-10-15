@@ -230,6 +230,25 @@ class TestDashVectorCreateCollection:
         call_kwargs = strategy._client.create.call_args[1]
         assert call_kwargs.get("metric") == "dotproduct"
 
+    def test_create_collection_config_level_defaults(self):
+        """向量库注册参数（config 的 index 键）作第三级默认：请求未给 dtype/quantize/timeout 时生效。"""
+        strategy = _build_strategy()
+        strategy.config = {
+            "api_key": "k",
+            "endpoint": "https://e",
+            "dtype": "int",
+            "quantize_type": "FLOAT16",
+            "timeout": 60,
+        }
+        strategy._client = _make_mock_client()
+
+        strategy.create_collection(_make_data(name="cfg_defaults"))
+
+        call_kwargs = strategy._client.create.call_args[1]
+        assert call_kwargs.get("dtype") is int
+        assert call_kwargs.get("extra_params", {}).get("quantize_type") == "FLOAT16"
+        assert call_kwargs.get("timeout") == 60
+
     def test_create_collection_raises_on_failed_response(self):
         strategy = _build_strategy()
         mock_client = _make_mock_client(create_resp=False)

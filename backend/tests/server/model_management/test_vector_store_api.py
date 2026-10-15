@@ -93,6 +93,62 @@ async def test_create_vector_store_allows_non_sensitive_parameters(client):
     assert {p["name"] for p in body["parameters"]} == {"host", "port"}
 
 
+async def test_create_vector_store_coerces_schema_types(client):
+    """目录 schema 防御性归一：字符串数值/布尔落库前归一为 number/boolean。"""
+    body = await _create(
+        client,
+        vector_db_name="milvus_coerce",
+        vector_db_display_name="归一配置",
+        parameters=[
+            {"name": "host", "value": "10.0.0.8"},
+            {"name": "port", "value": "19530"},
+            {"name": "secure", "value": "true"},
+            {"name": "dimension", "value": "768"},
+        ],
+    )
+    saved = {p["name"]: p["value"] for p in body["parameters"]}
+    assert saved["port"] == 19530
+    assert saved["secure"] is True
+    assert saved["dimension"] == 768
+
+
+async def test_create_vector_store_rejects_schema_violations(client):
+    """枚举外取值 / 数值越界 / 类型不可解析 → 422 parameter_schema。"""
+    cases = [
+        {"name": "metric_type", "value": "HAMMING"},   # milvus 枚举外
+        {"name": "port", "value": "not-a-number"},      # number 不可解析
+        {"name": "secure", "value": "yes-maybe"},       # boolean 不可解析
+    ]
+    for param in cases:
+        resp = await client.post(
+            "/vector/stores",
+            json={
+                **VS_PAYLOAD,
+                "vector_db_name": f"milvus_bad_{param['name']}",
+                "parameters": [{"name": "host", "value": "localhost"}, param],
+            },
+        )
+        assert resp.status_code == 422, resp.text
+        assert resp.json()["code"] == "parameter_schema"
+
+    # 数值越界（elasticsearch shards min=1/max=64）
+    resp = await client.post(
+        "/vector/stores",
+        json={
+            **VS_PAYLOAD,
+            "provider": "elasticsearch",
+            "provider_display_name": "Elasticsearch",
+            "vector_db_name": "es_bad_shards",
+            "parameters": [
+                {"name": "addr", "value": "http://localhost:9200"},
+                {"name": "number_of_shards", "value": 999},
+            ],
+        },
+    )
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "parameter_schema"
+
+
 async def test_test_vector_store_connection(client, monkeypatch):
     from foundation.domains.ai_config.vector_store_registry import probes as vs_probes
 

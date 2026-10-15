@@ -26,6 +26,92 @@ class SensitiveParameterError(ValueError):
     """parameters 携带敏感明文（账号/密码、API Key），拒绝保存（Web 层映射 4xx）。"""
 
 
+class ParameterSchemaError(ValueError):
+    """parameters 与类型目录字段 schema 不符（类型不可解析/枚举外取值/数值越界），Web 层映射 4xx。"""
+
+
+_TRUTHY = {"1", "true", "yes", "on"}
+_FALSY = {"0", "false", "no", "off", ""}
+
+
+def _coerce_schema_value(name: str, field: dict[str, Any], value: Any) -> Any:
+    """按字段 schema 归一并校验单个参数值（number 归一为数值、boolean 归一为布尔、enum 校验、min/max 边界）。
+
+    前端表单以字符串收集，落库前统一归一为 schema 声明的类型；
+    未声明 schema 的键（存量 role 等历史参数）原样透传，不做拦截。
+    """
+    if value is None or value == "":
+        return value
+    ftype = str(field.get("type") or "text")
+    if ftype == "number":
+        if isinstance(value, bool):
+            raise ParameterSchemaError(f"参数「{name}」应为数值")
+        if isinstance(value, (int, float)):
+            num: int | float = value
+        else:
+            text = str(value).strip()
+            try:
+                num = int(text)
+            except ValueError:
+                try:
+                    num = float(text)
+                except ValueError:
+                    raise ParameterSchemaError(
+                        f"参数「{name}」应为数值，收到：{value!r}"
+                    ) from None
+        min_v, max_v = field.get("min"), field.get("max")
+        if min_v is not None and num < min_v:
+            raise ParameterSchemaError(f"参数「{name}」不能小于 {min_v}，收到：{num}")
+        if max_v is not None and num > max_v:
+            raise ParameterSchemaError(f"参数「{name}」不能大于 {max_v}，收到：{num}")
+        value = num
+    elif ftype == "boolean":
+        if isinstance(value, bool):
+            return value
+        text = str(value).strip().lower()
+        if text in _TRUTHY:
+            return True
+        if text in _FALSY:
+            return False
+        raise ParameterSchemaError(f"参数「{name}」应为布尔值，收到：{value!r}")
+    enum = field.get("enum")
+    if enum and str(value) not in {str(e) for e in enum}:
+        raise ParameterSchemaError(
+            f"参数「{name}」取值需为 {' / '.join(str(e) for e in enum)}，收到：{value!r}"
+        )
+    return value
+
+
+def _normalize_parameters(data: dict[str, Any]) -> None:
+    """按类型目录字段 schema 就地归一 parameters 值（类型归一 + 防御性校验）。
+
+    目录 docstring 承诺的「防御性校验」落点：字段存在时按 type/enum/min/max
+    校验并归一（字符串 "19530" → 19530、"true" → True）；required 不在此强校验，
+    由前端表单把关（连接测试与建集合链路各自容忍缺省）。
+    """
+    parameters = data.get("parameters")
+    if not isinstance(parameters, list):
+        return
+    catalog = get_vector_store_catalog_service()
+    entry = catalog.get_type(str(data.get("provider") or "")) or catalog.get_type(
+        str(data.get("vector_db_name") or "")
+    )
+    if entry is None:
+        return
+    schema: dict[str, dict[str, Any]] = {}
+    for group in ("connection_fields", "index_fields"):
+        for field in entry.get(group) or []:
+            if isinstance(field, dict) and field.get("name"):
+                schema[str(field["name"])] = field
+    for param in parameters:
+        if not isinstance(param, dict) or "value" not in param:
+            continue
+        field = schema.get(str(param.get("name") or ""))
+        if field is None:
+            continue
+        param["value"] = _coerce_schema_value(str(param.get("name")), field, param["value"])
+
+
 def _reject_sensitive_parameters(data: dict[str, Any]) -> None:
     """敏感字段（账号/密码、API Key）不允许明文落 parameters，必须绑定凭据。
 
@@ -81,6 +167,7 @@ class VectorDatabaseCRUDService:
         if db is None:
             raise ValueError(f"向量数据库配置不存在: id={db_id}")
         _reject_sensitive_parameters(data)
+        _normalize_parameters(data)
         await validate_credential_binding(
             self.session, "vector", data.get("credential_id"), data.get("provider")
         )
@@ -88,6 +175,7 @@ class VectorDatabaseCRUDService:
 
     async def create(self, data: dict[str, Any]) -> VectorDatabase:
         _reject_sensitive_parameters(data)
+        _normalize_parameters(data)
         await validate_credential_binding(
             self.session, "vector", data.get("credential_id"), data.get("provider")
         )
@@ -98,6 +186,7 @@ class VectorDatabaseCRUDService:
         if not db:
             return None
         _reject_sensitive_parameters(data)
+        _normalize_parameters(data)
         await validate_credential_binding(
             self.session,
             "vector",

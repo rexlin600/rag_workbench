@@ -92,8 +92,56 @@ def test_field_schema_contract(svc):
     shards = next(f for f in os_type["index_fields"] if f["name"] == "number_of_shards")
     assert shards["min"] == 1 and shards["max"] == 64
     engine = next(f for f in os_type["index_fields"] if f["name"] == "knn_engine")
-    assert engine["enum"] == ["lucene", "faiss"]
+    assert engine["enum"] == ["lucene", "faiss", "nmslib"]
     assert engine.get("immutable") is True
+
+
+def test_field_labels_localized(svc):
+    """表单行标签中文化：两组字段必须带非空 label，且不直出原始英文字段名。"""
+    for t in svc.list_types():
+        for group in ("connection_fields", "index_fields"):
+            for f in t[group]:
+                assert f.get("label"), f"{t['type']}.{f['name']} 缺 label"
+                assert f["label"] != f["name"], f"{t['type']}.{f['name']} label 未中文化"
+    milvus_fields = {
+        f["name"]: f for f in svc.get_type("milvus")["index_fields"]
+    }
+    assert milvus_fields["dimension"]["label"] == "向量维度"
+    assert milvus_fields["index_type"]["label"] == "索引类型"
+
+
+def test_index_fields_align_with_engine_and_official(svc):
+    """索引参数三层一体化断言（目录 = 引擎/官方口径）：
+    - 每个类型都声明 dimension（建集合必填的默认值；enum 为数值与 type=number 一致）
+    - dashvector metric 含 euclidean（引擎 ALLOWED_METRICS 三值对齐）
+    - milvus 声明 index_type（collection 策略 config.get('index_type') fallback 可达）
+    - opensearch hnsw_ef_search 可调（非 immutable）、ef_construction 默认 512（官方默认）
+    """
+    for t in svc.list_types():
+        dimension = next(
+            (f for f in t["index_fields"] if f["name"] == "dimension"), None
+        )
+        assert dimension, f"{t['type']} 缺 dimension 声明"
+        assert dimension["type"] == "number"
+        assert all(isinstance(v, int) for v in dimension["enum"])
+
+    dashvector = next(f for f in svc.get_type("dashvector")["index_fields"] if f["name"] == "metric")
+    assert dashvector["enum"] == ["cosine", "dotproduct", "euclidean"]
+
+    # DashVector 动态 Schema 设计：类型描述注明；dtype/quantize_type 进索引默认值
+    # （引擎建集合第三级回退读注册参数，见 test_dashvector_collection）
+    dv_type = svc.get_type("dashvector")
+    assert "动态 Schema" in dv_type["description"]
+    dv_fields = {f["name"]: f for f in dv_type["index_fields"]}
+    assert dv_fields["dtype"]["enum"] == ["float", "int"]
+    assert dv_fields["quantize_type"]["enum"] == ["FLOAT16", "INT8"]
+
+    milvus = next(f for f in svc.get_type("milvus")["index_fields"] if f["name"] == "index_type")
+    assert milvus["enum"] == ["AUTOINDEX", "HNSW", "IVF_FLAT", "FLAT"]
+
+    opensearch_fields = {f["name"]: f for f in svc.get_type("opensearch")["index_fields"]}
+    assert opensearch_fields["hnsw_ef_search"].get("immutable") is not True
+    assert opensearch_fields["hnsw_ef_construction"]["default"] == 512
 
 
 def test_builtin_identity_and_removed(svc):

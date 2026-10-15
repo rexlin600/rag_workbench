@@ -77,6 +77,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         IncompatibleCredentialError,
     )
     from foundation.domains.ai_config.services.vector_database_crud_service import (
+        ParameterSchemaError,
         SensitiveParameterError,
     )
 
@@ -95,6 +96,13 @@ def register_exception_handlers(app: FastAPI) -> None:
     ) -> JSONResponse:
         logger.warning("[敏感参数拦截] %s", str(exc))
         return _json(422, "sensitive_parameter", str(exc))
+
+    @app.exception_handler(ParameterSchemaError)
+    async def parameter_schema_handler(
+        request: Request, exc: ParameterSchemaError
+    ) -> JSONResponse:
+        logger.warning("[参数 schema 校验失败] %s", str(exc))
+        return _json(422, "parameter_schema", str(exc))
 
     @app.exception_handler(CredentialInUseError)
     async def credential_in_use_handler(
