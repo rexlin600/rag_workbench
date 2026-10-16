@@ -1,11 +1,11 @@
 """
 流水线后台任务 ORM 模型
-对应数据库表: public.kb_job_queue
+对应数据库表: public.knowledge_job_queue
 
 任务状态与进度的唯一可信源是数据库（而非进程内存），
 任意 API worker 都能读取状态驱动前端轮询，从而支持多 worker 部署。
-执行仍在提交任务的 API 进程内的专属线程池中进行（owner_id + heartbeat_at
-用于其他 worker 启动时判定孤儿任务）。
+执行由 ingest worker 按类型领取（kb_dag / kb_task / graph / graph_index），
+owner_id + heartbeat_at 用于其他 worker 启动时判定孤儿任务。
 """
 
 from datetime import datetime
@@ -32,7 +32,7 @@ ACTIVE_STATUSES = ("queued", "running")
 class PipelineJob(SQLModel, table=True):
     """文档加工后台任务表模型（ORM 模型）"""
 
-    __tablename__ = "kb_job_queue"
+    __tablename__ = "knowledge_job_queue"
 
     id: str = Field(
         max_length=36,

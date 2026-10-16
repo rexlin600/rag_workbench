@@ -25,11 +25,11 @@ DROP TABLE IF EXISTS
     public.eval_sets,
     public.graph_llm_cache,
     public.graph_schema_type,
-    public.kb_job_queue,
     public.knowledge_base_configs,
     public.knowledge_bases,
     public.knowledge_documents,
     public.knowledge_index_revisions,
+    public.knowledge_job_queue,
     public.knowledge_operations,
     public.qa_chat_messages,
     public.qa_chat_sessions,
@@ -660,24 +660,6 @@ CREATE SEQUENCE public.graph_schema_type_id_seq
 
 ALTER SEQUENCE public.graph_schema_type_id_seq OWNED BY public.graph_schema_type.id;
 
-CREATE TABLE public.kb_job_queue (
-    id character varying(36) NOT NULL,
-    job_type character varying(16) NOT NULL,
-    label character varying(255),
-    params jsonb,
-    status character varying(16) NOT NULL,
-    progress jsonb,
-    result jsonb,
-    error text,
-    owner_id character varying(64),
-    heartbeat_at timestamp without time zone,
-    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    created_by character varying(64),
-    updated_by character varying(64),
-    deleted_flag boolean DEFAULT false NOT NULL
-);
-
 CREATE TABLE public.knowledge_base_configs (
     id bigint NOT NULL,
     knowledge_base_id bigint NOT NULL,
@@ -819,6 +801,24 @@ CREATE SEQUENCE public.knowledge_index_revisions_id_seq
     CACHE 1;
 
 ALTER SEQUENCE public.knowledge_index_revisions_id_seq OWNED BY public.knowledge_index_revisions.id;
+
+CREATE TABLE public.knowledge_job_queue (
+    id character varying(36) NOT NULL,
+    job_type character varying(16) NOT NULL,
+    label character varying(255),
+    params jsonb,
+    status character varying(16) NOT NULL,
+    progress jsonb,
+    result jsonb,
+    error text,
+    owner_id character varying(64),
+    heartbeat_at timestamp without time zone,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    created_by character varying(64),
+    updated_by character varying(64),
+    deleted_flag boolean DEFAULT false NOT NULL
+);
 
 CREATE TABLE public.knowledge_operations (
     id bigint NOT NULL,
@@ -1122,9 +1122,6 @@ ALTER TABLE ONLY public.graph_llm_cache
 ALTER TABLE ONLY public.graph_schema_type
     ADD CONSTRAINT graph_schema_type_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY public.kb_job_queue
-    ADD CONSTRAINT kb_job_queue_pkey PRIMARY KEY (id);
-
 ALTER TABLE ONLY public.knowledge_base_configs
     ADD CONSTRAINT knowledge_base_configs_pkey PRIMARY KEY (id);
 
@@ -1136,6 +1133,9 @@ ALTER TABLE ONLY public.knowledge_documents
 
 ALTER TABLE ONLY public.knowledge_index_revisions
     ADD CONSTRAINT knowledge_index_revisions_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.knowledge_job_queue
+    ADD CONSTRAINT knowledge_job_queue_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.knowledge_operations
     ADD CONSTRAINT knowledge_operations_pkey PRIMARY KEY (id);
@@ -1287,8 +1287,6 @@ CREATE INDEX ix_graph_schema_type_collection_name ON public.graph_schema_type US
 
 CREATE INDEX ix_kb_documents_kb ON public.knowledge_documents USING btree (knowledge_base_id, lifecycle_state);
 
-CREATE INDEX ix_kb_job_queue_status ON public.kb_job_queue USING btree (status);
-
 CREATE UNIQUE INDEX ix_knowledge_base_configs_knowledge_base_id ON public.knowledge_base_configs USING btree (knowledge_base_id);
 
 CREATE INDEX ix_knowledge_bases_name ON public.knowledge_bases USING btree (name);
@@ -1298,6 +1296,8 @@ CREATE INDEX ix_knowledge_documents_current_version_id ON public.knowledge_docum
 CREATE INDEX ix_knowledge_documents_external_id ON public.knowledge_documents USING btree (external_id);
 
 CREATE INDEX ix_knowledge_index_revisions_knowledge_base_id ON public.knowledge_index_revisions USING btree (knowledge_base_id);
+
+CREATE INDEX ix_knowledge_job_queue_status ON public.knowledge_job_queue USING btree (status);
 
 CREATE INDEX ix_knowledge_operation_claim ON public.knowledge_operations USING btree (status, queued_at);
 

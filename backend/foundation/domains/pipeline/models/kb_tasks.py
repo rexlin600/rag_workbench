@@ -124,7 +124,7 @@ class KnowledgeOperation(SQLModel, table=True):
     )
     queue_task_id: str | None = Field(
         default=None, max_length=255,
-        description="关联的队列任务标识（kb_job_queue.id）",
+        description="关联的队列任务标识（knowledge_job_queue.id）",
     )
     queued_at: datetime | None = Field(
         default=None,

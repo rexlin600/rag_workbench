@@ -598,7 +598,8 @@ async def _init_schema(is_pg: bool) -> None:
                 try:
                     await conn.execute(text("SAVEPOINT studio_rename"))
                     for _old, _new in (
-                        ("studio_pipeline_jobs", "kb_job_queue"),
+                        ("studio_pipeline_jobs", "knowledge_job_queue"),
+                        ("kb_job_queue", "knowledge_job_queue"),
                         ("studio_pipeline_artifacts", "kb_pipeline_artifacts"),
                         ("studio_collection_metadata", "kb_collection_metadata"),
                         ("studio_chunking_strategies", "kb_chunking_strategies"),
