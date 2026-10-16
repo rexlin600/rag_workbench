@@ -13,7 +13,8 @@ port / endpoint / addr）为部署配置，保持明文。
 与 WeKnora 的差异：
 - ``postgresql`` 作为内置默认类型进入目录（use_default_connection=True），
   连接信息即本服务启动所连的 PostgreSQL（pgvector），不可删除；
-- 不提供 Chroma（已从产品支持范围剔除）；
+- 不提供 Chroma / OpenSearch / Weaviate / Doris（已从产品支持范围剔除，
+  见 ``REMOVED_TYPES``）；
 - ``runtime_ready`` 标记检索引擎（collection/search/store 三件套）是否已适配：
   postgresql 与 milvus 已就绪，其余类型当前支持注册与连接测试，
   检索引擎按 WeKnora 对应实现逐步补齐。
@@ -30,7 +31,9 @@ BUILTIN_POSTGRES_DB_NAME = "PostgreSQL"
 BUILTIN_KEY = (BUILTIN_POSTGRES_PROVIDER, BUILTIN_POSTGRES_DB_NAME)
 
 # 已从支持范围剔除的类型：目录不展示、列表过滤、工厂不再注册
-REMOVED_TYPES = {"chroma"}
+#（chroma 为首批剔除；2026-10 二批剔除 opensearch/weaviate/doris，
+#  保留口径见 catalog_sync_service.EXCLUDED_PROVIDERS）
+REMOVED_TYPES = {"chroma", "opensearch", "weaviate", "doris"}
 
 # 常用嵌入维度档位（pymilvus / dashvector 等官方均接受任意正整数，
 # 此处收敛为常用档位 + enum 校验；enum 取数值与 type=number 口径一致）
@@ -126,7 +129,7 @@ def _builtin_types() -> list[dict[str, Any]]:
 
 
 def _registry_types() -> list[dict[str, Any]]:
-    """基础类型清单（剔除 Chroma）。"""
+    """基础类型清单（剔除 REMOVED_TYPES 所列类型）。"""
     return [
         {
             "type": "elasticsearch",
@@ -248,84 +251,6 @@ def _registry_types() -> list[dict[str, Any]]:
                        enum=["COSINE", "IP", "L2"], description="距离度量（VectorIndex）"),
                 _field("shards_num", type="number", required=False, default=1, min=1, max=100, description="Shards"),
                 _field("replica_number", type="number", required=False, default=1, min=0, description="Replicas"),
-            ],
-        },
-        {
-            "type": "weaviate",
-            "display_name": "Weaviate",
-            "builtin": False,
-            "runtime_ready": False,
-            "description": "Weaviate 向量数据库（gRPC 加速可选）",
-            "connection_fields": [
-                _field("host", required=True, default="localhost:8080", description="Host"),
-                _field("grpc_address", required=False, default="localhost:50051", description="gRPC Address"),
-                _field("scheme", required=False, default="http", enum=["http", "https"], description="Scheme"),
-                _field("api_key", required=False, sensitive=True, description="API Key"),
-            ],
-            "index_fields": [
-                _field("collection_prefix", required=False, default="RagWorkbench_embeddings", description="Collection Prefix"),
-                _field("dimension", type="number", required=True, default=768,
-                       enum=DIMENSION_ENUM, description="向量维度（无内置 vectorizer 时必填）"),
-                _field("distance", required=False, default="cosine",
-                       enum=["cosine", "dot", "l2-squared", "manhattan"], description="距离度量"),
-                _field("desired_shard_count", type="number", required=False, default=1, min=1, description="Shard Count"),
-                _field("replication_factor", type="number", required=False, default=1, min=1, description="Replication Factor"),
-            ],
-        },
-        {
-            "type": "doris",
-            "display_name": "Apache Doris",
-            "builtin": False,
-            "runtime_ready": False,
-            "description": "Apache Doris 向量检索（FE MySQL 协议 + Stream Load；ANN 索引需 3.0+，2.1 为暴力检索）",
-            "connection_fields": [
-                _field("addr", required=True, default="localhost:9030", description="FE MySQL Address (host:port)"),
-                _field("http_port", type="number", required=False, default=8030, description="FE HTTP Port (Stream Load)"),
-                _field("database", required=True, default="foundation", description="Database"),
-                _field("username", required=False, sensitive=True, description="Username（与密码成对，托管凭据库）"),
-                _field("password", required=False, sensitive=True, description="Password"),
-            ],
-            "index_fields": [
-                _field("collection_prefix", required=False, default="foundation_embeddings", description="Table Prefix"),
-                _field("dimension", type="number", required=True, default=768,
-                       enum=DIMENSION_ENUM, description="向量维度（ANN 索引属性 dim，建表必填）"),
-                _field("metric_type", required=False, default="l2_distance",
-                       enum=["l2_distance", "inner_product"],
-                       description="距离度量（ANN 索引不支持 cosine）"),
-                _field("buckets_num", type="number", required=False, default=10, min=1, description="Buckets per table"),
-                _field("replication_num", type="number", required=False, default=1, min=1, description="Replication Num"),
-            ],
-        },
-        {
-            "type": "opensearch",
-            "display_name": "OpenSearch",
-            "builtin": False,
-            "runtime_ready": False,
-            "description": "OpenSearch 2.x k-NN 检索",
-            "connection_fields": [
-                _field("addr", required=True, default="https://localhost:9200", description="URL"),
-                _field("username", required=False, sensitive=True, description="Username（与密码成对，托管凭据库）"),
-                _field("password", required=False, sensitive=True, description="Password"),
-                _field("insecure_skip_verify", type="boolean", required=False, default=False,
-                       description="跳过 TLS 证书校验（仅自签名开发集群）"),
-            ],
-            "index_fields": [
-                _field("index_name", required=False, default="foundation", description="Index Name"),
-                _field("dimension", type="number", required=True, default=768,
-                       enum=DIMENSION_ENUM, description="向量维度（k-NN mapping dimension，建索引后不可改）"),
-                _field("space_type", required=False, default="cosinesiml",
-                       enum=["l2", "cosinesimil", "innerproduct"], immutable=True,
-                       description="距离空间（lucene 引擎仅支持 l2 / cosinesimil）"),
-                _field("number_of_shards", type="number", required=False, default=4, min=1, max=64, description="Shards"),
-                _field("number_of_replicas", type="number", required=False, default=1, min=0, max=10, description="Replicas"),
-                _field("hnsw_m", type="number", required=False, default=16, min=2, max=100, immutable=True,
-                       description="HNSW 图度（M），建索引后不可变"),
-                _field("hnsw_ef_construction", type="number", required=False, default=512, min=2, max=4096, immutable=True,
-                       description="HNSW 建索引候选列表（官方默认 512）"),
-                _field("hnsw_ef_search", type="number", required=False, default=100, min=1, max=10000,
-                       description="HNSW 检索候选列表（可运行时调整；lucene 引擎忽略）"),
-                _field("knn_engine", required=False, default="lucene", enum=["lucene", "faiss", "nmslib"], immutable=True,
-                       description="k-NN 后端（官方 2.x 默认 nmslib；lucene 仅支持 l2/cosinesimil）"),
             ],
         },
     ]

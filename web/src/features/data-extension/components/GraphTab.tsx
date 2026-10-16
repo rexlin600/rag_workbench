@@ -1,6 +1,6 @@
 /**
  * 图数据库 Tab（数据与扩展 · 数据存储）：列表 + 行内连通测试 + 编辑抽屉入口。
- * 引擎类型列展示 engine_type（neo4j / memgraph / …）。
+ * 引擎类型列展示 engine_type（当前仅 neo4j）。
  */
 import { Pencil, PlugZap, Plus, Search, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'

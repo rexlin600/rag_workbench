@@ -1,7 +1,7 @@
 /**
  * 新建/编辑 · 图数据库连接抽屉（数据与扩展 · 数据存储 → 图数据库）。
- * 引擎类型目录 useListGraphStoreTypes 驱动（neo4j / memgraph 已适配构图引擎，
- * falkordb / nebula 支持注册与连通测试）：切换类型带出默认连接参数。
+ * 引擎类型目录 useListGraphStoreTypes 驱动（当前仅 neo4j；memgraph /
+ * falkordb / nebula 已从支持范围剔除）：切换类型带出默认连接参数。
  * 密码 AES-GCM 密文入库（password 留空表示编辑时不改密码），响应只回掩码。
  */
 import { PlugZap } from 'lucide-react'
@@ -42,9 +42,6 @@ function fieldOf(type: EngineTypeEntry | undefined, name: string): EngineField |
 
 const DEFAULTS: Record<string, { uri: string; user: string; database: string }> = {
   neo4j: { uri: 'bolt://localhost:7687', user: 'neo4j', database: 'neo4j' },
-  memgraph: { uri: 'bolt://localhost:7687', user: '', database: '' },
-  falkordb: { uri: 'localhost:6379', user: '', database: '' },
-  nebula: { uri: 'localhost:9669', user: 'root', database: '' },
 }
 
 export function GraphStoreDrawer({
@@ -76,9 +73,9 @@ export function GraphStoreDrawer({
 
   const activeType = engineTypes.find((t) => t.type === engineType)
   const runtimeReady = activeType ? activeType.runtime_ready !== false : true
-  const boltLike = engineType === 'neo4j' || engineType === 'memgraph'
+  const boltLike = engineType === 'neo4j'
 
-  /* 目录里 password 标 required 的口径：memgraph 免鉴权可不填 */
+  /* 目录里 password 标 required 的口径；编辑态不强制重填 */
   const passwordRequired = (fieldOf(activeType, 'password')?.required ?? true) && !editing
 
   useEffect(() => {
@@ -192,7 +189,7 @@ export function GraphStoreDrawer({
         </span>
         <input className="input" placeholder="如：生产 Neo4j" value={name} onChange={(e) => setName(e.target.value)} />
       </div>
-      <div className="field" title="neo4j 与 memgraph 已适配构图引擎；falkordb / nebula 支持注册与连通测试">
+      <div className="field" title="Neo4j 已适配构图引擎（Bolt 协议）">
         <span className="label">引擎类型</span>
         <ProviderIconSelect
           ariaLabel="图数据库引擎类型"

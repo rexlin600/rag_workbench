@@ -3,8 +3,8 @@
 ai_parsing_engines CRUD + 类型目录 + 内置 loader 目录 + 连通测试：
 - 内置引擎（engine_type=builtin）随服务按 loader 注册表自动灌入，
   一行一个解析方式（含支持格式），可启停、不可删改；
-- 远程引擎（MinerU / PaddleOCR-VL / OpenDataLoader / 云服务）按类型目录注册，
-  base_url 必填，鉴权经 credential_id 托管凭据库。
+- 远程引擎（MinerU / 云服务）按类型目录注册，base_url 必填，
+  鉴权经 credential_id 托管凭据库；PaddleOCR-VL / OpenDataLoader 已剔除。
 """
 
 import logging
@@ -22,6 +22,7 @@ from foundation.domains.ai_config.parsing_engine_registry import (
 from foundation.domains.ai_config.parsing_engine_registry import (
     probes as _pe_probes,
 )
+from foundation.domains.ai_config.parsing_engine_registry.catalog import REMOVED_TYPES
 from foundation.domains.ai_config.services.parsing_engine_crud_service import (
     ParsingEngineCRUDService,
 )
@@ -170,8 +171,10 @@ async def list_parsing_engines(
 ):
     svc = ParsingEngineCRUDService(session)
     rows = sort_orm_rows(await svc.list_all(engine_type=engine_type), paging.sort_specs)
-    total = len(rows)
-    items = [_view(r) for r in rows[paging.offset : paging.offset + paging.size]]
+    # 已剔除类型（paddleocr_vl 等）的历史行不再展示；数据保留，仅可删除
+    kept = [r for r in rows if str(r.engine_type or "").lower() not in REMOVED_TYPES]
+    total = len(kept)
+    items = [_view(r) for r in kept[paging.offset : paging.offset + paging.size]]
     return ParsingEnginePage(items=items, total=total, page=paging.page, size=paging.size)
 
 
@@ -186,6 +189,8 @@ async def create_parsing_engine(
     catalog = get_parsing_engine_catalog_service()
     if catalog.is_builtin_type(data.engine_type):
         raise invalid_request("内置解析引擎随服务自动注册，不支持手动创建")
+    if catalog.is_removed_type(data.engine_type):
+        raise invalid_request("该解析引擎类型已停止支持")
     existing = await svc.list_all(engine_type=data.engine_type)
     if any(r.engine_name == data.engine_name for r in existing):
         raise conflict(

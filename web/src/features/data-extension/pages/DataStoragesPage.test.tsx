@@ -147,14 +147,13 @@ describe('DataStoragesPage', () => {
     expect(screen.getByRole('columnheader', { name: '状态' })).toBeInTheDocument()
   })
 
-  it('文件存储 Tab：内置实例带「内置」徽标且无删除按钮', () => {
+  it('文件存储 Tab：内置实例带「内置」徽标，且不可停用或删除', () => {
     renderPage('/data/storages/file')
     expect(screen.getByRole('tab', { name: /^文件存储/ })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getAllByText('本地磁盘').length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText('内置')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '删除' })).not.toBeInTheDocument()
-    for (const op of ['编辑', '停用']) {
-      expect(screen.getByRole('button', { name: op })).toBeInTheDocument()
-    }
+    expect(screen.queryByRole('button', { name: '停用' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '编辑' })).toBeInTheDocument()
   })
 })

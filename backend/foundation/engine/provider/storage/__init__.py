@@ -2,8 +2,8 @@
 
 engine 层只认注册代码与连接配置；域层（pipeline 存储 facade）负责
 按 ``ai_file_storages.storage_type`` 取驱动、合并凭据库解析出的敏感
-参数后构造实例。未注册/未 runtime_ready 的类型（s3/oss/cos/kodo
-后续注册）在此直接报错，不做环境变量 fallback。
+参数后构造实例。未注册/未 runtime_ready 的类型（s3/oss/cos 后续
+注册；kodo 已从支持范围剔除）在此直接报错，不做环境变量 fallback。
 """
 
 from __future__ import annotations

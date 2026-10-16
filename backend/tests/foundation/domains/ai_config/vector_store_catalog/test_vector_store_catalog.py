@@ -22,10 +22,12 @@ def svc():
 def test_types_cover_builtin_list(svc):
     types = {t["type"] for t in svc.list_types()}
     # 基础类型清单 + 本仓库已有的 DashVector
-    assert {"elasticsearch", "qdrant", "milvus", "tencent_vectordb", "weaviate", "doris", "opensearch", "dashvector"} <= types
-    # PostgreSQL 内置默认在目录中；Chroma 已剔除
+    assert {"elasticsearch", "qdrant", "milvus", "tencent_vectordb", "dashvector"} == {
+        t for t in types if t != "postgresql"
+    }
+    # PostgreSQL 内置默认在目录中；Chroma / OpenSearch / Weaviate / Doris 已剔除
     assert "postgresql" in types
-    assert "chroma" not in types
+    assert {"chroma", "opensearch", "weaviate", "doris"}.isdisjoint(types)
 
 
 def test_every_type_has_sensitive_rule(svc):
@@ -88,12 +90,9 @@ def test_field_schema_contract(svc):
     password = next(f for f in es["connection_fields"] if f["name"] == "password")
     assert password["sensitive"] is True
 
-    os_type = svc.get_type("opensearch")
-    shards = next(f for f in os_type["index_fields"] if f["name"] == "number_of_shards")
+    # 数值 min/max 口径以在册类型验证（opensearch 已剔除）
+    shards = next(f for f in es["index_fields"] if f["name"] == "number_of_shards")
     assert shards["min"] == 1 and shards["max"] == 64
-    engine = next(f for f in os_type["index_fields"] if f["name"] == "knn_engine")
-    assert engine["enum"] == ["lucene", "faiss", "nmslib"]
-    assert engine.get("immutable") is True
 
 
 def test_field_labels_localized(svc):
@@ -115,7 +114,7 @@ def test_index_fields_align_with_engine_and_official(svc):
     - 每个类型都声明 dimension（建集合必填的默认值；enum 为数值与 type=number 一致）
     - dashvector metric 含 euclidean（引擎 ALLOWED_METRICS 三值对齐）
     - milvus 声明 index_type（collection 策略 config.get('index_type') fallback 可达）
-    - opensearch hnsw_ef_search 可调（非 immutable）、ef_construction 默认 512（官方默认）
+    - elasticsearch hnsw 图度参数声明（建索引后不可变口径）
     """
     for t in svc.list_types():
         dimension = next(
@@ -139,16 +138,17 @@ def test_index_fields_align_with_engine_and_official(svc):
     milvus = next(f for f in svc.get_type("milvus")["index_fields"] if f["name"] == "index_type")
     assert milvus["enum"] == ["AUTOINDEX", "HNSW", "IVF_FLAT", "FLAT"]
 
-    opensearch_fields = {f["name"]: f for f in svc.get_type("opensearch")["index_fields"]}
-    assert opensearch_fields["hnsw_ef_search"].get("immutable") is not True
-    assert opensearch_fields["hnsw_ef_construction"]["default"] == 512
+    es_fields = {f["name"]: f for f in svc.get_type("elasticsearch")["index_fields"]}
+    assert es_fields["hnsw_m"].get("immutable") is True
+    assert es_fields["hnsw_ef_construction"]["default"] == 100
 
 
 def test_builtin_identity_and_removed(svc):
     assert svc.is_builtin_identity(*BUILTIN_KEY)
     assert not svc.is_builtin_identity("Milvus", "Milvus")
-    assert svc.is_removed_type("chroma")
-    assert "chroma" in REMOVED_TYPES
+    for removed in ("chroma", "opensearch", "weaviate", "doris"):
+        assert svc.is_removed_type(removed)
+        assert removed in REMOVED_TYPES
 
 
 def test_unknown_type_returns_none(svc):
@@ -162,7 +162,7 @@ def test_probe_unsupported_type():
     assert "不支持" in message
 
 
-def test_probe_tcp_unreachable():
+def test_probe_removed_type_unsupported():
     ok, message = run_connection_probe("doris", {"addr": "127.0.0.1:1", "http_port": 2})
     assert ok is False
-    assert "不可达" in message
+    assert "不支持" in message

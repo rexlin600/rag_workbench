@@ -624,6 +624,14 @@ async def _init_schema(is_pg: bool) -> None:
                         "r.indexname, tgt); END IF; "
                         "END LOOP; END $$"
                     ))
+                    # 兼容性视图：为更名的队列创建 kb_job_queue 兼容视图，避免旧进程/未重启 worker / 滚动部署期间报 UndefinedTable
+                    await conn.execute(text(
+                        "DO $$ BEGIN "
+                        "IF to_regclass('public.knowledge_job_queue') IS NOT NULL "
+                        "AND to_regclass('public.kb_job_queue') IS NULL THEN "
+                        "EXECUTE 'CREATE OR REPLACE VIEW public.kb_job_queue AS SELECT * FROM public.knowledge_job_queue'; "
+                        "END IF; END $$"
+                    ))
                     await conn.execute(text("RELEASE SAVEPOINT studio_rename"))
                 except Exception as e:
                     try:

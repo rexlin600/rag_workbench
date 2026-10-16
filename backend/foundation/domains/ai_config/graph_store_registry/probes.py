@@ -1,8 +1,8 @@
 """图数据库连接探针：为「测试连接」提供各引擎类型的可达性检查。
 
-neo4j / memgraph：Bolt 协议（neo4j 驱动 verify_connectivity 真连接）；
-falkordb / nebula：专用适配器未接入，退化为 host:port TCP 探测，
-并在消息中注明适配状态。
+neo4j：Bolt 协议（neo4j 驱动 verify_connectivity 真连接）。Memgraph /
+FalkorDB / NebulaGraph 已从支持范围剔除（catalog.REMOVED_TYPES），
+存量行经列表过滤不再触达本探针。
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ import asyncio
 import logging
 import time
 from typing import Any
-from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
 
@@ -47,21 +46,6 @@ async def _bolt_probe(
         return False, str(exc)[:200], None
 
 
-def _tcp_probe(host: str, port: int) -> tuple[bool, str]:
-    import socket
-
-    try:
-        with socket.create_connection((host, int(port)), timeout=5):
-            return True, f"端口可达（{host}:{port}）"
-    except OSError as e:
-        return False, f"端口不可达（{host}:{port}）：{e}"
-
-
-def _split_host_port(uri: str, default_port: int) -> tuple[str, int]:
-    parsed = urlparse(uri if "//" in uri else f"//{uri}")
-    return (parsed.hostname or uri), int(parsed.port or default_port)
-
-
 async def test_graph_store_connection(
     engine_type: str, params: dict[str, Any]
 ) -> tuple[bool, str, int | None]:
@@ -72,27 +56,11 @@ async def test_graph_store_connection(
     user = params.get("user") or None
     password = params.get("password") or ""
 
-    if engine_type in ("neo4j", "memgraph"):
+    if engine_type == "neo4j":
         if not uri:
             return False, "缺少 Bolt 连接地址（uri）", None
         ok, msg, latency = await _bolt_probe(uri, user, password)
-        label = "Memgraph" if engine_type == "memgraph" else "Neo4j"
         if ok:
-            return True, f"{label} {msg}", latency
-        return False, f"{label} 连接失败：{msg}", None
-
-    # 专用适配器未接入的引擎：TCP 探测 + 状态注明
-    if engine_type == "falkordb":
-        host = (params.get("host") or uri or "localhost").strip()
-        port = int(params.get("port") or 6379)
-    elif engine_type == "nebula":
-        host = (params.get("host") or uri or "localhost").strip()
-        port = int(params.get("port") or 9669)
-    else:
-        return False, f"不支持的图数据库类型: {engine_type}", None
-    if "//" in host:
-        host, port = _split_host_port(host, port)
-    ok, msg = await asyncio.to_thread(_tcp_probe, host, port)
-    if ok:
-        return True, f"端口可达（{host}:{port}）；专用适配器待接入，构图/查询暂不可用", None
-    return False, msg, None
+            return True, f"Neo4j {msg}", latency
+        return False, f"Neo4j 连接失败：{msg}", None
+    return False, f"不支持的图数据库类型: {engine_type}", None

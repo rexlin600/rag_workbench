@@ -27,7 +27,6 @@ export const PROVIDER_BRANDS: ProviderBrand[] = [
   { value: 'zhipu', label: '智谱', av: 'av-zhipu' },
   { value: 'z.ai', label: 'Z.ai（智谱）', av: 'av-zhipu' },
   { value: 'postgresql', label: 'PostgreSQL · pgvector', av: 'av-custom' },
-  { value: 'huggingface', label: 'HuggingFace', av: 'av-custom' },
   { value: 'siliconflow', label: 'SiliconFlow', av: 'av-siliconflow' },
   { value: 'volcano', label: '火山方舟', av: 'av-volcano' },
   { value: 'volcengine', label: '火山方舟', av: 'av-volcano' },
@@ -124,14 +123,26 @@ export interface ProviderCapabilityFlag {
   cls: 'blue' | 'violet' | 'green' | 'orange' | 'cyan' | 'rose' | 'gray'
 }
 
-/** 固定展示顺序与配色，沿用 .pill 族语义：对话/LLM=蓝 · 向量化=青 · 重排=玫 · 向量库=紫 · 搜索=橙。 */
+/**
+ * 厂商场景的唯一展示注册表：凭据筛选、能力胶囊、场景图标都从这里取值。
+ * 未知能力仍可由调用方作为扩展项展示，避免前后端灰度发布时丢失信息。
+ */
 export const PROVIDER_CAPABILITIES: ProviderCapabilityFlag[] = [
   { key: 'llm', label: '大模型', cls: 'blue' },
   { key: 'embedding', label: '嵌入', cls: 'cyan' },
   { key: 'rerank', label: '重排', cls: 'rose' },
+  { key: 'vision', label: '视觉模型', cls: 'blue' },
+  { key: 'asr', label: '语音识别', cls: 'green' },
   { key: 'vector', label: '向量库', cls: 'violet' },
+  { key: 'graph', label: '图数据库', cls: 'cyan' },
+  { key: 'storage', label: '文件存储', cls: 'orange' },
+  { key: 'parsing', label: '文档解析', cls: 'green' },
   { key: 'websearch', label: '搜索', cls: 'orange' },
 ]
+
+export const PROVIDER_CAPABILITY_BY_KEY = new Map(
+  PROVIDER_CAPABILITIES.map((capability) => [capability.key, capability]),
+)
 
 /* ============ 动态默认参数预设（目录契约无 supported_openai_params 字段，按原型口径预设） ============ */
 

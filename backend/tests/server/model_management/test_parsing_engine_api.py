@@ -21,7 +21,7 @@ async def test_list_types_contains_builtin_and_remote_engines(client):
     resp = await client.get("/parsing-engines/types")
     assert resp.status_code == 200, resp.text
     types = {item["type"] for item in resp.json()}
-    assert {"builtin", "mineru", "paddleocr_vl", "opendataloader", "cloud_http"} == types
+    assert {"builtin", "mineru", "cloud_http"} == types
     builtin = next(t for t in resp.json() if t["type"] == "builtin")
     assert builtin["builtin"] is True
 

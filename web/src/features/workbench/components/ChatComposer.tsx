@@ -272,7 +272,7 @@ export function ChatComposer(props: ChatComposerProps) {
             <span>·</span>
             <span>{props.libraryRefs.length} 个知识库</span>
           </span>
-          <span className="nowrap">/ 命令 · @ 文档 · ⏎ 发送</span>
+          <span className="nowrap">⏎ 发送</span>
         </span>
       </div>
     </div>

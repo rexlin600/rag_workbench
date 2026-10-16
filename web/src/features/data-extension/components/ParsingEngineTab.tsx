@@ -21,8 +21,6 @@ import { cn } from '@/lib/utils'
 const ENGINE_TYPE_LABELS: Record<string, string> = {
   builtin: '内置引擎',
   mineru: 'MinerU',
-  paddleocr_vl: 'PaddleOCR-VL',
-  opendataloader: 'OpenDataLoader',
   cloud_http: '云解析服务',
 }
 

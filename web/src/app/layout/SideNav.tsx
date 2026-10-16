@@ -9,8 +9,11 @@ import { useTheme } from '@/app/layout/ThemeProvider'
 /** 六域导航（与后端六域一一对应；每域 ≤5 项不折叠）。原型 index.html 直译。 */
 const NAV: { group: string; items: { to: string; label: string; icon: typeof Boxes; badge?: string; end?: boolean }[] }[] = [
   {
-    group: '工作台 · 问答',
-    items: [{ to: '/workbench/chat', label: '知识问答', icon: MessageSquareText, badge: '核心' }],
+    group: '问答',
+    items: [
+      { to: '/workbench/chat', label: '知识问答', icon: MessageSquareText },
+      { to: '/pipeline/libraries', label: '知识库', icon: Folder },
+    ],
   },
   {
     group: '模型管理',
@@ -25,13 +28,6 @@ const NAV: { group: string; items: { to: string; label: string; icon: typeof Box
     items: [
       { to: '/data/storages/vector', label: '数据存储', icon: Database },
       { to: '/data/engines/parsing', label: '扩展引擎', icon: Blocks },
-    ],
-  },
-  {
-    group: '知识加工',
-    items: [
-      { to: '/pipeline/libraries', label: '知识库', icon: Folder },
-      { to: '/graph/explore', label: '图谱探索', icon: Network },
     ],
   },
   {

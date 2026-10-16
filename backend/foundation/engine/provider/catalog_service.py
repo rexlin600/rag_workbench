@@ -30,6 +30,15 @@ _TYPE_ALIASES: dict[str, str] = {
 
 _SUPPORTED_TYPES = {"chat", "embedding", "rerank", "vllm", "asr"}
 
+# 未提供官方品牌 SVG 的基础设施厂商按所属场景使用受控类别图标。这样各配置
+# 页面不会因资产缺失退回通用代码符号，且新增厂商只需维护 capabilities 即可。
+_CAPABILITY_ICON_DEFAULTS: dict[str, str] = {
+    "vector": "vector",
+    "graph": "graph",
+    "storage": "storage",
+    "parsing": "parsing",
+}
+
 
 def normalize_model_type(raw: str | None) -> str:
     """把任意写法的模型类型归一到目录类型；无法识别时返回空串。"""
@@ -72,6 +81,26 @@ class ModelCatalogService:
     def get_provider(self, provider_id: str) -> dict[str, Any] | None:
         provider = self._providers.get((provider_id or "").strip().lower())
         return self._provider_dto(provider, include_models=False) if provider else None
+
+    def provider_icon_name(self, provider_id: str | None) -> str | None:
+        """返回受控图标资产名（不含扩展名）。
+
+        优先厂商在 providers.json 显式指定的 ``icon``，其次使用厂商自身 slug；
+        没有专属资产的基础设施厂商按 capability 映射至类别图标。
+        """
+        definition = self._providers.get((provider_id or "").strip().lower())
+        if not definition:
+            return None
+        explicit = str(definition.get("icon") or "").strip()
+        if explicit:
+            return explicit
+        provider = str(definition.get("id") or provider_id or "").strip().lower()
+        if (self._data_dir / "icons" / f"{provider}.svg").is_file():
+            return provider
+        for capability in definition.get("capabilities") or []:
+            if icon := _CAPABILITY_ICON_DEFAULTS.get(str(capability)):
+                return icon
+        return provider or None
 
     def list_providers(self, model_type: str | None = None) -> list[dict[str, Any]]:
         """列出厂商（含内置模型目录），按 order 升序；model_type 过滤支持的类型。"""

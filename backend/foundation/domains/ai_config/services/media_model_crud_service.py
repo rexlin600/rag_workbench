@@ -12,6 +12,7 @@ from typing import Any
 from sqlalchemy import select
 
 from foundation.domains.ai_config.models.media_model import MediaModelConfig
+from foundation.domains.ai_config.services.credential_binding import validate_credential_binding
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,9 @@ class MediaModelCRUDService:
             raise ValueError("provider 与 model_name 必填")
         data["provider"] = provider
         data["model_name"] = model_name
+        await validate_credential_binding(
+            self.session, model_kind, data.get("credential_id"), provider
+        )
         existing = await self.get_by_provider_model(provider, model_name)
         if existing:
             raise ValueError(f"模型 {provider}/{model_name} 已存在（id={existing.id}），可直接编辑")
@@ -79,6 +83,12 @@ class MediaModelCRUDService:
             existing = await self.get_by_provider_model(provider, model_name)
             if existing and existing.id != config_id:
                 raise ValueError(f"模型 {provider}/{model_name} 已存在（id={existing.id}）")
+        await validate_credential_binding(
+            self.session,
+            str(data.get("model_kind") or row.model_kind),
+            data.get("credential_id", row.credential_id),
+            str(data.get("provider") or row.provider),
+        )
         for key, value in data.items():
             if value is not None and hasattr(row, key) and key != "id":
                 setattr(row, key, value)

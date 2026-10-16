@@ -74,6 +74,7 @@ def _registry_types() -> list[dict[str, Any]]:
         {
             "type": "s3",
             "display_name": "Amazon S3",
+            "requires_credential": True,
             "builtin": False,
             "runtime_ready": False,
             "description": "AWS S3 对象存储。",
@@ -91,6 +92,7 @@ def _registry_types() -> list[dict[str, Any]]:
         {
             "type": "oss",
             "display_name": "阿里云 OSS",
+            "requires_credential": True,
             "builtin": False,
             "runtime_ready": False,
             "description": "阿里云对象存储 OSS。",
@@ -108,6 +110,7 @@ def _registry_types() -> list[dict[str, Any]]:
         {
             "type": "cos",
             "display_name": "腾讯云 COS",
+            "requires_credential": True,
             "builtin": False,
             "runtime_ready": False,
             "description": "腾讯云对象存储 COS。",
@@ -121,24 +124,12 @@ def _registry_types() -> list[dict[str, Any]]:
                        description="SecretKey（托管凭据库）"),
             ],
         },
-        {
-            "type": "kodo",
-            "display_name": "七牛云 Kodo",
-            "builtin": False,
-            "runtime_ready": False,
-            "description": "七牛云对象存储 Kodo。",
-            "connection_fields": [
-                _field("bucket", required=True, description="存储空间名称"),
-                _field("endpoint", required=False,
-                       default="https://upload.qiniup.com",
-                       description="上传接入点"),
-                _field("access_key", required=False, sensitive=True,
-                       description="AccessKey（托管凭据库）"),
-                _field("secret_key", required=False, sensitive=True,
-                       description="SecretKey（托管凭据库）"),
-            ],
-        },
     ]
+
+
+# 已从支持范围剔除的类型：目录不展示、列表过滤、创建拒绝
+#（2026-10 收紧保留口径，见 catalog_sync_service.EXCLUDED_PROVIDERS）
+REMOVED_TYPES = {"kodo"}
 
 
 class FileStorageCatalogService:
@@ -156,6 +147,10 @@ class FileStorageCatalogService:
         if not type_name:
             return None
         return self._by_type.get(type_name.strip().lower())
+
+    def is_removed_type(self, type_name: str | None) -> bool:
+        """是否已从支持范围剔除（存量行列表过滤、创建拒绝）。"""
+        return (type_name or "").strip().lower() in REMOVED_TYPES
 
     def is_builtin_identity(self, storage_type: str, storage_name: str) -> bool:
         """是否内置本地存储的保留标识（不可删除）。"""

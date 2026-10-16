@@ -107,7 +107,7 @@ return ({
     { value: 'gemini', label: 'Google Gemini', capabilities: ['llm', 'embedding'], requires_auth: true, default_credential_type: 'api_key', icon_url: null, credential_test_supported: true, credential_test_requires_endpoint: false, credential_test_note: '' },
     { value: 'bing', label: '必应网页搜索', capabilities: ['websearch'], requires_auth: true, default_credential_type: 'api_key', icon_url: null, credential_test_supported: false, credential_test_requires_endpoint: false, credential_test_note: '联网搜索厂商暂不支持自动测试' },
     { value: 'elasticsearch', label: 'Elasticsearch（自托管）', capabilities: ['vector'], requires_auth: true, default_credential_type: 'basic', icon_url: null, credential_test_supported: true, credential_test_requires_endpoint: true, credential_test_note: '接入点为实例专属地址，需在凭据中填写 Endpoint 后测试' },
-    { value: 'doris', label: 'Apache Doris（自托管）', capabilities: ['vector'], requires_auth: true, default_credential_type: 'basic', icon_url: null, credential_test_supported: true, credential_test_requires_endpoint: true, credential_test_note: '接入点为实例专属地址，需在凭据中填写 Endpoint 后测试' },
+    { value: 'qdrant', label: 'Qdrant（自托管）', capabilities: ['vector'], requires_auth: true, default_credential_type: 'basic', icon_url: null, credential_test_supported: true, credential_test_requires_endpoint: true, credential_test_note: '接入点为实例专属地址，需在凭据中填写 Endpoint 后测试' },
   ])),
   useListVectorStoreTypes: vi.fn(() => query([
     { type: 'DashVector', display_name: 'DashVector', connection_fields: [], index_fields: [] },
@@ -133,15 +133,13 @@ function renderPage() {
 describe('CredentialsPage', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('渲染 MASTER_KEY 警示与四张统计卡', () => {
+  it('渲染 MASTER_KEY 警示与场景筛选，不展示冗余统计卡', () => {
     renderPage()
     expect(screen.getByRole('heading', { name: '凭据库' })).toBeInTheDocument()
     expect(screen.getByText(/MASTER_KEY 是唯一解密密钥/)).toBeInTheDocument()
-    const stats = screen.getAllByText(/^[0-9]+(条|bit)?$/)
-    const texts = stats.map((el) => el.textContent)
-    expect(texts).toContain('8条') // 总数（服务端 total）
-    expect(texts).toContain('256bit')
-    expect(screen.getByText(/AES-GCM/)).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /^大模型/ })).toBeInTheDocument()
+    expect(screen.queryByText('凭据总数')).not.toBeInTheDocument()
+    expect(screen.queryByText(/加密存储 AES-GCM/)).not.toBeInTheDocument()
   })
 
   it('列表展示掩码密钥（写后即焚）与 AK·SK 徽章', () => {
@@ -216,22 +214,24 @@ describe('CredentialsPage', () => {
     expect(screen.getByText(/如需更换密钥请在列表中使用「轮换」/)).toBeInTheDocument()
   })
 
-  it('新建凭据：厂商下拉与模型配置同款（扁平列表+搜索），尾部手动输入特殊项', async () => {
+  it('新建凭据：先按场景过滤厂商，再以统一下拉选择或手动输入', async () => {
     renderPage()
     fireEvent.click(screen.getByRole('button', { name: '新建凭据' }))
 
-    // 下拉浏览：打开厂商 combobox，弹层内搜索框 + 全部选项 + 尾部手动输入特殊项
+    // 未选场景不可选厂商；先选向量库，厂商范围随 capabilities 收窄。
+    expect(screen.getByRole('button', { name: '厂商' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '使用场景' }))
+    fireEvent.click(await screen.findByRole('option', { name: '向量库' }))
     fireEvent.click(screen.getByRole('button', { name: '厂商' }))
     const search = await screen.findByLabelText('厂商搜索')
-    expect(screen.getByRole('option', { name: /OpenAI/ })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: /阿里云 DashScope/ })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /OpenAI/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /阿里云 DashScope/ })).not.toBeInTheDocument()
     expect(screen.getByRole('option', { name: /Milvus/ })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /DashVector/ })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: /手动输入标识/ })).toBeInTheDocument()
 
     // 弹层内搜索过滤（按名称或标识）
     fireEvent.change(search, { target: { value: 'mil' } })
-    expect(screen.queryByRole('option', { name: /OpenAI/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('option', { name: /阿里云/ })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('option', { name: /Milvus/ }))
     // 选中后触发器回显，弹层关闭
     expect(screen.getByRole('button', { name: '厂商' })).toHaveTextContent('Milvus')
@@ -244,5 +244,59 @@ describe('CredentialsPage', () => {
     // 可切回列表选择
     fireEvent.click(screen.getByRole('button', { name: '改从列表选择' }))
     expect(screen.getByRole('button', { name: '厂商' })).toBeInTheDocument()
+  })
+
+  it('按场景分类展示多个 Tab，不同 Tab 下新建凭据时场景不可换且厂商自动按场景收窄', async () => {
+    renderPage()
+
+    // 确认场景分类 Tab 栏与实时计数
+    const tabList = screen.getByRole('tablist', { name: '按场景分类切换' })
+    expect(tabList).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /全部/ })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /大模型/ })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /向量库/ })).toBeInTheDocument()
+
+    // 切换到「向量库」Tab
+    fireEvent.click(screen.getByRole('tab', { name: /向量库/ }))
+
+    // 列表中仅展示向量库凭据
+    expect(screen.getByText('DashVector · 生产')).toBeInTheDocument()
+    expect(screen.queryByText('OpenAI · 生产密钥')).not.toBeInTheDocument()
+    expect(screen.queryByText('Tavily · 联网搜索')).not.toBeInTheDocument()
+
+    // 点击新建凭据
+    fireEvent.click(screen.getByRole('button', { name: '新建凭据' }))
+
+    // 场景已锁定不可换
+    expect(screen.getByTestId('locked-scene')).toHaveTextContent('向量库')
+    expect(screen.getByText('当前页签已锁定场景')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '使用场景' })).not.toBeInTheDocument()
+
+    // 厂商下拉立即就绪，且仅展示向量库可选厂商
+    const vendorBtn = screen.getByRole('button', { name: '厂商' })
+    expect(vendorBtn).toBeEnabled()
+    fireEvent.click(vendorBtn)
+    expect(await screen.findByRole('option', { name: /Milvus/ })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /DashVector/ })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /OpenAI/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /阿里云/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /Tavily/ })).not.toBeInTheDocument()
+
+    // 关闭抽屉并切换到「大模型」Tab
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    fireEvent.click(screen.getByRole('tab', { name: /大模型/ }))
+
+    // 列表中仅展示大模型凭据
+    expect(screen.getByText('OpenAI · 生产密钥')).toBeInTheDocument()
+    expect(screen.queryByText('DashVector · 生产')).not.toBeInTheDocument()
+
+    // 在「大模型」Tab 下新建凭据：场景锁定为大模型，厂商自动限定为大模型厂商
+    fireEvent.click(screen.getByRole('button', { name: '新建凭据' }))
+    expect(screen.getByTestId('locked-scene')).toHaveTextContent('大模型')
+    fireEvent.click(screen.getByRole('button', { name: '厂商' }))
+    expect(await screen.findByRole('option', { name: /OpenAI/ })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /阿里云/ })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /Milvus/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /DashVector/ })).not.toBeInTheDocument()
   })
 })

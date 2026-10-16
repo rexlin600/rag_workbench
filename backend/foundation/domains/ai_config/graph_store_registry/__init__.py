@@ -6,7 +6,7 @@
 
 与相邻包的边界：
 - ``foundation.engine.provider.graph`` = 图存储读写实现（GraphStorageFactory
-  按 engine_type 创建适配器；neo4j 与 memgraph 已适配，其余类型待补）
+  按 engine_type 创建适配器；当前仅 neo4j，memgraph 等已剔除）
 - ``foundation.domains.ai_config.models.GraphStore`` = ``ai_graph_stores`` 配置行的 ORM
 - ``foundation.domains.ai_config.services.graph_store_crud_service`` = 配置行的 CRUD
 """

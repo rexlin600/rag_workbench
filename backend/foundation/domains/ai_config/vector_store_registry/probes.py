@@ -10,7 +10,6 @@ from __future__ import annotations
 import logging
 import socket
 from typing import Any
-from urllib.parse import urlparse
 
 import requests
 
@@ -50,13 +49,6 @@ def _tcp_probe(host: str, port: int) -> tuple[bool, str]:
             return True, f"端口可达（{host}:{port}）"
     except OSError as e:
         return False, f"端口不可达（{host}:{port}）：{e}"
-
-
-def _split_host_port(addr: str, default_port: int) -> tuple[str, int]:
-    parsed = urlparse(addr if "//" in addr else f"//{addr}")
-    host = parsed.hostname or addr
-    port = parsed.port or default_port
-    return host, int(port)
 
 
 def _app_database_url() -> str:
@@ -128,7 +120,7 @@ def _probe_milvus(params: dict[str, Any]) -> tuple[bool, str]:
         return False, f"Milvus 连接失败（{host}:{port}）：{e}"
 
 
-def _probe_elasticsearch(params: dict[str, Any], is_opensearch: bool = False) -> tuple[bool, str]:
+def _probe_elasticsearch(params: dict[str, Any]) -> tuple[bool, str]:
     addr = (params.get("addr") or "").rstrip("/")
     auth = None
     if params.get("username") or params.get("password"):
@@ -136,8 +128,7 @@ def _probe_elasticsearch(params: dict[str, Any], is_opensearch: bool = False) ->
     verify = not _as_bool(params.get("insecure_skip_verify"))
     ok, msg = _http_probe(addr, auth=auth, verify=verify)
     if ok:
-        name = "OpenSearch" if is_opensearch else "Elasticsearch"
-        return True, f"{name} 连接成功：{msg}"
+        return True, f"Elasticsearch 连接成功：{msg}"
     return ok, msg
 
 
@@ -159,22 +150,6 @@ def _probe_qdrant(params: dict[str, Any]) -> tuple[bool, str]:
         return _tcp_probe(host, port)
 
 
-def _probe_weaviate(params: dict[str, Any]) -> tuple[bool, str]:
-    host = str(params.get("host") or "localhost:8080")
-    # host 允许带 scheme 前缀，剥离后统一用 scheme 字段拼接
-    for prefix in ("http://", "https://"):
-        if host.startswith(prefix):
-            host = host[len(prefix):]
-            break
-    scheme = (params.get("scheme") or "http").lower()
-    headers = {}
-    if params.get("api_key"):
-        headers["Authorization"] = f"Bearer {params['api_key']}"
-    return _http_probe(
-        f"{scheme}://{host}/v1/.well-known/ready", verify=True, headers=headers
-    )
-
-
 def _probe_tencent_vectordb(params: dict[str, Any]) -> tuple[bool, str]:
     addr = (params.get("addr") or "").rstrip("/")
     # 官方认证形态：Authorization: Bearer token=<username>:<api_key>
@@ -188,18 +163,6 @@ def _probe_tencent_vectordb(params: dict[str, Any]) -> tuple[bool, str]:
     if ok:
         return True, f"Tencent VectorDB 服务可达：{msg}"
     return ok, msg
-
-
-def _probe_doris(params: dict[str, Any]) -> tuple[bool, str]:
-    host, port = _split_host_port(params.get("addr") or "localhost:9030", 9030)
-    ok, msg = _tcp_probe(host, port)
-    if not ok:
-        return ok, msg
-    http_port = int(params.get("http_port") or 8030)
-    http_ok, http_msg = _tcp_probe(host, http_port)
-    if http_ok:
-        return True, f"Doris FE 可达（MySQL {port} / HTTP {http_port}）"
-    return True, f"Doris FE MySQL 端口可达（{port}），HTTP 端口 {http_port} 不可达：{http_msg}"
 
 
 def _probe_dashvector(params: dict[str, Any]) -> tuple[bool, str]:
@@ -230,11 +193,8 @@ def test_vector_store_connection(vs_type: str, params: dict[str, Any]) -> tuple[
         "milvus": _probe_milvus,
         "dashvector": _probe_dashvector,
         "elasticsearch": _probe_elasticsearch,
-        "opensearch": lambda p: _probe_elasticsearch(p, is_opensearch=True),
         "qdrant": _probe_qdrant,
-        "weaviate": _probe_weaviate,
         "tencent_vectordb": _probe_tencent_vectordb,
-        "doris": _probe_doris,
     }
     probe = probes.get(vs_type)
     if probe is None:

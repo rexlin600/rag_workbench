@@ -4,11 +4,11 @@
 1. 厂商兼容：配置行 provider 与凭据 provider 经别名组归一后等价
    （``provider_lookup_candidates``，如 alibaba ≡ aliyun、PostgreSQL ≡ pgvector）；
 2. 能力兼容：厂商注册表 ``sync_provider_profile.capabilities`` 包含配置的 kind
-   （llm / embedding / rerank / vector / websearch）。
+   （llm / embedding / rerank / vision / asr / vector / websearch）。
 
 绑定关系为 N 配置 → 1 凭据（配置行 ``credential_id`` 列，无外键、软引用）；
 ``credential_id`` 为空 = 未绑定（requires_auth=false 的本地/免鉴权厂商的合法状态；
-迁移期存量行由运行时按厂商兜底解析）。graph_store 不在本版绑定体系内。
+迁移期存量行由运行时按厂商兜底解析）。图数据库仍使用自身加密密码列。
 
 错误以 ``ValueError`` 子类抛出（foundation 不依赖 Web 层），路由映射 4xx。
 """
@@ -51,8 +51,11 @@ BINDING_KINDS: dict[str, tuple[str, str, str]] = {
     "llm": ("ai_llm_configs", "大模型", "model_display_name"),
     "embedding": ("ai_embedding_configs", "嵌入模型", "model_display_name"),
     "rerank": ("ai_rerank_configs", "重排序模型", "model_display_name"),
+    "vision": ("ai_media_model_configs", "视觉模型", "model_display_name"),
+    "asr": ("ai_media_model_configs", "语音识别模型", "model_display_name"),
     "websearch": ("ai_web_search_configs", "网络搜索", "config_name"),
     "vector": ("ai_vector_databases", "向量库", "vector_db_display_name"),
+    "storage": ("ai_file_storages", "文件存储", "display_name"),
 }
 
 
@@ -176,13 +179,15 @@ async def credential_usage(
     """
     items: list[dict[str, Any]] = []
     for kind, (table, kind_label, name_col) in BINDING_KINDS.items():
+        media_kind_clause = " AND model_kind = :media_kind" if kind in {"vision", "asr"} else ""
         rows = (
             await session.execute(
                 text(
                     f"SELECT id, {name_col} AS name FROM {table} "  # noqa: S608 — 表名/列名来自白名单常量
                     "WHERE credential_id = :cid AND deleted_flag = false"
+                    + media_kind_clause
                 ),
-                {"cid": credential_id},
+                {"cid": credential_id, "media_kind": kind},
             )
         ).mappings().all()
         for row in rows:

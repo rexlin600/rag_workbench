@@ -10,16 +10,24 @@ export function ToolbarSearch({
   onChange,
   placeholder,
   width = 220,
+  ariaLabel,
 }: {
   value: string
   onChange: (v: string) => void
   placeholder: string
   width?: number
+  ariaLabel?: string
 }) {
   return (
     <div className="search-wrap" style={{ width }}>
       <Search className="ic" />
-      <input className="input with-ic" placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
+      <input
+        className="input with-ic"
+        aria-label={ariaLabel || placeholder}
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
     </div>
   )
 }

@@ -59,7 +59,7 @@ def test_parsing_engine_connection(
     try:
         if engine_type == "builtin":
             return _probe_builtin(params)
-        if engine_type in ("mineru", "paddleocr_vl", "opendataloader", "cloud_http"):
+        if engine_type in ("mineru", "cloud_http"):
             return _probe_remote(engine_type, params)
         return False, f"不支持的解析引擎类型: {engine_type}"
     except Exception as e:  # noqa: BLE001

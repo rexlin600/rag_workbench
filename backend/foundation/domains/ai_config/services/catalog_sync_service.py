@@ -21,7 +21,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.ai_config.models.model_catalog import ModelCatalog
@@ -34,7 +34,7 @@ from foundation.domains.ai_config.schemas.resp.catalog_resp import (
 from foundation.domains.ai_config.services.credential_connection_probe import (
     describe_provider_test,
 )
-from foundation.engine.provider.catalog_service import normalize_model_type
+from foundation.engine.provider.catalog_service import get_model_catalog_service, normalize_model_type
 
 logger = logging.getLogger(__name__)
 
@@ -42,20 +42,102 @@ _DATA_DIR = Path(__file__).resolve().parents[3] / "engine" / "provider" / "data"
 SYNC_SOURCE = "builtin_catalog"
 
 # 内置目录中不常见/不适合作内置选项的厂商：同步时整体排除（含其下属模型）。
-# 保留口径：generic + 国内主流厂商 + OpenAI/Anthropic/OpenRouter/Jina。
+# 保留口径：generic + 国内主流厂商 + OpenAI/Anthropic/OpenRouter/Jina +
+# 主流基础设施（pgvector/milvus/qdrant/elasticsearch/dashvector/
+# tencent_vectordb/neo4j/minio/s3/oss/cos/mineru/cloud_http/tavily/
+# serpapi/bing）。二批收紧（2026-10）：模型厂商再砍小米/美团/七牛/
+# 腾讯云LKEAP/litellm/huggingface/百度千帆；向量库砍 opensearch/weaviate/
+# doris；图库砍 memgraph/falkordb/nebula（仅保 neo4j）；存储砍 kodo；
+# 解析砍 opendataloader/paddleocr_vl。存量档案与模型同步时标 deprecated。
 EXCLUDED_PROVIDERS: frozenset[str] = frozenset({
     "azure_openai",
+    "doris",
+    "falkordb",
     "gemini",
     "gpustack",
+    "huggingface",
+    "kodo",
+    "lkeap",
+    "litellm",
+    "longcat",
+    "memgraph",
+    "mimo",
     "modelscope",
+    "nebula",
     "novita",
     "nvidia",
+    "opendataloader",
+    "opensearch",
+    "paddleocr_vl",
+    "qianfan",
+    "qiniu",
     "requesty",
+    "weaviate",
 })
 
-# generic 本质是 OpenAI 兼容接入的兼容模式，显示名固定用中文文案。
+# 厂商展示名是面向 UI 的规范字段，不能直接复用 ``labels.zh-CN``：后者是
+# 文案标签，历史上存在「中文品牌 + 英文产品名」的混合写法。这里统一规定：
+# 国内厂商使用中文名或品牌英文名，海外厂商仅使用英文名。
+PROVIDER_DISPLAY_NAMES: dict[str, str] = {
+    "generic": "自定义兼容接口",
+    "aliyun": "阿里云百炼",
+    "zhipu": "智谱",
+    "volcengine": "火山引擎",
+    "hunyuan": "腾讯混元",
+    "siliconflow": "硅基流动",
+    "minimax": "MiniMax",
+    "moonshot": "月之暗面",
+    "mimo": "小米",
+    "modelscope": "魔搭",
+    "qianfan": "百度千帆",
+    "qiniu": "七牛云",
+    "longcat": "LongCat",
+    "lkeap": "腾讯云知识引擎",
+    "deepseek": "DeepSeek",
+    "openai": "OpenAI",
+    "azure_openai": "Azure OpenAI",
+    "anthropic": "Anthropic",
+    "gemini": "Google Gemini",
+    "openrouter": "OpenRouter",
+    "litellm": "LiteLLM",
+    "requesty": "Requesty",
+    "jina": "Jina",
+    "nvidia": "NVIDIA",
+    "novita": "Novita AI",
+    "gpustack": "GPUStack",
+    "elasticsearch": "Elasticsearch",
+    "opensearch": "OpenSearch",
+    "qdrant": "Qdrant",
+    "weaviate": "Weaviate",
+    "tencent_vectordb": "腾讯云向量数据库",
+    "doris": "Apache Doris",
+    "dashvector": "阿里云向量检索",
+    "milvus": "Milvus",
+    "pgvector": "PostgreSQL",
+    "tavily": "Tavily",
+    "serpapi": "SerpAPI",
+    "bing": "Bing",
+    "neo4j": "Neo4j",
+    "memgraph": "Memgraph",
+    "falkordb": "FalkorDB",
+    "nebula": "NebulaGraph",
+    "minio": "MinIO",
+    "s3": "Amazon S3",
+    "oss": "阿里云对象存储",
+    "cos": "腾讯云对象存储",
+    "kodo": "七牛云对象存储",
+    "mineru": "MinerU",
+    "paddleocr_vl": "PaddleOCR-VL",
+    "opendataloader": "OpenDataLoader",
+    "cloud_http": "云端文档解析服务",
+    "huggingface": "Hugging Face",
+}
 GENERIC_PROVIDER = "generic"
-GENERIC_DISPLAY_NAME = "自定义（OpenAI兼容）"
+GENERIC_DISPLAY_NAME = PROVIDER_DISPLAY_NAMES[GENERIC_PROVIDER]
+
+# 厂商下拉排序键：generic（自定义兼容接口）固定置底——「自定义」类选项
+# 永远排在列表最后，与前端各下拉尾部追加的手动输入项口径一致。
+_GENERIC_LAST = case((ProviderProfile.provider == GENERIC_PROVIDER, 1), else_=0)
 
 # capability 筛选参数 → 目录快照布尔列（D5 口径的显式能力位）
 CAPABILITY_COLUMNS: dict[str, str] = {
@@ -67,13 +149,19 @@ CAPABILITY_COLUMNS: dict[str, str] = {
 # 厂商 model_types → 绑定能力（capabilities）的推导映射。
 # capabilities 是「配置 ↔ 凭据」绑定兼容性的唯一规则来源：
 # 厂商总能力 = model_types 推导（下表）∪ providers.json 条目的 capabilities 显式补充
-# （infra 厂商 model_types 为空、能力全靠显式声明；vllm/asr 不对应配置表，不推导）。
+# （infra 厂商 model_types 为空、能力全靠显式声明）。媒体模型也通过同一
+# 注册表绑定凭据，因此 vllm / asr 必须映射成可筛选的场景能力。
 MODEL_TYPE_TO_CAPABILITY: dict[str, str] = {
     "chat": "llm",
     "embedding": "embedding",
     "rerank": "rerank",
+    "vllm": "vision",
+    "asr": "asr",
 }
-BINDING_CAPABILITIES: tuple[str, ...] = ("llm", "embedding", "rerank", "vector", "websearch")
+BINDING_CAPABILITIES: tuple[str, ...] = (
+    "llm", "embedding", "rerank", "vision", "asr", "vector", "graph",
+    "storage", "parsing", "websearch",
+)
 
 
 def provider_capabilities(definition: dict[str, Any]) -> list[str]:
@@ -109,15 +197,12 @@ def _strip_excluded(doc: dict[str, Any]) -> dict[str, Any]:
 
 
 def _provider_display_name(provider_id: str, definition: dict[str, Any]) -> str:
-    """厂商显示名：国内厂商取 zh-CN 中文，国外厂商保留英文。
-
-    内置定义里国外厂商的 ``labels.zh-CN`` 与英文 ``label`` 相同，国内厂商
-    才有中文译名，故优先取 zh-CN 即满足口径；generic 走固定兼容模式文案。
-    """
-    if provider_id == GENERIC_PROVIDER:
-        return GENERIC_DISPLAY_NAME
-    zh = str((definition.get("labels") or {}).get("zh-CN") or "").strip()
-    return zh or str(definition.get("label") or "").strip() or provider_id
+    """取 UI 规范展示名；未知厂商回退其英文标签/标识。"""
+    return (
+        PROVIDER_DISPLAY_NAMES.get(provider_id)
+        or str(definition.get("label") or "").strip()
+        or provider_id
+    )
 
 
 def _cost_per_1m(pricing_raw: dict[str, Any]) -> dict[str, Any] | None:
@@ -419,7 +504,7 @@ class CatalogSyncService:
             else None
         )
         row.capabilities = provider_capabilities(definition)
-        row.icon = f"{row.provider}.svg"
+        row.icon = f"{get_model_catalog_service().provider_icon_name(row.provider) or row.provider}.svg"
         row.provider_profile = {
             "labels": definition.get("labels", {}),
             "description": definition.get("description", ""),
@@ -472,7 +557,9 @@ class CatalogSyncService:
         """厂商级联：读 sync_provider_profile + 目录模型聚合。
 
         mode 给定时只返回该类型下确有目录模型的厂商（A 厂商无嵌入模型
-        就不出现在「新建嵌入模型」的厂商下拉里）。
+        就不出现在「新建嵌入模型」的厂商下拉里）。排序：provider 名称
+        字母序，generic（自定义兼容接口）固定置底——自定义项永远在
+        下拉最下面，与前端追加的「手动输入」尾部项口径一致。
         """
         profiles = (
             (
@@ -482,7 +569,7 @@ class CatalogSyncService:
                         ProviderProfile.deleted_flag == False,
                         ProviderProfile.status == "active",
                     )
-                    .order_by(ProviderProfile.provider)
+                    .order_by(_GENERIC_LAST, ProviderProfile.provider)
                 )
             )
             .scalars()
@@ -535,7 +622,8 @@ class CatalogSyncService:
 
         capability 给定时只返回该能力下可用的厂商（如 websearch →
         tavily/serpapi/bing/zhipu/aliyun）。requires_auth / auth 取自
-        providers.json 原始定义（存于 provider_profile JSONB）。
+        providers.json 原始定义（存于 provider_profile JSONB）。排序同
+        ``list_providers``：名称字母序、generic（自定义）置底。
         """
         await self.ensure_provider_profiles()
         rows = (
@@ -546,7 +634,7 @@ class CatalogSyncService:
                         ProviderProfile.deleted_flag == False,  # noqa: E712
                         ProviderProfile.status == "active",
                     )
-                    .order_by(ProviderProfile.provider)
+                    .order_by(_GENERIC_LAST, ProviderProfile.provider)
                 )
             )
             .scalars()

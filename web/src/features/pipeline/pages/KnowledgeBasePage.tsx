@@ -43,7 +43,7 @@ function LibraryListView() {
         <div className="spread">
           <div>
             <div className="breadcrumb">
-              <span>知识加工</span>
+              <span>工作台</span>
               <span>/</span>知识库
             </div>
             <h1>知识库</h1>
@@ -83,7 +83,7 @@ function LegacyLibraryView() {
         <div className="spread">
           <div>
             <div className="breadcrumb">
-              <span>知识加工</span>
+              <span>工作台</span>
               <span>/</span>
               <Link to="/pipeline/libraries">知识库</Link>
             </div>

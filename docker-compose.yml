@@ -86,10 +86,12 @@ services:
     container_name: rag-neo4j
     restart: unless-stopped
     ports:
-      - "${NEO4J_HTTP_PORT:-7474}:7474"
-      - "${NEO4J_BOLT_PORT:-7687}:7687"
+      - "7474:7474"
+      - "7687:7687"
     environment:
-      NEO4J_AUTH: ${NEO4J_AUTH:-none}
+      # 应用连接信息由「数据存储 / 图数据库」实例管理，不从 .env 继承。
+      # 本地演示容器使用免认证；生产环境应连接在管理面登记的外部实例。
+      NEO4J_AUTH: none
       NEO4J_PLUGINS: '["apoc"]'
       NEO4J_dbms_security_procedures_unrestricted: apoc.*
       NEO4J_dbms_security_procedures_allowlist: apoc.*
@@ -176,8 +178,8 @@ services:
       timeout: 20s
       retries: 3
     ports:
-      - "${MILVUS_PORT:-19530}:19530"
-      - "${MILVUS_METRICS_PORT:-9091}:9091"
+      - "19530:19530"
+      - "9091:9091"
     depends_on:
       etcd:
         condition: service_healthy

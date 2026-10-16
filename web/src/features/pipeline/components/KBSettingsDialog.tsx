@@ -19,7 +19,12 @@ import {
   getListKnowledgeBasesQueryKey,
 } from '@/api/generated/pipeline/pipeline'
 import { apiErrorMessage } from '@/lib/apiError'
-import { PipelineDrawer } from '@/features/pipeline/components/PipelineShell'
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Settings2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 type Options = {
@@ -203,45 +208,66 @@ export function KBSettingsDialog({
     list?.find((x) => x.id === id)?.display_name ?? list?.find((x) => x.id === id)?.model_display_name ?? list?.find((x) => x.id === id)?.name ?? '—'
 
   return (
-    <PipelineDrawer
-      open={open}
-      onClose={onClose}
-      wide
-      title="管理知识库配置"
-      badges={<span className="badge muted">修改配置将生成新索引修订</span>}
-      footer={
-        <>
-          <button type="button" className="btn" onClick={onClose}>取消</button>
-          <button type="button" className="btn primary" disabled={saving} onClick={() => void save()}>
-            保存配置
-          </button>
-        </>
-      }
-    >
-      <div className="kb-settings">
-        <nav className="kb-settings-nav" aria-label="知识库设置分区">
-          {GROUPS.map((sec) => (
-            <div key={sec.section}>
-              <div className="kb-settings-sec">{sec.section}</div>
-              {sec.items.map((it) => (
-                <button
-                  key={it.key}
-                  type="button"
-                  className={cn('kb-settings-item', group === it.key && 'active')}
-                  onClick={() => setGroup(it.key)}
-                >
-                  <it.icon className="ic ic-sm" aria-hidden="true" />
-                  {it.label}
-                </button>
-              ))}
+    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent
+        className="sm:!max-w-[900px] w-[95vw] h-[82vh] max-h-[720px] p-0 flex flex-col gap-0 overflow-hidden bg-card border border-border rounded-xl shadow-2xl"
+        showCloseButton={true}
+      >
+        {/* 对话框头部 */}
+        <div className="px-6 py-4 border-b border-border flex items-center justify-between shrink-0 bg-card pr-12">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <Settings2 className="w-4 h-4" />
             </div>
-          ))}
-        </nav>
-        <div className="kb-settings-body">
-          <div className="kb-settings-intro">
-            <h2>{GROUPS.flatMap((section) => section.items).find((item) => item.key === group)?.label}</h2>
-            <p>修改资源、解析或索引结构后，将由索引迁移安全切换；已有文档不会被原地破坏。</p>
+            <div>
+              <DialogTitle className="text-[15px] font-semibold text-foreground">管理知识库配置</DialogTitle>
+              <p className="text-xs text-muted-fg mt-0.5">
+                修改资源、解析或索引结构后，将由索引迁移安全切换；已有文档不会被原地破坏。
+              </p>
+            </div>
           </div>
+          <span className="badge muted hidden sm:inline-flex">修改配置将生成新索引修订</span>
+        </div>
+
+        {/* 对话框主体：左侧分类 + 右侧表单 */}
+        <div className="flex-1 min-h-0 grid grid-cols-[190px_1fr] divide-x divide-border overflow-hidden">
+          <nav className="p-3 bg-secondary/20 overflow-y-auto flex flex-col gap-3" aria-label="知识库设置分区">
+            {GROUPS.map((sec) => (
+              <div key={sec.section}>
+                <div className="px-2 py-1 text-[11px] font-semibold text-muted-fg uppercase tracking-wider">
+                  {sec.section}
+                </div>
+                <div className="space-y-0.5 mt-0.5">
+                  {sec.items.map((it) => (
+                    <button
+                      key={it.key}
+                      type="button"
+                      className={cn(
+                        'flex items-center gap-2.5 w-full px-2.5 py-2 text-xs font-medium rounded-md transition-colors text-left border-0 cursor-pointer',
+                        group === it.key
+                          ? 'bg-primary/10 text-primary font-semibold'
+                          : 'bg-transparent text-foreground/80 hover:bg-secondary/60 hover:text-foreground'
+                      )}
+                      onClick={() => setGroup(it.key)}
+                    >
+                      <it.icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{it.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </nav>
+
+          <div className="p-6 overflow-y-auto space-y-4">
+            <div className="pb-3 border-b border-border">
+              <h3 className="text-sm font-semibold text-foreground">
+                {GROUPS.flatMap((section) => section.items).find((item) => item.key === group)?.label}
+              </h3>
+              <p className="text-xs text-muted-fg mt-1">
+                修改资源、解析或索引结构后，将由索引迁移安全切换；已有文档不会被原地破坏。
+              </p>
+            </div>
           {group === 'basic' ? (
             <>
               <div className="field"><span className="label">知识库名称 *</span>
@@ -422,9 +448,30 @@ export function KBSettingsDialog({
               <p className="hint">切换实例只影响新对象；历史对象经「存储迁移」受控复制并切换主副本。</p>
             </>
           ) : null}
+          </div>
         </div>
-      </div>
-    </PipelineDrawer>
+
+        {/* 对话框底栏 */}
+        <div className="px-6 py-3 border-t border-border bg-muted/20 flex items-center justify-between shrink-0">
+          <div className="text-xs text-muted-fg">
+            修改将自动生成并维护配置版本
+          </div>
+          <div className="flex items-center gap-2">
+            <button type="button" className="btn sm" onClick={onClose}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn sm primary"
+              disabled={saving}
+              onClick={() => void save()}
+            >
+              {saving ? '保存中...' : '保存配置'}
+            </button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 

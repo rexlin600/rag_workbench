@@ -2,8 +2,8 @@
 
 三类厂商、三种探测手段（均为只读探测，不做业务调用、不消耗推理配额）：
 
-1. **向量库厂商**（向量库类型目录命中：dashvector / milvus / qdrant / weaviate /
-   elasticsearch / opensearch / doris / tencent_vectordb / postgresql…）——
+1. **向量库厂商**（向量库类型目录命中：dashvector / milvus / qdrant /
+   elasticsearch / tencent_vectordb / postgresql…）——
    复用 ``vector_store_registry.probes`` 的真连接探针（SDK / 协议级），
    连接参数由凭据行派生（endpoint + 解密后的密钥）。此类厂商接入点为
    实例专属（如 DashVector 的 ``vrs-xxx.api-server.dashvector...``），
@@ -11,11 +11,10 @@
    Endpoint 时回落本服务 DATABASE_URL）。
 2. **模型厂商**（注册表 ``default_base_urls`` 非空）——OpenAI 兼容
    ``GET {base_url}/models`` 轻量探测（凭据 Endpoint 优先于厂商默认端点，
-   供代理/网关场景覆盖）；百度千帆 AK·SK 走 OAuth access_token 免费探测。
+   供代理/网关场景覆盖）。
 3. **不可自动测试厂商**——联网搜索（tavily/serpapi/bing，验证需消耗搜索
-   配额）、本地推理（huggingface，无固定服务端点）与未入册的自定义服务
-   标识：``describe_provider_test`` 返回 ``supported=False`` 与原因，
-   前端据此屏蔽测试按钮并悬浮展示原因。
+   配额）与未入册的自定义服务标识：``describe_provider_test`` 返回
+   ``supported=False`` 与原因，前端据此屏蔽测试按钮并悬浮展示原因。
 """
 
 from __future__ import annotations
@@ -51,9 +50,6 @@ def _vector_type_for(provider: str) -> str | None:
     key = _VECTOR_TYPE_ALIASES.get(key, key)
     catalog = get_vector_store_catalog_service()
     return key if catalog.get_type(key) is not None else None
-
-# 百度千帆 AK·SK：OAuth access_token 探测（免费、不消耗配额，且能精确验证密钥对）。
-_QIANFAN_TOKEN_URL = "https://aip.baidubce.com/oauth/2.0/token"
 
 
 @dataclass(frozen=True)
@@ -139,11 +135,6 @@ def describe_provider_test(provider: str | None) -> ProviderTestSupport:
                 supported=False,
                 note="联网搜索厂商无免费探测接口（真实验证会消耗搜索配额），暂不支持自动测试",
             )
-        if key == "huggingface":
-            return ProviderTestSupport(
-                supported=False,
-                note="本地推理厂商无固定服务端点，暂不支持自动测试",
-            )
         return ProviderTestSupport(
             supported=False, note="该厂商未提供可探测的默认端点，暂不支持自动测试"
         )
@@ -181,11 +172,6 @@ def _vector_probe_params(
         params.update({"host": host, "port": port, "use_tls": secure})
         if api_key:
             params["api_key"] = api_key
-    elif vs_type == "weaviate":
-        host, secure = _strip_scheme(endpoint)
-        params.update({"host": host, "scheme": "https" if secure else "http"})
-        if api_key:
-            params["api_key"] = api_key
     elif vs_type == "tencent_vectordb":
         addr, _ = _strip_scheme(endpoint)
         scheme = "https" if (endpoint or "").strip().lower().startswith("https://") else "http"
@@ -196,17 +182,10 @@ def _vector_probe_params(
         token = api_key or password
         if token:
             params["api_key"] = token
-    elif vs_type in ("elasticsearch", "opensearch"):
+    elif vs_type == "elasticsearch":
         addr, _ = _strip_scheme(endpoint)
         scheme = "https" if (endpoint or "").strip().lower().startswith("https://") else "http"
         params["addr"] = f"{scheme}://{addr}"
-        if username:
-            params["username"] = username
-        if password:
-            params["password"] = password
-    elif vs_type == "doris":
-        host, port, _ = _split_host_port(endpoint, 9030)
-        params.update({"addr": f"{host}:{port}"})
         if username:
             params["username"] = username
         if password:
@@ -302,38 +281,6 @@ async def _probe_models_endpoint(
     )
 
 
-async def _probe_qianfan_ak_sk(
-    access_key: str, secret_key: str, timeout_seconds: int
-) -> tuple[bool, str, int | None]:
-    """百度千帆 AK·SK：OAuth access_token 免费探测（不消耗推理配额）。"""
-    started = time.perf_counter()
-    try:
-        async with httpx.AsyncClient(timeout=timeout_seconds) as client:
-            resp = await client.get(
-                _QIANFAN_TOKEN_URL,
-                params={
-                    "grant_type": "client_credentials",
-                    "client_id": access_key,
-                    "client_secret": secret_key,
-                },
-            )
-    except httpx.HTTPError as exc:
-        return False, f"千帆 OAuth 端点不可达：{exc}", None
-    latency_ms = int((time.perf_counter() - started) * 1000)
-    if resp.status_code == 200 and (resp.json().get("access_token")):
-        return True, f"AK·SK 有效（OAuth access_token 获取成功，{latency_ms}ms）", latency_ms
-    detail = ""
-    try:
-        detail = str(resp.json().get("error_description") or resp.json().get("error") or "")
-    except Exception:  # noqa: BLE001 — 响应体非 JSON 时忽略
-        pass
-    return (
-        False,
-        f"千帆 AK·SK 校验失败（HTTP {resp.status_code}{f'：{detail}' if detail else ''}）",
-        latency_ms,
-    )
-
-
 async def test_credential_connection(
     row, timeout_seconds: int = _DEFAULT_TIMEOUT
 ) -> tuple[bool, str, int | None]:
@@ -371,10 +318,6 @@ async def test_credential_connection(
     api_key = try_decrypt(row.api_key_cipher)
     username = try_decrypt(row.username_cipher)
     password = try_decrypt(row.password_cipher)
-
-    # 特殊认证：百度千帆 AK·SK 走 OAuth（qianfan API Key 则走 /models）
-    if provider == "qianfan" and access_key and secret_key and not api_key:
-        return await _probe_qianfan_ak_sk(access_key, secret_key, timeout_seconds)
 
     # 模型厂商 / generic：凭据 Endpoint 优先，厂商默认端点兜底
     provider_dto = get_model_catalog_service().get_provider(provider) or {}

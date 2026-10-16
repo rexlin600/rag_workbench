@@ -42,7 +42,7 @@ class _CredRow:
 # --------------------------------------------------------------- 可测试性分类
 async def test_describe_vector_providers_require_endpoint():
     """向量库厂商可测但接入点为实例专属（DashVector 无全局默认端点）。"""
-    for provider in ("dashvector", "milvus", "qdrant", "weaviate", "elasticsearch"):
+    for provider in ("dashvector", "milvus", "qdrant", "elasticsearch"):
         support = describe_provider_test(provider)
         assert support == ProviderTestSupport(
             supported=True,
@@ -67,14 +67,11 @@ async def test_describe_model_providers_supported():
 
 
 async def test_describe_untestable_providers():
-    """联网搜索（耗配额）/ 本地推理 / 未入册标识 → 不可测 + 原因。"""
+    """联网搜索（耗配额）/ 未入册标识 → 不可测 + 原因。"""
     for provider in ("tavily", "serpapi", "bing"):
         support = describe_provider_test(provider)
         assert support.supported is False
         assert "搜索配额" in support.note
-
-    hf = describe_provider_test("huggingface")
-    assert hf.supported is False and "本地推理" in hf.note
 
     manual = describe_provider_test("neo4j-集群")
     assert manual.supported is False and "未入厂商注册表" in manual.note
@@ -157,26 +154,6 @@ async def test_vector_provider_dispatches_real_probe(monkeypatch):
     assert latency is not None
     assert captured["type"] == "dashvector"
     assert captured["params"]["endpoint"].startswith("vrs-abc")
-
-
-async def test_qianfan_ak_sk_uses_oauth(monkeypatch):
-    from foundation.infra.secrets import encrypt_secret
-
-    from foundation.domains.ai_config.services import credential_connection_probe as svc
-
-    async def _fake_oauth(ak, sk, timeout):
-        assert (ak, sk) == ("ak-plain", "sk-plain")
-        return True, "AK·SK 有效（OAuth access_token 获取成功）", 8
-
-    monkeypatch.setattr(svc, "_probe_qianfan_ak_sk", _fake_oauth)
-    ok, message, _ = await probe_credential(
-        _CredRow(
-            "qianfan",
-            access_key_cipher=encrypt_secret("ak-plain"),
-            secret_key_cipher=encrypt_secret("sk-plain"),
-        )
-    )
-    assert ok is True and "AK·SK 有效" in message
 
 
 async def test_model_provider_endpoint_overrides_default(monkeypatch):

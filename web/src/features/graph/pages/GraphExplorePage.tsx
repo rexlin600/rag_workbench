@@ -56,14 +56,26 @@ function useDebounced<T>(value: T, delay: number): T {
   return debounced
 }
 
-export function Component() {
+export interface GraphExploreViewProps {
+  collection?: string
+  libraryName?: string
+  embedded?: boolean
+  onSwitchToBuild?: () => void
+}
+
+export function GraphExploreView({
+  collection: collectionProp,
+  libraryName: libraryNameProp,
+  embedded = false,
+  onSwitchToBuild,
+}: GraphExploreViewProps = {}) {
   const { libraryId } = useParams()
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { theme, toggle } = useTheme()
 
-  const collection = libraryId ?? searchParams.get('collection') ?? undefined
+  const collection = collectionProp ?? libraryId ?? searchParams.get('collection') ?? undefined
   const schemaMode = Boolean(libraryId)
 
   // ---- 页面状态 ----
@@ -89,16 +101,22 @@ export function Component() {
   // ---- 查询（唯一数据来源：generated hooks） ----
   const statusQ = useGetGraphStatus(collection ? { collection } : undefined)
   const ready = statusQ.data?.data.ready ?? false
-  const libraryName = statusQ.data?.data.collection || collection || '默认图谱'
+  const libraryName = libraryNameProp || statusQ.data?.data.collection || collection || '默认图谱'
   const vocabQ = useListGraphVocabulary()
-  const subgraphQ = useGetGraphSubgraph(subgraphRequest ?? undefined, {
-    query: { enabled: subgraphRequest !== null && ready },
-  })
+  const subgraphQ = useGetGraphSubgraph(
+    subgraphRequest ? ({ ...subgraphRequest, ...(collection ? { graph_id: collection } : {}) } as any) : undefined,
+    {
+      query: { enabled: subgraphRequest !== null && ready },
+    },
+  )
   const trimmedQ = searchInput.trim()
   const debouncedQ = useDebounced(trimmedQ, 300)
-  const searchQ = useListGraphEntities(debouncedQ ? { q: debouncedQ, page: 1, size: 20 } : undefined, {
-    query: { enabled: debouncedQ.length > 0 },
-  })
+  const searchQ = useListGraphEntities(
+    debouncedQ ? { q: debouncedQ, page: 1, size: 20, ...(collection ? { graph_id: collection } : {}) } : undefined,
+    {
+      query: { enabled: debouncedQ.length > 0 },
+    },
+  )
   const detailQ = useGetGraphEntity(selectedId ?? '', { query: { enabled: Boolean(selectedId) } })
 
   // ---- 变更（纠偏编辑 / 合并 / 删除实体 / 删除关系） ----
@@ -120,7 +138,8 @@ export function Component() {
     if (!resp || seenResponses.current.has(resp)) return
     seenResponses.current.add(resp)
     const sub: GraphSubgraph = resp.data
-    const newEntities = sub.entities.filter((e) => !knownIds.current.has(e.id))
+    if (!sub || (!sub.entities?.length && !sub.relations?.length)) return
+    const newEntities = (sub.entities || []).filter((e) => !knownIds.current.has(e.id))
     setGraphData((prev) => {
       const entityMap = new Map(prev.entities.map((e) => [e.id, e]))
       for (const e of sub.entities) entityMap.set(e.id, e)
@@ -511,172 +530,193 @@ export function Component() {
   const statusPending = statusQ.isPending
   const showEmpty = !statusPending && !ready
 
-  return (
-    <div className="app-page">
-      <header className="page-head">
-        <div className="spread">
-          <div>
-            <div className="breadcrumb">
-              <span>知识加工</span>
-              <span>/</span>
-              图谱探索<span>/</span>
-              <b style={{ color: 'var(--foreground)' }}>{libraryName}</b>
-            </div>
-            <h1>图谱探索</h1>
-            <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
-              {libraryName}
-            </div>
-          </div>
-          <div className="actions">
-            <button
-              className="btn"
-              onClick={() => {
-                setSchemaOpen(true)
-                if (collection) navigate(`/graph/schema/${encodeURIComponent(collection)}`, { replace: true })
-              }}
-            >
-              <Braces className="ic ic-sm" aria-hidden />
-              Schema 管理
-            </button>
-            <button
-              className="btn"
-              onClick={() => {
-                apiRef.current?.reLayout()
-                toast.success('力导布局已刷新')
-              }}
-            >
-              <RefreshCw className="ic ic-sm" aria-hidden />
-              刷新布局
-            </button>
-            <button className="btn" onClick={() => void exportPNG()}>
-              <Download className="ic ic-sm" aria-hidden />
-              导出
-            </button>
-            {/* R2-D: 下拉轮子换 shadcn DropdownMenu */}
-            <DropdownMenu>
-              <DropdownMenuTrigger className="btn icon" title="更多" aria-label="更多操作">
-                <MoreHorizontal className="ic" aria-hidden />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="menu min-w-[10rem]">
-                <DropdownMenuItem className="item cursor-pointer" onSelect={exportGraphML}>
-                  <Braces className="ic ic-sm" aria-hidden />
-                  导出 GraphML
-                </DropdownMenuItem>
-                <DropdownMenuItem className="item cursor-pointer" onSelect={toggleFullscreen}>
-                  <Maximize2 className="ic ic-sm" aria-hidden />
-                  全屏画布
-                </DropdownMenuItem>
-                <DropdownMenuSeparator className="sep" />
-                <DropdownMenuItem
-                  className="item cursor-pointer"
-                  onSelect={() => {
-                    try {
-                      localStorage.setItem('grwb-graph-layout', 'force-2x')
-                    } catch {
-                      /* 隐私模式忽略 */
-                    }
-                    toast.success('布局偏好已保存：力导 · 下次进入自动应用')
-                  }}
-                >
-                  <Settings2 className="ic ic-sm" aria-hidden />
-                  默认布局设置
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <button className="btn ghost icon" onClick={toggle} title="切换 Light / Dark" aria-label="切换 Light / Dark">
-              {theme === 'dark' ? <Sun className="ic" aria-hidden /> : <Moon className="ic" aria-hidden />}
-            </button>
-          </div>
-        </div>
-      </header>
+  const toolbarActions = (
+    <div className="actions" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+      <button
+        type="button"
+        className="btn"
+        onClick={() => {
+          setSchemaOpen(true)
+          if (collection) navigate(`/graph/schema/${encodeURIComponent(collection)}`, { replace: true })
+        }}
+      >
+        <Braces className="ic ic-sm" aria-hidden />
+        Schema 管理
+      </button>
+      <button
+        type="button"
+        className="btn"
+        onClick={() => {
+          apiRef.current?.reLayout()
+          toast.success('力导布局已刷新')
+        }}
+      >
+        <RefreshCw className="ic ic-sm" aria-hidden />
+        刷新布局
+      </button>
+      <button type="button" className="btn" onClick={() => void exportPNG()}>
+        <Download className="ic ic-sm" aria-hidden />
+        导出
+      </button>
+      {/* R2-D: 下拉轮子换 shadcn DropdownMenu */}
+      <DropdownMenu>
+        <DropdownMenuTrigger className="btn icon" title="更多" aria-label="更多操作">
+          <MoreHorizontal className="ic" aria-hidden />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="menu min-w-[10rem]">
+          <DropdownMenuItem className="item cursor-pointer" onSelect={exportGraphML}>
+            <Braces className="ic ic-sm" aria-hidden />
+            导出 GraphML
+          </DropdownMenuItem>
+          <DropdownMenuItem className="item cursor-pointer" onSelect={toggleFullscreen}>
+            <Maximize2 className="ic ic-sm" aria-hidden />
+            全屏画布
+          </DropdownMenuItem>
+          <DropdownMenuSeparator className="sep" />
+          <DropdownMenuItem
+            className="item cursor-pointer"
+            onSelect={() => {
+              try {
+                localStorage.setItem('grwb-graph-layout', 'force-2x')
+              } catch {
+                /* 隐私模式忽略 */
+              }
+              toast.success('布局偏好已保存：力导 · 下次进入自动应用')
+            }}
+          >
+            <Settings2 className="ic ic-sm" aria-hidden />
+            默认布局设置
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {!embedded && (
+        <button
+          type="button"
+          className="btn ghost icon"
+          onClick={toggle}
+          title="切换 Light / Dark"
+          aria-label="切换 Light / Dark"
+        >
+          {theme === 'dark' ? <Sun className="ic" aria-hidden /> : <Moon className="ic" aria-hidden />}
+        </button>
+      )}
+    </div>
+  )
 
-      <main className="content flush">
-        {statusPending ? (
-          <div style={{ padding: 24 }}>
-            <div className="skeleton" style={{ height: 'calc(100vh - 120px)' }} />
+  const contentBody = (
+    <>
+      {statusPending ? (
+        <div style={{ padding: 24 }}>
+          <div className="skeleton" style={{ height: embedded ? 'calc(100vh - 280px)' : 'calc(100vh - 120px)', minHeight: 480 }} />
+        </div>
+      ) : showEmpty ? (
+        <div className="empty" style={{ minHeight: 420, height: embedded ? 'calc(100vh - 280px)' : 'calc(100vh - 53px)' }}>
+          <div className="e-ic">
+            <Network className="ic ic-lg" aria-hidden />
           </div>
-        ) : showEmpty ? (
-          <div className="empty" style={{ height: 'calc(100vh - 53px)' }}>
-            <div className="e-ic">
-              <Network className="ic ic-lg" aria-hidden />
-            </div>
-            <div className="e-t">{libraryName} 尚未构建图谱</div>
-            <p>先在知识库完成文档解析与图谱构建，再回到这里探索实体与关系网络。</p>
+          <div className="e-t">{libraryName} 尚未构建图谱</div>
+          <p>
+            {embedded
+              ? '当前知识库尚未生成实体与拓扑关系网络。可前往「图谱构建」页签对入库文档发起抽取。'
+              : '先在知识库完成文档解析与图谱构建，再回到这里探索实体与关系网络。'}
+          </p>
+          {embedded && onSwitchToBuild ? (
+            <button type="button" className="btn primary" onClick={onSwitchToBuild}>
+              前往图谱构建
+            </button>
+          ) : (
             <Link className="btn primary" to="/pipeline/libraries">
               前往知识库
             </Link>
-          </div>
-        ) : (
-          <div className="tri-g">
-            <GraphFilterPanel
-              searchValue={searchInput}
-              onSearchChange={setSearchInput}
-              onSearchEnter={onSearchEnter}
-              searchLoading={searchQ.isFetching}
-              searchResults={searchQ.data?.data.items ?? []}
-              onPickResult={locateEntity}
-              typeRows={typeRows}
-              onToggleType={toggleType}
-              relationTypes={relationTypes}
-              relationFilter={relationFilter}
-              onRelationFilter={setRelationFilter}
-              degMin={degMin}
-              degMax={degMax}
-              onDegMin={setDegMin}
-              onDegMax={setDegMax}
-            />
+          )}
+        </div>
+      ) : (
+        <div
+          className="tri-g"
+          style={
+            embedded
+              ? {
+                  height: 'calc(100vh - 275px)',
+                  minHeight: 620,
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius)',
+                  overflow: 'hidden',
+                }
+              : undefined
+          }
+        >
+          <GraphFilterPanel
+            searchValue={searchInput}
+            onSearchChange={setSearchInput}
+            onSearchEnter={onSearchEnter}
+            searchLoading={searchQ.isFetching}
+            searchResults={searchQ.data?.data.items ?? []}
+            onPickResult={locateEntity}
+            typeRows={typeRows}
+            onToggleType={toggleType}
+            relationTypes={relationTypes}
+            relationFilter={relationFilter}
+            onRelationFilter={setRelationFilter}
+            degMin={degMin}
+            degMax={degMax}
+            onDegMin={setDegMin}
+            onDegMax={setDegMax}
+          />
 
-            <div className="canvas-wrap">
-              <div className="card hud">
-                <span className="num">
-                  节点 {formatNumber(statusQ.data?.data.entity_count ?? graphData.entities.length, 0)} · 边{' '}
-                  {formatNumber(statusQ.data?.data.relation_count ?? graphData.relations.length, 0)} · 渲染{' '}
-                  {graphData.entities.length}（采样 ≤{MAX_NODES}）
-                </span>
-                <span className="muted">点击实体查看详情 · 双击展开邻居 · 滚轮缩放 · 拖拽平移</span>
-                {subgraphQ.isFetching ? <span className="muted">子图加载中…</span> : null}
-              </div>
-              <G6Graph
-                nodes={g6Nodes}
-                edges={g6Edges}
-                onNodeClick={setSelectedId}
-                onExpand={expandNode}
-                selectedId={selectedId}
-                dimmedNodeIds={[...nodeDim]}
-                dimmedEdgeIds={dimmedEdgeIds}
-                highlightEdgeIds={highlightEdgeIds}
-                matchedNodeIds={matchedNodeIds}
-                focusId={focusId}
-                onApiReady={(api) => {
-                  apiRef.current = api
-                }}
-              />
+          <div className="canvas-wrap">
+            <div className="card hud">
+              <span className="num">
+                节点 {formatNumber(statusQ.data?.data.entity_count ?? graphData.entities.length, 0)} · 边{' '}
+                {formatNumber(statusQ.data?.data.relation_count ?? graphData.relations.length, 0)} · 渲染{' '}
+                {graphData.entities.length}（采样 ≤{MAX_NODES}）
+              </span>
+              <span className="muted">点击实体查看详情 · 双击展开邻居 · 滚轮缩放 · 拖拽平移</span>
+              {subgraphQ.isFetching ? <span className="muted">子图加载中…</span> : null}
             </div>
-
-            <GraphEntityDetail
-              entity={selectedEntity}
-              updatedAt={detailQ.dataUpdatedAt ? new Date(detailQ.dataUpdatedAt).toISOString() : null}
-              relationRows={relationRows}
-              starred={selectedEntity ? starred.has(selectedEntity.id) : false}
-              onToggleStar={toggleStar}
-              onExpand={() => selectedId && expandNode(selectedId)}
-              onAskFromEntity={askFromEntity}
-              onSelectOther={(id) => {
-                setSelectedId(id)
-                if (!knownIds.current.has(id)) expandNode(id)
+            <G6Graph
+              nodes={g6Nodes}
+              edges={g6Edges}
+              onNodeClick={setSelectedId}
+              onExpand={expandNode}
+              selectedId={selectedId}
+              dimmedNodeIds={[...nodeDim]}
+              dimmedEdgeIds={dimmedEdgeIds}
+              highlightEdgeIds={highlightEdgeIds}
+              matchedNodeIds={matchedNodeIds}
+              focusId={focusId}
+              onApiReady={(api) => {
+                apiRef.current = api
               }}
-              onRelHover={setHoverEdgeId}
-              onEditSave={editSave}
-              editing={updateMut.isPending}
-              onMerge={mergeEntity}
-              onDelete={() => setConfirmDeleteEntity(true)}
-              onDeleteRelation={setConfirmDeleteRelation}
             />
           </div>
-        )}
-      </main>
 
-            <GraphSchemaDrawer
+          <GraphEntityDetail
+            entity={selectedEntity}
+            updatedAt={detailQ.dataUpdatedAt ? new Date(detailQ.dataUpdatedAt).toISOString() : null}
+            relationRows={relationRows}
+            starred={selectedEntity ? starred.has(selectedEntity.id) : false}
+            onToggleStar={toggleStar}
+            onExpand={() => selectedId && expandNode(selectedId)}
+            onAskFromEntity={askFromEntity}
+            onSelectOther={(id) => {
+              setSelectedId(id)
+              if (!knownIds.current.has(id)) expandNode(id)
+            }}
+            onRelHover={setHoverEdgeId}
+            onEditSave={editSave}
+            editing={updateMut.isPending}
+            onMerge={mergeEntity}
+            onDelete={() => setConfirmDeleteEntity(true)}
+            onDeleteRelation={setConfirmDeleteRelation}
+          />
+        </div>
+      )}
+    </>
+  )
+
+  const overlays = (
+    <>
+      <GraphSchemaDrawer
         open={schemaOpen}
         onClose={() => setSchemaOpen(false)}
         collection={collection}
@@ -701,8 +741,69 @@ export function Component() {
         }}
         onClose={() => setConfirmDeleteRelation(null)}
       />
+    </>
+  )
+
+  if (embedded) {
+    return (
+      <div className="kb-graph-explore-tab" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>图谱探索</h2>
+              {ready ? (
+                <span className="status ok" style={{ fontSize: 11.5, padding: '1px 7px' }}>
+                  图谱已就绪
+                </span>
+              ) : (
+                <span className="status" style={{ fontSize: 11.5, padding: '1px 7px' }}>
+                  未就绪
+                </span>
+              )}
+            </div>
+            <p className="sub" style={{ marginTop: 4, fontSize: 12.5 }}>
+              基于当前知识库「{libraryName}」的领域实体与拓扑网络交互探索；支持节点下钻、关系高亮与实体纠偏。
+            </p>
+          </div>
+          {toolbarActions}
+        </div>
+        {contentBody}
+        {overlays}
+      </div>
+    )
+  }
+
+  return (
+    <div className="app-page">
+      <header className="page-head">
+        <div className="spread">
+          <div>
+            <div className="breadcrumb">
+              <span>工作台</span>
+              <span>/</span>
+              图谱探索<span>/</span>
+              <b style={{ color: 'var(--foreground)' }}>{libraryName}</b>
+            </div>
+            <h1>图谱探索</h1>
+            <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
+              {libraryName}
+            </div>
+          </div>
+          {toolbarActions}
+        </div>
+      </header>
+
+      <main className="content flush">
+        {contentBody}
+      </main>
+
+      {overlays}
     </div>
   )
+}
+
+export function Component() {
+  return <GraphExploreView />
 }
 
 /** dataURL → Blob（导出 PNG 用）。 */

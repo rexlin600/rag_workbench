@@ -212,7 +212,7 @@ function LlmTab({
     <section>
       <div className="toolbar" style={{ marginTop: 'var(--sp-4)' }}>
         <ToolbarSearch value={q} onChange={(v) => { setQ(v); setPage(1) }} placeholder="按模型名筛选" />
-        <div style={{ width: 150 }}>
+        <div style={{ width: 225 }}>
           <ProviderIconSelect
             ariaLabel="厂商筛选"
             value={vendor}
@@ -370,7 +370,7 @@ function EmbeddingTab({
     <section>
       <div className="toolbar" style={{ marginTop: 'var(--sp-4)' }}>
         <ToolbarSearch value={q} onChange={(v) => { setQ(v); setPage(1) }} placeholder="按模型名筛选" />
-        <div style={{ width: 150 }}>
+        <div style={{ width: 225 }}>
           <ProviderIconSelect
             ariaLabel="厂商筛选"
             value={vendor}

@@ -77,6 +77,31 @@ def _job(
 # ── 中间件探测 ────────────────────────────────────────────────
 
 
+def test_milvus_probe_rejects_legacy_engine_default_on_pgvector_row():
+    """PostgreSQL 行不得仅因旧 engine_type 默认值而显示为 Milvus。"""
+    from types import SimpleNamespace
+
+    assert not probe_service._is_milvus_instance(
+        SimpleNamespace(
+            provider="postgresql",
+            vector_db_name="postgresql",
+            engine_type="milvus",
+        )
+    )
+
+
+def test_milvus_probe_accepts_real_milvus_instance():
+    from types import SimpleNamespace
+
+    assert probe_service._is_milvus_instance(
+        SimpleNamespace(
+            provider="milvus",
+            vector_db_name="milvus-prod",
+            engine_type="milvus",
+        )
+    )
+
+
 @pytest.fixture
 def stub_probes(monkeypatch):
     calls: list[str] = []

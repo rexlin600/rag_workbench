@@ -130,7 +130,11 @@ async def getModel(
 )
 async def listProviderOptions(
     capability: str | None = Query(
-        None, description="能力过滤: llm | embedding | rerank | vector | websearch"
+        None,
+        description=(
+            "能力过滤: llm | embedding | rerank | vision | asr | vector | graph | "
+            "storage | parsing | websearch"
+        ),
     ),
     session: AsyncSession = Depends(get_session),
 ) -> list[ProviderOptionItem]:
@@ -194,10 +198,12 @@ async def getModelProviderIcon(provider_id: str) -> Response:
     name = provider_id.strip().lower()
     if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,63}", name):
         raise invalid_request("非法的厂商标识", detail={"provider_id": provider_id})
-    icons_dir = get_model_catalog_service().data_dir / "icons"
+    catalog = get_model_catalog_service()
+    icons_dir = catalog.data_dir / "icons"
     candidates = [*provider_lookup_candidates(name), _ICON_ALIASES.get(name)]
     for candidate in candidates:
-        path = icons_dir / f"{candidate}.svg" if candidate else None
+        icon_name = catalog.provider_icon_name(candidate) if candidate else None
+        path = icons_dir / f"{icon_name or candidate}.svg" if candidate else None
         if path is not None and path.is_file():
             return Response(
                 content=path.read_text(encoding="utf-8"),

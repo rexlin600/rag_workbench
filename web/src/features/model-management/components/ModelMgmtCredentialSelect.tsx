@@ -14,7 +14,17 @@ import { KeyRound } from 'lucide-react'
 import { useListBindableCredentials, useListProviderOptions } from '@/api/generated/model-management/model-management'
 import { ProviderIconSelect } from './ModelMgmtProviderIcon'
 
-export type CredentialKind = 'llm' | 'embedding' | 'rerank' | 'websearch' | 'vector'
+export type CredentialKind =
+  | 'llm'
+  | 'embedding'
+  | 'rerank'
+  | 'vision'
+  | 'asr'
+  | 'websearch'
+  | 'vector'
+  | 'graph'
+  | 'storage'
+  | 'parsing'
 
 export function ModelMgmtCredentialSelect({
   kind,

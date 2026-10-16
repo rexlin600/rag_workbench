@@ -5,9 +5,10 @@
   （engine_name=loader_id），``supported_formats`` 来自 engine loader 注册表
   （含各 loader 支持的扩展名），用于「区分文档格式 / 解析方式」；
   ``builtin_loader_catalog()`` 提供该视图，行数据由 bootstrap 幂等灌入。
-- **远程引擎**：MinerU / PaddleOCR-VL / OpenDataLoader / 通用云解析服务，
-  各类型带 ``connection_fields``（base_url、api_key 敏感字段经凭据库托管），
-  可注册多实例（同一类型多套部署）。
+- **远程引擎**：MinerU / 通用云解析服务，各类型带 ``connection_fields``
+  （base_url、api_key 敏感字段经凭据库托管），可注册多实例（同一类型
+  多套部署）。PaddleOCR-VL / OpenDataLoader 已从支持范围剔除
+  （``REMOVED_TYPES``，2026-10 收紧保留口径）。
 
 执行边界：本包只承载「管理平面」（目录/校验/连通性）；远程引擎的真实
 解析执行接线（异步任务提交、进度回收）为后续施工项，内置引擎的执行
@@ -100,41 +101,6 @@ def _remote_types() -> list[dict[str, Any]]:
             ],
         },
         {
-            "type": "paddleocr_vl",
-            "display_name": "PaddleOCR-VL",
-            "builtin": False,
-            "runtime_ready": False,
-            "description": "PaddleOCR-VL 版面解析服务（扫描件/图片 OCR 与版面还原）。",
-            "connection_fields": [
-                _field("base_url", required=True, description="服务地址（PaddleServer / 自建推理服务）"),
-                _field("api_key", required=False, sensitive=True,
-                       description="API Key（托管凭据库）"),
-                _field("timeout_seconds", type="number", required=False, default=300,
-                       description="单文件解析超时（秒）"),
-            ],
-            "supported_formats": [
-                {"extension": "pdf"}, {"extension": "png"}, {"extension": "jpg"},
-                {"extension": "jpeg"}, {"extension": "bmp"},
-            ],
-        },
-        {
-            "type": "opendataloader",
-            "display_name": "OpenDataLoader",
-            "builtin": False,
-            "runtime_ready": False,
-            "description": "OpenDataLoader 文档解析服务（PDF 转 Markdown/结构化）。",
-            "connection_fields": [
-                _field("base_url", required=True, description="服务地址"),
-                _field("api_key", required=False, sensitive=True,
-                       description="API Key（托管凭据库）"),
-                _field("timeout_seconds", type="number", required=False, default=300,
-                       description="单文件解析超时（秒）"),
-            ],
-            "supported_formats": [
-                {"extension": "pdf"}, {"extension": "docx"}, {"extension": "pptx"},
-            ],
-        },
-        {
             "type": "cloud_http",
             "display_name": "云厂商解析服务",
             "builtin": False,
@@ -154,6 +120,11 @@ def _remote_types() -> list[dict[str, Any]]:
             ],
         },
     ]
+
+
+# 已从支持范围剔除的远程引擎类型：目录不展示、列表过滤、创建拒绝
+#（2026-10 收紧保留口径，见 catalog_sync_service.EXCLUDED_PROVIDERS）
+REMOVED_TYPES = {"paddleocr_vl", "opendataloader"}
 
 
 class ParsingEngineCatalogService:
@@ -188,6 +159,10 @@ class ParsingEngineCatalogService:
 
     def is_builtin_type(self, type_name: str | None) -> bool:
         return (type_name or "").strip().lower() == BUILTIN_ENGINE_TYPE
+
+    def is_removed_type(self, type_name: str | None) -> bool:
+        """是否已从支持范围剔除（存量行列表过滤、创建拒绝）。"""
+        return (type_name or "").strip().lower() in REMOVED_TYPES
 
     def loader_catalog(self) -> list[dict[str, Any]]:
         """内置 loader 目录（读取失败时返回空列表，不阻塞管理面）。"""

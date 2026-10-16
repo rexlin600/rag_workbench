@@ -8,7 +8,7 @@
 | --- | --- |
 | `providers.json` | 厂商定义：名称、官方平台地址、按模型类型的默认 Base URL、认证方式、默认环境变量名、能力声明（capabilities）、额外字段（如 Azure 的 api_version） |
 | `models.generated.json` | 模型目录：210 条对话、38 条嵌入、16 条重排序、14 条语音识别（有 id 且未弃用的口径），含上下文窗口、最大输出 Tokens、输入模态、维度、价格与官方文档出处 |
-| `icons/*.svg` | 厂商标识，35 个（providers.json 33 厂商全覆盖 + 搜索类 brave / searxng）；接口 `/api/v1/models/providers/{id}/icon` 以 SVG 返回，未知标识经别名归一后仍无文件则回退 `generic.svg` |
+| `icons/*.svg` | 厂商与场景图标；接口 `/api/v1/models/providers/{id}/icon` 以 SVG 返回。厂商优先专属 SVG；无专属资产的向量库、图数据库、对象存储和解析服务按 capability 使用类别 SVG，未知标识才回退 `generic.svg` |
 
 目录为独立维护的评审快照（底稿经多轮人工核对重整），数据依据的
 分层口径见下节「目录维护」。
@@ -28,15 +28,24 @@
 ## 能力声明（capabilities）
 
 `providers.json` 的厂商条目可携带 `capabilities` 数组（显式补充能力）。厂商总能力
-= `model_types` 推导（chat→llm、embedding、rerank）∪ `capabilities`，同步时写入
+= `model_types` 推导（chat→llm、embedding、rerank、vllm→vision、asr→asr）∪ `capabilities`，同步时写入
 `sync_provider_profile.capabilities`，是「配置 ↔ 凭据」绑定兼容性校验的唯一规则来源：
 
 - 模型厂商通常不需要 `capabilities`（能力由 `model_types` 推导，如 deepseek 只有 llm）；
 - 兼营搜索的模型厂商（zhipu / aliyun）补充 `["websearch"]`；
+- 图数据库、对象存储和解析服务以 `graph`、`storage`、`parsing` 声明；它们同样
+  会进入凭据库的「场景 → 厂商」筛选，不得只在各自的引擎目录中维护；
 - infra 厂商（dashvector / milvus / pgvector / tavily / serpapi / bing / huggingface）
   不在模型目录里，`model_types` 为空、能力完全由 `capabilities` 声明，
   属本仓库自维护条目——任何再生成或批量更新都必须对这批条目合并保留，
   且不得以聚合目录数据直接覆盖。
+
+## 图标管理
+
+图标以本目录的 SVG 为唯一资产来源，前端不可自行猜测文件名或品牌色。模型厂商
+使用其 slug 对应的专属 SVG；基础设施厂商没有专属资产时，目录服务会依据
+`vector`、`graph`、`storage`、`parsing` 能力映射到类别图标。新增厂商应优先补充
+官方 SVG；未补齐前必须声明 capability，确保界面仍显示语义正确的受控图标。
 
 ## 目录维护
 

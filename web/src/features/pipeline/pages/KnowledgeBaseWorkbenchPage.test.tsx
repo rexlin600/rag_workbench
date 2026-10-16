@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -96,8 +96,40 @@ vi.mock('@/api/generated/pipeline/pipeline', async () => {
   }
 })
 
+const mockGraphStatus = { data: { backend: 'neo4j', ready: true, collection: '产品技术文档库' } }
+const mockGraphSubgraph = { data: { entities: [], relations: [] } }
+const mockEmptyList = { data: [] }
+
+vi.mock('@/api/generated/graph/graph', async () => {
+  const actual = await vi.importActual<Record<string, unknown>>('@/api/generated/graph/graph')
+  return {
+    ...actual,
+    useGetGraphStatus: vi.fn(() => ({ data: mockGraphStatus, isPending: false, isLoading: false })),
+    useGetGraphSubgraph: vi.fn(() => ({ data: mockGraphSubgraph, isFetching: false, isLoading: false })),
+    useGetGraphEntity: vi.fn(() => ({ data: undefined, isLoading: false })),
+    useListGraphEntities: vi.fn(() => ({ data: mockEmptyList, isLoading: false })),
+    useListGraphVocabulary: vi.fn(() => ({ data: mockEmptyList, isLoading: false })),
+    useGetGraphVocabularyDefaults: vi.fn(() => ({ data: mockEmptyList, isLoading: false })),
+    useUpdateGraphEntity: vi.fn(() => ({ mutate: vi.fn() })),
+    useDeleteGraphEntity: vi.fn(() => ({ mutate: vi.fn() })),
+    useMergeGraphEntities: vi.fn(() => ({ mutate: vi.fn() })),
+    useDeleteGraphRelation: vi.fn(() => ({ mutate: vi.fn() })),
+    useCreateGraphVocabularyType: vi.fn(() => ({ mutate: vi.fn() })),
+    useDeleteGraphVocabularyType: vi.fn(() => ({ mutate: vi.fn() })),
+    useSetGraphVocabularyTypeStatus: vi.fn(() => ({ mutate: vi.fn() })),
+    getGetGraphSubgraphQueryKey: vi.fn(() => ['/api/v1/graph/subgraph']),
+    getGetGraphEntityQueryKey: vi.fn((id: string) => [`/api/v1/graph/entities/${id}`]),
+    getListGraphEntitiesQueryKey: vi.fn(() => ['/api/v1/graph/entities']),
+    getListGraphVocabularyQueryKey: vi.fn(() => ['/api/v1/graph/vocabulary']),
+  }
+})
+
+vi.mock('@/features/graph/components/G6Graph', () => ({
+  G6Graph: () => <div data-testid="g6-canvas" />,
+}))
+
 describe('KnowledgeBaseWorkbenchPage', () => {
-  it('渲染五标签页签与运行概览', async () => {
+  it('渲染五标签页签，按「概览、文档、图谱构建、图谱探索、索引与迁移」排序并默认激活概览', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={client}>
@@ -111,22 +143,355 @@ describe('KnowledgeBaseWorkbenchPage', () => {
 
     // 顶部面包屑与标题
     await waitFor(() => {
-      expect(screen.getByText('知识加工')).toBeInTheDocument()
-      expect(screen.getByText('资源健康：正常')).toBeInTheDocument()
-      expect(screen.getByText('← 返回知识库列表')).toBeInTheDocument()
+      expect(screen.getByText('工作台')).toBeInTheDocument()
+      expect(screen.getByRole('heading', { level: 1, name: '产品技术文档库' })).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: '知识库' })).toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: /返回知识库列表/ })).not.toBeInTheDocument()
     })
 
-    // 五个 Tab
-    expect(screen.getByRole('tab', { name: '概览' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '文档' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '文档加工' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '图谱构建' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '索引与迁移' })).toBeInTheDocument()
+    // 确认已清理静态占位注释文案
+    expect(screen.queryByText('资源健康：正常')).not.toBeInTheDocument()
 
-    // 默认概览 Tab 渲染
+    // 标签页严格按「概览、文档、图谱构建、图谱探索、索引与迁移」顺序排列
+    const tabs = screen.getAllByRole('tab')
+    expect(tabs.map((t) => t.textContent)).toEqual(['概览', '文档', '图谱构建', '图谱探索', '索引与迁移'])
+    expect(screen.queryByRole('tab', { name: '文档加工' })).not.toBeInTheDocument()
+
+    // 默认激活概览 Tab 渲染
     expect(screen.getByText('运行概览')).toBeInTheDocument()
-    expect(screen.getByText('所有必需资源可用')).toBeInTheDocument()
     expect(screen.getByText('当前配置')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '管理知识库配置' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '知识库配置' })).toBeInTheDocument()
+  })
+
+  it('点击文档 Trace 按钮能够唤起加工流水抽屉', async () => {
+    const pipelineModule = await import('@/api/generated/pipeline/pipeline')
+    vi.mocked(pipelineModule.useListKnowledgeBaseDocuments).mockReturnValue({
+      data: {
+        data: [
+          {
+            id: 101,
+            title: '微服务架构设计指南.pdf',
+            source_uri: 's3://docs/microservices.pdf',
+            document_state: 'ready',
+            graph_state: 'completed',
+            chunk_count: 42,
+            active_attempt_id: 201,
+            current_version_id: 1,
+            updated_at: '2026-10-15T12:00:00Z',
+          },
+        ],
+      },
+      isLoading: false,
+    } as any)
+
+    vi.mocked(pipelineModule.useListKnowledgeBaseAttempts).mockReturnValue({
+      data: {
+        data: [
+          {
+            id: 201,
+            knowledge_base_id: 1,
+            document_version_id: 1,
+            status: 'completed',
+            is_active: true,
+            created_at: '2026-10-15T12:00:00Z',
+            stage_runs: [
+              { stage_name: 'parse', status: 'completed', duration_ms: 1200 },
+              { stage_name: 'chunk', status: 'completed', duration_ms: 450 },
+              { stage_name: 'embed', status: 'completed', duration_ms: 2100 },
+              { stage_name: 'vector_index', status: 'completed', duration_ms: 600 },
+              { stage_name: 'enrich_graph', status: 'completed', duration_ms: 1500 },
+            ],
+          },
+        ],
+      },
+      isLoading: false,
+    } as any)
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/pipeline/kb/1']}>
+          <Routes>
+            <Route path="/pipeline/kb/:id" element={<KnowledgeBaseWorkbenchPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: '文档' })).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('tab', { name: '文档' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('微服务架构设计指南.pdf')).toBeInTheDocument()
+    })
+
+    const traceBtn = screen.getByRole('button', { name: 'Trace' })
+    expect(traceBtn).toBeInTheDocument()
+    fireEvent.click(traceBtn)
+
+    // 唤起抽屉
+    expect(screen.getByText('加工流水与 Trace')).toBeInTheDocument()
+    expect(screen.getByText('加工流程 (DAG)')).toBeInTheDocument()
+    expect(screen.getByText('文件落盘')).toBeInTheDocument()
+    expect(screen.getByText('解析')).toBeInTheDocument()
+    expect(screen.getByText('标准化与分块')).toBeInTheDocument()
+    expect(screen.getByText('嵌入')).toBeInTheDocument()
+    expect(screen.getByText('富化与图谱')).toBeInTheDocument()
+  })
+
+  it('切换到图谱构建页签，基于文档列表呈现图谱状态与构建能力', async () => {
+    const pipelineModule = await import('@/api/generated/pipeline/pipeline')
+    vi.mocked(pipelineModule.useGetKnowledgeBaseConfig).mockReturnValue({
+      data: {
+        data: {
+          active_index_revision_id: 3,
+          config_revision: 7,
+          graph: { enabled: true },
+          model_bindings: [
+            { role: 'embedding', model_key: 'text-embedding-v4 · 1024 维' },
+            { role: 'rerank', model_key: 'bge-reranker-v2' },
+            { role: 'summary', model_key: 'qwen-plus' },
+          ],
+        },
+      },
+      isLoading: false,
+    } as any)
+
+    vi.mocked(pipelineModule.useListKnowledgeBaseDocuments).mockReturnValue({
+      data: {
+        data: [
+          {
+            id: 101,
+            title: '微服务架构设计指南.pdf',
+            source_uri: 's3://docs/microservices.pdf',
+            document_state: 'ready',
+            graph_state: 'completed',
+            chunk_count: 42,
+            active_attempt_id: 201,
+            current_version_id: 1,
+            updated_at: '2026-10-15T12:00:00Z',
+          },
+        ],
+      },
+      isLoading: false,
+    } as any)
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/pipeline/kb/1']}>
+          <Routes>
+            <Route path="/pipeline/kb/:id" element={<KnowledgeBaseWorkbenchPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: '图谱构建' })).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('tab', { name: '图谱构建' }))
+
+    // 确认标题与指标条
+    expect(screen.getByRole('heading', { level: 2, name: '图谱构建' })).toBeInTheDocument()
+    expect(screen.getByText('已构建图谱文档')).toBeInTheDocument()
+    expect(screen.getByText('图谱状态')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('按文档名称搜索')).toBeInTheDocument()
+    expect(screen.getByText('文档图谱列表')).toBeInTheDocument()
+
+    // 确认列表中文档与图谱状态
+    expect(screen.getByText('微服务架构设计指南.pdf')).toBeInTheDocument()
+
+    // 确认已不再包含后端表名或割裂文案
+    expect(screen.queryByText(/ai_graph_stores/)).not.toBeInTheDocument()
+  })
+
+  it('切换到概览页签，渲染运行概览与当前配置', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/pipeline/kb/1']}>
+          <Routes>
+            <Route path="/pipeline/kb/:id" element={<KnowledgeBaseWorkbenchPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: '概览' })).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('tab', { name: '概览' }))
+
+    expect(screen.getByText('运行概览')).toBeInTheDocument()
+    expect(screen.getByText('当前配置')).toBeInTheDocument()
+    // 顶部操作区具备统一样式的知识库配置按钮
+    expect(screen.getByRole('button', { name: '知识库配置' })).toBeInTheDocument()
+    // 确认已移除冗余的内部“管理知识库配置”按钮
+    expect(screen.queryByRole('button', { name: '管理知识库配置' })).not.toBeInTheDocument()
+
+    // 确认四象限丰富标签与区分渲染
+    expect(screen.getByText('AI 模型驱动')).toBeInTheDocument()
+    expect(screen.getByText('数据底座')).toBeInTheDocument()
+    expect(screen.getByText('拓扑图谱')).toBeInTheDocument()
+    expect(screen.getByText('文本处理')).toBeInTheDocument()
+  })
+
+  it('图谱构建页签支持分页展示文档列表', async () => {
+    const pipelineModule = await import('@/api/generated/pipeline/pipeline')
+    vi.mocked(pipelineModule.useGetKnowledgeBaseConfig).mockReturnValue({
+      data: {
+        data: {
+          active_index_revision_id: 3,
+          config_revision: 7,
+          graph: { enabled: true },
+          model_bindings: [
+            { role: 'embedding', model_key: 'text-embedding-v4' },
+          ],
+        },
+      },
+      isLoading: false,
+    } as any)
+
+    const mockDocs = Array.from({ length: 15 }, (_, i) => ({
+      id: 100 + i,
+      title: `技术架构文档-${i + 1}.pdf`,
+      source_uri: `s3://docs/doc-${i + 1}.pdf`,
+      document_state: 'ready',
+      graph_state: i % 2 === 0 ? 'completed' : 'not_requested',
+      chunk_count: 20 + i,
+      active_attempt_id: 200 + i,
+      current_version_id: 1,
+      updated_at: '2026-10-15T12:00:00Z',
+    }))
+
+    vi.mocked(pipelineModule.useListKnowledgeBaseDocuments).mockReturnValue({
+      data: {
+        data: mockDocs,
+      },
+      isLoading: false,
+    } as any)
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/pipeline/kb/1']}>
+          <Routes>
+            <Route path="/pipeline/kb/:id" element={<KnowledgeBaseWorkbenchPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: '图谱构建' })).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('tab', { name: '图谱构建' }))
+
+    // 确认第 1 页渲染
+    expect(screen.getByText('技术架构文档-1.pdf')).toBeInTheDocument()
+    expect(screen.getByText('技术架构文档-10.pdf')).toBeInTheDocument()
+    expect(screen.queryByText('技术架构文档-11.pdf')).not.toBeInTheDocument()
+
+    // 确认分页器信息
+    expect(screen.getByText('第 1 / 2 页 · 共 15 篇文档')).toBeInTheDocument()
+
+    // 点击翻页到第 2 页
+    const page2Btn = screen.getByRole('link', { name: '2' })
+    fireEvent.click(page2Btn)
+
+    expect(screen.getByText('技术架构文档-11.pdf')).toBeInTheDocument()
+    expect(screen.getByText('技术架构文档-15.pdf')).toBeInTheDocument()
+    expect(screen.queryByText('技术架构文档-1.pdf')).not.toBeInTheDocument()
+  })
+
+  it('图谱未开启时，图谱构建页签依然渲染文档列表与分页，不被宣传卡片拦截阻断', async () => {
+    const pipelineModule = await import('@/api/generated/pipeline/pipeline')
+    vi.mocked(pipelineModule.useGetKnowledgeBaseConfig).mockReturnValue({
+      data: {
+        data: {
+          active_index_revision_id: 3,
+          graph: { enabled: false },
+        },
+      },
+      isLoading: false,
+    } as any)
+
+    vi.mocked(pipelineModule.useListKnowledgeBaseDocuments).mockReturnValue({
+      data: {
+        data: [
+          {
+            id: 201,
+            title: '操作手册.docx',
+            document_state: 'ready',
+            graph_state: 'not_requested',
+            chunk_count: 10,
+            active_attempt_id: 301,
+            updated_at: '2026-10-15T12:00:00Z',
+          },
+        ],
+      },
+      isLoading: false,
+    } as any)
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/pipeline/kb/1']}>
+          <Routes>
+            <Route path="/pipeline/kb/:id" element={<KnowledgeBaseWorkbenchPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: '图谱构建' })).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('tab', { name: '图谱构建' }))
+
+    // 确认渲染轻量提示条，而不是整页阻断卡片
+    expect(screen.getByText(/当前知识库尚未开启知识图谱功能/)).toBeInTheDocument()
+    expect(screen.queryByText('开启知识图谱，升级实体网络检索')).not.toBeInTheDocument()
+
+    // 确认依然正常渲染搜索栏、文档列表与表格列
+    expect(screen.getByPlaceholderText('按文档名称搜索')).toBeInTheDocument()
+    expect(screen.getByText('文档图谱列表')).toBeInTheDocument()
+    expect(screen.getByText('操作手册.docx')).toBeInTheDocument()
+    expect(screen.getByText('未开启图谱')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '开启图谱' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Trace' })).toBeInTheDocument()
+  })
+
+  it('切换到图谱探索页签，正确渲染嵌入式图谱探索视图并限定当前知识库', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/pipeline/kb/1']}>
+          <Routes>
+            <Route path="/pipeline/kb/:id" element={<KnowledgeBaseWorkbenchPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: '图谱探索' })).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('tab', { name: '图谱探索' }))
+
+    // 确认嵌入式图谱探索区域渲染
+    expect(screen.getByTestId('g6-canvas')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: '图谱探索' })).toBeInTheDocument()
+    expect(screen.getByText(/基于当前知识库「产品技术文档库」/)).toBeInTheDocument()
+    expect(screen.getByText('图谱已就绪')).toBeInTheDocument()
   })
 })

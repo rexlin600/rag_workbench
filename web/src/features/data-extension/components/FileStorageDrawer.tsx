@@ -35,6 +35,7 @@ type StorageTypeEntry = {
   type: string
   display_name?: string
   description?: string
+  requires_credential?: boolean
   connection_fields?: Array<Record<string, unknown>>
 }
 
@@ -56,24 +57,28 @@ function parseConnField(item: Record<string, unknown>): ConnField {
 function CredentialField({
   value,
   onChange,
+  provider,
+  required,
 }: {
   value: number | null
   onChange: (v: number | null) => void
+  provider: string
+  required: boolean
 }) {
-  const bindable = useListBindableCredentials({ kind: 'vector' })
+  const bindable = useListBindableCredentials({ kind: 'storage', provider })
   const data: unknown = bindable.data?.data
   const options = Array.isArray(data) ? data : []
   const current = options.find((o) => o.id === value) ?? null
   return (
     <div className="field">
-      <span className="label">绑定凭据</span>
+      <span className="label">绑定凭据 {required ? <span className="req">*</span> : null}</span>
       <ProviderIconSelect
         ariaLabel="绑定凭据"
         value={value == null ? '' : String(value)}
         onValueChange={(v) => onChange(v === '' ? null : Number(v))}
-        placeholder="不绑定（匿名/自部署可留空）"
+        placeholder={required ? '选择凭据…' : '不绑定（匿名/自部署可留空）'}
         options={[
-          { value: '', label: '不绑定（匿名/自部署可留空）', iconProvider: null, noValueHint: true },
+          ...(required ? [] : [{ value: '', label: '不绑定（匿名/自部署可留空）', iconProvider: null, noValueHint: true }]),
           ...options.map((o) => ({
             value: String(o.id),
             label: o.api_key_masked ? `${o.name} · ${o.provider}` : `${o.name} · ${o.provider}`,
@@ -127,6 +132,7 @@ export function FileStorageDrawer({
     () => new Set(allConnFields.filter((f) => f.sensitive).map((f) => f.name)),
     [allConnFields],
   )
+  const credentialRequired = activeType?.requires_credential === true
 
   useEffect(() => {
     if (!open) return
@@ -162,6 +168,11 @@ export function FileStorageDrawer({
   }, [type, storageTypes, open, editing])
 
   const runTest = async () => {
+    if (credentialRequired && credentialId == null) {
+      setTestState('err')
+      toast.error('请先绑定该云存储的凭据，再测试连接')
+      return
+    }
     setTestState('testing')
     try {
       const resp = await test.mutateAsync({
@@ -187,6 +198,10 @@ export function FileStorageDrawer({
     }
     if (!type) {
       toast.error('请选择存储类型')
+      return
+    }
+    if (credentialRequired && credentialId == null) {
+      toast.error('请先绑定该云存储的凭据')
       return
     }
     const payload = {
@@ -298,7 +313,12 @@ export function FileStorageDrawer({
       ) : null}
 
       {type !== 'local' ? (
-        <CredentialField value={credentialId} onChange={setCredentialId} />
+        <CredentialField
+          value={credentialId}
+          onChange={setCredentialId}
+          provider={type}
+          required={credentialRequired}
+        />
       ) : null}
 
       <div className="field">
@@ -307,7 +327,7 @@ export function FileStorageDrawer({
           <button
             type="button"
             className={`btn sm${test.isPending ? ' loading' : ''}`}
-            disabled={test.isPending || !type}
+            disabled={test.isPending || !type || (credentialRequired && credentialId == null)}
             onClick={() => void runTest()}
           >
             <PlugZap className="ic ic-sm" />

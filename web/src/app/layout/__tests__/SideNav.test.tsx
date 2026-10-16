@@ -55,4 +55,13 @@ describe('SideNav 高亮', () => {
     fireEvent.click(button)
     expect(onCollapsedChange).toHaveBeenCalledOnce()
   })
+
+  it('知识库入口位于「问答」分组下，不再存在「知识加工」目录', () => {
+    renderNav('/pipeline/libraries')
+    expect(screen.queryByText('知识加工')).not.toBeInTheDocument()
+    const kbLink = screen.getByRole('link', { name: /知识库/ })
+    expect(kbLink).toBeInTheDocument()
+    expect(kbLink).toHaveClass('active')
+    expect(screen.getByRole('link', { name: /知识问答/ })).toBeInTheDocument()
+  })
 })

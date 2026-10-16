@@ -1,8 +1,8 @@
 """图数据库连接 CRUD 服务（ai_graph_stores，M3：NEO4J_* 环境变量退役）。
 
 密码列 AES-256-GCM 密文存储；响应层只回掩码，不回明文。
-engine_type 经 graph_store_registry 目录校验；连通测试按引擎类型分发
-（neo4j/memgraph 走 Bolt 真连接，其余类型 TCP 探测并注明适配状态）。
+engine_type 经 graph_store_registry 目录校验（仅 neo4j，memgraph 等已
+剔除）；连通测试按引擎类型分发（neo4j 走 Bolt 真连接）。
 """
 
 import logging

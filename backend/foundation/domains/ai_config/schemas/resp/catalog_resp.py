@@ -76,7 +76,10 @@ class ProviderOptionItem(BaseModel):
 
     value: str = Field(..., description="厂商标识（注册表规范 slug）")
     label: str = Field(..., description="显示名")
-    capabilities: list[str] = Field(default_factory=list, description="能力声明: llm|embedding|rerank|vector|websearch")
+    capabilities: list[str] = Field(
+        default_factory=list,
+        description="能力声明: llm|embedding|rerank|vision|asr|vector|graph|storage|parsing|websearch",
+    )
     requires_auth: bool = Field(True, description="是否必须凭据（false=本地/免鉴权服务，绑定可空）")
     default_credential_type: str = Field("", description="默认凭据形态: api_key|ak_sk|basic（缺省 api_key）")
     icon_url: str = Field("", description="图标地址")

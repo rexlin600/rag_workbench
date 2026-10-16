@@ -4,9 +4,9 @@
 字段 schema，前端据此动态渲染注册表单，后端用作防御性校验。
 
 ``runtime_ready`` 标记构图/查询引擎（GraphStorageFactory 适配器）是否已适配：
-- ``neo4j`` 与 ``memgraph``（Bolt 协议兼容，复用 Neo4j 适配器）已就绪；
-- 其余类型（FalkorDB / NebulaGraph）当前支持注册与连接测试，
-  专用适配器按 roadmap 逐步补齐（扩展点：GraphStorageFactory.register）。
+``neo4j`` 已就绪。Memgraph / FalkorDB / NebulaGraph 已从支持范围剔除
+（``REMOVED_TYPES``，2026-10 收紧保留口径），目录不展示、列表过滤、
+创建拒绝，存量行仅可删除。
 
 密码字段口径：连接密码为敏感字段，AES-GCM 密文落
 ``ai_graph_stores.password_cipher``（不走凭据库 credential_id，与
@@ -17,6 +17,9 @@ from __future__ import annotations
 
 import threading
 from typing import Any
+
+# 已从支持范围剔除的引擎类型：目录不展示、列表过滤、创建拒绝
+REMOVED_TYPES = {"memgraph", "falkordb", "nebula"}
 
 _FIELD_DEFAULTS = {
     "type": "string",
@@ -48,51 +51,6 @@ def _registry_types() -> list[dict[str, Any]]:
                 _field("database", required=False, default="neo4j", description="数据库名"),
             ],
         },
-        {
-            "type": "memgraph",
-            "display_name": "Memgraph",
-            "builtin": False,
-            "runtime_ready": True,
-            "description": "Memgraph 图数据库（Bolt 协议兼容，复用 Neo4j 适配器；"
-                           "默认无鉴权，密码可留空）。",
-            "connection_fields": [
-                _field("uri", required=True, default="bolt://localhost:7687",
-                       description="Bolt 连接地址"),
-                _field("user", required=False, description="用户名（默认空）"),
-                _field("password", required=False, sensitive=True,
-                       description="密码（留空表示无鉴权；AES-GCM 密文存储）"),
-                _field("database", required=False, description="数据库名（Memgraph 可留空）"),
-            ],
-        },
-        {
-            "type": "falkordb",
-            "display_name": "FalkorDB",
-            "builtin": False,
-            "runtime_ready": False,
-            "description": "FalkorDB（Redis 图模块；专用适配器待接入，当前支持注册与连接测试）。",
-            "connection_fields": [
-                _field("host", required=True, default="localhost", description="Host"),
-                _field("port", type="number", required=False, default=6379, description="Port"),
-                _field("graph_name", required=False, description="默认图名"),
-                _field("password", required=False, sensitive=True,
-                       description="密码（AES-GCM 密文存储）"),
-            ],
-        },
-        {
-            "type": "nebula",
-            "display_name": "NebulaGraph",
-            "builtin": False,
-            "runtime_ready": False,
-            "description": "NebulaGraph（nGQL；专用适配器待接入，当前支持注册与连接测试）。",
-            "connection_fields": [
-                _field("host", required=True, default="localhost", description="Graph Host"),
-                _field("port", type="number", required=False, default=9669, description="Graph Port"),
-                _field("user", required=False, default="root", description="用户名"),
-                _field("password", required=False, sensitive=True,
-                       description="密码（AES-GCM 密文存储）"),
-                _field("space", required=False, description="默认图空间"),
-            ],
-        },
     ]
 
 
@@ -115,6 +73,10 @@ class GraphStoreCatalogService:
     def is_registered_engine(self, type_name: str | None) -> bool:
         """是否目录内的合法引擎类型。"""
         return self.get_type(type_name) is not None
+
+    def is_removed_type(self, type_name: str | None) -> bool:
+        """是否已从支持范围剔除（存量行列表过滤、创建拒绝）。"""
+        return (type_name or "").strip().lower() in REMOVED_TYPES
 
     def is_runtime_ready(self, type_name: str | None) -> bool:
         entry = self.get_type(type_name)

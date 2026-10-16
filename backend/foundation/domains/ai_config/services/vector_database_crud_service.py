@@ -112,6 +112,43 @@ def _normalize_parameters(data: dict[str, Any]) -> None:
         param["value"] = _coerce_schema_value(str(param.get("name")), field, param["value"])
 
 
+def _synchronize_instance_metadata(data: dict[str, Any]) -> None:
+    """从类型目录派生实例的运行时元数据。
+
+    ``provider`` / ``vector_db_name`` 是旧接口中对外暴露的标识，不能再让
+    ``engine_type`` 保留 ORM 的历史默认值。否则一个 PostgreSQL（pgvector）
+    实例会被误当作 Milvus，监控页也会据此探测错误的服务。
+
+    连接地址同样由实例记录保存；这里把非敏感连接字段投影到
+    ``connection_config``，避免运行时回退到环境变量或表单展示字段。
+    """
+    catalog = get_vector_store_catalog_service()
+    entry = catalog.get_type(str(data.get("provider") or "")) or catalog.get_type(
+        str(data.get("vector_db_name") or "")
+    )
+    if entry is None:
+        return
+
+    data["engine_type"] = str(entry.get("engine") or entry["type"])
+    data["enabled"] = bool(data.get("enable", data.get("enabled", True)))
+
+    parameters = data.get("parameters")
+    if not isinstance(parameters, list):
+        return
+    connection_names = {
+        str(field.get("name"))
+        for field in entry.get("connection_fields") or []
+        if isinstance(field, dict) and field.get("name")
+    }
+    data["connection_config"] = {
+        str(item["name"]): item["value"]
+        for item in parameters
+        if isinstance(item, dict)
+        and item.get("name") in connection_names
+        and item.get("value") not in (None, "")
+    }
+
+
 def _reject_sensitive_parameters(data: dict[str, Any]) -> None:
     """敏感字段（账号/密码、API Key）不允许明文落 parameters，必须绑定凭据。
 
@@ -168,6 +205,7 @@ class VectorDatabaseCRUDService:
             raise ValueError(f"向量数据库配置不存在: id={db_id}")
         _reject_sensitive_parameters(data)
         _normalize_parameters(data)
+        _synchronize_instance_metadata(data)
         await validate_credential_binding(
             self.session, "vector", data.get("credential_id"), data.get("provider")
         )
@@ -176,6 +214,7 @@ class VectorDatabaseCRUDService:
     async def create(self, data: dict[str, Any]) -> VectorDatabase:
         _reject_sensitive_parameters(data)
         _normalize_parameters(data)
+        _synchronize_instance_metadata(data)
         await validate_credential_binding(
             self.session, "vector", data.get("credential_id"), data.get("provider")
         )
@@ -187,6 +226,7 @@ class VectorDatabaseCRUDService:
             return None
         _reject_sensitive_parameters(data)
         _normalize_parameters(data)
+        _synchronize_instance_metadata(data)
         await validate_credential_binding(
             self.session,
             "vector",
@@ -200,6 +240,9 @@ class VectorDatabaseCRUDService:
         if not db:
             return None
         db.enable = enable
+        # ``enabled`` 是资源绑定与系统健康探测使用的状态字段；
+        # 与旧接口的 ``enable`` 保持单一事实来源。
+        db.enabled = enable
         return await self.repo.save(db)
 
     async def soft_delete(self, db_id: int) -> bool:

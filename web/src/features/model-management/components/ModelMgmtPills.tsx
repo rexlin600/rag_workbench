@@ -6,12 +6,30 @@
  * - ModelMgmtConnBadge：连通状态徽章（已连通 ok / 连接失败 err / 未测试 neutral）
  * - ModelMgmtPromptTypePill：提示词类型胶囊
  */
-import { Bot, Brain, CircleCheck, CircleX, Code, Database, FileJson, FileStack, Gauge, GitFork, Hash, Image as ImageIcon, Languages, Layers, Lightbulb, MessageSquareText, Minimize2, Network, Repeat, ScrollText, Search, SlidersHorizontal, Sparkles, Split, User, Wand, Wrench, Zap } from 'lucide-react'
+import { Bot, Brain, CircleCheck, CircleX, Code, Database, FileJson, FileStack, Gauge, GitFork, Hash, Image as ImageIcon, Languages, Layers, Lightbulb, MessageSquareText, Mic, Minimize2, Network, PackageOpen, Repeat, ScrollText, Search, Share2, SlidersHorizontal, Sparkles, Split, User, Wand, Wrench, Zap } from 'lucide-react'
 import type { CatalogModel } from '@/api/generated/model'
 import { LLM_CAPABILITIES, PROVIDER_CAPABILITIES, capabilityValue } from '../lib/catalog'
 import { promptTypeMeta } from '../lib/promptTypes'
 
 type PillCls = 'blue' | 'violet' | 'green' | 'orange' | 'gray' | 'cyan' | 'rose'
+
+/** 场景图标唯一映射，供能力胶囊与“场景 → 厂商”选择器共用。 */
+const PROVIDER_CAPABILITY_ICONS: Record<string, React.ReactNode> = {
+  llm: <Sparkles className="ic ic-sm" />,
+  embedding: <Hash className="ic ic-sm" />,
+  rerank: <SlidersHorizontal className="ic ic-sm" />,
+  vision: <ImageIcon className="ic ic-sm" />,
+  asr: <Mic className="ic ic-sm" />,
+  vector: <Database className="ic ic-sm" />,
+  graph: <Share2 className="ic ic-sm" />,
+  storage: <PackageOpen className="ic ic-sm" />,
+  parsing: <FileStack className="ic ic-sm" />,
+  websearch: <Search className="ic ic-sm" />,
+}
+
+export function ModelMgmtProviderCapabilityIcon({ capability }: { capability: string }) {
+  return <span aria-hidden="true" style={{ display: 'inline-flex', flexShrink: 0 }}>{PROVIDER_CAPABILITY_ICONS[capability] ?? <Layers className="ic ic-sm" />}</span>
+}
 
 export function ModelMgmtPill({
   cls,
@@ -78,19 +96,12 @@ export function ModelMgmtCapabilityPills({
 /** 厂商能力彩色胶囊：注册表 capabilities 按 PROVIDER_CAPABILITIES 固定顺序与配色渲染，
  * 未知能力回退灰胶囊展示原值。仅输出胶囊本身，换行容器（.row.wrap）由调用方提供。 */
 export function ModelMgmtProviderCapabilityPills({ capabilities }: { capabilities: string[] }) {
-  const icons: Record<string, React.ReactNode> = {
-    llm: <Sparkles className="ic ic-sm" />,
-    embedding: <Hash className="ic ic-sm" />,
-    rerank: <SlidersHorizontal className="ic ic-sm" />,
-    vector: <Database className="ic ic-sm" />,
-    websearch: <Search className="ic ic-sm" />,
-  }
   const known = PROVIDER_CAPABILITIES.filter((p) => capabilities.includes(p.key))
   const unknown = capabilities.filter((c) => !PROVIDER_CAPABILITIES.some((p) => p.key === c))
   return (
     <>
       {known.map((p) => (
-        <ModelMgmtPill key={p.key} cls={p.cls} icon={icons[p.key]}>
+        <ModelMgmtPill key={p.key} cls={p.cls} icon={<ModelMgmtProviderCapabilityIcon capability={p.key} />}>
           {p.label}
         </ModelMgmtPill>
       ))}

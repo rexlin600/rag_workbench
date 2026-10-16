@@ -94,6 +94,28 @@ def _tcp_probe(host: str, port: int, timeout: float = _PROBE_TIMEOUT_OTHER) -> t
         return False, str(e)[:200]
 
 
+def _is_milvus_instance(row) -> bool:
+    """判断配置行是否确实代表 Milvus，而不是历史默认值造成的误标。
+
+    旧版 ``ai_vector_databases.engine_type`` 曾默认填 ``milvus``，因此不能
+    单独以该列决定是否展示 Milvus 健康状态。以当前公开的 provider/name
+    在类型目录中重新解析，并要求两者一致，避免 PostgreSQL（pgvector）被
+    错误探测为 Milvus。
+    """
+    from foundation.domains.ai_config.vector_store_registry import (
+        get_vector_store_catalog_service,
+    )
+
+    catalog = get_vector_store_catalog_service()
+    entry = catalog.get_type(str(getattr(row, "provider", "") or "")) or catalog.get_type(
+        str(getattr(row, "vector_db_name", "") or "")
+    )
+    if entry is None:
+        return False
+    expected_engine = str(entry.get("engine") or entry["type"])
+    return expected_engine == "milvus" and getattr(row, "engine_type", None) == expected_engine
+
+
 async def _milvus_addr() -> tuple[str, int] | None:
     """资源绑定改造：探测地址来自数据库连接实例（ai_vector_databases），
     不再读取 MILVUS_* 环境变量；无实例返回 None。
@@ -108,15 +130,15 @@ async def _milvus_addr() -> tuple[str, int] | None:
     from foundation.infra.database import AsyncSessionLocal
 
     async with AsyncSessionLocal() as session:
-        row = (
+        rows = (
             await session.execute(
                 select(VectorDatabase).where(
-                    VectorDatabase.engine_type == "milvus",
                     VectorDatabase.deleted_flag == False,
                     VectorDatabase.enabled == True,
                 )
             )
-        ).scalars().first()
+        ).scalars().all()
+        row = next((item for item in rows if _is_milvus_instance(item)), None)
         if row is None:
             return None
         cfg = row.connection_config or {}

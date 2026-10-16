@@ -3,16 +3,18 @@
  * ai_media_model_configs：model_kind ∈ vision|asr，作为知识库媒体配置
  * （knowledge_base_media_configs）的直接绑定目标；API Key 经凭据库托管。
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
   useCreateMediaModel,
+  useListProviderOptions,
   useUpdateMediaModel,
 } from '@/api/generated/model-management/model-management'
 import type { MediaModelView } from '@/api/generated/model'
 import { ModelMgmtDrawer } from '@/features/model-management/components/ModelMgmtOverlay'
 import { ModelMgmtCredentialSelect } from '@/features/model-management/components/ModelMgmtCredentialSelect'
+import { ProviderIconSelect } from '@/features/model-management/components/ModelMgmtProviderIcon'
 
 const KIND_OPTIONS = [
   { value: 'vision', label: '视觉理解（VLM）' },
@@ -31,6 +33,7 @@ export function MediaModelDrawer({
   const queryClient = useQueryClient()
   const create = useCreateMediaModel()
   const update = useUpdateMediaModel()
+  const providerOptionsQuery = useListProviderOptions()
 
   const [provider, setProvider] = useState('')
   const [providerDisplay, setProviderDisplay] = useState('')
@@ -39,6 +42,11 @@ export function MediaModelDrawer({
   const [modelKind, setModelKind] = useState<'vision' | 'asr'>('vision')
   const [baseUrl, setBaseUrl] = useState('')
   const [credentialId, setCredentialId] = useState<number | null>(null)
+  const compatibleProviders = useMemo(() => {
+    const data: unknown = providerOptionsQuery.data?.data
+    const options = Array.isArray(data) ? data : []
+    return options.filter((option) => (option.capabilities as string[] | undefined)?.includes(modelKind))
+  }, [modelKind, providerOptionsQuery.data])
 
   useEffect(() => {
     if (!open) return
@@ -135,14 +143,26 @@ export function MediaModelDrawer({
       <div className="form-grid" style={{ marginBottom: 14 }}>
         <div>
           <span className="label">
-            提供方标识 <span className="req">*</span>
+            提供方 <span className="req">*</span>
           </span>
-          <input
-            className="input mono"
-            placeholder="如 dashscope"
+          <ProviderIconSelect
+            ariaLabel="媒体模型提供方"
+            disabled={!!editing}
             value={provider}
-            onChange={(e) => setProvider(e.target.value)}
+            placeholder="选择支持该媒体能力的厂商…"
+            options={compatibleProviders.map((option) => ({
+              value: option.value,
+              label: option.label || option.value,
+              iconUrl: option.icon_url || null,
+            }))}
+            onValueChange={(value) => {
+              const option = compatibleProviders.find((item) => item.value === value)
+              setProvider(value)
+              setProviderDisplay(option?.label || value)
+              setCredentialId(null)
+            }}
           />
+          <span className="help">厂商按“{modelKind === 'vision' ? '视觉理解' : '语音识别'}”能力过滤。</span>
         </div>
         <div>
           <span className="label">提供方展示名</span>
@@ -186,7 +206,7 @@ export function MediaModelDrawer({
       <div className="field">
         <span className="label">绑定凭据</span>
         <ModelMgmtCredentialSelect
-          kind="llm"
+          kind={modelKind}
           provider={provider.trim()}
           value={credentialId}
           onChange={setCredentialId}

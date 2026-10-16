@@ -1,6 +1,6 @@
 /**
  * 文件存储 Tab（数据与扩展 · 数据存储）：存储实例列表 + 启停/删除 + 编辑抽屉入口。
- * 内置本地磁盘实例不提供删除；同一存储类型可注册多个实例。
+ * 内置本地磁盘实例不可停用或删除；同一存储类型可注册多个实例。
  */
 import { Pencil, Plus, Power, Search, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
@@ -28,6 +28,11 @@ function connSummary(config: Record<string, unknown> | undefined): string {
   const region = config.region
   if (typeof bucket === 'string' && bucket) return region ? `${bucket} (${region})` : String(bucket)
   return ''
+}
+
+/** 存储类型的内部标识只用于接口与筛选值，界面使用可读名称。 */
+function storageTypeLabel(type: string): string {
+  return type === 'local' ? '本地磁盘' : type
 }
 
 export function FileStorageTab({
@@ -64,7 +69,10 @@ export function FileStorageTab({
             ariaLabel="存储类型筛选"
             value={type}
             onValueChange={setType}
-            options={[{ value: 'all', label: '全部类型', iconProvider: null }, ...types.map((t) => ({ value: t, label: t }))]}
+            options={[
+              { value: 'all', label: '全部类型', iconProvider: null, noValueHint: true },
+              ...types.map((t) => ({ value: t, label: storageTypeLabel(t), noValueHint: true })),
+            ]}
           />
         </div>
         <span className="spacer" />
@@ -97,7 +105,7 @@ export function FileStorageTab({
                   <div className="cell-sub mono truncate" style={{ maxWidth: 230 }}>{r.storage_name}</div>
                 </td>
                 <td>
-                  <span className="badge neutral mono">{r.storage_type}</span>
+                  <span className="badge neutral">{storageTypeLabel(r.storage_type)}</span>
                 </td>
                 <td className="mono truncate" style={{ maxWidth: 230 }}>
                   {connSummary(r.connection_config) || '—'}
@@ -109,23 +117,25 @@ export function FileStorageTab({
                 <td>
                   <div className="row wrap" style={{ gap: 8 }}>
                     <OpLink title="编辑" icon={<Pencil className="ic ic-sm" />} label="编辑" onClick={() => onOpenDrawer(r)} />
-                    <OpLink
-                      title={r.enabled === false ? '启用' : '停用'}
-                      icon={<Power className="ic ic-sm" />}
-                      label={r.enabled === false ? '启用' : '停用'}
-                      disabled={setEnabled.isPending}
-                      onClick={() =>
-                        setEnabled.mutate(
-                          { id: r.id, data: { enabled: r.enabled === false } },
-                          {
-                            onSuccess: () => {
-                              toast.success(`已${r.enabled === false ? '启用' : '停用'}：${r.storage_name}`)
-                              void queryClient.invalidateQueries({ queryKey: ['/api/v1/file-storages'] })
+                    {r.is_builtin ? null : (
+                      <OpLink
+                        title={r.enabled === false ? '启用' : '停用'}
+                        icon={<Power className="ic ic-sm" />}
+                        label={r.enabled === false ? '启用' : '停用'}
+                        disabled={setEnabled.isPending}
+                        onClick={() =>
+                          setEnabled.mutate(
+                            { id: r.id, data: { enabled: r.enabled === false } },
+                            {
+                              onSuccess: () => {
+                                toast.success(`已${r.enabled === false ? '启用' : '停用'}：${r.storage_name}`)
+                                void queryClient.invalidateQueries({ queryKey: ['/api/v1/file-storages'] })
+                              },
                             },
-                          },
-                        )
-                      }
-                    />
+                          )
+                        }
+                      />
+                    )}
                     {r.is_builtin ? null : (
                       <OpLink
                         danger

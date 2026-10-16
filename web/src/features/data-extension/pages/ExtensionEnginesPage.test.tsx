@@ -56,9 +56,9 @@ const parsingTypes = [
     connection_fields: [],
   },
   {
-    type: 'paddleocr_vl',
-    display_name: 'PaddleOCR-VL',
-    description: 'PaddleOCR-VL 版面解析服务',
+    type: 'cloud_http',
+    display_name: '云厂商解析服务',
+    description: '通用 HTTP 文档解析服务（阿里云/腾讯云等文档智能）',
     connection_fields: [],
   },
 ]
@@ -135,7 +135,7 @@ describe('ExtensionEnginesPage', () => {
     expect(screen.getByText('全部启用 · 1 个解析方式')).toBeInTheDocument()
     expect(screen.getByText('MinerU')).toBeInTheDocument()
     expect(screen.getByText('0/1 启用')).toBeInTheDocument()
-    expect(screen.getByText('PaddleOCR-VL')).toBeInTheDocument()
+    expect(screen.getByText('云厂商解析服务')).toBeInTheDocument()
     expect(screen.getByText('未注册')).toBeInTheDocument()
   })
 
@@ -159,10 +159,10 @@ describe('ExtensionEnginesPage', () => {
 
   it('解析引擎 Tab：未注册类型详情给注册引导空态', () => {
     renderPage('/data/engines/parsing')
-    fireEvent.click(screen.getByText('PaddleOCR-VL'))
+    fireEvent.click(screen.getByText('云厂商解析服务'))
     expect(screen.getByText('尚未注册实例')).toBeInTheDocument()
     // 工具栏与空态各有一个注册入口
-    expect(screen.getAllByRole('button', { name: '注册PaddleOCR-VL实例' }).length).toBe(2)
+    expect(screen.getAllByRole('button', { name: '注册云厂商解析服务实例' }).length).toBe(2)
   })
 
   it('网络搜索 Tab：服务行展示供应商/地区/状态', () => {

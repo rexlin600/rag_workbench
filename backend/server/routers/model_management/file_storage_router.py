@@ -22,8 +22,12 @@ from foundation.domains.ai_config.file_storage_registry import (
 from foundation.domains.ai_config.file_storage_registry import (
     probes as _fs_probes,
 )
+from foundation.domains.ai_config.file_storage_registry.catalog import REMOVED_TYPES
 from foundation.domains.ai_config.services.file_storage_crud_service import (
     FileStorageCRUDService,
+)
+from foundation.domains.ai_config.services.credential_binding import (
+    IncompatibleCredentialError,
 )
 from foundation.infra.database import get_session
 from server.bootstrap.errors import conflict, invalid_request, not_found
@@ -136,6 +140,11 @@ async def test_file_storage_connection_endpoint(
     if catalog.get_type(data.type) is None:
         raise invalid_request(f"不支持的文件存储类型: {data.type}，请从类型目录选择")
     svc = FileStorageCRUDService(session)
+    try:
+        await svc.validate_test_credential(data.type, data.credential_id)
+    except IncompatibleCredentialError as exc:
+        # 探测接口的业务失败使用 ok=false，避免前端把可预期的未绑定凭据显示为系统异常。
+        return ConnectionTestResult(ok=False, message=str(exc), latency_ms=0)
     started = time.perf_counter()
     params = svc.test_connection_params(data.type, data.parameters, data.credential_id)
     ok, message = _fs_probes.test_file_storage_connection(data.type, params)
@@ -155,8 +164,10 @@ async def list_file_storages(
 ):
     svc = FileStorageCRUDService(session)
     rows = sort_orm_rows(await svc.list_all(storage_type=storage_type), paging.sort_specs)
-    total = len(rows)
-    items = [_view(r) for r in rows[paging.offset : paging.offset + paging.size]]
+    # 已剔除类型（kodo）的历史行不再展示；数据保留，仅可删除
+    kept = [r for r in rows if str(r.storage_type or "").lower() not in REMOVED_TYPES]
+    total = len(kept)
+    items = [_view(r) for r in kept[paging.offset : paging.offset + paging.size]]
     return FileStoragePage(items=items, total=total, page=paging.page, size=paging.size)
 
 
@@ -168,6 +179,8 @@ async def create_file_storage(
     session: AsyncSession = Depends(get_session),
 ):
     catalog = get_file_storage_catalog_service()
+    if catalog.is_removed_type(data.storage_type):
+        raise invalid_request("该文件存储类型已停止支持")
     if catalog.get_type(data.storage_type) is None:
         raise invalid_request(
             f"不支持的文件存储类型: {data.storage_type}，请从类型目录选择"
@@ -226,7 +239,10 @@ async def set_file_storage_status(
     session: AsyncSession = Depends(get_session),
 ):
     svc = FileStorageCRUDService(session)
-    row = await svc.toggle_enable(storage_id, data.enabled)
+    try:
+        row = await svc.toggle_enable(storage_id, data.enabled)
+    except ValueError as exc:
+        raise invalid_request(str(exc)) from exc
     if not row:
         raise not_found("文件存储实例", storage_id)
     return _view(row)

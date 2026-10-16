@@ -8,7 +8,7 @@
  * 尺寸/底衬全部内联：组件在 .mm 作用域之外（工作台/系统/评估）也要正确显小号；
  * 浅色圆角底片保证 currentColor 单色图标（openai/zhipu 等）在暗色主题下可见。
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronDown } from 'lucide-react'
 import { providerBrand, providerIconUrl } from '../lib/catalog'
@@ -79,6 +79,8 @@ export interface ProviderSelectOption {
   iconProvider?: string | null
   /** 覆盖图标地址（默认按 iconProvider 走后端 icon 接口） */
   iconUrl?: string | null
+  /** 非厂商实体（如场景）的受控图标；优先于厂商标识图。 */
+  icon?: ReactNode
   /** 行内不附注标识原文（内部键/能力键等对用户无意义的 value） */
   noValueHint?: boolean
 }
@@ -146,7 +148,7 @@ export function ProviderIconSelect({
  * 恢复与 focusin/pointerdown 截停）。宿主弹窗不得携带常驻 transform（transform 祖先
  * 会成为 fixed 后代的包含块，致视口定位整体偏移），ModelMgmtDialog 居中已改 margin 方案。
  * 选项行带厂商标识图标；value 与 label 不同且非纯数字（内部 id 不给用户看）时
- * 附注标识原文。
+ * 附注标识原文；厂商选择默认隐藏内部 provider slug。
  */
 export function ProviderCombobox({
   options,
@@ -162,6 +164,7 @@ export function ProviderCombobox({
   emptyHint,
   topContent,
   footerContent,
+  showValueHint = !/(厂商|提供方|供应商)/.test(ariaLabel ?? ''),
 }: {
   options: ProviderSelectOption[]
   value: string
@@ -180,6 +183,8 @@ export function ProviderCombobox({
   topContent?: React.ReactNode
   /** 弹层底部附加内容（如「手动输入」入口） */
   footerContent?: React.ReactNode
+  /** 是否展示内部标识副标题；厂商选择默认隐藏 provider slug。 */
+  showValueHint?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -324,13 +329,13 @@ export function ProviderCombobox({
       >
         {selected ? (
           <span className="row" style={{ minWidth: 0, gap: 8 }}>
-            {selected.iconProvider !== null && (
+            {selected.icon ?? (selected.iconProvider !== null && (
               <ModelMgmtProviderIcon
                 provider={selected.iconProvider ?? selected.value}
                 iconUrl={selected.iconUrl}
                 size="sm"
               />
-            )}
+            ))}
             <span className="truncate">{selected.label}</span>
           </span>
         ) : (
@@ -392,17 +397,18 @@ export function ProviderCombobox({
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => choose(o.value)}
                 >
-                  {o.iconProvider !== null && (
+                  {o.icon ?? (o.iconProvider !== null && (
                     <ModelMgmtProviderIcon
                       provider={o.iconProvider ?? o.value}
                       iconUrl={o.iconUrl}
                       size="xs"
                     />
-                  )}
+                  ))}
                   <span className="truncate">{o.label}</span>
-                  {/* 附注标识原文辅助区分同名厂商;纯数字为内部 id、label 已含标识原文、
-                      筛选哨兵值（all）、显式 noValueHint 不展示 */}
-                  {o.value !== o.label
+                  {/* 附注标识原文辅助区分同名实体；厂商选择、纯数字内部 id、label 已含
+                      标识原文、筛选哨兵值（all）及显式 noValueHint 均不展示。 */}
+                  {showValueHint
+                    && o.value !== o.label
                     && !o.noValueHint
                     && o.value !== 'all'
                     && !/^\d+$/.test(o.value)

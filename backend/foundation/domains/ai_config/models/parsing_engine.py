@@ -40,7 +40,7 @@ class ParsingEngine(SQLModel, table=True):
     engine_type: str = Field(
         max_length=32,
         sa_column=Column(String(32), nullable=False, index=True),
-        description="引擎类型（builtin/mineru/paddleocr_vl/opendataloader/cloud_http）",
+        description="引擎类型（builtin/mineru/cloud_http）",
     )
     engine_name: str = Field(
         max_length=128, description="实例唯一名称（内置行 = loader_id，同类型内唯一）"

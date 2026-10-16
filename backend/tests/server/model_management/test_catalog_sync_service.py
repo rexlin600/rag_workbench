@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from sqlalchemy import select, text
 
@@ -69,10 +71,20 @@ async def test_profiles_sorted_by_provider_name_and_display_names(db_session):
     }
     assert EXCLUDED_PROVIDERS.isdisjoint(rows)
     assert rows["generic"].display_name == GENERIC_DISPLAY_NAME
-    assert rows["aliyun"].display_name == "阿里云 DashScope"
-    assert rows["zhipu"].display_name == "智谱 BigModel"
+    assert rows["aliyun"].display_name == "阿里云百炼"
+    assert rows["zhipu"].display_name == "智谱"
+    assert rows["deepseek"].display_name == "DeepSeek"
+    assert rows["milvus"].display_name == "Milvus"
+    assert rows["tavily"].display_name == "Tavily"
     assert rows["openai"].display_name == "OpenAI"
     assert rows["anthropic"].display_name == "Anthropic"
+    # 所有同步档案的展示名禁止混合中文与拉丁字母；中文/英文品牌任选其一。
+    assert not [
+        row.display_name
+        for row in rows.values()
+        if re.search(r"[\u4e00-\u9fff]", row.display_name or "")
+        and re.search(r"[A-Za-z]", row.display_name or "")
+    ]
 
 
 async def test_sync_idempotent_no_duplicates(db_session):
@@ -210,7 +222,7 @@ async def test_ensure_seeded_aligns_legacy_profiles(db_session):
     active = {pid for pid, row in rows.items() if row.status == "active"}
     assert active == set(_builtin_provider_ids())
     assert rows["azure_openai"].status == "deprecated"  # 存量行保留、标弃用
-    assert rows["aliyun"].display_name == "阿里云 DashScope"
+    assert rows["aliyun"].display_name == "阿里云百炼"
     assert rows["generic"].display_name == GENERIC_DISPLAY_NAME
 
     legacy_model = (

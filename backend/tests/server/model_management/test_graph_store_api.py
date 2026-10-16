@@ -86,21 +86,29 @@ async def test_list_types_contains_bolt_engines(client):
     resp = await client.get("/graph-stores/types")
     assert resp.status_code == 200, resp.text
     entries = {item["type"]: item for item in resp.json()}
-    assert {"neo4j", "memgraph", "falkordb", "nebula"} == set(entries)
+    assert {"neo4j"} == set(entries)
     assert entries["neo4j"]["runtime_ready"] is True
-    assert entries["memgraph"]["runtime_ready"] is True
 
 
 async def test_create_with_engine_type(client):
     created = (
         await client.post(
             "/graph-stores",
-            json={**GS_PAYLOAD, "name": "memgraph-main", "engine_type": "memgraph"},
+            json={**GS_PAYLOAD, "name": "neo4j-main", "engine_type": "neo4j"},
         )
     ).json()
-    assert created["engine_type"] == "memgraph"
+    assert created["engine_type"] == "neo4j"
     got = (await client.get(f"/graph-stores/{created['id']}")).json()
-    assert got["engine_type"] == "memgraph"
+    assert got["engine_type"] == "neo4j"
+
+
+async def test_create_removed_engine_type_422(client):
+    resp = await client.post(
+        "/graph-stores",
+        json={**GS_PAYLOAD, "engine_type": "memgraph"},
+    )
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "invalid_request"
 
 
 async def test_create_unknown_engine_type_422(client):

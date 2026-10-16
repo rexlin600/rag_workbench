@@ -141,7 +141,4 @@ def test_file_storage_connection(
         if not region or not bucket:
             return False, "缺少 Region 或 Bucket"
         return _http_probe(f"https://{bucket}.cos.{region}.myqcloud.com")
-    if storage_type == "kodo":
-        endpoint = (params.get("endpoint") or "https://upload.qiniup.com").strip()
-        return _http_probe(endpoint.rstrip("/"))
     return False, f"不支持的文件存储类型: {storage_type}"

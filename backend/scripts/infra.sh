@@ -103,28 +103,6 @@ export_compose_env() {
     export REDIS_PORT="$(read_env_var REDIS_PORT 6379)"
     export REDIS_PASSWORD="$(read_env_var REDIS_PASSWORD "")"
 
-    export NEO4J_URI="$(read_env_var NEO4J_URI bolt://localhost:7687)"
-    export NEO4J_USER="$(read_env_var NEO4J_USER neo4j)"
-    export NEO4J_PASSWORD="$(read_env_var NEO4J_PASSWORD "")"
-    export NEO4J_DATABASE="$(read_env_var NEO4J_DATABASE neo4j)"
-
-    # Neo4j 认证配置：若配置了密码则开启认证，否则默认 none（免密，对应代码中 auth=None 逻辑）
-    local env_neo4j_auth
-    env_neo4j_auth="$(read_env_var NEO4J_AUTH "")"
-    if [[ -n "$env_neo4j_auth" ]]; then
-        export NEO4J_AUTH="$env_neo4j_auth"
-    elif [[ -n "$NEO4J_PASSWORD" ]]; then
-        # Neo4j 官方容器要求 NEO4J_AUTH 使用 username/password 格式。
-        export NEO4J_AUTH="${NEO4J_USER}/${NEO4J_PASSWORD}"
-    else
-        export NEO4J_AUTH="none"
-    fi
-
-    export MILVUS_PORT="$(read_env_var MILVUS_PORT 19530)"
-    export MILVUS_USER="$(read_env_var MILVUS_USER "")"
-    export MILVUS_PASSWORD="$(read_env_var MILVUS_PASSWORD "")"
-    export MILVUS_DB_NAME="$(read_env_var MILVUS_DB_NAME default)"
-
     export MINIO_ACCESS_KEY="$(read_env_var MINIO_ACCESS_KEY minioadmin)"
     export MINIO_SECRET_KEY="$(read_env_var MINIO_SECRET_KEY minioadmin)"
     export MINIO_CONSOLE_PORT="$(read_env_var MINIO_CONSOLE_PORT 9001)"
@@ -152,7 +130,7 @@ preflight_check() {
     check_port_conflict "$REDIS_PORT" "Redis"
     check_port_conflict "7474" "Neo4j HTTP"
     check_port_conflict "7687" "Neo4j Bolt"
-    check_port_conflict "$MILVUS_PORT" "Milvus"
+    check_port_conflict "19530" "Milvus"
     check_port_conflict "9001" "MinIO Console"
     check_port_conflict "$ATTU_PORT" "Attu (Milvus Web GUI)"
 }
@@ -336,9 +314,9 @@ print_summary() {
     printf " %-14s | %-20s | %-16s | %-20s\n" \
         "Redis" "localhost:${REDIS_PORT}" "${REDIS_PASSWORD:-[无密码]}" "DB: 0"
     printf " %-14s | %-20s | %-16s | %-20s\n" \
-        "Neo4j" "localhost:7687 (bolt)" "${NEO4J_USER} / ${NEO4J_PASSWORD:-[免密]}" "http://localhost:7474"
+        "Neo4j" "localhost:7687 (bolt)" "容器免认证" "http://localhost:7474"
     printf " %-14s | %-20s | %-16s | %-20s\n" \
-        "Milvus" "localhost:${MILVUS_PORT}" "${MILVUS_USER:-[默认无凭据]}" "Metrics: http://localhost:9091"
+        "Milvus" "localhost:19530" "默认无凭据" "Metrics: http://localhost:9091"
     printf " %-14s | %-20s | %-16s | %-20s\n" \
         "MinIO (Milvus)" "localhost:9000 (s3)" "${MINIO_ACCESS_KEY} / ***" "http://localhost:${MINIO_CONSOLE_PORT}"
     printf " %-14s | %-20s | %-16s | %-20s\n" \

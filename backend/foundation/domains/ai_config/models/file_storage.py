@@ -36,7 +36,7 @@ class FileStorage(SQLModel, table=True):
     storage_type: str = Field(
         max_length=32,
         sa_column=Column(String(32), nullable=False, index=True),
-        description="存储类型（local/minio/s3/oss/cos/kodo，见 file_storage_registry 目录）",
+        description="存储类型（local/minio/s3/oss/cos，见 file_storage_registry 目录）",
     )
     storage_name: str = Field(
         max_length=128, description="实例唯一名称（同类型内唯一，如 生产文档桶）"

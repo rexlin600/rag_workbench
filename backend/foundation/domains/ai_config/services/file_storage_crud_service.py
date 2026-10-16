@@ -2,7 +2,7 @@
 
 敏感参数切分：connection_config 中出现类型目录标记 ``sensitive`` 的字段
 （AccessKey/SecretKey/API Key）一律剥离，敏感参数经 ``credential_id``
-托管到凭据库；内置本地磁盘实例不可删除。
+托管到凭据库；内置本地磁盘实例不可停用或删除。
 """
 
 import logging
@@ -17,6 +17,10 @@ from foundation.domains.ai_config.file_storage_registry.probes import (
 from foundation.domains.ai_config.models.file_storage import FileStorage
 from foundation.domains.ai_config.repository.file_storage import (
     FileStorageRepository,
+)
+from foundation.domains.ai_config.services.credential_binding import (
+    IncompatibleCredentialError,
+    validate_credential_binding,
 )
 
 logger = logging.getLogger(__name__)
@@ -33,6 +37,18 @@ class FileStorageCRUDService:
         sensitive = get_file_storage_catalog_service().sensitive_field_names(storage_type)
         return {k: v for k, v in (connection_config or {}).items() if k not in sensitive}
 
+    @staticmethod
+    def _require_catalog_credential(
+        storage_type: str | None, credential_id: int | None
+    ) -> None:
+        """以类型目录为准强制云厂商凭据，不能依赖同步档案是否已经灌入。"""
+        entry = get_file_storage_catalog_service().get_type(storage_type)
+        if entry and entry.get("requires_credential") and not credential_id:
+            raise IncompatibleCredentialError(
+                f"{entry['display_name']} 需要访问凭据，"
+                "请先到凭据库建档并绑定 AccessKey / SecretKey"
+            )
+
     async def list_all(self, storage_type: str | None = None) -> list[FileStorage]:
         return await self.repo.list_by_type(storage_type)
 
@@ -47,6 +63,10 @@ class FileStorageCRUDService:
         data["storage_type"] = storage_type
         data["connection_config"] = self._strip_sensitive(
             storage_type, data.get("connection_config")
+        )
+        self._require_catalog_credential(storage_type, data.get("credential_id"))
+        await validate_credential_binding(
+            self.session, "storage", data.get("credential_id"), storage_type
         )
         row = FileStorage(**data)
         return await self.repo.add(row)
@@ -65,6 +85,15 @@ class FileStorageCRUDService:
             data["connection_config"] = self._strip_sensitive(
                 data.get("storage_type") or row.storage_type, data.get("connection_config")
             )
+        effective_type = data.get("storage_type") or row.storage_type
+        effective_credential_id = data.get("credential_id", row.credential_id)
+        self._require_catalog_credential(effective_type, effective_credential_id)
+        await validate_credential_binding(
+            self.session,
+            "storage",
+            effective_credential_id,
+            effective_type,
+        )
         if row.is_builtin:
             # 内置本地磁盘实例：类型/名称/内置标识不可改
             data.pop("storage_type", None)
@@ -79,6 +108,8 @@ class FileStorageCRUDService:
         row = await self.repo.get_by_id(storage_id)
         if not row:
             return None
+        if row.is_builtin and not enabled:
+            raise ValueError("内置默认文件存储（本地存储）不可停用")
         row.enabled = enabled
         return await self.repo.save(row)
 
@@ -136,3 +167,12 @@ class FileStorageCRUDService:
         merged = self._strip_sensitive(storage_type, connection_config)
         merged.update(self._credential_params(credential_id))
         return merged
+
+    async def validate_test_credential(
+        self, storage_type: str, credential_id: int | None
+    ) -> None:
+        """云存储探测前校验凭据，禁止匿名 HTTP 可达性被误报为连接成功。"""
+        self._require_catalog_credential(storage_type, credential_id)
+        await validate_credential_binding(
+            self.session, "storage", credential_id, storage_type
+        )

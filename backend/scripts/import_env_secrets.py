@@ -79,41 +79,12 @@ async def main(dry_run: bool) -> int:
         if not dry_run:
             await session.commit()
 
-    # NEO4J_* → ai_graph_stores（M3）
-    neo4j_uri = os.environ.get("NEO4J_URI", "").strip()
-    neo4j_user = os.environ.get("NEO4J_USER", "").strip()
-    neo4j_password = os.environ.get("NEO4J_PASSWORD", "").strip()
-    neo4j_database = os.environ.get("NEO4J_DATABASE", "").strip() or None
-    graph_store_done = False
-    if neo4j_uri:
-        async with AsyncSessionLocal() as session:
-            exists = (
-                await session.execute(text("SELECT 1 FROM public.ai_graph_stores LIMIT 1"))
-            ).fetchone()
-            if not exists:
-                if not dry_run:
-                    await session.execute(
-                        text(
-                            'INSERT INTO public.ai_graph_stores (name, uri, "user", password_cipher, database, is_default, deleted_flag) '
-                            "VALUES ('default', :uri, :user, :cipher, :database, true, false)"
-                        ),
-                        {
-                            "uri": neo4j_uri,
-                            "user": neo4j_user or None,
-                            "cipher": encrypt_secret(neo4j_password) if neo4j_password else None,
-                            "database": neo4j_database,
-                        },
-                    )
-                    await session.commit()
-                graph_store_done = True
-
     mode = "[dry-run] " if dry_run else ""
     print(f"{mode}回填密文配置行: {backfilled}")
     if missing_env:
         print(f"{mode}环境变量缺失（跳过，不算失败）: {len(missing_env)} 行")
         for table, rid, env_name in missing_env[:20]:
             print(f"  - {table}#{rid} 缺 {env_name}")
-    print(f"{mode}ai_graph_stores 种子: {'写入' if graph_store_done else '跳过（无 NEO4J_URI 或已存在）'}")
     return 0
 
 

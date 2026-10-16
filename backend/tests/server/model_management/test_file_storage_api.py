@@ -20,7 +20,7 @@ async def test_list_types_contains_local_and_object_stores(client):
     resp = await client.get("/file-storages/types")
     assert resp.status_code == 200, resp.text
     types = {item["type"] for item in resp.json()}
-    assert {"local", "minio", "s3", "oss", "cos", "kodo"} <= types
+    assert {"local", "minio", "s3", "oss", "cos"} == types
     local = next(t for t in resp.json() if t["type"] == "local")
     assert local["builtin"] is True
     assert [f["name"] for f in local["connection_fields"]] == ["root_path"]
@@ -93,8 +93,49 @@ async def test_builtin_local_instance_not_deletable(client, db_session):
     assert "不可删除" in resp.json()["message"]
 
 
+async def test_builtin_local_instance_not_disableable(client, db_session):
+    db_session.add(
+        FileStorage(
+            storage_type="local",
+            storage_name="local-default",
+            display_name="本地存储",
+            is_builtin=True,
+            enabled=True,
+        )
+    )
+    await db_session.commit()
+    row = (await client.get("/file-storages")).json()["items"][0]
+    resp = await client.patch(f"/file-storages/{row['id']}/status", json={"enabled": False})
+    assert resp.status_code == 422
+    assert "不可停用" in resp.json()["message"]
+
+
 async def test_connection_test_unknown_type_422(client):
     resp = await client.post(
         "/file-storages/connection-tests", json={"type": "hdfs", "parameters": {}}
     )
     assert resp.status_code == 422
+
+
+async def test_cloud_connection_test_requires_bound_credential(client, monkeypatch):
+    """OSS 的匿名 HTTP 响应不能被标记为完成了连接测试。"""
+    from foundation.domains.ai_config.file_storage_registry import probes
+
+    def _unexpected_probe(*_args, **_kwargs):
+        raise AssertionError("缺少凭据时不应执行网络探测")
+
+    monkeypatch.setattr(probes, "test_file_storage_connection", _unexpected_probe)
+    resp = await client.post(
+        "/file-storages/connection-tests",
+        json={
+            "type": "oss",
+            "parameters": {
+                "endpoint": "https://oss-cn-hangzhou.aliyuncs.com",
+                "bucket": "docs",
+            },
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is False
+    assert "需要访问凭据" in body["message"]

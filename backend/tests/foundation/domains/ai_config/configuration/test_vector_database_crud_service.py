@@ -68,6 +68,29 @@ class TestVectorDatabaseCRUDService:
         mock_session.add.assert_called_once()
         mock_session.commit.assert_awaited_once()
 
+    async def test_create_derives_engine_and_connection_config(self, mock_session):
+        """运行时引擎不得依赖 ORM 的历史 Milvus 默认值。"""
+        service = VectorDatabaseCRUDService(mock_session)
+        data = {
+            "provider": "postgresql",
+            "provider_display_name": "PostgreSQL",
+            "vector_db_name": "postgresql",
+            "vector_db_display_name": "默认向量库",
+            "parameters": [
+                {"name": "host", "value": "pg.internal"},
+                {"name": "port", "value": "5432"},
+                {"name": "dimension", "value": "768"},
+            ],
+            "enable": True,
+        }
+
+        await service.create(data)
+
+        created = mock_session.add.call_args.args[0]
+        assert created.engine_type == "pgvector"
+        assert created.enabled is True
+        assert created.connection_config == {"host": "pg.internal", "port": 5432}
+
     async def test_get_by_id_found(self, mock_session):
         service = VectorDatabaseCRUDService(mock_session)
         expected = _make_db()
@@ -163,6 +186,7 @@ class TestVectorDatabaseCRUDService:
         result = await service.toggle_enable(1, False)
         assert result is existing
         assert existing.enable is False
+        assert existing.enabled is False
 
     async def test_toggle_enable_not_found_returns_none(self, mock_session):
         service = VectorDatabaseCRUDService(mock_session)

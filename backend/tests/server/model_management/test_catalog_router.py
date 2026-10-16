@@ -70,13 +70,26 @@ async def test_provider_display_names(client):
     assert resp.status_code == 200
     by_value = {p["value"]: p for p in resp.json()}
     assert by_value[GENERIC_PROVIDER]["label"] == GENERIC_DISPLAY_NAME
-    # 国内厂商：zh-CN 中文译名
-    assert by_value["aliyun"]["label"] == "阿里云 DashScope"
-    assert by_value["zhipu"]["label"] == "智谱 BigModel"
-    assert by_value["volcengine"]["label"] == "火山引擎 Volcengine"
+    # 国内厂商：zh-CN 中文译名（PROVIDER_DISPLAY_NAMES 规范名）
+    assert by_value["aliyun"]["label"] == "阿里云百炼"
+    assert by_value["zhipu"]["label"] == "智谱"
+    assert by_value["volcengine"]["label"] == "火山引擎"
     # 国外厂商：保留英文
     assert by_value["openai"]["label"] == "OpenAI"
     assert by_value["anthropic"]["label"] == "Anthropic"
+
+
+async def test_provider_lists_put_generic_last(client):
+    """下拉排序口径：自定义（generic）固定置底，其余厂商按名称字母序。"""
+    providers = (await client.get("/models/providers")).json()
+    values = [p["value"] for p in providers]
+    assert values[-1] == GENERIC_PROVIDER
+    assert values[:-1] == sorted(values[:-1])
+
+    options = (await client.get("/models/providers/options")).json()
+    option_values = [o["value"] for o in options]
+    assert option_values[-1] == GENERIC_PROVIDER
+    assert option_values[:-1] == sorted(option_values[:-1])
 
 
 async def test_list_models_first_seed_and_pagination(client):
@@ -232,6 +245,19 @@ async def test_provider_icon_rejects_unsafe_id(client):
         assert resp.status_code >= 400, bad
 
 
+async def test_infrastructure_provider_icons_use_managed_category_assets(client):
+    """没有专属品牌文件的基础设施厂商按能力返回类别图标，而非 generic。"""
+    for provider, marker in {
+        "qdrant": "7C3AED",  # vector.svg
+        "neo4j": "0F766E",  # graph.svg
+        "minio": "B45309",  # storage.svg
+        "mineru": "2563EB",  # parsing.svg
+    }.items():
+        response = await client.get(f"/models/providers/{provider}/icon")
+        assert response.status_code == 200
+        assert marker in response.text
+
+
 async def test_provider_options_credential_test_flags(client):
     """厂商选项带凭据可测试性：模型厂商可测；向量库可测但需 Endpoint；
     联网搜索厂商不可测并给出原因（前端据此屏蔽测试按钮 + 悬浮提示）。"""
@@ -259,3 +285,23 @@ async def test_provider_options_credential_test_flags(client):
     pgvector = options["pgvector"]
     assert pgvector["credential_test_supported"] is True
     assert pgvector["credential_test_requires_endpoint"] is False
+
+
+async def test_provider_options_cover_all_configuration_scenes(client):
+    """场景筛选的底稿覆盖模型、媒体、基础设施与解析服务。"""
+    expected = {
+        "llm": "openai",
+        "embedding": "openai",
+        "rerank": "jina",
+        "vision": "aliyun",
+        "asr": "openai",
+        "vector": "milvus",
+        "graph": "neo4j",
+        "storage": "minio",
+        "parsing": "mineru",
+        "websearch": "tavily",
+    }
+    for capability, provider in expected.items():
+        response = await client.get("/models/providers/options", params={"capability": capability})
+        assert response.status_code == 200
+        assert provider in {item["value"] for item in response.json()}, capability

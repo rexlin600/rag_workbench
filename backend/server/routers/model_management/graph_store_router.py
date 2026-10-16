@@ -1,8 +1,8 @@
 """图数据库连接管理路由（数据与扩展 · 数据存储 → 图数据库 · /graph-stores）。
 
 ai_graph_stores CRUD + 类型目录 + 连通测试；密码仅回掩码。
-engine_type 经 graph_store_registry 类型目录校验（neo4j / memgraph 已适配
-构图引擎；falkordb / nebula 支持注册与连通测试）。
+engine_type 经 graph_store_registry 类型目录校验（仅 neo4j；memgraph /
+falkordb / nebula 已剔除，存量行列表过滤、创建拒绝）。
 """
 
 import logging
@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from foundation.domains.ai_config.graph_store_registry import (
     get_graph_store_catalog_service,
 )
+from foundation.domains.ai_config.graph_store_registry.catalog import REMOVED_TYPES
 from foundation.domains.ai_config.services.graph_store_crud_service import (
     GraphStoreCRUDService,
 )
@@ -90,8 +91,7 @@ def _view(store) -> GraphStoreView:
 async def list_graph_store_types():
     """返回类型目录：type / display_name / connection_fields。
 
-    neo4j 与 memgraph（Bolt 兼容）已适配构图引擎；falkordb / nebula
-    当前支持注册与连接测试，专用适配器按 roadmap 接入。
+    仅 neo4j；memgraph / falkordb / nebula 已从支持范围剔除。
     """
     catalog = get_graph_store_catalog_service()
     return [GraphStoreType.model_validate(t) for t in catalog.list_types()]
@@ -105,8 +105,10 @@ async def list_graph_stores(
 ):
     svc = GraphStoreCRUDService(session)
     rows = sort_orm_rows(await svc.list_all(), paging.sort_specs)
-    total = len(rows)
-    items = [_view(r) for r in rows[paging.offset : paging.offset + paging.size]]
+    # 已剔除引擎类型（memgraph 等）的历史行不再展示；数据保留，仅可删除
+    kept = [r for r in rows if str(r.engine_type or "").lower() not in REMOVED_TYPES]
+    total = len(kept)
+    items = [_view(r) for r in kept[paging.offset : paging.offset + paging.size]]
     return GraphStorePage(items=items, total=total, page=paging.page, size=paging.size)
 
 
@@ -114,6 +116,9 @@ async def list_graph_stores(
              status_code=status.HTTP_201_CREATED, responses=ERROR_RESPONSES,
              summary="创建图数据库连接")
 async def create_graph_store(data: GraphStoreCreateReq, session=Depends(get_session)):
+    catalog = get_graph_store_catalog_service()
+    if catalog.is_removed_type(data.engine_type):
+        raise invalid_request("该图数据库类型已停止支持")
     svc = GraphStoreCRUDService(session)
     try:
         return _view(await svc.create(data.model_dump()))

@@ -1,6 +1,6 @@
 /**
  * CredentialsPage — /models/credentials（原型 credentials.html）。
- * 凭据库（R3 显式绑定口径）：MASTER_KEY 警示 + 统计卡 + 掩码列表（useListCredentials）+
+ * 凭据库（R3 显式绑定口径）：MASTER_KEY 警示 + 掩码列表（useListCredentials）+
  * 新建（厂商下拉来自注册表 useListProviderOptions——含模型厂商与 infra 厂商，附能力声明；
  * ApiKeyField 写后即焚）/ 测试 / 轮换 / 编辑（仅元数据——密钥加密存储不可回显，
  * 更换密钥一律走「轮换」）。
@@ -9,8 +9,10 @@
  * （绑定入口在各类模型配置抽屉；被引用的凭据不可删除 → 409）。
  */
 import '@/features/model-management/model-mgmt.css'
-import { CircleCheck, Clock, KeyRound, Link2, Pencil, Plus, PencilLine, Search, Shield, ShieldAlert, Trash2 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { KeyRound, Link2, Lock, Pencil, Plus, PencilLine, Shield, ShieldAlert, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { ToolbarSearch } from '@/components/mgmt-bits'
+import { cn } from '@/lib/utils'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
@@ -26,21 +28,31 @@ import type { Credential as CredentialRow, ProviderOption } from '@/api/generate
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination'
 import { ModelMgmtApiKeyField, maskedCredentialText, type ApiKeyFieldType } from '../components/ModelMgmtApiKeyField'
 import { ModelMgmtDialog, ModelMgmtDrawer } from '../components/ModelMgmtOverlay'
-import { ModelMgmtProviderCapabilityPills } from '../components/ModelMgmtPills'
+import { ModelMgmtProviderCapabilityIcon, ModelMgmtProviderCapabilityPills } from '../components/ModelMgmtPills'
 import { ModelMgmtProviderIcon, ProviderIconSelect } from '../components/ModelMgmtProviderIcon'
 import { ModelMgmtPager } from '../components/ModelMgmtPager'
+import { PROVIDER_CAPABILITIES, PROVIDER_CAPABILITY_BY_KEY } from '../lib/catalog'
 
 type Keys = { apiKey: string; accessKey: string; secretKey: string; username: string; password: string }
 const EMPTY_KEYS: Keys = { apiKey: '', accessKey: '', secretKey: '', username: '', password: '' }
 
-/** 场景（能力）筛选的中文口径；选项按注册表实际出现的能力动态生成。 */
-const CAPABILITY_LABELS: Record<string, string> = {
-  llm: '大模型',
-  embedding: '嵌入模型',
-  rerank: '重排模型',
-  vector: '向量库',
-  websearch: '网络搜索',
-}
+/** 场景（能力）筛选由厂商能力注册表统一管理。 */
+const CAPABILITY_ORDER = PROVIDER_CAPABILITIES.map((capability) => capability.key)
+const capabilityLabel = (capability: string) => PROVIDER_CAPABILITY_BY_KEY.get(capability)?.label ?? capability
+
+const SCENE_TABS: Array<{ key: string; label: string }> = [
+  { key: 'all', label: '全部' },
+  { key: 'llm', label: '大模型' },
+  { key: 'embedding', label: '嵌入模型' },
+  { key: 'rerank', label: '重排模型' },
+  { key: 'vision', label: '视觉模型' },
+  { key: 'asr', label: '语音识别' },
+  { key: 'vector', label: '向量库' },
+  { key: 'graph', label: '图数据库' },
+  { key: 'storage', label: '文件存储' },
+  { key: 'parsing', label: '文档解析' },
+  { key: 'websearch', label: '网络搜索' },
+]
 
 function ConfirmDialog({
   open,
@@ -84,9 +96,9 @@ export function Component() {
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
   const [size, setSize] = useState<number>(DEFAULT_PAGE_SIZE)
+  const [activeScene, setActiveScene] = useState<string>('all')
   const [vendor, setVendor] = useState('all')
   const [typeFilter, setTypeFilter] = useState('all')
-  const [sceneFilter, setSceneFilter] = useState('all')
   const [query, setQuery] = useState('')
 
   const list = useListCredentials({ page, size })
@@ -106,13 +118,37 @@ export function Component() {
   const sceneOptions = useMemo(() => {
     const seen = new Set<string>()
     for (const o of providerOptions) for (const c of o.capabilities ?? []) seen.add(c)
-    const known = Object.keys(CAPABILITY_LABELS).filter((c) => seen.has(c))
-    const extra = [...seen].filter((c) => !(c in CAPABILITY_LABELS)).sort()
+    const known = CAPABILITY_ORDER.filter((c) => seen.has(c))
+    const extra = [...seen].filter((c) => !PROVIDER_CAPABILITY_BY_KEY.has(c)).sort()
     return [...known, ...extra]
   }, [providerOptions])
 
+  const tabs = useMemo(() => {
+    const knownKeys = new Set(SCENE_TABS.map((t) => t.key))
+    const extraTabs = sceneOptions
+      .filter((s) => !knownKeys.has(s))
+      .map((s) => ({ key: s, label: capabilityLabel(s) }))
+    return [...SCENE_TABS, ...extraTabs]
+  }, [sceneOptions])
+
   const rows = useMemo(() => (list.data?.data?.items ?? []) as CredentialRow[], [list.data])
   const total = list.data?.data?.total ?? rows.length
+
+  const tabCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: rows.length }
+    for (const r of rows) {
+      const caps = (optionByProvider.get(r.provider)?.capabilities ?? []) as string[]
+      for (const c of caps) {
+        counts[c] = (counts[c] ?? 0) + 1
+      }
+    }
+    return counts
+  }, [rows, optionByProvider])
+
+  const availableVendors = useMemo(() => {
+    if (activeScene === 'all') return providerOptions
+    return providerOptions.filter((o) => (o.capabilities ?? []).includes(activeScene))
+  }, [providerOptions, activeScene])
 
   const create = useCreateCredential()
   const update = useUpdateCredential()
@@ -131,9 +167,9 @@ export function Component() {
   const filtered = rows.filter((r) => {
     if (vendor !== 'all' && r.provider !== vendor) return false
     if (typeFilter !== 'all' && r.credential_type !== typeFilter) return false
-    if (sceneFilter !== 'all') {
+    if (activeScene !== 'all') {
       const caps = (optionByProvider.get(r.provider)?.capabilities ?? []) as string[]
-      if (!caps.includes(sceneFilter)) return false
+      if (!caps.includes(activeScene)) return false
     }
     if (query.trim()) {
       const q = query.trim().toLowerCase()
@@ -143,9 +179,6 @@ export function Component() {
     }
     return true
   })
-
-  const activeCount = useMemo(() => rows.filter((r) => r.status === 'active').length, [rows])
-  const archivedCount = useMemo(() => rows.filter((r) => r.status !== 'active').length, [rows])
 
   return (
     <div className="app-page mm">
@@ -177,75 +210,38 @@ export function Component() {
           </span>
         </div>
 
-        <div className="grid g4" style={{ marginBottom: 'var(--sp-4)' }}>
-          <div className="stat">
-            <div className="k">
-              <KeyRound className="ic ic-sm" />
-              凭据总数
-            </div>
-            <div className="v">
-              {total}
-              <span className="unit">条</span>
-            </div>
-          </div>
-          <div className="stat">
-            <div className="k">
-              <CircleCheck className="ic ic-sm" />
-              活跃
-            </div>
-            <div className="v">
-              {activeCount}
-              <span className="unit">条</span>
-            </div>
-          </div>
-          <div className="stat">
-            <div className="k">
-              <Clock className="ic ic-sm" />
-              已归档
-            </div>
-            <div className="v">
-              {archivedCount}
-              <span className="unit">条</span>
-            </div>
-          </div>
-          <div className="stat">
-            <div className="k">
-              <Shield className="ic ic-sm" />
-              加密存储 AES-GCM
-            </div>
-            <div className="v">
-              256
-              <span className="unit">bit</span>
-            </div>
+        {/* 按场景分类展示多个 Tab（下划线激活态 + 实时计数徽标） */}
+        <div className="toolbar" style={{ marginBottom: 'var(--sp-3)' }}>
+          <div className="tabs" role="tablist" aria-label="按场景分类切换">
+            {tabs.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                aria-selected={activeScene === t.key}
+                className={cn('tab', activeScene === t.key && 'active')}
+                onClick={() => {
+                  setActiveScene(t.key)
+                  setVendor('all')
+                  setPage(1)
+                }}
+              >
+                {t.label}
+                <span className="cnt">{tabCounts[t.key] ?? 0}</span>
+              </button>
+            ))}
           </div>
         </div>
 
         <div className="toolbar">
-          <div className="field" style={{ minWidth: 220, flex: '0 1 260px' }}>
-            <div className="row" style={{ gap: 6 }}>
-              <Search className="ic ic-sm" style={{ color: 'var(--muted-fg)' }} />
-              <input
-                className="input"
-                style={{ border: 'none', boxShadow: 'none', padding: 0 }}
-                aria-label="搜索凭据"
-                placeholder="搜索名称 / 厂商 / 接入点"
-                value={query}
-                onChange={(e) => { setQuery(e.target.value); setPage(1) }}
-              />
-            </div>
-          </div>
-          <div style={{ width: 150 }}>
-            <ProviderIconSelect
-              ariaLabel="场景筛选"
-              value={sceneFilter}
-              onValueChange={(v) => { setSceneFilter(v); setPage(1) }}
-              options={[
-                { value: 'all', label: '全部场景', iconProvider: null },
-                ...sceneOptions.map((c) => ({ value: c, label: CAPABILITY_LABELS[c] ?? c, iconProvider: null, noValueHint: true })),
-              ]}
-            />
-          </div>
-          <div style={{ width: 210 }}>
+          <ToolbarSearch
+            value={query}
+            onChange={(v) => { setQuery(v); setPage(1) }}
+            placeholder="搜索名称 / 厂商 / 接入点"
+            ariaLabel="搜索凭据"
+            width={260}
+          />
+          <div style={{ width: 315 }}>
             <ProviderIconSelect
               ariaLabel="厂商筛选"
               value={vendor}
@@ -254,7 +250,7 @@ export function Component() {
               searchPlaceholder="搜索厂商…"
               options={[
                 { value: 'all', label: '全部厂商', iconProvider: null },
-                ...providerOptions.map((o) => ({ value: o.value, label: o.label || o.value, iconUrl: o.icon_url || null })),
+                ...availableVendors.map((o) => ({ value: o.value, label: o.label || o.value, iconUrl: o.icon_url || null })),
               ]}
             />
           </div>
@@ -386,8 +382,14 @@ export function Component() {
               <div className="e-ic">
                 <KeyRound className="ic" />
               </div>
-              <div className="e-t">暂无凭据</div>
-              <p>点击右上角「新建凭据」创建密钥（提交即 AES-GCM 加密入库、写后即焚）。同厂商可建多条凭据（生产/测试隔离），在各模型配置中选择绑定。</p>
+              <div className="e-t">
+                {activeScene !== 'all' ? `暂无「${capabilityLabel(activeScene)}」凭据` : '暂无凭据'}
+              </div>
+              <p>
+                {activeScene !== 'all'
+                  ? `当前场景暂未配置任何凭据。点击右上角「新建凭据」可直接为「${capabilityLabel(activeScene)}」创建密钥。`
+                  : '点击右上角「新建凭据」创建密钥（提交即 AES-GCM 加密入库、写后即焚）。同厂商可建多条凭据（生产/测试隔离），在各模型配置中选择绑定。'}
+              </p>
             </div>
           ) : null}
         </div>
@@ -403,6 +405,7 @@ export function Component() {
       {/* ===== 新建凭据（右侧抽屉：字段较多，与模型配置类抽屉一致） ===== */}
       <CreateCredentialDrawer
         open={createOpen}
+        presetScene={activeScene !== 'all' ? activeScene : undefined}
         onClose={() => setCreateOpen(false)}
         busy={create.isPending}
         onCreate={async (body) => {
@@ -505,11 +508,17 @@ function ProviderField({
   value,
   onChange,
   onOptionChange,
+  capability,
+  requireCapability = false,
 }: {
   value: string
   onChange: (provider: string) => void
   /** 选中注册表项时回调（供调用方联动凭据形态等；手动输入时不触发）。 */
   onOptionChange?: (option: { default_credential_type?: string; requires_auth: boolean; capabilities: string[] }) => void
+  /** 新建凭据的场景约束；不传时用于编辑，保留全量厂商。 */
+  capability?: string
+  /** 创建流程必须先选场景；编辑流程不受此限制。 */
+  requireCapability?: boolean
 }) {
   const providersQuery = useListProviderOptions()
   // Array.isArray 防御：意外响应形态按空列表处理
@@ -518,13 +527,19 @@ function ProviderField({
     return (Array.isArray(data) ? data : []) as ProviderOption[]
   }, [providersQuery.data])
   const MANUAL_PROVIDER = '__manual_provider__'
+  const compatibleProviders = useMemo(
+    () => capability
+      ? providerList.filter((o) => (o.capabilities as string[]).includes(capability))
+      : providerList,
+    [capability, providerList],
+  )
   const options = useMemo(
     () => [
-      ...providerList.map((o) => ({ value: o.value, label: o.label || o.value, iconUrl: o.icon_url || null })),
+      ...compatibleProviders.map((o) => ({ value: o.value, label: o.label || o.value, iconUrl: o.icon_url || null })),
       // 尾部特殊项（CatalogPicker「自定义」同款形态）：未入注册表的自部署服务
       { value: MANUAL_PROVIDER, label: '不在列表？手动输入标识', iconProvider: null, noValueHint: true },
     ],
-    [providerList],
+    [compatibleProviders],
   )
   const selected = useMemo(
     () => providerList.find((o) => o.value === value) ?? null,
@@ -562,6 +577,7 @@ function ProviderField({
       </span>
       <ProviderIconSelect
         ariaLabel="厂商"
+        disabled={!manual && requireCapability && !capability}
         value={value}
         onValueChange={(v) => {
           // 尾部特殊项：切换为手动输入（CatalogPicker 自定义项同款处理）
@@ -574,7 +590,7 @@ function ProviderField({
           const o = providerList.find((x) => x.value === v)
           if (o) onOptionChange?.({ default_credential_type: o.default_credential_type, requires_auth: o.requires_auth, capabilities: [...o.capabilities] })
         }}
-        placeholder="选择厂商…"
+        placeholder={capability ? '选择厂商…' : requireCapability ? '请先选择场景…' : '选择厂商…'}
         searchPlaceholder="搜索厂商（如 elasticsearch / 腾讯 / Milvus）"
         emptyHint="没有匹配的厂商，可清空搜索或选手动输入标识"
         options={
@@ -590,7 +606,9 @@ function ProviderField({
             {selected.requires_auth ? null : <span className="cell-sub">免鉴权可用（凭据可选）</span>}
           </span>
         ) : (
-          '列表来自厂商注册表（含向量库/搜索等）；支持搜索定位，未入册服务选手动输入'
+          capability
+            ? `仅展示支持「${capabilityLabel(capability)}」的厂商；未入册服务可手动输入标识`
+            : '列表来自厂商注册表（含向量库/搜索等）；支持搜索定位，未入册服务选手动输入'
         )}
       </span>
     </div>
@@ -714,11 +732,13 @@ function CredentialFormDialog({
 
 function CreateCredentialDrawer({
   open,
+  presetScene,
   onClose,
   busy,
   onCreate,
 }: {
   open: boolean
+  presetScene?: string
   onClose: () => void
   busy?: boolean
   onCreate: (body: {
@@ -733,15 +753,38 @@ function CreateCredentialDrawer({
     password?: string
   }) => Promise<void>
 }) {
+  const isLocked = Boolean(presetScene && presetScene !== 'all')
   const [name, setName] = useState('')
-  const [provider, setProvider] = useState('openai')
+  const [scene, setScene] = useState(isLocked ? (presetScene as string) : '')
+  const [provider, setProvider] = useState('')
   const [type, setType] = useState<ApiKeyFieldType>('api_key')
   const [endpoint, setEndpoint] = useState('')
   const [keys, setKeys] = useState<Keys>(EMPTY_KEYS)
 
+  useEffect(() => {
+    if (open) {
+      if (isLocked) {
+        setScene(presetScene!)
+      } else {
+        setScene('')
+      }
+      setProvider('')
+      setName('')
+      setType('api_key')
+      setEndpoint('')
+      setKeys(EMPTY_KEYS)
+    }
+  }, [open, isLocked, presetScene])
+
+  const effectiveScene = isLocked ? presetScene! : scene
+
   const submit = async () => {
     if (!name.trim()) {
       toast.error('请填写凭据名称')
+      return
+    }
+    if (!effectiveScene) {
+      toast.error('请先选择使用场景')
       return
     }
     if (!provider.trim()) {
@@ -772,7 +815,8 @@ function CreateCredentialDrawer({
       password: keys.password.trim() || undefined,
     })
     setName('')
-    setProvider('openai')
+    setScene(isLocked ? presetScene! : '')
+    setProvider('')
     setType('api_key')
     setEndpoint('')
     setKeys(EMPTY_KEYS)
@@ -802,10 +846,64 @@ function CreateCredentialDrawer({
         </span>
         <input className="input" placeholder="如：阿里云百炼_2389322（全局唯一，可按账号/用途命名）" value={name} onChange={(e) => setName(e.target.value)} />
       </div>
+      <div className="field">
+        <span className="label">
+          使用场景 <span className="req">*</span>
+        </span>
+        {isLocked ? (
+          <div
+            data-testid="locked-scene"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '7px 12px',
+              borderRadius: 'var(--radius)',
+              border: '1px solid var(--border)',
+              background: 'var(--muted)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <ModelMgmtProviderCapabilityPills capabilities={[effectiveScene]} />
+              <span style={{ fontSize: 13, fontWeight: 600 }}>{capabilityLabel(effectiveScene)}</span>
+            </div>
+            <span className="sub" style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <Lock className="ic ic-xs" /> 当前页签已锁定场景
+            </span>
+          </div>
+        ) : (
+          <ProviderIconSelect
+            ariaLabel="使用场景"
+            value={scene}
+            onValueChange={(value) => {
+              setScene(value)
+              // 场景变更后必须重选兼容厂商，避免提交不兼容的凭据档案。
+              setProvider('')
+            }}
+            placeholder="先选择场景…"
+            options={CAPABILITY_ORDER.map((value) => ({
+              value,
+              label: capabilityLabel(value),
+              icon: <ModelMgmtProviderCapabilityIcon capability={value} />,
+              noValueHint: true,
+            }))}
+          />
+        )}
+        <span className="help">
+          {isLocked
+            ? `由当前「${capabilityLabel(effectiveScene)}」页签固定，场景不可换；下方厂商下拉已自动限制为该场景可用厂商。`
+            : '场景决定可选厂商范围；厂商能力来自同步注册表。'}
+        </span>
+      </div>
       <ProviderField
         value={provider}
         onChange={setProvider}
+        capability={effectiveScene || undefined}
+        requireCapability={!isLocked}
         onOptionChange={(o) => {
+          if (!effectiveScene && o.capabilities?.[0]) {
+            setScene(o.capabilities[0])
+          }
           if (o.default_credential_type === 'api_key' || o.default_credential_type === 'ak_sk' || o.default_credential_type === 'basic') {
             setType(o.default_credential_type)
           }
