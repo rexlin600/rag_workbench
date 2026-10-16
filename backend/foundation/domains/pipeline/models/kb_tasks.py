@@ -1,9 +1,11 @@
-"""知识库领域异步任务（Weknora 直配模式 · 方案 §7/§10）。
+"""知识库统一长任务（数据模型精简报告 · knowledge_operations）。
 
-- ``knowledge_graph_builds`` / ``knowledge_graph_build_documents``：图谱构建批次
-  （范围：全部可查询/增量/失败重试；写入方式：merge / rebuild_namespace）；
-- ``knowledge_storage_migrations``：对象存储受控迁移（复制→校验→切主位置）；
-- ``knowledge_background_tasks``：KB 删除、索引迁移、对象清理等非文档任务。
+原 ``knowledge_graph_builds`` / ``knowledge_graph_build_documents`` /
+``knowledge_storage_migrations`` / ``knowledge_background_tasks`` 四表
+收敛为一张状态机表：图谱构建、存储迁移（以及预留的索引迁移/KB 删除/
+对象清理）都是 operation_type 的一种。批次内明细（逐文档状态、簿记）
+写入 ``progress`` / ``result`` JSONB；超大批次走 ``report_uri`` 落对象
+存储，不拆子表。
 """
 
 from datetime import datetime
@@ -16,33 +18,52 @@ from sqlalchemy import (
     CheckConstraint,
     ForeignKey,
     Index,
-    Integer,
     String,
-    UniqueConstraint,
+    Text,
     func,
 )
 from sqlmodel import JSON, Column, Field, SQLModel
 
+OPERATION_TYPES = (
+    "graph_build",
+    "storage_migration",
+    "index_migration",
+    "kb_delete",
+    "object_cleanup",
+)
+OPERATION_STATUSES = (
+    "queued",
+    "running",
+    "verifying",
+    "paused",
+    "succeeded",
+    "partial",
+    "failed",
+    "cancelled",
+)
+_OPERATION_TYPE_SQL = (
+    "operation_type IN ('graph_build','storage_migration','index_migration',"
+    "'kb_delete','object_cleanup')"
+)
+_OPERATION_STATUS_SQL = (
+    "status IN ('queued','running','verifying','paused','succeeded','partial',"
+    "'failed','cancelled')"
+)
 
-class KnowledgeGraphBuild(SQLModel, table=True):
-    """图谱构建批次。"""
 
-    __tablename__ = "knowledge_graph_builds"
+class KnowledgeOperation(SQLModel, table=True):
+    """知识库非文档长任务：一次执行一个状态机。"""
+
+    __tablename__ = "knowledge_operations"
     __table_args__ = (
-        CheckConstraint(
-            "scope IN ('all_queryable','changed_since_last','failed_only')",
-            name="ck_graph_build_scope",
+        CheckConstraint(_OPERATION_TYPE_SQL, name="ck_operation_type"),
+        CheckConstraint(_OPERATION_STATUS_SQL, name="ck_operation_status"),
+        Index("ix_knowledge_operation_claim", "status", "queued_at"),
+        Index(
+            "ix_knowledge_operation_kb_type",
+            "knowledge_base_id",
+            "operation_type",
         ),
-        CheckConstraint(
-            "write_mode IN ('merge','rebuild_namespace')",
-            name="ck_graph_build_write_mode",
-        ),
-        CheckConstraint(
-            "status IN ('queued','running','succeeded','partial','failed','paused','cancelled')",
-            name="ck_graph_build_status",
-        ),
-        Index("ix_graph_build_claim", "status", "queued_at"),
-        Index("ix_graph_build_kb", "knowledge_base_id", "status"),
     )
 
     id: int | None = Field(
@@ -55,25 +76,18 @@ class KnowledgeGraphBuild(SQLModel, table=True):
             nullable=False,
         )
     )
-    index_revision_id: int = Field(
+    target_index_revision_id: int | None = Field(
+        default=None,
         sa_column=Column(
             BigInteger,
             ForeignKey("knowledge_index_revisions.id", ondelete="RESTRICT"),
-            nullable=False,
-        )
+            nullable=True,
+        ),
+        description="可选目标索引修订（图谱构建等携带发起时修订）",
     )
-    graph_store_id: int = Field(
-        sa_column=Column(
-            BigInteger,
-            ForeignKey("ai_graph_stores.id", ondelete="RESTRICT"),
-            nullable=False,
-        )
+    operation_type: str = Field(
+        max_length=32, description="graph_build | storage_migration | ..."
     )
-    graph_config_revision: int = Field(
-        sa_column=Column(BigInteger, nullable=False), description="发起时图谱配置代次"
-    )
-    scope: str = Field(max_length=16)
-    write_mode: str = Field(max_length=16)
     status: str = Field(
         default="queued",
         sa_column=Column(String(16), nullable=False, server_default="queued"),
@@ -81,258 +95,36 @@ class KnowledgeGraphBuild(SQLModel, table=True):
     requested_by: int | None = Field(
         default=None, sa_column=Column(BigInteger, nullable=True)
     )
-    summary: dict[str, Any] = Field(
+    input_snapshot: dict[str, Any] = Field(
         default_factory=dict,
         sa_column=Column(JSON, nullable=False, server_default="{}"),
-    )
-    error: dict[str, Any] | None = Field(
-        default=None, sa_column=Column(JSON, nullable=True)
-    )
-    queued_at: datetime | None = Field(
-        default=None,
-        sa_column=Column(
-            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
-        ),
-    )
-    started_at: datetime | None = Field(
-        default=None, sa_column=Column(TIMESTAMP, nullable=True)
-    )
-    finished_at: datetime | None = Field(
-        default=None, sa_column=Column(TIMESTAMP, nullable=True)
-    )
-
-    created_at: datetime | None = Field(
-        default=None,
-        sa_column=Column(
-            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
-        ),
-    )
-
-    created_by: str | None = Field(
-        default=None, sa_column=Column(String(64), nullable=True)
-    )
-
-    updated_at: datetime | None = Field(
-        default=None,
-        sa_column=Column(
-            TIMESTAMP,
-            server_default=func.current_timestamp(),
-            onupdate=func.current_timestamp(),
-            nullable=False,
-        ),
-    )
-
-    updated_by: str | None = Field(
-        default=None, sa_column=Column(String(64), nullable=True)
-    )
-
-    deleted_flag: bool = Field(
-        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
-    )
-
-
-class KnowledgeGraphBuildDocument(SQLModel, table=True):
-    """图谱构建批次的文档级执行状态。"""
-
-    __tablename__ = "knowledge_graph_build_documents"
-    __table_args__ = (
-        CheckConstraint(
-            "status IN ('queued','running','succeeded','failed','skipped')",
-            name="ck_graph_build_doc_status",
-        ),
-        UniqueConstraint(
-            "graph_build_id",
-            "document_version_id",
-            name="uq_graph_build_documents_pair",
-        ),
-    )
-
-    id: int | None = Field(
-        default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
-    )
-    graph_build_id: int = Field(
-        sa_column=Column(
-            BigInteger,
-            ForeignKey("knowledge_graph_builds.id", ondelete="CASCADE"),
-            nullable=False,
-        )
-    )
-    document_version_id: int = Field(
-        sa_column=Column(
-            BigInteger,
-            ForeignKey("document_versions.id", ondelete="CASCADE"),
-            nullable=False,
-        )
-    )
-    status: str = Field(
-        default="queued",
-        sa_column=Column(String(16), nullable=False, server_default="queued"),
-    )
-    node_count: int = Field(
-        default=0, sa_column=Column(Integer, nullable=False, server_default="0")
-    )
-    relation_count: int = Field(
-        default=0, sa_column=Column(Integer, nullable=False, server_default="0")
-    )
-    error: dict[str, Any] | None = Field(
-        default=None, sa_column=Column(JSON, nullable=True)
-    )
-    updated_at: datetime | None = Field(
-        default=None,
-        sa_column=Column(
-            TIMESTAMP,
-            server_default=func.current_timestamp(),
-            onupdate=func.current_timestamp(),
-            nullable=False,
-        ),
-    )
-
-    created_at: datetime | None = Field(
-        default=None,
-        sa_column=Column(
-            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
-        ),
-    )
-
-    created_by: str | None = Field(
-        default=None, sa_column=Column(String(64), nullable=True)
-    )
-
-    updated_by: str | None = Field(
-        default=None, sa_column=Column(String(64), nullable=True)
-    )
-
-    deleted_flag: bool = Field(
-        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
-    )
-
-
-class KnowledgeStorageMigration(SQLModel, table=True):
-    """文件存储实例间受控迁移（不覆盖历史对象，不改变版本 ID）。"""
-
-    __tablename__ = "knowledge_storage_migrations"
-    __table_args__ = (
-        CheckConstraint(
-            "status IN ('queued','copying','verifying','switching','succeeded','failed','cancelled')",
-            name="ck_storage_migration_status",
-        ),
-        CheckConstraint(
-            "source_storage_instance_id <> target_storage_instance_id",
-            name="ck_storage_migration_distinct",
-        ),
-    )
-
-    id: int | None = Field(
-        default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
-    )
-    knowledge_base_id: int = Field(
-        sa_column=Column(
-            BigInteger,
-            ForeignKey("knowledge_bases.id", ondelete="CASCADE"),
-            nullable=False,
-        ),
-    )
-    source_storage_instance_id: int = Field(
-        sa_column=Column(
-            BigInteger,
-            ForeignKey("ai_file_storages.id", ondelete="RESTRICT"),
-            nullable=False,
-        )
-    )
-    target_storage_instance_id: int = Field(
-        sa_column=Column(
-            BigInteger,
-            ForeignKey("ai_file_storages.id", ondelete="RESTRICT"),
-            nullable=False,
-        )
-    )
-    status: str = Field(
-        default="queued",
-        sa_column=Column(String(16), nullable=False, server_default="queued"),
-    )
-    retention_until: datetime | None = Field(
-        default=None, sa_column=Column(TIMESTAMP, nullable=True)
+        description="任务输入与资源快照（scope/write_mode/graph_store_id 等）",
     )
     progress: dict[str, Any] = Field(
         default_factory=dict,
         sa_column=Column(JSON, nullable=False, server_default="{}"),
+        description="任务进度与运行中汇总（含逐文档簿记）",
     )
-    error: dict[str, Any] | None = Field(
-        default=None, sa_column=Column(JSON, nullable=True)
+    trace: list[Any] = Field(
+        default_factory=list,
+        sa_column=Column(JSON, nullable=False, server_default="[]"),
+        description="执行 Trace 追加数组",
     )
-    created_at: datetime | None = Field(
-        default=None,
-        sa_column=Column(
-            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
-        ),
-    )
-    started_at: datetime | None = Field(
-        default=None, sa_column=Column(TIMESTAMP, nullable=True)
-    )
-    finished_at: datetime | None = Field(
-        default=None, sa_column=Column(TIMESTAMP, nullable=True)
-    )
-
-    created_by: str | None = Field(
-        default=None, sa_column=Column(String(64), nullable=True)
-    )
-
-    updated_at: datetime | None = Field(
-        default=None,
-        sa_column=Column(
-            TIMESTAMP,
-            server_default=func.current_timestamp(),
-            onupdate=func.current_timestamp(),
-            nullable=False,
-        ),
-    )
-
-    updated_by: str | None = Field(
-        default=None, sa_column=Column(String(64), nullable=True)
-    )
-
-    deleted_flag: bool = Field(
-        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
-    )
-
-
-class KnowledgeBackgroundTask(SQLModel, table=True):
-    """KB 级非文档异步任务（索引迁移/存储迁移/KB 删除/对象清理）。"""
-
-    __tablename__ = "knowledge_background_tasks"
-    __table_args__ = (
-        CheckConstraint(
-            "task_type IN ('index_migration','storage_migration','kb_delete','object_cleanup')",
-            name="ck_kb_task_type",
-        ),
-        CheckConstraint(
-            "status IN ('queued','running','succeeded','failed','cancelled')",
-            name="ck_kb_task_status",
-        ),
-        Index("ix_kb_task_claim", "status", "queued_at"),
-    )
-
-    id: int | None = Field(
-        default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
-    )
-    knowledge_base_id: int = Field(
-        sa_column=Column(
-            BigInteger,
-            ForeignKey("knowledge_bases.id", ondelete="CASCADE"),
-            nullable=False,
-        ),
-    )
-    task_type: str = Field(max_length=32)
-    status: str = Field(
-        default="queued",
-        sa_column=Column(String(16), nullable=False, server_default="queued"),
-    )
-    payload: dict[str, Any] = Field(
+    result: dict[str, Any] = Field(
         default_factory=dict,
         sa_column=Column(JSON, nullable=False, server_default="{}"),
+        description="任务结果汇总（文档级统计等；超大批次走 report_uri）",
+    )
+    report_uri: str | None = Field(
+        default=None, sa_column=Column(Text, nullable=True),
+        description="大批次明细报告对象地址（对象存储）",
     )
     error: dict[str, Any] | None = Field(
         default=None, sa_column=Column(JSON, nullable=True)
+    )
+    queue_task_id: str | None = Field(
+        default=None, max_length=255,
+        description="关联的队列任务标识（kb_job_queue.id）",
     )
     queued_at: datetime | None = Field(
         default=None,
@@ -353,11 +145,9 @@ class KnowledgeBackgroundTask(SQLModel, table=True):
             TIMESTAMP, server_default=func.current_timestamp(), nullable=False
         ),
     )
-
     created_by: str | None = Field(
         default=None, sa_column=Column(String(64), nullable=True)
     )
-
     updated_at: datetime | None = Field(
         default=None,
         sa_column=Column(
@@ -367,11 +157,9 @@ class KnowledgeBackgroundTask(SQLModel, table=True):
             nullable=False,
         ),
     )
-
     updated_by: str | None = Field(
         default=None, sa_column=Column(String(64), nullable=True)
     )
-
     deleted_flag: bool = Field(
         default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
     )

@@ -1,10 +1,14 @@
 """知识库文档接入路由（Weknora 直配 · /knowledge-bases/{kb_id}/documents*）。
 
-- POST   /documents                     —— multipart 上传 → 文档/版本/存储对象/Attempt
+- POST   /documents                     —— multipart 上传 → 文档/版本/存储位置/Attempt
 - GET    /documents                     —— 文档列表（含当前版本与索引状态）
-- GET    /attempts/{attempt_id}         —— Attempt 详情 + StageRun Trace
+- GET    /attempts/{attempt_id}         —— Attempt 详情 + 阶段 Trace
 - POST   /attempts/{attempt_id}/cancel  —— 取消未完成 Attempt（fencing 拒绝迟到回写）
 - POST   /attempts/{attempt_id}/retry   —— 从指定失败阶段重跑（沿用资源快照）
+
+JSONB 化适配：阶段执行/产物读 ``attempt.trace``，索引状态读
+``version.index_states``（键 = kb.active_index_revision_id）；对外响应
+形状不变（trace 内 ISO 字符串回转 datetime，按 UTC 口径补时区）。
 """
 
 from __future__ import annotations
@@ -20,10 +24,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.pipeline.models.document_processing import (
     DocumentProcessingAttempt,
-    DocumentProcessingStageRun,
 )
+from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
 from foundation.domains.pipeline.models.knowledge_document import (
-    DocumentIndexState,
     DocumentVersion,
     KnowledgeDocument,
 )
@@ -121,6 +124,36 @@ class KBAttemptView(BaseModel):
         return as_utc_datetime(v)
 
 
+def _trace_datetime(value: Any) -> datetime | None:
+    """trace 内时间戳为 ISO 字符串（naive）→ datetime（视图再按 UTC 口径补时区）。"""
+    if value is None or isinstance(value, datetime):
+        return value
+    try:
+        return datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def _stage_runs_from_trace(attempt: DocumentProcessingAttempt) -> list[KBStageRunView]:
+    """attempt.trace 元素 → KBStageRunView（七字段，与原 StageRun 行集口径一致）。"""
+    views: list[KBStageRunView] = []
+    for item in attempt.trace or []:
+        if not isinstance(item, dict):
+            continue
+        views.append(
+            KBStageRunView(
+                stage=str(item.get("stage") or ""),
+                status=str(item.get("status") or "queued"),
+                progress=float(item.get("progress") or 0.0),
+                retry_count=int(item.get("retry_count") or 0),
+                error_code=item.get("error_code"),
+                started_at=_trace_datetime(item.get("started_at")),
+                finished_at=_trace_datetime(item.get("finished_at")),
+            )
+        )
+    return views
+
+
 @router.post(
     "/documents",
     operation_id="uploadKnowledgeBaseDocument",
@@ -215,27 +248,30 @@ async def list_kb_documents(
             .order_by(KnowledgeDocument.updated_at.desc())
         )
     ).scalars().all()
+    kb = await session.get(KnowledgeBase, kb_id)
+    active_key = (
+        str(kb.active_index_revision_id) if kb and kb.active_index_revision_id else None
+    )
     views: list[KBDocumentView] = []
     for doc in documents:
         view = KBDocumentView.model_validate(doc)
         if doc.current_version_id:
             version = await session.get(DocumentVersion, doc.current_version_id)
             if version is not None:
-                state = (
-                    await session.execute(
-                        select(DocumentIndexState).where(
-                            DocumentIndexState.document_version_id == version.id
-                        )
-                    )
-                ).scalar_one_or_none()
                 view.version_no = version.version_no
                 view.content_hash = version.content_hash
                 view.bytes = version.bytes
+                states = dict(version.index_states or {})
+                key = active_key
+                if key is None and len(states) == 1:
+                    # 无 active 修订（首个修订构建期）时退回唯一键，保持旧口径
+                    key = next(iter(states))
+                state = states.get(key) if key else None
                 if state is not None:
-                    view.query_state = state.query_state
-                    view.graph_state = state.graph_state
-                    view.chunk_count = state.chunk_count
-                    view.active_attempt_id = state.active_attempt_id
+                    view.query_state = state.get("query_state")
+                    view.graph_state = state.get("graph_state")
+                    view.chunk_count = state.get("chunk_count")
+                    view.active_attempt_id = state.get("active_attempt_id")
         views.append(view)
     return views
 
@@ -245,17 +281,12 @@ async def list_kb_documents(
     operation_id="listKnowledgeBaseAttempts",
     response_model=list[KBAttemptView],
     responses=ERROR_RESPONSES,
-    summary="知识库加工尝试列表（最新在前；含 StageRun Trace）",
+    summary="知识库加工尝试列表（最新在前；含阶段 Trace）",
 )
 async def list_kb_attempts(
     kb_id: int = Path(ge=1),
     session: AsyncSession = Depends(get_session),
 ):
-    from foundation.domains.pipeline.models.knowledge_document import (
-        DocumentVersion,
-        KnowledgeDocument,
-    )
-
     attempt_rows = (
         await session.execute(
             select(DocumentProcessingAttempt)
@@ -268,15 +299,8 @@ async def list_kb_attempts(
     ).scalars().all()
     views: list[KBAttemptView] = []
     for attempt in attempt_rows:
-        runs = (
-            await session.execute(
-                select(DocumentProcessingStageRun)
-                .where(DocumentProcessingStageRun.attempt_id == attempt.id)
-                .order_by(DocumentProcessingStageRun.id)
-            )
-        ).scalars().all()
         view = KBAttemptView.model_validate(attempt)
-        view.stage_runs = [KBStageRunView.model_validate(r) for r in runs]
+        view.stage_runs = _stage_runs_from_trace(attempt)
         views.append(view)
     return views
 
@@ -286,7 +310,7 @@ async def list_kb_attempts(
     operation_id="getKnowledgeBaseAttempt",
     response_model=KBAttemptView,
     responses=ERROR_RESPONSES,
-    summary="加工 Attempt 详情（固定快照 + StageRun Trace）",
+    summary="加工 Attempt 详情（固定快照 + 阶段 Trace）",
 )
 async def get_kb_attempt(
     attempt_id: int = Path(ge=1),
@@ -296,15 +320,8 @@ async def get_kb_attempt(
     attempt = await session.get(DocumentProcessingAttempt, attempt_id)
     if attempt is None:
         raise not_found("加工 Attempt", attempt_id)
-    runs = (
-        await session.execute(
-            select(DocumentProcessingStageRun)
-            .where(DocumentProcessingStageRun.attempt_id == attempt_id)
-            .order_by(DocumentProcessingStageRun.id)
-        )
-    ).scalars().all()
     view = KBAttemptView.model_validate(attempt)
-    view.stage_runs = [KBStageRunView.model_validate(r) for r in runs]
+    view.stage_runs = _stage_runs_from_trace(attempt)
     return view
 
 

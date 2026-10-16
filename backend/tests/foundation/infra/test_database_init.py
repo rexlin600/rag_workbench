@@ -14,7 +14,6 @@ from foundation.domains.qa.schemas.dto.qa_config_sections_dto import (
 )
 from foundation.infra import database as db_mod
 from foundation.infra.database import (
-    _backfill_logical_knowledge_bases,
     _ensure_default_qa_config,
     _MigrationLockBusy,
     _standard_table_contracts,
@@ -70,7 +69,7 @@ def test_all_orm_tables_follow_id_and_audit_contract():
 
     contracts = _standard_table_contracts()
 
-    assert len(contracts) == 50
+    assert len(contracts) == 36
     for _, table in contracts:
         assert tuple(column.name for column in table.primary_key.columns) == ("id",)
         assert {
@@ -148,19 +147,6 @@ async def test_default_qa_config_seed_restores_v16_sections():
     assert fast["graph_extract"]["prompt_template_id"] == 72
     assert knowledge_base["collection_name"] == "story_fanren"
     assert knowledge_base["embedding_config_id"] == 1
-
-
-async def test_logical_knowledge_base_backfill_uses_mapping_as_idempotency_guard():
-    """存量 Collection 只补普通主集合，图谱派生索引不成为知识库。"""
-    conn = AsyncMock()
-
-    await _backfill_logical_knowledge_bases(conn)
-
-    statement = str(conn.execute.await_args.args[0])
-    assert "public.knowledge_bases" in statement
-    assert "public.knowledge_base_collections" in statement
-    assert "_graphrag" in statement
-    assert "ON CONFLICT (collection_metadata_id) DO NOTHING" in statement
 
 
 async def test_default_qa_config_seed_waits_for_all_dependencies():

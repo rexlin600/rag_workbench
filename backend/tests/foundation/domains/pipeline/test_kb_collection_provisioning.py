@@ -1,4 +1,8 @@
-"""KB Collection 懒建与修订激活测试（引擎策略打桩，不接真实向量库）。"""
+"""KB Collection 懒建与修订激活测试（manifest 口径，引擎策略打桩，不接真实向量库）。
+
+种子直接落 knowledge_bases + knowledge_base_configs + 索引修订（含
+collection_manifest）；懒建结果断言修订 manifest 的 role=primary 条目。
+"""
 
 from __future__ import annotations
 
@@ -13,32 +17,20 @@ from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
 from foundation.domains.ai_config.models.file_storage import FileStorage
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.domains.pipeline.models.collection_metadata import CollectionMetadata
-from foundation.domains.pipeline.models.kb_config import (
-    KnowledgeBaseGraphConfig,
-    KnowledgeBaseIndexConfig,
-    KnowledgeBaseMediaConfig,
-    KnowledgeBaseModelBinding,
-    KnowledgeBaseParserBinding,
-    KnowledgeBaseProcessingConfig,
-)
+from foundation.domains.pipeline.models.kb_config import KnowledgeBaseConfig
 from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
-from foundation.domains.pipeline.models.knowledge_base import (
-    KnowledgeBase,
-    KnowledgeBaseCollection,
-)
-from foundation.domains.pipeline.schemas.req.kb_direct_config_req import (
-    KBIndexConfigPayload,
-    KBModelBindingPayload,
-    KBProcessingConfigPayload,
-    KBDirectConfigPayload,
-)
+from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
 from foundation.domains.pipeline.services.kb_collection_provisioning_service import (
-    KBProvisioningError,
     KBCollectionProvisioningService,
+    KBProvisioningError,
 )
-from foundation.domains.pipeline.services.kb_direct_config_service import (
-    KBDirectConfigService,
-)
+
+try:  # 桥接链（collection_resource_service → knowledge_base_service）并行重构窗口
+    import foundation.domains.pipeline.services.collection_resource_service  # noqa: F401
+
+    BRIDGE_IMPORTABLE = True
+except Exception:
+    BRIDGE_IMPORTABLE = False
 
 pytestmark = pytest.mark.asyncio
 
@@ -66,14 +58,8 @@ async def session():
                     VectorDatabase.__table__,
                     CollectionMetadata.__table__,
                     KnowledgeBase.__table__,
-                    KnowledgeBaseModelBinding.__table__,
-                    KnowledgeBaseParserBinding.__table__,
-                    KnowledgeBaseProcessingConfig.__table__,
-                    KnowledgeBaseMediaConfig.__table__,
-                    KnowledgeBaseIndexConfig.__table__,
-                    KnowledgeBaseGraphConfig.__table__,
+                    KnowledgeBaseConfig.__table__,
                     KnowledgeIndexRevision.__table__,
-                    KnowledgeBaseCollection.__table__,
                 ],
             )
         )
@@ -84,7 +70,7 @@ async def session():
 
 @pytest.fixture
 async def created_kb(session) -> tuple[int, VectorDatabase]:
-    """经直配服务创建 KB（含 r1 修订），并返回向量库行。"""
+    """直接种 KB + 单表直配 + r1 修订（provisioning），并返回向量库行。"""
     storage = FileStorage(storage_type="local", storage_name="local-default", is_builtin=True)
     embed = EmbeddingConfig(
         provider="Alibaba", provider_display_name="阿里云", model_name="text-embedding-v4",
@@ -98,17 +84,29 @@ async def created_kb(session) -> tuple[int, VectorDatabase]:
     )
     session.add_all([storage, embed, vdb])
     await session.flush()
-    svc = KBDirectConfigService(session)
-    result = await svc.create(
-        KBDirectConfigPayload(
-            name="懒建测试库",
-            storage_instance_id=storage.id,
-            model_bindings=[KBModelBindingPayload(role="embedding", config_id=embed.id)],
-            index=KBIndexConfigPayload(vector_database_id=vdb.id, distance_metric="IP"),
-            processing=KBProcessingConfigPayload(),
+    kb = KnowledgeBase(
+        name="懒建测试库", status="draft", settings={},
+        storage_instance_id=storage.id, config_revision=1,
+    )
+    session.add(kb)
+    await session.flush()
+    session.add(
+        KnowledgeBaseConfig(
+            knowledge_base_id=kb.id, config_revision=1,
+            embedding_config_id=embed.id, vector_database_id=vdb.id,
+            distance_metric="IP",
         )
     )
-    return result.knowledge_base_id, vdb
+    session.add(
+        KnowledgeIndexRevision(
+            knowledge_base_id=kb.id, revision=1, state="provisioning", config_revision=1,
+            model_bindings_snapshot={}, processing_config_snapshot={},
+            index_config_snapshot={}, collection_manifest=[],
+            compatibility_fingerprint="f" * 64,
+        )
+    )
+    await session.commit()
+    return kb.id, vdb
 
 
 @pytest.fixture
@@ -133,24 +131,44 @@ def engine_calls(monkeypatch):
 
 
 async def test_lazy_create_then_idempotent(session, created_kb, engine_calls):
-    kb_id, vdb = created_kb
+    kb_id, _ = created_kb
     svc = KBCollectionProvisioningService(session)
-    row = await svc.ensure_primary_collection(kb_id)
+    entry = await svc.ensure_primary_collection(kb_id)
 
-    assert row.physical_collection_name == f"kb_{kb_id}_r1_primary"
-    assert row.dimension == 1024
-    assert row.distance_metric == "IP"
-    assert row.state == "ready"
-    assert row.vector_store_id == vdb.id
-    assert row.collection_metadata_id is not None, "过渡桥接：旧读路径依赖 metadata"
+    assert entry["role"] == "primary"
+    assert entry["name"] == f"kb_{kb_id}_r1_primary"
+    assert entry["dimension"] == 1024
+    assert entry["metric"] == "IP"
+    assert entry["state"] == "ready"
+    assert entry["schema_fingerprint"] == "f" * 64
     assert len(engine_calls) == 1
     req = engine_calls[0]
     assert req.metric_type == "IP" and req.dimension == 1024
 
-    # 二次调用幂等：不再触发引擎创建
-    row2 = await svc.ensure_primary_collection(kb_id)
-    assert row2.id == row.id
+    # manifest 持久化在修订行上（JSONB 整体赋新值）
+    rev = (
+        await session.execute(
+            select(KnowledgeIndexRevision).where(KnowledgeIndexRevision.knowledge_base_id == kb_id)
+        )
+    ).scalars().one()
+    assert rev.collection_manifest == [entry]
+
+    # 二次调用幂等：不再触发引擎创建，返回同一条目
+    entry2 = await svc.ensure_primary_collection(kb_id)
+    assert entry2 == entry
     assert len(engine_calls) == 1
+
+    # 过渡桥接：kb_collection_metadata 行登记（桥接链可导入时）
+    if BRIDGE_IMPORTABLE:
+        meta = (
+            await session.execute(
+                select(CollectionMetadata).where(
+                    CollectionMetadata.collection_name == f"kb_{kb_id}_r1_primary"
+                )
+            )
+        ).scalar_one_or_none()
+        assert meta is not None, "过渡桥接：旧读路径依赖 metadata"
+        assert meta.dimension == 1024
 
     # 直配物理名是派生 Collection：不按旧口径自动回填同名知识库（无孤儿 KB）
     kbs = (
@@ -162,12 +180,8 @@ async def test_lazy_create_then_idempotent(session, created_kb, engine_calls):
 async def test_lazy_create_requires_revision_and_config(session, created_kb):
     kb_id, _ = created_kb
     svc = KBCollectionProvisioningService(session)
-    # 删掉索引配置 → 明确报错而不是猜默认值
-    cfg = (
-        await session.execute(
-            select(KnowledgeBaseIndexConfig).where(KnowledgeBaseIndexConfig.knowledge_base_id == kb_id)
-        )
-    ).scalar_one()
+    # 删掉直配配置行 → 明确报错而不是猜默认值
+    cfg = await KnowledgeBaseConfig.get_for_kb(session, kb_id)
     await session.delete(cfg)
     await session.commit()
     with pytest.raises(KBProvisioningError, match="索引配置"):

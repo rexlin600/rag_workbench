@@ -1,7 +1,9 @@
 """知识库直配检索解析（Weknora 直配模式 · QA 主链）。
 
-按 active Index Revision 解析检索单元：物理 Collection 定位、向量库实例、
-嵌入绑定与图谱绑定——不读 RuntimeProfile、不做环境变量 fallback。
+按 active Index Revision 解析检索单元：物理 Collection 定位（修订
+``collection_manifest`` 的 role=primary 条目）、向量库/嵌入/图谱绑定
+（单表 ``knowledge_base_configs``）——不读 RuntimeProfile、不做环境变量
+fallback。
 
 ``RetrievalUnit`` 字段与旧解析器（KnowledgeBaseRuntimeService）对齐，
 QA/图谱链路无感切换；旧链路仅作无 active 修订存量库的过渡兜底
@@ -13,20 +15,14 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
 from foundation.domains.ai_config.models.graph_store import GraphStore
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
-from foundation.domains.pipeline.models.kb_config import (
-    KnowledgeBaseGraphConfig,
-    KnowledgeBaseModelBinding,
-)
-from foundation.domains.pipeline.models.knowledge_base import (
-    KnowledgeBase,
-    KnowledgeBaseCollection,
-)
+from foundation.domains.pipeline.models.kb_config import KnowledgeBaseConfig
+from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
+from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
 
 
 class KBDirectResolutionError(ValueError):
@@ -50,6 +46,19 @@ class DirectRetrievalUnit:
     hybrid_support: str = "none"
 
 
+def _ready_primary(manifest: list[Any] | None) -> dict[str, Any] | None:
+    """manifest 中就绪的 primary 条目（role=primary 且 state=ready）。"""
+    for entry in manifest or []:
+        if (
+            isinstance(entry, dict)
+            and entry.get("role") == "primary"
+            and entry.get("state") == "ready"
+            and entry.get("name")
+        ):
+            return entry
+    return None
+
+
 class KBDirectRetrievalResolver:
     def __init__(self, session: AsyncSession):
         self.session = session
@@ -65,72 +74,56 @@ class KBDirectRetrievalResolver:
                 f"知识库 {kb_id}（{kb.name}）尚无激活的索引修订"
             )
 
-        primary = (
-            await self.session.execute(
-                select(KnowledgeBaseCollection).where(
-                    KnowledgeBaseCollection.knowledge_base_id == kb_id,
-                    KnowledgeBaseCollection.index_revision_id == kb.active_index_revision_id,
-                    KnowledgeBaseCollection.role == "primary",
-                    KnowledgeBaseCollection.state == "ready",
-                    KnowledgeBaseCollection.deleted_flag.is_(False),
-                )
+        revision = await self.session.get(
+            KnowledgeIndexRevision, kb.active_index_revision_id
+        )
+        if revision is None or revision.deleted_flag:
+            raise KBDirectResolutionError(
+                f"知识库 {kb_id}（{kb.name}）的激活索引修订不存在"
             )
-        ).scalar_one_or_none()
+        primary = _ready_primary(revision.collection_manifest)
         if primary is None:
             raise KBDirectResolutionError(f"知识库 {kb_id}（{kb.name}）尚无就绪的主 Collection")
 
-        vector_db = await self.session.get(VectorDatabase, primary.vector_store_id)
+        cfg = await KnowledgeBaseConfig.get_for_kb(self.session, kb_id)
+        if cfg is None:
+            raise KBDirectResolutionError(
+                f"知识库 {kb_id}（{kb.name}）缺少直配配置（knowledge_base_configs）"
+            )
+        vector_db = await self.session.get(VectorDatabase, cfg.vector_database_id)
         if vector_db is None or not vector_db.enabled:
             raise KBDirectResolutionError(
-                f"知识库 {kb_id} 的向量数据库实例不可用（#{primary.vector_store_id}）"
+                f"知识库 {kb_id} 的向量数据库实例不可用（#{cfg.vector_database_id}）"
             )
 
         embedding_provider = ""
         embedding_model = ""
-        binding = (
-            await self.session.execute(
-                select(KnowledgeBaseModelBinding).where(
-                    KnowledgeBaseModelBinding.knowledge_base_id == kb_id,
-                    KnowledgeBaseModelBinding.role == "embedding",
-                    KnowledgeBaseModelBinding.enabled.is_(True),
-                )
-            )
-        ).scalar_one_or_none()
-        if binding is not None:
-            embed = await self.session.get(EmbeddingConfig, binding.embedding_config_id)
-            if embed is not None:
-                embedding_provider = embed.provider or ""
-                embedding_model = embed.model_name or ""
+        embed = await self.session.get(EmbeddingConfig, cfg.embedding_config_id)
+        if embed is not None:
+            embedding_provider = embed.provider or ""
+            embedding_model = embed.model_name or ""
 
         graph_store_id: int | None = None
         graph_namespace = ""
-        graph_cfg = (
-            await self.session.execute(
-                select(KnowledgeBaseGraphConfig).where(
-                    KnowledgeBaseGraphConfig.knowledge_base_id == kb_id
-                )
-            )
-        ).scalar_one_or_none()
-        if graph_cfg is not None and graph_cfg.enabled and graph_cfg.graph_store_id:
-            store = await self.session.get(GraphStore, graph_cfg.graph_store_id)
+        if cfg.graph_enabled and cfg.graph_store_id:
+            store = await self.session.get(GraphStore, cfg.graph_store_id)
             if store is not None and getattr(store, "enabled", True):
                 graph_store_id = store.id
-                graph_namespace = graph_cfg.namespace or ""
+                graph_namespace = cfg.graph_namespace or ""
 
+        # 辅助集合：active 修订 manifest 中就绪的非 primary 条目
         secondary = [
-            c.physical_collection_name
-            for c in (
-                await self.session.execute(
-                    select(KnowledgeBaseCollection).where(
-                        KnowledgeBaseCollection.knowledge_base_id == kb_id,
-                        KnowledgeBaseCollection.role != "primary",
-                        KnowledgeBaseCollection.state == "ready",
-                        KnowledgeBaseCollection.deleted_flag.is_(False),
-                    )
-                )
-            ).scalars()
-            if c.physical_collection_name
+            entry["name"]
+            for entry in (revision.collection_manifest or [])
+            if isinstance(entry, dict)
+            and entry.get("role") != "primary"
+            and entry.get("state") == "ready"
+            and entry.get("name")
         ]
+
+        # 混合检索能力位：配置开关（hybrid_enabled）门控向量库原生能力
+        db_hybrid = getattr(vector_db, "hybrid_support", "none") or "none"
+        hybrid_support = db_hybrid if cfg.hybrid_enabled else "none"
 
         return DirectRetrievalUnit(
             knowledge_base_id=kb_id,
@@ -138,14 +131,14 @@ class KBDirectRetrievalResolver:
             vector_store_id=vector_db.id,
             provider=vector_db.provider or "",
             vector_db_name=vector_db.vector_db_name or "",
-            collection_name=primary.physical_collection_name or "",
+            collection_name=primary["name"],
             collection_names=secondary,
             embedding_provider=embedding_provider,
             embedding_model=embedding_model,
-            dimension=primary.dimension or 0,
+            dimension=int(primary.get("dimension") or 0),
             graph_store_id=graph_store_id,
             graph_namespace=graph_namespace,
-            hybrid_support=getattr(vector_db, "hybrid_support", "none") or "none",
+            hybrid_support=hybrid_support,
         )
 
     def snapshot(self, unit: DirectRetrievalUnit) -> dict[str, Any]:

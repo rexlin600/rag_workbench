@@ -198,19 +198,16 @@ async def update_knowledge_base(
 
 
 async def _kb_summary(session, kb) -> dict[str, Any]:
-    """直配口径的业务摘要：绑定资源业务名 + 主 Collection + 资产计数。"""
+    """直配口径的业务摘要：绑定资源业务名 + 主 Collection（修订 manifest）+ 资产计数。"""
     from sqlalchemy import func
 
     from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
     from foundation.domains.ai_config.models.graph_store import GraphStore
     from foundation.domains.ai_config.models.vector_database import VectorDatabase
-    from foundation.domains.pipeline.models.kb_config import (
-        KnowledgeBaseGraphConfig,
-        KnowledgeBaseModelBinding,
-    )
-    from foundation.domains.pipeline.models.knowledge_base import KnowledgeBaseCollection
+    from foundation.domains.pipeline.models.kb_config import KnowledgeBaseConfig
+    from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
     from foundation.domains.pipeline.models.knowledge_document import (
-        DocumentIndexState,
+        DocumentVersion,
         KnowledgeDocument,
     )
 
@@ -221,63 +218,43 @@ async def _kb_summary(session, kb) -> dict[str, Any]:
         "auxiliary_collection_count": 0,
     }
     try:
-        # 主 Collection（active 修订或任意 ready primary）
-        collections = (
-            await session.execute(
-                select(KnowledgeBaseCollection).where(
-                    KnowledgeBaseCollection.knowledge_base_id == kb.id,
-                    KnowledgeBaseCollection.deleted_flag.is_(False),
-                )
+        # 主 Collection：active 修订 collection_manifest 的 role=primary 条目
+        manifest: list = []
+        if kb.active_index_revision_id:
+            revision = await session.get(
+                KnowledgeIndexRevision, kb.active_index_revision_id
             )
-        ).scalars().all()
-        ready = [c for c in collections if c.state == "ready"]
-        primary = next(
-            (c for c in ready if kb.active_index_revision_id
-             and c.index_revision_id == kb.active_index_revision_id and c.role == "primary"),
-            next((c for c in ready if c.role == "primary"), None),
-        )
+            manifest = list(revision.collection_manifest or []) if revision else []
+        entries = [e for e in manifest if isinstance(e, dict)]
+        ready = [e for e in entries if e.get("state") == "ready"]
+        primary = next((e for e in ready if e.get("role") == "primary"), None)
         if primary is not None:
             summary["primary_collection"] = {
-                "collection_name": primary.physical_collection_name,
-                "dimension": primary.dimension,
+                "collection_name": primary.get("name"),
+                "dimension": primary.get("dimension"),
             }
             summary["auxiliary_collection_count"] = len(
-                [c for c in ready if c.role != "primary"]
+                [e for e in ready if e.get("role") != "primary"]
             )
-            if primary.vector_store_id:
-                store = await session.get(VectorDatabase, primary.vector_store_id)
+
+        cfg = await KnowledgeBaseConfig.get_for_kb(session, kb.id)
+        if cfg is not None:
+            if primary is not None:
+                store = await session.get(VectorDatabase, cfg.vector_database_id)
                 if store is not None:
                     summary["vector_store_name"] = (
                         getattr(store, "vector_db_display_name", None)
                         or getattr(store, "vector_db_name", None)
                     )
-
-        binding = (
-            await session.execute(
-                select(KnowledgeBaseModelBinding).where(
-                    KnowledgeBaseModelBinding.knowledge_base_id == kb.id,
-                    KnowledgeBaseModelBinding.role == "embedding",
-                )
-            )
-        ).scalar_one_or_none()
-        if binding is not None and binding.embedding_config_id:
-            embed = await session.get(EmbeddingConfig, binding.embedding_config_id)
+            embed = await session.get(EmbeddingConfig, cfg.embedding_config_id)
             if embed is not None:
                 summary["embedding_model"] = (
                     getattr(embed, "model_display_name", None) or embed.model_name
                 )
-
-        graph_cfg = (
-            await session.execute(
-                select(KnowledgeBaseGraphConfig).where(
-                    KnowledgeBaseGraphConfig.knowledge_base_id == kb.id
-                )
-            )
-        ).scalar_one_or_none()
-        if graph_cfg is not None and graph_cfg.enabled and graph_cfg.graph_store_id:
-            graph_row = await session.get(GraphStore, graph_cfg.graph_store_id)
-            if graph_row is not None:
-                summary["graph_store_name"] = graph_row.name
+            if cfg.graph_enabled and cfg.graph_store_id:
+                graph_row = await session.get(GraphStore, cfg.graph_store_id)
+                if graph_row is not None:
+                    summary["graph_store_name"] = graph_row.name
 
         if kb.storage_instance_id:
             from foundation.domains.ai_config.models.file_storage import FileStorage
@@ -286,7 +263,7 @@ async def _kb_summary(session, kb) -> dict[str, Any]:
             if storage is not None:
                 summary["storage_name"] = storage.display_name or storage.storage_name
 
-        # 文档/分块数：直配文档域口径——knowledge_documents + 索引状态
+        # 文档/分块数：直配文档域口径——knowledge_documents + 版本 index_states
         # （存量产物已回填为 backfill 文档；无归属产物不伪造、进审计清单）
         doc_rows = (
             await session.execute(
@@ -299,15 +276,33 @@ async def _kb_summary(session, kb) -> dict[str, Any]:
         ).scalar()
         summary["document_count"] = int(doc_rows or 0)
         if kb.active_index_revision_id:
-            chunk_sum = (
+            # chunk_count：扫该 KB 各版本 index_states JSONB 的对应修订键求和
+            rev_key = str(kb.active_index_revision_id)
+            states_rows = (
                 await session.execute(
-                    select(func.coalesce(func.sum(DocumentIndexState.chunk_count), 0)).where(
-                        DocumentIndexState.index_revision_id == kb.active_index_revision_id,
-                        DocumentIndexState.query_state.in_(("queryable", "pending", "building", "failed")),
+                    select(DocumentVersion.index_states)
+                    .join(
+                        KnowledgeDocument,
+                        KnowledgeDocument.id == DocumentVersion.document_id,
+                    )
+                    .where(
+                        KnowledgeDocument.knowledge_base_id == kb.id,
+                        KnowledgeDocument.deleted_flag.is_(False),
+                        KnowledgeDocument.lifecycle_state != "deleted",
                     )
                 )
-            ).scalar()
-            summary["chunk_count"] = int(chunk_sum or 0)
+            ).scalars()
+            chunk_sum = 0
+            for states in states_rows:
+                entry = (states or {}).get(rev_key) or {}
+                if entry.get("query_state") in (
+                    "queryable",
+                    "pending",
+                    "building",
+                    "failed",
+                ):
+                    chunk_sum += int(entry.get("chunk_count") or 0)
+            summary["chunk_count"] = chunk_sum
     except Exception as exc:
         logger.warning("[知识库] 摘要查询失败 kb=%s 错误=%s", kb.id, exc)
     return summary

@@ -1,77 +1,25 @@
-"""逻辑知识库与物理 Collection 绑定的持久化契约。"""
+"""逻辑知识库绑定服务（Phase 1 桩化）的行为契约。
 
-from sqlmodel import Session, create_engine, select
+原「Collection 自动回填知识库」桥接已随 knowledge_base_collections 退役
+（服务现为 no-op 桩，Phase 4 随 kb_collection_metadata 整体移除）；
+此处保留派生集合名判定的纯函数契约与桩语义。
+"""
 
-from foundation.domains.pipeline.models.collection_metadata import CollectionMetadata
-from foundation.domains.pipeline.models.knowledge_base import (
-    KnowledgeBase,
-    KnowledgeBaseCollection,
-)
 from foundation.domains.pipeline.services.knowledge_base_service import (
     SyncKnowledgeBaseBindingService,
     is_derived_collection,
 )
 
 
-def _session() -> Session:
-    engine = create_engine("sqlite://")
-    # 测试仅建本领域三张表；全局 metadata 包含 PostgreSQL 专用 JSONB 表，
-    # 不能直接在 sqlite 上 create_all。
-    CollectionMetadata.__table__.create(engine)
-    KnowledgeBase.__table__.create(engine)
-    KnowledgeBaseCollection.__table__.create(engine)
-    return Session(engine)
-
-
-def test_sync_binding_creates_one_logical_kb_for_one_primary_collection():
-    with _session() as session:
-        collection = CollectionMetadata(
-            provider="Milvus",
-            vector_db_name="default",
-            collection_name="product_docs",
-            dimension=1024,
-        )
-        session.add(collection)
-        session.commit()
-        session.refresh(collection)
-
-        service = SyncKnowledgeBaseBindingService(session)
-        knowledge_base = service.ensure_for_collection(collection)
-        assert knowledge_base is not None
-        assert knowledge_base.name == "product_docs"
-        assert knowledge_base.settings["source"] == "collection_metadata_backfill"
-
-        # 幂等：再次确保绑定不新增知识库或映射。
-        assert service.ensure_for_collection(collection).id == knowledge_base.id
-        session.commit()
-
-        assert len(session.exec(select(KnowledgeBase)).all()) == 1
-        bindings = session.exec(select(KnowledgeBaseCollection)).all()
-        assert len(bindings) == 1
-        assert bindings[0].knowledge_base_id == knowledge_base.id
-        assert bindings[0].collection_metadata_id == collection.id
-        assert bindings[0].is_primary is True
-
-        service.detach_collection(collection.id)
-        session.commit()
-        assert session.exec(select(KnowledgeBaseCollection)).all() == []
-        assert session.get(KnowledgeBase, knowledge_base.id).deleted_flag is True
-
-
-def test_graph_derived_collection_is_not_a_logical_knowledge_base():
+def test_graphrag_and_direct_physical_names_are_derived():
     assert is_derived_collection("product_docs_graphrag") is True
+    assert is_derived_collection("kb_12_r3_primary") is True
     assert is_derived_collection("product_docs") is False
+    assert is_derived_collection("") is False
 
-    with _session() as session:
-        collection = CollectionMetadata(
-            provider="Milvus",
-            vector_db_name="default",
-            collection_name="product_docs_graphrag",
-            dimension=1024,
-        )
-        session.add(collection)
-        session.commit()
-        session.refresh(collection)
 
-        assert SyncKnowledgeBaseBindingService(session).ensure_for_collection(collection) is None
-        assert session.exec(select(KnowledgeBase)).all() == []
+def test_binding_service_is_a_noop_stub():
+    service = SyncKnowledgeBaseBindingService(session=None)
+    assert service.ensure_for_collection(None) is None
+    # detach 不再抛错（无映射表可解绑）
+    service.detach_collection(1)

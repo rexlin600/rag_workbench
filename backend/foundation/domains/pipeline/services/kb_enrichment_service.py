@@ -1,12 +1,14 @@
 """LLM 富化执行器（summary / auto_tag / questions · 方案 §7 富化链）。
 
-主链 queryable 后按文档执行：读取切块产物文本 → 绑定的摘要 LLM 单次调用
-→ 结果写回 ``knowledge_documents.custom_metadata`` 并回写 StageRun。
+主链 queryable 后按文档执行：读取切块产物文本 → 单行配置绑定的摘要 LLM
+单次调用 → 结果写回 ``knowledge_documents.custom_metadata`` 并回写
+``attempt.trace`` 对应阶段元素。
 
 - 富化失败只标注对应阶段失败，不回滚、不阻塞 RAG 问答；
 - LLM 调用经 ``LLMRunnable`` 直连（配置行在 worker 同步会话装配，纯 HTTP
   无数据库 IO——避免临时事件循环触碰全局 asyncpg 池的连接毒化）；
-- 无摘要 LLM 绑定的库：阶段置 skipped(no_model)，Trace 可见。
+- 无摘要 LLM 配置的库（KnowledgeBaseConfig.summary_llm_config_id 为空）：
+  阶段置 skipped(no_model)，Trace 可见。
 """
 
 from __future__ import annotations
@@ -22,9 +24,8 @@ from sqlalchemy.orm import Session
 
 from foundation.domains.pipeline.models.document_processing import (
     DocumentProcessingAttempt,
-    DocumentProcessingStageRun,
 )
-from foundation.domains.pipeline.models.kb_config import KnowledgeBaseModelBinding
+from foundation.domains.pipeline.models.kb_config import KnowledgeBaseConfig
 from foundation.domains.pipeline.models.knowledge_document import (
     DocumentVersion,
     KnowledgeDocument,
@@ -97,15 +98,41 @@ def _parse_stage_result(stage: str, raw: str) -> Any:
     return [line.strip("- 、\t") for line in text.splitlines() if line.strip()][:10]
 
 
+def _trace_stage(trace: list[Any], stage: str) -> dict[str, Any] | None:
+    """按 stage 定位当前 trace 元素（retry_count=0，与原 StageRun 查询口径一致）。"""
+    for item in trace:
+        if (
+            isinstance(item, dict)
+            and item.get("stage") == stage
+            and item.get("retry_count", 0) == 0
+        ):
+            return item
+    return None
+
+
+def _update_stage(
+    session: Session, attempt: DocumentProcessingAttempt, stage: str, **fields: Any
+) -> bool:
+    """更新 ``attempt.trace`` 中对应 stage 元素（整体重赋值触发变更检测）。"""
+    trace = [dict(item) for item in (attempt.trace or [])]
+    target = _trace_stage(trace, stage)
+    if target is None:
+        return False
+    target.update(fields)
+    attempt.trace = trace
+    session.commit()
+    return True
+
+
 def run_enrichment_stage(
     session: Session,
     attempt_id: int,
     stage: str,
     document_text: str,
 ) -> dict[str, Any]:
-    """执行单个富化阶段并回写 StageRun；返回 {status, result}。
+    """执行单个富化阶段并回写 trace；返回 {status, result}。
 
-    StageRun 状态流转（queued → running → succeeded/failed）由调用方观察；
+    阶段状态流转（queued → running → succeeded/failed）由调用方观察；
     本函数自行落终态，异常不外抛（富化失败不影响主链结果）。
     """
     if stage not in _STAGE_PROMPTS:
@@ -119,54 +146,44 @@ def run_enrichment_stage(
     version = session.get(DocumentVersion, attempt.document_version_id)
     document = session.get(KnowledgeDocument, version.document_id)
 
-    # 摘要 LLM 绑定（summary 角色服务三件套；无绑定 → no_model 跳过）
-    binding = (
+    # 摘要 LLM 绑定（summary 角色服务三件套；enabled = 列非空）
+    kb_config = (
         session.execute(
-            select(KnowledgeBaseModelBinding).where(
-                KnowledgeBaseModelBinding.knowledge_base_id == document.knowledge_base_id,
-                KnowledgeBaseModelBinding.role == "summary",
-                KnowledgeBaseModelBinding.enabled.is_(True),
+            select(KnowledgeBaseConfig).where(
+                KnowledgeBaseConfig.knowledge_base_id == document.knowledge_base_id,
             )
         )
     ).scalar_one_or_none()
+    summary_llm_config_id = (
+        int(kb_config.summary_llm_config_id)
+        if kb_config is not None and kb_config.summary_llm_config_id is not None
+        else None
+    )
 
-    run = (
-        session.execute(
-            select(DocumentProcessingStageRun).where(
-                DocumentProcessingStageRun.attempt_id == attempt_id,
-                DocumentProcessingStageRun.stage == stage,
-                DocumentProcessingStageRun.retry_count == 0,
-            )
-        )
-    ).scalar_one_or_none()
-    if run is None:
+    if _trace_stage(attempt.trace or [], stage) is None:
         return {"status": "skipped", "result": None}
-    if binding is None:
-        run.status = "skipped"
-        run.error_code = "no_model"
-        session.commit()
+    if summary_llm_config_id is None:
+        _update_stage(session, attempt, stage, status="skipped", error_code="no_model")
         return {"status": "skipped", "result": None}
 
-    run.status = "running"
-    session.commit()
+    _update_stage(session, attempt, stage, status="running")
     try:
-        result = _invoke_summary_llm(session, int(binding.llm_config_id), stage, document_text)
+        result = _invoke_summary_llm(session, summary_llm_config_id, stage, document_text)
         parsed = _parse_stage_result(stage, result)
         # 结果写回文档业务元数据（摘要/标签/问题建议）
         metadata: dict[str, Any] = dict(document.custom_metadata or {})
         key = {"summary": "summary", "auto_tag": "auto_tags", "questions": "suggested_questions"}[stage]
         metadata[key] = parsed
         document.custom_metadata = metadata
-        run.status = "succeeded"
-        run.progress = 100
-        session.commit()
+        _update_stage(session, attempt, stage, status="succeeded", progress=100)
         return {"status": "succeeded", "result": parsed}
     except Exception as exc:  # noqa: BLE001 - 富化失败只标注，不外抛
         logger.warning("[富化] 阶段失败 attempt=%s stage=%s 错误=%s", attempt_id, stage, exc)
-        run.status = "failed"
-        run.error_code = "llm_error"
-        run.error_detail = {"message": str(exc)[:500]}
-        session.commit()
+        _update_stage(
+            session, attempt, stage,
+            status="failed", error_code="llm_error",
+            error_detail={"message": str(exc)[:500]},
+        )
         return {"status": "failed", "result": None}
 
 

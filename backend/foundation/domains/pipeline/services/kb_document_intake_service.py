@@ -1,8 +1,11 @@
 """知识库文档接入服务（Weknora 直配模式 · 方案 §7）。
 
-一次上传 = 文档（幂等 external_id）+ 不可变版本 + 持久存储对象
-（StorageDriver 相对 key）+ 入队即冻结的加工 Attempt（effective_config_
-snapshot = KB 配置 + 白名单覆写）+ 预建 StageRun（主链 + 富化）+ 索引状态。
+一次上传 = 文档（幂等 external_id）+ 不可变版本 + 持久存储位置
+（``version.storage_locations`` JSONB 追加，StorageDriver 相对 key）+
+入队即冻结的加工 Attempt（effective_config_snapshot = KB 单行直配 +
+白名单覆写）+ 预建阶段 Trace（主链 + 富化，``attempt.trace`` JSONB）+
+索引状态（``version.index_states[str(revision_id)]``，主链完成转
+queryable —— Wave C-2 worker）。
 
 覆写白名单：仅解析器/OCR/表格/切块/富化；禁止覆盖嵌入模型、向量库、
 文件存储、索引 revision 或物理 Collection。
@@ -26,40 +29,12 @@ from foundation.domains.ai_config.models.file_storage import FileStorage
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.domains.pipeline.models.document_processing import (
     DocumentProcessingAttempt,
-    DocumentProcessingStageRun,
 )
-from foundation.domains.pipeline.models.kb_config import (
-    KnowledgeBaseGraphConfig,
-    KnowledgeBaseIndexConfig,
-    KnowledgeBaseMediaConfig,
-    KnowledgeBaseModelBinding,
-    KnowledgeBaseParserBinding,
-    KnowledgeBaseProcessingConfig,
-)
-
-
-async def _embedding_config_id(kb_id: int, session) -> int:
-    """取 KB 嵌入绑定的目标配置行 ID（直配校验保证存在）。"""
-    binding = (
-        await session.execute(
-            select(KnowledgeBaseModelBinding).where(
-                KnowledgeBaseModelBinding.knowledge_base_id == kb_id,
-                KnowledgeBaseModelBinding.role == "embedding",
-            )
-        )
-    ).scalar_one_or_none()
-    if binding is None:
-        raise KBDocumentIntakeError(f"知识库 {kb_id} 缺少嵌入绑定")
-    return int(binding.embedding_config_id)
+from foundation.domains.pipeline.models.kb_config import KnowledgeBaseConfig
 from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
 from foundation.domains.pipeline.models.knowledge_document import (
-    DocumentIndexState,
-    DocumentStorageObject,
     DocumentVersion,
     KnowledgeDocument,
-)
-from foundation.domains.pipeline.services.kb_collection_provisioning_service import (
-    KBCollectionProvisioningService,
 )
 from foundation.engine.provider.storage import build_storage_driver, validate_object_key
 
@@ -75,11 +50,40 @@ OVERRIDE_WHITELIST = {
 MAIN_CHAIN_STAGES = ("parse", "chunk", "embed", "vector_index", "queryable")
 ENRICHMENT_STAGES = ("summary", "auto_tag", "questions")
 
+#: 完整阶段顺序（取消/重跑按此定位）
+STAGE_ORDER = (
+    "source_stored",) + MAIN_CHAIN_STAGES + ENRICHMENT_STAGES + (
+    "graph_extract", "graph_index",
+)
+
 _MAX_BYTES = 512 * 1024 * 1024
 
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _trace_element(
+    stage: str,
+    status: str,
+    *,
+    progress: float = 0.0,
+    started_at: str | None = None,
+    finished_at: str | None = None,
+) -> dict[str, Any]:
+    """构造 trace 元素（字段集与 DocumentProcessingAttempt.trace 约定一致）。"""
+    return {
+        "stage": stage,
+        "status": status,
+        "progress": progress,
+        "retry_count": 0,
+        "queue_task_id": None,
+        "error_code": None,
+        "error_detail": None,
+        "started_at": started_at,
+        "finished_at": finished_at,
+        "artifacts": [],
+    }
 
 
 class KBDocumentIntakeError(RuntimeError):
@@ -134,7 +138,7 @@ class KBDocumentIntakeService:
             document, content_hash, mime_type, bytes_len, clean_overrides, filename
         )
 
-        # 4. 持久存储对象（source 角色主副本；本地/对象存储统一 StorageDriver）
+        # 4. 持久存储位置（source 角色主副本；本地/对象存储统一 StorageDriver）
         storage_row = await self.session.get(FileStorage, kb.storage_instance_id)
         if storage_row is None or storage_row.deleted_flag:
             raise KBDocumentIntakeError(f"文件存储实例不可用：{kb.storage_instance_id}")
@@ -157,54 +161,44 @@ class KBDocumentIntakeService:
         if stat.bytes != bytes_len:
             raise KBDocumentIntakeError("文档写入长度不符")
 
-        storage_object = (
-            await self.session.execute(
-                select(DocumentStorageObject).where(
-                    DocumentStorageObject.document_version_id == version.id,
-                    DocumentStorageObject.object_role == "source",
-                    DocumentStorageObject.is_primary.is_(True),
-                    DocumentStorageObject.state == "available",
-                )
-            )
-        ).scalar_one_or_none()
-        if storage_object is None:
-            storage_object = DocumentStorageObject(
-                document_version_id=version.id,
-                storage_instance_id=storage_row.id,
-                object_role="source",
-                object_key=object_key,
-                checksum=content_hash,
-                bytes=bytes_len,
-                state="available",
-                is_primary=True,
-            )
-            self.session.add(storage_object)
+        locations = [dict(item) for item in (version.storage_locations or [])]
+        existing_source = next(
+            (
+                item for item in locations
+                if item.get("object_role") == "source"
+                and bool(item.get("is_primary"))
+                and item.get("state") == "available"
+            ),
+            None,
+        )
+        if existing_source is None:
+            locations.append({
+                "storage_instance_id": storage_row.id,
+                "object_role": "source",
+                "object_key": object_key,
+                "checksum": content_hash,
+                "bytes": bytes_len,
+                "state": "available",
+                "is_primary": True,
+            })
+            # JSON 列整体赋新值，确保变更检测（就地 append 不触发 UPDATE）
+            version.storage_locations = locations
 
         # 5. 目标修订 + 懒建 Collection（首个可索引文档触发）
+        # 延迟导入：provisioning 归并行改造面（改读单表配置），避免模块级耦合
+        from foundation.domains.pipeline.services.kb_collection_provisioning_service import (
+            KBCollectionProvisioningService,
+        )
+
         provisioning = KBCollectionProvisioningService(self.session)
         revision = await provisioning.target_revision(kb)
-        collection = await provisioning.ensure_primary_collection(kb_id)
+        collection_entry = await provisioning.ensure_primary_collection(kb_id)
 
         # 6. 冻结快照 + Attempt（fencing_token）——worker 只消费快照，不回查配置漂移
-        effective_config = await self._effective_config(kb_id, clean_overrides)
-        index_cfg_row = (
-            await self.session.execute(
-                select(KnowledgeBaseIndexConfig).where(
-                    KnowledgeBaseIndexConfig.knowledge_base_id == kb_id
-                )
-            )
-        ).scalar_one()
-        vector_db_row = await self.session.get(VectorDatabase, index_cfg_row.vector_database_id)
-        embedding_row = await self.session.get(
-            EmbeddingConfig, await _embedding_config_id(kb_id, self.session)
-        )
-        graph_cfg_row = (
-            await self.session.execute(
-                select(KnowledgeBaseGraphConfig).where(
-                    KnowledgeBaseGraphConfig.knowledge_base_id == kb_id
-                )
-            )
-        ).scalar_one_or_none()
+        cfg = await self._kb_config(kb_id)
+        effective_config = self._effective_config(cfg, clean_overrides)
+        vector_db_row = await self.session.get(VectorDatabase, cfg.vector_database_id)
+        embedding_row = await self.session.get(EmbeddingConfig, cfg.embedding_config_id)
         resource_snapshot = {
             "storage": {
                 "instance_id": storage_row.id,
@@ -219,10 +213,12 @@ class KBDocumentIntakeService:
                 "compatibility_fingerprint": revision.compatibility_fingerprint,
             },
             "collection": {
-                "id": collection.id,
-                "physical_name": collection.physical_collection_name,
-                "dimension": collection.dimension,
-                "distance_metric": collection.distance_metric,
+                # provisioning 返回 manifest 条目（name/metric）；快照沿用
+                # physical_name/distance_metric 口径供 worker 消费
+                "id": None,
+                "physical_name": collection_entry.get("name"),
+                "dimension": collection_entry.get("dimension"),
+                "distance_metric": collection_entry.get("metric"),
                 "provider": vector_db_row.provider,
                 "vector_db_name": vector_db_row.vector_db_name,
             },
@@ -230,12 +226,12 @@ class KBDocumentIntakeService:
                 "config_id": embedding_row.id,
                 "provider": embedding_row.provider,
                 "model_name": embedding_row.model_name,
-                "dimension": collection.dimension,
+                "dimension": collection_entry.get("dimension"),
                 "max_input_length": getattr(embedding_row, "max_input_length", None),
             },
             "graph": {
-                "graph_store_id": graph_cfg_row.graph_store_id if graph_cfg_row else None,
-                "namespace": (graph_cfg_row.namespace if graph_cfg_row else "") or "",
+                "graph_store_id": cfg.graph_store_id,
+                "namespace": cfg.graph_namespace or "",
             },
         }
         attempt = DocumentProcessingAttempt(
@@ -249,61 +245,41 @@ class KBDocumentIntakeService:
         self.session.add(attempt)
         await self.session.flush()
 
-        # 7. 预建 StageRun（source_stored 即刻完成；主链排队；富化按配置排队/跳过）
-        stages: list[DocumentProcessingStageRun] = [
-            DocumentProcessingStageRun(
-                attempt_id=attempt.id, stage="source_stored",
-                status="succeeded", progress=100,
-                started_at=_utcnow(), finished_at=_utcnow(),
+        # 7. 预建阶段 Trace（source_stored 即刻完成；主链排队；富化按配置排队/跳过）
+        now_iso = _utcnow().isoformat()
+        trace: list[dict[str, Any]] = [
+            _trace_element(
+                "source_stored", "succeeded",
+                progress=100, started_at=now_iso, finished_at=now_iso,
             )
         ]
         for stage in MAIN_CHAIN_STAGES:
-            stages.append(
-                DocumentProcessingStageRun(attempt_id=attempt.id, stage=stage, status="queued")
-            )
+            trace.append(_trace_element(stage, "queued"))
         enrichment = effective_config.get("enrichment", {})
         graph_enabled = bool(enrichment.get("graph"))
         for stage in ENRICHMENT_STAGES:
             enabled = enrichment.get(stage, True)
-            stages.append(
-                DocumentProcessingStageRun(
-                    attempt_id=attempt.id, stage=stage,
-                    status="queued" if enabled else "skipped",
-                )
+            trace.append(_trace_element(stage, "queued" if enabled else "skipped"))
+        for stage in ("graph_extract", "graph_index"):
+            trace.append(
+                _trace_element(stage, "queued" if graph_enabled else "skipped")
             )
-        stages.append(
-            DocumentProcessingStageRun(
-                attempt_id=attempt.id, stage="graph_extract",
-                status="queued" if graph_enabled else "skipped",
-            )
-        )
-        stages.append(
-            DocumentProcessingStageRun(
-                attempt_id=attempt.id, stage="graph_index",
-                status="queued" if graph_enabled else "skipped",
-            )
-        )
-        for s in stages:
-            self.session.add(s)
+        attempt.trace = trace
 
         # 8. 索引状态（pending；主链完成转 queryable —— Wave C-2 worker）
-        # 每版本×修订唯一：重试/重传复用既有状态行
-        index_state = (
-            await self.session.execute(
-                select(DocumentIndexState).where(
-                    DocumentIndexState.document_version_id == version.id,
-                    DocumentIndexState.index_revision_id == revision.id,
-                )
-            )
-        ).scalar_one_or_none()
-        if index_state is None:
-            index_state = DocumentIndexState(
-                document_version_id=version.id,
-                index_revision_id=revision.id,
-                query_state="pending",
-                graph_state="pending" if graph_enabled else "not_requested",
-            )
-            self.session.add(index_state)
+        # 每版本×修订唯一：重试/重传复用既有键
+        states = dict(version.index_states or {})
+        key = str(revision.id)
+        if key not in states:
+            states[key] = {
+                "query_state": "pending",
+                "graph_state": "pending" if graph_enabled else "not_requested",
+                "active_attempt_id": None,
+                "chunk_count": 0,
+                "vector_count": 0,
+                "indexed_at": None,
+            }
+            version.index_states = states
 
         document.current_version_id = version.id
         await self.session.commit()
@@ -318,7 +294,7 @@ class KBDocumentIntakeService:
             "checksum": content_hash,
             "bytes": bytes_len,
             "index_revision": revision.revision,
-            "collection": collection.physical_collection_name,
+            "collection": collection_entry.get("name"),
         }
 
     # ===================== 取消 / 重跑 =====================
@@ -330,16 +306,16 @@ class KBDocumentIntakeService:
             return False
         attempt.status = "cancelled"
         attempt.finished_at = _utcnow()
-        for run in (
-            await self.session.execute(
-                select(DocumentProcessingStageRun).where(
-                    DocumentProcessingStageRun.attempt_id == attempt_id,
-                    DocumentProcessingStageRun.status.in_(("queued", "running")),
-                )
-            )
-        ).scalars():
-            run.status = "cancelled"
-            run.finished_at = _utcnow()
+        trace = [dict(item) for item in (attempt.trace or [])]
+        now_iso = _utcnow().isoformat()
+        changed = False
+        for item in trace:
+            if item.get("status") in ("queued", "running"):
+                item["status"] = "cancelled"
+                item["finished_at"] = now_iso
+                changed = True
+        if changed:
+            attempt.trace = trace
         await self.session.commit()
         return True
 
@@ -360,27 +336,23 @@ class KBDocumentIntakeService:
         )
         self.session.add(new_attempt)
         await self.session.flush()
-        order = ("source_stored",) + MAIN_CHAIN_STAGES + ENRICHMENT_STAGES + ("graph_extract", "graph_index")
-        from_idx = order.index(from_stage) if from_stage in order else 0
-        for stage in order:
+        from_idx = STAGE_ORDER.index(from_stage) if from_stage in STAGE_ORDER else 0
+        trace: list[dict[str, Any]] = []
+        for idx, stage in enumerate(STAGE_ORDER):
             if stage == "source_stored":
-                self.session.add(DocumentProcessingStageRun(
-                    attempt_id=new_attempt.id, stage=stage, status="succeeded", progress=100,
-                ))
-            elif order.index(stage) >= from_idx:
-                self.session.add(DocumentProcessingStageRun(attempt_id=new_attempt.id, stage=stage, status="queued"))
+                trace.append(_trace_element(stage, "succeeded", progress=100))
+            elif idx >= from_idx:
+                trace.append(_trace_element(stage, "queued"))
             else:
-                self.session.add(DocumentProcessingStageRun(attempt_id=new_attempt.id, stage=stage, status="skipped"))
-        index_state = (
-            await self.session.execute(
-                select(DocumentIndexState).where(
-                    DocumentIndexState.document_version_id == origin.document_version_id,
-                    DocumentIndexState.index_revision_id == origin.index_revision_id,
-                )
-            )
-        ).scalar_one_or_none()
-        if index_state is not None:
-            index_state.query_state = "pending"
+                trace.append(_trace_element(stage, "skipped"))
+        new_attempt.trace = trace
+        states = dict(version.index_states or {})
+        key = str(origin.index_revision_id)
+        if key in states:
+            state = dict(states[key])
+            state["query_state"] = "pending"
+            states[key] = state
+            version.index_states = states
         document.updated_at = _utcnow()
         await self.session.commit()
         return {
@@ -402,6 +374,19 @@ class KBDocumentIntakeService:
                     f"覆写键 {key!r} 不在白名单（禁止覆盖嵌入模型/向量库/文件存储/索引修订）"
                 )
         return cleaned
+
+    async def _kb_config(self, kb_id: int) -> KnowledgeBaseConfig:
+        """取 KB 单行直配配置（原六表收敛为 KnowledgeBaseConfig）。"""
+        row = (
+            await self.session.execute(
+                select(KnowledgeBaseConfig).where(
+                    KnowledgeBaseConfig.knowledge_base_id == kb_id
+                )
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            raise KBDocumentIntakeError(f"知识库 {kb_id} 缺少直配配置")
+        return row
 
     async def _resolve_document(
         self,
@@ -499,77 +484,60 @@ class KBDocumentIntakeService:
         await self.session.flush()
         return version
 
-    async def _effective_config(self, kb_id: int, overrides: dict[str, Any]) -> dict[str, Any]:
-        """KB 配置四表 + 覆写合并 → 冻结进 Attempt。"""
-        processing = (
-            await self.session.execute(
-                select(KnowledgeBaseProcessingConfig).where(
-                    KnowledgeBaseProcessingConfig.knowledge_base_id == kb_id
-                )
-            )
-        ).scalar_one_or_none()
-        parser_bindings = (
-            await self.session.execute(
-                select(KnowledgeBaseParserBinding).where(
-                    KnowledgeBaseParserBinding.knowledge_base_id == kb_id
-                )
-            )
-        ).scalars().all()
-        media = (
-            await self.session.execute(
-                select(KnowledgeBaseMediaConfig).where(
-                    KnowledgeBaseMediaConfig.knowledge_base_id == kb_id
-                )
-            )
-        ).scalar_one_or_none()
-        graph = (
-            await self.session.execute(
-                select(KnowledgeBaseGraphConfig).where(
-                    KnowledgeBaseGraphConfig.knowledge_base_id == kb_id
-                )
-            )
-        ).scalar_one_or_none()
-        bindings = (
-            await self.session.execute(
-                select(KnowledgeBaseModelBinding).where(
-                    KnowledgeBaseModelBinding.knowledge_base_id == kb_id
-                )
-            )
-        ).scalars().all()
-
-        enrichment_cfg = dict(processing.enrichment_config or {}) if processing else {}
+    def _effective_config(
+        self, cfg: KnowledgeBaseConfig, overrides: dict[str, Any]
+    ) -> dict[str, Any]:
+        """KB 单行直配 + 覆写合并 → 冻结进 Attempt。"""
+        enrichment_cfg = dict(cfg.enrichment_config or {})
         enrichment = {
             "summary": enrichment_cfg.get("summary", True) and not overrides.get("disable_summary", False),
             "auto_tag": enrichment_cfg.get("auto_tag", True) and not overrides.get("disable_auto_tag", False),
             "questions": enrichment_cfg.get("questions", False) and not overrides.get("disable_questions", False),
-            "graph": bool(graph and graph.enabled) and not overrides.get("disable_graph", False),
+            "graph": bool(cfg.graph_enabled) and not overrides.get("disable_graph", False),
+        }
+
+        parser: dict[str, Any] = {}
+        for route in cfg.parser_routes or []:
+            if not isinstance(route, dict):
+                continue
+            group = route.get("format_group")
+            if not group or not route.get("enabled", True):
+                continue
+            parser[str(group)] = {
+                "parsing_engine_id": route.get("parsing_engine_id"),
+                "fallback_engine_id": route.get("fallback_engine_id"),
+                "parameter_overrides": dict(route.get("parameter_overrides") or {}),
+            }
+
+        media_cfg = dict(cfg.media_config or {})
+        model_roles = {
+            "embedding": cfg.embedding_config_id,
+            "reranker": cfg.rerank_config_id,
+            "summary": cfg.summary_llm_config_id,
+            "metadata": cfg.metadata_llm_config_id,
+            "question_generation": cfg.question_llm_config_id,
+            "graph_extract": cfg.graph_extract_llm_config_id,
         }
 
         return {
-            "parser": {
-                b.format_group: {
-                    "parsing_engine_id": b.parsing_engine_id,
-                    "fallback_engine_id": b.fallback_engine_id,
-                    "parameter_overrides": b.parameter_overrides or {},
-                }
-                for b in parser_bindings
-            },
+            "parser": parser,
             "parser_override": overrides.get("parser") or {},
             "chunk": {
-                "chunk_strategy_code": processing.chunk_strategy_code if processing else "simple",
-                "chunk_params": dict(processing.chunk_params or {}) if processing else {},
+                "chunk_strategy_code": cfg.chunk_strategy_code,
+                "chunk_params": dict(cfg.chunk_config or {}),
                 "overrides": overrides.get("chunk") or {},
             },
-            "ocr": overrides.get("ocr") or (dict(processing.ocr_config or {}) if processing else {}),
-            "table": overrides.get("table") or (dict(processing.table_config or {}) if processing else {}),
+            "ocr": overrides.get("ocr") or dict(cfg.ocr_config or {}),
+            "table": overrides.get("table") or dict(cfg.table_config or {}),
             "enrichment": enrichment,
             "media": {
-                "image_enabled": bool(media and media.image_enabled),
-                "audio_enabled": bool(media and media.audio_enabled),
+                "image_enabled": bool(media_cfg.get("image_enabled")),
+                "audio_enabled": bool(media_cfg.get("audio_enabled")),
             },
             "models": {
-                b.role: {"binding_id": b.id, "enabled": b.enabled}
-                for b in bindings
+                role: {"config_id": config_id, "enabled": True}
+                for role, config_id in model_roles.items()
+                if config_id is not None
             },
         }
 

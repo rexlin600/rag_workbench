@@ -1,9 +1,17 @@
 """文件存储受控迁移服务（Weknora 直配模式 · 方案 §4「存储驱动与切换」）。
 
-切换实例只影响**新对象**默认写入位置；历史对象经 ``knowledge_storage_
-migrations`` 受控迁移：复制 → checksum/bytes 校验 → 原子切换 primary
-location。迁移窗口内读取按「新对象可用 → 旧对象」回退；保留窗口到期后
-才允许清理旧副本（清理另行任务，不在本服务内删除）。
+切换实例只影响**新对象**默认写入位置；历史对象经 ``knowledge_operations``
+（operation_type='storage_migration'）受控迁移：复制 → bytes/checksum 校验
+→ 原子切换 primary location。对象位置收敛在
+``document_versions.storage_locations`` JSONB（原 document_storage_objects
+表已下线）：copy 追加新位置（state 'copying'→'available'），verify 二次
+核对，switch 新位置 ``is_primary=true``、旧位置失主并标记 ``state='deleting'``
+（旧副本清理另行走 object_cleanup operation，保留窗口内不删除）。迁移窗口
+内读取按「新对象可用 → 旧对象」回退。
+
+状态机映射：原 copying/switching → operation.status='running'（progress.phase
+细分 copying/switching），verifying → 'verifying'；对外视图（_view）将
+operation.status 映射回 copying/verifying/switching 的原有观感。
 """
 
 from __future__ import annotations
@@ -16,15 +24,32 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.ai_config.models.file_storage import FileStorage
-from foundation.domains.pipeline.models.kb_tasks import KnowledgeStorageMigration
+from foundation.domains.pipeline.models.kb_tasks import KnowledgeOperation
 from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
-from foundation.domains.pipeline.models.knowledge_document import DocumentStorageObject
+from foundation.domains.pipeline.models.knowledge_document import (
+    DocumentVersion,
+    KnowledgeDocument,
+)
 from foundation.engine.provider.storage import build_storage_driver
 
 logger = logging.getLogger(__name__)
 
 #: 保留窗口（天）：切换主副本后旧副本保留天数，供回滚与审计
 RETENTION_DAYS = 14
+
+STORAGE_MIGRATION = "storage_migration"
+
+#: operation.status → 对外展示状态（保持原 knowledge_storage_migrations 观感；
+#: running 期间由 progress.phase 细分为 copying/switching）
+_STATUS_DISPLAY = {
+    "queued": "queued",
+    "verifying": "verifying",
+    "succeeded": "succeeded",
+    "partial": "failed",
+    "failed": "failed",
+    "cancelled": "cancelled",
+}
+_ACTIVE_STATUSES = ("queued", "running", "verifying")
 
 
 def _utcnow() -> datetime:
@@ -50,12 +75,13 @@ class KBStorageMigrationService:
 
         active = (
             await self.session.execute(
-                select(KnowledgeStorageMigration).where(
-                    KnowledgeStorageMigration.knowledge_base_id == kb_id,
-                    KnowledgeStorageMigration.status.in_(("queued", "copying", "verifying", "switching")),
+                select(KnowledgeOperation).where(
+                    KnowledgeOperation.knowledge_base_id == kb_id,
+                    KnowledgeOperation.operation_type == STORAGE_MIGRATION,
+                    KnowledgeOperation.status.in_(_ACTIVE_STATUSES),
                 )
             )
-        ).scalar_one_or_none()
+        ).scalars().first()
         if active is not None:
             raise KBStorageMigrationError(f"已存在进行中的迁移（#{active.id}），完成后才可再次发起")
 
@@ -63,12 +89,16 @@ class KBStorageMigrationService:
         if target is None or target.deleted_flag or not target.enabled:
             raise KBStorageMigrationError(f"目标文件存储实例不可用：{target_storage_instance_id}")
 
-        migration = KnowledgeStorageMigration(
+        retention_until = _utcnow() + timedelta(days=RETENTION_DAYS)
+        migration = KnowledgeOperation(
             knowledge_base_id=kb_id,
-            source_storage_instance_id=kb.storage_instance_id,
-            target_storage_instance_id=target_storage_instance_id,
+            operation_type=STORAGE_MIGRATION,
             status="queued",
-            retention_until=_utcnow() + timedelta(days=RETENTION_DAYS),
+            input_snapshot={
+                "source_storage_instance_id": kb.storage_instance_id,
+                "target_storage_instance_id": target_storage_instance_id,
+                "retention_until": retention_until.isoformat(),
+            },
             progress={},
         )
         self.session.add(migration)
@@ -89,9 +119,12 @@ class KBStorageMigrationService:
     async def list_migrations(self, kb_id: int) -> list[dict[str, Any]]:
         rows = (
             await self.session.execute(
-                select(KnowledgeStorageMigration)
-                .where(KnowledgeStorageMigration.knowledge_base_id == kb_id)
-                .order_by(KnowledgeStorageMigration.id.desc())
+                select(KnowledgeOperation)
+                .where(
+                    KnowledgeOperation.knowledge_base_id == kb_id,
+                    KnowledgeOperation.operation_type == STORAGE_MIGRATION,
+                )
+                .order_by(KnowledgeOperation.id.desc())
             )
         ).scalars().all()
         return [self._view(m) for m in rows]
@@ -99,89 +132,146 @@ class KBStorageMigrationService:
     async def run_migration(self, migration_id: int) -> dict[str, Any]:
         """执行迁移（由 kb_task 后台任务调用）：复制→校验→切主副本→完成。
 
-        逐对象推进：单个对象失败记入 progress.failures 可重试（重跑只处理
-        未完成对象），不影响已完成切换。
+        逐对象（每版本×角色一组位置）推进：单个对象失败记入
+        progress.failures 可重试（重跑只处理未完成对象），不影响已完成切换。
         """
         migration = await self._get(migration_id)
         if migration.status in ("succeeded", "cancelled"):
             return self._view(migration)
 
-        kb = await self.session.get(KnowledgeBase, migration.knowledge_base_id)
-        source_driver = await self._driver(migration.source_storage_instance_id)
-        target_driver = await self._driver(migration.target_storage_instance_id)
+        snapshot = dict(migration.input_snapshot or {})
+        source_instance_id = int(snapshot["source_storage_instance_id"])
+        target_instance_id = int(snapshot["target_storage_instance_id"])
 
-        objects = await self._kb_objects(kb.id, exclude_state="deleted")
+        kb = await self.session.get(KnowledgeBase, migration.knowledge_base_id)
+        source_driver = await self._driver(source_instance_id)
+        target_driver = await self._driver(target_instance_id)
+
+        groups = await self._object_groups(kb.id, exclude_state="deleted")
         pending = [
-            o for o in objects
-            if not (o.storage_instance_id == migration.target_storage_instance_id and o.is_primary)
+            g for g in groups
+            if not any(
+                loc["storage_instance_id"] == target_instance_id
+                and loc.get("is_primary")
+                and loc["state"] == "available"
+                for loc in g["locations"]
+            )
         ]
-        migration.status = "copying"
+        migration.status = "running"
         migration.started_at = migration.started_at or _utcnow()
+        migration.progress = {
+            "phase": "copying", "total": len(pending), "copied": 0,
+            "verified": 0, "switched": 0, "failures": [],
+        }
         await self.session.commit()
 
         copied = verified = switched = 0
         failures: list[dict[str, Any]] = []
-        for obj in pending:
+        for group in pending:
+            version = await self.session.get(DocumentVersion, group["version_id"])
+            # JSONB 整体赋新值前的本地副本
+            locations = [dict(loc) for loc in (version.storage_locations or [])]
+            primary = next(
+                (loc for loc in locations if loc.get("is_primary")
+                 and loc["state"] != "deleted"),
+                None,
+            ) or next(
+                (loc for loc in locations if loc["state"] != "deleted"), None
+            )
+            if primary is None:
+                continue
             try:
-                # 已有目标副本则跳过复制（重跑幂等）
-                exists = await target_driver.exists(obj.object_key)
-                if not exists:
-                    async def _stream(_key: str = obj.object_key):
+                # copy：复用既有目标副本（重跑幂等），否则追加新位置 state='copying'
+                target_loc = next(
+                    (
+                        loc for loc in locations
+                        if loc["storage_instance_id"] == target_instance_id
+                        and loc["object_role"] == group["role"]
+                        and loc["state"] != "deleted"
+                    ),
+                    None,
+                )
+                if target_loc is None:
+                    target_loc = {
+                        "storage_instance_id": target_instance_id,
+                        "object_role": group["role"],
+                        "object_key": primary["object_key"],
+                        "checksum": primary.get("checksum"),
+                        "bytes": primary.get("bytes") or 0,
+                        "state": "copying",
+                        "is_primary": False,
+                    }
+                    locations.append(target_loc)
+                    version.storage_locations = locations
+                    await self.session.commit()
+
+                if not await target_driver.exists(primary["object_key"]):
+                    source_key = primary["object_key"]
+
+                    async def _stream(_key: str = source_key):
                         async for chunk in source_driver.open_stream(_key):
                             yield chunk
 
                     stat = await target_driver.put_stream(
-                        obj.object_key, _stream(), length=obj.bytes
+                        primary["object_key"], _stream(),
+                        length=primary.get("bytes"),
                     )
-                    if stat.bytes != obj.bytes:
+                    if stat.bytes != (primary.get("bytes") or 0):
                         raise KBStorageMigrationError(
-                            f"复制字节数不符：{obj.object_key}（期望 {obj.bytes}，实际 {stat.bytes}）"
+                            f"复制字节数不符：{primary['object_key']}"
+                            f"（期望 {primary.get('bytes')}，实际 {stat.bytes}）"
                         )
                 copied += 1
 
-                # 校验：目标 stat 字节数一致（checksum 由驱动写入方保证；此处二次核 bytes）
-                target_stat = await target_driver.stat(obj.object_key)
-                if target_stat is None or target_stat.bytes != obj.bytes:
-                    raise KBStorageMigrationError(f"校验失败：{obj.object_key}")
+                # verify：目标 stat 二次核 bytes（checksum 为登记字段随副本透传，
+                # 驱动接口无 checksum 读取，bytes 为可比对的校验和代理）
+                migration.status = "verifying"
+                target_stat = await target_driver.stat(primary["object_key"])
+                if target_stat is None or target_stat.bytes != (primary.get("bytes") or 0):
+                    raise KBStorageMigrationError(f"校验失败：{primary['object_key']}")
                 verified += 1
 
-                # 原子切主副本：新副本 primary，旧副本失主保留（保留窗口内可回退）
-                migration.status = "switching"
-                if obj.storage_instance_id == migration.source_storage_instance_id and obj.is_primary:
-                    obj.is_primary = False
-                    self.session.add(
-                        DocumentStorageObject(
-                            document_version_id=obj.document_version_id,
-                            storage_instance_id=migration.target_storage_instance_id,
-                            object_role=obj.object_role,
-                            object_key=obj.object_key,
-                            checksum=obj.checksum,
-                            bytes=obj.bytes,
-                            state="available",
-                            is_primary=True,
-                        )
-                    )
-                    await self.session.flush()
+                # switch：新位置 available+primary；旧位置失主标记 deleting
+                # （保留窗口内不物理删除，清理另行 object_cleanup）
+                migration.status = "running"
+                locations = [dict(loc) for loc in (version.storage_locations or [])]
+                for loc in locations:
+                    if (loc["storage_instance_id"] == target_instance_id
+                            and loc["object_role"] == group["role"]
+                            and loc["state"] != "deleted"):
+                        loc["state"] = "available"
+                        loc["is_primary"] = True
+                    elif loc.get("is_primary") and loc["state"] != "deleted":
+                        loc["is_primary"] = False
+                        loc["state"] = "deleting"
+                version.storage_locations = locations
                 switched += 1
                 migration.progress = {
-                    "total": len(pending), "copied": copied, "verified": verified,
+                    "phase": "switching", "total": len(pending),
+                    "copied": copied, "verified": verified,
                     "switched": switched, "failures": failures,
                 }
-                if switched % 10 == 0 or switched == len(pending):
-                    await self.session.commit()
+                await self.session.commit()
             except Exception as exc:  # noqa: BLE001 - 单对象失败不阻断整批
-                failures.append({"object_key": obj.object_key, "error": str(exc)})
+                failures.append({"object_key": primary["object_key"], "error": str(exc)})
                 logger.warning("[存储迁移] 对象失败 migration=%s key=%s 错误=%s",
-                               migration_id, obj.object_key, exc)
+                               migration_id, primary["object_key"], exc)
+                migration.progress = {
+                    "phase": "copying", "total": len(pending),
+                    "copied": copied, "verified": verified,
+                    "switched": switched, "failures": failures,
+                }
+                await self.session.commit()
 
         # 迁移完成后：KB 默认写入位置切到目标实例（新对象生效）
         if not failures:
-            kb.storage_instance_id = migration.target_storage_instance_id
+            kb.storage_instance_id = target_instance_id
             migration.status = "succeeded"
         else:
             migration.status = "failed"
             migration.error = {"message": f"{len(failures)} 个对象迁移失败", "failures": failures[:50]}
         migration.progress = {
+            "phase": "switching" if not failures else "copying",
             "total": len(pending), "copied": copied, "verified": verified,
             "switched": switched, "failures": failures,
         }
@@ -207,43 +297,53 @@ class KBStorageMigrationService:
                     config[key] = cred[key]
         return build_storage_driver(row.storage_type, row.id, config)
 
-    async def _kb_objects(self, kb_id: int, *, exclude_state: str) -> list[DocumentStorageObject]:
-        from foundation.domains.pipeline.models.knowledge_document import (
-            DocumentVersion,
-            KnowledgeDocument,
-        )
-
-        rows = (
+    async def _object_groups(
+        self, kb_id: int, *, exclude_state: str
+    ) -> list[dict[str, Any]]:
+        """扫 ``document_versions.storage_locations`` JSONB，按（版本×角色）分组。"""
+        versions = (
             await self.session.execute(
-                select(DocumentStorageObject)
-                .join(DocumentVersion, DocumentStorageObject.document_version_id == DocumentVersion.id)
+                select(DocumentVersion)
                 .join(KnowledgeDocument, DocumentVersion.document_id == KnowledgeDocument.id)
                 .where(
                     KnowledgeDocument.knowledge_base_id == kb_id,
                     KnowledgeDocument.deleted_flag.is_(False),
-                    DocumentStorageObject.state != exclude_state,
                 )
             )
         ).scalars().all()
-        return list(rows)
+        groups: list[dict[str, Any]] = []
+        for version in versions:
+            by_role: dict[str, list[dict[str, Any]]] = {}
+            for loc in version.storage_locations or []:
+                if loc.get("state") == exclude_state:
+                    continue
+                by_role.setdefault(loc.get("object_role") or "source", []).append(loc)
+            for role, locations in by_role.items():
+                groups.append({"version_id": version.id, "role": role, "locations": locations})
+        return groups
 
-    async def _get(self, migration_id: int) -> KnowledgeStorageMigration:
-        migration = await self.session.get(KnowledgeStorageMigration, migration_id)
-        if migration is None:
+    async def _get(self, migration_id: int) -> KnowledgeOperation:
+        migration = await self.session.get(KnowledgeOperation, migration_id)
+        if migration is None or migration.operation_type != STORAGE_MIGRATION:
             raise KBStorageMigrationError(f"存储迁移不存在：{migration_id}")
         return migration
 
     @staticmethod
-    def _view(m: KnowledgeStorageMigration) -> dict[str, Any]:
+    def _view(m: KnowledgeOperation) -> dict[str, Any]:
+        snapshot = dict(m.input_snapshot or {})
+        progress = dict(m.progress or {})
+        status = _STATUS_DISPLAY.get(m.status, m.status)
+        if m.status == "running" and progress.get("phase") in ("copying", "switching"):
+            status = progress["phase"]
         return {
             "id": m.id,
             "knowledge_base_id": m.knowledge_base_id,
-            "source_storage_instance_id": m.source_storage_instance_id,
-            "target_storage_instance_id": m.target_storage_instance_id,
-            "status": m.status,
-            "progress": dict(m.progress or {}),
+            "source_storage_instance_id": snapshot.get("source_storage_instance_id"),
+            "target_storage_instance_id": snapshot.get("target_storage_instance_id"),
+            "status": status,
+            "progress": progress,
             "error": m.error,
-            "retention_until": m.retention_until,
+            "retention_until": snapshot.get("retention_until"),
             "created_at": m.created_at,
             "started_at": m.started_at,
             "finished_at": m.finished_at,

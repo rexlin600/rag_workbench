@@ -216,34 +216,38 @@ def _dag_stage_guard(attempt_id: int) -> bool:
 def _dag_stage_event(
     attempt_id: int, stage: str, status: str, *, progress: float | None = None, error_code: str | None = None
 ) -> None:
-    """调度层回写 StageRun 状态（独立短事务，失败仅告警不影响任务本体）。"""
-    from sqlalchemy import select as _select
-
+    """调度层回写 attempt.trace 阶段状态（独立短事务，失败仅告警不影响任务本体）。"""
     from foundation.domains.pipeline.models.document_processing import (
-        DocumentProcessingStageRun as _StageRun,
+        DocumentProcessingAttempt as _Attempt,
     )
 
     sync_db = get_sync_db()
     try:
-        run = (
-            sync_db.execute(
-                _select(_StageRun).where(
-                    _StageRun.attempt_id == attempt_id,
-                    _StageRun.stage == stage,
-                    _StageRun.retry_count == 0,
-                )
-            )
-        ).scalar_one_or_none()
-        if run is None or run.status in ("succeeded", "failed", "cancelled"):
+        attempt = sync_db.get(_Attempt, attempt_id)
+        if attempt is None:
             return
-        run.status = status
+        trace = list(attempt.trace or [])
+        entry = next(
+            (
+                item
+                for item in trace
+                if isinstance(item, dict)
+                and item.get("stage") == stage
+                and not item.get("retry_count")
+            ),
+            None,
+        )
+        if entry is None or entry.get("status") in ("succeeded", "failed", "cancelled"):
+            return
+        entry["status"] = status
         if progress is not None:
-            run.progress = progress
+            entry["progress"] = progress
         if error_code:
-            run.error_code = error_code
+            entry["error_code"] = error_code
+        attempt.trace = trace  # JSONB 整体赋新值，保证变更可见
         sync_db.commit()
     except Exception:  # noqa: BLE001 - 阶段回写失败不阻断任务
-        logger.warning("[DAG] StageRun 回写失败 attempt=%s stage=%s", attempt_id, stage, exc_info=True)
+        logger.warning("[DAG] trace 阶段回写失败 attempt=%s stage=%s", attempt_id, stage, exc_info=True)
         sync_db.rollback()
     finally:
         sync_db.close()

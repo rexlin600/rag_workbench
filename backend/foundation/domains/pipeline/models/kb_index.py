@@ -93,6 +93,12 @@ class KnowledgeIndexRevision(SQLModel, table=True):
         sa_column=Column(JSON, nullable=False, server_default="{}"),
         description="媒体配置快照（未启用为空对象）",
     )
+    collection_manifest: list[Any] = Field(
+        default_factory=list,
+        sa_column=Column(JSON, nullable=False, server_default="[]"),
+        description="物理 Collection 清单（原 knowledge_base_collections 行集）："
+        "[{role, name, dimension, metric, state, schema_fingerprint}]",
+    )
     compatibility_fingerprint: str = Field(
         max_length=64, description="embedding/维度/metric/store/schema/chunk 的 hash"
     )

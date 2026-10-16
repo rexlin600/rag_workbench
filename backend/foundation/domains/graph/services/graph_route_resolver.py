@@ -15,55 +15,43 @@ async def _lookup_scoped_target(
 ) -> tuple[Any, Any, str | None] | None:
     """共享反查链：collection 名 → KB 绑定的图存储 (store, config, namespace)。
 
-    任何一步失败（表不存在/未绑定/会话不可用）返回 None——不抛错，
+    扫描各知识库 active 修订的 ``collection_manifest``（name 匹配）定位
+    知识库。任何一步失败（表不存在/未绑定/会话不可用）返回 None——不抛错，
     避免图谱查询被绑定缺失完全阻断（调用方回退显式 graph_store 参数）。
     """
     from sqlmodel import select
 
-    from foundation.domains.pipeline.models.collection_metadata import (
-        CollectionMetadata,
-    )
-    from foundation.domains.pipeline.models.knowledge_base import (
-        KnowledgeBase,
-        KnowledgeBaseCollection,
-    )
+    from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
+    from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
     from foundation.domains.pipeline.services.kb_direct_graph_target import (
         resolve_kb_graph_target,
     )
 
     try:
         async with session_factory() as session:
-            meta = (
+            name = graph_id.strip()
+            rows = (
                 await session.execute(
-                    select(CollectionMetadata).where(
-                        CollectionMetadata.collection_name == graph_id.strip(),
-                        CollectionMetadata.deleted_flag == False,
+                    select(KnowledgeBase, KnowledgeIndexRevision.collection_manifest)
+                    .join(
+                        KnowledgeIndexRevision,
+                        KnowledgeIndexRevision.id
+                        == KnowledgeBase.active_index_revision_id,
                     )
+                    .where(KnowledgeBase.deleted_flag == False)  # noqa: E712
                 )
-            ).scalars().first()
-            if meta is None:
+            ).all()
+            target_kb = None
+            for kb, manifest in rows:
+                if any(
+                    isinstance(entry, dict) and entry.get("name") == name
+                    for entry in (manifest or [])
+                ):
+                    target_kb = kb
+                    break
+            if target_kb is None:
                 return None
-            binding = (
-                await session.execute(
-                    select(KnowledgeBaseCollection).where(
-                        KnowledgeBaseCollection.collection_metadata_id == meta.id,
-                        KnowledgeBaseCollection.deleted_flag == False,
-                    )
-                )
-            ).scalars().first()
-            if binding is None:
-                return None
-            kb = (
-                await session.execute(
-                    select(KnowledgeBase).where(
-                        KnowledgeBase.id == binding.knowledge_base_id,
-                        KnowledgeBase.deleted_flag == False,
-                    )
-                )
-            ).scalars().first()
-            if kb is None:
-                return None
-            return await resolve_kb_graph_target(session, kb.id)
+            return await resolve_kb_graph_target(session, target_kb.id)
     except Exception:
         return None
 

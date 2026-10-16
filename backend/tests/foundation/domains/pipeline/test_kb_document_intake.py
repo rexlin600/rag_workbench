@@ -1,10 +1,17 @@
-"""知识库文档接入服务测试（引擎策略与存储驱动打桩）。"""
+"""知识库文档接入服务测试（引擎策略与存储驱动打桩）。
+
+JSONB 化口径：配置种子为 KnowledgeBaseConfig 单行；存储位置断言
+version.storage_locations；阶段断言 attempt.trace；索引状态断言
+version.index_states[str(revision_id)]。
+"""
 
 from __future__ import annotations
 
+import sys
+import types
+
 import pytest
 from sqlalchemy import BigInteger, select
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.ext.compiler import compiles
 from sqlmodel import SQLModel
@@ -12,49 +19,22 @@ from sqlmodel import SQLModel
 from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
 from foundation.domains.ai_config.models.file_storage import FileStorage
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
-from foundation.domains.pipeline.models.collection_metadata import CollectionMetadata
 from foundation.domains.pipeline.models.document_processing import (
     DocumentProcessingAttempt,
-    DocumentProcessingStageRun,
 )
-from foundation.domains.pipeline.models.kb_config import (
-    KnowledgeBaseGraphConfig,
-    KnowledgeBaseIndexConfig,
-    KnowledgeBaseMediaConfig,
-    KnowledgeBaseModelBinding,
-    KnowledgeBaseParserBinding,
-    KnowledgeBaseProcessingConfig,
-)
+from foundation.domains.pipeline.models.kb_config import KnowledgeBaseConfig
 from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
-from foundation.domains.pipeline.models.knowledge_base import (
-    KnowledgeBase,
-    KnowledgeBaseCollection,
-)
+from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
 from foundation.domains.pipeline.models.knowledge_document import (
-    DocumentIndexState,
-    DocumentStorageObject,
     DocumentVersion,
     KnowledgeDocument,
 )
-from foundation.domains.pipeline.schemas.req.kb_direct_config_req import (
-    KBGraphConfigPayload,
-    KBIndexConfigPayload,
-    KBModelBindingPayload,
-    KBProcessingConfigPayload,
-    KBDirectConfigPayload,
-)
-from foundation.domains.pipeline.services.kb_direct_config_service import KBDirectConfigService
 from foundation.domains.pipeline.services.kb_document_intake_service import (
     KBDocumentIntakeError,
     KBDocumentIntakeService,
 )
 
 pytestmark = pytest.mark.asyncio
-
-
-@compiles(JSONB, "sqlite")
-def _jsonb_sqlite(type_, compiler, **kw):
-    return "JSON"
 
 
 @compiles(BigInteger, "sqlite")
@@ -73,22 +53,12 @@ async def session(tmp_path):
                     FileStorage.__table__,
                     EmbeddingConfig.__table__,
                     VectorDatabase.__table__,
-                    CollectionMetadata.__table__,
                     KnowledgeBase.__table__,
-                    KnowledgeBaseModelBinding.__table__,
-                    KnowledgeBaseParserBinding.__table__,
-                    KnowledgeBaseProcessingConfig.__table__,
-                    KnowledgeBaseMediaConfig.__table__,
-                    KnowledgeBaseIndexConfig.__table__,
-                    KnowledgeBaseGraphConfig.__table__,
+                    KnowledgeBaseConfig.__table__,
                     KnowledgeIndexRevision.__table__,
-                    KnowledgeBaseCollection.__table__,
                     KnowledgeDocument.__table__,
                     DocumentVersion.__table__,
-                    DocumentStorageObject.__table__,
-                    DocumentIndexState.__table__,
                     DocumentProcessingAttempt.__table__,
-                    DocumentProcessingStageRun.__table__,
                 ],
             )
         )
@@ -99,16 +69,52 @@ async def session(tmp_path):
 
 @pytest.fixture(autouse=True)
 def stub_deps(monkeypatch, tmp_path):
-    """打桩：集合策略工厂（不接真实向量库）+ 本地存储根（tmp_path）。"""
+    """打桩：懒建 Collection 服务（provisioning 归并行改造面）+ 本地存储根。"""
 
-    class _FakeStrategy:
-        def create_collection(self, data, index_type=None):
-            return data
+    class _FakeProvisioningService:
+        """最小合同实现：active/最新修订 + 伪 Collection 行。"""
 
-    monkeypatch.setattr(
-        "foundation.domains.pipeline.services.kb_collection_provisioning_service."
-        "CollectionStrategyFactory.get_strategy",
-        classmethod(lambda cls, name, config: _FakeStrategy()),
+        def __init__(self, session):
+            self.session = session
+
+        async def target_revision(self, kb):
+            if kb.active_index_revision_id:
+                rev = await self.session.get(
+                    KnowledgeIndexRevision, kb.active_index_revision_id
+                )
+                if rev is not None:
+                    return rev
+            rows = (
+                await self.session.execute(
+                    select(KnowledgeIndexRevision)
+                    .where(KnowledgeIndexRevision.knowledge_base_id == kb.id)
+                    .order_by(KnowledgeIndexRevision.revision.desc())
+                    .limit(1)
+                )
+            ).scalars().all()
+            return rows[0]
+
+        async def ensure_primary_collection(self, kb_id):
+            """返回 manifest 条目（与真实 provisioning 合同一致）。"""
+            kb = await self.session.get(KnowledgeBase, kb_id)
+            revision = await self.target_revision(kb)
+            return {
+                "role": "primary",
+                "name": f"kb_{kb_id}_r{revision.revision}_primary",
+                "dimension": 1024,
+                "metric": "COSINE",
+                "state": "ready",
+                "schema_fingerprint": revision.compatibility_fingerprint,
+            }
+
+    fake_module = types.ModuleType(
+        "foundation.domains.pipeline.services.kb_collection_provisioning_service"
+    )
+    fake_module.KBCollectionProvisioningService = _FakeProvisioningService
+    monkeypatch.setitem(
+        sys.modules,
+        "foundation.domains.pipeline.services.kb_collection_provisioning_service",
+        fake_module,
     )
     # local 驱动默认根指向测试目录（避免写用户数据目录）
     import foundation.engine.provider.storage.local_driver as ld
@@ -131,20 +137,34 @@ async def kb(session) -> dict:
     )
     session.add_all([storage, embed, vdb])
     await session.flush()
-    svc = KBDirectConfigService(session)
-    result = await svc.create(
-        KBDirectConfigPayload(
-            name="接入测试库",
-            storage_instance_id=storage.id,
-            model_bindings=[KBModelBindingPayload(role="embedding", config_id=embed.id)],
-            index=KBIndexConfigPayload(vector_database_id=vdb.id),
-            processing=KBProcessingConfigPayload(
-                enrichment_config={"summary": True, "auto_tag": True, "questions": False}
-            ),
-            graph=KBGraphConfigPayload(enabled=False),
+    kb = KnowledgeBase(
+        name="接入测试库", status="draft", settings={},
+        storage_instance_id=storage.id, config_revision=1,
+    )
+    session.add(kb)
+    await session.flush()
+    session.add(
+        KnowledgeBaseConfig(
+            knowledge_base_id=kb.id,
+            embedding_config_id=embed.id,
+            vector_database_id=vdb.id,
+            parser_routes=[],
+            chunk_strategy_code="simple",
+            chunk_config={},
+            enrichment_config={"summary": True, "auto_tag": True, "questions": False},
+            media_config={},
+            graph_enabled=False,
         )
     )
-    return {"kb_id": result.knowledge_base_id, "storage": storage, "vdb": vdb}
+    session.add(
+        KnowledgeIndexRevision(
+            knowledge_base_id=kb.id, revision=1, state="provisioning",
+            config_revision=1, model_bindings_snapshot={}, processing_config_snapshot={},
+            index_config_snapshot={}, compatibility_fingerprint="f" * 64,
+        )
+    )
+    await session.commit()
+    return {"kb_id": kb.id, "storage": storage, "vdb": vdb}
 
 
 async def _stream(data: bytes):
@@ -174,37 +194,43 @@ async def test_ingest_creates_full_document_chain(kb, session):
     driver = build_storage_driver("local", storage_row.id, {"root_path": storage_row.connection_config.get("root_path")})
     assert await driver.exists(result["object_key"])
 
-    # 版本 + 存储对象 + 索引状态
+    # 版本 + 存储位置 + 索引状态
     version = await session.get(DocumentVersion, result["document_version_id"])
     assert version.bytes == len(b"fake pdf bytes" * 100)
     # 原始文件名/扩展名必须随版本冻结：object key 为纯哈希名，
     # 解析路由（loader/格式组）依赖此列而非临时文件后缀（V2 审计 §5）。
     assert version.original_filename == "PRD-v4.pdf"
     assert version.file_extension == "pdf"
-    obj = (
-        await session.execute(select(DocumentStorageObject))
+    locations = version.storage_locations
+    assert len(locations) == 1
+    loc = locations[0]
+    assert loc["object_role"] == "source" and loc["is_primary"] is True
+    assert loc["state"] == "available"
+    assert loc["object_key"] == result["object_key"]
+    assert loc["checksum"] == result["checksum"]
+    assert loc["bytes"] == result["bytes"]
+    assert loc["storage_instance_id"] == storage_row.id
+    revision = (
+        await session.execute(select(KnowledgeIndexRevision))
     ).scalars().one()
-    assert obj.is_primary and obj.state == "available" and obj.object_role == "source"
-    state = (
-        await session.execute(select(DocumentIndexState))
-    ).scalars().one()
-    assert state.query_state == "pending" and state.graph_state == "not_requested"
+    state = version.index_states[str(revision.id)]
+    assert state["query_state"] == "pending"
+    assert state["graph_state"] == "not_requested"
+    assert state["active_attempt_id"] is None
 
     # 阶段预建：source_stored 完成、主链 queued、questions 跳过（配置 False）、图谱跳过
-    runs = (
-        await session.execute(
-            select(DocumentProcessingStageRun).order_by(DocumentProcessingStageRun.id)
-        )
-    ).scalars().all()
-    by_stage = {r.stage: r.status for r in runs}
+    attempt = await session.get(DocumentProcessingAttempt, result["attempt_id"])
+    by_stage = {item["stage"]: item["status"] for item in attempt.trace}
     assert by_stage["source_stored"] == "succeeded"
     assert by_stage["parse"] == "queued" and by_stage["queryable"] == "queued"
     assert by_stage["questions"] == "skipped"  # KB 配置未启用
     assert by_stage["summary"] == "queued" and by_stage["auto_tag"] == "queued"
     assert by_stage["graph_extract"] == "skipped" and by_stage["graph_index"] == "skipped"
+    source_item = next(i for i in attempt.trace if i["stage"] == "source_stored")
+    assert source_item["progress"] == 100
+    assert source_item["started_at"] and source_item["finished_at"]
 
     # 冻结快照：资源定位完整
-    attempt = await session.get(DocumentProcessingAttempt, result["attempt_id"])
     assert attempt.status == "queued"
     assert attempt.resource_snapshot["collection"]["physical_name"] == result["collection"]
     assert attempt.effective_config_snapshot["enrichment"]["graph"] is False
@@ -229,6 +255,10 @@ async def test_ingest_dedupes_same_content(kb, session):
     assert len(versions) == 1
     attempts = (await session.execute(select(DocumentProcessingAttempt))).scalars().all()
     assert len(attempts) == 2
+    # 存储位置查重：主副本不重复追加
+    version = await session.get(DocumentVersion, first["document_version_id"])
+    assert len(version.storage_locations) == 1
+    assert len(version.index_states) == 1
 
 
 async def test_ingest_new_version_on_different_content(kb, session):
@@ -270,15 +300,8 @@ async def test_ingest_disable_summary_override(kb, session):
     attempt = await session.get(DocumentProcessingAttempt, result["attempt_id"])
     assert attempt.effective_config_snapshot["enrichment"]["summary"] is False
     assert attempt.effective_config_snapshot["chunk"]["overrides"] == {"chunk_size": 512}
-    runs = (
-        await session.execute(
-            select(DocumentProcessingStageRun).where(
-                DocumentProcessingStageRun.attempt_id == result["attempt_id"],
-                DocumentProcessingStageRun.stage == "summary",
-            )
-        )
-    ).scalars().one()
-    assert runs.status == "skipped"
+    summary = next(i for i in attempt.trace if i["stage"] == "summary")
+    assert summary["status"] == "skipped"
 
 
 async def test_cancel_and_retry(kb, session):
@@ -290,23 +313,24 @@ async def test_cancel_and_retry(kb, session):
     assert await svc.cancel_attempt(created["attempt_id"]) is True
     attempt = await session.get(DocumentProcessingAttempt, created["attempt_id"])
     assert attempt.status == "cancelled"
+    by_stage = {item["stage"]: item["status"] for item in attempt.trace}
+    assert by_stage["parse"] == "cancelled" and by_stage["queryable"] == "cancelled"
     # 终态再取消 → False
     assert await svc.cancel_attempt(created["attempt_id"]) is False
 
     # 从 parse 阶段重跑：新 attempt、source_stored 完成、parse 起 queued
     retry = await svc.retry_from_stage(created["attempt_id"], "parse")
     assert retry["attempt_id"] != created["attempt_id"]
-    runs = (
-        await session.execute(
-            select(DocumentProcessingStageRun).where(
-                DocumentProcessingStageRun.attempt_id == retry["attempt_id"]
-            )
-        )
-    ).scalars().all()
-    by_stage = {r.stage: r.status for r in runs}
+    new_attempt = await session.get(DocumentProcessingAttempt, retry["attempt_id"])
+    by_stage = {item["stage"]: item["status"] for item in new_attempt.trace}
     assert by_stage["source_stored"] == "succeeded"
     assert by_stage["parse"] == "queued"
     # 新 attempt 沿用原快照（不换资源）
-    new_attempt = await session.get(DocumentProcessingAttempt, retry["attempt_id"])
     assert new_attempt.resource_snapshot == attempt.resource_snapshot
     assert new_attempt.fencing_token != attempt.fencing_token
+    # 索引状态回置 pending（等待新 attempt 重跑）
+    version = await session.get(DocumentVersion, created["document_version_id"])
+    revision = (
+        await session.execute(select(KnowledgeIndexRevision))
+    ).scalars().one()
+    assert version.index_states[str(revision.id)]["query_state"] == "pending"

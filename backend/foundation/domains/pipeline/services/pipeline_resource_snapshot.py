@@ -70,42 +70,33 @@ async def build_runtime_snapshot(
 
 
 def find_kb_id_by_collection_name_sync(collection_name: str | None) -> int | None:
-    """旧字段 collection_name → 知识库 ID（同步会话反查）。
+    """旧字段 collection_name → 知识库 ID（同步会话反查 active 修订 manifest）。
 
-    命中返回 KB ID；Collection 或绑定不存在返回 None（由调用方决定报错）。
+    扫描各知识库 active 修订的 ``collection_manifest``（name 匹配）；
+    命中返回 KB ID，无匹配返回 None（由调用方决定报错）。
     """
     from sqlmodel import select
 
-    from foundation.domains.pipeline.models.collection_metadata import CollectionMetadata
-    from foundation.domains.pipeline.models.knowledge_base import KnowledgeBaseCollection
+    from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
     from foundation.infra.database import get_sync_db
 
     if not collection_name:
         return None
+    name = str(collection_name).strip()
     db = get_sync_db()
     try:
-        meta = (
-            db.execute(
-                select(CollectionMetadata).where(
-                    CollectionMetadata.collection_name == str(collection_name).strip(),
-                    CollectionMetadata.deleted_flag == False,  # noqa: E712
-                )
+        rows = db.execute(
+            select(KnowledgeBase.id, KnowledgeIndexRevision.collection_manifest)
+            .join(
+                KnowledgeIndexRevision,
+                KnowledgeIndexRevision.id == KnowledgeBase.active_index_revision_id,
             )
-            .scalars()
-            .first()
+            .where(KnowledgeBase.deleted_flag == False)  # noqa: E712
         )
-        if meta is None:
-            return None
-        binding = (
-            db.execute(
-                select(KnowledgeBaseCollection).where(
-                    KnowledgeBaseCollection.collection_metadata_id == meta.id,
-                    KnowledgeBaseCollection.deleted_flag == False,  # noqa: E712
-                )
-            )
-            .scalars()
-            .first()
-        )
-        return binding.knowledge_base_id if binding else None
+        for kb_id, manifest in rows:
+            for entry in manifest or []:
+                if isinstance(entry, dict) and entry.get("name") == name:
+                    return kb_id
+        return None
     finally:
         db.close()

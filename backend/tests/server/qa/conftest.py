@@ -56,14 +56,8 @@ _REQUIRED_TABLES = (
     "ai_vector_databases",
     "ai_graph_stores",
     "knowledge_bases",
-    "knowledge_base_collections",
     "knowledge_index_revisions",
-    "knowledge_base_model_bindings",
-    "knowledge_base_parser_bindings",
-    "knowledge_base_processing_configs",
-    "knowledge_base_media_configs",
-    "knowledge_base_index_configs",
-    "knowledge_base_graph_configs",
+    "knowledge_base_configs",
 )
 
 
@@ -201,13 +195,9 @@ async def seed_knowledge_base(db_session, seed_library):
     from foundation.domains.ai_config.models.graph_store import GraphStore
     from foundation.domains.ai_config.models.llm_config import LLMConfig
     from foundation.domains.ai_config.models.vector_database import VectorDatabase
-    from foundation.domains.pipeline.models.kb_config import KnowledgeBaseModelBinding
-    from foundation.domains.pipeline.models.kb_config import KnowledgeBaseGraphConfig
+    from foundation.domains.pipeline.models.kb_config import KnowledgeBaseConfig
     from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
-    from foundation.domains.pipeline.models.knowledge_base import (
-        KnowledgeBase,
-        KnowledgeBaseCollection,
-    )
+    from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
 
     store = VectorDatabase(
         provider="Milvus", provider_display_name="Milvus",
@@ -242,29 +232,23 @@ async def seed_knowledge_base(db_session, seed_library):
         knowledge_base_id=kb.id, revision=1, state="active", config_revision=1,
         model_bindings_snapshot={}, processing_config_snapshot={},
         index_config_snapshot={}, compatibility_fingerprint="f" * 64,
+        collection_manifest=[{
+            "role": "primary", "name": "qa_docs", "dimension": 1024,
+            "metric": "COSINE", "state": "ready", "schema_fingerprint": "f" * 64,
+        }],
     )
     db_session.add(revision)
     await db_session.flush()
     kb.active_index_revision_id = revision.id
     db_session.add(
-        KnowledgeBaseModelBinding(
-            knowledge_base_id=kb.id, role="embedding", embedding_config_id=embed.id
-        )
-    )
-    db_session.add(
-        KnowledgeBaseGraphConfig(
-            knowledge_base_id=kb.id, enabled=True, graph_store_id=graph_row.id,
-            graph_extract_llm_config_id=llm.id, namespace=f"kb_{kb.id}",
-        )
-    )
-    db_session.add(
-        KnowledgeBaseCollection(
-            knowledge_base_id=kb.id, collection_metadata_id=meta.id,
-            index_revision_id=revision.id,
-            physical_collection_name="qa_docs",
-            vector_store_id=store.id, dimension=1024, distance_metric="COSINE",
-            schema_snapshot={}, schema_fingerprint="f" * 64,
-            state="ready", role="primary", is_primary=True,
+        KnowledgeBaseConfig(
+            knowledge_base_id=kb.id,
+            embedding_config_id=embed.id,
+            vector_database_id=store.id,
+            graph_enabled=True,
+            graph_store_id=graph_row.id,
+            graph_extract_llm_config_id=llm.id,
+            graph_namespace=f"kb_{kb.id}",
         )
     )
     await db_session.commit()

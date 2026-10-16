@@ -3,12 +3,12 @@
 运行时端点（GET /{kb_id}/runtime、POST /{kb_id}/graph-runtime）与
 /runtime-profiles 全组已随 RuntimeProfile 三表下线删除；正式创建与配置
 读写由 /knowledge-bases/direct、/{kb_id}/config 承担（见
-test_kb_config_api.py）。
+test_kb_config_api.py）。摘要主 Collection 取 active 修订
+collection_manifest；chunk_count 扫 document_versions.index_states。
 """
 
 from __future__ import annotations
 
-import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
@@ -24,14 +24,12 @@ from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
 from foundation.domains.ai_config.models.file_storage import FileStorage
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.domains.pipeline.models.collection_metadata import CollectionMetadata
-from foundation.domains.pipeline.models.kb_config import (
-    KnowledgeBaseIndexConfig,
-    KnowledgeBaseModelBinding,
-)
+from foundation.domains.pipeline.models.kb_config import KnowledgeBaseConfig
 from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
-from foundation.domains.pipeline.models.knowledge_base import (
-    KnowledgeBase,
-    KnowledgeBaseCollection,
+from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
+from foundation.domains.pipeline.models.knowledge_document import (
+    DocumentVersion,
+    KnowledgeDocument,
 )
 from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
 from foundation.infra.database import get_session
@@ -65,10 +63,10 @@ async def app():
                     FileStorage.__table__,
                     CollectionMetadata.__table__,
                     KnowledgeBase.__table__,
-                    KnowledgeBaseCollection.__table__,
+                    KnowledgeBaseConfig.__table__,
                     KnowledgeIndexRevision.__table__,
-                    KnowledgeBaseModelBinding.__table__,
-                    KnowledgeBaseIndexConfig.__table__,
+                    KnowledgeDocument.__table__,
+                    DocumentVersion.__table__,
                     PipelineArtifact.__table__,
                 ],
             )
@@ -97,7 +95,7 @@ async def client(app):
 
 @pytest_asyncio.fixture
 async def seeded(app):
-    """直配口径种子：KB + active 修订 + 主 Collection + 嵌入绑定。"""
+    """直配口径种子：KB + 单表配置 + active 修订 manifest 主集合 + 文档版本索引态。"""
     async with app.state.session_factory() as session:
         return await _seed_direct(session)
 
@@ -119,27 +117,43 @@ async def _seed_direct(session) -> dict:
     session.add(kb)
     await session.flush()
     session.add(
-        KnowledgeBaseModelBinding(
-            knowledge_base_id=kb.id, role="embedding", embedding_config_id=embed.id
+        KnowledgeBaseConfig(
+            knowledge_base_id=kb.id, config_revision=1,
+            embedding_config_id=embed.id, vector_database_id=store.id,
+            distance_metric="COSINE",
         )
     )
     revision = KnowledgeIndexRevision(
         knowledge_base_id=kb.id, revision=1, state="active", config_revision=1,
         model_bindings_snapshot={}, processing_config_snapshot={},
-        index_config_snapshot={}, compatibility_fingerprint="f" * 64,
+        index_config_snapshot={},
+        collection_manifest=[
+            {
+                "role": "primary", "name": "seed_docs", "dimension": 1024,
+                "metric": "COSINE", "state": "ready",
+                "schema_fingerprint": "f" * 64,
+            }
+        ],
+        compatibility_fingerprint="f" * 64,
     )
     session.add(revision)
     await session.flush()
     kb.active_index_revision_id = revision.id
-    session.add(
-        KnowledgeBaseCollection(
-            knowledge_base_id=kb.id, collection_metadata_id=1,
-            index_revision_id=revision.id, physical_collection_name="seed_docs",
-            vector_store_id=store.id, dimension=1024, distance_metric="COSINE",
-            schema_snapshot={}, schema_fingerprint="f" * 64,
-            state="ready", role="primary", is_primary=True,
-        )
+
+    # 文档 + 版本索引态：chunk_count 聚合按 index_states[str(rev_id)] 求和
+    doc = KnowledgeDocument(knowledge_base_id=kb.id, title="种子文档")
+    session.add(doc)
+    await session.flush()
+    version = DocumentVersion(
+        document_id=doc.id, version_no=1, content_hash="a" * 64,
+        mime_type="text/plain", bytes=16,
+        index_states={
+            str(revision.id): {"query_state": "queryable", "chunk_count": 7}
+        },
     )
+    session.add(version)
+    await session.flush()
+    doc.current_version_id = version.id
     await session.commit()
     return {"kb_id": kb.id}
 
@@ -163,8 +177,11 @@ async def test_list_and_get_with_direct_summary(client, seeded):
     items = body["items"]
     target = next(i for i in items if i["id"] == seeded["kb_id"])
     assert target["primary_collection"]["collection_name"] == "seed_docs"
+    assert target["primary_collection"]["dimension"] == 1024
     assert target["vector_store_name"] == "qa_db"
     assert target["embedding_model"] == "te-v4"
+    assert target["document_count"] == 1
+    assert target["chunk_count"] == 7
 
     detail = await client.get(f"/knowledge-bases/{seeded['kb_id']}")
     assert detail.status_code == 200

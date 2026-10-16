@@ -1,41 +1,28 @@
-"""KB 直配 DAG 编排器测试（阶段服务打桩；同步会话贴近 worker 线程形态）。"""
+"""KB 直配 DAG 编排器测试（阶段服务打桩；同步会话贴近 worker 线程形态）。
+
+JSONB 化口径：阶段断言读 attempt.trace；索引状态断言读
+version.index_states[str(revision_id)]；修订聚合断言 revision.coverage。
+"""
 
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
 
 import pytest
 from sqlalchemy import BigInteger, create_engine, select
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.compiler import compiles
 from sqlmodel import SQLModel, Session
 
 from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
 from foundation.domains.ai_config.models.file_storage import FileStorage
-from foundation.domains.ai_config.models.parsing_engine import ParsingEngine
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.domains.pipeline.models.document_processing import (
-    DocumentProcessingArtifact,
     DocumentProcessingAttempt,
-    DocumentProcessingStageRun,
 )
-from foundation.domains.pipeline.models.kb_config import (
-    KnowledgeBaseIndexConfig,
-    KnowledgeBaseModelBinding,
-    KnowledgeBaseParserBinding,
-    KnowledgeBaseProcessingConfig,
-    KnowledgeBaseMediaConfig,
-    KnowledgeBaseGraphConfig,
-)
+from foundation.domains.pipeline.models.kb_config import KnowledgeBaseConfig
 from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
-from foundation.domains.pipeline.models.collection_metadata import CollectionMetadata
-from foundation.domains.pipeline.models.knowledge_base import (
-    KnowledgeBase,
-    KnowledgeBaseCollection,
-)
+from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
 from foundation.domains.pipeline.models.knowledge_document import (
-    DocumentIndexState,
     DocumentVersion,
     KnowledgeDocument,
 )
@@ -44,37 +31,21 @@ from foundation.domains.pipeline.services.kb_dag_orchestrator import (
 )
 
 
-@compiles(JSONB, "sqlite")
-def _jsonb_sqlite(type_, compiler, **kw):
-    return "JSON"
-
-
 @compiles(BigInteger, "sqlite")
 def _bigint_sqlite(type_, compiler, **kw):
     return "INTEGER"
 
 
 _TABLES = [
-    CollectionMetadata.__table__,
     FileStorage.__table__,
     EmbeddingConfig.__table__,
-    ParsingEngine.__table__,
     VectorDatabase.__table__,
     KnowledgeBase.__table__,
-    KnowledgeBaseModelBinding.__table__,
-    KnowledgeBaseParserBinding.__table__,
-    KnowledgeBaseProcessingConfig.__table__,
-    KnowledgeBaseMediaConfig.__table__,
-    KnowledgeBaseIndexConfig.__table__,
-    KnowledgeBaseGraphConfig.__table__,
+    KnowledgeBaseConfig.__table__,
     KnowledgeIndexRevision.__table__,
-    KnowledgeBaseCollection.__table__,
     KnowledgeDocument.__table__,
     DocumentVersion.__table__,
-    DocumentIndexState.__table__,
     DocumentProcessingAttempt.__table__,
-    DocumentProcessingStageRun.__table__,
-    DocumentProcessingArtifact.__table__,
 ]
 
 
@@ -93,6 +64,28 @@ class _FakeManager:
     def enqueue(self, job_type, params, label=""):
         self.enqueued.append((job_type, params))
         return type("J", (), {"id": "fake"})
+
+
+def _init_trace(*, graph_enabled: bool, questions_enabled: bool = False) -> list[dict]:
+    """与 intake 预建同构的 trace 初值。"""
+
+    def element(stage: str, status: str) -> dict:
+        return {
+            "stage": stage, "status": status, "progress": 0.0, "retry_count": 0,
+            "queue_task_id": None, "error_code": None, "error_detail": None,
+            "started_at": None, "finished_at": None, "artifacts": [],
+        }
+
+    trace = [element("source_stored", "succeeded")]
+    trace[0]["progress"] = 100
+    for stage in ("parse", "chunk", "embed", "vector_index", "queryable"):
+        trace.append(element(stage, "queued"))
+    trace.append(element("summary", "queued"))
+    trace.append(element("auto_tag", "queued"))
+    trace.append(element("questions", "queued" if questions_enabled else "skipped"))
+    for stage in ("graph_extract", "graph_index"):
+        trace.append(element(stage, "queued" if graph_enabled else "skipped"))
+    return trace
 
 
 def _seed_full_attempt(session: Session, *, graph_enabled: bool = False) -> dict:
@@ -115,17 +108,20 @@ def _seed_full_attempt(session: Session, *, graph_enabled: bool = False) -> dict
     )
     session.add(kb)
     session.flush()
-    metadata = CollectionMetadata(
-        provider="Zilliz", vector_db_name="milvus-prod", collection_name=f"kb_{kb.id}_r1_primary",
-        dimension=1024,
+    session.add(
+        KnowledgeBaseConfig(
+            knowledge_base_id=kb.id,
+            embedding_config_id=embed.id,
+            vector_database_id=vdb.id,
+            parser_routes=[],
+            chunk_strategy_code="simple",
+            # CHECK 约束：graph_enabled 要求 graph_store_id + 抽取 LLM 同时非空
+            #（sqlite 不强制 FK，占位 ID 即可满足）
+            graph_enabled=graph_enabled,
+            graph_store_id=1 if graph_enabled else None,
+            graph_extract_llm_config_id=1 if graph_enabled else None,
+        )
     )
-    session.add(metadata)
-    session.flush()
-    session.add_all([
-        KnowledgeBaseModelBinding(knowledge_base_id=kb.id, role="embedding", embedding_config_id=embed.id),
-        KnowledgeBaseIndexConfig(knowledge_base_id=kb.id, vector_database_id=vdb.id),
-        KnowledgeBaseProcessingConfig(knowledge_base_id=kb.id, chunk_strategy_code="simple"),
-    ])
     document = KnowledgeDocument(knowledge_base_id=kb.id, title="doc.txt")
     session.add(document)
     session.flush()
@@ -143,15 +139,16 @@ def _seed_full_attempt(session: Session, *, graph_enabled: bool = False) -> dict
     )
     session.add(revision)
     session.flush()
-    session.add(
-        KnowledgeBaseCollection(
-            knowledge_base_id=kb.id, collection_metadata_id=metadata.id,
-            index_revision_id=revision.id, vector_store_id=vdb.id,
-            physical_collection_name=f"kb_{kb.id}_r1_primary", dimension=1024,
-            distance_metric="COSINE", schema_snapshot={}, schema_fingerprint="f" * 64,
-            state="ready", role="primary", is_primary=True,
-        )
-    )
+    version.index_states = {
+        str(revision.id): {
+            "query_state": "pending",
+            "graph_state": "pending" if graph_enabled else "not_requested",
+            "active_attempt_id": None,
+            "chunk_count": 0,
+            "vector_count": 0,
+            "indexed_at": None,
+        }
+    }
     fencing = uuid.uuid4()
     attempt = DocumentProcessingAttempt(
         document_version_id=version.id, index_revision_id=revision.id,
@@ -172,23 +169,9 @@ def _seed_full_attempt(session: Session, *, graph_enabled: bool = False) -> dict
             "graph": {"graph_store_id": 1 if graph_enabled else None, "namespace": f"kb_{kb.id}"},
         },
         fencing_token=fencing,
+        trace=_init_trace(graph_enabled=graph_enabled),
     )
     session.add(attempt)
-    session.flush()
-    # 阶段预建（与 intake 同构）
-    stages = [("source_stored", "succeeded")]
-    stages += [(s, "queued") for s in ("parse", "chunk", "embed", "vector_index", "queryable")]
-    stages += [("summary", "queued"), ("auto_tag", "queued"), ("questions", "skipped"),
-               ("graph_extract", "queued" if graph_enabled else "skipped"),
-               ("graph_index", "queued" if graph_enabled else "skipped")]
-    for stage, status in stages:
-        session.add(DocumentProcessingStageRun(attempt_id=attempt.id, stage=stage, status=status))
-    session.add(
-        DocumentIndexState(
-            document_version_id=version.id, index_revision_id=revision.id,
-            query_state="pending", graph_state="pending" if graph_enabled else "not_requested",
-        )
-    )
     session.commit()
     return {"attempt": attempt, "kb": kb, "fencing": str(fencing), "manager": _FakeManager()}
 
@@ -237,10 +220,14 @@ def _stub_chain(monkeypatch, tmp_path, *, fail_stage: str | None = None):
 
 
 def _stages(session, attempt_id):
-    runs = session.execute(
-        select(DocumentProcessingStageRun).order_by(DocumentProcessingStageRun.id)
-    ).scalars().all()
-    return {r.stage: r.status for r in runs if r.attempt_id == attempt_id}
+    attempt = session.get(DocumentProcessingAttempt, attempt_id)
+    return {item["stage"]: item["status"] for item in (attempt.trace or [])}
+
+
+def _index_state(session, attempt_id):
+    attempt = session.get(DocumentProcessingAttempt, attempt_id)
+    version = session.get(DocumentVersion, attempt.document_version_id)
+    return version.index_states[str(attempt.index_revision_id)]
 
 
 def test_main_chain_success_queryable_and_activate(session, monkeypatch, tmp_path):
@@ -256,15 +243,23 @@ def test_main_chain_success_queryable_and_activate(session, monkeypatch, tmp_pat
     # LLM 富化三件套：queued → pending 标注（不阻塞已完成的 queryable）
     assert stages["summary"] == "skipped" and stages["auto_tag"] == "skipped"
     # 索引状态可查询 + 认领 + 计数
-    state = session.execute(select(DocumentIndexState)).scalars().one()
-    assert state.query_state == "queryable"
-    assert state.active_attempt_id == attempt.id
-    assert state.chunk_count == 7 and state.vector_count == 7
-    # 修订激活 + 回填
+    state = _index_state(session, env["attempt"].id)
+    assert state["query_state"] == "queryable"
+    assert state["active_attempt_id"] == attempt.id
+    assert state["chunk_count"] == 7 and state["vector_count"] == 7
+    assert state["indexed_at"]
+    # 主链阶段产物登记进 trace（parse 产物含 loader 与文件路径）
+    parse_item = next(i for i in attempt.trace if i["stage"] == "parse")
+    assert parse_item["artifacts"][0]["artifact_type"] == "parse_output"
+    assert parse_item["artifacts"][0]["metadata"]["loader"]
+    # 修订激活 + 回填 + 覆盖聚合
     revision = session.get(KnowledgeIndexRevision, env["attempt"].index_revision_id)
     assert revision.state == "active"
-    kb = session.get(KnowledgeBase, env["attempt"].kb_id if hasattr(env["attempt"], "kb_id") else revision.knowledge_base_id)
+    kb = session.get(KnowledgeBase, revision.knowledge_base_id)
     assert kb.active_index_revision_id == revision.id
+    assert revision.coverage == {
+        "document_total": 1, "document_queryable": 1, "document_failed": 0,
+    }
     # 图谱未启用：graph 段保持 skipped，不入队
     assert stages["graph_extract"] == "skipped"
     assert env["manager"].enqueued == []
@@ -282,10 +277,13 @@ def test_main_chain_failure_fails_attempt(session, monkeypatch, tmp_path):
     assert stages["parse"] == "succeeded"
     assert stages["chunk"] == "failed"
     assert stages["embed"] == "skipped"  # 未执行的后续段不误标失败
-    state = session.execute(select(DocumentIndexState)).scalars().one()
-    assert state.query_state == "failed"
+    state = _index_state(session, env["attempt"].id)
+    assert state["query_state"] == "failed"
     revision = session.get(KnowledgeIndexRevision, env["attempt"].index_revision_id)
     assert revision.state == "provisioning"  # 不激活
+    assert revision.coverage == {
+        "document_total": 1, "document_queryable": 0, "document_failed": 1,
+    }
 
 
 def test_fencing_rejects_cancelled_attempt(session, monkeypatch, tmp_path):
@@ -297,8 +295,8 @@ def test_fencing_rejects_cancelled_attempt(session, monkeypatch, tmp_path):
 
     stages = _stages(session, env["attempt"].id)
     assert stages["parse"] == "cancelled"
-    state = session.execute(select(DocumentIndexState)).scalars().one()
-    assert state.query_state == "pending"  # 迟到执行不触碰索引状态
+    state = _index_state(session, env["attempt"].id)
+    assert state["query_state"] == "pending"  # 迟到执行不触碰索引状态
 
 
 def test_fencing_rejects_wrong_token(session, monkeypatch, tmp_path):
@@ -323,3 +321,15 @@ def test_graph_enabled_enqueues_graph_jobs(session, monkeypatch, tmp_path):
     assert params["attempt_id"] == env["attempt"].id
     assert params["runtime_snapshot"]["resources"]["graph_store_id"] == 1
     assert params["file_ids"]  # 携带切块产物句柄
+
+
+def test_record_stage_progress_updates_trace(session):
+    from foundation.domains.pipeline.services.kb_dag_orchestrator import (
+        record_stage_progress,
+    )
+
+    env = _seed_full_attempt(session)
+    record_stage_progress(session, env["attempt"].id, "graph_extract", 150.0)
+    attempt = session.get(DocumentProcessingAttempt, env["attempt"].id)
+    item = next(i for i in attempt.trace if i["stage"] == "graph_extract")
+    assert item["progress"] == 100.0  # 越界钳制

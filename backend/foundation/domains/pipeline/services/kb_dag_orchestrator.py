@@ -3,15 +3,19 @@
 worker 线程内按冻结快照执行一条 Attempt 的完整 DAG：
 
 - 主链 ``parse → chunk → embed → vector_index → queryable``：复用既有
-  四个流水线服务（load/chunk/embed/store 能力），输出产物仍走产物登记表
-  与 temp 中间目录；原文件来自 StorageDriver 持久对象（按需物化）。
-- 主链成功即 ``queryable``：document_index_states 置可查询 + 认领
+  四个流水线服务（load/chunk/embed/store 能力），输出产物追加进
+  ``attempt.trace`` 对应阶段的 ``artifacts``；中间文件仍在 temp 目录；
+  原文件来自 StorageDriver 持久对象（按需物化）。
+- 主链成功即 ``queryable``：``version.index_states`` 置可查询 + 认领
   active_attempt + chunk/vector 计数，并激活索引修订——富化不阻塞 RAG。
-- 富化：summary/auto_tag/questions 本期置 skipped(executor_pending)，
-  Trace 可见；图谱（graph_extract/graph_index）经既有图谱任务链执行，
-  携带 attempt_id 回写 StageRun。
+- 富化：summary/auto_tag/questions 由 ``KBEnrichmentService`` 执行；
+  图谱（graph_extract/graph_index）经既有图谱任务链执行，携带
+  attempt_id 回写 trace。
 - fencing：每段执行前复核 Attempt 状态与令牌；取消后迟到写入被拒绝，
   不触碰索引状态。
+
+JSONB 写入口径：``trace``/``index_states``/``coverage`` 均整体赋新值
+（列表/字典重建），避免就地修改逃过 SQLAlchemy 变更检测。
 """
 
 from __future__ import annotations
@@ -29,12 +33,10 @@ from sqlalchemy.orm import Session
 from foundation.domains.ai_config.models.file_storage import FileStorage
 from foundation.domains.pipeline.models.document_processing import (
     DocumentProcessingAttempt,
-    DocumentProcessingStageRun,
 )
 from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
 from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
 from foundation.domains.pipeline.models.knowledge_document import (
-    DocumentIndexState,
     DocumentVersion,
     KnowledgeDocument,
 )
@@ -42,7 +44,7 @@ from foundation.engine.provider.storage import build_storage_driver, validate_ob
 
 logger = logging.getLogger(__name__)
 
-#: 扩展名 → 格式组（方案 §5 knowledge_base_parser_bindings.format_group）
+#: 扩展名 → 格式组（kb_config.parser_routes 的 format_group 值域）
 EXTENSION_FORMAT_GROUPS: dict[str, str] = {
     "pdf": "pdf",
     "doc": "word", "docx": "word", "rtf": "word",
@@ -59,6 +61,58 @@ PENDING_ENRICHMENT_STAGES = ("summary", "auto_tag", "questions")
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _trace_stage(trace: list[dict[str, Any]], stage: str) -> dict[str, Any] | None:
+    """按 stage 定位当前 trace 元素（retry_count=0，与原 StageRun 查询口径一致）。"""
+    for item in trace:
+        if item.get("stage") == stage and item.get("retry_count", 0) == 0:
+            return item
+    return None
+
+
+def _update_trace_stage(
+    session: Session, attempt_id: int, stage: str, mutate
+) -> bool:
+    """更新 ``attempt.trace`` 中对应 stage 元素（整体重赋值触发变更检测）。"""
+    attempt = session.get(DocumentProcessingAttempt, attempt_id)
+    if attempt is None:
+        return False
+    trace = [dict(item) for item in (attempt.trace or [])]
+    target = _trace_stage(trace, stage)
+    if target is None:
+        return False
+    mutate(target)
+    attempt.trace = trace
+    session.commit()
+    return True
+
+
+def _bump_coverage(revision: KnowledgeIndexRevision, prev: str | None, new: str) -> None:
+    """revision.coverage 聚合计数（版本索引状态 JSONB 化后无法按行 COUNT）。
+
+    键结构：{document_total, document_queryable, document_failed}——
+    document_total 统计首次进入终态（queryable/failed）的版本数。
+    """
+    cov = dict(revision.coverage or {})
+    total = int(cov.get("document_total") or 0)
+    queryable = int(cov.get("document_queryable") or 0)
+    failed = int(cov.get("document_failed") or 0)
+    if prev != new:
+        if prev == "queryable":
+            queryable = max(0, queryable - 1)
+        elif prev == "failed":
+            failed = max(0, failed - 1)
+        else:
+            total += 1
+        if new == "queryable":
+            queryable += 1
+        else:
+            failed += 1
+    cov["document_total"] = total
+    cov["document_queryable"] = queryable
+    cov["document_failed"] = failed
+    revision.coverage = cov
 
 
 class KBDagOrchestrator:
@@ -292,27 +346,28 @@ class KBDagOrchestrator:
 
     def _mark_queryable(self, attempt: DocumentProcessingAttempt, chain: dict) -> None:
         self._stage_transition(attempt.id, "queryable", "running")
-        state = (
-            self.session.execute(
-                select(DocumentIndexState).where(
-                    DocumentIndexState.document_version_id == attempt.document_version_id,
-                    DocumentIndexState.index_revision_id == attempt.index_revision_id,
-                )
-            )
-        ).scalar_one_or_none()
+        version = self._version(attempt)
+        revision = self.session.get(KnowledgeIndexRevision, attempt.index_revision_id)
+        states = dict(version.index_states or {})
+        key = str(attempt.index_revision_id)
+        state = states.get(key)
         if state is not None:
-            state.query_state = "queryable"
-            state.active_attempt_id = attempt.id
-            state.indexed_at = _utcnow()
-            state.chunk_count = int(chain.get("chunk_total") or state.chunk_count)
-            state.vector_count = int(chain.get("stored") or state.vector_count)
+            prev = state.get("query_state")
+            state = dict(state)
+            state["query_state"] = "queryable"
+            state["active_attempt_id"] = attempt.id
+            state["indexed_at"] = _utcnow().isoformat()
+            state["chunk_count"] = int(chain.get("chunk_total") or state.get("chunk_count") or 0)
+            state["vector_count"] = int(chain.get("stored") or state.get("vector_count") or 0)
+            states[key] = state
+            version.index_states = states
+            _bump_coverage(revision, prev, "queryable")
         attempt.status = "queryable"
         attempt.finished_at = _utcnow()
         self._stage_transition(attempt.id, "queryable", "succeeded", progress=100)
         self.session.commit()
 
         # 激活修订（同步版：旧 active → retired；唯一 active 由部分唯一索引兜底）
-        revision = self.session.get(KnowledgeIndexRevision, attempt.index_revision_id)
         kb = self.session.get(KnowledgeBase, revision.knowledge_base_id)
         if revision.state != "active":
             if kb.active_index_revision_id and kb.active_index_revision_id != revision.id:
@@ -367,7 +422,7 @@ class KBDagOrchestrator:
             self._enqueue_graph_jobs(attempt)
 
     def _enqueue_graph_jobs(self, attempt: DocumentProcessingAttempt) -> None:
-        """图谱两段经既有任务链执行：携带 attempt_id 回写 StageRun。"""
+        """图谱两段经既有任务链执行：携带 attempt_id 回写 trace。"""
         resources = attempt.resource_snapshot or {}
         graph_store_id = (resources.get("graph") or {}).get("graph_store_id")
         namespace = (resources.get("graph") or {}).get("namespace") or ""
@@ -478,27 +533,26 @@ class KBDagOrchestrator:
         return candidates[0]
 
     def _embedding_binding(self, attempt: DocumentProcessingAttempt) -> dict:
-        """嵌入模型信息：优先 resource_snapshot 缓存，回查绑定行。"""
+        """嵌入模型信息：优先 resource_snapshot 缓存，回查 KB 单行配置。"""
         cached = (attempt.resource_snapshot or {}).get("embedding")
         if cached and cached.get("provider") and cached.get("model_name"):
             return cached
         from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
         from foundation.domains.pipeline.models.kb_config import (
-            KnowledgeBaseModelBinding,
+            KnowledgeBaseConfig,
         )
 
         document = self._document(attempt)
-        binding = (
+        cfg = (
             self.session.execute(
-                select(KnowledgeBaseModelBinding).where(
-                    KnowledgeBaseModelBinding.knowledge_base_id == document.knowledge_base_id,
-                    KnowledgeBaseModelBinding.role == "embedding",
+                select(KnowledgeBaseConfig).where(
+                    KnowledgeBaseConfig.knowledge_base_id == document.knowledge_base_id,
                 )
             )
         ).scalar_one_or_none()
-        if binding is None:
-            raise RuntimeError("知识库缺少嵌入绑定")
-        row = self.session.get(EmbeddingConfig, binding.embedding_config_id)
+        if cfg is None or cfg.embedding_config_id is None:
+            raise RuntimeError("知识库缺少嵌入配置")
+        row = self.session.get(EmbeddingConfig, cfg.embedding_config_id)
         dims = row.dimensions or []
         dimension = max(dims) if isinstance(dims, list) and dims else None
         return {
@@ -509,44 +563,33 @@ class KBDagOrchestrator:
         }
 
     def _record_stage_artifact(self, attempt_id: int, stage: str, metadata: dict[str, Any]) -> None:
-        """阶段产物双写 document_processing_artifacts（stage_run 关联）。
+        """阶段产物追加进 ``trace[stage].artifacts``（原产物登记表收敛为 JSONB）。
 
-        JSONL 中间产物仍在 temp 目录、登记表承载文件链；此处为方案 §7 的
-        诊断产物模型补齐 stage_run 维度（file_path/item_count 进 metadata）。
+        JSONL 中间产物仍在 temp 目录；此处为方案 §7 的诊断产物记录
+        （file_path/item_count 进 metadata，storage_uri 可后补物理地址）。
         """
-        from foundation.domains.pipeline.models.document_processing import (
-            DocumentProcessingArtifact,
-        )
-
-        run = (
-            self.session.execute(
-                select(DocumentProcessingStageRun).where(
-                    DocumentProcessingStageRun.attempt_id == attempt_id,
-                    DocumentProcessingStageRun.stage == stage,
-                    DocumentProcessingStageRun.retry_count == 0,
-                )
-            )
-        ).scalar_one_or_none()
-        if run is None:
+        attempt = self.session.get(DocumentProcessingAttempt, attempt_id)
+        if attempt is None:
             return
-        existing = (
-            self.session.execute(
-                select(DocumentProcessingArtifact).where(
-                    DocumentProcessingArtifact.stage_run_id == run.id,
-                    DocumentProcessingArtifact.artifact_type == f"{stage}_output",
-                )
-            )
-        ).scalar_one_or_none()
-        if existing is not None:
-            existing.metadata_json = metadata
+        trace = [dict(item) for item in (attempt.trace or [])]
+        target = _trace_stage(trace, stage)
+        if target is None:
+            return
+        artifact_type = f"{stage}_output"
+        artifacts = [dict(a) for a in (target.get("artifacts") or [])]
+        entry = next(
+            (a for a in artifacts if a.get("artifact_type") == artifact_type), None
+        )
+        if entry is not None:
+            entry["metadata"] = dict(metadata)
         else:
-            self.session.add(
-                DocumentProcessingArtifact(
-                    stage_run_id=run.id,
-                    artifact_type=f"{stage}_output",
-                    metadata_json=metadata,
-                )
-            )
+            artifacts.append({
+                "artifact_type": artifact_type,
+                "storage_uri": None,
+                "metadata": dict(metadata),
+            })
+        target["artifacts"] = artifacts
+        attempt.trace = trace
         self.session.commit()
 
     def _stage_transition(
@@ -558,27 +601,18 @@ class KBDagOrchestrator:
         progress: float | None = None,
         error_code: str | None = None,
     ) -> None:
-        run = (
-            self.session.execute(
-                select(DocumentProcessingStageRun).where(
-                    DocumentProcessingStageRun.attempt_id == attempt_id,
-                    DocumentProcessingStageRun.stage == stage,
-                    DocumentProcessingStageRun.retry_count == 0,
-                )
-            )
-        ).scalar_one_or_none()
-        if run is None:
-            return
-        run.status = status
-        if progress is not None:
-            run.progress = progress
-        if status in ("running",):
-            run.started_at = run.started_at or _utcnow()
-        if status in ("succeeded", "failed", "skipped", "cancelled"):
-            run.finished_at = _utcnow()
-        if error_code:
-            run.error_code = error_code
-        self.session.commit()
+        def _mutate(item: dict[str, Any]) -> None:
+            item["status"] = status
+            if progress is not None:
+                item["progress"] = progress
+            if status in ("running",):
+                item["started_at"] = item.get("started_at") or _utcnow().isoformat()
+            if status in ("succeeded", "failed", "skipped", "cancelled"):
+                item["finished_at"] = _utcnow().isoformat()
+            if error_code:
+                item["error_code"] = error_code
+
+        _update_trace_stage(self.session, attempt_id, stage, _mutate)
 
     def _ensure_active(self, attempt_id: int) -> None:
         attempt = self.session.get(DocumentProcessingAttempt, attempt_id)
@@ -590,55 +624,48 @@ class KBDagOrchestrator:
         attempt.status = "failed"
         attempt.error = {"message": str(exc), "at": _utcnow().isoformat()}
         attempt.finished_at = _utcnow()
-        for run in (
-            self.session.execute(
-                select(DocumentProcessingStageRun).where(
-                    DocumentProcessingStageRun.attempt_id == attempt.id,
-                    DocumentProcessingStageRun.status.in_(("running", "queued")),
-                )
-            )
-        ).scalars():
-            run.status = "failed" if run.status == "running" else "skipped"
-            run.finished_at = _utcnow()
-            run.error_code = run.error_code or "main_chain_failed"
-        state = (
-            self.session.execute(
-                select(DocumentIndexState).where(
-                    DocumentIndexState.document_version_id == attempt.document_version_id,
-                    DocumentIndexState.index_revision_id == attempt.index_revision_id,
-                )
-            )
-        ).scalar_one_or_none()
+        now_iso = _utcnow().isoformat()
+        trace = [dict(item) for item in (attempt.trace or [])]
+        for item in trace:
+            if item.get("status") in ("running", "queued"):
+                item["status"] = "failed" if item.get("status") == "running" else "skipped"
+                item["finished_at"] = now_iso
+                item["error_code"] = item.get("error_code") or "main_chain_failed"
+        attempt.trace = trace
+        version = self._version(attempt)
+        revision = self.session.get(KnowledgeIndexRevision, attempt.index_revision_id)
+        states = dict(version.index_states or {})
+        key = str(attempt.index_revision_id)
+        state = states.get(key)
         if state is not None:
-            state.query_state = "failed"
+            prev = state.get("query_state")
+            state = dict(state)
+            state["query_state"] = "failed"
+            states[key] = state
+            version.index_states = states
+            _bump_coverage(revision, prev, "failed")
         self.session.commit()
 
     def _mark_remaining_stages(self, attempt_id: int, status: str) -> None:
-        for run in (
-            self.session.execute(
-                select(DocumentProcessingStageRun).where(
-                    DocumentProcessingStageRun.attempt_id == attempt_id,
-                    DocumentProcessingStageRun.status.in_(("queued", "running")),
-                )
-            )
-        ).scalars():
-            run.status = status
-            run.finished_at = _utcnow()
+        attempt = self.session.get(DocumentProcessingAttempt, attempt_id)
+        if attempt is None:
+            return
+        trace = [dict(item) for item in (attempt.trace or [])]
+        now_iso = _utcnow().isoformat()
+        changed = False
+        for item in trace:
+            if item.get("status") in ("queued", "running"):
+                item["status"] = status
+                item["finished_at"] = now_iso
+                changed = True
+        if changed:
+            attempt.trace = trace
         self.session.commit()
 
 
 def record_stage_progress(session: Session, attempt_id: int, stage: str, value: float) -> None:
-    """图谱任务等异步链路回写进度（worker 侧复用同表）。"""
-    run = (
-        session.execute(
-            select(DocumentProcessingStageRun).where(
-                DocumentProcessingStageRun.attempt_id == attempt_id,
-                DocumentProcessingStageRun.stage == stage,
-                DocumentProcessingStageRun.retry_count == 0,
-            )
-        )
-    ).scalar_one_or_none()
-    if run is None:
-        return
-    run.progress = max(0.0, min(100.0, float(value)))
-    session.commit()
+    """图谱任务等异步链路回写进度（worker 侧复用同一 trace）。"""
+    def _mutate(item: dict[str, Any]) -> None:
+        item["progress"] = max(0.0, min(100.0, float(value)))
+
+    _update_trace_stage(session, attempt_id, stage, _mutate)

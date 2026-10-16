@@ -1,12 +1,15 @@
-"""文档加工执行模型（Weknora 直配模式 · 方案 §7）。
+"""文档加工执行模型（数据模型精简报告 · 方案 §5/Attempt 为审计边界）。
 
 - ``document_processing_attempts``：一次 DocumentVersion + IndexRevision 加工，
   入队即冻结 effective_config_snapshot / resource_snapshot；fencing_token
   防止取消/替换/删除后的迟到 worker 回写。
-- ``document_processing_stage_runs``：阶段执行（标准 DAG：
-  source_stored → parse → normalize → chunk → embed → vector_index → queryable，
-  随后并行 summary/auto_tag/questions/graph_extract → graph_index）。
-- ``document_processing_artifacts``：诊断产物（引用持久存储对象）。
+- 阶段执行（原 document_processing_stage_runs）与诊断产物（原
+  document_processing_artifacts）收敛为 ``trace`` JSONB 追加数组，元素结构：
+  ``{stage, status, progress, retry_count, queue_task_id, error_code,
+  error_detail, started_at, finished_at, artifacts: [{artifact_type,
+  storage_uri, metadata}]}``（标准 DAG：source_stored → parse → normalize
+  → chunk → embed → vector_index → queryable，随后并行 summary/auto_tag/
+  questions/graph_extract → graph_index）。
 """
 
 import uuid
@@ -127,6 +130,11 @@ class DocumentProcessingAttempt(SQLModel, table=True):
     error: dict[str, Any] | None = Field(
         default=None, sa_column=Column(JSON, nullable=True)
     )
+    trace: list[Any] = Field(
+        default_factory=list,
+        sa_column=Column(JSON, nullable=False, server_default="[]"),
+        description="阶段执行 Trace 追加数组（原 stage_runs + artifacts 行集）",
+    )
     queued_at: datetime | None = Field(
         default=None,
         sa_column=Column(
@@ -140,157 +148,6 @@ class DocumentProcessingAttempt(SQLModel, table=True):
         default=None, sa_column=Column(TIMESTAMP, nullable=True)
     )
 
-    created_at: datetime | None = Field(
-        default=None,
-        sa_column=Column(
-            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
-        ),
-    )
-
-    created_by: str | None = Field(
-        default=None, sa_column=Column(String(64), nullable=True)
-    )
-
-    updated_at: datetime | None = Field(
-        default=None,
-        sa_column=Column(
-            TIMESTAMP,
-            server_default=func.current_timestamp(),
-            onupdate=func.current_timestamp(),
-            nullable=False,
-        ),
-    )
-
-    updated_by: str | None = Field(
-        default=None, sa_column=Column(String(64), nullable=True)
-    )
-
-    deleted_flag: bool = Field(
-        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
-    )
-
-
-class DocumentProcessingStageRun(SQLModel, table=True):
-    """加工阶段执行记录（每 attempt × stage × retry 唯一）。"""
-
-    __tablename__ = "document_processing_stage_runs"
-    __table_args__ = (
-        UniqueConstraint(
-            "attempt_id", "stage", "retry_count", name="uq_attempt_stage_run"
-        ),
-        CheckConstraint(
-            "stage IN ('source_stored','parse','normalize','chunk','embed','vector_index',"
-            "'queryable','summary','auto_tag','questions','image_enrich','audio_transcribe',"
-            "'graph_extract','graph_index')",
-            name="ck_stage_run_stage",
-        ),
-        CheckConstraint(
-            "status IN ('queued','running','succeeded','failed','skipped','cancelled')",
-            name="ck_stage_run_status",
-        ),
-        CheckConstraint(
-            "progress >= 0 AND progress <= 100", name="ck_stage_run_progress"
-        ),
-    )
-
-    id: int | None = Field(
-        default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
-    )
-    attempt_id: int = Field(
-        sa_column=Column(
-            BigInteger,
-            ForeignKey("document_processing_attempts.id", ondelete="CASCADE"),
-            nullable=False,
-        ),
-    )
-    stage: str = Field(max_length=32)
-    status: str = Field(
-        default="queued",
-        sa_column=Column(String(16), nullable=False, server_default="queued"),
-    )
-    progress: float = Field(
-        default=0,
-        sa_column=Column(Numeric(5, 2), nullable=False, server_default="0"),
-    )
-    retry_count: int = Field(
-        default=0, sa_column=Column(Integer, nullable=False, server_default="0")
-    )
-    queue_task_id: str | None = Field(default=None, max_length=255)
-    error_code: str | None = Field(default=None, max_length=128)
-    error_detail: dict[str, Any] | None = Field(
-        default=None, sa_column=Column(JSON, nullable=True)
-    )
-    started_at: datetime | None = Field(
-        default=None, sa_column=Column(TIMESTAMP, nullable=True)
-    )
-    finished_at: datetime | None = Field(
-        default=None, sa_column=Column(TIMESTAMP, nullable=True)
-    )
-
-    created_at: datetime | None = Field(
-        default=None,
-        sa_column=Column(
-            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
-        ),
-    )
-
-    created_by: str | None = Field(
-        default=None, sa_column=Column(String(64), nullable=True)
-    )
-
-    updated_at: datetime | None = Field(
-        default=None,
-        sa_column=Column(
-            TIMESTAMP,
-            server_default=func.current_timestamp(),
-            onupdate=func.current_timestamp(),
-            nullable=False,
-        ),
-    )
-
-    updated_by: str | None = Field(
-        default=None, sa_column=Column(String(64), nullable=True)
-    )
-
-    deleted_flag: bool = Field(
-        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
-    )
-
-
-class DocumentProcessingArtifact(SQLModel, table=True):
-    """加工阶段诊断产物（指向持久存储对象或外部 URI）。"""
-
-    __tablename__ = "document_processing_artifacts"
-
-    id: int | None = Field(
-        default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
-    )
-    stage_run_id: int = Field(
-        sa_column=Column(
-            BigInteger,
-            ForeignKey("document_processing_stage_runs.id", ondelete="CASCADE"),
-            nullable=False,
-        ),
-    )
-    storage_object_id: int | None = Field(
-        default=None,
-        sa_column=Column(
-            BigInteger,
-            ForeignKey("document_storage_objects.id", ondelete="RESTRICT"),
-            nullable=True,
-        ),
-    )
-    artifact_type: str = Field(
-        max_length=64, description="如 loaded_markdown / chunk_preview / graph_triples"
-    )
-    metadata_json: dict[str, Any] = Field(
-        default_factory=dict,
-        sa_column=Column("metadata", JSON, nullable=False, server_default="{}"),
-        description="产物元数据（行数/条数/耗时等）",
-    )
-    retention_until: datetime | None = Field(
-        default=None, sa_column=Column(TIMESTAMP, nullable=True)
-    )
     created_at: datetime | None = Field(
         default=None,
         sa_column=Column(

@@ -21,14 +21,7 @@ from foundation.domains.ai_config.models.media_model import MediaModelConfig
 from foundation.domains.ai_config.models.parsing_engine import ParsingEngine
 from foundation.domains.ai_config.models.rerank_config import RerankConfig
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
-from foundation.domains.pipeline.models.kb_config import (
-    KnowledgeBaseGraphConfig,
-    KnowledgeBaseIndexConfig,
-    KnowledgeBaseMediaConfig,
-    KnowledgeBaseModelBinding,
-    KnowledgeBaseParserBinding,
-    KnowledgeBaseProcessingConfig,
-)
+from foundation.domains.pipeline.models.kb_config import KnowledgeBaseConfig
 from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
 from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
 from foundation.domains.pipeline.schemas.req.kb_direct_config_req import (
@@ -77,12 +70,7 @@ async def session():
                     GraphStore.__table__,
                     MediaModelConfig.__table__,
                     KnowledgeBase.__table__,
-                    KnowledgeBaseModelBinding.__table__,
-                    KnowledgeBaseParserBinding.__table__,
-                    KnowledgeBaseProcessingConfig.__table__,
-                    KnowledgeBaseMediaConfig.__table__,
-                    KnowledgeBaseIndexConfig.__table__,
-                    KnowledgeBaseGraphConfig.__table__,
+                    KnowledgeBaseConfig.__table__,
                     KnowledgeIndexRevision.__table__,
                 ],
             )
@@ -284,6 +272,28 @@ async def test_create_happy_path_writes_all_config_rows(session):
     assert config["graph"]["enabled"] is True
     assert config["graph"]["namespace"] == f"kb_{kb.id}"
     assert config["parser_bindings"][0]["format_group"] == "pdf"
+
+    # 单表：全部配置收敛为 knowledge_base_configs 一行
+    rows = (
+        (await session.execute(
+            select(KnowledgeBaseConfig).where(KnowledgeBaseConfig.knowledge_base_id == kb.id)
+        ))
+        .scalars().all()
+    )
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.config_revision == 1
+    assert row.embedding_config_id == r["embed"].id
+    assert row.rerank_config_id == r["rerank"].id
+    assert row.summary_llm_config_id == r["llm"].id
+    assert row.model_binding_extras["embedding"] == {"required": False, "parameter_overrides": {}}
+    assert row.parser_routes[0]["format_group"] == "pdf"
+    assert row.parser_routes[0]["parsing_engine_id"] == r["engine"].id
+    assert row.vector_database_id == r["milvus"].id
+    assert row.graph_enabled is True
+    assert row.graph_store_id == r["graph_store"].id
+    assert row.graph_extract_llm_config_id == r["llm"].id
+    assert row.graph_namespace == f"kb_{kb.id}"
 
     revs = (
         (await session.execute(
@@ -566,6 +576,9 @@ async def test_save_non_structural_change_applies(session):
         _payload(r, description="改描述", name="产品技术文档库"),
     )
     assert result.config_revision == 2
+    # 单表行的 config_revision 同步递增
+    cfg = await KnowledgeBaseConfig.get_for_kb(session, created.knowledge_base_id)
+    assert cfg.config_revision == 2
 
 
 async def test_save_structural_change_blocked_when_active(session):

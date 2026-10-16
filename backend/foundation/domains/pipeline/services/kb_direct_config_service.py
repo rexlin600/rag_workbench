@@ -1,9 +1,13 @@
-"""知识库直配服务（Weknora 直配模式 · 方案 §2/§5/§9）。
+"""知识库直配服务（Weknora 直配模式 · 方案 §2/§5/§9，配置单表化）。
 
 创建与保存共用一条路径：事务内原子校验全部资源与能力门控，任一字段
 失败即整体回滚并按字段返回错误；结构性变更（嵌入/向量库/维度/schema/
 切块/索引策略）在存在 active 索引修订时抛 ``IndexMigrationRequired``，
 不允许原地更新。
+
+持久化为每 KB 一行 ``knowledge_base_configs``（原六表 + 预设已收敛）：
+模型角色转显式列（enabled = 列非空）、解析路由/媒体/图谱 schema 各占
+一个 JSONB 分区；对外 API 形状与校验规则不变。
 
 本服务不做任何环境变量 fallback、不读 RuntimeProfile——资源只来自
 ``ai_*`` 实例表的显式 ID（方案 §1：执行期禁止基于环境变量的资源推断）。
@@ -30,12 +34,7 @@ from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.domains.pipeline.models.kb_config import (
     FORMAT_GROUPS,
     MODEL_ROLES,
-    KnowledgeBaseGraphConfig,
-    KnowledgeBaseIndexConfig,
-    KnowledgeBaseMediaConfig,
-    KnowledgeBaseModelBinding,
-    KnowledgeBaseParserBinding,
-    KnowledgeBaseProcessingConfig,
+    KnowledgeBaseConfig,
 )
 from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
 from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
@@ -61,14 +60,24 @@ ENGINE_ALLOWED_METRICS: dict[str, set[str]] = {
 #: 父子分块（chunk_level/parent_id 字段）支持的引擎
 ENGINE_PARENT_CHILD: set[str] = {"milvus", "pgvector"}
 
-#: 角色所属目标列（与 ck_kb_model_role_target 约束一致）
+#: 角色校验时的目标资源模型（存在/enabled/kind 校验用）
 _ROLE_KIND_TARGET = {
-    "embedding": (EmbeddingConfig, "embedding_config_id"),
-    "reranker": (RerankConfig, "rerank_config_id"),
-    "summary": (LLMConfig, "llm_config_id"),
-    "metadata": (LLMConfig, "llm_config_id"),
-    "question_generation": (LLMConfig, "llm_config_id"),
-    "graph_extract": (LLMConfig, "llm_config_id"),
+    "embedding": EmbeddingConfig,
+    "reranker": RerankConfig,
+    "summary": LLMConfig,
+    "metadata": LLMConfig,
+    "question_generation": LLMConfig,
+    "graph_extract": LLMConfig,
+}
+
+#: 角色 → knowledge_base_configs 显式列（enabled = 列非空；禁用/缺省 = NULL）
+_ROLE_CONFIG_COLUMN = {
+    "embedding": "embedding_config_id",
+    "reranker": "rerank_config_id",
+    "summary": "summary_llm_config_id",
+    "metadata": "metadata_llm_config_id",
+    "question_generation": "question_llm_config_id",
+    "graph_extract": "graph_extract_llm_config_id",
 }
 
 
@@ -169,6 +178,7 @@ class KBDirectConfigService:
 
         # 模型绑定（角色唯一 + 目标存在/enabled + role/kind 匹配）
         embedding_snapshot: dict[str, Any] | None = None
+        embedding_active = False
         seen_roles: set[str] = set()
         for binding in payload.model_bindings:
             role = binding.role
@@ -176,7 +186,7 @@ class KBDirectConfigService:
                 err(f"model_bindings.{role}", f"角色 {role} 重复绑定（每角色至多一个）")
                 continue
             seen_roles.add(role)
-            model_cls, _col = _ROLE_KIND_TARGET[role]
+            model_cls = _ROLE_KIND_TARGET[role]
             row = await self.session.get(model_cls, binding.config_id)
             enabled = getattr(row, "is_enabled", None)
             enabled = enabled if enabled is not None else getattr(row, "enable", None)
@@ -186,6 +196,8 @@ class KBDirectConfigService:
                 name = getattr(row, "model_display_name", None) or getattr(row, "model_name", "")
                 err(f"model_bindings.{role}", f"绑定的模型已停用：{name}")
             elif role == "embedding":
+                if binding.enabled:
+                    embedding_active = True
                 dim = getattr(row, "dimensions", None) or []
                 dimension = max(dim) if isinstance(dim, list) and dim else None
                 if not dimension or int(dimension) <= 0:
@@ -198,7 +210,8 @@ class KBDirectConfigService:
                         "model_name": getattr(row, "model_name", ""),
                     }
 
-        if "embedding" not in seen_roles:
+        # 嵌入为单表显式 NOT NULL 列：绑定缺失或 enabled=false 均视为未绑定
+        if not embedding_active:
             err("model_bindings.embedding", "RAG 知识库必须绑定已启用的嵌入模型")
 
         # 索引配置
@@ -400,136 +413,98 @@ class KBDirectConfigService:
     # ===================== 配置行落库 =====================
 
     async def _write_config(self, payload: KBDirectConfigPayload) -> None:
+        """payload 六组 → 单行 ``knowledge_base_configs``（创建与保存共用 upsert）。
+
+        映射规则：
+        - 模型角色数组 → 显式列（enabled=false/缺角色 = 列置 NULL；embedding
+          必须有值），``required``/``parameter_overrides`` 收进
+          ``model_binding_extras`` JSONB；
+        - 解析绑定数组 → ``parser_routes`` JSONB（engine 存在/enabled、
+          fallback≠self 已在 ``_validate`` 事务校验）；
+        - 媒体标量 → ``media_config`` JSONB + ``vision_model_id``/``asr_model_id``；
+        - 图谱 → ``graph_enabled``/``graph_store_id``/``graph_extract_llm_config_id``
+          + ``graph_config``；首次启用写入 ``graph_namespace=kb_{id}`` 并保持稳定。
+        """
         kb_id = self._kb.id
         rev = self._kb.config_revision
+        cfg = await KnowledgeBaseConfig.get_for_kb(self.session, kb_id)
+        if cfg is None:
+            cfg = KnowledgeBaseConfig(knowledge_base_id=kb_id)
+            self.session.add(cfg)
 
-        # 模型绑定：全量替换（每角色一行）
-        for row in (
-            await self.session.execute(
-                select(KnowledgeBaseModelBinding).where(KnowledgeBaseModelBinding.knowledge_base_id == kb_id)
-            )
-        ).scalars():
-            await self.session.delete(row)
-        await self.session.flush()
+        # 模型绑定：全量替换（先清空角色列，再按 payload 回填）
+        for col in _ROLE_CONFIG_COLUMN.values():
+            setattr(cfg, col, None)
+        extras: dict[str, Any] = {}
         for binding in payload.model_bindings:
-            _, col = _ROLE_KIND_TARGET[binding.role]
-            kwargs: dict[str, Any] = {
-                "knowledge_base_id": kb_id,
-                "role": binding.role,
+            if not binding.enabled:
+                continue
+            setattr(cfg, _ROLE_CONFIG_COLUMN[binding.role], binding.config_id)
+            extras[binding.role] = {
                 "required": binding.required,
-                "enabled": binding.enabled,
                 "parameter_overrides": binding.parameter_overrides or {},
             }
-            kwargs[col] = binding.config_id
-            self.session.add(KnowledgeBaseModelBinding(**kwargs))
+        cfg.model_binding_extras = extras
 
-        # 解析绑定：全量替换（每格式组一行）
-        for row in (
-            await self.session.execute(
-                select(KnowledgeBaseParserBinding).where(KnowledgeBaseParserBinding.knowledge_base_id == kb_id)
-            )
-        ).scalars():
-            await self.session.delete(row)
-        await self.session.flush()
-        for binding in payload.parser_bindings:
-            self.session.add(
-                KnowledgeBaseParserBinding(
-                    knowledge_base_id=kb_id,
-                    format_group=binding.format_group,
-                    parsing_engine_id=binding.parsing_engine_id,
-                    fallback_engine_id=binding.fallback_engine_id,
-                    parameter_overrides=binding.parameter_overrides or {},
-                    enabled=binding.enabled,
-                    config_revision=rev,
-                )
-            )
+        # 解析绑定：全量替换
+        cfg.parser_routes = [
+            {
+                "format_group": b.format_group,
+                "parsing_engine_id": b.parsing_engine_id,
+                "fallback_engine_id": b.fallback_engine_id,
+                "parameter_overrides": b.parameter_overrides or {},
+                "enabled": b.enabled,
+            }
+            for b in payload.parser_bindings
+        ]
 
-        # 一行式配置：upsert
-        processing = (
-            await self.session.execute(
-                select(KnowledgeBaseProcessingConfig).where(KnowledgeBaseProcessingConfig.knowledge_base_id == kb_id)
-            )
-        ).scalar_one_or_none()
-        proc_fields = dict(
-            chunk_strategy_code=payload.processing.chunk_strategy_code,
-            chunk_params=payload.processing.chunk_params or {},
-            ocr_config=payload.processing.ocr_config or {},
-            table_config=payload.processing.table_config or {},
-            enrichment_config=payload.processing.enrichment_config or {},
-            config_revision=rev,
-        )
-        if processing is None:
-            self.session.add(KnowledgeBaseProcessingConfig(knowledge_base_id=kb_id, **proc_fields))
-        else:
-            for k, v in proc_fields.items():
-                setattr(processing, k, v)
+        # 加工
+        cfg.chunk_strategy_code = payload.processing.chunk_strategy_code
+        cfg.chunk_config = payload.processing.chunk_params or {}
+        cfg.ocr_config = payload.processing.ocr_config or {}
+        cfg.table_config = payload.processing.table_config or {}
+        cfg.enrichment_config = payload.processing.enrichment_config or {}
 
-        media = (
-            await self.session.execute(
-                select(KnowledgeBaseMediaConfig).where(KnowledgeBaseMediaConfig.knowledge_base_id == kb_id)
-            )
-        ).scalar_one_or_none()
-        media_fields = dict(
-            image_enabled=payload.media.image_enabled,
-            vision_model_id=payload.media.vision_model_id,
-            image_description_language=payload.media.image_description_language,
-            image_parse_instruction=payload.media.image_parse_instruction,
-            image_extract_text=payload.media.image_extract_text,
-            image_extract_table=payload.media.image_extract_table,
-            audio_enabled=payload.media.audio_enabled,
-            asr_model_id=payload.media.asr_model_id,
-            config_revision=rev,
-        )
-        if media is None:
-            self.session.add(KnowledgeBaseMediaConfig(knowledge_base_id=kb_id, **media_fields))
-        else:
-            for k, v in media_fields.items():
-                setattr(media, k, v)
+        # 媒体：标量入 JSONB，模型 ID 为显式列
+        media = payload.media
+        cfg.media_config = {
+            "image_enabled": media.image_enabled,
+            "image_description_language": media.image_description_language,
+            "image_parse_instruction": media.image_parse_instruction,
+            "image_extract_text": media.image_extract_text,
+            "image_extract_table": media.image_extract_table,
+            "audio_enabled": media.audio_enabled,
+        }
+        cfg.vision_model_id = media.vision_model_id
+        cfg.asr_model_id = media.asr_model_id
 
-        index_cfg = (
-            await self.session.execute(
-                select(KnowledgeBaseIndexConfig).where(KnowledgeBaseIndexConfig.knowledge_base_id == kb_id)
-            )
-        ).scalar_one_or_none()
+        # 索引
         idx = payload.index
-        index_fields = dict(
-            vector_database_id=idx.vector_database_id,
-            distance_metric=idx.distance_metric,
-            hybrid_enabled=idx.hybrid_enabled,
-            sparse_config=idx.sparse_config or {},
-            parent_child_enabled=idx.parent_child_enabled,
-            collection_schema=idx.collection_schema or {},
-            index_params=idx.index_params or {},
-            retrieval_config=idx.retrieval_config or {},
-            config_revision=rev,
-        )
-        if index_cfg is None:
-            self.session.add(KnowledgeBaseIndexConfig(knowledge_base_id=kb_id, **index_fields))
-        else:
-            for k, v in index_fields.items():
-                setattr(index_cfg, k, v)
+        cfg.vector_database_id = idx.vector_database_id
+        cfg.distance_metric = idx.distance_metric
+        cfg.hybrid_enabled = idx.hybrid_enabled
+        cfg.sparse_config = idx.sparse_config or {}
+        cfg.parent_child_enabled = idx.parent_child_enabled
+        cfg.collection_schema = idx.collection_schema or {}
+        cfg.index_params = idx.index_params or {}
+        cfg.retrieval_config = idx.retrieval_config or {}
 
-        graph_cfg = (
-            await self.session.execute(
-                select(KnowledgeBaseGraphConfig).where(KnowledgeBaseGraphConfig.knowledge_base_id == kb_id)
-            )
-        ).scalar_one_or_none()
+        # 图谱：首次启用时写命名空间（全局唯一，此后保持稳定不回收）。
+        # graph_extract_llm_config_id 列与 graph_extract 角色绑定共用：
+        # 图谱启用时以图谱分组为权威；未启用时保留角色绑定写入的值。
         graph = payload.graph
-        namespace = graph_cfg.namespace if graph_cfg else f"kb_{kb_id}"
-        graph_fields = dict(
-            enabled=graph.enabled,
-            graph_store_id=graph.graph_store_id,
-            graph_extract_llm_config_id=graph.graph_extract_llm_config_id,
-            entity_schema=graph.entity_schema or {},
-            relation_schema=graph.relation_schema or {},
-            namespace=namespace,
-            config_revision=rev,
-        )
-        if graph_cfg is None:
-            self.session.add(KnowledgeBaseGraphConfig(knowledge_base_id=kb_id, **graph_fields))
-        else:
-            for k, v in graph_fields.items():
-                setattr(graph_cfg, k, v)
+        cfg.graph_enabled = graph.enabled
+        cfg.graph_store_id = graph.graph_store_id
+        if graph.enabled or "graph_extract" not in extras:
+            cfg.graph_extract_llm_config_id = graph.graph_extract_llm_config_id
+        cfg.graph_config = {
+            "entity_schema": graph.entity_schema or {},
+            "relation_schema": graph.relation_schema or {},
+        }
+        if graph.enabled and not cfg.graph_namespace:
+            cfg.graph_namespace = f"kb_{kb_id}"
+
+        cfg.config_revision = rev
 
     # ===================== 索引修订 =====================
 
@@ -620,44 +595,63 @@ class KBDirectConfigService:
     # ===================== 读取 =====================
 
     async def get_config(self, kb_id: int) -> dict[str, Any]:
-        """聚合返回 KB 直配全量合同（设置侧栏回填）。"""
+        """单行 → KB 直配全量合同（设置侧栏回填；形状与原六表聚合一致）。"""
         kb = await self.session.get(KnowledgeBase, kb_id)
         if kb is None or kb.deleted_flag:
             raise KeyError(f"知识库不存在：{kb_id}")
-        bindings = (
-            await self.session.execute(
-                select(KnowledgeBaseModelBinding).where(KnowledgeBaseModelBinding.knowledge_base_id == kb_id)
-            )
-        ).scalars().all()
-        parsers = (
-            await self.session.execute(
-                select(KnowledgeBaseParserBinding).where(KnowledgeBaseParserBinding.knowledge_base_id == kb_id)
-            )
-        ).scalars().all()
-        processing = (
-            await self.session.execute(
-                select(KnowledgeBaseProcessingConfig).where(KnowledgeBaseProcessingConfig.knowledge_base_id == kb_id)
-            )
-        ).scalar_one_or_none()
-        media = (
-            await self.session.execute(
-                select(KnowledgeBaseMediaConfig).where(KnowledgeBaseMediaConfig.knowledge_base_id == kb_id)
-            )
-        ).scalar_one_or_none()
-        index_cfg = (
-            await self.session.execute(
-                select(KnowledgeBaseIndexConfig).where(KnowledgeBaseIndexConfig.knowledge_base_id == kb_id)
-            )
-        ).scalar_one_or_none()
-        graph_cfg = (
-            await self.session.execute(
-                select(KnowledgeBaseGraphConfig).where(KnowledgeBaseGraphConfig.knowledge_base_id == kb_id)
-            )
-        ).scalar_one_or_none()
+        cfg = await KnowledgeBaseConfig.get_for_kb(self.session, kb_id)
 
-        def _target_id(b: KnowledgeBaseModelBinding) -> int | None:
-            _, col = _ROLE_KIND_TARGET[b.role]
-            return getattr(b, col)
+        # 模型绑定：按 MODEL_ROLES 顺序从显式列重建（列非空 = enabled）。
+        # graph_extract 列同时承载图谱分组的抽取 LLM——仅当角色出现在
+        # model_binding_extras（即经由 model_bindings 数组绑定）时才还原为绑定。
+        extras = cfg.model_binding_extras or {} if cfg else {}
+        model_bindings = []
+        for role in MODEL_ROLES:
+            config_id = getattr(cfg, _ROLE_CONFIG_COLUMN[role], None) if cfg else None
+            if config_id is None or role not in extras:
+                continue
+            extra = extras.get(role) or {}
+            model_bindings.append(
+                {
+                    "role": role,
+                    "config_id": config_id,
+                    "enabled": True,
+                    "required": bool(extra.get("required", False)),
+                    "parameter_overrides": extra.get("parameter_overrides") or {},
+                }
+            )
+
+        # 解析绑定：parser_routes JSONB 还原
+        parser_bindings = [
+            {
+                "format_group": p.get("format_group"),
+                "parsing_engine_id": p.get("parsing_engine_id"),
+                "fallback_engine_id": p.get("fallback_engine_id"),
+                "parameter_overrides": p.get("parameter_overrides") or {},
+                "enabled": p.get("enabled", True),
+            }
+            for p in ((cfg.parser_routes if cfg else None) or [])
+        ]
+
+        # 媒体标量：media_config JSONB + 显式媒体模型列
+        media_cfg = (cfg.media_config if cfg else None) or {}
+        media_section = (
+            {
+                "image_enabled": media_cfg.get("image_enabled", False),
+                "vision_model_id": cfg.vision_model_id,
+                "image_description_language": media_cfg.get("image_description_language", "auto"),
+                "image_parse_instruction": media_cfg.get("image_parse_instruction"),
+                "image_extract_text": media_cfg.get("image_extract_text", True),
+                "image_extract_table": media_cfg.get("image_extract_table", False),
+                "audio_enabled": media_cfg.get("audio_enabled", False),
+                "asr_model_id": cfg.asr_model_id,
+            }
+            if cfg
+            else None
+        )
+
+        # 图谱 schema：graph_config JSONB 还原
+        graph_cfg_json = (cfg.graph_config if cfg else None) or {}
 
         return {
             "id": kb.id,
@@ -671,75 +665,44 @@ class KBDirectConfigService:
             "active_index_revision_id": kb.active_index_revision_id,
             "config_revision": kb.config_revision,
             "settings": kb.settings or {},
-            "model_bindings": [
-                {
-                    "role": b.role,
-                    "config_id": _target_id(b),
-                    "enabled": b.enabled,
-                    "required": b.required,
-                    "parameter_overrides": b.parameter_overrides or {},
-                }
-                for b in bindings
-            ],
-            "parser_bindings": [
-                {
-                    "format_group": p.format_group,
-                    "parsing_engine_id": p.parsing_engine_id,
-                    "fallback_engine_id": p.fallback_engine_id,
-                    "parameter_overrides": p.parameter_overrides or {},
-                    "enabled": p.enabled,
-                }
-                for p in parsers
-            ],
+            "model_bindings": model_bindings,
+            "parser_bindings": parser_bindings,
             "processing": (
                 {
-                    "chunk_strategy_code": processing.chunk_strategy_code,
-                    "chunk_params": processing.chunk_params or {},
-                    "ocr_config": processing.ocr_config or {},
-                    "table_config": processing.table_config or {},
-                    "enrichment_config": processing.enrichment_config or {},
+                    "chunk_strategy_code": cfg.chunk_strategy_code,
+                    "chunk_params": cfg.chunk_config or {},
+                    "ocr_config": cfg.ocr_config or {},
+                    "table_config": cfg.table_config or {},
+                    "enrichment_config": cfg.enrichment_config or {},
                 }
-                if processing
+                if cfg
                 else None
             ),
-            "media": (
-                {
-                    "image_enabled": media.image_enabled,
-                    "vision_model_id": media.vision_model_id,
-                    "image_description_language": media.image_description_language,
-                    "image_parse_instruction": media.image_parse_instruction,
-                    "image_extract_text": media.image_extract_text,
-                    "image_extract_table": media.image_extract_table,
-                    "audio_enabled": media.audio_enabled,
-                    "asr_model_id": media.asr_model_id,
-                }
-                if media
-                else None
-            ),
+            "media": media_section,
             "index": (
                 {
-                    "vector_database_id": index_cfg.vector_database_id,
-                    "distance_metric": index_cfg.distance_metric,
-                    "hybrid_enabled": index_cfg.hybrid_enabled,
-                    "sparse_config": index_cfg.sparse_config or {},
-                    "parent_child_enabled": index_cfg.parent_child_enabled,
-                    "collection_schema": index_cfg.collection_schema or {},
-                    "index_params": index_cfg.index_params or {},
-                    "retrieval_config": index_cfg.retrieval_config or {},
+                    "vector_database_id": cfg.vector_database_id,
+                    "distance_metric": cfg.distance_metric,
+                    "hybrid_enabled": cfg.hybrid_enabled,
+                    "sparse_config": cfg.sparse_config or {},
+                    "parent_child_enabled": cfg.parent_child_enabled,
+                    "collection_schema": cfg.collection_schema or {},
+                    "index_params": cfg.index_params or {},
+                    "retrieval_config": cfg.retrieval_config or {},
                 }
-                if index_cfg
+                if cfg
                 else None
             ),
             "graph": (
                 {
-                    "enabled": graph_cfg.enabled,
-                    "graph_store_id": graph_cfg.graph_store_id,
-                    "graph_extract_llm_config_id": graph_cfg.graph_extract_llm_config_id,
-                    "namespace": graph_cfg.namespace,
-                    "entity_schema": graph_cfg.entity_schema or {},
-                    "relation_schema": graph_cfg.relation_schema or {},
+                    "enabled": cfg.graph_enabled,
+                    "graph_store_id": cfg.graph_store_id,
+                    "graph_extract_llm_config_id": cfg.graph_extract_llm_config_id,
+                    "namespace": cfg.graph_namespace,
+                    "entity_schema": graph_cfg_json.get("entity_schema") or {},
+                    "relation_schema": graph_cfg_json.get("relation_schema") or {},
                 }
-                if graph_cfg
+                if cfg
                 else None
             ),
         }
