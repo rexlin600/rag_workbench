@@ -2,6 +2,7 @@ import { NavLink } from 'react-router'
 import {
   MessageSquareText, Boxes, KeyRound, ScanText, Folder, Network,
   List, History, Gauge, Activity, Zap, Bot, Moon, Sun, Database, Blocks,
+  PanelLeftClose,
 } from 'lucide-react'
 import { useTheme } from '@/app/layout/ThemeProvider'
 
@@ -51,18 +52,44 @@ const NAV: { group: string; items: { to: string; label: string; icon: typeof Box
   },
 ]
 
-export function SideNav() {
+interface SideNavProps {
+  collapsed?: boolean
+  onCollapsedChange?: () => void
+}
+
+export function SideNav({ collapsed = false, onCollapsedChange }: SideNavProps) {
   const { theme, toggle } = useTheme()
   return (
-    <aside className="shell-side">
+    <aside className="shell-side" aria-label="主导航侧边栏">
       <div className="shell-logo">
-        <span className="mark">
-          <Network className="ic" aria-hidden />
-        </span>
-        <div>
-          <b style={{ fontSize: '13.5px' }}>GraphRAG Workbench</b>
-          <div style={{ fontSize: 11, color: 'var(--muted-fg)' }}>知识加工 · 问答 · 评测</div>
-        </div>
+        {collapsed ? (
+          <button
+            type="button"
+            className="mark shell-expand-mark"
+            onClick={onCollapsedChange}
+            aria-label="展开侧边栏"
+            title="展开侧边栏"
+          >
+            <Network className="ic" aria-hidden />
+          </button>
+        ) : (
+          <span className="mark">
+            <Network className="ic" aria-hidden />
+          </span>
+        )}
+        <b className="shell-brand">GraphRAG</b>
+        {!collapsed && (
+          <button
+            type="button"
+            className="shell-collapse-btn"
+            onClick={onCollapsedChange}
+            aria-label="收起侧边栏"
+            aria-expanded="true"
+            title="收起侧边栏"
+          >
+            <PanelLeftClose className="ic ic-sm" aria-hidden />
+          </button>
+        )}
       </div>
       <nav className="shell-nav" aria-label="主导航">
         {NAV.map((section) => (
@@ -74,19 +101,25 @@ export function SideNav() {
                 to={to}
                 end={end}
                 className={({ isActive }) => (isActive ? 'active' : undefined)}
+                title={collapsed ? label : undefined}
               >
                 <Icon className="ic" aria-hidden />
-                {label}
+                <span className="shell-nav-label">{label}</span>
                 {badge && <span className="bdg">{badge}</span>}
               </NavLink>
             ))}
           </div>
         ))}
       </nav>
-      <div style={{ padding: '10px 14px', borderTop: '1px solid var(--border)', display: 'flex', gap: 8, alignItems: 'center' }}>
-        <button className="btn sm ghost" onClick={toggle} title="切换 Light / Dark（⌘⇧L）">
+      <div className="shell-footer">
+        <button
+          type="button"
+          className="shell-theme-btn"
+          onClick={toggle}
+          title="切换 Light / Dark（⌘⇧L）"
+          aria-label="切换主题"
+        >
           {theme === 'dark' ? <Sun className="ic ic-sm" aria-hidden /> : <Moon className="ic ic-sm" aria-hidden />}
-          主题
         </button>
       </div>
     </aside>

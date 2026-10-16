@@ -927,7 +927,10 @@ async def _init_schema(is_pg: bool) -> None:
                 # （studio_pipeline_artifacts 更名发生在同段之前，DROP 按新名命中）；
                 # kb_collection_metadata 集合登记表退役——物理集合事实源转为
                 # 向量库实查 + 激活修订 collection_manifest（阶段 4，
-                # studio_collection_metadata 更名段在前，DROP 按新名命中）。
+                # studio_collection_metadata 更名段在前，DROP 按新名命中）；
+                # graph_build_state 图谱构建状态表退役——文档级增量簿记迁
+                # knowledge_operations(graph_build) 的 progress.document_ledger
+                # JSONB（阶段 5，活库 32→31 表）。
                 try:
                     await conn.execute(text("SAVEPOINT drop_dead_tables"))
                     for _dead in (
@@ -952,6 +955,7 @@ async def _init_schema(is_pg: bool) -> None:
                         "kb_chunking_strategies",
                         "kb_pipeline_artifacts",
                         "kb_collection_metadata",
+                        "graph_build_state",
                     ):
                         await conn.execute(
                             text(f"DROP TABLE IF EXISTS public.{_dead} CASCADE")

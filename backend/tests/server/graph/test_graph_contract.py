@@ -45,7 +45,7 @@ def _live_ops(spec: dict) -> dict:
 
 
 def test_draft_graph_op_count():
-    assert len(_draft_ops()) == 15
+    assert len(_draft_ops()) == 14  # 阶段 5：GET /graph/build-states 随 graph_build_state 表退役
 
 
 def test_all_graph_operations_present(graph_spec):

@@ -23,8 +23,6 @@ from foundation.domains.graph.models.graph_schema_type import (
 from foundation.domains.graph.schemas import (  # noqa: F401
     EntityEditReq,
     EntityMergeReq,
-    GraphBuildState,
-    GraphBuildStatePage,
     GraphCleanupRequest,
     GraphCleanupResult,
     GraphEntity,
@@ -45,11 +43,6 @@ from foundation.domains.graph.services.ontology.schema_service import (
     to_public,
     upsert_schema_type,
 )
-from foundation.domains.graph.services.state.build_state import (
-    get_all_build_states,
-    get_build_states,
-)
-from foundation.domains.graph.services.status_service import list_graph_build_states
 from foundation.domains.graph.services.vector_index import GraphVectorIndex
 from foundation.engine.provider.graph.factory import GraphStorageFactory
 from foundation.engine.provider.graph.models import Entity, Relation  # noqa: F401
@@ -80,22 +73,31 @@ def graph_vector_index(
     )
 
 
-# ─── 构建状态台账（PG graph_build_state）────────────────────────────────────
+# ─── 增量簿记台账（knowledge_operations(graph_build) 的 progress.document_ledger）──
 
 
-def all_build_states() -> dict[str, dict[str, dict[str, Any]]]:
-    """全部构建状态（graph_id → doc_id → 状态行）。"""
-    return get_all_build_states()
+def ledger_scopes() -> list[str]:
+    """台账已知作用域（有可读 graph_build 批次的 KB → primary 集合名）。"""
+    from foundation.domains.graph.services.build.ledger import ledger_scopes as _scopes
+    from foundation.infra.database import get_sync_db
+
+    db = get_sync_db()
+    try:
+        return _scopes(db)
+    finally:
+        db.close()
 
 
 def build_states(graph_id: str) -> dict[str, dict[str, Any]]:
-    """单库构建状态（graph_id → doc_id → 状态行）。"""
-    return get_build_states(graph_id)
+    """单库增量簿记（集合名 → {doc_id: 台账条目}，阶段 5 事实源）。"""
+    from foundation.domains.graph.services.build.ledger import collection_ledger
+    from foundation.infra.database import get_sync_db
 
-
-def graph_build_states_page() -> dict[str, Any]:
-    """构建状态明细投影（valid 台账 / 脏数据分档，status_service 口径）。"""
-    return list_graph_build_states()
+    db = get_sync_db()
+    try:
+        return collection_ledger(db, graph_id)
+    finally:
+        db.close()
 
 
 # ─── 词表（ontology 预设 + schema CRUD）─────────────────────────────────────

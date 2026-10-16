@@ -1,10 +1,9 @@
 import { Link, useNavigate, useParams } from 'react-router'
-import { ArrowRight, Moon, Plus, Sun } from 'lucide-react'
+import { ArrowRight, Plus } from 'lucide-react'
 import { useState } from 'react'
 import {
   useListKnowledgeBases,
 } from '@/api/generated/pipeline/pipeline'
-import { useTheme } from '@/app/layout/ThemeProvider'
 import { apiErrorMessage } from '@/lib/apiError'
 import { cn } from '@/lib/utils'
 import { PipelinePager } from '@/features/pipeline/components/PipelinePager'
@@ -36,8 +35,6 @@ export function Component() {
 
 function LibraryListView() {
   const navigate = useNavigate()
-  const { theme, toggle } = useTheme()
-
   const [createOpen, setCreateOpen] = useState(false)
 
   return (
@@ -56,9 +53,6 @@ function LibraryListView() {
             <button className="btn primary" onClick={() => setCreateOpen(true)}>
               <Plus className="ic-sm ic" />
               新建知识库
-            </button>
-            <button className="btn ghost icon" onClick={toggle} title="切换 Light / Dark">
-              {theme === 'dark' ? <Sun className="ic" /> : <Moon className="ic" />}
             </button>
           </div>
         </div>
@@ -83,8 +77,6 @@ function LibraryListView() {
 
 function LegacyLibraryView() {
   const navigate = useNavigate()
-  const { theme, toggle } = useTheme()
-
   return (
     <>
       <header className="page-head">
@@ -96,11 +88,6 @@ function LegacyLibraryView() {
               <Link to="/pipeline/libraries">知识库</Link>
             </div>
             <h1>库内文档</h1>
-          </div>
-          <div className="actions">
-            <button className="btn ghost icon" onClick={toggle} title="切换 Light / Dark">
-              {theme === 'dark' ? <Sun className="ic" /> : <Moon className="ic" />}
-            </button>
           </div>
         </div>
       </header>
@@ -149,11 +136,6 @@ function LogicalKnowledgeBaseSection() {
   const total = pageData?.total ?? 0
   const currentPage = pageData?.page ?? page
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
-  const readyCount = rows.filter((kb) => kb.status === 'ready').length
-  const queryableDocuments = rows
-    .filter((kb) => kb.status === 'ready')
-    .reduce((sum, kb) => sum + (kb.document_count ?? 0), 0)
-  const health = rows.length ? `${((readyCount / rows.length) * 100).toFixed(1)}%` : '—'
   const applyQuery = () => {
     setQuery({ keyword, status, kbType })
     setPage(1)
@@ -177,16 +159,6 @@ function LogicalKnowledgeBaseSection() {
   }
   return (
     <section>
-      <div className="kb-hero" aria-label="知识库统计">
-        <div className="kb-hero-intro">
-          <b>知识库工作台</b>
-          <p>统一查看库级配置、文档状态和索引迁移，不展示物理连接信息。</p>
-        </div>
-        <div className="kb-hero-stat"><b>{total}</b><span>{query.status === 'all' ? '活跃知识库' : '匹配知识库'}</span></div>
-        <div className="kb-hero-stat"><b>{queryableDocuments.toLocaleString()}</b><span>本页可查询文档</span></div>
-        <div className="kb-hero-stat"><b>{health}</b><span>本页资源就绪率</span></div>
-      </div>
-
       <div className="kb-filterbar" role="search" aria-label="知识库筛选">
         <input
           className="input"

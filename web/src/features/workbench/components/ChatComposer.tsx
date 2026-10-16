@@ -1,5 +1,5 @@
 // R2-D: 下拉轮子已迁移 shadcn 标准件
-import { ChevronDown, SendHorizontal, Settings2, SlidersHorizontal, Square, X } from 'lucide-react'
+import { ChevronDown, Plus, SendHorizontal, Settings2, SlidersHorizontal, Square, X } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -88,26 +88,21 @@ export function ChatComposer(props: ChatComposerProps) {
         className="box"
         style={{
           position: 'relative',
-          maxWidth: 900,
+          maxWidth: 760,
           margin: '0 auto',
-          padding: '12px 12px 10px 36px',
-          border: '1px solid var(--input)',
-          borderRadius: 14,
+          padding: '10px 12px 10px 44px',
+          border: '1px solid var(--border)',
+          borderRadius: 18,
           background: 'var(--card)',
           boxShadow: 'var(--shadow-pop)',
           pointerEvents: 'auto',
         }}
       >
-        <span
-          aria-hidden="true"
-          style={{ position: 'absolute', top: 12, left: 13, color: 'var(--primary)', font: '700 14px/1 var(--font-mono)' }}
-        >
-          &gt;
-        </span>
+        <Plus className="ic" aria-hidden style={{ position: 'absolute', top: 17, left: 15, color: 'var(--muted-fg)' }} />
         <textarea
           id="q-input"
-          rows={2}
-          placeholder="输入问题，使用 @ 引用文档，输入 / 查看命令…"
+          rows={1}
+          placeholder="询问 GraphRAG…"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
@@ -118,14 +113,14 @@ export function ChatComposer(props: ChatComposerProps) {
           }}
           style={{
             width: '100%',
-            minHeight: 42,
+            minHeight: 34,
             padding: 0,
             border: 0,
             outline: 'none',
             resize: 'none',
             background: 'transparent',
-            fontFamily: 'var(--font-mono)',
-            fontSize: 12.5,
+            fontFamily: 'var(--font-sans)',
+            fontSize: 13.5,
             lineHeight: 1.6,
             color: 'var(--foreground)',
           }}
@@ -264,7 +259,7 @@ export function ChatComposer(props: ChatComposerProps) {
           )}
         </div>
       </div>
-      <div className="field c-foot" style={{ margin: '7px auto 0', maxWidth: 900, pointerEvents: 'auto' }}>
+      <div className="field c-foot" style={{ margin: '7px auto 0', maxWidth: 760, pointerEvents: 'auto' }}>
         <span className="help spread mono" style={{ margin: 0, fontSize: 10 }}>
           <span className="row wrap" style={{ gap: 5 }}>
             <span>{props.presets.find((p) => p.id === props.presetId)?.name ?? '默认预设'}</span>

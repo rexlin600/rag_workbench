@@ -75,6 +75,8 @@ export function SessionSidebar(props: SessionSidebarProps) {
         />
       </div>
 
+      {!loading && groups.length > 0 && <div className="session-recents-title">最近会话</div>}
+
       {loading && (
         <div className="muted" style={{ padding: 16, fontSize: 12 }}>
           加载会话中…
@@ -107,6 +109,7 @@ export function SessionSidebar(props: SessionSidebarProps) {
               <div
                 key={s.id}
                 className={'sess' + (active ? ' active' : '')}
+                aria-current={active ? 'page' : undefined}
                 style={{ position: 'relative', minHeight: 34, fontSize: 11.5 }}
                 onClick={(e) => {
                   if (e.target instanceof Element && e.target.closest('.dropdown, .btn, input')) return

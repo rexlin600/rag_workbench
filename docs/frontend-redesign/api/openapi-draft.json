@@ -3,7 +3,7 @@
   "info": {
     "title": "GraphRAG Core HTTP API — Sprint 1 契约草案（§7.2 基础 + §7.3 P0）",
     "version": "0.2.0",
-    "description": "Sprint 1 契约待评审草案：方案 B §7.2 的 108 个基础操作及 §7.3 的 24 个 P0 操作，共 85 路径 / 132 个 HTTP 操作（阶段 3 后基线：108 路径 / 165 操作）。每个操作已有请求与响应 Schema 提案，x-contract-status=proposed 表示尚未获 J1 签收；逐项核对领域 DTO、D1-D9 值域、错误体、分页及 SSE 后改为 reviewed，严格检查方可通过。/qa/orchestration/flow 已标记 deprecated，保留兼容至正式下线评审。",
+    "description": "Sprint 1 契约待评审草案：方案 B §7.2 的 108 个基础操作及 §7.3 的 24 个 P0 操作，共 85 路径 / 132 个 HTTP 操作（阶段 5 后基线：107 路径 / 164 操作——GET /graph/build-states 随 graph_build_state 表退役下线）。每个操作已有请求与响应 Schema 提案，x-contract-status=proposed 表示尚未获 J1 签收；逐项核对领域 DTO、D1-D9 值域、错误体、分页及 SSE 后改为 reviewed，严格检查方可通过。/qa/orchestration/flow 已标记 deprecated，保留兼容至正式下线评审。",
     "contact": {
       "name": "GraphRAG 后端",
       "url": "https://example.invalid"
@@ -3537,40 +3537,6 @@
           }
         },
         "x-source": "backend/server/routers/pipeline/pipeline_job_router.py + 方案 B §7.2 promote"
-      }
-    },
-    "/graph/build-states": {
-      "get": {
-        "tags": [
-          "graph"
-        ],
-        "operationId": "listGraphBuildStates",
-        "summary": "图构建状态明细",
-        "x-contract-status": "proposed",
-        "responses": {
-          "200": {
-            "description": "成功",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GraphBuildStatePage"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/ValidationError"
-          }
-        },
-        "x-source": "backend/server/routers/pipeline/pipeline_job_router.py + 方案 B §7.2 graph-build-states",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Page"
-          },
-          {
-            "$ref": "#/components/parameters/Size"
-          }
-        ]
       }
     },
     "/graph/status": {
@@ -12456,73 +12422,6 @@
         },
         "required": [
           "status"
-        ],
-        "additionalProperties": false
-      },
-      "GraphBuildState": {
-        "type": "object",
-        "properties": {
-          "doc_id": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "updated_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "entity_count": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 0
-          },
-          "relation_count": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 0
-          }
-        },
-        "required": [
-          "doc_id",
-          "status"
-        ],
-        "additionalProperties": true
-      },
-      "GraphBuildStatePage": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/GraphBuildState"
-            }
-          },
-          "total": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "page": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "size": {
-            "type": "integer",
-            "minimum": 1
-          }
-        },
-        "required": [
-          "items",
-          "total",
-          "page",
-          "size"
         ],
         "additionalProperties": false
       },

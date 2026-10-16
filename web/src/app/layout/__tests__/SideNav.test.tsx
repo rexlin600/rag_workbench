@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { SideNav } from '@/app/layout/SideNav'
 
 function renderNav(pathname: string) {
@@ -27,5 +27,32 @@ describe('SideNav 高亮', () => {
   it('会话子路由 /workbench/chat/s/:id 时「知识问答」保持前缀高亮', () => {
     renderNav('/workbench/chat/s/abc')
     expect(screen.getByRole('link', { name: /知识问答/ })).toHaveClass('active')
+  })
+
+  it('提供可访问的侧边栏收起控制', () => {
+    const onCollapsedChange = vi.fn()
+    render(
+      <MemoryRouter>
+        <SideNav collapsed={false} onCollapsedChange={onCollapsedChange} />
+      </MemoryRouter>,
+    )
+
+    const button = screen.getByRole('button', { name: '收起侧边栏' })
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(button)
+    expect(onCollapsedChange).toHaveBeenCalledOnce()
+  })
+
+  it('折叠状态以品牌图标作为展开入口', () => {
+    const onCollapsedChange = vi.fn()
+    render(
+      <MemoryRouter>
+        <SideNav collapsed onCollapsedChange={onCollapsedChange} />
+      </MemoryRouter>,
+    )
+
+    const button = screen.getByRole('button', { name: '展开侧边栏' })
+    fireEvent.click(button)
+    expect(onCollapsedChange).toHaveBeenCalledOnce()
   })
 })

@@ -12,7 +12,6 @@ from foundation.domains.graph.services.build.extract import (
 from foundation.domains.graph.services.build.sync import (
     BuildState,
     content_hash_of_chunk_artifact,
-    load_build_states,
     plan_sync,
 )
 from tests.foundation.engine.provider.graph.storage_fake import InMemoryGraphStorage
@@ -265,49 +264,133 @@ def test_drift_flag_detection():
     assert drift_flag(0, 0) is None               # 都空（异常但非漂移信号）
 
 
-# ── 构建状态外置 PG（graph_build_state 表，原 :BuildState 图内节点已下线）──
+# ── 增量簿记迁 knowledge_operations（阶段 5：graph_build_state 表退役）──
 
 
-def test_build_state_roundtrip_in_pg(tmp_path, monkeypatch):
+def test_document_ledger_roundtrip_in_operations(tmp_path, monkeypatch):
     from sqlalchemy import create_engine, select
     from sqlalchemy.orm import sessionmaker
     from sqlmodel import SQLModel
 
-    from foundation.domains.graph.models.graph_build_state import GraphBuildState
-    from foundation.domains.graph.services.state.build_state import GraphBuildStateService
+    from foundation.domains.graph.services.build import ledger as ledger_mod
+    from foundation.domains.pipeline.models.kb_tasks import KnowledgeOperation
 
-    engine = create_engine(f"sqlite:///{tmp_path / 'gbs.db'}")
-    SQLModel.metadata.create_all(engine, tables=[GraphBuildState.__table__])
-    session = sessionmaker(bind=engine)()
-    svc = GraphBuildStateService(session)
+    engine = create_engine(f"sqlite:///{tmp_path / 'ledger.db'}")
+    SQLModel.metadata.create_all(engine, tables=[KnowledgeOperation.__table__])
+    factory = sessionmaker(bind=engine)
+    # 写入路径（update/remove）经 get_sync_db 开独立短事务
+    monkeypatch.setattr(ledger_mod, "get_sync_db", factory)
 
-    # 键 = (graph_id, doc_id)；未知键进 extra 兜底
-    svc.upsert("kb", "d1", {
-        "doc_id": "d1", "doc_key": "d.jsonl", "content_hash": "a" * 32,
-        "schema_version": "v1", "entity_count": 7, "legacy_field": "x",
+    with factory() as db:
+        db.add(KnowledgeOperation(
+            knowledge_base_id=1, operation_type="graph_build",
+            status="running", progress={"selected": [], "document_ledger": {}},
+        ))
+        db.commit()
+        op_id = db.execute(select(KnowledgeOperation.id)).scalars().first()
+
+    # 成功文档 → 更新条目（node_count/relation_count 口径）
+    assert ledger_mod.update_document_entry(op_id, "d1", {
+        "content_hash": "a" * 32, "schema_version": "v1",
+        "node_count": 7, "relation_count": 3, "doc_key": "d.jsonl",
     })
-    got = svc.get_states("kb")["d1"]
-    assert got["doc_id"] == "d1" and got["graph_id"] == "kb"
-    assert got["content_hash"] == "a" * 32 and got["entity_count"] == 7
-    assert got["legacy_field"] == "x"
-    assert svc.get_all_states()["d1"]["kb"]["schema_version"] == "v1"
+    # 重复更新同 doc = 覆盖（幂等，整体赋新 dict）
+    assert ledger_mod.update_document_entry(op_id, "d1", {
+        "content_hash": "b" * 32, "schema_version": "v1",
+        "node_count": 8, "relation_count": 3,
+    })
+    assert ledger_mod.update_document_entry(op_id, "d2", {
+        "content_hash": "c" * 32, "schema_version": "v1",
+        "node_count": 1, "relation_count": 0,
+    })
 
-    # 重复 upsert 走更新（唯一约束防重复行）
-    svc.upsert("kb", "d1", {"doc_id": "d1", "content_hash": "b" * 32, "entity_count": 8})
-    rows = session.execute(select(GraphBuildState)).scalars().all()
-    assert len(rows) == 1 and rows[0].entity_count == 8 and rows[0].content_hash == "b" * 32
+    with factory() as db:
+        # 读路径：succeeded/partial/running 皆可读，取最新批次（id desc）
+        ledger = ledger_mod.load_document_ledger(db, 1)
+        assert set(ledger) == {"d1", "d2"}
+        assert ledger["d1"]["node_count"] == 8 and ledger["d1"]["content_hash"] == "b" * 32
+        # 非可读状态（failed）不参与读取
+        db.add(KnowledgeOperation(
+            knowledge_base_id=1, operation_type="graph_build",
+            status="failed", progress={"document_ledger": {"gone": {}}},
+        ))
+        db.commit()
+        assert set(ledger_mod.load_document_ledger(db, 1)) == {"d1", "d2"}
 
-    # load_build_states（同步计划入口）读 PG store
+    # cleanup → 删除条目
+    assert ledger_mod.remove_document_entry(op_id, "d2") is True
+    assert ledger_mod.remove_document_entry(op_id, "d2") is False
+    with factory() as db:
+        assert set(ledger_mod.load_document_ledger(db, 1)) == {"d1"}
+
+    # load_build_states（增量计划入口）：ledger 条目 → BuildState（kb_id 直携）
     monkeypatch.setattr(
-        "foundation.domains.graph.services.state.build_state.get_build_states",
-        lambda gid: svc.get_states(gid),
+        "foundation.infra.database.get_sync_db", factory
     )
-    states = load_build_states("kb")
-    assert states["d1"].collection_name == "kb"
-    assert states["d1"].entity_count == 8
+    from foundation.domains.graph.services.build.sync import load_build_states
 
-    svc.delete("kb", "d1")
-    assert svc.get_states("kb") == {}
+    states = load_build_states("kb", kb_id=1)
+    assert states["d1"].entity_count == 8  # node_count → entity_count 兼容口径
+    assert states["d1"].schema_version == "v1"
+    assert states["d1"].collection_name == "kb"
+    engine.dispose()
+
+
+def test_seed_ledger_from_previous_terminal_batch(tmp_path):
+    """start_build 种子：取上一条 succeeded/partial 批次的 ledger（跨批次增量）。"""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlmodel import SQLModel
+
+    from foundation.domains.graph.services.build.ledger import seed_ledger
+    from foundation.domains.pipeline.models.kb_tasks import KnowledgeOperation
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'seed.db'}")
+    SQLModel.metadata.create_all(engine, tables=[KnowledgeOperation.__table__])
+    with sessionmaker(bind=engine)() as db:
+        db.add(KnowledgeOperation(
+            knowledge_base_id=1, operation_type="graph_build", status="succeeded",
+            progress={"document_ledger": {"d1": {"node_count": 5}}},
+        ))
+        db.add(KnowledgeOperation(
+            knowledge_base_id=1, operation_type="graph_build", status="partial",
+            progress={"document_ledger": {"d1": {"node_count": 6}, "d2": {}}},
+        ))
+        db.commit()
+        # id desc 取最新终态批次（partial 覆盖 succeeded）
+        assert seed_ledger(db, 1) == {"d1": {"node_count": 6}, "d2": {}}
+        assert seed_ledger(db, 999) == {}
+    engine.dispose()
+
+
+def test_resolve_write_target(tmp_path, monkeypatch):
+    """写入目标批次：build_id 优先 > KB 最新可写批次 > None（DAG 无批次跳过簿记）。"""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlmodel import SQLModel
+
+    from foundation.domains.graph.services.build import ledger as ledger_mod
+    from foundation.domains.pipeline.models.kb_tasks import KnowledgeOperation
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'target.db'}")
+    SQLModel.metadata.create_all(engine, tables=[KnowledgeOperation.__table__])
+    factory = sessionmaker(bind=engine)
+    monkeypatch.setattr(ledger_mod, "get_sync_db", factory)
+    with factory() as db:
+        db.add(KnowledgeOperation(
+            knowledge_base_id=1, operation_type="graph_build", status="succeeded",
+        ))
+        queued = KnowledgeOperation(
+            knowledge_base_id=1, operation_type="graph_build", status="queued",
+        )
+        db.add(queued)
+        db.commit()
+        queued_id = queued.id
+
+    assert ledger_mod.resolve_write_target(1, prefer_operation_id=555) == 555
+    assert ledger_mod.resolve_write_target(1) == queued_id  # 最新可写（queued）
+    assert ledger_mod.resolve_write_target(999) is None      # 无批次 → 跳过簿记
+    assert ledger_mod.resolve_write_target(None, prefer_operation_id=None) is None
     engine.dispose()
 
 
@@ -383,17 +466,18 @@ async def test_sync_run_skip_build_cleanup_and_cache_discipline(monkeypatch):
     extract = _SyncExtractStub()
     cache = _RecordingCache()
     svc = GraphSyncService(
-        extract_service=extract, storage=storage, cache=cache, schema_version="v1"
+        extract_service=extract, storage=storage, cache=cache, schema_version="v1",
+        ledger_operation_id=77,
     )
-    # 构建状态已外置 PG：打桩记录 upsert/delete（不触真实库）
-    state_writes, state_deletes = [], []
+    # 簿记已迁批次台账（阶段 5）：打桩记录条目更新/删除（不触真实库）
+    ledger_writes, ledger_deletes = [], []
     monkeypatch.setattr(
-        "foundation.domains.graph.services.state.build_state.upsert_build_state",
-        lambda gid, doc_id, props: state_writes.append(doc_id),
+        "foundation.domains.graph.services.build.ledger.update_document_entry",
+        lambda op_id, doc_id, entry: (ledger_writes.append((op_id, doc_id, entry)), True)[1],
     )
     monkeypatch.setattr(
-        "foundation.domains.graph.services.state.build_state.delete_build_state",
-        lambda gid, doc_id: state_deletes.append(doc_id),
+        "foundation.domains.graph.services.build.ledger.remove_document_entry",
+        lambda op_id, doc_id: (ledger_deletes.append((op_id, doc_id)), True)[1],
     )
     items = [
         SyncItem(artifact_id="a1", doc_key="a.jsonl", doc_id="dA", file_path="/tmp/none", action="skip"),
@@ -405,9 +489,11 @@ async def test_sync_run_skip_build_cleanup_and_cache_discipline(monkeypatch):
 
     assert res.skipped == 1 and res.cleaned == 1
     assert extract.runs == ["/tmp/none2"]  # skip 不重抽、cleanup 不调 LLM
-    assert state_writes == ["dB"]  # build 写状态
-    assert "dA" not in state_writes and "dA" not in state_deletes  # skip 不动状态
-    assert state_deletes == ["dC"]  # cleanup 删状态
+    assert [w[1] for w in ledger_writes] == ["dB"]  # build 写台账（批次 77）
+    assert ledger_writes[0][0] == 77
+    assert ledger_writes[0][2]["node_count"] == 1  # node_count 口径（阶段 5）
+    assert "dA" not in [w[1] for w in ledger_writes]  # skip 不动台账
+    assert ledger_deletes == [(77, "dC")]  # cleanup 删台账条目
     # 缓存纪律：只有 cleanup 失效缓存；build 不清（P0-2）
     assert cache.invalidated == [["dC"]]
 
@@ -460,14 +546,14 @@ def test_build_graph_status_document_level(monkeypatch, tmp_path):
     _write_chunk_jsonl(chunk_file2, _rows(3), doc_id="d1", artifact_id="a2")
 
     st = InMemoryGraphStorage()
-    states_payload = {"d1": {"kb": {
-        "doc_id": "d1", "doc_key": "a.jsonl", "content_hash": "a" * 32,
-        "schema_version": "v1", "entity_count": 2, "relation_count": 1,
-    }}}
-    monkeypatch.setattr(
-        "foundation.domains.graph.services.state.build_state.get_all_build_states",
-        lambda: states_payload,
-    )
+    # 台账事实源（阶段 5）：KB 批次 document_ledger → _load_build_states 聚合
+    ledger_states = {"d1": [BuildState.from_ledger("kb", "d1", {
+        "doc_key": "a.jsonl", "content_hash": "a" * 32,
+        "schema_version": "v1", "node_count": 2, "relation_count": 1,
+        "artifact_id": "a2", "file_path": str(chunk_file2),
+        "built_at": "2026-01-01T00:00:00",
+    })]}
+    monkeypatch.setattr(gss, "_load_build_states", lambda: ledger_states)
     st.upsert_node("kb", "e1", {"name": "x", "sources": [{"doc_id": "d1", "chunk_id": "c1"}]})
     monkeypatch.setattr(gss, "_get_storage", lambda: st)
 
@@ -531,10 +617,10 @@ async def test_cleanup_keeps_cache_on_update_clears_on_delete(monkeypatch):
         SyncItem,
     )
 
-    state_deletes: list = []
+    ledger_deletes: list = []
     monkeypatch.setattr(
-        "foundation.domains.graph.services.state.build_state.delete_build_state",
-        lambda gid, doc_id: state_deletes.append(doc_id),
+        "foundation.domains.graph.services.build.ledger.remove_document_entry",
+        lambda op_id, doc_id: (ledger_deletes.append(doc_id), True)[1],
     )
 
     storage = InMemoryGraphStorage()
@@ -544,14 +630,15 @@ async def test_cleanup_keeps_cache_on_update_clears_on_delete(monkeypatch):
         storage=storage,
         cache=cache,
         schema_version="v1",
+        ledger_operation_id=9,
     )
     item = SyncItem(artifact_id="a1", doc_key="d.jsonl", doc_id="d1", state_doc_id="d1")
 
-    # 更新路径（keep_state=True）：保留缓存，未变块继续命中 → 0 token
+    # 更新路径（keep_state=True）：保留缓存与台账条目（重抽后整体重写）
     await svc._cleanup("kb", item, keep_state=True)
     assert cache.invalidated == []
 
-    # 删除/清理路径：失效该文档缓存 + 删 PG 状态
+    # 删除/清理路径：失效该文档缓存 + 删台账条目
     await svc._cleanup("kb", item, keep_state=False)
     assert cache.invalidated == [["d1"]]
-    assert state_deletes == ["d1"]
+    assert ledger_deletes == ["d1"]

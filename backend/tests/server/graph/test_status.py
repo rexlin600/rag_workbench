@@ -1,6 +1,9 @@
-"""图谱构建状态 / 聚合状态 / 清理动作行为测试。
+"""图谱聚合状态 / 清理动作行为测试。
 
-- build-states：PG graph_build_state 台账投影（valid → built / 脏数据 → stale）+ 分页；
+阶段 5：graph_build_state 表退役——GET /graph/build-states 端点删除；
+增量簿记事实源改为 knowledge_operations(graph_build) 的
+progress.document_ledger：
+
 - status：图实数优先（fake 存储统计），Neo4j 不可用回退台账计数；
 - cleanups：按 doc_id 扣减图内贡献（collection 缺省时 doc_presence 自动发现落库）。
 """
@@ -17,8 +20,9 @@ from sqlalchemy.orm import sessionmaker
 from sqlmodel import SQLModel
 
 import server.routers.graph.status_router as graph_status
-from foundation.domains.graph.models.graph_build_state import GraphBuildState
-from foundation.domains.graph.services.state import build_state as build_state_service
+from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
+from foundation.domains.pipeline.models.kb_tasks import KnowledgeOperation
+from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
 from foundation.engine.provider.graph.domain_adapter import GraphDomainAdapter
 from foundation.engine.provider.graph.models import Relation, Source
 from server.bootstrap.errors import register_exception_handlers
@@ -49,7 +53,14 @@ def sync_db(monkeypatch, tmp_path):
         f"sqlite:///{tmp_path / 'graph_status.db'}",
         connect_args={"check_same_thread": False},
     )
-    SQLModel.metadata.create_all(engine, tables=[GraphBuildState.__table__])
+    SQLModel.metadata.create_all(
+        engine,
+        tables=[
+            KnowledgeBase.__table__,
+            KnowledgeIndexRevision.__table__,
+            KnowledgeOperation.__table__,
+        ],
+    )
     factory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
     monkeypatch.setattr("foundation.infra.database.get_sync_db", factory)
     session = factory()
@@ -69,6 +80,17 @@ async def client(monkeypatch, sync_db):
         else {"entities": 0, "relations": 0, "chunks": 0, "docs": 0}
     )
     monkeypatch.setattr(graph_status, "_ledger_scopes", lambda: ["kb"])
+    # 作用域反查打桩为 None——真实实现走全局 AsyncSessionLocal（asyncpg），
+    # 跨函数级事件循环复用连接会毒化全局池（下游 system 监控测试报
+    # "attached to a different loop"，与生产路由行为无关）
+    async def _no_resolve(graph_id):
+        return None
+
+    monkeypatch.setattr(
+        "foundation.domains.graph.services.graph_route_resolver."
+        "resolve_graph_adapter_for_scope_async",
+        _no_resolve,
+    )
     # 状态聚合与清理动作都从工厂取存储/适配器 → 指向 fake
     monkeypatch.setattr(
         "foundation.engine.provider.graph.factory.GraphStorageFactory.get_adapter",
@@ -78,11 +100,6 @@ async def client(monkeypatch, sync_db):
         "foundation.engine.provider.graph.factory.GraphStorageFactory.get_storage",
         classmethod(lambda cls, name, config=None: storage),
     )
-    # build_state 服务在模块顶层绑定了 get_sync_db → 需替换其绑定
-    monkeypatch.setattr(
-        "foundation.domains.graph.services.state.build_state.get_sync_db",
-        lambda: sync_db,
-    )
     app = FastAPI()
     app.include_router(graph_router, prefix="/api/v1")
     register_exception_handlers(app)
@@ -91,44 +108,61 @@ async def client(monkeypatch, sync_db):
         yield ac
 
 
-def _seed_build_state(graph_id: str, doc_id: str, *, valid: bool = True):
-    build_state_service.upsert_build_state(graph_id, doc_id, {
-        "doc_key": doc_id,
-        "artifact_id": "art-1",
-        "content_hash": "a" * 32 if valid else "dirty",
-        "schema_version": "v1",
-        "entity_count": 2,
-        "relation_count": 1,
-        "built_at": "2026-10-01T10:00:00",
-    })
-
-
-async def test_build_states_projection_and_paging(client, sync_db):
-    _seed_build_state("kb", "doc-1", valid=True)
-    _seed_build_state("kb", "doc-2", valid=False)
-
-    resp = await client.get("/api/v1/graph/build-states", params={"page": 1, "size": 1})
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["total"] == 2 and body["page"] == 1 and body["size"] == 1
-    assert len(body["items"]) == 1
-
-    resp = await client.get("/api/v1/graph/build-states")
-    assert resp.status_code == 200
-    items = resp.json()["items"]
-    by_doc = {it["doc_id"]: it for it in items}
-    assert by_doc["doc-1"]["status"] == "built"
-    assert by_doc["doc-2"]["status"] == "stale"
-    assert by_doc["doc-1"]["entity_count"] == 2
-    # D8：UTC ISO8601（pydantic 以 Z 后缀输出）
-    assert by_doc["doc-1"]["updated_at"] in (
-        "2026-10-01T10:00:00Z", "2026-10-01T10:00:00+00:00"
+def _seed_kb_with_ledger(sync_db, scope: str = "kb") -> int:
+    """KB + 激活修订（manifest primary=scope）→ 返回 kb_id（台账批次挂其上）。"""
+    kb = KnowledgeBase(name=scope)
+    sync_db.add(kb)
+    sync_db.flush()
+    revision = KnowledgeIndexRevision(
+        knowledge_base_id=kb.id,
+        revision=1,
+        state="active",
+        config_revision=1,
+        model_bindings_snapshot={},
+        processing_config_snapshot={},
+        index_config_snapshot={},
+        compatibility_fingerprint="f" * 64,
+        collection_manifest=[{"name": scope, "role": "primary"}],
     )
-    assert by_doc["doc-1"]["graph_id"] == "kb"  # extra 字段透传
+    sync_db.add(revision)
+    sync_db.flush()
+    kb.active_index_revision_id = revision.id
+    sync_db.commit()
+    return int(kb.id)
+
+
+def _seed_ledger(sync_db, kb_id: int, doc_id: str, *, valid: bool = True) -> None:
+    """给该 KB 追加一条 succeeded graph_build 批次，document_ledger 携带该文档。"""
+    sync_db.add(KnowledgeOperation(
+        knowledge_base_id=kb_id,
+        operation_type="graph_build",
+        status="succeeded",
+        input_snapshot={},
+        progress={"selected": [], "document_ledger": {
+            doc_id: {
+                "content_hash": "a" * 32 if valid else "dirty",
+                "schema_version": "v1",
+                "node_count": 2,
+                "relation_count": 1,
+                "doc_key": doc_id,
+                "artifact_id": "art-1",
+                "file_path": f"/tmp/{doc_id}.jsonl",
+                "built_at": "2026-10-01T10:00:00",
+            }
+        }},
+    ))
+    sync_db.commit()
+
+
+async def test_build_states_endpoint_removed(client):
+    """GET /graph/build-states 已随 graph_build_state 表退役删除（前端零消费）。"""
+    resp = await client.get("/api/v1/graph/build-states")
+    assert resp.status_code == 404
 
 
 async def test_graph_status_live_counts(client, sync_db):
-    _seed_build_state("kb", "doc-1")
+    kb_id = _seed_kb_with_ledger(sync_db)
+    _seed_ledger(sync_db, kb_id, "doc-1")
     resp = await client.get("/api/v1/graph/status", params={"collection": "kb"})
     assert resp.status_code == 200
     body = resp.json()
@@ -140,7 +174,8 @@ async def test_graph_status_live_counts(client, sync_db):
 
 async def test_graph_status_ledger_fallback(client, sync_db, monkeypatch):
     """图实数不可达（存储抛错）→ 台账计数兜底，ready 仍可判 true。"""
-    _seed_build_state("kb", "doc-1")
+    kb_id = _seed_kb_with_ledger(sync_db)
+    _seed_ledger(sync_db, kb_id, "doc-1")
 
     def _boom(scope):
         raise RuntimeError("neo4j down")
@@ -152,10 +187,25 @@ async def test_graph_status_ledger_fallback(client, sync_db, monkeypatch):
     resp = await client.get("/api/v1/graph/status", params={"collection": "kb"})
     assert resp.status_code == 200
     body = resp.json()
-    assert body["ready"] is True  # 台账有效计数兜底
+    assert body["ready"] is True  # 台账 node_count 快照兜底
     assert body["entity_count"] == 2 and body["relation_count"] == 1
     assert body["document_count"] == 1
     assert body["by_collection"]["kb"]["available"] is False
+
+
+async def test_graph_status_scope_discovery_from_operations(client, sync_db, monkeypatch):
+    """collection 缺省：作用域发现走 knowledge_operations(graph_build) 的 kb 域。"""
+    from foundation.domains.graph.services.build.ledger import ledger_scopes
+
+    kb_id = _seed_kb_with_ledger(sync_db)
+    _seed_ledger(sync_db, kb_id, "doc-1")
+    # 真实发现实现：KB 域反查（fixture 打桩的 get_sync_db 指向同库）
+    monkeypatch.setattr(graph_status, "_ledger_scopes", lambda: ledger_scopes(sync_db))
+    resp = await client.get("/api/v1/graph/status")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["collection"] == ""
+    assert "kb" in body["by_collection"]
 
 
 async def test_cleanup_removes_doc_contributions(client, sync_db):

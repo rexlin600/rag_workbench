@@ -99,7 +99,10 @@ class KBGraphBuildService:
                 "selected": [
                     {"document_version_id": vid, "status": _DOC_QUEUED}
                     for vid in version_ids
-                ]
+                ],
+                # 增量簿记台账（阶段 5：graph_build_state 表退役）——
+                # 从上一条终态批次种子全量 ledger，跨批次增量判定不空转
+                "document_ledger": await self._seed_ledger(kb_id),
             },
         )
         self.session.add(operation)
@@ -225,6 +228,16 @@ class KBGraphBuildService:
         await self.session.commit()
 
     # ---- 内部 ----
+
+    async def _seed_ledger(self, kb_id: int) -> dict[str, Any]:
+        """上一条终态（succeeded/partial）批次的 document_ledger（无历史为空）。"""
+        from foundation.domains.graph.services.build.ledger import seed_ledger_async
+
+        try:
+            return await seed_ledger_async(self.session, kb_id)
+        except Exception:  # noqa: BLE001 - 种子失败不阻断批次创建（首跑全量构建）
+            logger.warning("[图谱构建] 台账种子读取失败 kb=%s", kb_id, exc_info=True)
+            return {}
 
     async def _select_documents(
         self, kb_id: int, revision_id: int, scope: str

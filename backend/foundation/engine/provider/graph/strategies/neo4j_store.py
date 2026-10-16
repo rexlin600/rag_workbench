@@ -5,8 +5,9 @@
   经 apoc.merge.relationship 参数化写入；业务原名保留在边的 type 属性。
 - 实体/关系的业务字段（quote/description/keywords/strength/置信度等）全部为
   一等属性（SET e += $props），不再打包 props_json。
-- 构建状态不入图：BuildState 由 PostgreSQL graph_build_state 表承载
-  （foundation/domains/graph/services/state/build_state.py）。
+- 构建状态不入图：增量簿记由 knowledge_operations(graph_build) 的
+  progress.document_ledger 承载（阶段 5：graph_build_state 表退役，
+  foundation/domains/graph/services/build/ledger.py）。
 """
 from __future__ import annotations
 

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Download, Moon, PanelLeft, Pencil, Settings2 } from 'lucide-react'
 import type { Citation, LibraryRef, Preset, Session } from '@/api/generated/model'
 import {
   getGetSessionQueryKey,
@@ -18,11 +17,10 @@ import {
 import { getListVectorCollectionsQueryOptions } from '@/api/generated/pipeline/pipeline'
 import { useListLlmConfigs, useListVectorStores } from '@/api/generated/model-management/model-management'
 import { useSSE } from '@/api/sse'
-import { useTheme } from '@/app/layout/ThemeProvider'
 import { ChatComposer, effortLabel as effortText, type ReasoningEffort } from '../components/ChatComposer'
 import { ChatStream, type DisplayMessage } from '../components/ChatStream'
 import { ChunkViewerDialog } from '../components/ChunkViewerDialog'
-import { CitationPanel } from '../components/CitationPanel'
+import { CitationDialog } from '../components/CitationPanel'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { SessionSidebar } from '../components/SessionSidebar'
 import { buildSessionMarkdown, downloadTextFile, findCitation } from '../lib/markdown'
@@ -53,7 +51,6 @@ export function Component() {
   const { sessionId: sessionIdParam } = useParams()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const { toggle: toggleTheme } = useTheme()
   const { stream, stop } = useSSE()
 
   // ── 会话与选中态（activeId 本地维护：发送时建会话仅 replaceState，避免路由切换打断流式） ──
@@ -288,6 +285,7 @@ export function Component() {
 
   // ── 引用联动（角标 → 右栏高亮 → 点击分块查看） ──
   const [citeFocus, setCiteFocus] = useState<{ key: string; no: number } | null>(null)
+  const [citationOpen, setCitationOpen] = useState(false)
   const [chunkView, setChunkView] = useState<{ citation: Citation; order: number } | null>(null)
 
   const elapsedMs = live ? Date.now() - live.startedAt : 0
@@ -344,9 +342,7 @@ export function Component() {
 
   const onCite = (key: string, no: number) => {
     setCiteFocus({ key, no })
-    const msg = displayMessages.find((m) => m.key === key)
-    const hit = msg ? findCitation(msg.citations, no) : null
-    if (hit) setChunkView(hit)
+    setCitationOpen(true)
   }
 
   // ── 会话操作 ──
@@ -439,126 +435,10 @@ export function Component() {
     return () => window.removeEventListener('keydown', onKey)
   }, [paneOpen])
 
-  const titleValue = detail?.title ?? (activeId != null ? '加载中…' : '新会话')
-
   return (
-    <div className="app-page" style={{ height: '100%', overflow: 'hidden' }}>
-      <header className="page-head" style={{ paddingBlock: 10 }}>
-        <div className="spread">
-          <div style={{ minWidth: 0 }}>
-            <div
-              className="breadcrumb mono"
-              style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '.04em' }}
-            >
-              <span>工作台</span>
-              <span>/</span>
-              <span>知识问答</span>
-            </div>
-            <div className="row" style={{ gap: 7, marginTop: 2 }}>
-              <span className="mono" style={{ color: 'var(--primary)', fontSize: 13, fontWeight: 700 }}>
-                ~/qa
-              </span>
-              <input
-                id="qa-sess-title"
-                key={`title-${activeId ?? 'new'}-${detail ? 'loaded' : 'pending'}`}
-                className="rounded-[3px] hover:bg-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-                style={{
-                  padding: '1px 4px',
-                  border: 0,
-                  outline: 'none',
-                  background: 'transparent',
-                  color: 'var(--foreground)',
-                  fontSize: 16,
-                  lineHeight: 1.5,
-                  fontWeight: 600,
-                  maxWidth: '46vw',
-                }}
-                defaultValue={titleValue}
-                disabled={activeId == null}
-                title={activeId == null ? '发送第一条消息后自动创建会话' : '点击重命名会话'}
-                aria-label="会话标题（点击重命名）"
-                maxLength={200}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') e.currentTarget.blur()
-                }}
-                onBlur={(e) => {
-                  const name = e.currentTarget.value.trim()
-                  if (activeId != null && name && name !== detail?.title) renameSession(activeId, name)
-                }}
-              />
-              <button
-                type="button"
-                className="btn ghost icon sm"
-                title="重命名会话"
-                aria-label="重命名会话"
-                disabled={activeId == null}
-                onClick={() => {
-                  const el = document.getElementById('qa-sess-title') as HTMLInputElement | null
-                  el?.focus()
-                  el?.select()
-                }}
-              >
-                <Pencil className="ic-sm ic" />
-              </button>
-              <span className="max-md:hidden row mono" style={{ gap: 5, fontSize: 10, color: 'var(--muted-fg)' }}>
-                <span
-                  aria-hidden="true"
-                  style={{
-                    width: 6,
-                    height: 6,
-                    borderRadius: '50%',
-                    background: 'var(--ok)',
-                    boxShadow: '0 0 0 3px color-mix(in oklab, var(--ok) 15%, transparent)',
-                  }}
-                />
-                ready
-              </span>
-            </div>
-          </div>
-          <div className="actions">
-            <span className="md:hidden inline-flex">
-              <button
-                type="button"
-                className="btn ghost icon sm"
-                aria-label="会话列表"
-                aria-controls="qa-session-pane"
-                aria-expanded={paneOpen}
-                title="会话列表"
-                onClick={() => setPaneOpen((v) => !v)}
-              >
-                <PanelLeft className="ic" />
-              </button>
-            </span>
-            <button
-              type="button"
-              className="btn sm"
-              title="导出当前会话为 Markdown"
-              onClick={() => {
-                if (activeId == null || messages.length === 0) {
-                  toast.info('当前会话暂无消息，无法导出')
-                  return
-                }
-                const title = detail?.title ?? '会话'
-                const filename = sanitizeFilename(title)
-                downloadTextFile(filename, buildSessionMarkdown(title, messages))
-                toast.success(`已导出会话 Markdown：${filename}.md`)
-              }}
-            >
-              <Download className="ic-sm ic" />
-              导出
-            </button>
-            <a className="btn ghost icon" href="/system/agent-presets" title="Agent 预设管理" aria-label="Agent 预设管理">
-              <Settings2 className="ic" />
-            </a>
-            <button type="button" className="btn ghost icon" title="Light / Dark" aria-label="切换主题" onClick={toggleTheme}>
-              <Moon className="ic" />
-            </button>
-          </div>
-        </div>
-      </header>
-
+    <div className="app-page chat-page" style={{ height: '100%', overflow: 'hidden' }}>
       <div className="content flush" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-        <div className="tri" style={{ height: '100%' }}>
+        <div className="tri chat-layout" style={{ height: '100%' }}>
           <SessionSidebar
             sessions={sessions}
             activeId={activeId}
@@ -576,7 +456,7 @@ export function Component() {
           />
 
           <section
-            className="pane mid"
+            className="pane mid chat-main"
             style={{
               position: 'relative',
               display: 'flex',
@@ -631,13 +511,18 @@ export function Component() {
             />
           </section>
 
-          <CitationPanel
+          <CitationDialog
+            open={citationOpen}
+            onOpenChange={setCitationOpen}
             citations={panelCitations}
             activeNo={citeFocus && citeFocus.key === panelSource?.key ? citeFocus.no : null}
             onSelect={(no) => {
               setCiteFocus({ key: panelSource?.key ?? '', no })
               const hit = findCitation(panelCitations, no)
-              if (hit) setChunkView(hit)
+              if (hit) {
+                setCitationOpen(false)
+                setChunkView(hit)
+              }
             }}
           />
         </div>

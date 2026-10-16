@@ -113,7 +113,7 @@ describe('KnowledgeChatPage', () => {
     createSessionMock.mockReset()
   })
 
-  it('渲染三栏骨架：会话分组（今天/昨天）、空态引导、Composer 预设与模型', () => {
+  it('渲染会话列表、空态引导与 Composer 预设和模型', () => {
     renderPage()
 
     // 左栏：分组与会话
@@ -124,12 +124,11 @@ describe('KnowledgeChatPage', () => {
     expect(screen.getByText('新会话')).toBeInTheDocument()
 
     // 中栏空态
-    expect(screen.getByText('从一个问题开始')).toBeInTheDocument()
-    expect(screen.getByPlaceholderText(/输入问题/)).toBeInTheDocument()
+    expect(screen.getByText('有什么可以帮你？')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText(/询问 GraphRAG/)).toBeInTheDocument()
 
-    // 右栏引用面板空态
-    expect(screen.getByText('暂无引用')).toBeInTheDocument()
-    expect(screen.getByText('图谱关联')).toBeInTheDocument()
+    // 引用内容仅在点击回答引用角标后以弹窗展示
+    expect(screen.queryByText('暂无引用')).not.toBeInTheDocument()
 
     // Composer 默认选中当前预设与第一个模型
     expect((screen.getByLabelText('Agent 预设') as HTMLSelectElement).value).toBe('11')
@@ -139,7 +138,7 @@ describe('KnowledgeChatPage', () => {
   it('空态建议 chip 回填输入框', () => {
     renderPage()
     fireEvent.click(screen.getByText('对比两个模型的索引成本'))
-    expect(screen.getByPlaceholderText(/输入问题/)).toHaveValue('对比两个模型的索引成本')
+    expect(screen.getByPlaceholderText(/询问 GraphRAG/)).toHaveValue('对比两个模型的索引成本')
   })
 
   it('发送：无会话时先 createSession 再走 SSE 流式（Enter 发送）', async () => {
@@ -155,7 +154,7 @@ describe('KnowledgeChatPage', () => {
     })
     fireEvent.change(kbSelect, { target: { value: 'news_kb' } })
 
-    const textarea = screen.getByPlaceholderText(/输入问题/)
+    const textarea = screen.getByPlaceholderText(/询问 GraphRAG/)
     fireEvent.change(textarea, { target: { value: '混合检索与图检索的成本差异？' } })
     fireEvent.keyDown(textarea, { key: 'Enter' })
 
@@ -183,7 +182,7 @@ describe('KnowledgeChatPage', () => {
 
   it('Enter + Shift 换行不发送', () => {
     renderPage()
-    const textarea = screen.getByPlaceholderText(/输入问题/)
+    const textarea = screen.getByPlaceholderText(/询问 GraphRAG/)
     fireEvent.change(textarea, { target: { value: '第一行' } })
     fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: true })
     expect(streamMock).not.toHaveBeenCalled()

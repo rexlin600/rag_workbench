@@ -1,18 +1,19 @@
 """图谱构建页状态查询（同步实现，路由侧 asyncio.to_thread 包装）。
 
-事实源：**Neo4j 图** + **document_versions / trace**。
+事实源：**Neo4j 图** + **document_versions / knowledge_operations**。
 - 文档「在图里有没有贡献、落在哪些知识库」由图反查决定（`doc_presence`）；
-- 构建状态（内容哈希/schema 版本）由图内 `:BuildState` 节点承载
-  （原 graph_document_state 表已下线，不再有本地状态表）；
+- 增量簿记（内容哈希/schema 版本/计数快照）由该 KB 最新
+  ``knowledge_operations(graph_build)`` 批次的 ``progress.document_ledger``
+  承载（阶段 5：graph_build_state 表退役，见 build/ledger.py）；
 - 页面行本身来自切块产物（哪些文档存在、文件路径）——阶段 3 起
   kb_pipeline_artifacts 退役，改由「document_versions → 最新 attempt 的
   trace.stage=chunk 产物」解析（chunk_artifact_lookup）。
 
 状态机：
-- unbuilt：图里无该文档贡献，且无有效 BuildState
-- unchanged / changed：BuildState 内容哈希与当前产物内容哈希比对
-- missing：BuildState 有贡献而图里无该 doc 实体（图被清空）→ 以图为准，提示重建
-- vanished：BuildState 存在而切块产物已消失（对账待清理）
+- unbuilt：图里无该文档贡献，且无有效台账
+- unchanged / changed：台账内容哈希与当前产物内容哈希比对
+- missing：台账有贡献而图里无该 doc 实体（图被清空）→ 以图为准，提示重建
+- vanished：台账存在而切块产物已消失（对账待清理）
 """
 from __future__ import annotations
 
@@ -46,7 +47,7 @@ _ZERO_STATS = {"entities": 0, "relations": 0, "chunks": 0, "docs": 0}
 
 
 def _ledger_valid(state: BuildState) -> bool:
-    """BuildState 是否像一条真实构建记录（弱校验，防占位数据误判「已构建」）。"""
+    """台账条目是否像一条真实构建记录（弱校验，防占位数据误判「已构建」）。"""
     return bool(_HASH_RE.match((state.content_hash or "").strip()))
 
 
@@ -61,23 +62,29 @@ def _get_storage():
 
 
 def _load_build_states() -> dict[str, list[BuildState]]:
-    """全部构建状态（PG graph_build_state 表）→ {doc_id: [BuildState, ...]}（一文档可建入多库）。"""
-    try:
-        from foundation.domains.graph.services.state.build_state import (
-            get_all_build_states,
-        )
+    """全部增量簿记 → {doc_id: [BuildState, ...]}（一文档可建入多库）。
 
-        raw = get_all_build_states() or {}
+    台账事实源：各 KB 最新 graph_build 批次的 progress.document_ledger
+    （阶段 5：graph_build_state 表退役）。
+    """
+    try:
+        from foundation.domains.graph.services.build.ledger import ledger_by_scope
+        from foundation.infra.database import get_sync_db
+
+        db = get_sync_db()
+        try:
+            by_scope = ledger_by_scope(db)
+        finally:
+            db.close()
     except Exception as e:
-        logger.warning("[图谱状态] BuildState 读取失败: %s", e)
+        logger.warning("[图谱状态] 台账读取失败: %s", e)
         return {}
     out: dict[str, list[BuildState]] = {}
-    for doc_id, by_graph in raw.items():
-        states = [
-            BuildState.from_props(gid, props) for gid, props in (by_graph or {}).items()
-        ]
-        if states:
-            out[str(doc_id)] = states
+    for scope, ledger in by_scope.items():
+        for doc_id, entry in ledger.items():
+            out.setdefault(str(doc_id), []).append(
+                BuildState.from_ledger(scope, str(doc_id), entry)
+            )
     return out
 
 
@@ -193,7 +200,7 @@ def _graph_block(
         "collection_name": latest.graph_id,
         "collections": collections or sorted({s.graph_id for s in states}),
         "build_state_valid": True,
-        # 构建状态（图内 :BuildState 节点原文，缓存/报告）
+        # 增量台账条目原文（graph_build 批次 document_ledger，缓存/报告）
         "build_state": {**latest.to_props(), "valid": True},
         # 图实数（事实源）
         "live_entities": live,
@@ -359,7 +366,7 @@ def build_graph_status(
             },
         })
 
-    # BuildState 汇总（可视化：节点数 / 有效数 / 分布）
+    # 台账汇总（可视化：节点数 / 有效数 / 分布）
     all_states = [s for states in states_by_id.values() for s in states]
     by_collection: dict[str, int] = {}
     by_schema: dict[str, int] = {}
@@ -520,23 +527,3 @@ def _build_stage_status(sync_db, items, states_by_id, stat_collections, live_sta
         "doc_states": DOC_STATE_LABELS,
         "collections": out,
     }
-
-
-def list_graph_build_states() -> dict[str, Any]:
-    """全部构建状态明细（PG graph_build_state 表，可视化用）。"""
-    try:
-        from foundation.domains.graph.services.state.build_state import (
-            get_all_build_states,
-        )
-
-        raw = get_all_build_states() or {}
-    except Exception as e:
-        logger.warning("[图谱状态] BuildState 明细读取失败: %s", e)
-        return {"items": [], "total": 0, "available": False}
-    items: list[dict[str, Any]] = []
-    for _doc_key, by_graph in raw.items():
-        for gid, props in (by_graph or {}).items():
-            st = BuildState.from_props(gid, props)
-            items.append({**st.to_props(), "valid": _ledger_valid(st)})
-    items.sort(key=lambda x: (str(x.get("graph_id") or ""), str(x.get("doc_key") or "")))
-    return {"items": items, "total": len(items), "available": True}

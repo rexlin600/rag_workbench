@@ -94,8 +94,8 @@ function EmptyState({ onPick }: { onPick: (text: string) => void }) {
       <div className="e-ic">
         <Sparkles className="ic-lg" />
       </div>
-      <div className="e-t">从一个问题开始</div>
-      <p>GraphRAG 将自动检索知识库并给出带引用来源的回答；输入 @ 可精确引用某个文档。</p>
+      <div className="e-t">有什么可以帮你？</div>
+      <p>选择知识库后，GraphRAG 会检索内容并给出带引用来源的回答。</p>
       <div className="row wrap" style={{ justifyContent: 'center' }}>
         {EMPTY_SUGGESTIONS.map((s) => (
           <button type="button" key={s} className="chip" onClick={() => onPick(s)}>
@@ -131,7 +131,7 @@ function MessageItem({
       data-status={message.status ?? (live?.error ? 'failed' : live?.streaming === false ? 'canceled' : undefined)}
       style={{
         display: 'grid',
-        gridTemplateColumns: '20px minmax(0, 820px)',
+        gridTemplateColumns: '20px minmax(0, 760px)',
         justifyContent: 'center',
         gap: 10,
         marginTop: prev ? 30 : 0,
@@ -149,7 +149,7 @@ function MessageItem({
       >
         {isUser ? '>' : '◆'}
       </span>
-      <div style={{ gridColumn: 2, minWidth: 0, width: '100%', maxWidth: 820 }}>
+      <div style={{ gridColumn: 2, minWidth: 0, width: '100%', maxWidth: 760 }}>
         {isUser ? (
           <div className="row" style={{ justifyContent: 'flex-end', minHeight: 16, marginBottom: 4 }}>
             <span className="num muted" style={{ fontSize: 10.5 }}>

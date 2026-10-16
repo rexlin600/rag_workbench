@@ -75,16 +75,17 @@ def _vector_index(graph_store: str, vector_db_name: str):
 
 
 def _known_graph_scopes() -> list[str]:
-    """已知图作用域（PG graph_build_state 台账 distinct graph_id，尽力而为）。
+    """已知图作用域（knowledge_operations(graph_build) 的 kb 域发现，尽力而为）。
 
-    PG 不可用 / 无台账时返回空——调用方按「未知作用域」处理（返回空结果）。
+    阶段 5：graph_build_state 表退役，作用域发现改走 KB 域——有可读
+    graph_build 批次的知识库 → 激活修订 manifest 的 primary 集合名。
+    不可用 / 无批次时返回空——调用方按「未知作用域」处理（返回空结果）。
     """
     try:
-        raw = graph_api.all_build_states() or {}
+        return graph_api.ledger_scopes() or []
     except Exception as e:  # pragma: no cover - PG 不可用路径
         logger.warning("[图谱纠偏] 已知作用域读取失败: %s", e)
         return []
-    return sorted({str(gid) for by_graph in raw.values() for gid in (by_graph or {}) if gid})
 
 
 def _stable_seed(*parts: str) -> int:

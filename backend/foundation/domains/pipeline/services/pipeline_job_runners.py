@@ -576,6 +576,20 @@ def _run_graph_index(manager: PipelineJobManager, job: PipelineJob) -> None:
     asyncio.run(_consume())
 
 
+def _resolve_ledger_operation(params: dict) -> int | None:
+    """增量簿记写入目标批次（阶段 5：台账迁 knowledge_operations）。
+
+    build_id（KB 图谱批次）优先；DAG 富化路径不带 build_id——并入该 KB
+    最新可写批次（queued/running/verifying）；无可写批次返回 None，
+    构建照常、仅损失增量记忆（并集 upsert 按确定性 ID 合并，不损正确性）。
+    """
+    from foundation.domains.graph.services.build.ledger import resolve_write_target
+
+    return resolve_write_target(
+        params.get("knowledge_base_id"), prefer_operation_id=params.get("build_id")
+    )
+
+
 async def _run_graph_sync(
     manager: PipelineJobManager,
     job: PipelineJob,
@@ -609,9 +623,13 @@ async def _run_graph_sync(
     else:
         storage = GraphStorageFactory.get_storage(params.get("graph_store") or "neo4j", {})
     cache = service.cache
-    # 构建状态事实源在图：从 :BuildState 读（原 graph_document_state 表已下线）
+    # 增量簿记事实源：该 KB 最新 graph_build 批次的 document_ledger
+    # （graph_build_state 表已退役，阶段 5）；kb_id 直携优先，缺省按集合名反查
     import asyncio as _aio
-    states = await _aio.to_thread(load_build_states, collection)
+
+    states = await _aio.to_thread(
+        load_build_states, collection, kb_id=params.get("knowledge_base_id")
+    )
 
     # 清空重建：先清图；cache_policy=clear 时按该库历史 doc 精确失效（无参照回退场景全清）
     if mode == "rebuild" and not params.get("dry_run"):
@@ -668,6 +686,9 @@ async def _run_graph_sync(
         cache=cache,
         schema_version=schema_version,
         template_id=template_id,
+        ledger_operation_id=await _aio.to_thread(
+            _resolve_ledger_operation, params
+        ),
     )
 
     def item_progress(done: int, total: int, message: str) -> None:

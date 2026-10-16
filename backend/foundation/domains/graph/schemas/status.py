@@ -1,33 +1,12 @@
-"""图谱构建状态 / 聚合状态 / 清理动作 schema（对齐 openapi-draft tag=graph）。"""
+"""图谱聚合状态 / 清理动作 schema（对齐 openapi-draft tag=graph）。
+
+阶段 5：GraphBuildState / GraphBuildStatePage 随 GET /graph/build-states
+端点与 graph_build_state 表退役删除（前端零消费）。
+"""
 
 from __future__ import annotations
 
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict, Field
-
-
-class GraphBuildState(BaseModel):
-    """构建状态明细（PG graph_build_state 表投影；extra 字段透传 graph_id 等）。"""
-
-    model_config = ConfigDict(extra="allow")
-
-    doc_id: str
-    status: str
-    updated_at: datetime | None = None
-    entity_count: int | None = Field(None, ge=0)
-    relation_count: int | None = Field(None, ge=0)
-
-
-class GraphBuildStatePage(BaseModel):
-    """构建状态分页信封（items/total/page/size）。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    items: list[GraphBuildState] = Field(default_factory=list)
-    total: int = Field(0, ge=0)
-    page: int = Field(1, ge=1)
-    size: int = Field(20, ge=1)
 
 
 class GraphStatus(BaseModel):

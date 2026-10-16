@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Network } from 'lucide-react'
 import type { Citation } from '@/api/generated/model'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { citeNo } from '../lib/markdown'
 
 export interface CitationPanelProps {
@@ -9,11 +10,35 @@ export interface CitationPanelProps {
   onSelect: (no: number) => void
 }
 
+interface CitationDialogProps extends CitationPanelProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}
+
+/** 点击回答引用后展示的证据面板；不占用问答页面的常驻布局。 */
+export function CitationDialog({ open, onOpenChange, ...panelProps }: CitationDialogProps) {
+  if (!open) return null
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        showCloseButton
+        aria-label="回答引用"
+        className="left-1/2 top-[12vh] max-h-[76vh] w-[min(680px,92vw)] translate-x-[-50%] translate-y-0 overflow-hidden rounded-xl border border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(680px,92vw)]"
+      >
+        <DialogHeader className="border-b border-border px-5 py-4 pr-12">
+          <DialogTitle>回答引用</DialogTitle>
+        </DialogHeader>
+        <CitationPanel {...panelProps} embedded />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 /**
  * 右栏：引用面板（当前回答的引用列表；与正文 [doc:N] 角标双向联动高亮）。
  * 底部固定 GraphThumbnail —— 命中子图缩略入口（详图在图谱探索页）。
  */
-export function CitationPanel(props: CitationPanelProps) {
+export function CitationPanel(props: CitationPanelProps & { embedded?: boolean }) {
   const listRef = useRef<HTMLDivElement>(null)
   const activeRef = useRef<HTMLDivElement>(null)
 
@@ -21,11 +46,11 @@ export function CitationPanel(props: CitationPanelProps) {
     activeRef.current?.scrollIntoView({ block: 'nearest' })
   }, [props.activeNo])
 
-  return (
-    <aside className="pane pane-pad" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }} aria-label="引用面板">
+  const content = (
+    <>
       <div
         className="row"
-        style={{ padding: '2px 2px 10px', borderBottom: '1px solid var(--border)', marginBottom: 10 }}
+        style={{ padding: '2px 2px 10px', borderBottom: '1px solid var(--border)', marginBottom: 10, flex: 'none' }}
       >
         <span style={{ fontSize: 13, fontWeight: 600 }}>引用</span>
         <span className="cnt num muted" style={{ fontSize: 11 }}>
@@ -33,7 +58,7 @@ export function CitationPanel(props: CitationPanelProps) {
         </span>
         <span className="flex1" />
         <span className="muted" style={{ fontSize: 10.5 }}>
-          点击角标联动
+          选择引用查看详情
         </span>
       </div>
 
@@ -100,8 +125,13 @@ export function CitationPanel(props: CitationPanelProps) {
       </div>
 
       <GraphThumbnail />
-    </aside>
+    </>
   )
+
+  if (props.embedded) {
+    return <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', padding: 16, maxHeight: 'calc(76vh - 64px)' }}>{content}</div>
+  }
+  return <aside className="pane pane-pad" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }} aria-label="引用面板">{content}</aside>
 }
 
 function stageLabel(stage: Citation['stage']): string {

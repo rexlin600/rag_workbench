@@ -1,7 +1,8 @@
 """图谱删除联动：collection 删除 → 清图 + 索引事实失效 + 缓存失效。
 
-构建状态 :BuildState 图节点带 graph_id，随 clear_graph 的 DETACH DELETE 一并删除，
-因此不再需要单独维护本地状态表。
+增量簿记随批次（knowledge_operations.graph_build 的 document_ledger）存活：
+KB 删除时 operation 行按外键级联消失，无需单独清理状态表（阶段 5：
+graph_build_state 表退役）。
 """
 from __future__ import annotations
 
@@ -19,13 +20,12 @@ async def cleanup_graph_for_collection(
 ) -> dict[str, Any]:
     """删除知识库时联动清理其图谱资产。
 
-    - 图数据 + 构建状态：经 GraphDomainAdapter 按 graph_id（=collection_name）
-      清空（:BuildState 带 graph_id，随之删除）；
+    - 图数据：经 GraphDomainAdapter 按 graph_id（=collection_name）清空；
     - 索引事实：重置该 collection 归属知识库全部版本的
       ``index_states[*].graph_state='disabled'``（kb_pipeline_artifacts 退役后
       的图谱可用性事实源，阶段 3）；
     - 缓存：优先按 doc 精确失效（缓存是生产资产，全清会让其他知识库重复计费）；
-      无状态可参照时回退场景全清（历史数据兜底）。
+      无台账可参照时回退场景全清（历史数据兜底）。
     任一环节失败仅告警不阻塞 collection 删除主流程。
     """
     from foundation.domains.graph.models.graph_llm_cache import GraphLlmCache
@@ -46,19 +46,27 @@ async def cleanup_graph_for_collection(
 
     scope = collection_name.strip()
 
-    # 0. 先取构建状态（图内 :BuildState 经 PG 读取侧）的 doc_ids（缓存精确失效的参照）
+    # 0. 先取该库增量台账（KB 最新 graph_build 批次 document_ledger，阶段 5
+    #    事实源）的 doc_ids——缓存精确失效的参照；台账随批次/KB 级联消失
     storage = None
     doc_ids = []
     try:
-        from foundation.domains.graph.services.state.build_state import get_build_states
+        import asyncio as _aio
 
-        states = get_build_states(scope) or {}
-        doc_ids = [
-            str(p.get("doc_id") or "")
-            for p in states.values() if p.get("doc_id")
-        ]
+        from foundation.domains.graph.services.build.ledger import collection_ledger
+        from foundation.infra.database import get_sync_db
+
+        def _load_ledger() -> dict:
+            db = get_sync_db()
+            try:
+                return collection_ledger(db, scope)
+            finally:
+                db.close()
+
+        ledger = await _aio.to_thread(_load_ledger)
+        doc_ids = [str(doc_id) for doc_id in ledger if doc_id]
     except Exception as e:
-        logger.warning("[图谱清理] 构建状态读取失败 collection=%s 错误=%s", scope, e)
+        logger.warning("[图谱清理] 增量台账读取失败 collection=%s 错误=%s", scope, e)
     result["states_deleted"] = len(doc_ids)
 
     # 1. 清图（DETACH DELETE 命中该 graph_id 的全部节点与边）

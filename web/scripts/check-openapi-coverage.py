@@ -12,7 +12,7 @@ METHODS = {"get", "post", "put", "patch", "delete"}
 EXPECTED = {
     "model_management": 79,
     "pipeline": 30,
-    "graph": 15,
+    "graph": 14,
     "qa": 5,
     "eval": 15,
     "G1 · qa 会话": 5,
@@ -23,7 +23,7 @@ EXPECTED = {
 DOMAINS = {
     "model_management": 86,
     "pipeline": 30,
-    "graph": 15,
+    "graph": 14,
     "qa": 16,
     "eval": 15,
     "system": 3,
@@ -78,8 +78,8 @@ def main():
     canonical_paths = [re.sub(r"\{[^{}]+\}", "{}", path) for path in paths]
     assert len(canonical_paths) == len(set(canonical_paths)), \
         "OpenAPI paths must not differ only by placeholder names"
-    assert len(paths) == 108, f"Expected 108 paths, found {len(paths)}"
-    assert len(operations) == 165, f"Expected 165 operations, found {len(operations)}"
+    assert len(paths) == 107, f"Expected 107 paths, found {len(paths)}"
+    assert len(operations) == 164, f"Expected 164 operations, found {len(operations)}"
     assert counts == EXPECTED, f"Domain operation mismatch: {counts - Counter(EXPECTED)}; missing: {Counter(EXPECTED) - counts}"
     assert domains == DOMAINS, f"Six-domain distribution mismatch: {domains}"
     assert {tag["name"] for tag in spec["tags"]} == set(DOMAINS), "OpenAPI tags must be the six domains"

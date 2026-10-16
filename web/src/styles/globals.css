@@ -65,20 +65,39 @@
 }
 
 /* ---- 应用壳（原型 index.html 的 .shell 直译；iframe 内容区换为 main outlet）---- */
-.shell { display: grid; grid-template-columns: 250px minmax(0,1fr); height: 100vh; }
+.shell { display: grid; grid-template-columns: 250px minmax(0,1fr); height: 100vh; transition: grid-template-columns 160ms ease; }
+.shell.shell-collapsed { grid-template-columns: 64px minmax(0,1fr); }
 .shell-side { border-right: 1px solid var(--border); display: flex; flex-direction: column; background: var(--card); }
 .shell-logo { display: flex; align-items: center; gap: 9px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
 .shell-logo .mark { width: 28px; height: 28px; border-radius: 8px; background: var(--primary); color: var(--primary-fg); display: flex; align-items: center; justify-content: center; }
+.shell-expand-mark { border: 0; cursor: pointer; }
+.shell-expand-mark:hover { filter: brightness(.95); }
+.shell-expand-mark:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.shell-brand { min-width: 0; flex: 1; font-size: 14px; white-space: nowrap; }
+.shell-collapse-btn { display: inline-flex; width: 28px; height: 28px; flex: 0 0 28px; align-items: center; justify-content: center; border: 0; border-radius: 6px; color: var(--muted-fg); background: transparent; cursor: pointer; }
+.shell-collapse-btn:hover { color: var(--foreground); background: var(--secondary); }
+.shell-collapse-btn:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .shell-nav { flex: 1; overflow-y: auto; padding: 10px 8px; }
 .shell-nav .grp { font-size: 11px; font-weight: 700; color: var(--muted-fg); letter-spacing: .8px; padding: 12px 10px 5px; }
 .shell-nav a { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 7px; color: var(--foreground); font-size: 13px; text-decoration: none; }
 .shell-nav a:hover { background: var(--secondary); text-decoration: none; }
 .shell-nav a.active { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
 .shell-nav a .bdg { margin-left: auto; font-size: 10px; background: var(--secondary); color: var(--muted-fg); border-radius: 999px; padding: 0 6px; }
+.shell-footer { display: flex; justify-content: flex-end; padding: 10px 14px; border-top: 1px solid var(--border); }
+.shell-theme-btn { display: inline-flex; width: 30px; height: 30px; align-items: center; justify-content: center; border: 0; border-radius: 6px; color: var(--muted-fg); background: transparent; cursor: pointer; }
+.shell-theme-btn:hover { color: var(--foreground); background: var(--secondary); }
+.shell-theme-btn:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.shell-collapsed .shell-logo { justify-content: center; padding: 14px 18px; gap: 0; }
+.shell-collapsed .shell-brand, .shell-collapsed .shell-nav .grp, .shell-collapsed .shell-nav-label { display: none; }
+.shell-collapsed .shell-nav { padding: 10px 8px; }
+.shell-collapsed .shell-nav a { justify-content: center; padding: 8px; }
+.shell-collapsed .shell-nav a .bdg { display: none; }
+.shell-collapsed .shell-footer { justify-content: center; padding: 10px 8px; }
 .frame-wrap { display: flex; flex-direction: column; min-width: 0; }
 .frame-wrap > main, .frame-wrap > div { flex: 1; width: 100%; overflow-y: auto; background: var(--background); }
 @media (max-width: 768px) {
   .shell { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  .shell.shell-collapsed { grid-template-columns: 1fr; }
   .shell-side { min-width: 0; max-width: 100vw; border-right: 0; border-bottom: 1px solid var(--border); }
   .shell-logo { padding: 8px 12px; }
   .shell-logo .mark { width: 24px; height: 24px; border-radius: 5px; }
@@ -86,6 +105,8 @@
   .shell-nav .grp { display: none; }
   .shell-nav a { flex: none; padding: 5px 9px; border-radius: 4px; font-size: 12px; }
   .shell-nav a .bdg { display: none; }
+  .shell-collapse-btn { display: none; }
+  .shell-collapsed .shell-logo { padding: 8px 12px; }
 }
 
 /* ---- 逐题详情 markdown 正文（.case-md：renderCaseHtml 输出的安全 HTML）---- */
