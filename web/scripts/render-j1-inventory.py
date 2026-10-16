@@ -54,7 +54,7 @@ def render(spec: dict, digest: str) -> str:
         "",
         f"草案 SHA-256：`{digest}`。本清单由 `python3 web/scripts/render-j1-inventory.py --write` 生成；仅记录待核对范围，**不代表前后端签收**。字段语义与 D1–D9 见 [J1 契约签收单](J1-contract-review.md)。",
         "",
-        f"鉴权边界：`{spec['x-auth-boundary']['mode']}` / `{spec['x-auth-boundary']['status']}`；此项须与 132 个操作一同签收。",
+        f"鉴权边界：`{spec['x-auth-boundary']['mode']}` / `{spec['x-auth-boundary']['status']}`；此项须与 169 个操作一同签收。",
         "",
         "签收时逐行核对请求参数及请求体、2xx 结构、错误体和状态码；通过后在 OpenAPI 中将该操作的 `x-contract-status` 改为 `reviewed`，再重新生成本清单。",
         "",

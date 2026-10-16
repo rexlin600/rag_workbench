@@ -1070,40 +1070,31 @@ async def resolve_graph_extract_config(
     llm_config_id: int | None = None,
     template_id: int | None = None,
 ) -> dict[str, Any]:
-    """解析图谱抽取场景配置：任务参数 > fast_llm_config.graph_extract > 兜底。
+    """解析图谱抽取场景配置：任务参数 > 任务模型表 graph_extract 行 > 兜底。
 
-    与评测 resolve_judge_config 同款管理方式——模型与提示词以「问答编排 →
-    工具配置」为唯一事实源，代码不内置写死。返回::
+    与评测 resolve_judge_config 同款管理方式——模型与提示词以「系统设置 →
+    任务模型」（ai_llm_tasks）为唯一事实源，代码不内置写死；任务行未配置/
+    停用时回退调用方显式传参与意图规划 LLM。返回::
 
         {"llm_record": LLMConfig|None, "template": PromptTemplate|None,
          "llm_parameters": dict}
     """
     from foundation.domains.ai_config.models.llm_config import LLMConfig
+    from foundation.domains.ai_config.models.llm_task import LLMTask
     from foundation.domains.ai_config.models.prompt_template import PromptTemplate
-    from foundation.domains.qa.models.qa_config_defaults import QAConfigDefaults
-    from foundation.domains.qa.schemas.dto.qa_config_sections_dto import (
-        GraphExtractLLMConfig,
-    )
 
-    config = (
+    scene = (
         await session.execute(
-            select(QAConfigDefaults)
-            .where(
-                QAConfigDefaults.deleted_flag == False,
-                QAConfigDefaults.is_active == True,
+            select(LLMTask).where(
+                LLMTask.task_type == "graph_extract",
+                LLMTask.enabled.is_(True),
+                LLMTask.deleted_flag.is_(False),
             )
-            .order_by(QAConfigDefaults.updated_at.desc())
-            .limit(1)
         )
     ).scalar_one_or_none()
-    section = ((config.fast_llm_config or {}).get("graph_extract") or {}) if config else {}
-    try:
-        scene = GraphExtractLLMConfig.model_validate(section)
-    except Exception:
-        scene = GraphExtractLLMConfig()
 
-    eff_llm_id = llm_config_id or scene.llm_config_id
-    eff_template_id = template_id or scene.prompt_template_id
+    eff_llm_id = llm_config_id or (scene.llm_config_id if scene else None)
+    eff_template_id = template_id or (scene.prompt_template_id if scene else None)
 
     llm_record = None
     if eff_llm_id:
@@ -1129,5 +1120,5 @@ async def resolve_graph_extract_config(
     return {
         "llm_record": llm_record,
         "template": template,
-        "llm_parameters": dict(scene.llm_parameters or {}),
+        "llm_parameters": dict(scene.llm_parameters or {}) if scene else {},
     }

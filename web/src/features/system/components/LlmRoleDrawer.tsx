@@ -139,9 +139,9 @@ export function LlmRoleDrawer({
 
   const onSaveClick = async () => {
     const input = buildInput()
-    // 后端校验口径：llm 与提示词成对必填（必选角色强制；可选角色绑定即须成对）
+    // 后端校验口径：任务模型必须成对绑定 LLM 与提示词（ai_llm_tasks 两列均必填）
     const nextErrors: { llm?: string; prompt?: string } = {}
-    if (!input.llmConfigId) nextErrors.llm = def.required ? '必须选择 LLM 配置' : '启用角色时必须选择 LLM 配置'
+    if (!input.llmConfigId) nextErrors.llm = '必须选择 LLM 配置'
     if (!input.promptTemplateId) nextErrors.prompt = '绑定 LLM 后必须选择提示词模板'
     setErrors(nextErrors)
     if (nextErrors.llm || nextErrors.prompt) return

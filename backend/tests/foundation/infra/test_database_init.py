@@ -76,9 +76,9 @@ def test_all_orm_tables_follow_id_and_audit_contract():
     # − 1（阶段 4 集合登记退役：kb_collection_metadata 事实源转为向量库实查
     # + 激活修订 collection_manifest）
     # − 1（阶段 5 构建状态台账退役：graph_build_state 增量簿记迁
-    # knowledge_operations(graph_build) 的 progress.document_ledger；
-    # 阶段 6 ai_llm_tasks 落表后回到 32）
-    assert len(contracts) == 31
+    # knowledge_operations(graph_build) 的 progress.document_ledger）
+    # + 1（阶段 6a 任务模型 ai_llm_tasks 落表）
+    assert len(contracts) == 32
     for _, table in contracts:
         assert tuple(column.name for column in table.primary_key.columns) == ("id",)
         assert {
@@ -118,13 +118,9 @@ async def test_lock_busy_exhausted_raises(monkeypatch, quiet_sleep):
 def _qa_seed_refs(**overrides):
     refs = {
         "fast_llm_id": 16,
-        "optimize_llm_id": 15,
         "answer_prompt_id": 5,
         "intent_prompt_id": 64,
         "rewrite_prompt_id": 65,
-        "optimize_prompt_id": 68,
-        "eval_prompt_id": 71,
-        "graph_prompt_id": 72,
         "rerank_id": 1,
         "embedding_id": 1,
     }
@@ -151,9 +147,8 @@ async def test_default_qa_config_seed_restores_v16_sections():
     assert AnswerLLMConfig.model_validate(answer).llm_config_id == 16
     assert RetrievalConfig.model_validate(retrieval).retrieval_mode == "mix"
     assert fast["intent"]["prompt_template_id"] == 64
-    assert fast["prompt_optimize"]["llm_config_id"] == 15
-    assert fast["eval"]["prompt_template_id"] == 71
-    assert fast["graph_extract"]["prompt_template_id"] == 72
+    # 阶段 6a：三分区已迁 ai_llm_tasks，默认 fast_llm_config 只含 intent
+    assert set(fast) == {"intent"}
     assert knowledge_base["collection_name"] == "story_fanren"
     assert knowledge_base["embedding_config_id"] == 1
 
@@ -162,7 +157,7 @@ async def test_default_qa_config_seed_waits_for_all_dependencies():
     """依赖未完成初始化时不写半成品；下次启动会再次尝试。"""
     refs_result = MagicMock()
     refs_result.mappings.return_value.one.return_value = _qa_seed_refs(
-        eval_prompt_id=None
+        intent_prompt_id=None
     )
     conn = AsyncMock()
     conn.execute.return_value = refs_result

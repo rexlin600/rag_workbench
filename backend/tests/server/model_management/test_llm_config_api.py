@@ -130,7 +130,8 @@ async def test_set_llm_config_status(client):
 
 
 async def test_disable_llm_config_blocked_by_business_reference(client, db_session):
-    """被问答默认配置 / Agent 预设引用的模型禁用 → 409 + detail.references 全量占用位置。"""
+    """被问答默认配置 / Agent 预设 / 任务模型引用的模型禁用 → 409 + detail.references 全量占用位置。"""
+    from foundation.domains.ai_config.models.llm_task import LLMTask
     from foundation.domains.qa.models.qa_config_defaults import QAConfigDefaults
     from foundation.domains.qa.models.qa_preset import QaPreset
 
@@ -143,7 +144,6 @@ async def test_disable_llm_config_blocked_by_business_reference(client, db_sessi
             answer_llm_config={"llm_config_id": cfg_id},
             fast_llm_config={
                 "intent": {"llm_config_id": cfg_id},
-                "eval": {"llm_config_id": cfg_id + 1},  # 别的模型，不计入
             },
             retrieval_config={"rewrite_scene": {"llm_config_id": cfg_id, "enabled": True}},
             is_active=True,
@@ -154,6 +154,22 @@ async def test_disable_llm_config_blocked_by_business_reference(client, db_sessi
             name="客服Bot",
             intent_config={"llm_config_id": cfg_id, "prompt_template_id": 12},
             planner_config={"llm_config_id": cfg_id, "prompt_template_id": 2},
+        )
+    )
+    db_session.add(
+        LLMTask(
+            task_type="eval",
+            name="评测任务",
+            llm_config_id=cfg_id,
+            prompt_template_id=71,
+        )
+    )
+    db_session.add(
+        LLMTask(
+            task_type="graph_extract",
+            name="图谱抽取",
+            llm_config_id=cfg_id + 1,  # 别的模型，不计入
+            prompt_template_id=72,
         )
     )
     await db_session.commit()
@@ -169,6 +185,7 @@ async def test_disable_llm_config_blocked_by_business_reference(client, db_sessi
         "问答默认配置 · 查询重写 LLM",
         "Agent 预设「客服Bot」 · 意图识别 LLM",
         "Agent 预设「客服Bot」 · 检索规划 LLM",
+        "任务模型 · 评测 LLM",
     }
     assert all(r["target"] for r in refs)
 
@@ -180,6 +197,7 @@ async def test_disable_llm_config_blocked_by_business_reference(client, db_sessi
     # 引用清理后可禁用
     from sqlalchemy import delete
 
+    await db_session.execute(delete(LLMTask))
     await db_session.execute(delete(QaPreset))
     await db_session.execute(delete(QAConfigDefaults))
     await db_session.commit()

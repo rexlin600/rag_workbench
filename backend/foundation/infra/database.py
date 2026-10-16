@@ -330,9 +330,6 @@ async def _ensure_default_qa_config(conn) -> bool:
                     (SELECT id FROM public.ai_llm_configs
                      WHERE model_key = 'Alibaba/qwen3.8-flash'
                        AND is_enabled = true AND deleted_flag = false LIMIT 1) AS fast_llm_id,
-                    (SELECT id FROM public.ai_llm_configs
-                     WHERE model_key = 'Alibaba/qwen3.8-max'
-                       AND is_enabled = true AND deleted_flag = false LIMIT 1) AS optimize_llm_id,
                     (SELECT id FROM public.ai_prompt_templates
                      WHERE template_code = 'rag_query_advanced_v1'
                        AND is_enabled = true AND deleted_flag = false LIMIT 1) AS answer_prompt_id,
@@ -342,15 +339,6 @@ async def _ensure_default_qa_config(conn) -> bool:
                     (SELECT id FROM public.ai_prompt_templates
                      WHERE template_code = 'retrieval_plan_json_v2'
                        AND is_enabled = true AND deleted_flag = false LIMIT 1) AS rewrite_prompt_id,
-                    (SELECT id FROM public.ai_prompt_templates
-                     WHERE template_code = 'prompt_optimize_contract_v2'
-                       AND is_enabled = true AND deleted_flag = false LIMIT 1) AS optimize_prompt_id,
-                    (SELECT id FROM public.ai_prompt_templates
-                     WHERE template_code = 'ragas_context_precision_v1'
-                       AND is_enabled = true AND deleted_flag = false LIMIT 1) AS eval_prompt_id,
-                    (SELECT id FROM public.ai_prompt_templates
-                     WHERE template_code = 'graph_extract_v1'
-                       AND is_enabled = true AND deleted_flag = false LIMIT 1) AS graph_prompt_id,
                     (SELECT id FROM public.ai_rerank_configs
                      WHERE model_key = 'Alibaba/qwen3-rerank'
                        AND is_enabled = true AND deleted_flag = false LIMIT 1) AS rerank_id,
@@ -394,49 +382,8 @@ async def _ensure_default_qa_config(conn) -> bool:
             },
             "prompt_template_id": refs["intent_prompt_id"],
         },
-        "prompt_optimize": {
-            "llm_config_id": refs["optimize_llm_id"],
-            "llm_parameters": {
-                "extra_headers": None,
-                "provider_extra": {},
-                "default_parameters": {},
-            },
-            "prompt_template_id": refs["optimize_prompt_id"],
-        },
-        "eval": {
-            "llm_config_id": fast_id,
-            "llm_parameters": {
-                "extra_headers": None,
-                "provider_extra": {
-                    "enable_thinking": True,
-                    "thinking_budget": 8192,
-                    "incremental_output": True,
-                },
-                "default_parameters": {
-                    "top_p": 0.8,
-                    "max_tokens": 128000,
-                    "temperature": 0,
-                },
-            },
-            "prompt_template_id": refs["eval_prompt_id"],
-        },
-        "graph_extract": {
-            "llm_config_id": fast_id,
-            "llm_parameters": {
-                "extra_headers": None,
-                "provider_extra": {
-                    "enable_thinking": False,
-                    "thinking_budget": 4096,
-                    "incremental_output": True,
-                },
-                "default_parameters": {
-                    "top_p": 0.8,
-                    "max_tokens": 128000,
-                    "temperature": 0,
-                },
-            },
-            "prompt_template_id": refs["graph_prompt_id"],
-        },
+        # 阶段 6a：prompt_optimize / eval / graph_extract 三分区迁 ai_llm_tasks
+        #（系统设置 → 任务模型），默认配置不再种三分区 JSONB
     }
     retrieval_config = {
         "top_k": 20,
@@ -995,21 +942,8 @@ async def _init_schema(is_pg: bool) -> None:
                         """))
                         ins_row = ins_res.fetchone()
                         eval_tpl_id = ins_row[0] if ins_row else None
-
-                    if eval_tpl_id:
-                        await conn.execute(text(f"""
-                            UPDATE public.qa_configs
-                            SET fast_llm_config = jsonb_set(
-                                fast_llm_config,
-                                '{{eval,prompt_template_id}}',
-                                to_jsonb({eval_tpl_id}::int),
-                                true
-                            )
-                            WHERE is_active = true
-                              AND deleted_flag = false
-                              AND fast_llm_config->'eval' IS NOT NULL
-                              AND (fast_llm_config->'eval'->>'prompt_template_id' IS NULL);
-                        """))
+                    # 阶段 6a：eval 分区已迁 ai_llm_tasks，不再回写
+                    # fast_llm_config.eval 绑定；模板种子保留供任务模型选择
                 except Exception as e:
                     degraded.append("RAGAS 种子")
                     logger.warning("[数据库] 初始化 RAGAS 评测提示词种子或补齐绑定失败 错误=%s", e)
@@ -1055,36 +989,8 @@ async def _init_schema(is_pg: bool) -> None:
                         )
                         ins_row = ins_res.fetchone()
                         graph_tpl_id = ins_row[0] if ins_row else None
-
-                    if graph_tpl_id:
-                        # 场景缺省回退到评测/意图 LLM；提示词绑定到 19-图谱抽取模板
-                        await conn.execute(text(
-                            "UPDATE public.qa_configs "
-                            "SET fast_llm_config = jsonb_set("
-                            "fast_llm_config, '{graph_extract}', '{}'::jsonb, true) "
-                            "WHERE is_active = true AND deleted_flag = false "
-                            "AND fast_llm_config->'graph_extract' IS NULL"
-                        ))
-                        await conn.execute(text(
-                            "UPDATE public.qa_configs "
-                            "SET fast_llm_config = jsonb_set("
-                            "fast_llm_config, '{graph_extract,llm_config_id}', to_jsonb(COALESCE("
-                            "(fast_llm_config->'graph_extract'->>'llm_config_id')::int, "
-                            "(fast_llm_config->'eval'->>'llm_config_id')::int, "
-                            "(fast_llm_config->'intent'->>'llm_config_id')::int)), true) "
-                            "WHERE is_active = true AND deleted_flag = false "
-                            "AND fast_llm_config->'graph_extract'->>'llm_config_id' IS NULL "
-                            "AND (fast_llm_config->'eval'->>'llm_config_id' IS NOT NULL "
-                            "OR fast_llm_config->'intent'->>'llm_config_id' IS NOT NULL)"
-                        ))
-                        await conn.execute(text(
-                            "UPDATE public.qa_configs "
-                            "SET fast_llm_config = jsonb_set("
-                            "fast_llm_config, '{graph_extract,prompt_template_id}', "
-                            "to_jsonb(CAST(:tpl_id AS int)), true) "
-                            "WHERE is_active = true AND deleted_flag = false "
-                            "AND fast_llm_config->'graph_extract'->>'prompt_template_id' IS NULL"
-                        ), {"tpl_id": graph_tpl_id})
+                    # 阶段 6a：graph_extract 分区已迁 ai_llm_tasks，不再回写
+                    # fast_llm_config.graph_extract 绑定；19 类模板种子保留
                 except Exception as e:
                     degraded.append("图谱种子")
                     logger.warning("[数据库] 初始化图谱抽取提示词种子或补齐绑定失败 错误=%s", e)

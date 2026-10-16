@@ -149,15 +149,15 @@ async def resolve_graph_keywords_config(
     template_id: int | None = None,
 ) -> dict[str, Any]:
     """解析关键词抽取场景配置：任务/请求参数 > fast_llm_config.graph_keywords >
-    graph_extract（模型回退）> 内置默认。返回 {llm_record, template, llm_parameters}。
+    graph_extract 任务行（模型回退）> 内置默认。返回 {llm_record, template, llm_parameters}。
     """
     from sqlalchemy import select
 
     from foundation.domains.ai_config.models.llm_config import LLMConfig
+    from foundation.domains.ai_config.models.llm_task import LLMTask
     from foundation.domains.ai_config.models.prompt_template import PromptTemplate
     from foundation.domains.qa.models.qa_config_defaults import QAConfigDefaults
     from foundation.domains.qa.schemas.dto.qa_config_sections_dto import (
-        GraphExtractLLMConfig,
         GraphKeywordsLLMConfig,
     )
 
@@ -177,14 +177,24 @@ async def resolve_graph_keywords_config(
         scene = GraphKeywordsLLMConfig.model_validate(fast.get("graph_keywords") or {})
     except Exception:
         scene = GraphKeywordsLLMConfig()
-    try:
-        extract_scene = GraphExtractLLMConfig.model_validate(fast.get("graph_extract") or {})
-    except Exception:
-        extract_scene = GraphExtractLLMConfig()
+    # 图谱抽取任务行（ai_llm_tasks.graph_extract）：关键词模型缺省时共用抽取 LLM
+    extract_scene = (
+        await session.execute(
+            select(LLMTask).where(
+                LLMTask.task_type == "graph_extract",
+                LLMTask.enabled.is_(True),
+                LLMTask.deleted_flag.is_(False),
+            )
+        )
+    ).scalar_one_or_none()
 
-    eff_llm_id = llm_config_id or scene.llm_config_id or extract_scene.llm_config_id
+    eff_llm_id = llm_config_id or scene.llm_config_id or (
+        extract_scene.llm_config_id if extract_scene else None
+    )
     eff_template_id = template_id or scene.prompt_template_id
-    llm_parameters = dict(scene.llm_parameters or {}) or dict(extract_scene.llm_parameters or {})
+    llm_parameters = dict(scene.llm_parameters or {}) or (
+        dict(extract_scene.llm_parameters or {}) if extract_scene else {}
+    )
 
     llm_record = None
     if eff_llm_id:

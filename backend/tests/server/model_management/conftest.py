@@ -24,6 +24,7 @@ from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
 from foundation.domains.ai_config.models.file_storage import FileStorage
 from foundation.domains.ai_config.models.graph_store import GraphStore
 from foundation.domains.ai_config.models.llm_config import LLMConfig
+from foundation.domains.ai_config.models.llm_task import LLMTask
 from foundation.domains.ai_config.models.media_model import MediaModelConfig
 from foundation.domains.ai_config.models.model_catalog import ModelCatalog
 from foundation.domains.ai_config.models.parsing_engine import ParsingEngine
@@ -63,6 +64,8 @@ _DOMAIN_TABLES = [
     ModelCatalog.__table__,
     ProviderProfile.__table__,
     PromptTemplate.__table__,
+    # 任务模型（/llm-tasks，阶段 6a）
+    LLMTask.__table__,
     # 模型禁用引用扫描（model_reference_service）查这两张业务表
     QAConfigDefaults.__table__,
     QaPreset.__table__,

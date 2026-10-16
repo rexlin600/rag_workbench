@@ -163,11 +163,10 @@ class IntentLLMConfig(BaseModel):
 
 
 class EvalLLMConfig(BaseModel):
-    """评测 Judge LLM 配置（RAGAS 离线评分专用，挂在 fast_llm_config.eval 下）
+    """[已退役] 评测 Judge LLM 配置（原挂在 fast_llm_config.eval 下）。
 
-    评测任务（eval_runs）发起时由后端从此处解析 Judge 模型并快照进 run，
-    请求侧传入的 llm_config_id 不再生效——跨 run 对比必须钉死同一 judge（V7 教训），
-    且 judge 只能来自「已启用」的 LLM 配置。
+    阶段 6a 起评测任务迁移至 ai_llm_tasks（系统设置 → 任务模型），
+    本 DTO 仅保留类型兼容引用，不再被任何读取路径使用。
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -184,10 +183,10 @@ class EvalLLMConfig(BaseModel):
 
 
 class GraphExtractLLMConfig(BaseModel):
-    """图谱抽取场景配置（挂在 fast_llm_config.graph_extract 下，）
+    """[已退役] 图谱抽取场景配置（原挂在 fast_llm_config.graph_extract 下）。
 
-    图谱构建的模型与提示词以编排配置为唯一事实源（与评测 Judge 同款管理方式），
-    代码不再内置写死的模型/提示词——内置默认仅作场景未配置时的兜底。
+    阶段 6a 起图谱抽取任务迁移至 ai_llm_tasks（系统设置 → 任务模型），
+    本 DTO 仅保留类型兼容引用，不再被任何读取路径使用。
     """
 
     model_config = ConfigDict(extra="forbid")

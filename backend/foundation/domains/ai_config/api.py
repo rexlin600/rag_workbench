@@ -59,6 +59,9 @@ from foundation.domains.ai_config.services.graph_store_crud_service import (
 from foundation.domains.ai_config.services.llm_config_crud_service import (
     LLMConfigCRUDService,
 )
+from foundation.domains.ai_config.services.llm_task_crud_service import (
+    LLMTaskCRUDService,
+)
 from foundation.domains.ai_config.services.parsing_engine_crud_service import (
     ParsingEngineCRUDService,
 )
@@ -116,6 +119,9 @@ __all__ = [
     # llm
     "create_llm_config", "get_llm_config", "list_llm_configs", "soft_delete_llm_config",
     "toggle_llm_config", "update_llm_config",
+    # llm task（ai_llm_tasks）
+    "create_llm_task", "get_enabled_llm_task_by_type", "get_llm_task",
+    "list_llm_tasks", "soft_delete_llm_task", "update_llm_task",
     # embedding
     "create_embedding_config", "get_embedding_config", "list_embedding_configs",
     "soft_delete_embedding_config", "toggle_embedding_config", "update_embedding_config",
@@ -254,6 +260,38 @@ async def toggle_llm_config(db: AsyncSession, config_id: int, enable: bool) -> A
 
 async def soft_delete_llm_config(db: AsyncSession, config_id: int) -> bool:
     return await LLMConfigCRUDService(db).soft_delete(config_id)
+
+
+# ─── 任务模型（/llm-tasks · ai_llm_tasks）────────────────────────────────────
+
+
+async def list_llm_tasks(
+    db: AsyncSession, task_type: str | None = None
+) -> list[Any]:
+    return await LLMTaskCRUDService(db).list_all(task_type)
+
+
+async def get_llm_task(db: AsyncSession, task_id: int) -> Any | None:
+    return await LLMTaskCRUDService(db).get_by_id(task_id)
+
+
+async def get_enabled_llm_task_by_type(db: AsyncSession, task_type: str) -> Any | None:
+    """取指定类型的启用任务行（消费方解析入口；无记录/停用返回 None）。"""
+    return await LLMTaskCRUDService(db).get_enabled_by_type(task_type)
+
+
+async def create_llm_task(db: AsyncSession, data: dict[str, Any]) -> Any:
+    return await LLMTaskCRUDService(db).create(data)
+
+
+async def update_llm_task(
+    db: AsyncSession, task_id: int, data: dict[str, Any]
+) -> Any | None:
+    return await LLMTaskCRUDService(db).update(task_id, data)
+
+
+async def soft_delete_llm_task(db: AsyncSession, task_id: int) -> bool:
+    return await LLMTaskCRUDService(db).soft_delete(task_id)
 
 
 # ─── 嵌入配置（/embedding/configs）──────────────────────────────────────────

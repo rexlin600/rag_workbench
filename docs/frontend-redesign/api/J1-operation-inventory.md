@@ -1,12 +1,12 @@
 # J1 全量操作签收清单（待评审）
 
-草案 SHA-256：`51df30722d92b2b7fa5fa23ef5cb1bf914a3fd4a05ad6f1734082e8d181f2e30`。本清单由 `python3 web/scripts/render-j1-inventory.py --write` 生成；仅记录待核对范围，**不代表前后端签收**。字段语义与 D1–D9 见 [J1 契约签收单](J1-contract-review.md)。
+草案 SHA-256：`686593530a8494823dfcc61a346f3c899ef6607973e65f32f2b1cde70ade144b`。本清单由 `python3 web/scripts/render-j1-inventory.py --write` 生成；仅记录待核对范围，**不代表前后端签收**。字段语义与 D1–D9 见 [J1 契约签收单](J1-contract-review.md)。
 
-鉴权边界：`pending` / `proposed`；此项须与 132 个操作一同签收。
+鉴权边界：`pending` / `proposed`；此项须与 169 个操作一同签收。
 
 签收时逐行核对请求参数及请求体、2xx 结构、错误体和状态码；通过后在 OpenAPI 中将该操作的 `x-contract-status` 改为 `reviewed`，再重新生成本清单。
 
-## model_management（86 个操作）
+## model_management（91 个操作）
 
 | 方法与路径 | operationId | 参数（* 必填） | 请求体 | 2xx 响应 | 错误码 | 来源 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -28,6 +28,11 @@
 | `PATCH /llm/configs/{id}` | `patchLlmConfig` | path:id* | application/json: LLMConfigUpdateReq | 200: application/json: LLMConfigView | default | 基础 | proposed |
 | `PATCH /llm/configs/{id}/status` | `setLlmConfigStatus` | path:id* | application/json: EnabledPatch | 200: application/json: LLMConfigView | default, 409 | 基础 | proposed |
 | `POST /llm/configs/{id}/connection-tests` | `testLlmConfigConnection` | path:id* | application/json: LLMConfigConnectionTestReq | 200: application/json: ConnectionTestResult | default | 基础 | proposed |
+| `GET /llm-tasks` | `listLlmTasks` | query:page, query:size, query:sort, query:task_type | — | 200: application/json: LlmTaskPage | default | 基础 | proposed |
+| `POST /llm-tasks` | `createLlmTask` | — | application/json: LlmTaskCreateReq | 201: application/json: LlmTaskView | default | 基础 | proposed |
+| `GET /llm-tasks/{id}` | `getLlmTask` | path:id* | — | 200: application/json: LlmTaskView | default | 基础 | proposed |
+| `PUT /llm-tasks/{id}` | `updateLlmTask` | path:id* | application/json: LlmTaskUpdateReq | 200: application/json: LlmTaskView | default | 基础 | proposed |
+| `DELETE /llm-tasks/{id}` | `deleteLlmTask` | path:id* | — | 204: 无响应体 | default | 基础 | proposed |
 | `GET /embedding/configs` | `listEmbeddingConfigs` | query:page, query:size, query:sort | — | 200: application/json: EmbeddingConfigPage | default | 基础 | proposed |
 | `POST /embedding/configs` | `createEmbeddingConfig` | — | application/json: EmbeddingConfigCreateReq | 201: application/json: EmbeddingConfigView | default | 基础 | proposed |
 | `GET /embedding/configs/{id}` | `getEmbeddingConfig` | path:id* | — | 200: application/json: EmbeddingConfigView | default | 基础 | proposed |

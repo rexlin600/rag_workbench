@@ -341,56 +341,46 @@ class EvalJudgeNotConfiguredError(Exception):
 
 
 async def resolve_judge_config(session: AsyncSession) -> tuple[int, dict[str, Any], int]:
-    """从「问答编排 → 工具配置 → 评测 LLM」分区解析本次评测的 Judge 与提示词模板。
+    """从「系统设置 → 任务模型」的 eval 任务行（ai_llm_tasks）解析评测 Judge 与提示词模板。
 
-    Judge 模型、参数与提示词模板以编排配置为唯一事实源（必填、仅限已启用模型与模板），
-    创建 run 时快照 llm_config_id + 参数覆盖 + prompt_template_id，保证 run 档案可复现
-    （V7 教训：跨 run 对比必须钉死同一 judge 与评测 prompt，严禁代码硬编码）。
+    Judge 模型、参数与提示词模板以任务模型表为唯一事实源（必填、仅限已启用
+    模型与模板），创建 run 时快照 llm_config_id + 参数覆盖 + prompt_template_id，
+    保证 run 档案可复现（V7 教训：跨 run 对比必须钉死同一 judge 与评测 prompt，
+    严禁代码硬编码）。
     """
     from foundation.domains.ai_config.models.llm_config import LLMConfig
+    from foundation.domains.ai_config.models.llm_task import LLMTask
     from foundation.domains.ai_config.services.required_prompt_template_service import (
         PromptTemplateConfigurationError,
         require_prompt_template,
     )
-    from foundation.domains.qa.models.qa_config_defaults import QAConfigDefaults
-    from foundation.domains.qa.schemas.dto.qa_config_sections_dto import EvalLLMConfig
 
-    config = (
+    task = (
         await session.execute(
-            select(QAConfigDefaults)
-            .where(
-                QAConfigDefaults.deleted_flag == False,
-                QAConfigDefaults.is_active == True,
+            select(LLMTask).where(
+                LLMTask.task_type == "eval",
+                LLMTask.enabled.is_(True),
+                LLMTask.deleted_flag == False,
             )
-            .order_by(QAConfigDefaults.updated_at.desc())
-            .limit(1)
         )
     ).scalar_one_or_none()
-
-    eval_section = ((config.fast_llm_config or {}).get("eval") or {}) if config else {}
-    try:
-        eval_llm = EvalLLMConfig.model_validate(eval_section)
-    except Exception as exc:
+    if not task or not task.llm_config_id:
         raise EvalJudgeNotConfiguredError(
-            "评测 LLM 配置格式非法，请在「问答编排 → 工具配置 → 评测 LLM」中重新保存"
-        ) from exc
-
-    if not eval_llm.llm_config_id:
-        raise EvalJudgeNotConfiguredError(
-            "尚未配置评测 LLM，请先在「问答编排 → 工具配置 → 评测 LLM」中选择模型"
+            "尚未配置评测 LLM，请先在「系统设置 → 任务模型」中新建评测任务并选择模型"
         )
 
     llm = (
         await session.execute(
             select(LLMConfig).where(
-                LLMConfig.id == eval_llm.llm_config_id,
+                LLMConfig.id == task.llm_config_id,
                 LLMConfig.deleted_flag == False,
             )
         )
     ).scalar_one_or_none()
     if not llm:
         raise EvalJudgeNotConfiguredError(
-            f"评测 LLM 配置 id={eval_llm.llm_config_id} 不存在或已删除，请重新选择"
+            f"评测 LLM 配置 id={task.llm_config_id} 不存在或已删除，"
+            "请前往「系统设置 → 任务模型」重新选择"
         )
     if not llm.is_enabled:
         raise EvalJudgeNotConfiguredError(
@@ -398,15 +388,15 @@ async def resolve_judge_config(session: AsyncSession) -> tuple[int, dict[str, An
             "请启用该模型或改选其他已启用模型"
         )
 
-    if not eval_llm.prompt_template_id:
+    if not task.prompt_template_id:
         raise EvalJudgeNotConfiguredError(
-            "尚未配置评测提示词模板，请先在「问答编排 → 工具配置 → 评测 LLM」中选择 RAGAS 评测提示词"
+            "尚未配置评测提示词模板，请先在「系统设置 → 任务模型」中选择 RAGAS 评测提示词"
         )
 
     try:
         await require_prompt_template(
             session,
-            template_id=eval_llm.prompt_template_id,
+            template_id=task.prompt_template_id,
             expected_type=20,
             scene_name="评测 LLM",
         )
@@ -414,9 +404,9 @@ async def resolve_judge_config(session: AsyncSession) -> tuple[int, dict[str, An
         raise EvalJudgeNotConfiguredError(str(exc)) from exc
 
     return (
-        int(eval_llm.llm_config_id),
-        dict(eval_llm.llm_parameters or {}),
-        int(eval_llm.prompt_template_id),
+        int(task.llm_config_id),
+        dict(task.llm_parameters or {}),
+        int(task.prompt_template_id),
     )
 
 

@@ -1,95 +1,63 @@
 /**
- * 任务模型与历史问答配置之间的绑定适配。
+ * 任务模型（ai_llm_tasks）角色元数据与绑定视图。
  *
- * 契约说明：openapi-draft 未提供 /qa/roles 资源（P1-02 未落契约），
- * 角色配置按 /qa/config（QaConfig）的分区实现：
- *   - intent / eval / graph_extract / prompt_optimize 挂在 fast_llm_config 各角色节
- *   - 检索规划（rewrite_scene）为 QaConfig 顶层场景节（后端校验「规划检索：必须启用并选择规划模型」）
- * 节点结构（后端 qa_config_sections_dto）：{ llm_config_id, llm_parameters, prompt_template_id }。
+ * 契约说明：阶段 6a 起提示词优化 / 评测 LLM / 图谱抽取三个任务场景为独立实体
+ * （/llm-tasks，每 task_type 仅一条记录），不再挂 /qa/config 的 fast_llm_config
+ * 分区；在线问答的意图识别与检索规划由 Agent 预设独立维护。
+ * 本文件只保留三类任务的展示元数据（图标 / 提示词模板类型 / 建议参数）与
+ * 任务行 → 绑定视图的换算；读改写 /qa/config 的适配层已随分区一并退役。
  */
-import type { QaConfig, UpdateQAConfigRequest } from '@/api/generated/model'
-import { Braces, Gauge, GitFork, Target, Wand2 } from 'lucide-react'
+import type { LlmTaskView } from '@/api/generated/model'
+import { Braces, Gauge, Wand2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
-export type RoleKey = 'intent' | 'plan' | 'rewrite' | 'judge' | 'extract'
-export type FastRoleKey = 'intent' | 'eval' | 'graph_extract' | 'prompt_optimize'
+export type TaskType = 'prompt_optimize' | 'eval' | 'graph_extract'
+export type RoleKey = 'rewrite' | 'judge' | 'extract'
 
 export interface RoleDef {
   key: RoleKey
-  /** fast_llm_config 角色节键（scene 角色为 undefined） */
-  fastKey?: FastRoleKey
-  /** 检索规划场景（QaConfig.rewrite_scene） */
-  scene?: boolean
+  /** ai_llm_tasks.task_type（每类型仅一条记录） */
+  taskType: TaskType
   name: string
   badge: string
   icon: LucideIcon
   desc: string
   /** 抽屉内只读职责说明 */
   duty: string
-  /** 后端校验的提示词模板类型（意图12/查询改写2/提示词优化14/RAGAS评测20/图谱抽取19） */
+  /** 后端校验的提示词模板类型（提示词优化14/RAGAS评测20/图谱抽取19） */
   promptType: number
   promptTypeName: string
-  /** 必选角色：开关锁定启用（后端强制） */
-  required: boolean
   suggestTemp: number
 }
 
 export const ROLES: RoleDef[] = [
   {
-    key: 'intent',
-    fastKey: 'intent',
-    name: '意图识别',
-    badge: '链路前置',
-    icon: Target,
-    desc: '判断问题类型与目标知识域，输出 intent 与领域标签，驱动后续检索路由',
-    duty: '意图识别：判断问题类型与目标知识域，为后续链路输出 intent / domains / 改写标记。',
-    promptType: 12,
-    promptTypeName: '意图路由',
-    required: true,
-    suggestTemp: 0.1,
-  },
-  {
-    key: 'plan',
-    scene: true,
-    name: '检索规划',
-    badge: '链路前置',
-    icon: GitFork,
-    desc: '选择检索模式与库，按意图规划混合 / 图谱 / 表格的检索路径与参数',
-    duty: '检索规划：按意图规划检索路径，改写并生成检索查询（retrieval_query）供召回使用。',
-    promptType: 2,
-    promptTypeName: '查询改写',
-    required: true,
-    suggestTemp: 0.2,
-  },
-  {
     key: 'rewrite',
-    fastKey: 'prompt_optimize',
+    taskType: 'prompt_optimize',
     name: '提示词优化',
     badge: '按需后置',
     icon: Wand2,
     desc: '模板库提示词的智能改写，按目标类型优化 system / user 提示词并校验变量占位符',
-    duty: '提示词优化：在提示词模板库中按需触发，改写提示词并校验变量占位符一致性。',
+    duty: '提示词优化：在提示词模板库中按需触发，改写提示词并校验变量占位符一致性。未配置任务时优化入口不可用。',
     promptType: 14,
     promptTypeName: '提示词优化',
-    required: false,
     suggestTemp: 0.4,
   },
   {
     key: 'judge',
-    fastKey: 'eval',
+    taskType: 'eval',
     name: '评测 LLM',
     badge: '按需后置',
     icon: Gauge,
     desc: '回答质量 judge，按评分准则对答案与引用逐项打分，输出结构化评分',
-    duty: '评测 LLM：评测任务的 RAGAS Judge，按评分准则打分并快照进评测运行（跨 run 对比钉死同一 judge）。',
+    duty: '评测 LLM：评测任务的 RAGAS Judge，按评分准则打分并快照进评测运行（跨 run 对比钉死同一 judge）。未配置任务时无法发起评测。',
     promptType: 20,
     promptTypeName: 'RAGAS 评测',
-    required: true,
     suggestTemp: 0,
   },
   {
     key: 'extract',
-    fastKey: 'graph_extract',
+    taskType: 'graph_extract',
     name: '抽取 LLM',
     badge: '按需后置',
     icon: Braces,
@@ -97,17 +65,22 @@ export const ROLES: RoleDef[] = [
     duty: '抽取 LLM：图谱构建的实体 / 关系抽取，未配置时回退意图识别模型。',
     promptType: 19,
     promptTypeName: '图谱抽取',
-    required: false,
     suggestTemp: 0.1,
   },
 ]
 
-/** 角色绑定状态（从 QaConfig 分区读出）。 */
+/** 角色绑定状态（从 ai_llm_tasks 任务行读出）。 */
 export interface RoleBinding {
   enabled: boolean
   llmConfigId: number | null
   promptTemplateId: number | null
   /** LLM 参数覆盖（temperature / max_tokens / timeout / max_retries 等） */
+  params: Record<string, unknown>
+}
+
+export interface RoleBindingInput {
+  llmConfigId: number | null
+  promptTemplateId: number | null
   params: Record<string, unknown>
 }
 
@@ -117,66 +90,15 @@ function asDict(v: unknown): Dict {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Dict) : {}
 }
 
-function numOrNull(v: unknown): number | null {
-  return typeof v === 'number' && Number.isFinite(v) ? v : null
-}
-
-/** 当前生效的 rewrite_scene 字典（顶层优先，回退 retrieval_config.rewrite_scene）。 */
-export function readSceneDict(config: QaConfig | undefined): Dict {
-  return asDict(config?.rewrite_scene ?? asDict(config?.retrieval_config).rewrite_scene)
-}
-
-function bindingFromNode(node: Dict, enabled: boolean): RoleBinding {
+/** 任务行 → 角色绑定视图（卡片摘要与抽屉回填共用）。 */
+export function bindingFromTask(task: LlmTaskView): RoleBinding {
   return {
-    enabled,
-    llmConfigId: numOrNull(node.llm_config_id),
-    promptTemplateId: numOrNull(node.prompt_template_id),
-    params: asDict(node.llm_parameters),
+    enabled: task.enabled !== false,
+    llmConfigId: typeof task.llm_config_id === 'number' ? task.llm_config_id : null,
+    promptTemplateId:
+      typeof task.prompt_template_id === 'number' ? task.prompt_template_id : null,
+    params: asDict(task.llm_parameters),
   }
-}
-
-export function readRoleBinding(config: QaConfig | undefined, def: RoleDef): RoleBinding {
-  if (!config) {
-    return { enabled: def.required, llmConfigId: null, promptTemplateId: null, params: {} }
-  }
-  if (def.scene) {
-    const scene = readSceneDict(config)
-    return bindingFromNode(scene, scene.enabled !== false)
-  }
-  const node = asDict(asDict(config.fast_llm_config)[def.fastKey as string])
-  return bindingFromNode(node, def.required || numOrNull(node.llm_config_id) !== null)
-}
-
-export interface RoleBindingInput {
-  llmConfigId: number | null
-  promptTemplateId: number | null
-  params: Record<string, unknown>
-}
-
-/** 保存角色绑定 → QaConfig 分区 patch（后端按子键合并 + 全量校验）。 */
-export function buildRolePatch(
-  config: QaConfig | undefined,
-  def: RoleDef,
-  input: RoleBindingInput,
-): UpdateQAConfigRequest {
-  const node = {
-    llm_config_id: input.llmConfigId,
-    llm_parameters: input.params,
-    prompt_template_id: input.promptTemplateId,
-  }
-  if (def.scene) {
-    return { rewrite_scene: { ...readSceneDict(config), enabled: true, prompt_template_mode: 'system', ...node } }
-  }
-  return { fast_llm_config: { [def.fastKey as string]: node } }
-}
-
-/** 停用可选角色：清空绑定（后端语义：未配置 = 不生效）。 */
-export function buildDisablePatch(config: QaConfig | undefined, def: RoleDef): UpdateQAConfigRequest {
-  const empty = { llm_config_id: null, prompt_template_id: null }
-  if (def.scene) {
-    return { rewrite_scene: { ...readSceneDict(config), enabled: false, ...empty } }
-  }
-  return { fast_llm_config: { [def.fastKey as string]: { ...empty, llm_parameters: {} } } }
 }
 
 export const EMPTY_BINDING: RoleBinding = { enabled: false, llmConfigId: null, promptTemplateId: null, params: {} }

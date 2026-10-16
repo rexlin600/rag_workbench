@@ -3,9 +3,9 @@
 # 用法: ./scripts/backup.sh
 # 读取 .env 的 DB_*，覆盖写入:
 #   sql/schema.sql  全部用户 schema 的完整 DDL（public / rag_vectors 及未来新增 schema 自动纳入）
-#   sql/init.sql    目录/配置类种子数据（白名单口径：ai_* / sync_* 目录、kb 词表目录、
-#                   qa_presets / qa_configs、graph_schema_type 预设行；知识库实例、文档、
-#                   流水线任务/产物、评测、聊天、图谱等运行时数据不入种子）
+#   sql/init.sql    目录/配置类种子数据（显式白名单：提示词模板/解析引擎/本地存储/
+#                   模型同步目录/问答预设/图谱词表预设；模型配置、凭据、向量库等
+#                   环境相关配置与知识库实例/文档/任务等运行时数据不入种子）
 #
 # 可选环境变量 DB_HOST / DB_PORT / DB_USER / DB_PASSWORD / DB_NAME 可覆盖 .env。
 # 宿主机没有 pg_dump 时，自动复用 docker compose 中 PostgreSQL 容器的客户端。
@@ -313,11 +313,15 @@ def scrub_ai_vector_db(stmt: str) -> str:
 # 种子白名单：只有目录/配置类表进 init.sql。此前用黑名单排除运行时表，
 # 新增运行时表漏登记时曾被整表固化进种子（kb_job_queue、知识库实例、聊天记录等），
 # 故改为白名单口径——未列名的表默认不入种子。
-# （阶段 2 起 loaders/chunk-strategies 目录已代码化，两表退出种子。）
-SEED_TABLE_PREFIXES = ("ai_", "sync_")
+# （阶段 6 收窄：模型配置/凭据/向量库等环境相关配置与 qa_configs 不再做种子，
+# 任务场景已迁 ai_llm_tasks 且默认零数据；新环境经模型目录 CatalogPicker 重建。）
 SEED_TABLE_NAMES = {
+    "ai_prompt_templates",
+    "ai_parsing_engines",
+    "ai_file_storages",
+    "sync_model_catalog",
+    "sync_provider_profile",
     "qa_presets",
-    "qa_configs",
     "graph_schema_type",
 }
 
@@ -327,7 +331,7 @@ def is_seed_data(qualified: str) -> bool:
     schema, sep, table = qualified.partition(".")
     if not sep or schema != "public":
         return False  # rag_vectors 等集合表属于集合实例数据
-    return table.startswith(SEED_TABLE_PREFIXES) or table in SEED_TABLE_NAMES
+    return table in SEED_TABLE_NAMES
 
 
 # 逐行过滤：这些表同时承载「目录/预设」与「运行态用户数据」，只有前者属于种子。
@@ -378,9 +382,11 @@ def process_init(raw: str) -> str:
         "-- RAG Workbench 目录/配置种子数据",
         "-- 由 scripts/backup.sh 根据当前数据库生成",
         "-- 先跑 schema.sql，再跑本文件。",
-        "-- 仅纳入目录/配置类表（白名单）：ai_* 配置目录、sync_* 同步目录、",
-        "--   qa_presets、qa_configs、graph_schema_type（仅预设词表行）。",
-        "--   （loaders/chunk-strategies 目录已代码化，不再有目录表。）",
+        "-- 仅纳入目录/配置类表（显式白名单）：ai_prompt_templates、ai_parsing_engines、",
+        "--   ai_file_storages、sync_model_catalog、sync_provider_profile、qa_presets、",
+        "--   graph_schema_type（仅预设词表行）。",
+        "-- 模型配置/凭据/向量库/编排配置/任务模型等环境相关数据与知识库实例/文档/",
+        "--   任务/评测/聊天等运行时数据均不入种子（新环境经目录 CatalogPicker 重建）。",
         "-- 不含知识库实例/文档/流水线任务与产物/评测/聊天/图谱等运行时数据，",
         "--   也不含 rag_vectors 集合表等集合实例数据。",
         "-- graph_schema_type 仅导出预设词表包（collection_name=''），",

@@ -26,6 +26,9 @@ from server.routers.model_management.graph_store_router import (
 from server.routers.model_management.llm_config_router import (
     router as llm_config_router,
 )
+from server.routers.model_management.llm_task_router import (
+    router as llm_task_router,
+)
 from server.routers.model_management.parsing_engine_router import (
     router as parsing_engine_router,
 )
@@ -42,6 +45,7 @@ from server.routers.model_management.web_search_config_router import (
 
 router = APIRouter()
 router.include_router(llm_config_router)
+router.include_router(llm_task_router)
 router.include_router(embedding_config_router)
 router.include_router(rerank_config_router)
 router.include_router(vector_store_router)

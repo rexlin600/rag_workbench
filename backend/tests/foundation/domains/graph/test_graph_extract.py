@@ -596,10 +596,10 @@ class _FakeResult:
 
 
 class _FakeConfigSession:
-    """按调用顺序返回 active config → LLM → 模板。"""
+    """按调用顺序返回 graph_extract 任务行 → LLM → 模板。"""
 
-    def __init__(self, config, llm_record=None, template=None):
-        self._results = [config, llm_record, template]
+    def __init__(self, task_row, llm_record=None, template=None):
+        self._results = [task_row, llm_record, template]
         self.calls = 0
 
     async def execute(self, stmt):
@@ -607,20 +607,27 @@ class _FakeConfigSession:
         return _FakeResult(self._results[self.calls - 1])
 
 
-@pytest.mark.anyio
-async def test_resolve_graph_extract_config_prefers_scene():
+def _task_row(llm_config_id=9, prompt_template_id=72, params=None):
     from types import SimpleNamespace
 
-    config = SimpleNamespace(fast_llm_config={
-        "graph_extract": {
-            "llm_config_id": 9,
-            "prompt_template_id": 72,
-            "llm_parameters": {"temperature": 0},
-        },
-    })
+    return SimpleNamespace(
+        task_type="graph_extract",
+        name="图谱抽取",
+        llm_config_id=llm_config_id,
+        prompt_template_id=prompt_template_id,
+        llm_parameters=params if params is not None else {"temperature": 0},
+        enabled=True,
+        deleted_flag=False,
+    )
+
+
+@pytest.mark.anyio
+async def test_resolve_graph_extract_config_prefers_task_row():
     llm = SimpleNamespace(id=9)
     template = SimpleNamespace(id=72)
-    scene = await resolve_graph_extract_config(_FakeConfigSession(config, llm, template))
+    scene = await resolve_graph_extract_config(
+        _FakeConfigSession(_task_row(), llm, template)
+    )
     assert scene["llm_record"] is llm
     assert scene["template"] is template
     assert scene["llm_parameters"] == {"temperature": 0}
@@ -628,19 +635,17 @@ async def test_resolve_graph_extract_config_prefers_scene():
 
 @pytest.mark.anyio
 async def test_resolve_graph_extract_config_task_override_wins():
-    from types import SimpleNamespace
-
-    config = SimpleNamespace(fast_llm_config={
-        "graph_extract": {"llm_config_id": 9, "prompt_template_id": 72},
-    })
-    session = _FakeConfigSession(config, SimpleNamespace(id=5), SimpleNamespace(id=7))
+    session = _FakeConfigSession(
+        _task_row(), SimpleNamespace(id=5), SimpleNamespace(id=7)
+    )
     scene = await resolve_graph_extract_config(session, llm_config_id=5, template_id=7)
     assert scene["llm_record"].id == 5
     assert scene["template"].id == 7
 
 
 @pytest.mark.anyio
-async def test_resolve_graph_extract_config_missing_scene_falls_back():
+async def test_resolve_graph_extract_config_missing_task_falls_back():
+    """无任务行 → 未配置语义：回退调用方传参 / 意图规划 LLM 与内置默认提示词。"""
     scene = await resolve_graph_extract_config(_FakeConfigSession(None))
     assert scene["llm_record"] is None
     assert scene["template"] is None

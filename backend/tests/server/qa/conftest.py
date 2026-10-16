@@ -128,9 +128,8 @@ async def seed_active_config(db_session):
             name="默认配置",
             answer_llm_config={"llm_config_id": 1, "prompt_template_id": 1},
             fast_llm_config={
+                # 阶段 6a：eval / graph_extract / prompt_optimize 已迁 ai_llm_tasks
                 "intent": {"llm_config_id": 1, "prompt_template_id": 2},
-                "eval": {"llm_config_id": 1, "prompt_template_id": 3},
-                "graph_extract": {},
             },
             retrieval_config={
                 "rewrite_scene": {"enabled": True, "llm_config_id": 1, "prompt_template_id": 4}

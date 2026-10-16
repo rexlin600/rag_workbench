@@ -1,3 +1,6 @@
+"""评测 Judge 配置解析测试（阶段 6a：ai_llm_tasks eval 任务行口径）。"""
+
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -17,10 +20,17 @@ def _db_result(record):
     return result
 
 
-def _qa_config(fast_llm_config):
-    config = MagicMock()
-    config.fast_llm_config = fast_llm_config
-    return config
+def _task_row(llm_config_id=16, prompt_template_id=71, enabled=True, params=None):
+    task = SimpleNamespace(
+        task_type="eval",
+        name="评测任务",
+        llm_config_id=llm_config_id,
+        prompt_template_id=prompt_template_id,
+        llm_parameters=params if params is not None else {"temperature": 0.1},
+        enabled=enabled,
+        deleted_flag=False,
+    )
+    return task
 
 
 def _llm_config(llm_id=16, is_enabled=True):
@@ -51,26 +61,17 @@ def _prompt_template_runtime(template_id=71):
     )
 
 
-async def test_raises_when_no_active_config():
+async def test_raises_when_no_task_row():
+    """无 eval 任务行 → 未配置语义（报错指向 系统设置 → 任务模型）。
+
+    任务停用行由 WHERE enabled 过滤（真库行为，见 router/服务层测试），
+    mock 会话只验证无行路径。
+    """
     session = MagicMock()
     session.execute = AsyncMock(return_value=_db_result(None))
-    with pytest.raises(EvalJudgeNotConfiguredError, match="尚未配置评测 LLM"):
-        await resolve_judge_config(session)
-
-
-async def test_raises_when_eval_section_missing():
-    session = MagicMock()
-    session.execute = AsyncMock(return_value=_db_result(_qa_config({"intent": {}})))
-    with pytest.raises(EvalJudgeNotConfiguredError, match="尚未配置评测 LLM"):
-        await resolve_judge_config(session)
-
-
-async def test_raises_when_eval_llm_id_empty():
-    session = MagicMock()
-    session.execute = AsyncMock(
-        return_value=_db_result(_qa_config({"eval": {"llm_config_id": None}}))
-    )
-    with pytest.raises(EvalJudgeNotConfiguredError, match="尚未配置评测 LLM"):
+    with pytest.raises(
+        EvalJudgeNotConfiguredError, match="系统设置 → 任务模型"
+    ):
         await resolve_judge_config(session)
 
 
@@ -78,7 +79,7 @@ async def test_raises_when_llm_deleted():
     session = MagicMock()
     session.execute = AsyncMock(
         side_effect=[
-            _db_result(_qa_config({"eval": {"llm_config_id": 99, "prompt_template_id": 71}})),
+            _db_result(_task_row(llm_config_id=99, prompt_template_id=71)),
             _db_result(None),
         ]
     )
@@ -90,7 +91,7 @@ async def test_raises_when_llm_disabled():
     session = MagicMock()
     session.execute = AsyncMock(
         side_effect=[
-            _db_result(_qa_config({"eval": {"llm_config_id": 16, "prompt_template_id": 71}})),
+            _db_result(_task_row(llm_config_id=16, prompt_template_id=71)),
             _db_result(_llm_config(is_enabled=False)),
         ]
     )
@@ -98,11 +99,11 @@ async def test_raises_when_llm_disabled():
         await resolve_judge_config(session)
 
 
-async def test_raises_when_eval_prompt_template_id_empty():
+async def test_raises_when_prompt_template_id_empty():
     session = MagicMock()
     session.execute = AsyncMock(
         side_effect=[
-            _db_result(_qa_config({"eval": {"llm_config_id": 16, "prompt_template_id": None}})),
+            _db_result(_task_row(prompt_template_id=None)),
             _db_result(_llm_config(is_enabled=True)),
         ]
     )
@@ -110,11 +111,11 @@ async def test_raises_when_eval_prompt_template_id_empty():
         await resolve_judge_config(session)
 
 
-async def test_raises_when_eval_prompt_template_fails_contract():
+async def test_raises_when_prompt_template_fails_contract():
     session = MagicMock()
     session.execute = AsyncMock(
         side_effect=[
-            _db_result(_qa_config({"eval": {"llm_config_id": 16, "prompt_template_id": 999}})),
+            _db_result(_task_row(prompt_template_id=999)),
             _db_result(_llm_config(is_enabled=True)),
         ]
     )
@@ -126,12 +127,12 @@ async def test_raises_when_eval_prompt_template_fails_contract():
             await resolve_judge_config(session)
 
 
-async def test_resolves_enabled_llm_with_params_and_prompt_snapshot():
+async def test_resolves_enabled_task_with_params_and_prompt_snapshot():
     params = {"temperature": 0.1}
     session = MagicMock()
     session.execute = AsyncMock(
         side_effect=[
-            _db_result(_qa_config({"eval": {"llm_config_id": 16, "llm_parameters": params, "prompt_template_id": 71}})),
+            _db_result(_task_row(params=params)),
             _db_result(_llm_config()),
         ]
     )
@@ -151,7 +152,7 @@ async def test_two_level_params_shape_kept_as_is():
     session = MagicMock()
     session.execute = AsyncMock(
         side_effect=[
-            _db_result(_qa_config({"eval": {"llm_config_id": 15, "llm_parameters": params, "prompt_template_id": 71}})),
+            _db_result(_task_row(llm_config_id=15, params=params)),
             _db_result(_llm_config(llm_id=15)),
         ]
     )

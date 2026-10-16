@@ -1,7 +1,7 @@
 """eval 域路由测试共享基建。
 
 - SQLite 内存库：建本域四张表 + judge 解析依赖的三张配置表（LLM 配置 /
-  提示词模板 / 问答编排默认配置）；JSONB 列在 SQLite DDL 中降级为 JSON、
+  任务模型 ai_llm_tasks / 提示词模板）；JSONB 列在 SQLite DDL 中降级为 JSON、
   BigInteger 主键降级为 INTEGER（保留自增），均只影响测试进程的编译期；
 - app 只挂 eval 域 router + 全局异常处理器；
 - ``get_session`` 依赖覆盖到测试会话（服务层自带 commit）。
@@ -20,10 +20,10 @@ from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from foundation.domains.ai_config.models.llm_config import LLMConfig
+from foundation.domains.ai_config.models.llm_task import LLMTask
 from foundation.domains.ai_config.models.prompt_template import PromptTemplate
 from foundation.domains.eval.models.eval_run import EvalRun, EvalRunItem
 from foundation.domains.eval.models.eval_set import EvalSet, EvalSetItem
-from foundation.domains.qa.models.qa_config_defaults import QAConfigDefaults
 from foundation.infra.database import get_session
 from server.routers.eval import router as eval_router
 from server.bootstrap.errors import register_exception_handlers
@@ -45,8 +45,8 @@ _DOMAIN_TABLES = [
     EvalRun.__table__,
     EvalRunItem.__table__,
     LLMConfig.__table__,
+    LLMTask.__table__,
     PromptTemplate.__table__,
-    QAConfigDefaults.__table__,
 ]
 
 
@@ -90,7 +90,7 @@ def contract_app() -> FastAPI:
 
 
 async def seed_judge_config(session: AsyncSession) -> tuple[int, int]:
-    """配置「问答编排 → 评测 LLM」分区（resolve_judge_config 的唯一事实源）。
+    """种入「系统设置 → 任务模型」的 eval 任务行（resolve_judge_config 的唯一事实源）。
 
     返回 (llm_config_id, prompt_template_id)。
     """
@@ -115,16 +115,13 @@ async def seed_judge_config(session: AsyncSession) -> tuple[int, int]:
     await session.refresh(llm)
     await session.refresh(template)
     session.add(
-        QAConfigDefaults(
-            name="默认配置",
-            fast_llm_config={
-                "eval": {
-                    "llm_config_id": llm.id,
-                    "llm_parameters": {"temperature": 0.1},
-                    "prompt_template_id": template.id,
-                }
-            },
-            is_active=True,
+        LLMTask(
+            task_type="eval",
+            name="评测任务",
+            llm_config_id=llm.id,
+            prompt_template_id=template.id,
+            llm_parameters={"temperature": 0.1},
+            enabled=True,
         )
     )
     await session.commit()

@@ -26,7 +26,9 @@ class _FastLLMConfig(BaseModel):
     prompt_template_config: list[_FastPromptTemplateConfig] = Field(default_factory=list)
 
 
-_NEW_FORMAT_KEYS = frozenset({"intent", "prompt_optimize"})
+# 新格式子键：意图识别仍在 fast_llm_config.intent；prompt_optimize/eval/
+# graph_extract 三分区已迁 ai_llm_tasks（阶段 6a），不再是新格式标记
+_NEW_FORMAT_KEYS = frozenset({"intent"})
 
 
 def migrate_fast_llm_to_scenes(
@@ -42,7 +44,7 @@ def migrate_fast_llm_to_scenes(
     if not fast_llm_dict:
         return memory_dict, retrieval_dict
 
-    # 新格式（intent / prompt_optimize 子键）—— 跳过旧格式迁移
+    # 新格式（intent 子键）—— 跳过旧格式迁移
     if _NEW_FORMAT_KEYS & fast_llm_dict.keys():
         return memory_dict, retrieval_dict
 

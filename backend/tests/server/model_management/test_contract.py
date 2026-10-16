@@ -1,4 +1,4 @@
-"""model_management 域契约测试（BE-A1：五类模型/向量/搜索配置，33 操作）。
+"""model_management 域契约测试（BE-A1：五类模型/向量/搜索配置 + 任务模型，38 操作）。
 
 断言每个操作出现在 ``app.openapi()``，且方法/路径形状/operationId/响应状态码
 与 ``docs/frontend-redesign/api/openapi-draft.json`` 中 tag=model_management、
@@ -16,6 +16,7 @@ from pathlib import Path
 # 属于 BE-A2，不在本测试范围）
 MY_PREFIXES = (
     "/llm/configs",
+    "/llm-tasks",
     "/embedding/configs",
     "/rerank/configs",
     "/vector/stores",
@@ -70,7 +71,8 @@ def _draft_ops() -> dict[tuple[str, str], dict]:
 
 
 def test_domain_operation_count():
-    assert len(_draft_ops()) == 33
+    # 33 + 5（阶段 6a /llm-tasks CRUD）
+    assert len(_draft_ops()) == 38
 
 
 def test_operations_match_draft(contract_app):
@@ -95,13 +97,13 @@ def test_operations_match_draft(contract_app):
 
 
 def test_response_models_declared(contract_app):
-    """本域 33 操作中，除 204 无实体操作外都必须声明响应模型（供 orval 生成类型）。
+    """本域 38 操作中，除 204 无实体操作外都必须声明响应模型（供 orval 生成类型）。
 
     共享包内其他批次（catalog/credentials/prompts）的操作不在此断言范围。
     """
     my_op_ids = {op["operationId"] for op in _draft_ops().values()}
     no_content_ok = {"deleteLlmConfig", "deleteEmbeddingConfig", "deleteRerankConfig",
-                     "deleteVectorStore", "deleteWebSearchConfig"}
+                     "deleteVectorStore", "deleteWebSearchConfig", "deleteLlmTask"}
     spec = contract_app.openapi()
     missing = []
     for item in spec["paths"].values():

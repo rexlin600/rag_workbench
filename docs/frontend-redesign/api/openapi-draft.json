@@ -3,7 +3,7 @@
   "info": {
     "title": "GraphRAG Core HTTP API — Sprint 1 契约草案（§7.2 基础 + §7.3 P0）",
     "version": "0.2.0",
-    "description": "Sprint 1 契约待评审草案：方案 B §7.2 的 108 个基础操作及 §7.3 的 24 个 P0 操作，共 85 路径 / 132 个 HTTP 操作（阶段 5 后基线：107 路径 / 164 操作——GET /graph/build-states 随 graph_build_state 表退役下线）。每个操作已有请求与响应 Schema 提案，x-contract-status=proposed 表示尚未获 J1 签收；逐项核对领域 DTO、D1-D9 值域、错误体、分页及 SSE 后改为 reviewed，严格检查方可通过。/qa/orchestration/flow 已标记 deprecated，保留兼容至正式下线评审。",
+    "description": "Sprint 1 契约待评审草案：方案 B §7.2 的 108 个基础操作及 §7.3 的 24 个 P0 操作，共 85 路径 / 132 个 HTTP 操作（阶段 5 后基线：107 路径 / 164 操作——GET /graph/build-states 随 graph_build_state 表退役下线；阶段 6a 后基线：109 路径 / 169 操作——/llm-tasks 任务模型 CRUD 5 操作上线，fast_llm_config 三分区迁 ai_llm_tasks）。每个操作已有请求与响应 Schema 提案，x-contract-status=proposed 表示尚未获 J1 签收；逐项核对领域 DTO、D1-D9 值域、错误体、分页及 SSE 后改为 reviewed，严格检查方可通过。/qa/orchestration/flow 已标记 deprecated，保留兼容至正式下线评审。",
     "contact": {
       "name": "GraphRAG 后端",
       "url": "https://example.invalid"
@@ -1432,6 +1432,201 @@
           }
         },
         "x-source": "方案 B §7.2 连通性测试；现有后端无同路径，结果字段需 J1 审阅"
+      }
+    },
+    "/llm-tasks": {
+      "get": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "listLlmTasks",
+        "summary": "查询任务模型列表",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/Size"
+          },
+          {
+            "$ref": "#/components/parameters/Sort"
+          },
+          {
+            "name": "task_type",
+            "in": "query",
+            "required": false,
+            "description": "按任务类型过滤（prompt_optimize/eval/graph_extract）",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "prompt_optimize",
+                "eval",
+                "graph_extract"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmTaskPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/llm_task_router.py + 阶段 6a 任务模型独立实体（系统设置 → 任务模型，原 fast_llm_config 三分区）"
+      },
+      "post": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "createLlmTask",
+        "summary": "创建任务模型（每类型仅一条，重复创建 409）",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LlmTaskCreateReq"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "已创建",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmTaskView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/llm_task_router.py + 阶段 6a 任务模型独立实体（系统设置 → 任务模型，原 fast_llm_config 三分区）"
+      }
+    },
+    "/llm-tasks/{id}": {
+      "get": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "getLlmTask",
+        "summary": "获取任务模型详情",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmTaskView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/llm_task_router.py + 阶段 6a 任务模型独立实体（系统设置 → 任务模型，原 fast_llm_config 三分区）"
+      },
+      "put": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "updateLlmTask",
+        "summary": "全量更新任务模型（task_type 不可改）",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LlmTaskUpdateReq"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmTaskView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/llm_task_router.py + 阶段 6a 任务模型独立实体（系统设置 → 任务模型，原 fast_llm_config 三分区）"
+      },
+      "delete": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "deleteLlmTask",
+        "summary": "删除任务模型（软删；类型可重新创建）",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "成功"
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/llm_task_router.py + 阶段 6a 任务模型独立实体（系统设置 → 任务模型，原 fast_llm_config 三分区）"
       }
     },
     "/embedding/configs": {
@@ -14631,6 +14826,188 @@
         "type": "object",
         "additionalProperties": true,
         "description": "存储迁移（复制→校验→切主副本；progress 含 copied/verified/switched/failures）"
+      },
+      "LlmTaskView": {
+        "type": "object",
+        "required": [
+          "id",
+          "task_type",
+          "name",
+          "llm_config_id",
+          "prompt_template_id"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "task_type": {
+            "type": "string",
+            "enum": [
+              "prompt_optimize",
+              "eval",
+              "graph_extract"
+            ],
+            "description": "任务类型：prompt_optimize-提示词优化 / eval-评测 LLM / graph_extract-图谱抽取"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "任务显示名"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "任务说明"
+          },
+          "llm_config_id": {
+            "type": "integer",
+            "description": "绑定的 LLM 配置 ID（须存在且启用）"
+          },
+          "prompt_template_id": {
+            "type": "integer",
+            "description": "绑定的提示词模板 ID（类型须与任务匹配：eval→20 / graph_extract→19 / prompt_optimize→14）"
+          },
+          "llm_parameters": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "LLM 参数覆盖（temperature / max_tokens / timeout / max_retries 等）"
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true,
+            "description": "是否启用（停用后消费方按未配置回退）"
+          },
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "LlmTaskCreateReq": {
+        "type": "object",
+        "required": [
+          "task_type",
+          "name",
+          "llm_config_id",
+          "prompt_template_id"
+        ],
+        "properties": {
+          "task_type": {
+            "type": "string",
+            "enum": [
+              "prompt_optimize",
+              "eval",
+              "graph_extract"
+            ],
+            "description": "任务类型（每类型仅一条，重复创建 409）"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "任务显示名"
+          },
+          "description": {
+            "type": "string",
+            "description": "任务说明"
+          },
+          "llm_config_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "绑定的 LLM 配置 ID（须存在且启用）"
+          },
+          "prompt_template_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "绑定的提示词模板 ID（类型须与任务匹配）"
+          },
+          "llm_parameters": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "LLM 参数覆盖"
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true,
+            "description": "是否启用"
+          }
+        }
+      },
+      "LlmTaskUpdateReq": {
+        "type": "object",
+        "required": [
+          "name",
+          "llm_config_id",
+          "prompt_template_id"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "任务显示名"
+          },
+          "description": {
+            "type": "string",
+            "description": "任务说明"
+          },
+          "llm_config_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "绑定的 LLM 配置 ID（须存在且启用）"
+          },
+          "prompt_template_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "绑定的提示词模板 ID（类型须与任务匹配）"
+          },
+          "llm_parameters": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "LLM 参数覆盖"
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true,
+            "description": "是否启用"
+          }
+        }
+      },
+      "LlmTaskPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "size"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LlmTaskView"
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer"
+          }
+        }
       }
     }
   },

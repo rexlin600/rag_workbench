@@ -1,7 +1,7 @@
 """提示词优化服务。
 
-优化行为完全由 fast_llm_config.prompt_optimize 中紧邻的
-LLM、参数与 14 类模板驱动；服务层只保留机器契约校验。
+优化行为完全由「系统设置 → 任务模型」的 prompt_optimize 任务行
+（ai_llm_tasks）绑定的 LLM、参数与 14 类模板驱动；服务层只保留机器契约校验。
 """
 
 from __future__ import annotations
@@ -14,12 +14,12 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.ai_config.services.llm_config_service import LLMConfigService
+from foundation.domains.ai_config.services.llm_task_crud_service import (
+    LLMTaskCRUDService,
+)
 from foundation.domains.ai_config.services.required_prompt_template_service import (
     render_required_template,
     require_prompt_template,
-)
-from foundation.domains.qa.services.qa_config_defaults_service import (
-    QAConfigDefaultsService,
 )
 from foundation.engine.provider.adapters.llm.runnable import LLMRunnable
 from foundation.engine.provider.adapters.llm.types import build_messages
@@ -61,20 +61,20 @@ class PromptOptimizeService:
         if not (content or "").strip():
             raise ValueError("待优化提示词内容不能为空")
 
-        active = await QAConfigDefaultsService(self.session).get_active_config()
-        if not active:
-            raise ValueError("未找到激活的问答默认配置")
-        scene = ((active.get("fast_llm_config") or {}).get("prompt_optimize") or {})
-        llm_config_id = scene.get("llm_config_id")
-        if not llm_config_id:
-            raise ValueError("提示词优化模型未配置")
+        task = await LLMTaskCRUDService(self.session).get_enabled_by_type(
+            "prompt_optimize"
+        )
+        if not task or not task.llm_config_id:
+            raise ValueError(
+                "提示词优化模型未配置，请先在「系统设置 → 任务模型」中新建提示词优化任务"
+            )
 
-        llm_config = await LLMConfigService(self.session).get_by_id(int(llm_config_id))
+        llm_config = await LLMConfigService(self.session).get_by_id(int(task.llm_config_id))
         if llm_config is None:
             raise ValueError("提示词优化模型不存在或未启用")
         prompt_template = await require_prompt_template(
             self.session,
-            template_id=scene.get("prompt_template_id"),
+            template_id=task.prompt_template_id,
             expected_type=14,
             scene_name="提示词优化",
         )
@@ -92,7 +92,7 @@ class PromptOptimizeService:
             description=(description or "").strip(),
         )
         messages = build_messages(prompt_template.system_prompt or "", user_prompt)
-        runtime_params = dict(scene.get("llm_parameters") or {})
+        runtime_params = dict(task.llm_parameters or {})
 
         logger.info(
             "[提示词优化] 状态=调用开始 scope=%s 提供方=%s 模型=%s template_type=%s",
