@@ -1,7 +1,7 @@
 """集合与向量数据路由（/vector/stores/{provider}/{db}/collections...）。
 
 行为来源：``collection_router`` 与 ``vector_store_vectors_router``——
-集合 CRUD 走 CollectionService（远端向量库 + 元数据 + 图谱联动清理），
+集合 CRUD 走 CollectionService（远端向量库 + 图谱联动清理；登记表已退役），
 向量查询/删除走 VectorDataManageService。连接类错误映射 503，
 列表查询连接失败按旧行为返回空页。
 """
@@ -89,9 +89,12 @@ def _collection_view(info: Any, provider: str, db: str) -> VectorCollectionView:
 async def _enrich_with_metadata(
     session: AsyncSession, provider: str, db: str, items: list[VectorCollectionView]
 ) -> None:
-    """集合视图补充 studio_collection_metadata.id 与图谱能力位（kb 选择场景）。
+    """集合视图补图谱能力位与 hybrid/parent_child 能力位（kb 选择场景）。
 
-    登记缺失（集合未走平台建库）时 id 保持 null；graph_built 以
+    阶段 4（kb_collection_metadata 退役）：id 不再有事实源，恒为 null
+    （契约字段保留）；hybrid/parent_child 按「KB 归属（manifest name 匹配）→
+    KnowledgeBaseConfig.hybrid_enabled/parent_child_enabled、无归属 →
+    向量库实例能力/False」口径（CollectionFactsService）；graph_built 以
     ``document_versions.index_states`` 聚合为准（阶段 3 起替代
     kb_pipeline_artifacts 登记）：collection 经知识库激活索引修订的
     collection_manifest 归属 KB，该 KB 任一版本 graph_state='ready' 即 true。
@@ -99,31 +102,19 @@ async def _enrich_with_metadata(
     if not items:
         return
     try:
-        from foundation.domains.pipeline.models.collection_metadata import (
-            CollectionMetadata,
+        from foundation.domains.pipeline.services.collection_facts_service import (
+            CollectionFactsService,
         )
 
         names = [item.name for item in items]
-        rows = (
-            (
-                await session.execute(
-                    select(CollectionMetadata).where(
-                        CollectionMetadata.provider == provider,
-                        CollectionMetadata.vector_db_name == db,
-                        CollectionMetadata.collection_name.in_(names),
-                        CollectionMetadata.deleted_flag.is_(False),
-                    )
-                )
-            )
-            .scalars()
-            .all()
+        facts_map = await CollectionFactsService(session).resolve_many(
+            provider, db, names, live_check=False
         )
-        meta_by_name = {row.collection_name: row for row in rows}
         for item in items:
-            meta = meta_by_name.get(item.name)
-            if meta is not None:
-                item.id = meta.id
-                item.enable_hybrid_search = bool(meta.enable_hybrid_search)
+            facts = facts_map.get(item.name)
+            if facts is not None:
+                item.enable_hybrid_search = facts.enable_hybrid_search
+                item.enable_parent_child = facts.enable_parent_child
         # 图谱能力位：collection → KB（激活修订 manifest）→ 任一版本图谱就绪
         from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
         from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase

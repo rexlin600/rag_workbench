@@ -253,10 +253,10 @@ class QAConfigDefaultsService(BaseService):
         if not (provider and vector_db_name and collection_name):
             return None
         try:
-            from foundation.domains.pipeline.services.collection_resource_service import (
-                CollectionMetadataService,
+            from foundation.domains.pipeline.services.collection_facts_service import (
+                CollectionFactsService,
             )
-            pc_enabled = await CollectionMetadataService(self.session).is_parent_child_enabled(
+            pc_enabled = await CollectionFactsService(self.session).is_parent_child_enabled(
                 provider, vector_db_name, collection_name
             )
         except Exception as e:
@@ -266,7 +266,8 @@ class QAConfigDefaultsService(BaseService):
             return None
         return (
             f"父块上下文注入已开启，但绑定的集合 '{collection_name}' 未声明父子切块"
-            f"（建表/入库未开启 enable_parent_child）。该集合数据缺少 chunk_level 字段值，"
+            f"（归属知识库未开启 parent_child_enabled，或为无归属的自建集合）。"
+            f"该集合数据缺少 chunk_level 字段值，"
             f"检索会按 chunk_level='child' 过滤导致 0 召回。"
             f"建议关闭父块上下文注入，或用父子切块策略重新入库后再开启。"
         )

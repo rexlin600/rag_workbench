@@ -21,7 +21,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.ai_config.models.llm_config import LLMConfig
-from foundation.domains.pipeline.models.collection_metadata import CollectionMetadata
 from foundation.domains.qa.schemas.chat.req.document_qa_req import (
     ConversationMessage,
     DocumentQARequest,
@@ -263,35 +262,42 @@ async def resolve_answer_target(
     unique_keys: dict[tuple[str, str, str], Any] = {}
     for ref in library_refs:
         unique_keys[(ref.provider or "", ref.db or "", ref.collection)] = ref
-    stmt = select(CollectionMetadata).where(CollectionMetadata.deleted_flag.is_(False))
-    rows = [
-        row
-        for row in (await session.execute(stmt)).scalars().all()
-        if (row.provider or "", row.vector_db_name or "", row.collection_name) in unique_keys
-    ]
+    # 登记表退役（阶段 4）：物理集合事实源 = KB manifest 归属 + 向量库实查
+    # （CollectionFactsService）；无 KB 归属的评测自建集合经实查判存在，
+    # 维度取远端，hybrid 按实例能力、parent_child=False。
+    from foundation.domains.pipeline.services.collection_facts_service import (
+        CollectionFactsService,
+    )
+
+    facts_by_key: dict[tuple[str, str, str], Any] = {}
+    for key in unique_keys:
+        facts = await CollectionFactsService(session).resolve(*key)
+        if facts.exists:
+            facts_by_key[key] = facts
     # 主集合：按请求顺序取第一个命中；其余（不同 collection 名）作为副集合并行召回
-    matched: dict[tuple[str, str, str], Any] = {
-        (row.provider or "", row.vector_db_name or "", row.collection_name): row for row in rows
-    }
-    missing = [ref for key, ref in unique_keys.items() if key not in matched]
+    missing = [ref for key, ref in unique_keys.items() if key not in facts_by_key]
     if missing:
         raise QaInvalidRequestError(
             "知识库不存在或已删除: "
             + ", ".join(ref.ref_key() for ref in missing)
         )
-    primary = next(matched[key] for key in unique_keys if key in matched)
+    primary_key = next(key for key in unique_keys if key in facts_by_key)
+    primary = facts_by_key[primary_key]
     secondary = [
-        row.collection_name
-        for key, row in matched.items()
-        if key != (primary.provider or "", primary.vector_db_name or "", primary.collection_name)
-        and row.collection_name != primary.collection_name
+        key[2]
+        for key in facts_by_key
+        if key != primary_key and key[2] != primary.collection_name
     ]
 
     # 预设 kb_filter 能力约束校验（不满足 → 422，运行时权威过滤）
     kb_filter = (preset or {}).get("kb_filter")
     if kb_filter:
         caps = await _collection_capabilities(session, primary, secondary)
-        _assert_kb_filter_satisfied(preset, kb_filter, caps, primary)
+        # 适配 kb_filter 断言的属性口径（id=KB 归属，无归属为 None）
+        primary_view = SimpleNamespace(
+            id=primary.kb_id, collection_name=primary.collection_name
+        )
+        _assert_kb_filter_satisfied(preset, kb_filter, caps, primary_view)
 
     # 检索覆盖：编排实时值 ← 模版四节（检索节 + 上下文节合并字段）← 评测快照
     retrieval_overrides: dict[str, Any] = {}
@@ -317,7 +323,7 @@ async def resolve_answer_target(
 
     if not primary.embedding_provider or not primary.embedding_model:
         raise QaConfigMissingError(
-            f"知识库 {primary.id} 缺少嵌入模型登记，无法构造检索请求"
+            f"集合 {primary.collection_name} 无嵌入模型来源（未归属任何知识库），无法构造检索请求"
         )
 
     return AnswerTarget(

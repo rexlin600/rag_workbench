@@ -1,6 +1,11 @@
 """
 集合资源管理服务层
 提供查询、详情、更新、删除功能
+
+阶段 4（kb_collection_metadata 退役）：集合事实源转为「向量库实查 + 知识域
+manifest」。create/delete 不再写登记表（远端建集合/删除 + 图谱联动清理保留）；
+get/list 的嵌入模型信息经 CollectionFactsService 从 KB 归属（manifest + 直配
+绑定）拼装，无归属集合保持向量库策略层原样。
 """
 import logging
 
@@ -14,8 +19,8 @@ from foundation.domains.pipeline.schemas.resp.collection_resp import (
     CollectionInfo,
     CollectionListResponse,
 )
-from foundation.domains.pipeline.services.collection_resource_service import (
-    CollectionMetadataService,
+from foundation.domains.pipeline.services.collection_facts_service import (
+    CollectionFactsService,
 )
 from foundation.engine.provider.vector.collection.factory import CollectionStrategyFactory
 
@@ -68,12 +73,7 @@ class CollectionService:
         return CollectionStrategyFactory.get_strategy(vector_db_name, config)
 
     async def create_collection(self, provider: str, vector_db_name: str, data: CollectionCreate) -> CollectionInfo:
-        """创建集合
-
-        建表与 enable_hybrid_search 落盘强一致：metadata 写入失败时回滚向量库侧的集合，
-        避免出现 "向量库带 sparse 字段但 metadata 记 hybrid=False" 的不一致（入库流程
-        会因此漏写稀疏向量，导致查询召回为零）。
-        """
+        """创建集合（仅向量库侧；集合能力位事实源为 KB manifest/实查，不再登记）"""
         strategy = await self._get_strategy(provider, vector_db_name)
         index_type = data.parameters.get('index_type') if data.parameters else None
 
@@ -84,39 +84,7 @@ class CollectionService:
             if field_def["name"] not in existing_names:
                 data.schema_fields.append(dict(field_def))
 
-        result = strategy.create_collection(data, index_type=index_type)
-
-        try:
-            # 无论是否开启 hybrid/parent-child，都登记 Collection 元数据。逻辑知识库
-            # 由该写路径自动建立并绑定主 Collection，避免新建集合只能等下次启动回填。
-            metadata_service = CollectionMetadataService(self.session)
-            await metadata_service.upsert_collection_metadata(
-                provider=provider,
-                vector_db_name=vector_db_name,
-                collection_name=data.name,
-                embedding_provider=data.embedding_provider or "",
-                embedding_model=data.embedding_model or "",
-                embedding_model_name=data.embedding_model,
-                dimension=data.dimension,
-                enable_hybrid_search=data.enable_hybrid_search,
-                enable_parent_child=data.enable_parent_child,
-            )
-        except Exception as e:
-            logger.error(
-                "[集合创建] Collection 元数据或逻辑知识库落盘失败，回滚已创建集合 provider=%s vdb=%s name=%s 错误=%s",
-                provider, vector_db_name, data.name, e,
-            )
-            try:
-                strategy.delete_collection(data.name)
-            except Exception as rollback_err:
-                logger.error(
-                    "[集合创建] 回滚 delete_collection 失败 provider=%s vdb=%s name=%s 错误=%s；请手动清理",
-                    provider, vector_db_name, data.name, rollback_err,
-                )
-            raise RuntimeError(
-                f"集合 '{data.name}' 元数据或知识库绑定写入失败已回滚: {e}"
-            ) from e
-        return result
+        return strategy.create_collection(data, index_type=index_type)
 
     async def list_collections(
         self,
@@ -149,8 +117,9 @@ class CollectionService:
             if removed:
                 result.pagination.total = max(0, result.pagination.total - removed)
 
-        metadata_service = CollectionMetadataService(self.session)
-        await metadata_service.attach_metadata_to_collections(result.items, provider, vector_db_name)
+        await CollectionFactsService(self.session).attach_embedding_usage(
+            result.items, provider, vector_db_name
+        )
 
         return result
 
@@ -162,29 +131,19 @@ class CollectionService:
         collection = strategy.get_collection(name)
 
         if collection:
-            metadata_service = CollectionMetadataService(self.session)
-            collection = await metadata_service.attach_metadata_to_collection(
-                collection, provider, vector_db_name
+            await CollectionFactsService(self.session).attach_embedding_usage(
+                [collection], provider, vector_db_name
             )
 
         return collection
 
     async def delete_collection(self, provider: str, vector_db_name: str, name: str) -> bool:
-        """删除集合"""
+        """删除集合（远端删除 + 图谱联动清理；登记表已退役无本地登记可删）"""
         strategy = await self._get_strategy(provider, vector_db_name)
 
         deleted = strategy.delete_collection(name)
 
         if deleted:
-            metadata_service = CollectionMetadataService(self.session)
-            try:
-                await metadata_service.delete_collection_metadata(provider, vector_db_name, name)
-            except Exception as e:
-                logger.warning(
-                    "删除 Collection metadata 失败, provider=%s, vdb=%s, name=%s, 错误=%s",
-                    provider, vector_db_name, name, e,
-                )
-
             # 图谱资产联动清理：清图 + 产物登记失效 + 抽取缓存失效
             try:
                 from foundation.domains.graph.services.build.cleanup import (

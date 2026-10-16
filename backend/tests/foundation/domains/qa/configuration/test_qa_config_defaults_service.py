@@ -20,12 +20,12 @@ _KB = {
 }
 
 
-def _patch_metadata(enabled: bool):
-    mock_meta = MagicMock()
-    mock_meta.is_parent_child_enabled = AsyncMock(return_value=enabled)
+def _patch_facts(enabled: bool):
+    mock_facts_svc = MagicMock()
+    mock_facts_svc.is_parent_child_enabled = AsyncMock(return_value=enabled)
     return patch(
-        "foundation.domains.pipeline.services.collection_resource_service.CollectionMetadataService",
-        return_value=mock_meta,
+        "foundation.domains.pipeline.services.collection_facts_service.CollectionFactsService",
+        return_value=mock_facts_svc,
     )
 
 
@@ -36,13 +36,13 @@ async def test_returns_none_when_parent_context_disabled():
 
 async def test_returns_none_when_collection_is_parent_child():
     retrieval = MagicMock(enable_parent_context=True)
-    with _patch_metadata(enabled=True):
+    with _patch_facts(enabled=True):
         assert await _make_service()._check_parent_context_warning(retrieval, _KB) is None
 
 
 async def test_warns_when_collection_not_parent_child():
     retrieval = MagicMock(enable_parent_context=True)
-    with _patch_metadata(enabled=False):
+    with _patch_facts(enabled=False):
         warning = await _make_service()._check_parent_context_warning(retrieval, _KB)
     assert warning is not None
     assert "knowledge_news" in warning
@@ -52,7 +52,7 @@ async def test_warns_when_collection_not_parent_child():
 async def test_returns_none_when_metadata_lookup_fails():
     retrieval = MagicMock(enable_parent_context=True)
     with patch(
-        "foundation.domains.pipeline.services.collection_resource_service.CollectionMetadataService",
+        "foundation.domains.pipeline.services.collection_facts_service.CollectionFactsService",
         side_effect=RuntimeError("boom"),
     ):
         assert await _make_service()._check_parent_context_warning(retrieval, _KB) is None

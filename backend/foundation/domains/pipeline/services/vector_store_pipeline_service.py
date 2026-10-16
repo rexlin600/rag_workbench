@@ -13,8 +13,8 @@ from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
-from foundation.domains.pipeline.services.collection_resource_service import (
-    SyncCollectionMetadataService,
+from foundation.domains.pipeline.services.collection_facts_service import (
+    resolve_ingest_hybrid_flag,
 )
 from foundation.engine.processing.structured import apply_field_map
 from foundation.engine.provider.vector.factory import VectorStoreStrategyFactory
@@ -107,16 +107,16 @@ class VectorStoreService:
         if is_parent_child:
             self._precheck_parent_child(strategy, collection_name)
 
-        # 在入库前读取 collection_metadata 中的混合检索开关；建表时已写入
-        metadata_service = SyncCollectionMetadataService(db) if db is not None else None
+        # 入库前判定稀疏写入开关（登记表退役后：KB 归属读 hybrid_enabled、
+        # 无归属按向量库实例能力；策略插入侧按集合 schema 自守卫）
         enable_hybrid_search = False
-        if metadata_service is not None:
+        if db is not None:
             try:
-                enable_hybrid_search = metadata_service.is_hybrid_enabled(
-                    provider, vector_db_name, collection_name
+                enable_hybrid_search = resolve_ingest_hybrid_flag(
+                    db, provider, vector_db_name, collection_name
                 )
             except Exception as e:
-                self.logger.warning("读取 enable_hybrid_search 失败，按 False 处理, 错误=%s", e)
+                self.logger.warning("解析 enable_hybrid_search 失败，按 False 处理, 错误=%s", e)
 
         stored_count = 0
         failed_count = 0
@@ -163,28 +163,6 @@ class VectorStoreService:
                 strategy.flush(collection_name)
             except Exception as flush_error:
                 self.logger.warning("刷新数据失败（不影响已插入的数据）, 错误=%s", str(flush_error))
-
-            try:
-                embedding_info = metadata.get("embedding", {})
-                provider_code = embedding_info.get("provider_code")
-                embedding_model = embedding_info.get("embedding_model")
-                embedding_model_name = embedding_info.get("embedding_model_name")
-
-                if provider_code and embedding_model and metadata_service is not None:
-                    metadata_service.upsert_collection_metadata(
-                        provider=provider,
-                        vector_db_name=vector_db_name,
-                        collection_name=collection_name,
-                        embedding_provider=provider_code,
-                        embedding_model=embedding_model,
-                        embedding_model_name=embedding_model_name,
-                        dimension=dimension,
-                        enable_parent_child=True if is_parent_child else None,
-                    )
-            except Exception as meta_error:
-                self.logger.warning(
-                    "更新 Collection metadata 失败（不影响已存储的数据）, 错误=%s", str(meta_error)
-                )
 
         end_time = time.time()
         duration = round(end_time - start_time, 2)
@@ -296,15 +274,14 @@ class VectorStoreService:
         if is_parent_child:
             self._precheck_parent_child(strategy, collection_name)
 
-        metadata_service = SyncCollectionMetadataService(db) if db is not None else None
         enable_hybrid_search = False
-        if metadata_service is not None:
+        if db is not None:
             try:
-                enable_hybrid_search = metadata_service.is_hybrid_enabled(
-                    provider, vector_db_name, collection_name
+                enable_hybrid_search = resolve_ingest_hybrid_flag(
+                    db, provider, vector_db_name, collection_name
                 )
             except Exception as e:
-                self.logger.warning("读取 enable_hybrid_search 失败，按 False 处理, 错误=%s", e)
+                self.logger.warning("解析 enable_hybrid_search 失败，按 False 处理, 错误=%s", e)
 
         stored_count = 0
         failed_count = 0
@@ -376,26 +353,6 @@ class VectorStoreService:
                 strategy.flush(collection_name)
             except Exception as flush_error:
                 self.logger.warning("刷新数据失败, 错误=%s", str(flush_error))
-
-            try:
-                embedding_info = metadata.get("embedding", {})
-                provider_code = embedding_info.get("provider_code")
-                embedding_model = embedding_info.get("embedding_model")
-                embedding_model_name = embedding_info.get("embedding_model_name")
-
-                if provider_code and embedding_model and metadata_service is not None:
-                    metadata_service.upsert_collection_metadata(
-                        provider=provider,
-                        vector_db_name=vector_db_name,
-                        collection_name=collection_name,
-                        embedding_provider=provider_code,
-                        embedding_model=embedding_model,
-                        embedding_model_name=embedding_model_name,
-                        dimension=dimension,
-                        enable_parent_child=True if is_parent_child else None,
-                    )
-            except Exception as meta_error:
-                self.logger.warning("更新 Collection metadata 失败, 错误=%s", str(meta_error))
 
         yield {
             "type": "done",

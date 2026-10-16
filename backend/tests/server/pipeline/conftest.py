@@ -13,7 +13,6 @@ from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
-from foundation.domains.pipeline.models.collection_metadata import CollectionMetadata
 from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
 from foundation.infra.database import get_session
 from server.bootstrap.errors import register_exception_handlers
@@ -40,7 +39,6 @@ def _bigint_sqlite(type_, compiler, **kw):
 _TABLES = [
     JobRow.__table__,
     VectorDatabase.__table__,
-    CollectionMetadata.__table__,
 ]
 
 
@@ -118,9 +116,6 @@ def bound_kb(sync_db):
             graph_namespace=f"kb_{kb.id}",
         )
     )
-    meta = CollectionMetadata(provider="milvus", vector_db_name="Milvus",
-                              collection_name="lib1", dimension=1024)
-    sync_db.add(meta)
     sync_db.commit()
     return kb.id
 

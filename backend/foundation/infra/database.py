@@ -913,7 +913,7 @@ async def _init_schema(is_pg: bool) -> None:
                     degraded.append("RuntimeProfile 下线")
                     logger.warning("[数据库] RuntimeProfile 三表下线失败 错误=%s", e)
                 # 死表清理（数据模型精简报告 · 7 表压缩 + 阶段 2 目录表退役 +
-                # 阶段 3 产物登记退役）：
+                # 阶段 3 产物登记退役 + 阶段 4 集合登记退役）：
                 # 直配六表收敛进 knowledge_base_configs、领域任务四表收敛进
                 # knowledge_operations、collections/stage_runs/artifacts/
                 # storage_objects/index_states 转宿主表 JSONB
@@ -924,7 +924,10 @@ async def _init_schema(is_pg: bool) -> None:
                 # ChunkStrategyFactory 的 catalog），运行时数据无消费方，直接 DROP；
                 # kb_pipeline_artifacts 产物登记表退役——中间产物元数据收敛为
                 # document_processing_attempts.trace JSONB 与 GRAPH_DIR 产物文件
-                # （studio_pipeline_artifacts 更名发生在同段之前，DROP 按新名命中）。
+                # （studio_pipeline_artifacts 更名发生在同段之前，DROP 按新名命中）；
+                # kb_collection_metadata 集合登记表退役——物理集合事实源转为
+                # 向量库实查 + 激活修订 collection_manifest（阶段 4，
+                # studio_collection_metadata 更名段在前，DROP 按新名命中）。
                 try:
                     await conn.execute(text("SAVEPOINT drop_dead_tables"))
                     for _dead in (
@@ -948,6 +951,7 @@ async def _init_schema(is_pg: bool) -> None:
                         "kb_document_loaders",
                         "kb_chunking_strategies",
                         "kb_pipeline_artifacts",
+                        "kb_collection_metadata",
                     ):
                         await conn.execute(
                             text(f"DROP TABLE IF EXISTS public.{_dead} CASCADE")

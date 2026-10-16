@@ -16,7 +16,6 @@ from sqlmodel import SQLModel
 from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
 from foundation.domains.ai_config.models.file_storage import FileStorage
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
-from foundation.domains.pipeline.models.collection_metadata import CollectionMetadata
 from foundation.domains.pipeline.models.kb_config import KnowledgeBaseConfig
 from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
 from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
@@ -24,13 +23,6 @@ from foundation.domains.pipeline.services.kb_collection_provisioning_service imp
     KBCollectionProvisioningService,
     KBProvisioningError,
 )
-
-try:  # 桥接链（collection_resource_service → knowledge_base_service）并行重构窗口
-    import foundation.domains.pipeline.services.collection_resource_service  # noqa: F401
-
-    BRIDGE_IMPORTABLE = True
-except Exception:
-    BRIDGE_IMPORTABLE = False
 
 pytestmark = pytest.mark.asyncio
 
@@ -56,7 +48,6 @@ async def session():
                     FileStorage.__table__,
                     EmbeddingConfig.__table__,
                     VectorDatabase.__table__,
-                    CollectionMetadata.__table__,
                     KnowledgeBase.__table__,
                     KnowledgeBaseConfig.__table__,
                     KnowledgeIndexRevision.__table__,
@@ -157,18 +148,6 @@ async def test_lazy_create_then_idempotent(session, created_kb, engine_calls):
     entry2 = await svc.ensure_primary_collection(kb_id)
     assert entry2 == entry
     assert len(engine_calls) == 1
-
-    # 过渡桥接：kb_collection_metadata 行登记（桥接链可导入时）
-    if BRIDGE_IMPORTABLE:
-        meta = (
-            await session.execute(
-                select(CollectionMetadata).where(
-                    CollectionMetadata.collection_name == f"kb_{kb_id}_r1_primary"
-                )
-            )
-        ).scalar_one_or_none()
-        assert meta is not None, "过渡桥接：旧读路径依赖 metadata"
-        assert meta.dimension == 1024
 
     # 直配物理名是派生 Collection：不按旧口径自动回填同名知识库（无孤儿 KB）
     kbs = (

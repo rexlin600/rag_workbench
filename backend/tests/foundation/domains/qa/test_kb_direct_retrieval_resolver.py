@@ -13,7 +13,6 @@ from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
 from foundation.domains.ai_config.models.graph_store import GraphStore
 from foundation.domains.ai_config.models.llm_config import LLMConfig
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
-from foundation.domains.pipeline.models.collection_metadata import CollectionMetadata
 from foundation.domains.pipeline.models.kb_config import KnowledgeBaseConfig
 from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
 from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
@@ -47,7 +46,6 @@ async def session():
                     LLMConfig.__table__,
                     GraphStore.__table__,
                     VectorDatabase.__table__,
-                    CollectionMetadata.__table__,
                     KnowledgeBase.__table__,
                     KnowledgeBaseConfig.__table__,
                     KnowledgeIndexRevision.__table__,

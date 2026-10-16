@@ -6,8 +6,8 @@
 - 物理 Collection 事实落在修订 ``collection_manifest`` JSONB（原
   ``knowledge_base_collections`` 行表已退役）：role=primary 条目即主集合，
   整体赋新值保证变更可见性；
-- 过渡桥接：懒建成功后仍同步登记 ``kb_collection_metadata``（旧 QA 读
-  路径，Phase 4 移除）。
+- 阶段 4 起 ``kb_collection_metadata`` 登记桥接移除：集合能力位/维度/
+  嵌入事实源为 manifest + 向量库实查（collection_facts_service）。
 """
 
 from __future__ import annotations
@@ -133,9 +133,6 @@ class KBCollectionProvisioningService:
                 f"向量库侧创建 Collection 失败（{vector_db.vector_db_name}/{physical_name}）：{e}"
             ) from e
 
-        # 桥接：登记 studio_collection_metadata（旧 QA 读路径，Phase 4 移除）
-        await self._bridge_write_metadata(vector_db, request, dimension)
-
         # manifest 条目：append/翻新 role=primary（JSONB 整体赋新值）
         entry: dict[str, Any] = {
             "role": "primary",
@@ -162,36 +159,6 @@ class KBCollectionProvisioningService:
             dimension, cfg.distance_metric,
         )
         return entry
-
-    async def _bridge_write_metadata(
-        self, vector_db: VectorDatabase, request: CollectionCreate, dimension: int
-    ) -> None:
-        """过渡桥接：同步 upsert kb_collection_metadata（旧 QA 读路径）。
-
-        桥接模块（collection_resource_service → knowledge_base_service）
-        处于并行重构窗口、暂不可导入时降级跳过（记 warning），不阻断
-        manifest 主链；窗口结束后自动恢复桥接写。
-        """
-        try:
-            from foundation.domains.pipeline.services.collection_resource_service import (
-                CollectionMetadataService,
-            )
-        except ImportError as exc:
-            logger.warning(
-                "[直配] kb_collection_metadata 桥接暂不可用（旧链路重构中）：%s", exc
-            )
-            return
-        await CollectionMetadataService(self.session).upsert_collection_metadata(
-            provider=vector_db.provider,
-            vector_db_name=vector_db.vector_db_name,
-            collection_name=request.name,
-            embedding_provider=request.embedding_provider or "",
-            embedding_model=request.embedding_model or "",
-            embedding_model_name=request.embedding_model,
-            dimension=dimension,
-            enable_hybrid_search=request.enable_hybrid_search,
-            enable_parent_child=request.enable_parent_child,
-        )
 
     async def activate_revision(self, kb_id: int, revision_id: int) -> KnowledgeIndexRevision:
         """激活修订：唯一 active（部分唯一索引兜底）+ 回填 kb.active_index_revision_id。"""

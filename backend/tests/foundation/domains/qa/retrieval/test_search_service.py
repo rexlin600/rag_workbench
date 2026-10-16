@@ -1528,8 +1528,8 @@ class TestSearchServiceParentChild:
             _make_vector_result_item("child", 0.88, custom_fields={"chunk_level": "child"}),
         ])
         mock_session = AM()
-        mock_meta_svc = AM()
-        mock_meta_svc.is_parent_child_enabled = AM(return_value=True)
+        mock_facts_svc = AM()
+        mock_facts_svc.is_parent_child_enabled = AM(return_value=True)
 
         with (
             patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingConfigCRUDService",
@@ -1537,8 +1537,8 @@ class TestSearchServiceParentChild:
             patch("foundation.domains.qa.services.retrieval.search_service.VectorDatabaseCRUDService",
                   return_value=AM(get_by_provider_and_name=AM(return_value=None))),
             patch(
-                "foundation.domains.pipeline.services.collection_resource_service.CollectionMetadataService",
-                return_value=mock_meta_svc,
+                "foundation.domains.pipeline.services.collection_facts_service.CollectionFactsService",
+                return_value=mock_facts_svc,
             ),
             patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),
@@ -1568,8 +1568,8 @@ class TestSearchServiceParentChild:
             _make_vector_result_item("child", 0.88, custom_fields={"chunk_level": "child"}),
         ])
         mock_session = AM()
-        mock_meta_svc = AM()
-        mock_meta_svc.is_parent_child_enabled = AM(return_value=False)
+        mock_facts_svc = AM()
+        mock_facts_svc.is_parent_child_enabled = AM(return_value=False)
 
         with (
             patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingConfigCRUDService",
@@ -1577,8 +1577,8 @@ class TestSearchServiceParentChild:
             patch("foundation.domains.qa.services.retrieval.search_service.VectorDatabaseCRUDService",
                   return_value=AM(get_by_provider_and_name=AM(return_value=None))),
             patch(
-                "foundation.domains.pipeline.services.collection_resource_service.CollectionMetadataService",
-                return_value=mock_meta_svc,
+                "foundation.domains.pipeline.services.collection_facts_service.CollectionFactsService",
+                return_value=mock_facts_svc,
             ),
             patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
                   return_value=MagicMock()),

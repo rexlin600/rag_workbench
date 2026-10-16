@@ -69,11 +69,13 @@ def test_all_orm_tables_follow_id_and_audit_contract():
 
     contracts = _standard_table_contracts()
 
-    # 33 = 36（7 表压缩基线）− 2（阶段 2 目录表退役：kb_document_loaders /
+    # 32 = 36（7 表压缩基线）− 2（阶段 2 目录表退役：kb_document_loaders /
     # kb_chunking_strategies 转 LoaderFactory / ChunkStrategyFactory 代码目录）
     # − 1（阶段 3 产物登记退役：kb_pipeline_artifacts 收敛为 attempt.trace
     # JSONB 与 GRAPH_DIR 产物文件）
-    assert len(contracts) == 33
+    # − 1（阶段 4 集合登记退役：kb_collection_metadata 事实源转为向量库实查
+    # + 激活修订 collection_manifest）
+    assert len(contracts) == 32
     for _, table in contracts:
         assert tuple(column.name for column in table.primary_key.columns) == ("id",)
         assert {

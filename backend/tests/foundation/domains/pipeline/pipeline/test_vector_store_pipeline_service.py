@@ -181,13 +181,9 @@ class TestStoreVectors:
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db), \
              patch("foundation.domains.pipeline.services.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
-             patch("foundation.domains.pipeline.services.vector_store_pipeline_service.SyncCollectionMetadataService") as mock_meta_svc, \
+             patch("foundation.domains.pipeline.services.vector_store_pipeline_service.resolve_ingest_hybrid_flag", return_value=False), \
              patch("foundation.domains.pipeline.services.vector_store_pipeline_service.write_jsonl_file"):
             mock_factory.get_strategy.return_value = mock_strategy
-            meta_instance = MagicMock()
-            meta_instance.is_hybrid_enabled.return_value = False
-            meta_instance.upsert_collection_metadata.return_value = None
-            mock_meta_svc.return_value = meta_instance
 
             svc = VectorStoreService(embed_dir=tmp_path, log_dir=tmp_path)
             result = svc.store_vectors(
@@ -240,13 +236,9 @@ class TestStoreVectors:
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=_make_vector_db()), \
              patch("foundation.domains.pipeline.services.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
-             patch("foundation.domains.pipeline.services.vector_store_pipeline_service.SyncCollectionMetadataService") as mock_meta_svc, \
+             patch("foundation.domains.pipeline.services.vector_store_pipeline_service.resolve_ingest_hybrid_flag", return_value=False), \
              patch("foundation.domains.pipeline.services.vector_store_pipeline_service.write_jsonl_file"):
             mock_factory.get_strategy.return_value = mock_strategy
-            meta_instance = MagicMock()
-            meta_instance.is_hybrid_enabled.return_value = False
-            meta_instance.upsert_collection_metadata.return_value = None
-            mock_meta_svc.return_value = meta_instance
 
             svc = VectorStoreService(embed_dir=tmp_path, log_dir=tmp_path)
             svc.store_vectors(
@@ -342,13 +334,9 @@ class TestStoreVectorsStream:
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db), \
              patch("foundation.domains.pipeline.services.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
-             patch("foundation.domains.pipeline.services.vector_store_pipeline_service.SyncCollectionMetadataService") as mock_meta_svc, \
+             patch("foundation.domains.pipeline.services.vector_store_pipeline_service.resolve_ingest_hybrid_flag", return_value=False), \
              patch("foundation.domains.pipeline.services.vector_store_pipeline_service.write_jsonl_file"):
             mock_factory.get_strategy.return_value = mock_strategy
-            meta_instance = MagicMock()
-            meta_instance.is_hybrid_enabled.return_value = False
-            meta_instance.upsert_collection_metadata.return_value = None
-            mock_meta_svc.return_value = meta_instance
 
             svc = VectorStoreService(embed_dir=tmp_path, log_dir=tmp_path)
             events = list(svc.store_vectors_stream(
@@ -382,13 +370,9 @@ class TestStoreVectorsStream:
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db), \
              patch("foundation.domains.pipeline.services.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
-             patch("foundation.domains.pipeline.services.vector_store_pipeline_service.SyncCollectionMetadataService") as mock_meta_svc, \
+             patch("foundation.domains.pipeline.services.vector_store_pipeline_service.resolve_ingest_hybrid_flag", return_value=False), \
              patch("foundation.domains.pipeline.services.vector_store_pipeline_service.write_jsonl_file"):
             mock_factory.get_strategy.return_value = mock_strategy
-            meta_instance = MagicMock()
-            meta_instance.is_hybrid_enabled.return_value = False
-            meta_instance.upsert_collection_metadata.return_value = None
-            mock_meta_svc.return_value = meta_instance
 
             svc = VectorStoreService(embed_dir=tmp_path, log_dir=tmp_path)
             events = list(svc.store_vectors_stream(
@@ -466,12 +450,9 @@ class TestStoreVectorsEdgeCases:
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db), \
              patch("foundation.domains.pipeline.services.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
-             patch("foundation.domains.pipeline.services.vector_store_pipeline_service.SyncCollectionMetadataService") as mock_meta_svc, \
+             patch("foundation.domains.pipeline.services.vector_store_pipeline_service.resolve_ingest_hybrid_flag", return_value=False), \
              patch("foundation.domains.pipeline.services.vector_store_pipeline_service.write_jsonl_file"):
             mock_factory.get_strategy.return_value = mock_strategy
-            meta_instance = MagicMock()
-            meta_instance.is_hybrid_enabled.return_value = False
-            mock_meta_svc.return_value = meta_instance
 
             svc = VectorStoreService(embed_dir=tmp_path, log_dir=tmp_path)
             result = svc.store_vectors(
@@ -502,13 +483,9 @@ class TestStoreVectorsEdgeCases:
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db), \
              patch("foundation.domains.pipeline.services.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
-             patch("foundation.domains.pipeline.services.vector_store_pipeline_service.SyncCollectionMetadataService") as mock_meta_svc, \
+             patch("foundation.domains.pipeline.services.vector_store_pipeline_service.resolve_ingest_hybrid_flag", return_value=False), \
              patch("foundation.domains.pipeline.services.vector_store_pipeline_service.write_jsonl_file"):
             mock_factory.get_strategy.return_value = mock_strategy
-            meta_instance = MagicMock()
-            meta_instance.is_hybrid_enabled.return_value = False
-            meta_instance.upsert_collection_metadata.return_value = None
-            mock_meta_svc.return_value = meta_instance
 
             svc = VectorStoreService(embed_dir=tmp_path, log_dir=tmp_path)
             result = svc.store_vectors(
@@ -642,11 +619,8 @@ class TestStoreVectorsStreamEdgeCases:
 
         with patch.object(VectorStoreService, "_get_vector_database", return_value=vector_db), \
              patch("foundation.domains.pipeline.services.vector_store_pipeline_service.VectorStoreStrategyFactory") as mock_factory, \
-             patch("foundation.domains.pipeline.services.vector_store_pipeline_service.SyncCollectionMetadataService") as mock_meta_svc:
+             patch("foundation.domains.pipeline.services.vector_store_pipeline_service.resolve_ingest_hybrid_flag", return_value=False):
             mock_factory.get_strategy.return_value = mock_strategy
-            meta_instance = MagicMock()
-            meta_instance.is_hybrid_enabled.return_value = False
-            mock_meta_svc.return_value = meta_instance
 
             svc = VectorStoreService(embed_dir=tmp_path, log_dir=tmp_path)
             events = list(svc.store_vectors_stream(

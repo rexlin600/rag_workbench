@@ -8,12 +8,10 @@ storage_objects/index_states 转为宿主表 JSONB。
 ChunkStrategyFactory 的 catalog），无 ORM 模型。
 阶段 3（产物登记退役）：kb_pipeline_artifacts 下线——中间产物元数据收敛为
 document_processing_attempts.trace JSONB 与 GRAPH_DIR 产物文件。
+阶段 4（集合登记退役）：kb_collection_metadata 下线——物理集合事实源转为
+向量库实查 + 激活修订 collection_manifest（collection_facts_service）。
 """
 
-from foundation.domains.pipeline.models.collection_metadata import (
-    CollectionMetadata,
-    CollectionMetadataBase,
-)
 from foundation.domains.pipeline.models.document_processing import (
     DocumentProcessingAttempt,
 )
@@ -31,8 +29,6 @@ from foundation.domains.pipeline.models.knowledge_document import (
 from foundation.domains.pipeline.models.pipeline_job import PipelineJob
 
 __all__ = [
-    'CollectionMetadata',
-    'CollectionMetadataBase',
     'DocumentProcessingAttempt',
     'DocumentVersion',
     'KnowledgeBase',

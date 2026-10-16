@@ -1,14 +1,13 @@
 """
-测试集合管理服务
+测试集合管理服务（阶段 4：kb_collection_metadata 登记退役后口径）
 
 验证场景：
-- create_collection 调用策略并返回 CollectionInfo
-- create_collection 启用混合检索时写入 metadata
-- create_collection 写入 metadata 失败时回滚并抛出 RuntimeError
-- list_collections 返回 CollectionListResponse 并附加 metadata
-- get_collection 返回 CollectionInfo 并附加 metadata
+- create_collection 调用策略并返回 CollectionInfo（不再写登记表）
+- create_collection 固定补父子切块可空字段
+- list_collections 返回 CollectionListResponse 并附加 KB 归属嵌入信息
+- get_collection 返回 CollectionInfo 并附加嵌入信息
 - get_collection 不存在时返回 None
-- delete_collection 调用策略并删除 metadata
+- delete_collection 调用策略并触发图谱联动清理
 - _get_strategy 向量库不存在时抛出 ValueError
 - _get_strategy 向量库未启用时抛出 ValueError
 """
@@ -100,9 +99,7 @@ class TestCreateCollection:
             CollectionService,
         )
 
-        mock_metadata_svc = AsyncMock()
-        with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)), \
-             patch("foundation.domains.pipeline.services.collection_pipeline_service.CollectionMetadataService", return_value=mock_metadata_svc):
+        with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)):
             await CollectionService(session=AsyncMock()).create_collection("Milvus", "Milvus", req)
 
         fields = {field["name"]: field for field in req.schema_fields}
@@ -112,80 +109,26 @@ class TestCreateCollection:
         assert fields["child_end"] == {"name": "child_end", "type": "int64", "nullable": True}
 
     @pytest.mark.asyncio
-    async def test_create_collection_returns_collection_info(self):
-        collection_info = _make_collection_info()
-        req = _make_collection_create_request(enable_hybrid=False)
-
-        from foundation.domains.pipeline.services.collection_pipeline_service import (
-            CollectionService,
-        )
-
-        mock_strategy = MagicMock()
-        mock_strategy.create_collection.return_value = collection_info
-
-        mock_metadata_svc = AsyncMock()
-        with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)), \
-             patch("foundation.domains.pipeline.services.collection_pipeline_service.CollectionMetadataService", return_value=mock_metadata_svc):
-            svc = CollectionService(session=AsyncMock())
-            result = await svc.create_collection("Milvus", "Milvus", req)
-
-        assert result is collection_info
-        mock_metadata_svc.upsert_collection_metadata.assert_awaited_once()
-
-    @pytest.mark.asyncio
-    async def test_create_collection_writes_metadata_and_binding_when_enabled(self):
+    async def test_create_collection_returns_collection_info_without_registry(self):
+        """阶段 4：create 仅建远端集合，不再登记 kb_collection_metadata。"""
         collection_info = _make_collection_info()
         req = _make_collection_create_request(enable_hybrid=True)
 
         mock_strategy = MagicMock()
         mock_strategy.create_collection.return_value = collection_info
 
-        mock_metadata_svc = AsyncMock()
-
         from foundation.domains.pipeline.services.collection_pipeline_service import (
             CollectionService,
         )
 
-        with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)), \
-             patch("foundation.domains.pipeline.services.collection_pipeline_service.CollectionMetadataService", return_value=mock_metadata_svc):
+        with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)):
             svc = CollectionService(session=AsyncMock())
-            await svc.create_collection("Milvus", "Milvus", req)
+            result = await svc.create_collection("Milvus", "Milvus", req)
 
-        mock_metadata_svc.upsert_collection_metadata.assert_awaited_once_with(
-            provider="Milvus",
-            vector_db_name="Milvus",
-            collection_name="test_col",
-            embedding_provider="Alibaba",
-            embedding_model="text-embedding-v4",
-            embedding_model_name="text-embedding-v4",
-            dimension=1536,
-            enable_hybrid_search=True,
-            enable_parent_child=False,
-        )
-
-    @pytest.mark.asyncio
-    async def test_create_collection_rollback_on_metadata_failure(self):
-        collection_info = _make_collection_info("rollback_col")
-        req = _make_collection_create_request(name="rollback_col", enable_hybrid=True)
-
-        mock_strategy = MagicMock()
-        mock_strategy.create_collection.return_value = collection_info
-        mock_strategy.delete_collection.return_value = True
-
-        mock_metadata_svc = AsyncMock()
-        mock_metadata_svc.upsert_collection_metadata.side_effect = RuntimeError("db write failed")
-
-        from foundation.domains.pipeline.services.collection_pipeline_service import (
-            CollectionService,
-        )
-
-        with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)), \
-             patch("foundation.domains.pipeline.services.collection_pipeline_service.CollectionMetadataService", return_value=mock_metadata_svc):
-            svc = CollectionService(session=AsyncMock())
-            with pytest.raises(RuntimeError, match="元数据或知识库绑定写入失败已回滚"):
-                await svc.create_collection("Milvus", "Milvus", req)
-
-        mock_strategy.delete_collection.assert_called_once_with("rollback_col")
+        assert result is collection_info
+        mock_strategy.create_collection.assert_called_once()
+        # 无登记写：会话不再收到 flush/add 的登记调用链（事实源=远端+manifest）
+        svc.session.add.assert_not_called()
 
 
 class TestListCollections:
@@ -197,36 +140,33 @@ class TestListCollections:
         mock_strategy = MagicMock()
         mock_strategy.list_collections.return_value = response
 
-        mock_metadata_svc = AsyncMock()
-        mock_metadata_svc.attach_metadata_to_collections.return_value = None
-
+        mock_facts_svc = AsyncMock()
         from foundation.domains.pipeline.services.collection_pipeline_service import (
             CollectionService,
         )
 
         with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)), \
-             patch("foundation.domains.pipeline.services.collection_pipeline_service.CollectionMetadataService", return_value=mock_metadata_svc):
+             patch("foundation.domains.pipeline.services.collection_pipeline_service.CollectionFactsService", return_value=mock_facts_svc):
             svc = CollectionService(session=AsyncMock())
             result = await svc.list_collections("Milvus", "Milvus", page=1, page_size=20)
 
         assert result is response
         mock_strategy.list_collections.assert_called_once_with(1, 20, include_stats=False)
-        mock_metadata_svc.attach_metadata_to_collections.assert_called_once()
+        mock_facts_svc.attach_embedding_usage.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_list_collections_forwards_include_stats(self):
         response = _make_collection_list_response(items=[])
         mock_strategy = MagicMock()
         mock_strategy.list_collections.return_value = response
-        mock_metadata_svc = AsyncMock()
-        mock_metadata_svc.attach_metadata_to_collections.return_value = None
+        mock_facts_svc = AsyncMock()
 
         from foundation.domains.pipeline.services.collection_pipeline_service import (
             CollectionService,
         )
 
         with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)), \
-             patch("foundation.domains.pipeline.services.collection_pipeline_service.CollectionMetadataService", return_value=mock_metadata_svc):
+             patch("foundation.domains.pipeline.services.collection_pipeline_service.CollectionFactsService", return_value=mock_facts_svc):
             svc = CollectionService(session=AsyncMock())
             await svc.list_collections("Milvus", "Milvus", page=1, page_size=20, include_stats=True)
 
@@ -241,19 +181,19 @@ class TestGetCollection:
         mock_strategy = MagicMock()
         mock_strategy.get_collection.return_value = collection_info
 
-        mock_metadata_svc = AsyncMock()
-        mock_metadata_svc.attach_metadata_to_collection.return_value = collection_info
+        mock_facts_svc = AsyncMock()
 
         from foundation.domains.pipeline.services.collection_pipeline_service import (
             CollectionService,
         )
 
         with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)), \
-             patch("foundation.domains.pipeline.services.collection_pipeline_service.CollectionMetadataService", return_value=mock_metadata_svc):
+             patch("foundation.domains.pipeline.services.collection_pipeline_service.CollectionFactsService", return_value=mock_facts_svc):
             svc = CollectionService(session=AsyncMock())
             result = await svc.get_collection("Milvus", "Milvus", "target_col")
 
         assert result is collection_info
+        mock_facts_svc.attach_embedding_usage.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_get_collection_returns_none_when_not_found(self):
@@ -273,24 +213,36 @@ class TestGetCollection:
 
 class TestDeleteCollection:
     @pytest.mark.asyncio
-    async def test_delete_collection_returns_true_and_deletes_metadata(self):
+    async def test_delete_collection_returns_true_and_cleans_graph(self):
         mock_strategy = MagicMock()
         mock_strategy.delete_collection.return_value = True
-
-        mock_metadata_svc = AsyncMock()
-        mock_metadata_svc.delete_collection_metadata.return_value = True
 
         from foundation.domains.pipeline.services.collection_pipeline_service import (
             CollectionService,
         )
 
         with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)), \
-             patch("foundation.domains.pipeline.services.collection_pipeline_service.CollectionMetadataService", return_value=mock_metadata_svc):
+             patch("foundation.domains.graph.services.build.cleanup.cleanup_graph_for_collection", new=AsyncMock(return_value={"graph_cleared": 0, "artifacts_deleted": 0})):
             svc = CollectionService(session=AsyncMock())
             result = await svc.delete_collection("Milvus", "Milvus", "col_to_delete")
 
         assert result is True
-        mock_metadata_svc.delete_collection_metadata.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_delete_collection_graph_cleanup_failure_does_not_raise(self):
+        mock_strategy = MagicMock()
+        mock_strategy.delete_collection.return_value = True
+
+        from foundation.domains.pipeline.services.collection_pipeline_service import (
+            CollectionService,
+        )
+
+        with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)), \
+             patch("foundation.domains.graph.services.build.cleanup.cleanup_graph_for_collection", new=AsyncMock(side_effect=RuntimeError("graph down"))):
+            svc = CollectionService(session=AsyncMock())
+            result = await svc.delete_collection("Milvus", "Milvus", "col_with_graph_fail")
+
+        assert result is True
 
     @pytest.mark.asyncio
     async def test_delete_collection_returns_false_when_not_deleted(self):
@@ -306,25 +258,6 @@ class TestDeleteCollection:
             result = await svc.delete_collection("Milvus", "Milvus", "nonexistent_col")
 
         assert result is False
-
-    @pytest.mark.asyncio
-    async def test_delete_collection_metadata_failure_does_not_raise(self):
-        mock_strategy = MagicMock()
-        mock_strategy.delete_collection.return_value = True
-
-        mock_metadata_svc = AsyncMock()
-        mock_metadata_svc.delete_collection_metadata.side_effect = RuntimeError("metadata db error")
-
-        from foundation.domains.pipeline.services.collection_pipeline_service import (
-            CollectionService,
-        )
-
-        with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)), \
-             patch("foundation.domains.pipeline.services.collection_pipeline_service.CollectionMetadataService", return_value=mock_metadata_svc):
-            svc = CollectionService(session=AsyncMock())
-            result = await svc.delete_collection("Milvus", "Milvus", "col_with_meta_fail")
-
-        assert result is True
 
 
 class TestGetStrategyParametersParsing:
@@ -383,33 +316,6 @@ class TestGetStrategyParametersParsing:
         assert result is mock_strategy
 
 
-class TestCreateCollectionRollbackFailure:
-    @pytest.mark.asyncio
-    async def test_create_collection_rollback_delete_fails_still_raises(self):
-        collection_info = _make_collection_info("rollback_fail_col")
-        req = _make_collection_create_request(name="rollback_fail_col", enable_hybrid=True)
-
-        mock_strategy = MagicMock()
-        mock_strategy.create_collection.return_value = collection_info
-        mock_strategy.delete_collection.side_effect = RuntimeError("cannot delete")
-
-        mock_metadata_svc = AsyncMock()
-        mock_metadata_svc.upsert_collection_metadata.side_effect = RuntimeError("metadata write failed")
-
-        from foundation.domains.pipeline.services.collection_pipeline_service import (
-            CollectionService,
-        )
-
-        with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=mock_strategy)), \
-             patch("foundation.domains.pipeline.services.collection_pipeline_service.CollectionMetadataService",
-                   return_value=mock_metadata_svc):
-            svc = CollectionService(session=AsyncMock())
-            with pytest.raises(RuntimeError, match="元数据或知识库绑定写入失败已回滚"):
-                await svc.create_collection("Milvus", "Milvus", req)
-
-        mock_strategy.delete_collection.assert_called_once_with("rollback_fail_col")
-
-
 class TestListCollectionsGraphDerivedFilter:
     """知识库选择场景：exclude_graph_derived 剔除 {graph_id}_graphrag 摘要集合。
 
@@ -435,13 +341,13 @@ class TestListCollectionsGraphDerivedFilter:
             _make_collection_info("story_fanren"),
         ]
         strategy = self._make_strategy(items, total=3)
-        metadata_svc = AsyncMock()
+        facts_svc = AsyncMock()
 
         with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=strategy)), \
              patch(
                  "foundation.domains.pipeline.services.collection_pipeline_service"
-                 ".CollectionMetadataService",
-                 return_value=metadata_svc,
+                 ".CollectionFactsService",
+                 return_value=facts_svc,
              ):
             result = await CollectionService(session=AsyncMock()).list_collections(
                 "Milvus", "Milvus", exclude_graph_derived=True
@@ -461,13 +367,13 @@ class TestListCollectionsGraphDerivedFilter:
             _make_collection_info("knowledge_news_graphrag"),
         ]
         strategy = self._make_strategy(items, total=2)
-        metadata_svc = AsyncMock()
+        facts_svc = AsyncMock()
 
         with patch.object(CollectionService, "_get_strategy", new=AsyncMock(return_value=strategy)), \
              patch(
                  "foundation.domains.pipeline.services.collection_pipeline_service"
-                 ".CollectionMetadataService",
-                 return_value=metadata_svc,
+                 ".CollectionFactsService",
+                 return_value=facts_svc,
              ):
             result = await CollectionService(session=AsyncMock()).list_collections(
                 "Milvus", "Milvus"

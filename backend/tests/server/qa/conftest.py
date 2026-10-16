@@ -27,9 +27,6 @@ def _bigint_sqlite(type_, compiler, **kw):
 
 import foundation.domains  # noqa: F401  注册全部领域模型（create_all 建表）
 from foundation.domains.ai_config.models.llm_config import LLMConfig
-from foundation.domains.pipeline.models.collection_metadata import (
-    CollectionMetadata,
-)
 from foundation.domains.qa.models.chat_session import (  # noqa: F401
     ChatMessage,
     ChatSession,
@@ -47,7 +44,6 @@ _REQUIRED_TABLES = (
     "qa_chat_messages",
     "qa_configs",
     "qa_presets",
-    "kb_collection_metadata",
     "ai_llm_configs",
     "ai_prompt_templates",
     "ai_rerank_configs",
@@ -185,47 +181,60 @@ async def seed_active_config(db_session):
     await db_session.commit()
 
 
-@pytest_asyncio.fixture
-async def seed_knowledge_base(db_session, seed_library):
-    """资源绑定改造：为 qa_docs Collection 建立完整 KB 绑定链（运行时→KB→主集合）。
+async def _seed_kb_for_collection(
+    db_session,
+    *,
+    collection_name: str,
+    provider: str = "Milvus",
+    vector_db_name: str = "qa_db",
+    dimension: int = 1024,
+) -> int:
+    """为物理集合建立完整 KB 归属链（vdb → KB → active 修订 manifest → 直配 cfg）。
 
-    返回 knowledge_base_id；knowledge_base_ids 问答路径按此解析资源单元。
+    阶段 4（kb_collection_metadata 退役）：libraries 解析按 manifest 归属
+    取维度/嵌入/能力位，种子不再写登记行。同一 (provider, db) 的向量库
+    实例与嵌入配置复用已有行（唯一约束）。返回 knowledge_base_id。
     """
     from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
-    from foundation.domains.ai_config.models.graph_store import GraphStore
-    from foundation.domains.ai_config.models.llm_config import LLMConfig
     from foundation.domains.ai_config.models.vector_database import VectorDatabase
     from foundation.domains.pipeline.models.kb_config import KnowledgeBaseConfig
     from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
     from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
 
-    store = VectorDatabase(
-        provider="Milvus", provider_display_name="Milvus",
-        vector_db_name="qa_db", vector_db_display_name="qa_db",
-        parameters=[], connection_config={"host": "localhost"}, hybrid_support="native",
-    )
-    graph_row = GraphStore(name="qa-graph", engine_type="neo4j", uri="bolt://localhost:7687",
-                           is_default=False, enabled=True, deleted_flag=False)
-    llm = LLMConfig(
-        provider="dashscope", provider_display_name="阿里云百炼", model_name="qwen-plus",
-        model_display_name="qwen-plus", model_type="chat", auth_type="api_key",
-        supports_reasoning=False, supports_streaming=True, supports_vision=False,
-        supports_function=False, is_enabled=True, deleted_flag=False,
-    )
-    embed = EmbeddingConfig(
-        provider="ZhipuAI", provider_display_name="智谱", model_name="embedding-2",
-        model_display_name="embedding-2", is_local=False, dimensions=[1024],
-        model_key="ZhipuAI/embedding-2", deleted_flag=False,
-    )
-    db_session.add(store)
-    db_session.add(graph_row)
-    db_session.add(llm)
-    db_session.add(embed)
-    await db_session.flush()
-    meta = (await db_session.execute(
-        _sa_select(CollectionMetadata).where(CollectionMetadata.collection_name == "qa_docs")
-    )).scalars().first()
-    kb = KnowledgeBase(name="问答测试库", status="ready")
+    store = (
+        await db_session.execute(
+            _sa_select(VectorDatabase).where(
+                VectorDatabase.provider == provider,
+                VectorDatabase.vector_db_name == vector_db_name,
+            )
+        )
+    ).scalars().first()
+    if store is None:
+        store = VectorDatabase(
+            provider=provider, provider_display_name=provider,
+            vector_db_name=vector_db_name, vector_db_display_name=vector_db_name,
+            parameters=[], connection_config={"host": "localhost"},
+            hybrid_support="native",
+        )
+        db_session.add(store)
+        await db_session.flush()
+    embed = (
+        await db_session.execute(
+            _sa_select(EmbeddingConfig).where(
+                EmbeddingConfig.provider == "ZhipuAI",
+                EmbeddingConfig.model_name == "embedding-2",
+            )
+        )
+    ).scalars().first()
+    if embed is None:
+        embed = EmbeddingConfig(
+            provider="ZhipuAI", provider_display_name="智谱", model_name="embedding-2",
+            model_display_name="embedding-2", is_local=False, dimensions=[dimension],
+            model_key="ZhipuAI/embedding-2", deleted_flag=False,
+        )
+        db_session.add(embed)
+        await db_session.flush()
+    kb = KnowledgeBase(name=f"问答测试库-{collection_name}", status="ready")
     db_session.add(kb)
     await db_session.flush()
     revision = KnowledgeIndexRevision(
@@ -233,7 +242,7 @@ async def seed_knowledge_base(db_session, seed_library):
         model_bindings_snapshot={}, processing_config_snapshot={},
         index_config_snapshot={}, compatibility_fingerprint="f" * 64,
         collection_manifest=[{
-            "role": "primary", "name": "qa_docs", "dimension": 1024,
+            "role": "primary", "name": collection_name, "dimension": dimension,
             "metric": "COSINE", "state": "ready", "schema_fingerprint": "f" * 64,
         }],
     )
@@ -245,27 +254,46 @@ async def seed_knowledge_base(db_session, seed_library):
             knowledge_base_id=kb.id,
             embedding_config_id=embed.id,
             vector_database_id=store.id,
-            graph_enabled=True,
-            graph_store_id=graph_row.id,
-            graph_extract_llm_config_id=llm.id,
-            graph_namespace=f"kb_{kb.id}",
         )
     )
     await db_session.commit()
     return kb.id
 
 
+@pytest_asyncio.fixture
+async def seed_knowledge_base(db_session, seed_library):
+    """资源绑定改造：在 seed_library 建立的 KB 上补图谱绑定链。
+
+    返回 knowledge_base_id；knowledge_base_ids 问答路径按此解析资源单元。
+    """
+    from foundation.domains.ai_config.models.graph_store import GraphStore
+    from foundation.domains.ai_config.models.llm_config import LLMConfig
+    from foundation.domains.pipeline.models.kb_config import KnowledgeBaseConfig
+
+    kb_id = seed_library
+    graph_row = GraphStore(name="qa-graph", engine_type="neo4j", uri="bolt://localhost:7687",
+                           is_default=False, enabled=True, deleted_flag=False)
+    llm = LLMConfig(
+        provider="dashscope", provider_display_name="阿里云百炼", model_name="qwen-plus",
+        model_display_name="qwen-plus", model_type="chat", auth_type="api_key",
+        supports_reasoning=False, supports_streaming=True, supports_vision=False,
+        supports_function=False, is_enabled=True, deleted_flag=False,
+    )
+    db_session.add_all([graph_row, llm])
+    await db_session.flush()
+    cfg = await KnowledgeBaseConfig.get_for_kb(db_session, kb_id)
+    cfg.graph_enabled = True
+    cfg.graph_store_id = graph_row.id
+    cfg.graph_extract_llm_config_id = llm.id
+    cfg.graph_namespace = f"kb_{kb_id}"
+    await db_session.commit()
+    return kb_id
+
+
 @pytest.fixture
 async def seed_library(db_session):
-    """写入一条知识库元数据（kb_collection_metadata），返回可用 library_id=1。"""
-    db_session.add(
-        CollectionMetadata(
-            provider="Milvus",
-            vector_db_name="qa_db",
-            collection_name="qa_docs",
-            embedding_provider="ZhipuAI",
-            embedding_model="embedding-2",
-            dimension=1024,
-        )
-    )
-    await db_session.commit()
+    """为 qa_docs Collection 建立 KB 归属链（阶段 4 起替代 kb_collection_metadata 种子行）。
+
+    返回 knowledge_base_id；libraries 组合标识 Milvus::qa_db::qa_docs 按此解析。
+    """
+    return await _seed_kb_for_collection(db_session, collection_name="qa_docs")

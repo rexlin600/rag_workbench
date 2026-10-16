@@ -258,10 +258,10 @@ async def search(
         async with _get_session_lock(session):
             await _load_db_configs()
             try:
-                from foundation.domains.pipeline.services.collection_resource_service import (
-                    CollectionMetadataService,
+                from foundation.domains.pipeline.services.collection_facts_service import (
+                    CollectionFactsService,
                 )
-                _pc_enabled = await CollectionMetadataService(session).is_parent_child_enabled(
+                _pc_enabled = await CollectionFactsService(session).is_parent_child_enabled(
                     request.provider, request.vector_db_name, request.collection_name
                 )
                 if _pc_enabled and not request.exclude_parent_chunks:

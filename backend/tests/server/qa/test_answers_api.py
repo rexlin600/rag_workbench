@@ -364,19 +364,35 @@ async def test_reasoning_effort_supported_model_maps_to_engine(
 async def test_preset_resolution_and_model_override(
     client, seed_active_config, seed_library, stub_engine, db_session
 ):
-    from foundation.domains.pipeline.models.collection_metadata import (
-        CollectionMetadata,
-    )
+    # 阶段 4（登记表退役）：第二个 library = 独立 KB 归属（manifest primary 命中）
+    from foundation.domains.pipeline.models.kb_config import KnowledgeBaseConfig
+    from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
+    from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
 
-    second_lib = CollectionMetadata(
-        provider="Milvus",
-        vector_db_name="qa_db",
-        collection_name="qa_docs_2",
-        embedding_provider="ZhipuAI",
-        embedding_model="embedding-2",
-        dimension=1024,
+    kb2 = KnowledgeBase(name="问答测试库-qa_docs_2", status="ready")
+    db_session.add(kb2)
+    await db_session.flush()
+    revision2 = KnowledgeIndexRevision(
+        knowledge_base_id=kb2.id, revision=1, state="active", config_revision=1,
+        model_bindings_snapshot={}, processing_config_snapshot={},
+        index_config_snapshot={}, compatibility_fingerprint="f" * 64,
+        collection_manifest=[{
+            "role": "primary", "name": "qa_docs_2", "dimension": 1024,
+            "metric": "COSINE", "state": "ready", "schema_fingerprint": "f" * 64,
+        }],
     )
-    db_session.add(second_lib)
+    db_session.add(revision2)
+    await db_session.flush()
+    kb2.active_index_revision_id = revision2.id
+    primary_kb_id = seed_library
+    primary_cfg = await KnowledgeBaseConfig.get_for_kb(db_session, primary_kb_id)
+    db_session.add(
+        KnowledgeBaseConfig(
+            knowledge_base_id=kb2.id,
+            embedding_config_id=primary_cfg.embedding_config_id,
+            vector_database_id=primary_cfg.vector_database_id,
+        )
+    )
     await db_session.commit()
 
     preset_resp = await client.post(
