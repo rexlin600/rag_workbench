@@ -43,14 +43,6 @@ export function pipelineApiMock(over: PipelineApiMockOverrides = {}) {
     useGetVectorCollection: vi.fn(() => q(over.collection ?? { name: 'kb_prod', dimension: 1024, metric_type: 'COSINE', provider: 'milvus', db: 'default' })),
     useListPipelineRecords: vi.fn((_stage: unknown, _params?: unknown) => q(records)),
     useGetPipelineRecordContent: vi.fn(() => q(recordContent)),
-    useListLoaders: vi.fn(() => q({ items: [{ loader_code: 'mineru', display_name: 'MinerU', class_path: 'x' }], total: 1, page: 1, size: 100 })),
-    useListLoaderFileTypes: vi.fn(() => q(['pdf', 'docx', 'md'])),
-    useListChunkStrategies: vi.fn(() => q({ items: [{ strategy_code: 'recursive', display_name: '递归字符', class_path: 'x' }], total: 1, page: 1, size: 100 })),
-    /* R2-D 数据层 SWR（useStableQuery 直连 fetcher + queryKey） */
-    listLoaders: vi.fn(async () => ({ data: { data: { items: [{ loader_code: 'mineru', display_name: 'MinerU', class_path: 'x' }], total: 1, page: 1, size: 100 } } })),
-    getListLoadersQueryKey: vi.fn((...rest: unknown[]) => ['/api/v1/loaders', ...rest]),
-    listChunkStrategies: vi.fn(async () => ({ data: { data: { items: [{ strategy_code: 'recursive', display_name: '递归字符', class_path: 'x' }], total: 1, page: 1, size: 100 } } })),
-    getListChunkStrategiesQueryKey: vi.fn((...rest: unknown[]) => ['/api/v1/chunk-strategies', ...rest]),
     /* mutations */
     useCreatePipelineJob: vi.fn(() => idleMutation()),
     useCancelPipelineJob: vi.fn(() => idleMutation()),

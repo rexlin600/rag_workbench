@@ -953,12 +953,15 @@ async def _init_schema(is_pg: bool) -> None:
                         pass
                     degraded.append("RuntimeProfile 下线")
                     logger.warning("[数据库] RuntimeProfile 三表下线失败 错误=%s", e)
-                # 死表清理（数据模型精简报告 · 7 表压缩）：直配六表收敛进
-                # knowledge_base_configs、领域任务四表收敛进 knowledge_operations、
-                # collections/stage_runs/artifacts/storage_objects/index_states 转
-                # 宿主表 JSONB（collection_manifest/trace/storage_locations/
-                # index_states）；gw_usage_ledger 为计量桩表（自迭代0 建表后从未
-                # 产生任何行）。运行时数据已清空，无数据迁移，直接 DROP。
+                # 死表清理（数据模型精简报告 · 7 表压缩 + 阶段 2 目录表退役）：
+                # 直配六表收敛进 knowledge_base_configs、领域任务四表收敛进
+                # knowledge_operations、collections/stage_runs/artifacts/
+                # storage_objects/index_states 转宿主表 JSONB
+                # （collection_manifest/trace/storage_locations/index_states）；
+                # gw_usage_ledger 为计量桩表（自迭代0 建表后从未产生任何行）；
+                # kb_document_loaders / kb_chunking_strategies 目录表退役——
+                # 目录事实源改为代码注册表（engine LoaderFactory /
+                # ChunkStrategyFactory 的 catalog），运行时数据无消费方，直接 DROP。
                 try:
                     await conn.execute(text("SAVEPOINT drop_dead_tables"))
                     for _dead in (
@@ -979,6 +982,8 @@ async def _init_schema(is_pg: bool) -> None:
                         "knowledge_storage_migrations",
                         "knowledge_background_tasks",
                         "gw_usage_ledger",
+                        "kb_document_loaders",
+                        "kb_chunking_strategies",
                     ):
                         await conn.execute(
                             text(f"DROP TABLE IF EXISTS public.{_dead} CASCADE")

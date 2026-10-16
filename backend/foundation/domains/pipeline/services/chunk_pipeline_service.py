@@ -1,5 +1,10 @@
 """
 文档切块服务 - 对已加载的文档进行切块处理
+
+目录事实源（阶段 2 · 目录表退役）：切块策略默认参数 / 展示名取自
+``ChunkStrategyFactory`` 代码目录（catalog / default_parameters /
+display_name），不再回读 kb_chunking_strategies 目录表（顺修原表缺
+layered / no_chunk 行导致的查表 None 崩溃）。
 """
 
 import logging
@@ -17,9 +22,6 @@ from foundation.domains.pipeline.schemas.dto.load_structure_dto import (
     ChunkingMetadata,
     Document,
 )
-from foundation.domains.pipeline.services.chunk_configuration_service import (
-    ChunkConfigurationService,
-)
 from foundation.engine.processing.chunker.factory import ChunkStrategyFactory
 from foundation.engine.processing.structured import (
     RECORD_STRATEGY_CODE,
@@ -28,7 +30,6 @@ from foundation.engine.processing.structured import (
     is_record_chunk_source,
 )
 from foundation.utils.identity_util import content_hash_of_texts
-from foundation.utils.parameter_util import extract_default_values
 from foundation.utils.tokenizer_util import count_tokens
 
 logger = logging.getLogger(__name__)
@@ -51,9 +52,30 @@ class ChunkDocumentService:
         self.chunk_dir.mkdir(parents=True, exist_ok=True)
         self.logger = logger
 
-    def _extract_defaults(self, parameters: list[dict[str, Any]] | None) -> dict[str, Any]:
-        """从参数定义列表中提取默认值"""
-        return extract_default_values(parameters)
+    def _resolve_strategy_catalog(
+        self, chunk_strategy_code: str
+    ) -> tuple[str, dict[str, Any]]:
+        """
+        解析切块策略目录元数据（代码目录，替代旧目录表回读）
+
+        Args:
+            chunk_strategy_code: 策略代码
+
+        Returns:
+            Tuple[str, Dict]: (展示名, 默认参数)
+
+        Raises:
+            ValueError: 策略码未注册（旧链路查表为 None 后 AttributeError 崩溃，
+                此处显式报错并给出清晰文案）
+        """
+        display_name = ChunkStrategyFactory.display_name(chunk_strategy_code)
+        if display_name is None:
+            raise ValueError(
+                f"切块策略 '{chunk_strategy_code}' 未在 ChunkStrategyFactory 注册"
+                f"（目录事实源为代码注册表，可用策略见 ChunkStrategyFactory.catalog()）"
+            )
+        default_params = ChunkStrategyFactory.default_parameters(chunk_strategy_code)
+        return display_name, default_params
 
     def chunk_document(
         self,
@@ -131,13 +153,12 @@ class ChunkDocumentService:
             raise ValueError("已加载文档中缺少加载器ID")
 
         update_progress(10, "加载策略配置...")
-        chunk_strategy = ChunkConfigurationService.get_chunk_strategy_by_code_sync(
-            db, chunk_strategy_code
+        strategy_display_name, default_chunk_params = self._resolve_strategy_catalog(
+            chunk_strategy_code
         )
-        default_chunk_params = self._extract_defaults(chunk_strategy.parameters)
 
         chunk_strategy_config = {
-            "name": chunk_strategy.display_name,
+            "name": strategy_display_name,
             "params": default_chunk_params,
         }
 
@@ -259,7 +280,7 @@ class ChunkDocumentService:
 
         chunk_info = ChunkInfo(
             chunk_code=chunk_strategy_code,
-            chunk_name=chunk_strategy.display_name,
+            chunk_name=strategy_display_name,
             chunk_params=final_chunk_params,
             chunk_duration=0,
             total=total_chunks,

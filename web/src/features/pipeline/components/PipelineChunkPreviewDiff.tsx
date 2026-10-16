@@ -4,7 +4,16 @@ import type { ChunkPreviewResult } from '@/api/generated/model'
 import { usePreviewChunkStrategy } from '@/api/generated/pipeline/pipeline'
 import { PipelineDrawer } from '@/features/pipeline/components/PipelineShell'
 import { chunkBoundaryOk } from '@/features/pipeline/constants'
-import type { PipelineChunkConfig } from '@/features/pipeline/components/PipelineConfigForm'
+
+/** 切块策略对比配置（策略代码 + 尺寸 / 重叠 / 分隔符）。
+ * 原Pipeline PipelineConfigForm 已随 /loaders、/chunk/strategies 目录端点退役删除，
+ * 预览对比仅需这四个字段，就地定义。 */
+export interface PipelineChunkConfig {
+  strategy: string
+  size: number
+  overlap: number
+  separator: string
+}
 
 /** 策略对比预览（原型 document-detail #dlg-diff 直译）：
  * old/new 两种切块策略各预览一块，边界 mark 标注「句中截断（err）/ 句末完整（ok）」。

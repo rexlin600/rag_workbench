@@ -164,67 +164,7 @@ class RecordContent(BaseModel):
     total: int = Field(ge=0)
 
 
-# ─── 加载器（/loaders）───────────────────────────────────────────────────────
-
-
-class LoaderView(BaseModel):
-    """加载器视图（draft: LoaderView = DocumentLoaderCreate + id/updated_at）"""
-
-    loader_code: str
-    display_name: str
-    description: str | None = None
-    class_path: str
-    is_enable: bool = True
-    parameters: list[dict[str, Any]] | None = None
-    id: int
-    updated_at: UtcDateTime = None
-
-
-class LoaderPage(Page[LoaderView]):
-    """加载器分页（draft: LoaderPage）"""
-
-
-class EnabledPatch(BaseModel):
-    """启用状态补丁（draft: EnabledPatch）"""
-
-    enabled: bool
-
-
-# ─── 切块策略（/chunk/strategies）────────────────────────────────────────────
-
-
-class ChunkStrategyView(BaseModel):
-    """切块策略视图（draft: ChunkStrategyView = ChunkingStrategyCreate + id/updated_at）"""
-
-    strategy_code: str
-    category: str | None = None
-    display_name: str
-    icon: str | None = None
-    description: str | None = None
-    use_cases: list[str] | None = None
-    class_path: str | None = None
-    parameters: list[dict[str, Any]] | None = None
-    is_enable: bool = True
-    id: int
-    updated_at: UtcDateTime = None
-
-
-class ChunkStrategyPage(Page[ChunkStrategyView]):
-    """切块策略分页（draft: ChunkStrategyPage）"""
-
-
-class ChunkStrategyBatchRequest(BaseModel):
-    """批量操作切块策略请求（draft: ChunkStrategyBatchRequest）"""
-
-    op: str = Field(description="enable | disable | delete")
-    codes: list[str] = Field(min_length=1, description="策略代码列表")
-
-
-class BatchResult(BaseModel):
-    """批量操作结果（draft: BatchResult）"""
-
-    affected_count: int = Field(ge=0)
-    failed_ids: list[str] = Field(default_factory=list)
+# ─── 切块策略（/chunk/strategies/previews；目录表退役后仅剩实切预览）─────────
 
 
 class ChunkPreviewRequest(BaseModel):

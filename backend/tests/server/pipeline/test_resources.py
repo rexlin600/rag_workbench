@@ -1,4 +1,9 @@
-"""pipeline 资源行为测试：加工记录（含 SSE）、加载器、切块策略、集合与向量。"""
+"""pipeline 资源行为测试：加工记录（含 SSE）、切块预览、集合与向量。
+
+阶段 2 · 目录表退役：/loaders 与 /chunk/strategies 目录 CRUD 端点已删除
+（事实源改为 LoaderFactory / ChunkStrategyFactory 代码目录），仅保留
+POST /chunk/strategies/previews 的行为测试。
+"""
 
 from __future__ import annotations
 
@@ -133,149 +138,7 @@ async def test_delete_record_missing_404(app, client, seed_artifacts):
     assert resp.status_code == 404
 
 
-# ─── 加载器 ──────────────────────────────────────────────────────────────────
-
-
-async def test_loader_crud_and_status(app, client, sync_db):
-    payload = {
-        "loader_code": "my_txt",
-        "display_name": "我的文本加载器",
-        "class_path": "foundation.engine.processing.loader.strategies.langchain.TextLoader",
-        "description": "测试",
-        "parameters": [{"name": "encoding", "type": "string"}],
-    }
-    resp = await client.post("/api/v1/loaders", json=payload)
-    assert resp.status_code == 201, resp.text
-    view = resp.json()
-    assert view["loader_code"] == "my_txt"
-    assert view["is_enable"] is True
-    assert isinstance(view["id"], int)
-
-    # 重复创建 → 409
-    resp = await client.post("/api/v1/loaders", json=payload)
-    assert resp.status_code == 409
-
-    # 详情 / 404
-    resp = await client.get("/api/v1/loaders/my_txt")
-    assert resp.status_code == 200
-    resp = await client.get("/api/v1/loaders/none")
-    assert resp.status_code == 404
-
-    # 更新（is_enable 不随 PUT 改动）
-    resp = await client.put(
-        "/api/v1/loaders/my_txt", json={**payload, "display_name": "改名"}
-    )
-    assert resp.status_code == 200
-    assert resp.json()["display_name"] == "改名"
-
-    # 状态合并端点
-    resp = await client.patch(
-        "/api/v1/loaders/my_txt/status", json={"enabled": False}
-    )
-    assert resp.status_code == 200
-    assert resp.json()["is_enable"] is False
-    resp = await client.patch("/api/v1/loaders/none/status", json={"enabled": True})
-    assert resp.status_code == 404
-
-
-async def test_loader_list_group_and_file_types(app, client, sync_db):
-    # 分组按 LoaderFactory 注册的 loader_code 判定支持类型
-    await client.post(
-        "/api/v1/loaders",
-        json={
-            "loader_code": "text_loader",
-            "display_name": "文本",
-            "class_path": "foundation.engine.processing.loader.strategies.langchain.TextLoader",
-        },
-    )
-    resp = await client.get("/api/v1/loaders")
-    assert resp.status_code == 200
-    assert resp.json()["total"] == 1
-
-    resp = await client.get("/api/v1/loaders", params={"group": "txt"})
-    assert resp.status_code == 200
-    assert resp.json()["total"] == 1
-    resp = await client.get("/api/v1/loaders", params={"group": "pdf"})
-    assert resp.json()["total"] == 0
-
-    resp = await client.get("/api/v1/loaders/file-types")
-    assert resp.status_code == 200
-    types = resp.json()
-    assert isinstance(types, list)
-    assert "txt" in types or ".txt" in types
-
-
-# ─── 切块策略 ────────────────────────────────────────────────────────────────
-
-
-STRATEGY = {
-    "strategy_code": "st_fixed",
-    "display_name": "固定切块",
-    "category": "basic",
-    "use_cases": ["通用"],
-}
-
-
-async def test_chunk_strategy_crud_status_batch(app, client, sync_db):
-    resp = await client.post("/api/v1/chunk/strategies", json=STRATEGY)
-    assert resp.status_code == 201, resp.text
-    view = resp.json()
-    assert view["strategy_code"] == "st_fixed"
-    assert isinstance(view["id"], int)
-
-    resp = await client.post("/api/v1/chunk/strategies", json=STRATEGY)
-    assert resp.status_code == 409
-
-    resp = await client.get("/api/v1/chunk/strategies/st_fixed")
-    assert resp.status_code == 200
-    resp = await client.get("/api/v1/chunk/strategies/none")
-    assert resp.status_code == 404
-
-    # codes 过滤 + 分页信封
-    resp = await client.get("/api/v1/chunk/strategies", params={"codes": "st_fixed"})
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["total"] == 1
-    assert body["items"][0]["strategy_code"] == "st_fixed"
-
-    resp = await client.put(
-        "/api/v1/chunk/strategies/st_fixed",
-        json={**STRATEGY, "display_name": "固定切块V2"},
-    )
-    assert resp.status_code == 200
-    assert resp.json()["display_name"] == "固定切块V2"
-
-    resp = await client.patch(
-        "/api/v1/chunk/strategies/st_fixed/status", json={"enabled": False}
-    )
-    assert resp.status_code == 200
-    assert resp.json()["is_enable"] is False
-
-    # 批量：disable 命中 + 未知 code 计入 failed_ids
-    resp = await client.post(
-        "/api/v1/chunk/strategies/batch",
-        json={"op": "enable", "codes": ["st_fixed", "ghost"]},
-    )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["affected_count"] == 1
-    assert body["failed_ids"] == ["ghost"]
-
-    # 批量删除（软删）
-    resp = await client.post(
-        "/api/v1/chunk/strategies/batch",
-        json={"op": "delete", "codes": ["st_fixed"]},
-    )
-    assert resp.status_code == 200
-    assert resp.json()["affected_count"] == 1
-    resp = await client.get("/api/v1/chunk/strategies/st_fixed")
-    assert resp.status_code == 404
-
-    # 非法 op → 422
-    resp = await client.post(
-        "/api/v1/chunk/strategies/batch", json={"op": "magic", "codes": ["x"]}
-    )
-    assert resp.status_code == 422
+# ─── 切块预览（POST /chunk/strategies/previews；目录 CRUD 已随目录表退役）────
 
 
 async def test_chunk_preview_missing_doc_404(app, client):

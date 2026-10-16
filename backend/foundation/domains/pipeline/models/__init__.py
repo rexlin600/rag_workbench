@@ -3,19 +3,14 @@
 数据模型精简报告（7 表压缩）：直配六表收敛为 knowledge_base_configs，
 领域任务四表收敛为 knowledge_operations，collections/stage_runs/artifacts/
 storage_objects/index_states 转为宿主表 JSONB。
+阶段 2（目录表退役）：kb_document_loaders / kb_chunking_strategies 目录表
+下线，加载器/切块策略目录事实源改为代码注册表（engine LoaderFactory /
+ChunkStrategyFactory 的 catalog），无 ORM 模型。
 """
 
-from foundation.domains.pipeline.models.chunking_strategy import (
-    ChunkingStrategy,
-    ChunkingStrategyBase,
-)
 from foundation.domains.pipeline.models.collection_metadata import (
     CollectionMetadata,
     CollectionMetadataBase,
-)
-from foundation.domains.pipeline.models.document_loader import (
-    DocumentLoader,
-    DocumentLoaderBase,
 )
 from foundation.domains.pipeline.models.document_processing import (
     DocumentProcessingAttempt,
@@ -38,12 +33,8 @@ from foundation.domains.pipeline.models.pipeline_artifact import (
 from foundation.domains.pipeline.models.pipeline_job import PipelineJob
 
 __all__ = [
-    'ChunkingStrategy',
-    'ChunkingStrategyBase',
     'CollectionMetadata',
     'CollectionMetadataBase',
-    'DocumentLoader',
-    'DocumentLoaderBase',
     'DocumentProcessingAttempt',
     'DocumentVersion',
     'KnowledgeBase',

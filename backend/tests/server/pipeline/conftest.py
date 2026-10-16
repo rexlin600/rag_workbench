@@ -16,9 +16,7 @@ from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
-from foundation.domains.pipeline.models.chunking_strategy import ChunkingStrategy
 from foundation.domains.pipeline.models.collection_metadata import CollectionMetadata
-from foundation.domains.pipeline.models.document_loader import DocumentLoader
 from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
 from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
 from foundation.infra.database import get_session
@@ -46,8 +44,6 @@ def _bigint_sqlite(type_, compiler, **kw):
 _TABLES = [
     JobRow.__table__,
     PipelineArtifact.__table__,
-    DocumentLoader.__table__,
-    ChunkingStrategy.__table__,
     VectorDatabase.__table__,
     CollectionMetadata.__table__,
 ]

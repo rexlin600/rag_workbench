@@ -92,3 +92,78 @@ class TestLoaderFactory:
         registry_first = LoaderFactory._loader_registry
         LoaderFactory._init_registry()
         assert LoaderFactory._loader_registry is registry_first
+
+
+class TestLoaderFactoryCatalog:
+    """阶段 2 · 目录表退役：代码目录元数据（原 kb_document_loaders 种子迁移）"""
+
+    def setup_method(self):
+        from foundation.engine.processing.loader.factory import LoaderFactory
+        LoaderFactory._loader_registry = None
+
+    def test_catalog_covers_all_seed_codes(self):
+        """目录条目 = 原 kb_document_loaders 15 行种子一一对应"""
+        from foundation.engine.processing.loader.factory import LoaderFactory
+        codes = {entry["code"] for entry in LoaderFactory.catalog()}
+        assert codes == {
+            "text_loader", "csv_loader", "unstructured_excel_loader",
+            "jsonl_loader", "toml_loader", "unstructured_xml_loader",
+            "unstructured_markdown_loader", "unstructured_rtf_loader",
+            "docx2txt_loader", "pymupdf_loader", "unstructured_pdf_loader",
+            "unstructured_word_document_loader", "unstructured_pptx_loader",
+            "pymupdf4llm_loader", "json_loader",
+        }
+
+    def test_catalog_entry_shape(self):
+        from foundation.engine.processing.loader.factory import LoaderFactory
+        entry = next(e for e in LoaderFactory.catalog() if e["code"] == "text_loader")
+        assert entry["display_name"] == "TextLoader"
+        assert entry["class_path"] == "langchain_community.document_loaders.TextLoader"
+        assert {"name", "type", "default"} <= set(entry["parameters"][0])
+
+    def test_catalog_matches_registry_codes(self):
+        """目录与注册表口径一致（注册表额外含 langchain_markdown 别名）"""
+        from foundation.engine.processing.loader.factory import LoaderFactory
+        catalog_codes = {e["code"] for e in LoaderFactory.catalog()}
+        registry_codes = set(LoaderFactory.list_loaders())
+        assert catalog_codes <= registry_codes
+        assert registry_codes - catalog_codes == {"langchain_markdown"}
+
+    def test_display_name_known_and_alias(self):
+        from foundation.engine.processing.loader.factory import LoaderFactory
+        assert LoaderFactory.display_name("json_loader") == "JSONLoader"
+        # 别名复用主码条目
+        assert (
+            LoaderFactory.display_name("langchain_markdown")
+            == LoaderFactory.display_name("unstructured_markdown_loader")
+        )
+
+    def test_display_name_unknown_returns_none(self):
+        from foundation.engine.processing.loader.factory import LoaderFactory
+        assert LoaderFactory.display_name("nope_loader") is None
+
+    def test_default_parameters_extracts_seed_defaults(self):
+        from foundation.engine.processing.loader.factory import LoaderFactory
+        assert LoaderFactory.default_parameters("text_loader") == {"encoding": "utf-8"}
+        assert LoaderFactory.default_parameters("csv_loader") == {
+            "encoding": "utf-8", "delimiter": ",",
+        }
+        assert LoaderFactory.default_parameters("pymupdf_loader") == {
+            "extraction_mode": "text",
+        }
+
+    def test_default_parameters_no_defaults_and_unknown(self):
+        from foundation.engine.processing.loader.factory import LoaderFactory
+        assert LoaderFactory.default_parameters("toml_loader") == {}
+        assert LoaderFactory.default_parameters("nope_loader") == {}
+
+    def test_metadata_returns_writable_copy(self):
+        from foundation.engine.processing.loader.factory import LoaderFactory
+        meta = LoaderFactory.metadata("text_loader")
+        assert meta is not None and meta["display_name"] == "TextLoader"
+        meta["display_name"] = "mutated"
+        assert LoaderFactory.metadata("text_loader")["display_name"] == "TextLoader"
+
+    def test_metadata_unknown_returns_none(self):
+        from foundation.engine.processing.loader.factory import LoaderFactory
+        assert LoaderFactory.metadata("nope_loader") is None

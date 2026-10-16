@@ -1,5 +1,9 @@
 """
 文档加载服务 - 专注于文档加载
+
+目录事实源（阶段 2 · 目录表退役）：加载器默认参数 / 展示名取自
+``LoaderFactory`` 代码目录（catalog / default_parameters / metadata），
+不再回读 kb_document_loaders 目录表。
 """
 
 import asyncio
@@ -18,13 +22,9 @@ from foundation.domains.pipeline.schemas.dto.load_structure_dto import (
     LoadingInfo,
     LoadingMetadata,
 )
-from foundation.domains.pipeline.services.load_configuration_service import (
-    LoadConfigurationService,
-)
 from foundation.engine.processing.loader.factory import LoaderFactory
 from foundation.engine.processing.structured import extract_record_from_metadata
 from foundation.utils.identity_util import content_hash_of_texts, derive_doc_id
-from foundation.utils.parameter_util import extract_default_values
 
 logger = logging.getLogger(__name__)
 
@@ -60,17 +60,28 @@ class LoadDocumentService:
             item["record"] = record
         return item
 
-    def _extract_defaults(self, parameters: list[dict[str, Any]] | None) -> dict[str, Any]:
+    def _resolve_loader_catalog(self, loader_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
         """
-        从参数定义列表中提取默认值
+        解析加载器目录元数据与默认参数（代码目录，替代旧目录表回读）
 
         Args:
-            parameters: 参数定义列表
+            loader_id: 加载器ID
 
         Returns:
-            Dict[str, Any]: 包含参数名和默认值的字典
+            Tuple[Dict, Dict]: (目录元数据, 默认参数)
+
+        Raises:
+            ValueError: 加载器码未注册（旧链路查表为 None 后 AttributeError 崩溃，
+                此处显式报错并给出清晰文案）
         """
-        return extract_default_values(parameters)
+        metadata = LoaderFactory.metadata(loader_id)
+        if metadata is None:
+            raise ValueError(
+                f"加载器 '{loader_id}' 未在 LoaderFactory 注册"
+                f"（目录事实源为代码注册表，可用加载器见 LoaderFactory.catalog()）"
+            )
+        default_params = LoaderFactory.default_parameters(loader_id)
+        return metadata, default_params
 
     def load_document(
         self,
@@ -86,8 +97,8 @@ class LoadDocumentService:
 
         Args:
             file_path: 文件路径
-            loader_id: 加载器ID（对应 document_loaders 表的 loader_code）
-            loader_params: 加载器参数（可选），会覆盖配置中的默认参数
+            loader_id: 加载器ID（LoaderFactory 注册码，即旧目录表 loader_code）
+            loader_params: 加载器参数（可选），会覆盖目录中的默认参数
             file_size: 文件大小（字节），可选
             file_extension: 文件扩展名，可选
             db: 数据库会话（必须提供）
@@ -97,8 +108,7 @@ class LoadDocumentService:
         """
         start_time = time.time()
 
-        loader_record = LoadConfigurationService.get_document_loader_by_code_sync(db, loader_id)
-        default_params = self._extract_defaults(loader_record.parameters)
+        loader_meta, default_params = self._resolve_loader_catalog(loader_id)
 
         file_types = []
         loader_cls = LoaderFactory.get_loader_class(loader_id)
@@ -124,12 +134,12 @@ class LoadDocumentService:
         )
 
         loader_config = {
-            "id": loader_record.loader_code,
-            "name": loader_record.display_name,
+            "id": loader_id,
+            "name": loader_meta["display_name"],
             "file_types": file_types,
             "params": default_params,
-            "enable": loader_record.is_enable,
-            "class_path": loader_record.class_path,
+            "enable": True,
+            "class_path": loader_meta.get("class_path"),
             "extension_to_file_type_map": extension_to_file_type_map,
         }
 
@@ -253,8 +263,7 @@ class LoadDocumentService:
             yield yield_progress(5, "加载加载器配置...")
             await asyncio.sleep(0)
 
-            loader_record = LoadConfigurationService.get_document_loader_by_code_sync(db, loader_id)
-            default_params = self._extract_defaults(loader_record.parameters)
+            loader_meta, default_params = self._resolve_loader_catalog(loader_id)
 
             file_types = []
             loader_cls = LoaderFactory.get_loader_class(loader_id)
@@ -275,12 +284,12 @@ class LoadDocumentService:
                     file_size = None
 
             loader_config = {
-                "id": loader_record.loader_code,
-                "name": loader_record.display_name,
+                "id": loader_id,
+                "name": loader_meta["display_name"],
                 "file_types": file_types,
                 "params": default_params,
-                "enable": loader_record.is_enable,
-                "class_path": loader_record.class_path,
+                "enable": True,
+                "class_path": loader_meta.get("class_path"),
                 "extension_to_file_type_map": extension_to_file_type_map,
             }
 

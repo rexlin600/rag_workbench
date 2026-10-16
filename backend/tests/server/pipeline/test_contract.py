@@ -36,7 +36,7 @@ def _draft_ops() -> dict:
 
 
 def test_draft_pipeline_op_count():
-    assert len(_draft_ops()) == 51
+    assert len(_draft_ops()) == 39
 
 
 def test_all_pipeline_operations_present(pipeline_spec):

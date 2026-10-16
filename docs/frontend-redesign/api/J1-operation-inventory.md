@@ -1,6 +1,6 @@
 # J1 全量操作签收清单（待评审）
 
-草案 SHA-256：`490c8cc291a98b4ca3a67339661832f27d67981c64d6a7d397e027981586aaf3`。本清单由 `python3 web/scripts/render-j1-inventory.py --write` 生成；仅记录待核对范围，**不代表前后端签收**。字段语义与 D1–D9 见 [J1 契约签收单](J1-contract-review.md)。
+草案 SHA-256：`69893bc3ff1ce6c048af073f8631208b52ed2af731bc6096d40242fdf6c60077`。本清单由 `python3 web/scripts/render-j1-inventory.py --write` 生成；仅记录待核对范围，**不代表前后端签收**。字段语义与 D1–D9 见 [J1 契约签收单](J1-contract-review.md)。
 
 鉴权边界：`pending` / `proposed`；此项须与 132 个操作一同签收。
 
@@ -97,7 +97,7 @@
 | `DELETE /media-models/{config_id}` | `deleteMediaModel` | path:config_id* | — | 204: 无响应体 | default | 基础 | proposed |
 | `PATCH /media-models/{config_id}/status` | `setMediaModelStatus` | path:config_id* | application/json: EnabledPatch | 200: application/json: MediaModelView | default | 基础 | proposed |
 
-## pipeline（51 个操作）
+## pipeline（39 个操作）
 
 | 方法与路径 | operationId | 参数（* 必填） | 请求体 | 2xx 响应 | 错误码 | 来源 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -106,19 +106,7 @@
 | `GET /pipeline/jobs` | `listPipelineJobs` | query:page, query:size, query:job_type, query:status | — | 200: application/json: PipelineJobPage | default | 基础 | proposed |
 | `GET /pipeline/jobs/{job_id}` | `getPipelineJob` | path:job_id* | — | 200: application/json: PipelineJobView | default | 基础 | proposed |
 | `DELETE /pipeline/jobs/{job_id}` | `cancelPipelineJob` | path:job_id* | — | 204: 无响应体 | default | 基础 | proposed |
-| `GET /loaders` | `listLoaders` | query:group, query:page, query:size | — | 200: application/json: LoaderPage | default | 基础 | proposed |
-| `POST /loaders` | `createLoader` | — | application/json: DocumentLoaderCreate | 201: application/json: LoaderView | default | 基础 | proposed |
-| `GET /loaders/{code}` | `getLoader` | path:code* | — | 200: application/json: LoaderView | default | 基础 | proposed |
-| `PUT /loaders/{code}` | `updateLoader` | path:code* | application/json: DocumentLoaderCreate | 200: application/json: LoaderView | default | 基础 | proposed |
-| `GET /loaders/file-types` | `listLoaderFileTypes` | — | — | 200: application/json: array | default | 基础 | proposed |
-| `PATCH /loaders/{code}/status` | `setLoaderStatus` | path:code* | application/json: EnabledPatch | 200: application/json: LoaderView | default | 基础 | proposed |
-| `GET /chunk/strategies` | `listChunkStrategies` | query:codes, query:page, query:size | — | 200: application/json: ChunkStrategyPage | default | 基础 | proposed |
-| `POST /chunk/strategies` | `createChunkStrategy` | — | application/json: ChunkingStrategyCreate | 201: application/json: ChunkStrategyView | default | 基础 | proposed |
-| `GET /chunk/strategies/{code}` | `getChunkStrategy` | path:code* | — | 200: application/json: ChunkStrategyView | default | 基础 | proposed |
-| `PUT /chunk/strategies/{code}` | `updateChunkStrategy` | path:code* | application/json: ChunkingStrategyCreate | 200: application/json: ChunkStrategyView | default | 基础 | proposed |
-| `PATCH /chunk/strategies/{code}/status` | `setChunkStrategyStatus` | path:code* | application/json: EnabledPatch | 200: application/json: ChunkStrategyView | default | 基础 | proposed |
 | `POST /chunk/strategies/previews` | `previewChunkStrategy` | — | application/json: ChunkPreviewRequest | 200: application/json: ChunkPreviewResult | default | 基础 | proposed |
-| `POST /chunk/strategies/batch` | `batchChunkStrategies` | — | application/json: ChunkStrategyBatchRequest | 200: application/json: BatchResult | default | 基础 | proposed |
 | `GET /pipeline/records/{stage}` | `listPipelineRecords` | path:stage*, query:page, query:size, query:search | — | 200: application/json: PipelineRecordPage | default | 基础 | proposed |
 | `GET /pipeline/records/{stage}/{record_id}` | `getPipelineRecord` | path:stage*, path:record_id* | — | 200: application/json: PipelineRecord | default | 基础 | proposed |
 | `DELETE /pipeline/records/{stage}/{record_id}` | `deletePipelineRecord` | path:stage*, path:record_id* | — | 204: 无响应体 | default | 基础 | proposed |

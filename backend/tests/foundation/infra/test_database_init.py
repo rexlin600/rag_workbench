@@ -69,7 +69,9 @@ def test_all_orm_tables_follow_id_and_audit_contract():
 
     contracts = _standard_table_contracts()
 
-    assert len(contracts) == 36
+    # 34 = 36（7 表压缩基线）− 2（阶段 2 目录表退役：kb_document_loaders /
+    # kb_chunking_strategies 转 LoaderFactory / ChunkStrategyFactory 代码目录）
+    assert len(contracts) == 34
     for _, table in contracts:
         assert tuple(column.name for column in table.primary_key.columns) == ("id",)
         assert {

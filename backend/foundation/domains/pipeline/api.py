@@ -34,9 +34,6 @@ from foundation.domains.pipeline.services.artifact_registry_service import (
     register_artifact_safely,
     with_registry,
 )
-from foundation.domains.pipeline.services.chunk_configuration_service import (
-    ChunkConfigurationService,
-)
 from foundation.domains.pipeline.services.chunk_pipeline_service import (
     ChunkDocumentService,
 )
@@ -48,9 +45,6 @@ from foundation.domains.pipeline.services.collection_pipeline_service import (
 )
 from foundation.domains.pipeline.services.embed_resource_service import (
     EmbeddedDocumentService,
-)
-from foundation.domains.pipeline.services.load_configuration_service import (
-    LoadConfigurationService,
 )
 from foundation.domains.pipeline.services.load_resource_service import (
     LoadedDocumentService,
@@ -69,9 +63,7 @@ __all__ = [
     "PipelineJob",
     "backfill_artifacts_from_dirs",
     "backfill_kb_attribution",
-    "create_chunk_strategy",
     "create_collection",
-    "create_loader",
     "delete_artifact_record",
     "delete_chunked_document",
     "delete_collection",
@@ -80,30 +72,21 @@ __all__ = [
     "delete_vectors",
     "fail_placeholder_safely",
     "find_artifact",
-    "get_chunk_strategies_by_codes",
-    "get_chunk_strategies_paginated",
     "get_collection",
     "get_pipeline_job_manager",
     "get_vector_by_id",
-    "grouped_loaders",
     "insert_processing_placeholder_safely",
     "job_manager",
     "latest_load_artifact_by_doc_id",
     "list_artifacts_paginated",
     "list_collections",
     "list_jobs_paged",
-    "list_loaders",
     "load_document_by_id",
     "preview_separator_chunks",
     "query_vectors",
     "register_artifact_safely",
     "register_event_handlers",
-    "soft_delete_chunk_strategy",
     "supported_loader_file_types",
-    "toggle_chunk_strategy_status",
-    "toggle_loader_status",
-    "update_chunk_strategy",
-    "update_loader",
     "with_registry",
 ]
 
@@ -128,41 +111,9 @@ def list_jobs_paged(
     )
 
 
-# ─── 切块策略（/chunk/strategies）───────────────────────────────────────────
-
-
-async def get_chunk_strategies_by_codes(db: AsyncSession, codes: list[str]) -> dict[str, Any]:
-    return await ChunkConfigurationService(db).get_chunk_strategies_by_codes(codes)
-
-
-async def get_chunk_strategies_paginated(
-    db: AsyncSession, *, page: int = 1, page_size: int = 20
-) -> dict[str, Any]:
-    return await ChunkConfigurationService(db).get_chunk_strategies_paginated(
-        page=page, page_size=page_size
-    )
-
-
-async def get_chunk_strategy_by_code(db: AsyncSession, code: str) -> dict[str, Any]:
-    return await ChunkConfigurationService(db).get_chunk_strategy_by_code(code)
-
-
-async def create_chunk_strategy(db: AsyncSession, body: Any) -> dict[str, Any]:
-    return await ChunkConfigurationService(db).create_chunk_strategy(body)
-
-
-async def update_chunk_strategy(db: AsyncSession, code: str, payload: Any) -> dict[str, Any]:
-    return await ChunkConfigurationService(db).update_chunk_strategy(code, payload)
-
-
-async def toggle_chunk_strategy_status(
-    db: AsyncSession, code: str, *, is_enable: bool
-) -> dict[str, Any]:
-    return await ChunkConfigurationService(db).toggle_enable_status(code, is_enable=is_enable)
-
-
-async def soft_delete_chunk_strategy(db: AsyncSession, code: str) -> bool:
-    return await ChunkConfigurationService(db).soft_delete_by_code(code)
+# ─── 切块预览（POST /chunk/strategies/previews）────────────────────────────
+# 阶段 2（目录表退役）：策略目录 CRUD 门面随 kb_chunking_strategies 下线，
+# 事实源改为代码注册表 ChunkStrategyFactory；仅保留实切预览委托。
 
 
 def load_document_by_id(file_id: str) -> dict[str, Any] | None:
@@ -187,37 +138,9 @@ def preview_separator_chunks(
     )
 
 
-# ─── 加载器（/loaders + 文件直传类型校验）───────────────────────────────────
-
-
-async def all_supported_file_types(db: AsyncSession) -> dict[str, Any]:
-    return await LoadConfigurationService(db).get_all_supported_file_types()
-
-
-async def grouped_loaders(db: AsyncSession) -> dict[str, Any]:
-    return await LoadConfigurationService(db).get_document_loaders_grouped_by_file_type()
-
-
-async def list_loaders(db: AsyncSession, *, page: int = 1, page_size: int = 20) -> dict[str, Any]:
-    return await LoadConfigurationService(db).get_document_loaders_paginated(
-        page=page, page_size=page_size
-    )
-
-
-async def get_loader_by_code(db: AsyncSession, code: str) -> dict[str, Any]:
-    return await LoadConfigurationService(db).get_document_loader_by_code(code)
-
-
-async def create_loader(db: AsyncSession, body: Any) -> dict[str, Any]:
-    return await LoadConfigurationService(db).create_document_loader(body)
-
-
-async def update_loader(db: AsyncSession, code: str, payload: Any) -> dict[str, Any]:
-    return await LoadConfigurationService(db).update_document_loader(code, payload)
-
-
-async def toggle_loader_status(db: AsyncSession, code: str, *, is_enable: bool) -> dict[str, Any]:
-    return await LoadConfigurationService(db).toggle_enable_status(code, is_enable=is_enable)
+# ─── 加载器访问（engine LoaderFactory 转出）─────────────────────────────────
+# 阶段 2（目录表退役）：/loaders CRUD 门面随 kb_document_loaders 下线，
+# 事实源改为代码注册表 LoaderFactory；保留文件类型口径供域外使用。
 
 
 def supported_loader_file_types() -> set[str]:

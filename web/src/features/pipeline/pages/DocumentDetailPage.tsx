@@ -60,8 +60,10 @@ import {
   timelineStepState,
   type DocTabKey,
 } from '@/features/pipeline/constants'
-import { DEFAULT_PIPELINE_CONFIG } from '@/features/pipeline/components/PipelineConfigForm'
 import '@/features/pipeline/pipeline.css'
+
+/** 策略对比预览的默认切块配置（原 PipelineConfigForm 已随目录端点退役删除） */
+const DEFAULT_CHUNK_CONFIG = { strategy: '', size: 512, overlap: 64, separator: '\\n\\n' }
 
 /** 文档详情页（原型 document-detail.html）：
  * 页头 → 文档头卡（名称/状态/元数据/操作）→ 内容 Tabs 七形态
@@ -587,8 +589,8 @@ export function Component() {
         open={diffOpen}
         onClose={() => setDiffOpen(false)}
         fileId={String(doc.id)}
-        oldConfig={{ ...DEFAULT_PIPELINE_CONFIG.chunk, overlap: 128 }}
-        newConfig={DEFAULT_PIPELINE_CONFIG.chunk}
+        oldConfig={{ ...DEFAULT_CHUNK_CONFIG, overlap: 128 }}
+        newConfig={DEFAULT_CHUNK_CONFIG}
       />
     </div>
   )

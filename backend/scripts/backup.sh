@@ -313,10 +313,9 @@ def scrub_ai_vector_db(stmt: str) -> str:
 # 种子白名单：只有目录/配置类表进 init.sql。此前用黑名单排除运行时表，
 # 新增运行时表漏登记时曾被整表固化进种子（kb_job_queue、知识库实例、聊天记录等），
 # 故改为白名单口径——未列名的表默认不入种子。
+# （阶段 2 起 loaders/chunk-strategies 目录已代码化，两表退出种子。）
 SEED_TABLE_PREFIXES = ("ai_", "sync_")
 SEED_TABLE_NAMES = {
-    "kb_document_loaders",
-    "kb_chunking_strategies",
     "qa_presets",
     "qa_configs",
     "graph_schema_type",
@@ -380,8 +379,8 @@ def process_init(raw: str) -> str:
         "-- 由 scripts/backup.sh 根据当前数据库生成",
         "-- 先跑 schema.sql，再跑本文件。",
         "-- 仅纳入目录/配置类表（白名单）：ai_* 配置目录、sync_* 同步目录、",
-        "--   kb_document_loaders、kb_chunking_strategies、qa_presets、qa_configs、",
-        "--   graph_schema_type（仅预设词表行）。",
+        "--   qa_presets、qa_configs、graph_schema_type（仅预设词表行）。",
+        "--   （loaders/chunk-strategies 目录已代码化，不再有目录表。）",
         "-- 不含知识库实例/文档/流水线任务与产物/评测/聊天/图谱等运行时数据，",
         "--   也不含 rag_vectors 集合表等集合实例数据。",
         "-- graph_schema_type 仅导出预设词表包（collection_name=''），",
