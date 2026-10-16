@@ -11,13 +11,24 @@
 
 from datetime import datetime
 
-from sqlalchemy import TIMESTAMP, BigInteger, Boolean, Index, Text, func, text
+from sqlalchemy import (
+    TIMESTAMP,
+    BigInteger,
+    Boolean,
+    Index,
+    String,
+    Text,
+    func,
+    text,
+)
 from sqlmodel import Column, Field, SQLModel
 
 
 class CredentialBase(SQLModel):
     name: str = Field(max_length=200, description="展示名（全局唯一）")
-    provider: str = Field(max_length=64, description="厂商标识（openai/aliyun/dashvector/…）", index=True)
+    provider: str = Field(
+        max_length=64, description="厂商标识（openai/aliyun/dashvector/…）", index=True
+    )
     credential_type: str = Field(
         max_length=32,
         description="凭据类型: api_key | ak_sk | basic（账号密码）",
@@ -74,7 +85,9 @@ class Credential(CredentialBase, table=True):
     )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
     )
     updated_at: datetime | None = Field(
         default=None,
@@ -87,4 +100,12 @@ class Credential(CredentialBase, table=True):
     )
     deleted_flag: bool = Field(
         default=False, sa_column=Column(Boolean, nullable=False, default=False)
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
     )

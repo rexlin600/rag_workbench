@@ -2,13 +2,9 @@ import { Link, useNavigate, useParams } from 'react-router'
 import {
   ArrowRight,
   ChevronLeft,
-  Cpu,
   Eye,
-  FileText,
   History,
-  Layers,
   Moon,
-  Network,
   Plus,
   RefreshCw,
   Sun,
@@ -33,10 +29,8 @@ import { PipelineJobTable } from '@/features/pipeline/components/PipelineJobTabl
 import { PipelinePager } from '@/features/pipeline/components/PipelinePager'
 import { useJobPolling } from '@/features/pipeline/hooks/useJobPolling'
 import { usePipelineVectorTarget } from '@/features/pipeline/hooks/usePipelineVectorTarget'
-import {
-  KnowledgeBaseLightCreateDialog,
-} from '@/features/pipeline/components/KnowledgeBaseRuntime'
 import { KBSettingsDialog } from '@/features/pipeline/components/KBSettingsDialog'
+import { KnowledgeBaseLightCreateDialog } from '@/features/pipeline/components/KnowledgeBaseRuntime'
 import {
   LIFECYCLE_TABS,
   asDocuments,
@@ -73,6 +67,7 @@ export function Component() {
 /* ================= 态 1 · 知识库卡片网格 ================= */
 
 function LibraryListView() {
+  const navigate = useNavigate()
   const { theme, toggle } = useTheme()
 
   const [createOpen, setCreateOpen] = useState(false)
@@ -87,6 +82,7 @@ function LibraryListView() {
               <span>/</span>知识库
             </div>
             <h1>知识库</h1>
+            <p className="sub">知识库是文档、索引和加工配置的业务边界；资源在知识库设置中按需绑定。</p>
           </div>
           <div className="actions">
             <button className="btn primary" onClick={() => setCreateOpen(true)}>
@@ -101,11 +97,14 @@ function LibraryListView() {
       </header>
 
       <main className="content">
-        <LogicalKnowledgeBaseSection onCreateClick={() => setCreateOpen(true)} />
+        <LogicalKnowledgeBaseSection />
       </main>
 
-      {/* 新建知识库（Weknora 直配：创建即同一套设置侧栏） */}
-      <KBSettingsDialog open={createOpen} onClose={() => setCreateOpen(false)} />
+      <KnowledgeBaseLightCreateDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        onCreated={(kbId) => navigate(`/pipeline/kb/${kbId}`)}
+      />
 
     </>
   )
@@ -358,14 +357,47 @@ function LibraryDocsView({ libId }: { libId: string }) {
 }
 
 
-/** 逻辑知识库区（资源绑定改造）：每张卡 = knowledge_bases 行——
- * 加工运行时（嵌入模型/向量存储实例）、图谱运行时（未启用显示「未配置」）、
- * 数据资产概要。连接实例仅显示业务名称，不展示 host/密码等连接细节。 */
-function LogicalKnowledgeBaseSection({ onCreateClick }: { onCreateClick: () => void }) {
+/** 知识库分页查询页：以知识库为业务边界展示状态、资源摘要与数据资产，
+ * 不暴露连接详情。筛选条件和页码直接传给服务端。 */
+function LogicalKnowledgeBaseSection() {
   const navigate = useNavigate()
   const [manageId, setManageId] = useState<number | null>(null)
-  const knowledgeBases = useListKnowledgeBases()
-  const rows = knowledgeBases.data?.data ?? []
+  const [keyword, setKeyword] = useState('')
+  const [status, setStatus] = useState('all')
+  const [kbType, setKbType] = useState('all')
+  const [query, setQuery] = useState({ keyword: '', status: 'all', kbType: 'all' })
+  const [page, setPage] = useState(1)
+  const pageSize = 12
+  const knowledgeBases = useListKnowledgeBases({
+    page,
+    size: pageSize,
+    keyword: query.keyword.trim() || undefined,
+    status: query.status === 'all' ? undefined : query.status,
+    kb_type: query.kbType === 'all' ? undefined : query.kbType,
+  })
+  const pageData = knowledgeBases.data?.data
+  const rows = pageData?.items ?? []
+  const total = pageData?.total ?? 0
+  const currentPage = pageData?.page ?? page
+  const totalPages = Math.max(1, Math.ceil(total / pageSize))
+  const readyCount = rows.filter((kb) => kb.status === 'ready').length
+  const queryableDocuments = rows
+    .filter((kb) => kb.status === 'ready')
+    .reduce((sum, kb) => sum + (kb.document_count ?? 0), 0)
+  const health = rows.length ? `${((readyCount / rows.length) * 100).toFixed(1)}%` : '—'
+  const applyQuery = () => {
+    setQuery({ keyword, status, kbType })
+    setPage(1)
+  }
+
+  const statusMeta = (value: string) => {
+    if (value === 'ready') return { label: '就绪', tone: 'ok' }
+    if (value === 'provisioning') return { label: '资源准备中', tone: 'info' }
+    if (value === 'migrating') return { label: '迁移中', tone: 'warn' }
+    if (value === 'draft') return { label: '待配置', tone: 'neutral' }
+    if (value === 'error') return { label: '需处理', tone: 'err' }
+    return { label: value || '未知', tone: 'neutral' }
+  }
 
   if (knowledgeBases.isLoading) {
     return (
@@ -376,11 +408,47 @@ function LogicalKnowledgeBaseSection({ onCreateClick }: { onCreateClick: () => v
   }
   return (
     <section>
-      <div className="spread" style={{ marginBottom: 8 }}>
-        <h2 style={{ fontSize: 15, fontWeight: 600 }}>逻辑知识库（运行时绑定）</h2>
+      <div className="kb-hero" aria-label="知识库统计">
+        <div className="kb-hero-intro">
+          <b>知识库工作台</b>
+          <p>统一查看库级配置、文档状态和索引迁移，不展示物理连接信息。</p>
+        </div>
+        <div className="kb-hero-stat"><b>{total}</b><span>{query.status === 'all' ? '活跃知识库' : '匹配知识库'}</span></div>
+        <div className="kb-hero-stat"><b>{queryableDocuments.toLocaleString()}</b><span>本页可查询文档</span></div>
+        <div className="kb-hero-stat"><b>{health}</b><span>本页资源就绪率</span></div>
       </div>
+
+      <div className="kb-filterbar" role="search" aria-label="知识库筛选">
+        <input
+          className="input"
+          aria-label="搜索知识库"
+          placeholder="搜索名称、标签或描述"
+          value={keyword}
+          onChange={(event) => setKeyword(event.target.value)}
+          onKeyDown={(event) => { if (event.key === 'Enter') applyQuery() }}
+        />
+        <select className="select" aria-label="筛选知识库状态" value={status} onChange={(event) => setStatus(event.target.value)}>
+          <option value="all">全部状态</option>
+          <option value="ready">就绪</option>
+          <option value="draft">待配置</option>
+          <option value="provisioning">资源准备中</option>
+          <option value="migrating">迁移中</option>
+          <option value="error">需处理</option>
+        </select>
+        <select className="select" aria-label="筛选知识库类型" value={kbType} onChange={(event) => setKbType(event.target.value)}>
+          <option value="all">全部类型</option>
+          <option value="rag">RAG 检索</option>
+        </select>
+        <button type="button" className="btn" onClick={applyQuery}>筛选</button>
+        <span className="kb-filter-result">共 {total} 个结果</span>
+      </div>
+
       <div className="kb-grid">
-        {rows.map((kb) => (
+        {rows.map((kb) => {
+          const state = statusMeta(kb.status)
+          const vectorAndEmbedding = [kb.embedding_model, kb.vector_store_name].filter(Boolean).join(' · ') || '待配置'
+          const storageAndGraph = [kb.storage_name, kb.graph_store_name].filter(Boolean).join(' · ') || '待配置'
+          return (
           <article
             className="card kb-card"
             key={kb.id}
@@ -392,71 +460,58 @@ function LogicalKnowledgeBaseSection({ onCreateClick }: { onCreateClick: () => v
             <div className="card-b">
               <div className="spread">
                 <h3 className="truncate">{kb.name}</h3>
-                <span className={kb.status === 'ready' ? 'badge ok' : 'badge'}>
-                  <span className="dot" />
-                  {kb.status === 'ready' ? '就绪' : kb.status === 'provisioning' ? '资源准备中' : kb.status}
-                </span>
+                <span className={cn('badge', state.tone)}><span className="dot" />{state.label}</span>
               </div>
-              <div className="mini">
-                <span>
-                  <FileText className="ic-sm ic" />
-                  文档<b className="num">{kb.document_count}</b>
-                </span>
-                <span>
-                  <Layers className="ic-sm ic" />
-                  分块<b className="num">{(kb.chunk_count ?? 0).toLocaleString()}</b>
-                </span>
-                <span>
-                  <Cpu className="ic-sm ic" />
-                  {kb.embedding_model ?? '未绑定嵌入'}
-                </span>
+              <div className="kb-tags">
+                <span>RAG 检索</span>
+                {kb.index_strategy === 'rag_hybrid' ? <span>混合检索</span> : null}
+                {kb.graph_store_name ? <span>知识图谱</span> : null}
+                {kb.status === 'draft' ? <span>待配置</span> : null}
               </div>
-              <div className="mini">
-                <span>嵌入 {kb.embedding_model ?? '—'}</span>
-                <span>向量库 {kb.vector_store_name ?? '—'}</span>
-              </div>
-              <div className="mini">
-                <span>
-                  <Network className="ic-sm ic" />
-                  图谱 {kb.graph_store_name ? kb.graph_store_name : '未配置'}
-                </span>
-              </div>
+              <div className="kb-rule" />
+              <dl className="kb-summary">
+                <div><dt>嵌入 / 向量库</dt><dd title={vectorAndEmbedding}>{vectorAndEmbedding}</dd></div>
+                <div><dt>文件 / 图数据库</dt><dd title={storageAndGraph}>{storageAndGraph}</dd></div>
+                <div><dt>文档 / 可查询</dt><dd>{kb.document_count ?? 0} / {kb.status === 'ready' ? kb.document_count ?? 0 : 0}</dd></div>
+              </dl>
             </div>
-            <div className="kb-foot row" style={{ gap: 8 }}>
-              <button className="btn sm kb-enter" onClick={() => navigate(`/pipeline/kb/${kb.id}`)}>
-                <ArrowRight className="ic-sm ic" />
-                进入工作台
+            <div className="kb-foot">
+              <button className="btn sm" onClick={() => navigate(`/pipeline/kb/${kb.id}`)}>
+                <ArrowRight className="ic-sm ic" />进入工作台
               </button>
-              <button className="btn sm" onClick={() => setManageId(kb.id ?? 0)}>管理配置</button>
+              <button className="btn sm" onClick={() => setManageId(kb.id)}>管理配置</button>
             </div>
           </article>
-        ))}
+          )
+        })}
         {knowledgeBases.isError ? (
           <div className="empty kb-grid-message">
             <div className="e-t">知识库列表加载失败</div>
             <p>{apiErrorMessage(knowledgeBases.error)}</p>
-            <button className="btn sm" onClick={() => void knowledgeBases.refetch()}>
-              <RefreshCw className="ic-sm ic" />
-              重试
-            </button>
+            <button className="btn sm" onClick={() => void knowledgeBases.refetch()}><RefreshCw className="ic-sm ic" />重试</button>
           </div>
         ) : null}
-        {!knowledgeBases.isError && rows.length === 0 ? (
+        {!knowledgeBases.isError && total === 0 && !knowledgeBases.isLoading ? (
           <div className="empty kb-grid-message">
-            <div className="e-t">暂无逻辑知识库</div>
-            <p>创建知识库时直配嵌入模型、向量库与解析规则；首个可索引文档进入时懒建物理 Collection。</p>
+            <div className="e-t">暂无知识库</div>
+            <p>先创建知识库，再到工作台的「管理知识库配置」绑定资源；首个可索引文档进入时懒建物理 Collection。</p>
           </div>
         ) : null}
-        <KBSettingsDialog open={manageId != null} onClose={() => setManageId(null)} kbId={manageId ?? undefined} />
-        <article className="card kb-card kb-card-new" onClick={onCreateClick}>
-          <div className="card-b" style={{ display: 'grid', placeItems: 'center', minHeight: 140 }}>
-            <button className="btn ghost">
-              <Plus className="ic-sm ic" />
-              新建逻辑知识库
-            </button>
-          </div>
-        </article>
       </div>
+
+      {!knowledgeBases.isError && total > 0 ? (
+        <PipelinePager
+          page={currentPage}
+          size={pageSize}
+          total={total}
+          onPage={setPage}
+          info={`第 ${currentPage} / ${totalPages} 页 · 共 ${total} 个知识库`}
+        />
+      ) : null}
+
+      {manageId != null ? (
+        <KBSettingsDialog open onClose={() => setManageId(null)} kbId={manageId} />
+      ) : null}
     </section>
   )
 }

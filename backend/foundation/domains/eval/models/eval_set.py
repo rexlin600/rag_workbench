@@ -19,9 +19,7 @@ class EvalSet(SQLModel, table=True):
         sa_column=Column(Integer, primary_key=True, autoincrement=True),
     )
     name: str = Field(max_length=128, description="评测集名称")
-    description: str | None = Field(
-        default=None, sa_column=Column(Text, nullable=True)
-    )
+    description: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
     item_count: int = Field(
         default=0, sa_column=Column(Integer, nullable=False, server_default="0")
     )
@@ -31,7 +29,9 @@ class EvalSet(SQLModel, table=True):
     )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
     )
     updated_at: datetime | None = Field(
         default=None,
@@ -41,6 +41,14 @@ class EvalSet(SQLModel, table=True):
             onupdate=func.current_timestamp(),
             nullable=False,
         ),
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
     )
 
 
@@ -54,9 +62,7 @@ class EvalSetItem(SQLModel, table=True):
         default=None,
         sa_column=Column(BigInteger, primary_key=True, autoincrement=True),
     )
-    eval_set_id: int = Field(
-        sa_column=Column(Integer, nullable=False, index=True)
-    )
+    eval_set_id: int = Field(sa_column=Column(Integer, nullable=False, index=True))
     question: str = Field(sa_column=Column(Text, nullable=False))
     ground_truth: str = Field(sa_column=Column(Text, nullable=False))
     external_id: str | None = Field(
@@ -75,7 +81,9 @@ class EvalSetItem(SQLModel, table=True):
     )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
     )
     updated_at: datetime | None = Field(
         default=None,
@@ -85,4 +93,12 @@ class EvalSetItem(SQLModel, table=True):
             onupdate=func.current_timestamp(),
             nullable=False,
         ),
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
     )

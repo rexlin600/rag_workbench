@@ -62,8 +62,9 @@ export function PipelineDrawer({
         aria-label={title}
         className={cn(
           SHEET_BASE,
-          'w-[92vw] max-w-[560px] sm:w-[560px]',
-          wide && 'w-[94vw] max-w-[760px] sm:w-[760px]',
+          'w-[92vw] max-w-[560px] sm:w-[560px] sm:max-w-[560px]',
+          // SheetContent 自带 sm:max-w-sm；宽设置抽屉必须在同一断点显式覆写。
+          wide && 'w-[96vw] max-w-[820px] sm:w-[820px] sm:max-w-[820px]',
         )}
       >
         <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">

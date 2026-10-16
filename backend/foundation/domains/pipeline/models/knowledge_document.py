@@ -13,7 +13,19 @@ FK 约束），由服务层保证一致性。
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, ForeignKey, Index, Integer, String, TIMESTAMP, UniqueConstraint, func, text
+from sqlalchemy import (
+    TIMESTAMP,
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlmodel import JSON, Column, Field, SQLModel, Text
 
 OBJECT_ROLES = ("source", "image", "audio", "derived", "artifact")
@@ -45,7 +57,11 @@ class KnowledgeDocument(SQLModel, table=True):
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
     knowledge_base_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("knowledge_bases.id", ondelete="CASCADE"), nullable=False),
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("knowledge_bases.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
     )
     title: str = Field(max_length=512)
     source_type: str = Field(
@@ -62,10 +78,12 @@ class KnowledgeDocument(SQLModel, table=True):
     )
     folder_path: str | None = Field(default=None, max_length=1024)
     tags: list[Any] = Field(
-        default_factory=list, sa_column=Column(JSON, nullable=False, server_default="[]")
+        default_factory=list,
+        sa_column=Column(JSON, nullable=False, server_default="[]"),
     )
     custom_metadata: dict[str, Any] = Field(
-        default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}")
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, server_default="{}"),
     )
     lifecycle_state: str = Field(
         default="active",
@@ -78,7 +96,9 @@ class KnowledgeDocument(SQLModel, table=True):
     )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
     )
     updated_at: datetime | None = Field(
         default=None,
@@ -91,6 +111,14 @@ class KnowledgeDocument(SQLModel, table=True):
     )
     deleted_flag: bool = Field(
         default=False, sa_column=Column(Boolean, nullable=False, default=False)
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
     )
 
 
@@ -107,13 +135,27 @@ class DocumentVersion(SQLModel, table=True):
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
     document_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("knowledge_documents.id", ondelete="CASCADE"), nullable=False),
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("knowledge_documents.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
     )
     version_no: int = Field(sa_column=Column(Integer, nullable=False))
     content_hash: str = Field(max_length=64, description="sha256 内容指纹")
     mime_type: str = Field(max_length=255)
     bytes: int = Field(sa_column=Column(BigInteger, nullable=False))
     source_etag: str | None = Field(default=None, max_length=512)
+    original_filename: str | None = Field(
+        default=None,
+        max_length=512,
+        description="上传时的原始文件名（object key 为哈希名，解析扩展名以此为准）",
+    )
+    file_extension: str | None = Field(
+        default=None,
+        max_length=32,
+        description="规范化扩展名（小写、去点）；loader/格式组路由的权威来源",
+    )
     process_overrides: dict[str, Any] = Field(
         default_factory=dict,
         sa_column=Column(JSON, nullable=False, server_default="{}"),
@@ -121,7 +163,31 @@ class DocumentVersion(SQLModel, table=True):
     )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP,
+            server_default=func.current_timestamp(),
+            onupdate=func.current_timestamp(),
+            nullable=False,
+        ),
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    deleted_flag: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
     )
 
 
@@ -130,7 +196,9 @@ class DocumentStorageObject(SQLModel, table=True):
 
     __tablename__ = "document_storage_objects"
     __table_args__ = (
-        UniqueConstraint("storage_instance_id", "object_key", name="uq_storage_object_location"),
+        UniqueConstraint(
+            "storage_instance_id", "object_key", name="uq_storage_object_location"
+        ),
         CheckConstraint(
             "object_role IN ('source','image','audio','derived','artifact')",
             name="ck_storage_object_role",
@@ -140,7 +208,12 @@ class DocumentStorageObject(SQLModel, table=True):
             "state IN ('copying','available','deleting','deleted','failed')",
             name="ck_storage_object_state",
         ),
-        Index("ix_document_storage_objects_version", "document_version_id", "object_role", "state"),
+        Index(
+            "ix_document_storage_objects_version",
+            "document_version_id",
+            "object_role",
+            "state",
+        ),
         # 每版本×角色恰一个可用主副本（迁移窗口内双副本时旧副本失主标记）
         Index(
             "ux_document_object_one_primary_per_role",
@@ -156,10 +229,18 @@ class DocumentStorageObject(SQLModel, table=True):
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
     document_version_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("document_versions.id", ondelete="CASCADE"), nullable=False),
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("document_versions.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
     )
     storage_instance_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("ai_file_storages.id", ondelete="RESTRICT"), nullable=False)
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("ai_file_storages.id", ondelete="RESTRICT"),
+            nullable=False,
+        )
     )
     object_role: str = Field(max_length=16)
     object_key: str = Field(
@@ -177,9 +258,35 @@ class DocumentStorageObject(SQLModel, table=True):
     )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
     )
-    deleted_at: datetime | None = Field(default=None, sa_column=Column(TIMESTAMP, nullable=True))
+    deleted_at: datetime | None = Field(
+        default=None, sa_column=Column(TIMESTAMP, nullable=True)
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP,
+            server_default=func.current_timestamp(),
+            onupdate=func.current_timestamp(),
+            nullable=False,
+        ),
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    deleted_flag: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
+    )
 
 
 class DocumentIndexState(SQLModel, table=True):
@@ -195,16 +302,33 @@ class DocumentIndexState(SQLModel, table=True):
             "graph_state IN ('not_requested','pending','building','ready','failed','disabled')",
             name="ck_document_index_graph_state",
         ),
+        UniqueConstraint(
+            "document_version_id",
+            "index_revision_id",
+            name="uq_document_index_state_revision",
+        ),
     )
 
+    id: int | None = Field(
+        default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
+    )
     document_version_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("document_versions.id", ondelete="CASCADE"), primary_key=True)
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("document_versions.id", ondelete="CASCADE"),
+            nullable=False,
+        )
     )
     index_revision_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("knowledge_index_revisions.id", ondelete="CASCADE"), primary_key=True)
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("knowledge_index_revisions.id", ondelete="CASCADE"),
+            nullable=False,
+        )
     )
     query_state: str = Field(
-        default="pending", sa_column=Column(String(16), nullable=False, server_default="pending")
+        default="pending",
+        sa_column=Column(String(16), nullable=False, server_default="pending"),
     )
     active_attempt_id: int | None = Field(
         default=None,
@@ -221,4 +345,35 @@ class DocumentIndexState(SQLModel, table=True):
         default="not_requested",
         sa_column=Column(String(16), nullable=False, server_default="not_requested"),
     )
-    indexed_at: datetime | None = Field(default=None, sa_column=Column(TIMESTAMP, nullable=True))
+    indexed_at: datetime | None = Field(
+        default=None, sa_column=Column(TIMESTAMP, nullable=True)
+    )
+
+    created_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP,
+            server_default=func.current_timestamp(),
+            onupdate=func.current_timestamp(),
+            nullable=False,
+        ),
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    deleted_flag: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
+    )

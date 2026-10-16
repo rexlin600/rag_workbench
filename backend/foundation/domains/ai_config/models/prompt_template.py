@@ -6,7 +6,15 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import TIMESTAMP, Boolean, Integer, SmallInteger, UniqueConstraint, func
+from sqlalchemy import (
+    TIMESTAMP,
+    Boolean,
+    Integer,
+    SmallInteger,
+    String,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, Field, SQLModel, Text
 
@@ -25,9 +33,7 @@ class PromptTemplateBase(SQLModel):
         sa_column=Column(SmallInteger, nullable=False, server_default="1"),
         description="语言: 1-中文 2-英文 3-多语言",
     )
-    version: str = Field(
-        default="v1.0", max_length=32, description="模板版本号"
-    )
+    version: str = Field(default="v1.0", max_length=32, description="模板版本号")
     system_prompt: str | None = Field(
         default=None, sa_column=Column(Text), description="系统提示词"
     )
@@ -58,7 +64,9 @@ class PromptTemplate(PromptTemplateBase, table=True):
 
     __tablename__ = "ai_prompt_templates"
     __table_args__ = (
-        UniqueConstraint("template_code", "version", name="uk_ai_prompt_templates_version"),
+        UniqueConstraint(
+            "template_code", "version", name="uk_ai_prompt_templates_version"
+        ),
     )
 
     id: int | None = Field(
@@ -68,7 +76,9 @@ class PromptTemplate(PromptTemplateBase, table=True):
     )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
         description="创建时间",
     )
     updated_at: datetime | None = Field(
@@ -85,4 +95,12 @@ class PromptTemplate(PromptTemplateBase, table=True):
         default=False,
         sa_column=Column(Boolean, nullable=False, default=False),
         description="删除标记",
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
     )

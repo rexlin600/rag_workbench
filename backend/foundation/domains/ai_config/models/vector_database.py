@@ -6,7 +6,14 @@ VectorDatabase ORM 模型
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import TIMESTAMP, BigInteger, Boolean, String, UniqueConstraint, func, text
+from sqlalchemy import (
+    TIMESTAMP,
+    BigInteger,
+    Boolean,
+    String,
+    UniqueConstraint,
+    func,
+)
 from sqlmodel import JSON, Column, Field, SQLModel, Text
 
 
@@ -16,7 +23,9 @@ class VectorDatabaseBase(SQLModel):
     provider: str = Field(max_length=64, description="供应商标识", index=True)
     provider_display_name: str = Field(max_length=128, description="供应商显示名称")
     vector_db_name: str = Field(max_length=64, description="向量数据库标识", index=True)
-    vector_db_display_name: str = Field(max_length=128, description="向量数据库显示名称")
+    vector_db_display_name: str = Field(
+        max_length=128, description="向量数据库显示名称"
+    )
     description: str | None = Field(
         default=None, sa_column=Column(Text), description="数据库描述"
     )
@@ -66,7 +75,9 @@ class VectorDatabase(VectorDatabaseBase, table=True):
 
     __tablename__ = "ai_vector_databases"
     __table_args__ = (
-        UniqueConstraint("provider", "vector_db_name", name="uk_ai_vector_databases_provider_name"),
+        UniqueConstraint(
+            "provider", "vector_db_name", name="uk_ai_vector_databases_provider_name"
+        ),
     )
 
     id: int | None = Field(
@@ -76,7 +87,9 @@ class VectorDatabase(VectorDatabaseBase, table=True):
     )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
         description="创建时间",
     )
     updated_at: datetime | None = Field(
@@ -93,4 +106,12 @@ class VectorDatabase(VectorDatabaseBase, table=True):
         default=False,
         sa_column=Column(Boolean, nullable=False, default=False),
         description="删除标记",
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
     )

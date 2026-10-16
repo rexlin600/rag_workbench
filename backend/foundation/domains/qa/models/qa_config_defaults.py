@@ -6,7 +6,14 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import TIMESTAMP, Boolean, Integer, UniqueConstraint, func
+from sqlalchemy import (
+    TIMESTAMP,
+    Boolean,
+    Integer,
+    String,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, Field, SQLModel, Text
 
@@ -67,7 +74,9 @@ class QAConfigDefaults(QAConfigDefaultsBase, table=True):
     )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
         description="创建时间",
     )
     updated_at: datetime | None = Field(
@@ -86,6 +95,12 @@ class QAConfigDefaults(QAConfigDefaultsBase, table=True):
         description="删除标记: 0-未删除, 1-已删除",
     )
 
-    __table_args__ = (
-        UniqueConstraint("name", name="uk_qa_configs_name"),
+    __table_args__ = (UniqueConstraint("name", name="uk_qa_configs_name"),)
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
     )

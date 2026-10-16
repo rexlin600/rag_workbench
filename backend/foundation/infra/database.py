@@ -7,7 +7,7 @@ import asyncio
 import json
 from collections.abc import AsyncGenerator
 
-from sqlalchemy import create_engine
+from sqlalchemy import UniqueConstraint, create_engine
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -100,6 +100,29 @@ _MIGRATION_TABLES = (
     "knowledge_bases", "knowledge_base_collections", "ai_file_storages",
 )
 
+
+def _standard_table_contracts() -> tuple[tuple[str, object], ...]:
+    """Return ORM tables governed by the common persistence contract.
+
+    Each application table has an ``id`` primary key and the five common audit
+    columns: ``created_at``, ``created_by``, ``updated_at``, ``updated_by``,
+    and ``deleted_flag``.  Keeping the target list metadata-derived prevents
+    later models from silently missing the incremental migration.
+    """
+    required_columns = {
+        "id", "created_at", "created_by", "updated_at", "updated_by", "deleted_flag",
+    }
+    tables = [
+        (f"{table.schema or 'public'}.{table.name}", table)
+        for table in SQLModel.metadata.tables.values()
+        if required_columns.issubset(table.c.keys())
+    ]
+    for name, table in tables:
+        if tuple(column.name for column in table.primary_key.columns) != ("id",):
+            raise RuntimeError(f"表 {name} 的 ORM 主键必须且只能是 id")
+    return tuple(sorted(tables, key=lambda item: item[0]))
+
+
 async def _load_column_guard(conn):
     """读取迁移目标表的列元数据。
 
@@ -108,7 +131,14 @@ async def _load_column_guard(conn):
     """
     from sqlalchemy import text
 
-    tables = ", ".join(f"'{t}'" for t in _MIGRATION_TABLES)
+    # Include model-derived audit targets so normal restarts skip their ALTER
+    # statements once the columns have been added. All current domain tables
+    # live in ``public``; retain the static list for unrelated migrations.
+    table_names = {
+        *_MIGRATION_TABLES,
+        *(table.rsplit(".", 1)[-1] for table, _ in _standard_table_contracts()),
+    }
+    tables = ", ".join(f"'{t}'" for t in sorted(table_names))
     rows = (
         await conn.execute(text(
             "SELECT table_schema || '.' || table_name AS tbl, column_name, is_nullable "
@@ -140,6 +170,139 @@ async def _drop_not_null_if_needed(conn, guard, table: str, column: str, ddl: st
     from sqlalchemy import text
 
     await conn.execute(text(ddl))
+
+
+async def _ensure_standard_table_contract(conn, guard) -> None:
+    """Normalize existing tables to the shared id-and-audit-column contract.
+
+    New tables receive this shape from SQLModel.  Existing databases need an
+    explicit migration because ``create_all`` never alters a table.  Natural
+    and composite legacy primary keys are retained as named unique constraints
+    before being replaced by the universal ``id`` primary key.
+    """
+    from sqlalchemy import text
+
+    preparer = conn.dialect.identifier_preparer
+
+    def quote_table(table: str) -> str:
+        schema, name = table.split(".", 1)
+        return f"{preparer.quote(schema)}.{preparer.quote(name)}"
+
+    def quote_columns(columns) -> str:
+        return ", ".join(preparer.quote(column) for column in columns)
+
+    for table_name, table in _standard_table_contracts():
+        qualified_table = quote_table(table_name)
+        exists = (
+            await conn.execute(
+                text("SELECT to_regclass(:table)"), {"table": table_name}
+            )
+        ).scalar()
+        # Some models may be retained temporarily while their physical table
+        # has been intentionally retired by a later cleanup migration.
+        if exists is None:
+            continue
+
+        # Nullable actor values are intentionally not backfilled: historical
+        # rows do not have a trustworthy user identity.
+        await _ensure_column(
+            conn,
+            guard,
+            table_name,
+            "created_by",
+            f"ALTER TABLE {qualified_table} ADD COLUMN IF NOT EXISTS "
+            "created_by varchar(64)",
+        )
+        await _ensure_column(
+            conn,
+            guard,
+            table_name,
+            "updated_by",
+            f"ALTER TABLE {qualified_table} ADD COLUMN IF NOT EXISTS "
+            "updated_by varchar(64)",
+        )
+        await _ensure_column(
+            conn,
+            guard,
+            table_name,
+            "created_at",
+            f"ALTER TABLE {qualified_table} ADD COLUMN IF NOT EXISTS "
+            "created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP",
+        )
+        await _ensure_column(
+            conn,
+            guard,
+            table_name,
+            "updated_at",
+            f"ALTER TABLE {qualified_table} ADD COLUMN IF NOT EXISTS "
+            "updated_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP",
+        )
+        await _ensure_column(
+            conn,
+            guard,
+            table_name,
+            "deleted_flag",
+            f"ALTER TABLE {qualified_table} ADD COLUMN IF NOT EXISTS "
+            "deleted_flag boolean NOT NULL DEFAULT false",
+        )
+        if (table_name.lower(), "id") not in guard[0]:
+            await conn.execute(text(
+                f"ALTER TABLE {qualified_table} ADD COLUMN id bigint "
+                "GENERATED BY DEFAULT AS IDENTITY"
+            ))
+
+        # Preserve every ORM-declared natural uniqueness rule while converting
+        # the physical primary key to ``id``.  This includes former one-to-one
+        # primary keys such as knowledge_base_*_configs.
+        for constraint in table.constraints:
+            if not isinstance(constraint, UniqueConstraint) or not constraint.name:
+                continue
+            columns = tuple(column.name for column in constraint.columns)
+            await _ensure_pg_constraint(
+                conn,
+                table_name,
+                constraint.name,
+                f"ALTER TABLE {qualified_table} ADD CONSTRAINT "
+                f"{preparer.quote(constraint.name)} UNIQUE ({quote_columns(columns)})",
+            )
+
+        primary_key = (
+            await conn.execute(text("""
+                SELECT conname, array_agg(att.attname ORDER BY key.ordinality)
+                FROM pg_constraint con
+                JOIN unnest(con.conkey) WITH ORDINALITY AS key(attnum, ordinality)
+                  ON true
+                JOIN pg_attribute att
+                  ON att.attrelid = con.conrelid AND att.attnum = key.attnum
+                WHERE con.conrelid = CAST(:table AS regclass) AND con.contype = 'p'
+                GROUP BY conname
+            """), {"table": table_name})
+        ).one_or_none()
+        if primary_key is not None and tuple(primary_key[1]) != ("id",):
+            references = (
+                await conn.execute(text("""
+                    SELECT 1 FROM pg_constraint
+                    WHERE contype = 'f' AND confrelid = CAST(:table AS regclass)
+                    LIMIT 1
+                """), {"table": table_name})
+            ).scalar()
+            if references:
+                raise RuntimeError(
+                    f"无法将 {table_name} 的主键规范化为 id：仍有外键引用旧主键"
+                )
+            await conn.execute(text(
+                f"ALTER TABLE {qualified_table} DROP CONSTRAINT "
+                f"{preparer.quote(primary_key[0])}"
+            ))
+            primary_key = None
+        if primary_key is None:
+            await _ensure_pg_constraint(
+                conn,
+                table_name,
+                f"{table.name}_pkey",
+                f"ALTER TABLE {qualified_table} ADD CONSTRAINT "
+                f"{preparer.quote(f'{table.name}_pkey')} PRIMARY KEY (id)",
+            )
 
 
 async def _ensure_pg_constraint(conn, table: str, constraint: str, ddl: str) -> None:
@@ -582,6 +745,11 @@ async def _init_schema(is_pg: bool) -> None:
                 for schema in sorted(schemas):
                     await conn.execute(CreateSchema(schema, if_not_exists=True))
                 await conn.run_sync(SQLModel.metadata.create_all)
+                if is_pg:
+                    # 全表结构基线：所有业务表均以 id 为主键，并具备创建/更新
+                    # 时间与操作者、逻辑删除五个标准字段。必须在任何 ORM 查询前
+                    # 完成，否则新模型会向历史表查询不存在的列而直接 500。
+                    await _ensure_standard_table_contract(conn, column_guard)
                 # 逻辑知识库从既有 Collection 元数据反向补全。仅 PG 执行：该段使用
                 # jsonb CTE；sqlite 测试库由 SQLModel 建表即可，无须历史回填。
                 if is_pg:
@@ -605,6 +773,14 @@ async def _init_schema(is_pg: bool) -> None:
                                          "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS qa_error_rate numeric(6,4)")
                     await _ensure_column(conn, column_guard, "public.eval_runs", "priority",
                                          "ALTER TABLE public.eval_runs ADD COLUMN IF NOT EXISTS priority integer NOT NULL DEFAULT 0")
+                    # 文档版本原始文件名/扩展名（V2 审计 §5）：object key 为纯哈希名，
+                    # 解析路由必须依赖版本记录的扩展名而非物化临时文件后缀。
+                    await _ensure_column(conn, column_guard, "public.document_versions", "original_filename",
+                                         "ALTER TABLE public.document_versions "
+                                         "ADD COLUMN IF NOT EXISTS original_filename varchar(512)")
+                    await _ensure_column(conn, column_guard, "public.document_versions", "file_extension",
+                                         "ALTER TABLE public.document_versions "
+                                         "ADD COLUMN IF NOT EXISTS file_extension varchar(32)")
                     await conn.execute(text(
                         "CREATE INDEX IF NOT EXISTS idx_eval_runs_queue "
                         "ON public.eval_runs (status, priority DESC, created_at, id)"
@@ -813,11 +989,6 @@ async def _init_schema(is_pg: bool) -> None:
                         "CREATE UNIQUE INDEX IF NOT EXISTS ux_knowledge_bases_tenant_name_active"
                         " ON public.knowledge_bases (tenant_id, lower(name)) WHERE deleted_flag = false"
                     ))
-                    await conn.execute(text(
-                        "CREATE UNIQUE INDEX IF NOT EXISTS ux_knowledge_processing_presets_name_active"
-                        " ON public.knowledge_processing_presets (COALESCE(tenant_id, 0), lower(name))"
-                        " WHERE deleted_flag = false"
-                    ))
                     # 物理 Collection 名在实例内唯一（过渡期旧列 vector_store_id 即实例 ID）
                     await conn.execute(text(
                         "CREATE UNIQUE INDEX IF NOT EXISTS uq_vector_collection_name"
@@ -970,25 +1141,56 @@ async def _init_schema(is_pg: bool) -> None:
                         pass
                     degraded.append("RuntimeProfile 下线")
                     logger.warning("[数据库] RuntimeProfile 三表下线失败 错误=%s", e)
+                # 死表清理：knowledge_processing_presets（处理预设——三份设计文档均
+                # 不认领：报告"取消"、V2 未列入 13 表、最终设计方案六表直配无此表；
+                # 服务层零消费，仅 FK 列悬空引用）与 gw_usage_ledger（计量桩表，
+                # 自迭代0 建表后从未接入任何读写）。先删 FK 列再 DROP 表。
+                try:
+                    await conn.execute(text("SAVEPOINT drop_dead_tables"))
+                    await conn.execute(text(
+                        "ALTER TABLE public.knowledge_base_processing_configs"
+                        " DROP COLUMN IF EXISTS preset_id,"
+                        " DROP COLUMN IF EXISTS preset_version"
+                    ))
+                    await conn.execute(text(
+                        "DROP TABLE IF EXISTS public.knowledge_processing_presets CASCADE"
+                    ))
+                    await conn.execute(text(
+                        "DROP TABLE IF EXISTS public.gw_usage_ledger CASCADE"
+                    ))
+                    await conn.execute(text("RELEASE SAVEPOINT drop_dead_tables"))
+                except Exception as e:
+                    try:
+                        await conn.execute(text("ROLLBACK TO SAVEPOINT drop_dead_tables"))
+                    except Exception:  # noqa: BLE001
+                        pass
+                    degraded.append("死表清理")
+                    logger.warning("[数据库] 死表清理失败 错误=%s", e)
                 # 产物域回填（方案 §8 步骤 4）：kb_pipeline_artifacts 按 (kb_id, doc_id)
                 # 可靠归属的行 → knowledge_documents/versions/index_states；无 kb_id
                 # 归属的行不伪造文档（审计口径见交付报告）。
+                # 旧链窗口界（2026-10-15 20:00，库本地时）：kb_id 归属列只有 D-2c 起的
+                # 新链 DAG 上下文会写，新链产物已经由 attempts/stage_runs/
+                # document_processing_artifacts 关联，不得按临时 doc_id 壳成 backfill
+                # 文档；界内为旧 studio 链产物窗口。
                 try:
                     await conn.execute(text("SAVEPOINT artifact_backfill"))
                     await conn.execute(text("""
                         INSERT INTO public.knowledge_documents (
                             knowledge_base_id, title, source_type, external_id,
-                            lifecycle_state, custom_metadata
+                            lifecycle_state, custom_metadata, deleted_flag
                         )
                         SELECT a.kb_id,
                                COALESCE(MAX(a.doc_name), a.doc_id),
                                'backfill',
                                a.doc_id,
                                'active',
-                               json_build_object('backfill', true, 'source', 'kb_pipeline_artifacts')
+                               json_build_object('backfill', true, 'source', 'kb_pipeline_artifacts'),
+                               false
                         FROM public.kb_pipeline_artifacts a
                         JOIN public.knowledge_bases kb ON kb.id = a.kb_id AND kb.deleted_flag = false
                         WHERE a.kb_id IS NOT NULL AND a.doc_id IS NOT NULL
+                          AND a.created_at < TIMESTAMP '2026-10-15 20:00:00'
                           AND NOT EXISTS (
                               SELECT 1 FROM public.knowledge_documents d
                               WHERE d.knowledge_base_id = a.kb_id

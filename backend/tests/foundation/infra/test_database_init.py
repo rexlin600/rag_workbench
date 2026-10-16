@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-
 from foundation.domains.qa.schemas.dto.qa_config_sections_dto import (
     AnswerLLMConfig,
     RetrievalConfig,
@@ -18,6 +17,7 @@ from foundation.infra.database import (
     _backfill_logical_knowledge_bases,
     _ensure_default_qa_config,
     _MigrationLockBusy,
+    _standard_table_contracts,
     init_db,
 )
 
@@ -62,6 +62,24 @@ async def test_sqlite_runs_migration_directly(monkeypatch):
     await init_db()
 
     init_schema.assert_awaited_once()
+
+
+def test_all_orm_tables_follow_id_and_audit_contract():
+    """后续新增模型不得绕过统一表结构基线。"""
+    import foundation.domains  # noqa: F401 - 注册全部 ORM 模型
+
+    contracts = _standard_table_contracts()
+
+    assert len(contracts) == 50
+    for _, table in contracts:
+        assert tuple(column.name for column in table.primary_key.columns) == ("id",)
+        assert {
+            "created_at",
+            "created_by",
+            "updated_at",
+            "updated_by",
+            "deleted_flag",
+        }.issubset(table.c.keys())
 
 
 async def test_lock_busy_then_retries_converge(monkeypatch, quiet_sleep):

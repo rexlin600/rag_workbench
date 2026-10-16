@@ -1,16 +1,18 @@
 /**
- * 知识库设置侧栏（Weknora 直配 · 创建/编辑同一套）。
+ * 知识库设置侧栏。
  *
  * 左侧固定分组导航（基础 / 索引与解析 / 存储），右侧呈现当前分组配置；
- * 创建走 POST /knowledge-bases/direct，编辑走 PUT /{id}/config——保存即
- * 生效，结构性变更返回 409 requires_index_migration 引导走索引迁移。
+ * 轻量创建后的资源配置走 PUT /{id}/config——保存即生效，结构性变更返回
+ * 409 requires_index_migration 引导走索引迁移。
  * 下拉选项只列出 config-options 返回的已启用资源；度量随向量实例收窄。
  */
 import { useEffect, useState } from 'react'
+import {
+  AudioLines, Boxes, Database, FileSearch, Image, Info, Network, Scissors, Sparkles, type LucideIcon,
+} from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
-  useCreateKnowledgeBaseDirect,
   useGetKnowledgeBaseConfig,
   useListKnowledgeBaseConfigOptions,
   useUpdateKnowledgeBaseConfig,
@@ -27,7 +29,7 @@ type Options = {
   llm_models?: Array<{ id: number; model_display_name: string }>
   rerank_models?: Array<{ id: number; model_display_name: string }>
   vector_databases?: Array<{ id: number; vector_db_name: string; allowed_metrics?: string[]; hybrid_native?: boolean; parent_child?: boolean }>
-  parsing_engines?: Array<{ id: number; display_name: string; supported_formats?: string[]; is_builtin?: boolean }>
+  parsing_engines?: Array<{ id: number; display_name: string; supported_formats?: unknown[]; is_builtin?: boolean }>
   graph_stores?: Array<{ id: number; name: string }>
   media_models?: { vision?: Array<{ id: number; model_display_name: string }>; asr?: Array<{ id: number; model_display_name: string }> }
   format_groups?: string[]
@@ -45,7 +47,11 @@ type Config = {
   parser_bindings: Array<{ format_group: FormatGroup; parsing_engine_id?: number | null }>
   index: { vector_database_id: number; distance_metric: string; hybrid_enabled?: boolean; parent_child_enabled?: boolean }
   processing: { chunk_strategy_code: string; chunk_params: Record<string, unknown> }
-  media: { image_enabled?: boolean; vision_model_id?: number | null; audio_enabled?: boolean; asr_model_id?: number | null }
+  media: {
+    image_enabled?: boolean; vision_model_id?: number | null; image_description_language?: string
+    image_parse_instruction?: string | null; image_extract_text?: boolean; image_extract_table?: boolean
+    audio_enabled?: boolean; asr_model_id?: number | null
+  }
   graph: { enabled?: boolean; graph_store_id?: number | null; graph_extract_llm_config_id?: number | null }
 }
 
@@ -58,16 +64,16 @@ const CHUNK_LABEL: Record<string, string> = {
   semantic: '语义切块 · semantic', parent_child: '父子切块 · parent_child',
   record: '结构化记录透传 · record', no_chunk: '不切块 · no_chunk',
 }
-const GROUPS: Array<{ section: string; items: Array<{ key: string; label: string }> }> = [
+const GROUPS: Array<{ section: string; items: Array<{ key: string; label: string; icon: LucideIcon }> }> = [
   { section: '基础', items: [
-    { key: 'basic', label: '基本信息' }, { key: 'models', label: '模型配置' }, { key: 'vector', label: '向量存储' },
+    { key: 'basic', label: '基本信息', icon: Info }, { key: 'models', label: '模型配置', icon: Sparkles }, { key: 'vector', label: '向量索引', icon: Database },
   ] },
   { section: '索引与解析', items: [
-    { key: 'parser', label: '解析引擎' }, { key: 'chunking', label: '分块设置' },
-    { key: 'image', label: '图像处理' }, { key: 'audio', label: '音频处理' },
-    { key: 'graph', label: '知识图谱' },
+    { key: 'parser', label: '解析引擎', icon: FileSearch }, { key: 'chunking', label: '分块设置', icon: Scissors },
+    { key: 'image', label: '图像处理', icon: Image }, { key: 'audio', label: '音频处理', icon: AudioLines },
+    { key: 'graph', label: '知识图谱', icon: Network },
   ] },
-  { section: '存储', items: [{ key: 'storage', label: '存储引擎' }] },
+  { section: '存储', items: [{ key: 'storage', label: '文件存储', icon: Boxes }] },
 ]
 
 const DEFAULT_CONFIG: Config = {
@@ -78,15 +84,38 @@ const DEFAULT_CONFIG: Config = {
   media: {}, graph: {},
 }
 
+/**
+ * config-options 的 supported_formats 在旧实例中可能是格式组、扩展名，或
+ * { extension/extensions } 对象。创建页只做展示过滤，最终可用性仍由后端校验。
+ */
+function supportsFormat(formats: unknown[] | undefined, formatGroup: string): boolean {
+  if (!formats?.length) return true
+  const extensions: Record<string, string[]> = {
+    pdf: ['pdf'],
+    word: ['doc', 'docx'],
+    presentation: ['ppt', 'pptx'],
+    spreadsheet: ['xls', 'xlsx', 'csv'],
+    markdown_text: ['md', 'markdown', 'txt'],
+    structured: ['json', 'jsonl', 'xml', 'yaml', 'yml'],
+  }
+  const normalize = (value: unknown) => String(value ?? '').trim().replace(/^\./, '').toLowerCase()
+  const candidates = new Set([formatGroup, ...(extensions[formatGroup] ?? [])])
+  return formats.some((item) => {
+    if (typeof item === 'string') return candidates.has(normalize(item))
+    if (!item || typeof item !== 'object') return false
+    const record = item as { format_group?: unknown; extension?: unknown; extensions?: unknown }
+    if (candidates.has(normalize(record.format_group)) || candidates.has(normalize(record.extension))) return true
+    return Array.isArray(record.extensions) && record.extensions.some((value) => candidates.has(normalize(value)))
+  })
+}
+
 export function KBSettingsDialog({
   open, onClose, kbId,
-}: { open: boolean; onClose: () => void; kbId?: number }) {
-  const editing = kbId != null && kbId > 0
+}: { open: boolean; onClose: () => void; kbId: number }) {
   const queryClient = useQueryClient()
   const options = useListKnowledgeBaseConfigOptions()
   const opts: Options = (options.data?.data ?? {}) as Options
-  const existing = useGetKnowledgeBaseConfig(kbId!, { query: { enabled: editing && open } })
-  const create = useCreateKnowledgeBaseDirect()
+  const existing = useGetKnowledgeBaseConfig(kbId, { query: { enabled: open } })
   const update = useUpdateKnowledgeBaseConfig()
 
   const [group, setGroup] = useState('basic')
@@ -96,7 +125,7 @@ export function KBSettingsDialog({
   useEffect(() => {
     if (!open) return
     setGroup('basic')
-    if (editing && existing.data?.data) {
+    if (existing.data?.data) {
       const d = existing.data.data as Record<string, unknown>
       setCfg({
         name: String(d.name ?? ''),
@@ -109,11 +138,9 @@ export function KBSettingsDialog({
         media: (d.media as Config['media']) ?? {},
         graph: (d.graph as Config['graph']) ?? {},
       })
-    } else if (!editing) {
-      setCfg({ ...DEFAULT_CONFIG, storage_instance_id: opts.default_storage_instance_id ?? 0 })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, editing, existing.data?.data])
+  }, [open, existing.data?.data])
 
   const bindingOf = (role: BindingRole) => cfg.model_bindings.find((b) => b.role === role)
   const setBinding = (role: BindingRole, configId: number | null) => {
@@ -123,6 +150,9 @@ export function KBSettingsDialog({
         ...c.model_bindings.filter((b) => b.role !== role),
         ...(configId != null ? [{ role, config_id: configId } as { role: BindingRole; config_id: number }] : []),
       ],
+      graph: role === 'graph_extract'
+        ? { ...c.graph, graph_extract_llm_config_id: configId }
+        : c.graph,
     }))
   }
   const setParser = (group_: FormatGroup, engineId: number | null) => {
@@ -142,16 +172,15 @@ export function KBSettingsDialog({
     if (!cfg.storage_instance_id) return toast.error('请选择文件存储实例')
     if (!bindingOf('embedding')) return toast.error('RAG 知识库必须绑定嵌入模型（模型配置分组）')
     if (!cfg.index.vector_database_id) return toast.error('请选择向量数据库实例（向量存储分组）')
+    if (cfg.media.image_enabled && !cfg.media.vision_model_id) return toast.error('启用图像处理后，请绑定视觉模型')
+    if (cfg.media.audio_enabled && !cfg.media.asr_model_id) return toast.error('启用音频处理后，请绑定 ASR 模型')
+    if (cfg.graph.enabled && !cfg.graph.graph_store_id) return toast.error('启用知识图谱后，请绑定图数据库实例')
+    if (cfg.graph.enabled && !bindingOf('graph_extract')) return toast.error('启用知识图谱后，请绑定图谱抽取 LLM')
     setSaving(true)
     try {
       const payload = { ...cfg, name: cfg.name.trim(), description: cfg.description.trim() || null }
-      if (editing) {
-        await update.mutateAsync({ kbId: kbId!, data: payload })
-        toast.success('知识库配置已保存')
-      } else {
-        await create.mutateAsync({ data: payload })
-        toast.success('知识库已创建，可继续上传文档进行加工')
-      }
+      await update.mutateAsync({ kbId, data: payload })
+      toast.success('知识库配置已保存')
       await queryClient.invalidateQueries({ queryKey: getListKnowledgeBasesQueryKey() })
       onClose()
     } catch (err) {
@@ -178,12 +207,13 @@ export function KBSettingsDialog({
       open={open}
       onClose={onClose}
       wide
-      title={editing ? '管理知识库配置' : '新建知识库'}
+      title="管理知识库配置"
+      badges={<span className="badge muted">修改配置将生成新索引修订</span>}
       footer={
         <>
           <button type="button" className="btn" onClick={onClose}>取消</button>
           <button type="button" className="btn primary" disabled={saving} onClick={() => void save()}>
-            {editing ? '保存配置' : '创建知识库'}
+            保存配置
           </button>
         </>
       }
@@ -200,6 +230,7 @@ export function KBSettingsDialog({
                   className={cn('kb-settings-item', group === it.key && 'active')}
                   onClick={() => setGroup(it.key)}
                 >
+                  <it.icon className="ic ic-sm" aria-hidden="true" />
                   {it.label}
                 </button>
               ))}
@@ -207,15 +238,19 @@ export function KBSettingsDialog({
           ))}
         </nav>
         <div className="kb-settings-body">
+          <div className="kb-settings-intro">
+            <h2>{GROUPS.flatMap((section) => section.items).find((item) => item.key === group)?.label}</h2>
+            <p>修改资源、解析或索引结构后，将由索引迁移安全切换；已有文档不会被原地破坏。</p>
+          </div>
           {group === 'basic' ? (
             <>
               <div className="field"><span className="label">知识库名称 *</span>
                 <input className="input" value={cfg.name} onChange={(e) => setCfg({ ...cfg, name: e.target.value })} /></div>
               <div className="field"><span className="label">描述</span>
-                <textarea className="input" value={cfg.description} onChange={(e) => setCfg({ ...cfg, description: e.target.value })} /></div>
+                <textarea className="textarea" value={cfg.description} onChange={(e) => setCfg({ ...cfg, description: e.target.value })} /></div>
               <div className="field"><span className="label">知识库类型</span>
-                <select className="select" disabled value="rag"><option value="rag">文档知识库（RAG）</option><option disabled>FAQ 知识库（即将推出）</option></select>
-                <p className="hint">当前仅支持 RAG + 向量索引；Wiki 类型预留。</p></div>
+                <select className="select" disabled value="rag"><option value="rag">文档知识库（RAG）</option><option disabled>Wiki 知识库（即将推出）</option></select>
+                <p className="hint">当前仅支持 RAG + 向量索引；Wiki 类型已预留但不可创建。</p></div>
             </>
           ) : null}
           {group === 'models' ? (
@@ -279,7 +314,7 @@ export function KBSettingsDialog({
                   <select className="select" value={cfg.parser_bindings.find((b) => b.format_group === g)?.parsing_engine_id ?? ''}
                     onChange={(e) => setParser(g as FormatGroup, Number(e.target.value) || null)}>
                     <option value="">内置默认</option>
-                    {(opts.parsing_engines ?? []).map((p) => <option key={p.id} value={p.id}>{p.display_name}</option>)}
+                    {(opts.parsing_engines ?? []).filter((p) => supportsFormat(p.supported_formats, g)).map((p) => <option key={p.id} value={p.id}>{p.display_name}</option>)}
                   </select>
                 </SettingRow>
               ))}
@@ -316,12 +351,26 @@ export function KBSettingsDialog({
                   onChange={(e) => setCfg({ ...cfg, media: { ...cfg.media, image_enabled: e.target.checked } })} />
               </SettingRow>
               {cfg.media.image_enabled ? (
-                <SettingRow label="视觉模型 *" help={(opts.media_models?.vision?.length ?? 0) > 0 ? '仅列出已启用的视觉模型' : '暂无已启用视觉模型——请先在模型配置 → 媒体模型中创建'}>
-                  <select className="select" value={cfg.media.vision_model_id ?? ''} onChange={(e) => setCfg({ ...cfg, media: { ...cfg.media, vision_model_id: Number(e.target.value) || null } })}>
-                    <option value="">请选择</option>
-                    {(opts.media_models?.vision ?? []).map((m) => <option key={m.id} value={m.id}>{m.model_display_name}</option>)}
-                  </select>
-                </SettingRow>
+                <>
+                  <SettingRow label="视觉模型 *" help={(opts.media_models?.vision?.length ?? 0) > 0 ? '仅列出已启用的视觉模型' : '暂无已启用视觉模型——请先在模型配置 → 媒体模型中创建'}>
+                    <select className="select" value={cfg.media.vision_model_id ?? ''} onChange={(e) => setCfg({ ...cfg, media: { ...cfg.media, vision_model_id: Number(e.target.value) || null } })}>
+                      <option value="">请选择</option>
+                      {(opts.media_models?.vision ?? []).map((m) => <option key={m.id} value={m.id}>{m.model_display_name}</option>)}
+                    </select>
+                  </SettingRow>
+                  <SettingRow label="图片描述语言" help="自动随文档语言推断；也可强制指定输出语言。">
+                    <select className="select" value={cfg.media.image_description_language ?? 'auto'} onChange={(e) => setCfg({ ...cfg, media: { ...cfg.media, image_description_language: e.target.value } })}>
+                      <option value="auto">自动</option><option value="zh-CN">中文（简体）</option><option value="en">English</option>
+                    </select>
+                  </SettingRow>
+                  <SettingRow label="图片解析要求" help="用于图片描述、OCR 与结构化信息提取；每个文档上传时可按白名单覆写。">
+                    <textarea className="textarea" placeholder="例如：提取图中的表格、流程关系与关键数值" value={cfg.media.image_parse_instruction ?? ''}
+                      onChange={(e) => setCfg({ ...cfg, media: { ...cfg.media, image_parse_instruction: e.target.value || null } })} />
+                  </SettingRow>
+                  <SettingRow label="提取内容" help="启用后会将图片中的文字或表格结果纳入后续检索与富化。">
+                    <div className="kb-toggle-pair"><label><input className="checkbox" type="checkbox" checked={cfg.media.image_extract_text ?? true} onChange={(e) => setCfg({ ...cfg, media: { ...cfg.media, image_extract_text: e.target.checked } })} />提取文字</label><label><input className="checkbox" type="checkbox" checked={!!cfg.media.image_extract_table} onChange={(e) => setCfg({ ...cfg, media: { ...cfg.media, image_extract_table: e.target.checked } })} />提取表格</label></div>
+                  </SettingRow>
+                </>
               ) : null}
             </>
           ) : null}

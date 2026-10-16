@@ -6,7 +6,15 @@ Collection 元数据 ORM 模型
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import TIMESTAMP, BigInteger, Boolean, Integer, UniqueConstraint, func
+from sqlalchemy import (
+    TIMESTAMP,
+    BigInteger,
+    Boolean,
+    Integer,
+    String,
+    UniqueConstraint,
+    func,
+)
 from sqlmodel import JSON, Column, Field, SQLModel
 
 
@@ -14,8 +22,12 @@ class CollectionMetadataBase(SQLModel):
     """Collection 元数据基础模型（用于 ORM 继承）"""
 
     provider: str = Field(max_length=64, description="向量数据库 provider", index=True)
-    vector_db_name: str = Field(max_length=128, description="向量数据库名称", index=True)
-    collection_name: str = Field(max_length=128, description="Collection 名称", index=True)
+    vector_db_name: str = Field(
+        max_length=128, description="向量数据库名称", index=True
+    )
+    collection_name: str = Field(
+        max_length=128, description="Collection 名称", index=True
+    )
     embedding_provider: str | None = Field(
         default=None, max_length=64, description="嵌入模型 provider"
     )
@@ -66,7 +78,9 @@ class CollectionMetadata(CollectionMetadataBase, table=True):
     )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
         description="创建时间",
     )
     updated_at: datetime | None = Field(
@@ -83,4 +97,12 @@ class CollectionMetadata(CollectionMetadataBase, table=True):
         default=False,
         sa_column=Column(Boolean, nullable=False, default=False),
         description="删除标记: 0-未删除, 1-已删除",
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
     )

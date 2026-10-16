@@ -451,8 +451,6 @@ class KBDirectConfigService:
             )
         ).scalar_one_or_none()
         proc_fields = dict(
-            preset_id=payload.processing.preset_id,
-            preset_version=None,
             chunk_strategy_code=payload.processing.chunk_strategy_code,
             chunk_params=payload.processing.chunk_params or {},
             ocr_config=payload.processing.ocr_config or {},
@@ -695,7 +693,6 @@ class KBDirectConfigService:
             ],
             "processing": (
                 {
-                    "preset_id": processing.preset_id,
                     "chunk_strategy_code": processing.chunk_strategy_code,
                     "chunk_params": processing.chunk_params or {},
                     "ocr_config": processing.ocr_config or {},

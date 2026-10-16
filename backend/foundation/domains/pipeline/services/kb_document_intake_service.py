@@ -15,6 +15,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
@@ -130,7 +131,7 @@ class KBDocumentIntakeService:
 
         # 3. 不可变版本（内容 hash 去重：同内容重传不建新版本）
         version = await self._dedupe_or_create_version(
-            document, content_hash, mime_type, bytes_len, clean_overrides
+            document, content_hash, mime_type, bytes_len, clean_overrides, filename
         )
 
         # 4. 持久存储对象（source 角色主副本；本地/对象存储统一 StorageDriver）
@@ -463,6 +464,7 @@ class KBDocumentIntakeService:
         mime_type: str,
         bytes_len: int,
         overrides: dict[str, Any],
+        filename: str | None = None,
     ) -> DocumentVersion:
         existing = (
             await self.session.execute(
@@ -482,12 +484,15 @@ class KBDocumentIntakeService:
                 .limit(1)
             )
         ).scalar()
+        suffix = Path(filename).suffix.lower().lstrip(".") if filename else ""
         version = DocumentVersion(
             document_id=document.id,
             version_no=(last or 0) + 1,
             content_hash=content_hash,
             mime_type=mime_type,
             bytes=bytes_len,
+            original_filename=filename,
+            file_extension=suffix or None,
             process_overrides=overrides,
         )
         self.session.add(version)

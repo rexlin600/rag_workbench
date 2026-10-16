@@ -8,7 +8,18 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, Boolean, ForeignKey, Index, Integer, String, TIMESTAMP, UniqueConstraint, func, text
+from sqlalchemy import (
+    TIMESTAMP,
+    BigInteger,
+    Boolean,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlmodel import JSON, Column, Field, SQLModel, Text
 
 
@@ -54,7 +65,9 @@ class KnowledgeBaseBase(SQLModel):
     )
     storage_instance_id: int | None = Field(
         default=None,
-        sa_column=Column(BigInteger, ForeignKey("ai_file_storages.id"), nullable=True, index=True),
+        sa_column=Column(
+            BigInteger, ForeignKey("ai_file_storages.id"), nullable=True, index=True
+        ),
         description="文件存储实例（ai_file_storages.id；过渡期存量行回填后收紧 NOT NULL）",
     )
     active_index_revision_id: int | None = Field(
@@ -84,7 +97,9 @@ class KnowledgeBase(KnowledgeBaseBase, table=True):
     )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
     )
     updated_at: datetime | None = Field(
         default=None,
@@ -98,6 +113,14 @@ class KnowledgeBase(KnowledgeBaseBase, table=True):
     deleted_flag: bool = Field(
         default=False,
         sa_column=Column(Boolean, nullable=False, default=False),
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
     )
 
 
@@ -163,7 +186,12 @@ class KnowledgeBaseCollection(SQLModel, table=True):
     # index_revision_id + physical_collection_name，Wave D 删除旧列与旧约束。
     index_revision_id: int | None = Field(
         default=None,
-        sa_column=Column(BigInteger, ForeignKey("knowledge_index_revisions.id", ondelete="CASCADE"), nullable=True, index=True),
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("knowledge_index_revisions.id", ondelete="CASCADE"),
+            nullable=True,
+            index=True,
+        ),
         description="所属索引修订（直配链路必填）",
     )
     physical_collection_name: str | None = Field(
@@ -199,10 +227,32 @@ class KnowledgeBaseCollection(SQLModel, table=True):
     )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
     )
-    deleted_at: datetime | None = Field(default=None, sa_column=Column(TIMESTAMP, nullable=True))
+    deleted_at: datetime | None = Field(
+        default=None, sa_column=Column(TIMESTAMP, nullable=True)
+    )
     deleted_flag: bool = Field(
         default=False,
         sa_column=Column(Boolean, nullable=False, default=False),
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP,
+            server_default=func.current_timestamp(),
+            onupdate=func.current_timestamp(),
+            nullable=False,
+        ),
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
     )

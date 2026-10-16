@@ -5810,20 +5810,74 @@
         ],
         "summary": "List Knowledge Bases",
         "operationId": "listKnowledgeBases",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "description": "页码（1 起）"
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 12
+            },
+            "description": "每页条数（1-100）"
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "按名称或描述搜索"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "description": "按知识库状态筛选"
+          },
+          {
+            "name": "kb_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 16
+            },
+            "description": "按知识库类型筛选"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/KnowledgeBaseView"
-                  },
-                  "type": "array",
-                  "title": "Response Listknowledgebases"
+                  "$ref": "#/components/schemas/KnowledgeBasePage"
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
           }
         }
       },
@@ -15005,17 +15059,14 @@
             ],
             "title": "Description"
           },
-          "ingest_runtime_version_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
+          "kb_type": {
+            "type": "string",
+            "enum": [
+              "rag"
             ],
-            "title": "Ingest Runtime Version Id",
-            "description": "已发布加工运行时版本；省略时自动采用工作区推荐版本"
+            "title": "Kb Type",
+            "default": "rag",
+            "description": "知识库类型；当前仅开放文档知识库（RAG）"
           }
         },
         "type": "object",
@@ -15023,7 +15074,7 @@
           "name"
         ],
         "title": "KnowledgeBaseCreateRequest",
-        "description": "轻量创建：名称 + 已发布加工运行时版本（工作区推荐可由服务端解析）。"
+        "description": "轻量创建：名称、描述与知识库类型。资源配置在创建后的设置侧栏中完成。"
       },
       "KnowledgeBaseGraphBindRequest": {
         "properties": {
@@ -15171,6 +15222,37 @@
             ]
           }
         }
+      },
+      "KnowledgeBasePage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "size"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeBaseView"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false,
+        "description": "知识库列表分页响应"
       },
       "ProfileCreateRequest": {
         "properties": {

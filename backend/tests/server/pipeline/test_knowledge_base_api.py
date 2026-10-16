@@ -145,17 +145,22 @@ async def _seed_direct(session) -> dict:
 
 
 async def test_light_create_returns_draft(client, seeded):
-    resp = await client.post("/knowledge-bases", json={"name": "轻量库", "description": "d"})
+    resp = await client.post(
+        "/knowledge-bases", json={"name": "轻量库", "description": "d", "kb_type": "rag"}
+    )
     assert resp.status_code == 201, resp.text
     body = resp.json()
     assert body["status"] == "draft"
+    assert body["kb_type"] == "rag"
     assert body["active_index_revision_id"] is None
 
 
 async def test_list_and_get_with_direct_summary(client, seeded):
     resp = await client.get("/knowledge-bases")
     assert resp.status_code == 200
-    items = resp.json()
+    body = resp.json()
+    assert body["page"] == 1 and body["size"] == 12
+    items = body["items"]
     target = next(i for i in items if i["id"] == seeded["kb_id"])
     assert target["primary_collection"]["collection_name"] == "seed_docs"
     assert target["vector_store_name"] == "qa_db"
@@ -164,6 +169,14 @@ async def test_list_and_get_with_direct_summary(client, seeded):
     detail = await client.get(f"/knowledge-bases/{seeded['kb_id']}")
     assert detail.status_code == 200
     assert detail.json()["active_index_revision_id"] is not None
+
+
+async def test_list_knowledge_bases_filters_and_pages(client, seeded):
+    await client.post("/knowledge-bases", json={"name": "待配置资料", "kb_type": "rag"})
+    resp = await client.get("/knowledge-bases", params={"page": 1, "size": 1, "status": "draft"})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["total"] == 1 and body["items"][0]["name"] == "待配置资料"
 
 
 async def test_patch_business_fields(client, seeded):

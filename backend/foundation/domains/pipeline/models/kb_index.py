@@ -10,10 +10,30 @@ SQLAlchemy 声明式部分唯一索引在 PG/SQLite 双方言下的 where 子句
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, Integer, String, TIMESTAMP, UniqueConstraint, func, text
+from sqlalchemy import (
+    TIMESTAMP,
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlmodel import JSON, Column, Field, SQLModel
 
-REVISION_STATES = ("provisioning", "building", "validating", "active", "retiring", "retired", "failed")
+REVISION_STATES = (
+    "provisioning",
+    "building",
+    "validating",
+    "active",
+    "retiring",
+    "retired",
+    "failed",
+)
 
 
 class KnowledgeIndexRevision(SQLModel, table=True):
@@ -40,9 +60,16 @@ class KnowledgeIndexRevision(SQLModel, table=True):
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
     knowledge_base_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("knowledge_bases.id", ondelete="CASCADE"), nullable=False, index=True)
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("knowledge_bases.id", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
     )
-    revision: int = Field(sa_column=Column(Integer, nullable=False), description="KB 内递增修订号")
+    revision: int = Field(
+        sa_column=Column(Integer, nullable=False), description="KB 内递增修订号"
+    )
     state: str = Field(
         default="provisioning",
         sa_column=Column(String(16), nullable=False, server_default="provisioning"),
@@ -51,13 +78,15 @@ class KnowledgeIndexRevision(SQLModel, table=True):
         sa_column=Column(BigInteger, nullable=False), description="来源 KB 配置代次"
     )
     model_bindings_snapshot: dict[str, Any] = Field(
-        sa_column=Column(JSON, nullable=False), description="实际模型 ID、revision 和参数"
+        sa_column=Column(JSON, nullable=False),
+        description="实际模型 ID、revision 和参数",
     )
     processing_config_snapshot: dict[str, Any] = Field(
         sa_column=Column(JSON, nullable=False), description="影响索引的 parser/切块快照"
     )
     index_config_snapshot: dict[str, Any] = Field(
-        sa_column=Column(JSON, nullable=False), description="向量库、schema、metric、索引参数快照"
+        sa_column=Column(JSON, nullable=False),
+        description="向量库、schema、metric、索引参数快照",
     )
     media_config_snapshot: dict[str, Any] = Field(
         default_factory=dict,
@@ -78,9 +107,37 @@ class KnowledgeIndexRevision(SQLModel, table=True):
     failure: dict[str, Any] | None = Field(
         default=None, sa_column=Column(JSON, nullable=True)
     )
-    activated_at: datetime | None = Field(default=None, sa_column=Column(TIMESTAMP, nullable=True))
-    retired_at: datetime | None = Field(default=None, sa_column=Column(TIMESTAMP, nullable=True))
+    activated_at: datetime | None = Field(
+        default=None, sa_column=Column(TIMESTAMP, nullable=True)
+    )
+    retired_at: datetime | None = Field(
+        default=None, sa_column=Column(TIMESTAMP, nullable=True)
+    )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP,
+            server_default=func.current_timestamp(),
+            onupdate=func.current_timestamp(),
+            nullable=False,
+        ),
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    deleted_flag: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
     )

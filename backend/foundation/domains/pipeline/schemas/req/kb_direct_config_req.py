@@ -59,7 +59,6 @@ class KBIndexConfigPayload(BaseModel):
 
 
 class KBProcessingConfigPayload(BaseModel):
-    preset_id: int | None = None
     chunk_strategy_code: ChunkStrategyCode = "simple"
     chunk_params: dict[str, Any] = {}
     ocr_config: dict[str, Any] = {}

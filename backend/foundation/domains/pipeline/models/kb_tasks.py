@@ -9,7 +9,18 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, Integer, String, TIMESTAMP, UniqueConstraint, func
+from sqlalchemy import (
+    TIMESTAMP,
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    func,
+)
 from sqlmodel import JSON, Column, Field, SQLModel
 
 
@@ -38,13 +49,25 @@ class KnowledgeGraphBuild(SQLModel, table=True):
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
     knowledge_base_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("knowledge_bases.id", ondelete="CASCADE"), nullable=False)
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("knowledge_bases.id", ondelete="CASCADE"),
+            nullable=False,
+        )
     )
     index_revision_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("knowledge_index_revisions.id", ondelete="RESTRICT"), nullable=False)
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("knowledge_index_revisions.id", ondelete="RESTRICT"),
+            nullable=False,
+        )
     )
     graph_store_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("ai_graph_stores.id", ondelete="RESTRICT"), nullable=False)
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("ai_graph_stores.id", ondelete="RESTRICT"),
+            nullable=False,
+        )
     )
     graph_config_revision: int = Field(
         sa_column=Column(BigInteger, nullable=False), description="发起时图谱配置代次"
@@ -52,21 +75,60 @@ class KnowledgeGraphBuild(SQLModel, table=True):
     scope: str = Field(max_length=16)
     write_mode: str = Field(max_length=16)
     status: str = Field(
-        default="queued", sa_column=Column(String(16), nullable=False, server_default="queued")
+        default="queued",
+        sa_column=Column(String(16), nullable=False, server_default="queued"),
     )
     requested_by: int | None = Field(
         default=None, sa_column=Column(BigInteger, nullable=True)
     )
     summary: dict[str, Any] = Field(
-        default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}")
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, server_default="{}"),
     )
-    error: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    error: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON, nullable=True)
+    )
     queued_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
     )
-    started_at: datetime | None = Field(default=None, sa_column=Column(TIMESTAMP, nullable=True))
-    finished_at: datetime | None = Field(default=None, sa_column=Column(TIMESTAMP, nullable=True))
+    started_at: datetime | None = Field(
+        default=None, sa_column=Column(TIMESTAMP, nullable=True)
+    )
+    finished_at: datetime | None = Field(
+        default=None, sa_column=Column(TIMESTAMP, nullable=True)
+    )
+
+    created_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP,
+            server_default=func.current_timestamp(),
+            onupdate=func.current_timestamp(),
+            nullable=False,
+        ),
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    deleted_flag: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
+    )
 
 
 class KnowledgeGraphBuildDocument(SQLModel, table=True):
@@ -78,16 +140,33 @@ class KnowledgeGraphBuildDocument(SQLModel, table=True):
             "status IN ('queued','running','succeeded','failed','skipped')",
             name="ck_graph_build_doc_status",
         ),
+        UniqueConstraint(
+            "graph_build_id",
+            "document_version_id",
+            name="uq_graph_build_documents_pair",
+        ),
     )
 
+    id: int | None = Field(
+        default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
+    )
     graph_build_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("knowledge_graph_builds.id", ondelete="CASCADE"), primary_key=True)
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("knowledge_graph_builds.id", ondelete="CASCADE"),
+            nullable=False,
+        )
     )
     document_version_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("document_versions.id", ondelete="CASCADE"), primary_key=True)
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("document_versions.id", ondelete="CASCADE"),
+            nullable=False,
+        )
     )
     status: str = Field(
-        default="queued", sa_column=Column(String(16), nullable=False, server_default="queued")
+        default="queued",
+        sa_column=Column(String(16), nullable=False, server_default="queued"),
     )
     node_count: int = Field(
         default=0, sa_column=Column(Integer, nullable=False, server_default="0")
@@ -95,12 +174,36 @@ class KnowledgeGraphBuildDocument(SQLModel, table=True):
     relation_count: int = Field(
         default=0, sa_column=Column(Integer, nullable=False, server_default="0")
     )
-    error: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    error: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON, nullable=True)
+    )
     updated_at: datetime | None = Field(
         default=None,
         sa_column=Column(
-            TIMESTAMP, server_default=func.current_timestamp(), onupdate=func.current_timestamp(), nullable=False
+            TIMESTAMP,
+            server_default=func.current_timestamp(),
+            onupdate=func.current_timestamp(),
+            nullable=False,
         ),
+    )
+
+    created_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    deleted_flag: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
     )
 
 
@@ -123,28 +226,74 @@ class KnowledgeStorageMigration(SQLModel, table=True):
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
     knowledge_base_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("knowledge_bases.id", ondelete="CASCADE"), nullable=False),
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("knowledge_bases.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
     )
     source_storage_instance_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("ai_file_storages.id", ondelete="RESTRICT"), nullable=False)
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("ai_file_storages.id", ondelete="RESTRICT"),
+            nullable=False,
+        )
     )
     target_storage_instance_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("ai_file_storages.id", ondelete="RESTRICT"), nullable=False)
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("ai_file_storages.id", ondelete="RESTRICT"),
+            nullable=False,
+        )
     )
     status: str = Field(
-        default="queued", sa_column=Column(String(16), nullable=False, server_default="queued")
+        default="queued",
+        sa_column=Column(String(16), nullable=False, server_default="queued"),
     )
-    retention_until: datetime | None = Field(default=None, sa_column=Column(TIMESTAMP, nullable=True))
+    retention_until: datetime | None = Field(
+        default=None, sa_column=Column(TIMESTAMP, nullable=True)
+    )
     progress: dict[str, Any] = Field(
-        default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}")
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, server_default="{}"),
     )
-    error: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    error: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON, nullable=True)
+    )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
     )
-    started_at: datetime | None = Field(default=None, sa_column=Column(TIMESTAMP, nullable=True))
-    finished_at: datetime | None = Field(default=None, sa_column=Column(TIMESTAMP, nullable=True))
+    started_at: datetime | None = Field(
+        default=None, sa_column=Column(TIMESTAMP, nullable=True)
+    )
+    finished_at: datetime | None = Field(
+        default=None, sa_column=Column(TIMESTAMP, nullable=True)
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP,
+            server_default=func.current_timestamp(),
+            onupdate=func.current_timestamp(),
+            nullable=False,
+        ),
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    deleted_flag: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
+    )
 
 
 class KnowledgeBackgroundTask(SQLModel, table=True):
@@ -167,19 +316,62 @@ class KnowledgeBackgroundTask(SQLModel, table=True):
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
     knowledge_base_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("knowledge_bases.id", ondelete="CASCADE"), nullable=False),
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("knowledge_bases.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
     )
     task_type: str = Field(max_length=32)
     status: str = Field(
-        default="queued", sa_column=Column(String(16), nullable=False, server_default="queued")
+        default="queued",
+        sa_column=Column(String(16), nullable=False, server_default="queued"),
     )
     payload: dict[str, Any] = Field(
-        default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}")
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, server_default="{}"),
     )
-    error: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    error: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON, nullable=True)
+    )
     queued_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
     )
-    started_at: datetime | None = Field(default=None, sa_column=Column(TIMESTAMP, nullable=True))
-    finished_at: datetime | None = Field(default=None, sa_column=Column(TIMESTAMP, nullable=True))
+    started_at: datetime | None = Field(
+        default=None, sa_column=Column(TIMESTAMP, nullable=True)
+    )
+    finished_at: datetime | None = Field(
+        default=None, sa_column=Column(TIMESTAMP, nullable=True)
+    )
+
+    created_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP,
+            server_default=func.current_timestamp(),
+            onupdate=func.current_timestamp(),
+            nullable=False,
+        ),
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    deleted_flag: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
+    )

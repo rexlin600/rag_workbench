@@ -11,7 +11,14 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, TIMESTAMP, Text, func
+from sqlalchemy import (
+    JSON,
+    TIMESTAMP,
+    Boolean,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, Field, SQLModel
 
@@ -89,4 +96,16 @@ class PipelineJob(SQLModel, table=True):
             onupdate=func.current_timestamp(),
             nullable=False,
         ),
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    deleted_flag: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
     )

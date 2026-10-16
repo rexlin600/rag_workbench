@@ -3,13 +3,16 @@
 对应数据库表: public.graph_build_state
 作用域 = graph_id（知识库集合名），键 = (graph_id, doc_id)。
 """
+
 from datetime import datetime
 
 from sqlalchemy import (
     JSON,
     TIMESTAMP,
     BigInteger,
+    Boolean,
     Integer,
+    String,
     Text,
     UniqueConstraint,
     func,
@@ -55,7 +58,9 @@ class GraphBuildState(SQLModel, table=True):
         default=None, max_length=64, description="切块产物登记 ID"
     )
     file_path: str | None = Field(
-        default=None, sa_column=Column(Text, nullable=True), description="切块产物文件路径"
+        default=None,
+        sa_column=Column(Text, nullable=True),
+        description="切块产物文件路径",
     )
     content_hash: str | None = Field(
         default=None,
@@ -85,4 +90,23 @@ class GraphBuildState(SQLModel, table=True):
             onupdate=func.current_timestamp(),
             nullable=False,
         ),
+    )
+
+    created_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    deleted_flag: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
     )

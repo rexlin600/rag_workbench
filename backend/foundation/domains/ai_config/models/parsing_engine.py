@@ -45,9 +45,7 @@ class ParsingEngine(SQLModel, table=True):
     engine_name: str = Field(
         max_length=128, description="实例唯一名称（内置行 = loader_id，同类型内唯一）"
     )
-    display_name: str | None = Field(
-        default=None, max_length=128, description="展示名"
-    )
+    display_name: str | None = Field(default=None, max_length=128, description="展示名")
     description: str | None = Field(
         default=None, sa_column=Column(Text), description="备注"
     )
@@ -83,7 +81,9 @@ class ParsingEngine(SQLModel, table=True):
     )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
     )
     updated_at: datetime | None = Field(
         default=None,
@@ -96,4 +96,12 @@ class ParsingEngine(SQLModel, table=True):
     )
     deleted_flag: bool = Field(
         default=False, sa_column=Column(Boolean, nullable=False, default=False)
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
     )

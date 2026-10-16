@@ -6,7 +6,14 @@ LLM配置 ORM 模型
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import TIMESTAMP, Boolean, Integer, UniqueConstraint, func
+from sqlalchemy import (
+    TIMESTAMP,
+    Boolean,
+    Integer,
+    String,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, Field, SQLModel, Text
 
@@ -53,9 +60,7 @@ class LLMConfigBase(SQLModel):
     api_version: str | None = Field(
         default=None, max_length=64, description="API 版本 (部分厂商需要)"
     )
-    region: str | None = Field(
-        default=None, max_length=64, description="区域/机房"
-    )
+    region: str | None = Field(default=None, max_length=64, description="区域/机房")
     auth_type: str = Field(
         default="bearer",
         max_length=32,
@@ -65,15 +70,21 @@ class LLMConfigBase(SQLModel):
     supports_reasoning: bool = Field(default=False, description="是否支持思考过程")
     supports_streaming: bool = Field(default=True, description="是否支持流式输出")
     supports_vision: bool = Field(default=False, description="是否支持视觉能力")
-    supports_function: bool = Field(default=False, description="是否支持 Function Calling")
+    supports_function: bool = Field(
+        default=False, description="是否支持 Function Calling"
+    )
     context_window: int | None = Field(default=None, description="上下文窗口大小")
-    max_input_tokens: int | None = Field(default=None, description="最大输入 tokens 限制")
-    max_output_tokens: int | None = Field(default=None, description="最大输出 tokens 限制")
+    max_input_tokens: int | None = Field(
+        default=None, description="最大输入 tokens 限制"
+    )
+    max_output_tokens: int | None = Field(
+        default=None, description="最大输出 tokens 限制"
+    )
     tokenizer_path: str | None = Field(
         default=None,
         max_length=256,
         description="Token 计数所用 tokenizer：tiktoken 编码名（如 cl100k_base）"
-                    "或 HuggingFace 模型路径；为空时退化为 cl100k_base",
+        "或 HuggingFace 模型路径；为空时退化为 cl100k_base",
     )
 
     default_parameters: dict[str, Any] = Field(
@@ -93,7 +104,11 @@ class LLMConfigBase(SQLModel):
     )
 
     is_enabled: bool = Field(default=True, description="模型是否启用")
-    sort_order: int = Field(default=0, sa_column=Column(Integer, nullable=False, server_default="0"), description="排列顺序（越小越靠前）")
+    sort_order: int = Field(
+        default=0,
+        sa_column=Column(Integer, nullable=False, server_default="0"),
+        description="排列顺序（越小越靠前）",
+    )
 
 
 class LLMConfig(LLMConfigBase, table=True):
@@ -101,7 +116,9 @@ class LLMConfig(LLMConfigBase, table=True):
 
     __tablename__ = "ai_llm_configs"
     __table_args__ = (
-        UniqueConstraint("provider", "model_name", name="uk_ai_llm_configs_provider_model"),
+        UniqueConstraint(
+            "provider", "model_name", name="uk_ai_llm_configs_provider_model"
+        ),
     )
 
     id: int | None = Field(
@@ -111,7 +128,9 @@ class LLMConfig(LLMConfigBase, table=True):
     )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
         description="创建时间",
     )
     updated_at: datetime | None = Field(
@@ -128,4 +147,12 @@ class LLMConfig(LLMConfigBase, table=True):
         default=False,
         sa_column=Column(Boolean, nullable=False, default=False),
         description="删除标记",
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
     )

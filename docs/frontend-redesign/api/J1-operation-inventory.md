@@ -1,6 +1,6 @@
 # J1 全量操作签收清单（待评审）
 
-草案 SHA-256：`af70b91d0331652984eed4e8ad0e3800340e373ecc1647a7d990fbc32eece4b7`。本清单由 `python3 web/scripts/render-j1-inventory.py --write` 生成；仅记录待核对范围，**不代表前后端签收**。字段语义与 D1–D9 见 [J1 契约签收单](J1-contract-review.md)。
+草案 SHA-256：`490c8cc291a98b4ca3a67339661832f27d67981c64d6a7d397e027981586aaf3`。本清单由 `python3 web/scripts/render-j1-inventory.py --write` 生成；仅记录待核对范围，**不代表前后端签收**。字段语义与 D1–D9 见 [J1 契约签收单](J1-contract-review.md)。
 
 鉴权边界：`pending` / `proposed`；此项须与 132 个操作一同签收。
 
@@ -130,7 +130,7 @@
 | `GET /vector/stores/{provider}/{db}/collections/{name}/vectors` | `listVectorCollectionVectors` | path:provider*, path:db*, path:name*, query:page, query:size | — | 200: application/json: VectorItemPage | default | 基础 | proposed |
 | `DELETE /vector/stores/{provider}/{db}/collections/{name}/vectors` | `deleteVectorCollectionVectors` | path:provider*, path:db*, path:name* | application/json: VectorDataDeleteRequest | 204: 无响应体 | default | 基础 | proposed |
 | `GET /vector/stores/{provider}/{db}/collections/{name}/vectors/{vector_id}` | `getVectorCollectionVector` | path:provider*, path:db*, path:name*, path:vector_id* | — | 200: application/json: VectorItem | default | 基础 | proposed |
-| `GET /knowledge-bases` | `listKnowledgeBases` | — | — | 200: application/json: array | — | 基础 | 缺失 |
+| `GET /knowledge-bases` | `listKnowledgeBases` | query:page, query:size, query:keyword, query:status, query:kb_type | — | 200: application/json: KnowledgeBasePage | default | 基础 | 缺失 |
 | `POST /knowledge-bases` | `createKnowledgeBase` | — | application/json: KnowledgeBaseCreateRequest | 201: application/json: KnowledgeBaseView | 422 | 基础 | 缺失 |
 | `GET /knowledge-bases/{kb_id}` | `getKnowledgeBase` | path:kb_id* | — | 200: application/json: KnowledgeBaseView | 422 | 基础 | 缺失 |
 | `PATCH /knowledge-bases/{kb_id}` | `updateKnowledgeBase` | path:kb_id* | application/json: KnowledgeBaseUpdateRequest | 200: application/json: KnowledgeBaseView | 422 | 基础 | 缺失 |

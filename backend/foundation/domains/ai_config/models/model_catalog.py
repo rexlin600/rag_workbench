@@ -9,7 +9,14 @@ deprecated 不删。
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import TIMESTAMP, BigInteger, Boolean, Index, func
+from sqlalchemy import (
+    TIMESTAMP,
+    BigInteger,
+    Boolean,
+    Index,
+    String,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, Field, SQLModel
 
@@ -20,9 +27,13 @@ class ModelCatalog(SQLModel, table=True):
     __tablename__ = "sync_model_catalog"
     __table_args__ = (Index("ix_sync_model_catalog_provider_mode", "provider", "mode"),)
 
-    model_key: str = Field(max_length=256, description="provider/model 唯一键", index=True)
+    model_key: str = Field(
+        max_length=256, description="provider/model 唯一键", index=True
+    )
     provider: str = Field(max_length=128, description="厂商标识（model_key 前缀）")
-    display_name: str | None = Field(default=None, max_length=256, description="本地可编辑展示名")
+    display_name: str | None = Field(
+        default=None, max_length=256, description="本地可编辑展示名"
+    )
     mode: str | None = Field(
         default=None, max_length=64, description="chat/embedding/rerank/completion/…"
     )
@@ -30,7 +41,9 @@ class ModelCatalog(SQLModel, table=True):
     max_output_tokens: int | None = Field(default=None, description="最大输出 tokens")
     output_vector_size: int | None = Field(default=None, description="输出向量默认维度")
     output_vector_sizes: list[int] | None = Field(
-        default=None, sa_column=Column(JSONB), description="输出向量维度列表（从大到小排序）"
+        default=None,
+        sa_column=Column(JSONB),
+        description="输出向量维度列表（从大到小排序）",
     )
     input_modalities: list[str] | None = Field(
         default=None, sa_column=Column(JSONB), description="输入模态"
@@ -39,7 +52,9 @@ class ModelCatalog(SQLModel, table=True):
     supports_audio_input: bool = Field(default=False, description="支持音频输入")
     supports_reasoning: bool = Field(default=False, description="支持思考")
     pricing_raw: dict[str, Any] | None = Field(
-        default=None, sa_column=Column(JSONB), description="原始条目整包快照（计费/能力/对账）"
+        default=None,
+        sa_column=Column(JSONB),
+        description="原始条目整包快照（计费/能力/对账）",
     )
     source: str = Field(
         default="builtin_catalog",
@@ -60,7 +75,9 @@ class ModelCatalog(SQLModel, table=True):
     )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
     )
     updated_at: datetime | None = Field(
         default=None,
@@ -73,4 +90,12 @@ class ModelCatalog(SQLModel, table=True):
     )
     deleted_flag: bool = Field(
         default=False, sa_column=Column(Boolean, nullable=False, default=False)
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
     )

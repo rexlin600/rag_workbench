@@ -14,20 +14,34 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    TIMESTAMP,
     BigInteger,
     Boolean,
     CheckConstraint,
     ForeignKey,
     Integer,
     String,
-    TIMESTAMP,
     UniqueConstraint,
     func,
 )
 from sqlmodel import JSON, Column, Field, SQLModel, Text
 
-CHUNK_STRATEGY_CODES = ("simple", "layered", "no_chunk", "semantic", "parent_child", "record")
-FORMAT_GROUPS = ("pdf", "word", "presentation", "spreadsheet", "markdown_text", "structured")
+CHUNK_STRATEGY_CODES = (
+    "simple",
+    "layered",
+    "no_chunk",
+    "semantic",
+    "parent_child",
+    "record",
+)
+FORMAT_GROUPS = (
+    "pdf",
+    "word",
+    "presentation",
+    "spreadsheet",
+    "markdown_text",
+    "structured",
+)
 MODEL_ROLES = (
     "embedding",
     "reranker",
@@ -80,6 +94,9 @@ class KnowledgeProcessingPreset(SQLModel, table=True):
         default=None,
         sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
     )
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
     updated_at: datetime | None = Field(
         default=None,
         sa_column=Column(
@@ -89,8 +106,11 @@ class KnowledgeProcessingPreset(SQLModel, table=True):
             nullable=False,
         ),
     )
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
     deleted_flag: bool = Field(
-        default=False, sa_column=Column(Boolean, nullable=False, default=False)
+        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
     )
 
 
@@ -119,21 +139,39 @@ class KnowledgeBaseModelBinding(SQLModel, table=True):
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
     knowledge_base_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("knowledge_bases.id", ondelete="CASCADE"), nullable=False, index=True)
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("knowledge_bases.id", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
     )
-    role: str = Field(max_length=32, description="embedding/reranker/summary/metadata/question_generation/graph_extract")
+    role: str = Field(
+        max_length=32,
+        description="embedding/reranker/summary/metadata/question_generation/graph_extract",
+    )
     # ai_llm_configs.id 为 integer，ai_embedding_configs/ai_rerank_configs.id 为 bigint
     llm_config_id: int | None = Field(
         default=None,
-        sa_column=Column(Integer, ForeignKey("ai_llm_configs.id", ondelete="RESTRICT"), nullable=True),
+        sa_column=Column(
+            Integer, ForeignKey("ai_llm_configs.id", ondelete="RESTRICT"), nullable=True
+        ),
     )
     embedding_config_id: int | None = Field(
         default=None,
-        sa_column=Column(BigInteger, ForeignKey("ai_embedding_configs.id", ondelete="RESTRICT"), nullable=True),
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("ai_embedding_configs.id", ondelete="RESTRICT"),
+            nullable=True,
+        ),
     )
     rerank_config_id: int | None = Field(
         default=None,
-        sa_column=Column(BigInteger, ForeignKey("ai_rerank_configs.id", ondelete="RESTRICT"), nullable=True),
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("ai_rerank_configs.id", ondelete="RESTRICT"),
+            nullable=True,
+        ),
     )
     required: bool = Field(
         default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
@@ -142,7 +180,8 @@ class KnowledgeBaseModelBinding(SQLModel, table=True):
         default=True, sa_column=Column(Boolean, nullable=False, server_default="true")
     )
     parameter_overrides: dict[str, Any] = Field(
-        default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}")
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, server_default="{}"),
     )
     resource_revision: int = Field(
         default=1,
@@ -151,7 +190,9 @@ class KnowledgeBaseModelBinding(SQLModel, table=True):
     )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
     )
     updated_at: datetime | None = Field(
         default=None,
@@ -163,13 +204,27 @@ class KnowledgeBaseModelBinding(SQLModel, table=True):
         ),
     )
 
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    deleted_flag: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
+    )
+
 
 class KnowledgeBaseParserBinding(SQLModel, table=True):
     """按文件格式组绑定解析引擎实例（ai_parsing_engines）。"""
 
     __tablename__ = "knowledge_base_parser_bindings"
     __table_args__ = (
-        UniqueConstraint("knowledge_base_id", "format_group", name="uq_kb_parser_format"),
+        UniqueConstraint(
+            "knowledge_base_id", "format_group", name="uq_kb_parser_format"
+        ),
         CheckConstraint(_FORMAT_GROUP_SQL, name="ck_kb_parser_format_group"),
         CheckConstraint(
             "fallback_engine_id IS NULL OR fallback_engine_id <> parsing_engine_id",
@@ -181,20 +236,36 @@ class KnowledgeBaseParserBinding(SQLModel, table=True):
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
     knowledge_base_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("knowledge_bases.id", ondelete="CASCADE"), nullable=False, index=True)
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("knowledge_bases.id", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
     )
-    format_group: str = Field(max_length=32, description="pdf/word/presentation/spreadsheet/markdown_text/structured")
+    format_group: str = Field(
+        max_length=32,
+        description="pdf/word/presentation/spreadsheet/markdown_text/structured",
+    )
     parsing_engine_id: int = Field(
         sa_column=Column(
-            BigInteger, ForeignKey("ai_parsing_engines.id", ondelete="RESTRICT"), nullable=False, index=True
+            BigInteger,
+            ForeignKey("ai_parsing_engines.id", ondelete="RESTRICT"),
+            nullable=False,
+            index=True,
         )
     )
     fallback_engine_id: int | None = Field(
         default=None,
-        sa_column=Column(BigInteger, ForeignKey("ai_parsing_engines.id", ondelete="RESTRICT"), nullable=True),
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("ai_parsing_engines.id", ondelete="RESTRICT"),
+            nullable=True,
+        ),
     )
     parameter_overrides: dict[str, Any] = Field(
-        default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}")
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, server_default="{}"),
     )
     enabled: bool = Field(
         default=True, sa_column=Column(Boolean, nullable=False, server_default="true")
@@ -204,7 +275,9 @@ class KnowledgeBaseParserBinding(SQLModel, table=True):
     )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
     )
     updated_at: datetime | None = Field(
         default=None,
@@ -216,6 +289,18 @@ class KnowledgeBaseParserBinding(SQLModel, table=True):
         ),
     )
 
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    deleted_flag: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
+    )
+
 
 class KnowledgeBaseProcessingConfig(SQLModel, table=True):
     """每 KB 一行：处理策略与参数（解析器实例 ID 不藏 JSON，图像/音频绑定独立表）。"""
@@ -223,36 +308,39 @@ class KnowledgeBaseProcessingConfig(SQLModel, table=True):
     __tablename__ = "knowledge_base_processing_configs"
     __table_args__ = (
         CheckConstraint(_CHUNK_STRATEGY_SQL, name="ck_kb_processing_strategy"),
+        UniqueConstraint("knowledge_base_id", name="uq_kb_processing_config_kb"),
     )
 
+    id: int | None = Field(
+        default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
+    )
     knowledge_base_id: int = Field(
         sa_column=Column(
-            BigInteger, ForeignKey("knowledge_bases.id", ondelete="CASCADE"), primary_key=True
+            BigInteger,
+            ForeignKey("knowledge_bases.id", ondelete="CASCADE"),
+            nullable=False,
         )
     )
-    preset_id: int | None = Field(
-        default=None,
-        sa_column=Column(
-            BigInteger, ForeignKey("knowledge_processing_presets.id", ondelete="SET NULL"), nullable=True
-        ),
-    )
-    preset_version: int | None = Field(default=None, sa_column=Column(Integer, nullable=True))
     chunk_strategy_code: str = Field(
         default="simple",
         sa_column=Column(String(32), nullable=False, server_default="simple"),
         description="切块策略代码",
     )
     chunk_params: dict[str, Any] = Field(
-        default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}")
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, server_default="{}"),
     )
     ocr_config: dict[str, Any] = Field(
-        default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}")
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, server_default="{}"),
     )
     table_config: dict[str, Any] = Field(
-        default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}")
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, server_default="{}"),
     )
     enrichment_config: dict[str, Any] = Field(
-        default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}")
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, server_default="{}"),
     )
     config_revision: int = Field(
         default=1, sa_column=Column(BigInteger, nullable=False, server_default="1")
@@ -260,8 +348,30 @@ class KnowledgeBaseProcessingConfig(SQLModel, table=True):
     updated_at: datetime | None = Field(
         default=None,
         sa_column=Column(
-            TIMESTAMP, server_default=func.current_timestamp(), onupdate=func.current_timestamp(), nullable=False
+            TIMESTAMP,
+            server_default=func.current_timestamp(),
+            onupdate=func.current_timestamp(),
+            nullable=False,
         ),
+    )
+
+    created_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    deleted_flag: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
     )
 
 
@@ -282,11 +392,17 @@ class KnowledgeBaseMediaConfig(SQLModel, table=True):
             "image_parse_instruction IS NULL OR length(image_parse_instruction) <= 4000",
             name="ck_kb_media_image_instruction_len",
         ),
+        UniqueConstraint("knowledge_base_id", name="uq_kb_media_config_kb"),
     )
 
+    id: int | None = Field(
+        default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
+    )
     knowledge_base_id: int = Field(
         sa_column=Column(
-            BigInteger, ForeignKey("knowledge_bases.id", ondelete="CASCADE"), primary_key=True
+            BigInteger,
+            ForeignKey("knowledge_bases.id", ondelete="CASCADE"),
+            nullable=False,
         )
     )
     image_enabled: bool = Field(
@@ -295,7 +411,9 @@ class KnowledgeBaseMediaConfig(SQLModel, table=True):
     vision_model_id: int | None = Field(
         default=None,
         sa_column=Column(
-            BigInteger, ForeignKey("ai_media_model_configs.id", ondelete="RESTRICT"), nullable=True
+            BigInteger,
+            ForeignKey("ai_media_model_configs.id", ondelete="RESTRICT"),
+            nullable=True,
         ),
     )
     image_description_language: str = Field(
@@ -318,7 +436,9 @@ class KnowledgeBaseMediaConfig(SQLModel, table=True):
     asr_model_id: int | None = Field(
         default=None,
         sa_column=Column(
-            BigInteger, ForeignKey("ai_media_model_configs.id", ondelete="RESTRICT"), nullable=True
+            BigInteger,
+            ForeignKey("ai_media_model_configs.id", ondelete="RESTRICT"),
+            nullable=True,
         ),
     )
     config_revision: int = Field(
@@ -327,8 +447,30 @@ class KnowledgeBaseMediaConfig(SQLModel, table=True):
     updated_at: datetime | None = Field(
         default=None,
         sa_column=Column(
-            TIMESTAMP, server_default=func.current_timestamp(), onupdate=func.current_timestamp(), nullable=False
+            TIMESTAMP,
+            server_default=func.current_timestamp(),
+            onupdate=func.current_timestamp(),
+            nullable=False,
         ),
+    )
+
+    created_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    deleted_flag: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
     )
 
 
@@ -341,16 +483,25 @@ class KnowledgeBaseIndexConfig(SQLModel, table=True):
             "distance_metric IN ('COSINE','IP','L2')",
             name="ck_kb_index_metric",
         ),
+        UniqueConstraint("knowledge_base_id", name="uq_kb_index_config_kb"),
     )
 
+    id: int | None = Field(
+        default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
+    )
     knowledge_base_id: int = Field(
         sa_column=Column(
-            BigInteger, ForeignKey("knowledge_bases.id", ondelete="CASCADE"), primary_key=True
+            BigInteger,
+            ForeignKey("knowledge_bases.id", ondelete="CASCADE"),
+            nullable=False,
         )
     )
     vector_database_id: int = Field(
         sa_column=Column(
-            BigInteger, ForeignKey("ai_vector_databases.id", ondelete="RESTRICT"), nullable=False, index=True
+            BigInteger,
+            ForeignKey("ai_vector_databases.id", ondelete="RESTRICT"),
+            nullable=False,
+            index=True,
         )
     )
     distance_metric: str = Field(
@@ -361,19 +512,23 @@ class KnowledgeBaseIndexConfig(SQLModel, table=True):
         default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
     )
     sparse_config: dict[str, Any] = Field(
-        default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}")
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, server_default="{}"),
     )
     parent_child_enabled: bool = Field(
         default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
     )
     collection_schema: dict[str, Any] = Field(
-        default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}")
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, server_default="{}"),
     )
     index_params: dict[str, Any] = Field(
-        default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}")
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, server_default="{}"),
     )
     retrieval_config: dict[str, Any] = Field(
-        default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}")
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, server_default="{}"),
     )
     config_revision: int = Field(
         default=1, sa_column=Column(BigInteger, nullable=False, server_default="1")
@@ -381,8 +536,30 @@ class KnowledgeBaseIndexConfig(SQLModel, table=True):
     updated_at: datetime | None = Field(
         default=None,
         sa_column=Column(
-            TIMESTAMP, server_default=func.current_timestamp(), onupdate=func.current_timestamp(), nullable=False
+            TIMESTAMP,
+            server_default=func.current_timestamp(),
+            onupdate=func.current_timestamp(),
+            nullable=False,
         ),
+    )
+
+    created_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    deleted_flag: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
     )
 
 
@@ -396,11 +573,17 @@ class KnowledgeBaseGraphConfig(SQLModel, table=True):
             "NOT enabled OR (graph_store_id IS NOT NULL AND graph_extract_llm_config_id IS NOT NULL)",
             name="ck_kb_graph_binding",
         ),
+        UniqueConstraint("knowledge_base_id", name="uq_kb_graph_config_kb"),
     )
 
+    id: int | None = Field(
+        default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
+    )
     knowledge_base_id: int = Field(
         sa_column=Column(
-            BigInteger, ForeignKey("knowledge_bases.id", ondelete="CASCADE"), primary_key=True
+            BigInteger,
+            ForeignKey("knowledge_bases.id", ondelete="CASCADE"),
+            nullable=False,
         )
     )
     enabled: bool = Field(
@@ -408,21 +591,29 @@ class KnowledgeBaseGraphConfig(SQLModel, table=True):
     )
     graph_store_id: int | None = Field(
         default=None,
-        sa_column=Column(BigInteger, ForeignKey("ai_graph_stores.id", ondelete="RESTRICT"), nullable=True),
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("ai_graph_stores.id", ondelete="RESTRICT"),
+            nullable=True,
+        ),
     )
     graph_extract_llm_config_id: int | None = Field(
         default=None,
-        sa_column=Column(Integer, ForeignKey("ai_llm_configs.id", ondelete="RESTRICT"), nullable=True),
+        sa_column=Column(
+            Integer, ForeignKey("ai_llm_configs.id", ondelete="RESTRICT"), nullable=True
+        ),
     )
     namespace: str = Field(
         max_length=160,
         description="系统稳定生成的图谱命名空间（kb_{id}）",
     )
     entity_schema: dict[str, Any] = Field(
-        default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}")
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, server_default="{}"),
     )
     relation_schema: dict[str, Any] = Field(
-        default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}")
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, server_default="{}"),
     )
     config_revision: int = Field(
         default=1, sa_column=Column(BigInteger, nullable=False, server_default="1")
@@ -430,6 +621,28 @@ class KnowledgeBaseGraphConfig(SQLModel, table=True):
     updated_at: datetime | None = Field(
         default=None,
         sa_column=Column(
-            TIMESTAMP, server_default=func.current_timestamp(), onupdate=func.current_timestamp(), nullable=False
+            TIMESTAMP,
+            server_default=func.current_timestamp(),
+            onupdate=func.current_timestamp(),
+            nullable=False,
         ),
+    )
+
+    created_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    deleted_flag: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
     )

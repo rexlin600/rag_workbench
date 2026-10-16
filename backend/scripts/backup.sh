@@ -3,7 +3,9 @@
 # 用法: ./scripts/backup.sh
 # 读取 .env 的 DB_*，覆盖写入:
 #   sql/schema.sql  全部用户 schema 的完整 DDL（public / rag_vectors 及未来新增 schema 自动纳入）
-#   sql/init.sql    目录/配置类种子数据（不含 eval_*、graph_llm_cache、pipeline 任务、集合实例等运行时数据）
+#   sql/init.sql    目录/配置类种子数据（白名单口径：ai_* / sync_* 目录、kb 词表目录、
+#                   qa_presets / qa_configs、graph_schema_type 预设行；知识库实例、文档、
+#                   流水线任务/产物、评测、聊天、图谱等运行时数据不入种子）
 #
 # 可选环境变量 DB_HOST / DB_PORT / DB_USER / DB_PASSWORD / DB_NAME 可覆盖 .env。
 # 宿主机没有 pg_dump 时，自动复用 docker compose 中 PostgreSQL 容器的客户端。
@@ -308,24 +310,25 @@ def scrub_ai_vector_db(stmt: str) -> str:
     return prefix + ", ".join(values) + ");"
 
 
-# init.sql 不纳入运行时/易失数据表；其余目录/配置类照常导出。
-EXCLUDED_SEED_TABLES = {
-    "graph_llm_cache",
-    "studio_pipeline_artifacts",
-    "studio_pipeline_jobs",
-    "kb_collection_metadata",
-    "graph_build_state",
+# 种子白名单：只有目录/配置类表进 init.sql。此前用黑名单排除运行时表，
+# 新增运行时表漏登记时曾被整表固化进种子（kb_job_queue、知识库实例、聊天记录等），
+# 故改为白名单口径——未列名的表默认不入种子。
+SEED_TABLE_PREFIXES = ("ai_", "sync_")
+SEED_TABLE_NAMES = {
+    "kb_document_loaders",
+    "kb_chunking_strategies",
+    "qa_presets",
+    "qa_configs",
+    "graph_schema_type",
 }
 
 
 def is_seed_data(qualified: str) -> bool:
-    """只把目录/配置类表纳入 init.sql，跳过 eval_* 及运行时/易失数据与非 public 集合表。"""
+    """只把目录/配置类表纳入 init.sql；运行时/易失数据与非 public 集合表一律不入。"""
     schema, sep, table = qualified.partition(".")
     if not sep or schema != "public":
         return False  # rag_vectors 等集合表属于集合实例数据
-    if table.startswith("eval_") or table in EXCLUDED_SEED_TABLES:
-        return False
-    return True
+    return table.startswith(SEED_TABLE_PREFIXES) or table in SEED_TABLE_NAMES
 
 
 # 逐行过滤：这些表同时承载「目录/预设」与「运行态用户数据」，只有前者属于种子。
@@ -376,10 +379,11 @@ def process_init(raw: str) -> str:
         "-- RAG Workbench 目录/配置种子数据",
         "-- 由 scripts/backup.sh 根据当前数据库生成",
         "-- 先跑 schema.sql，再跑本文件。",
-        "-- 仅纳入目录/配置类表：cfg_*、kb_document_loaders、kb_chunking_strategies、",
-        "--   qa_configs、graph_schema_type。",
-        "-- 不含 eval_*、graph_llm_cache、kb_job_queue/kb_pipeline_artifacts、kb_collection_metadata、",
-        "--   graph_build_state 及 rag_vectors 集合表等运行时/易失数据。",
+        "-- 仅纳入目录/配置类表（白名单）：ai_* 配置目录、sync_* 同步目录、",
+        "--   kb_document_loaders、kb_chunking_strategies、qa_presets、qa_configs、",
+        "--   graph_schema_type（仅预设词表行）。",
+        "-- 不含知识库实例/文档/流水线任务与产物/评测/聊天/图谱等运行时数据，",
+        "--   也不含 rag_vectors 集合表等集合实例数据。",
         "-- graph_schema_type 仅导出预设词表包（collection_name=''），",
         "--   按集合维护的用户词表属于运行态数据，不入种子。",
         "-- 凭据已脱敏：password / api_key / secret / token 等参数值置空。",
@@ -391,11 +395,24 @@ def process_init(raw: str) -> str:
         out.append("")
 
     if included_tables:
+        # 无 id 序列的表（如 sync_provider_profile 以 provider 为自然键）自动跳过：
+        # pg_get_serial_sequence 对「列不存在」抛 undefined_column、对「无序列」返回
+        # NULL，两种情况都归一为跳过，避免重放时 "column id does not exist"
         out.append("-- 对齐 IDENTITY / 序列")
         for table in included_tables:
             out.append(
-                "SELECT setval(pg_get_serial_sequence('{t}', 'id'), "
-                "COALESCE((SELECT MAX(id) FROM {t}), 1), true);".format(t=table)
+                "DO $$\n"
+                "DECLARE _seq text;\n"
+                "BEGIN\n"
+                "  BEGIN\n"
+                "    _seq := pg_get_serial_sequence('{t}', 'id');\n"
+                "  EXCEPTION WHEN undefined_column THEN\n"
+                "    _seq := NULL;\n"
+                "  END;\n"
+                "  IF _seq IS NOT NULL THEN\n"
+                "    PERFORM setval(_seq, COALESCE((SELECT MAX(id) FROM {t}), 1), true);\n"
+                "  END IF;\n"
+                "END $$;".format(t=table)
             )
         out.append("")
 

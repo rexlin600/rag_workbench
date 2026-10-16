@@ -62,6 +62,7 @@ const renderPage = (path = '/pipeline/libraries') => {
         <Routes>
           <Route path="/pipeline/libraries" element={<KnowledgeBasePageComponent />} />
           <Route path="/pipeline/libraries/:id" element={<KnowledgeBasePageComponent />} />
+          <Route path="/pipeline/kb/:id" element={<div>知识库工作台</div>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -69,7 +70,7 @@ const renderPage = (path = '/pipeline/libraries') => {
 }
 
 describe('KnowledgeBasePage · 态 1 逻辑知识库卡片网格', () => {
-  it('只渲染逻辑知识库（名称 / 数据资产 / 运行时），不混入物理 Collection', () => {
+  it('以统计、筛选、配置摘要和分页渲染逻辑知识库，不混入物理 Collection', () => {
     renderPage()
     expect(screen.getByRole('heading', { name: '知识库' })).toBeInTheDocument()
     expect(screen.getByText('产品知识库')).toBeInTheDocument()
@@ -78,18 +79,45 @@ describe('KnowledgeBasePage · 态 1 逻辑知识库卡片网格', () => {
     expect(screen.queryByText('rag-papers')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /新建知识库/ })).toBeInTheDocument()
     const card = screen.getByText('产品知识库').closest('article') as HTMLElement
-    const mini = within(card).getByText('文档').closest('span') as HTMLElement
-    expect(mini).toHaveTextContent('1')
-    expect(within(card).getByText(/嵌入 bge-m3/)).toBeInTheDocument()
-    expect(screen.queryByRole('navigation', { name: '分页' })).not.toBeInTheDocument()
+    expect(within(card).getByText('文档 / 可查询').parentElement).toHaveTextContent('1 / 1')
+    expect(within(card).getByText('bge-m3 · Milvus')).toBeInTheDocument()
+    expect(screen.getByRole('search', { name: '知识库筛选' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: '分页' })).toBeInTheDocument()
   })
 
-  it('新建弹窗使用知识库专用单列布局', () => {
+  it('新建弹窗只收集业务信息，资源配置留在创建后的设置侧栏', () => {
     renderPage()
     fireEvent.click(screen.getByRole('button', { name: /^新建知识库$/ }))
     const dialog = screen.getByRole('dialog', { name: '新建知识库' })
-    expect(within(dialog).getByText(/名称/)).toBeInTheDocument()
-    expect(within(dialog).getByText(/draft 草稿/)).toBeInTheDocument()
+    expect(within(dialog).getByText('名称 *')).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('知识库类型 *')).toHaveValue('rag')
+    expect(within(dialog).getByText(/创建后可在工作台/)).toBeInTheDocument()
+    expect(within(dialog).queryByRole('navigation', { name: '知识库设置分区' })).not.toBeInTheDocument()
+  })
+
+  it('创建后进入工作台，在设置侧栏补充资源配置', async () => {
+    const pipeline = await import('@/api/generated/pipeline/pipeline')
+    const mutate = vi.fn((_variables, callbacks) => {
+      callbacks?.onSuccess?.({ data: { id: 3, name: '新产品库' } })
+    })
+    vi.mocked(pipeline.useCreateKnowledgeBase).mockReturnValue({
+      mutate,
+      isPending: false,
+    } as never)
+
+    renderPage()
+    fireEvent.click(screen.getByRole('button', { name: /^新建知识库$/ }))
+    const dialog = screen.getByRole('dialog', { name: '新建知识库' })
+    fireEvent.change(within(dialog).getByLabelText('名称 *'), { target: { value: '新产品库' } })
+    fireEvent.change(within(dialog).getByLabelText('描述'), { target: { value: '仅用于测试' } })
+    expect(within(dialog).getByLabelText('名称 *')).toHaveValue('新产品库')
+    fireEvent.click(within(dialog).getByRole('button', { name: '创建知识库' }))
+
+    expect(mutate).toHaveBeenCalledWith(
+      { data: { name: '新产品库', description: '仅用于测试', kb_type: 'rag' } },
+      expect.any(Object),
+    )
+    expect(await screen.findByText('知识库工作台')).toBeInTheDocument()
   })
 })
 

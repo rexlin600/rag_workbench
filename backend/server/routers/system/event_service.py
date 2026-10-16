@@ -1,7 +1,7 @@
 """系统事件派生（G6：无专表，从三个既有事实源聚合）。
 
 来源（BACKEND-DOMAIN-BRIEF §6 G6 裁决）：
-- studio_pipeline_jobs：终态任务（done → info / error → error）。
+- kb_job_queue：终态任务（done → info / error → error）。
 
 id 口径：来源键的 crc32 稳定散列（uuid 主键的事件需要整数 id，同一事件跨分页稳定）。
 """

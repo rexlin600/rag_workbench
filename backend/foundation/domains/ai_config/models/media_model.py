@@ -9,7 +9,16 @@ kind 与绑定列的匹配关系（见方案 §5「knowledge_base_media_configs�
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import TIMESTAMP, BigInteger, Boolean, CheckConstraint, Index, UniqueConstraint, text
+from sqlalchemy import (
+    TIMESTAMP,
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Index,
+    String,
+    UniqueConstraint,
+    text,
+)
 from sqlmodel import JSON, Column, Field, SQLModel
 
 
@@ -22,7 +31,9 @@ class MediaModelConfig(SQLModel, table=True):
             "model_kind IN ('vision', 'asr')",
             name="ck_ai_media_model_kind",
         ),
-        UniqueConstraint("provider", "model_name", name="uq_ai_media_model_provider_model"),
+        UniqueConstraint(
+            "provider", "model_name", name="uq_ai_media_model_provider_model"
+        ),
         Index(
             "ix_ai_media_model_available",
             "model_kind",
@@ -35,7 +46,9 @@ class MediaModelConfig(SQLModel, table=True):
     id: int | None = Field(
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
-    provider: str = Field(max_length=64, description="提供方标识（如 openai、dashscope、本地）")
+    provider: str = Field(
+        max_length=64, description="提供方标识（如 openai、dashscope、本地）"
+    )
     provider_display_name: str = Field(max_length=128, description="提供方展示名")
     model_name: str = Field(max_length=128, description="模型标识（provider 内唯一）")
     model_display_name: str = Field(max_length=256, description="模型展示名")
@@ -74,7 +87,9 @@ class MediaModelConfig(SQLModel, table=True):
     )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=text("current_timestamp"), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=text("current_timestamp"), nullable=False
+        ),
     )
     updated_at: datetime | None = Field(
         default=None,
@@ -87,4 +102,12 @@ class MediaModelConfig(SQLModel, table=True):
     )
     deleted_flag: bool = Field(
         default=False, sa_column=Column(Boolean, nullable=False, default=False)
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
     )

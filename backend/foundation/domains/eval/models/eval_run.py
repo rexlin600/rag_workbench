@@ -10,6 +10,7 @@ from sqlalchemy import (
     Boolean,
     Integer,
     Numeric,
+    String,
     Text,
     func,
 )
@@ -69,7 +70,9 @@ class EvalRun(SQLModel, table=True):
     )
     cancel_requested: bool = Field(
         default=False,
-        sa_column=Column(Boolean, nullable=False, default=False, server_default="false"),
+        sa_column=Column(
+            Boolean, nullable=False, default=False, server_default="false"
+        ),
         description="取消请求（POST /eval/runs/{id}/cancel 置位）；worker 在题间/评分前检查并落 canceled 终态",
     )
     priority: int = Field(
@@ -146,7 +149,9 @@ class EvalRun(SQLModel, table=True):
     )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
     )
     updated_at: datetime | None = Field(
         default=None,
@@ -158,6 +163,14 @@ class EvalRun(SQLModel, table=True):
         ),
     )
 
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
 
 class EvalRunItem(SQLModel, table=True):
     __tablename__ = "eval_run_items"
@@ -167,16 +180,16 @@ class EvalRunItem(SQLModel, table=True):
         default=None,
         sa_column=Column(BigInteger, primary_key=True, autoincrement=True),
     )
-    eval_run_id: int = Field(
-        sa_column=Column(BigInteger, nullable=False, index=True)
-    )
+    eval_run_id: int = Field(sa_column=Column(BigInteger, nullable=False, index=True))
     eval_set_item_id: int = Field(sa_column=Column(BigInteger, nullable=False))
     question: str = Field(sa_column=Column(Text, nullable=False))
     ground_truth: str = Field(sa_column=Column(Text, nullable=False))
     status: str = Field(
         default="pending_answer",
         max_length=32,
-        sa_column=Column(Text, nullable=False, server_default="pending_answer", index=True),
+        sa_column=Column(
+            Text, nullable=False, server_default="pending_answer", index=True
+        ),
         description="pending_answer / pending_score / scored / error / timeout",
     )
     generated_answer: str | None = Field(
@@ -230,5 +243,29 @@ class EvalRunItem(SQLModel, table=True):
     )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP,
+            server_default=func.current_timestamp(),
+            onupdate=func.current_timestamp(),
+            nullable=False,
+        ),
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    deleted_flag: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
     )

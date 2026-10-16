@@ -9,7 +9,15 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import TIMESTAMP, BigInteger, Boolean, Integer, Text, func
+from sqlalchemy import (
+    TIMESTAMP,
+    BigInteger,
+    Boolean,
+    Integer,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, Field, SQLModel
 
@@ -23,9 +31,13 @@ class QaPreset(SQLModel, table=True):
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
     name: str = Field(max_length=200, description="模版名")
-    description: str | None = Field(default=None, sa_column=Column(Text), description="模版描述")
+    description: str | None = Field(
+        default=None, sa_column=Column(Text), description="模版描述"
+    )
     enabled: bool = Field(
-        default=True, sa_column=Column(Boolean, nullable=False, default=True), description="是否启用"
+        default=True,
+        sa_column=Column(Boolean, nullable=False, default=True),
+        description="是否启用",
     )
     is_current: bool = Field(
         default=False,
@@ -74,7 +86,9 @@ class QaPreset(SQLModel, table=True):
     )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
     )
     updated_at: datetime | None = Field(
         default=None,
@@ -87,4 +101,12 @@ class QaPreset(SQLModel, table=True):
     )
     deleted_flag: bool = Field(
         default=False, sa_column=Column(Boolean, nullable=False, default=False)
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
     )

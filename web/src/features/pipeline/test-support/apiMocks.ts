@@ -17,10 +17,17 @@ export function pipelineApiMock(over: PipelineApiMockOverrides = {}) {
   const documents = over.documents ?? { items: [], total: 0, page: 1, size: 16 }
   const jobs = over.jobs ?? { items: [], total: 0, page: 1, size: 8 }
   const collections = over.collections ?? { items: [], total: 0, page: 1, size: 12 }
-  const knowledgeBases = over.knowledgeBases ?? []
+  const rawKnowledgeBases = over.knowledgeBases ?? []
+  const knowledgeBases = Array.isArray(rawKnowledgeBases)
+    ? { items: rawKnowledgeBases, total: rawKnowledgeBases.length, page: 1, size: 12 }
+    : rawKnowledgeBases
   const records = over.records ?? { items: [makeRecord()], total: 1, page: 1, size: 3 }
   const recordContent =
     over.recordContent ?? { items: [{ ts: '14:02:11', level: 'info', tag: '解析', message: '解析启动' }], total: 1 }
+  /* 稳定引用：KBSettingsDialog 的 effect 依赖 existing.data?.data / options.data?.data，
+   * 若每次渲染返回新对象会引发无限 setCfg 重渲染（测试进程堆 OOM）。 */
+  const kbConfigResult = q({})
+  const kbOptionsResult = q({})
 
   return {
     /* queries（AxiosResponse 包裹：{ data: { data: payload } }） */
@@ -28,8 +35,8 @@ export function pipelineApiMock(over: PipelineApiMockOverrides = {}) {
     useListPipelineJobs: vi.fn(() => q(jobs)),
     useListVectorCollections: vi.fn(() => q(collections)),
     useListKnowledgeBases: vi.fn(() => q(knowledgeBases)),
-    useGetKnowledgeBaseConfig: vi.fn(() => q({})),
-    useListKnowledgeBaseConfigOptions: vi.fn(() => q({})),
+    useGetKnowledgeBaseConfig: vi.fn(() => kbConfigResult),
+    useListKnowledgeBaseConfigOptions: vi.fn(() => kbOptionsResult),
     useCreateKnowledgeBaseDirect: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
     useUpdateKnowledgeBaseConfig: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
     useCreateKnowledgeBase: vi.fn(() => idleMutation()),
@@ -55,6 +62,7 @@ export function pipelineApiMock(over: PipelineApiMockOverrides = {}) {
     /* query key helpers（invalidate 用） */
     getListPipelineDocumentsQueryKey: vi.fn((...rest: unknown[]) => ['/api/v1/pipeline/documents', ...rest]),
     getListPipelineJobsQueryKey: vi.fn((...rest: unknown[]) => ['/api/v1/pipeline/jobs', ...rest]),
+    getListKnowledgeBasesQueryKey: vi.fn((...rest: unknown[]) => ['/api/v1/knowledge-bases', ...rest]),
     getListVectorCollectionsQueryKey: vi.fn((...rest: unknown[]) => ['/api/v1/vector/stores/collections', ...rest]),
     getListPipelineRecordsQueryKey: vi.fn((...rest: unknown[]) => ['/api/v1/pipeline/records', ...rest]),
     listVectorCollectionVectors: vi.fn(),

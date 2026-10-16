@@ -10,7 +10,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import (  # noqa: F401
+from sqlalchemy import (
     TIMESTAMP,
     BigInteger,
     Boolean,
@@ -26,43 +26,64 @@ from sqlmodel import JSON, Column, Field, SQLModel, Text
 class PipelineArtifactBase(SQLModel):
     """流水线产物基础模型（用于 ORM 继承）"""
 
-    stage: str = Field(max_length=16, description="产物阶段: load-加载 / chunk-切块 / embed-嵌入", index=True)
-    artifact_id: str = Field(max_length=64, description="产物ID（产物文件 metadata 行的 id）；processing 占位行为 pending:{job_id}")
+    stage: str = Field(
+        max_length=16,
+        description="产物阶段: load-加载 / chunk-切块 / embed-嵌入",
+        index=True,
+    )
+    artifact_id: str = Field(
+        max_length=64,
+        description="产物ID（产物文件 metadata 行的 id）；processing 占位行为 pending:{job_id}",
+    )
     doc_id: str | None = Field(
-        default=None, max_length=64, index=True,
+        default=None,
+        max_length=64,
+        index=True,
         description="源文档ID（同一文档的加载/切块/嵌入产物共享）；processing 占位行为空",
     )
     doc_name: str | None = Field(default=None, max_length=512, description="源文档名称")
-    doc_category: str | None = Field(default=None, max_length=64, description="源文档类型（扩展名）")
-    doc_size: int | None = Field(default=None, sa_column=Column(BigInteger), description="源文档大小（字节）")
+    doc_category: str | None = Field(
+        default=None, max_length=64, description="源文档类型（扩展名）"
+    )
+    doc_size: int | None = Field(
+        default=None, sa_column=Column(BigInteger), description="源文档大小（字节）"
+    )
     file_path: str | None = Field(
-        default=None, sa_column=Column(Text, nullable=True), description="产物文件绝对路径；processing 占位行为空"
+        default=None,
+        sa_column=Column(Text, nullable=True),
+        description="产物文件绝对路径；processing 占位行为空",
     )
     file_size: int | None = Field(
         default=None, sa_column=Column(BigInteger), description="产物文件大小（字节）"
     )
     item_count: int = Field(
-        default=0, sa_column=Column(Integer, nullable=False, server_default="0"),
-        description="产物条目数（文档数/切块数/嵌入数）"
+        default=0,
+        sa_column=Column(Integer, nullable=False, server_default="0"),
+        description="产物条目数（文档数/切块数/嵌入数）",
     )
     stage_code: str | None = Field(
-        default=None, max_length=128,
-        description="阶段标识：加载器代码 / 切块策略代码 / 嵌入提供商"
+        default=None,
+        max_length=128,
+        description="阶段标识：加载器代码 / 切块策略代码 / 嵌入提供商",
     )
     stage_name: str | None = Field(
-        default=None, max_length=256,
-        description="阶段显示名称：加载器名 / 策略名 / 模型名"
+        default=None,
+        max_length=256,
+        description="阶段显示名称：加载器名 / 策略名 / 模型名",
     )
     stage_params: dict[str, Any] | None = Field(
-        default=None, sa_column=Column(JSON),
-        description="阶段参数快照（加载参数 / 切块参数 / 嵌入参数）"
+        default=None,
+        sa_column=Column(JSON),
+        description="阶段参数快照（加载参数 / 切块参数 / 嵌入参数）",
     )
     duration_seconds: float | None = Field(
         default=None, sa_column=Column(Float), description="该阶段耗时（秒）"
     )
     upstream_artifact_id: str | None = Field(
-        default=None, max_length=64,
-        description="上游产物ID：切块→加载产物 / 嵌入→切块或加载产物；加载产物为空", index=True
+        default=None,
+        max_length=64,
+        description="上游产物ID：切块→加载产物 / 嵌入→切块或加载产物；加载产物为空",
+        index=True,
     )
     metadata_json: dict[str, Any] = Field(
         default_factory=dict,
@@ -128,4 +149,16 @@ class PipelineArtifact(PipelineArtifactBase, table=True):
             nullable=False,
         ),
         description="更新时间",
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    deleted_flag: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
     )

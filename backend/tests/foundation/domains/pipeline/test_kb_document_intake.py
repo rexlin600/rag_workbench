@@ -24,7 +24,6 @@ from foundation.domains.pipeline.models.kb_config import (
     KnowledgeBaseModelBinding,
     KnowledgeBaseParserBinding,
     KnowledgeBaseProcessingConfig,
-    KnowledgeProcessingPreset,
 )
 from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
 from foundation.domains.pipeline.models.knowledge_base import (
@@ -82,7 +81,6 @@ async def session(tmp_path):
                     KnowledgeBaseMediaConfig.__table__,
                     KnowledgeBaseIndexConfig.__table__,
                     KnowledgeBaseGraphConfig.__table__,
-                    KnowledgeProcessingPreset.__table__,
                     KnowledgeIndexRevision.__table__,
                     KnowledgeBaseCollection.__table__,
                     KnowledgeDocument.__table__,
@@ -179,6 +177,10 @@ async def test_ingest_creates_full_document_chain(kb, session):
     # 版本 + 存储对象 + 索引状态
     version = await session.get(DocumentVersion, result["document_version_id"])
     assert version.bytes == len(b"fake pdf bytes" * 100)
+    # 原始文件名/扩展名必须随版本冻结：object key 为纯哈希名，
+    # 解析路由（loader/格式组）依赖此列而非临时文件后缀（V2 审计 §5）。
+    assert version.original_filename == "PRD-v4.pdf"
+    assert version.file_extension == "pdf"
     obj = (
         await session.execute(select(DocumentStorageObject))
     ).scalars().one()

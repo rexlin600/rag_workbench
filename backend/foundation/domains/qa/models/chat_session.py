@@ -8,7 +8,16 @@
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import TIMESTAMP, BigInteger, Boolean, Index, Integer, Text, func
+from sqlalchemy import (
+    TIMESTAMP,
+    BigInteger,
+    Boolean,
+    Index,
+    Integer,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, Field, SQLModel
 
@@ -30,13 +39,19 @@ class ChatSession(SQLModel, table=True):
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
     title: str = Field(
-        default="新对话", max_length=256, description="会话标题（创建时可空，默认新对话）"
+        default="新对话",
+        max_length=256,
+        description="会话标题（创建时可空，默认新对话）",
     )
     pinned: bool = Field(
-        default=False, sa_column=Column(Boolean, nullable=False, default=False), description="是否置顶"
+        default=False,
+        sa_column=Column(Boolean, nullable=False, default=False),
+        description="是否置顶",
     )
     message_count: int = Field(
-        default=0, sa_column=Column(Integer, nullable=False, default=0), description="消息条数（冗余计数）"
+        default=0,
+        sa_column=Column(Integer, nullable=False, default=0),
+        description="消息条数（冗余计数）",
     )
     created_at: datetime | None = Field(
         default=None,
@@ -62,6 +77,14 @@ class ChatSession(SQLModel, table=True):
         default=False, sa_column=Column(Boolean, nullable=False, default=False)
     )
 
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
 
 class ChatMessage(SQLModel, table=True):
     """会话内消息表（含引用指针）"""
@@ -73,7 +96,8 @@ class ChatMessage(SQLModel, table=True):
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
     session_id: int = Field(
-        sa_column=Column(BigInteger, nullable=False, index=True), description="所属会话 ID"
+        sa_column=Column(BigInteger, nullable=False, index=True),
+        description="所属会话 ID",
     )
     role: str = Field(max_length=16, description="user | assistant")
     content: str = Field(sa_column=Column(Text), description="消息正文（markdown）")
@@ -104,4 +128,22 @@ class ChatMessage(SQLModel, table=True):
     )
     deleted_flag: bool = Field(
         default=False, sa_column=Column(Boolean, nullable=False, default=False)
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP,
+            server_default=func.current_timestamp(),
+            onupdate=func.current_timestamp(),
+            nullable=False,
+        ),
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
     )

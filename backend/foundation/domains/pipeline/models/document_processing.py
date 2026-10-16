@@ -13,11 +13,23 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, Integer, Numeric, String, TIMESTAMP, UniqueConstraint, func
-from sqlmodel import JSON, Column, Field, SQLModel
-from sqlalchemy import TypeDecorator
+from sqlalchemy import (
+    TIMESTAMP,
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    TypeDecorator,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.types import CHAR
+from sqlmodel import JSON, Column, Field, SQLModel
 
 STAGE_NAMES = (
     "source_stored",
@@ -74,38 +86,88 @@ class DocumentProcessingAttempt(SQLModel, table=True):
             name="ck_attempt_status",
         ),
         Index("ix_processing_attempt_claim", "status", "queued_at"),
-        Index("ix_processing_attempt_version", "document_version_id", "index_revision_id"),
+        Index(
+            "ix_processing_attempt_version", "document_version_id", "index_revision_id"
+        ),
     )
 
     id: int | None = Field(
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
     document_version_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("document_versions.id", ondelete="CASCADE"), nullable=False),
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("document_versions.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
     )
     index_revision_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("knowledge_index_revisions.id", ondelete="RESTRICT"), nullable=False)
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("knowledge_index_revisions.id", ondelete="RESTRICT"),
+            nullable=False,
+        )
     )
     status: str = Field(
-        default="queued", sa_column=Column(String(16), nullable=False, server_default="queued")
+        default="queued",
+        sa_column=Column(String(16), nullable=False, server_default="queued"),
     )
     effective_config_snapshot: dict[str, Any] = Field(
-        sa_column=Column(JSON, nullable=False), description="KB 配置 + 覆写合并后的生效配置"
+        sa_column=Column(JSON, nullable=False),
+        description="KB 配置 + 覆写合并后的生效配置",
     )
     resource_snapshot: dict[str, Any] = Field(
-        sa_column=Column(JSON, nullable=False), description="资源 ID+revision、Collection、最终解析/切块参数"
+        sa_column=Column(JSON, nullable=False),
+        description="资源 ID+revision、Collection、最终解析/切块参数",
     )
     fencing_token: Any = Field(
         sa_column=_fencing_column(),
         description="入队签发的隔离令牌（uuid）；取消/替换/删除后旧 attempt 回写被拒绝",
     )
-    error: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    error: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON, nullable=True)
+    )
     queued_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
     )
-    started_at: datetime | None = Field(default=None, sa_column=Column(TIMESTAMP, nullable=True))
-    finished_at: datetime | None = Field(default=None, sa_column=Column(TIMESTAMP, nullable=True))
+    started_at: datetime | None = Field(
+        default=None, sa_column=Column(TIMESTAMP, nullable=True)
+    )
+    finished_at: datetime | None = Field(
+        default=None, sa_column=Column(TIMESTAMP, nullable=True)
+    )
+
+    created_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP,
+            server_default=func.current_timestamp(),
+            onupdate=func.current_timestamp(),
+            nullable=False,
+        ),
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    deleted_flag: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
+    )
 
 
 class DocumentProcessingStageRun(SQLModel, table=True):
@@ -113,7 +175,9 @@ class DocumentProcessingStageRun(SQLModel, table=True):
 
     __tablename__ = "document_processing_stage_runs"
     __table_args__ = (
-        UniqueConstraint("attempt_id", "stage", "retry_count", name="uq_attempt_stage_run"),
+        UniqueConstraint(
+            "attempt_id", "stage", "retry_count", name="uq_attempt_stage_run"
+        ),
         CheckConstraint(
             "stage IN ('source_stored','parse','normalize','chunk','embed','vector_index',"
             "'queryable','summary','auto_tag','questions','image_enrich','audio_transcribe',"
@@ -124,18 +188,25 @@ class DocumentProcessingStageRun(SQLModel, table=True):
             "status IN ('queued','running','succeeded','failed','skipped','cancelled')",
             name="ck_stage_run_status",
         ),
-        CheckConstraint("progress >= 0 AND progress <= 100", name="ck_stage_run_progress"),
+        CheckConstraint(
+            "progress >= 0 AND progress <= 100", name="ck_stage_run_progress"
+        ),
     )
 
     id: int | None = Field(
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
     attempt_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("document_processing_attempts.id", ondelete="CASCADE"), nullable=False),
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("document_processing_attempts.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
     )
     stage: str = Field(max_length=32)
     status: str = Field(
-        default="queued", sa_column=Column(String(16), nullable=False, server_default="queued")
+        default="queued",
+        sa_column=Column(String(16), nullable=False, server_default="queued"),
     )
     progress: float = Field(
         default=0,
@@ -146,9 +217,44 @@ class DocumentProcessingStageRun(SQLModel, table=True):
     )
     queue_task_id: str | None = Field(default=None, max_length=255)
     error_code: str | None = Field(default=None, max_length=128)
-    error_detail: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
-    started_at: datetime | None = Field(default=None, sa_column=Column(TIMESTAMP, nullable=True))
-    finished_at: datetime | None = Field(default=None, sa_column=Column(TIMESTAMP, nullable=True))
+    error_detail: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON, nullable=True)
+    )
+    started_at: datetime | None = Field(
+        default=None, sa_column=Column(TIMESTAMP, nullable=True)
+    )
+    finished_at: datetime | None = Field(
+        default=None, sa_column=Column(TIMESTAMP, nullable=True)
+    )
+
+    created_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP,
+            server_default=func.current_timestamp(),
+            onupdate=func.current_timestamp(),
+            nullable=False,
+        ),
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    deleted_flag: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
+    )
 
 
 class DocumentProcessingArtifact(SQLModel, table=True):
@@ -160,20 +266,56 @@ class DocumentProcessingArtifact(SQLModel, table=True):
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
     stage_run_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("document_processing_stage_runs.id", ondelete="CASCADE"), nullable=False),
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("document_processing_stage_runs.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
     )
     storage_object_id: int | None = Field(
         default=None,
-        sa_column=Column(BigInteger, ForeignKey("document_storage_objects.id", ondelete="RESTRICT"), nullable=True),
+        sa_column=Column(
+            BigInteger,
+            ForeignKey("document_storage_objects.id", ondelete="RESTRICT"),
+            nullable=True,
+        ),
     )
-    artifact_type: str = Field(max_length=64, description="如 loaded_markdown / chunk_preview / graph_triples")
+    artifact_type: str = Field(
+        max_length=64, description="如 loaded_markdown / chunk_preview / graph_triples"
+    )
     metadata_json: dict[str, Any] = Field(
         default_factory=dict,
         sa_column=Column("metadata", JSON, nullable=False, server_default="{}"),
         description="产物元数据（行数/条数/耗时等）",
     )
-    retention_until: datetime | None = Field(default=None, sa_column=Column(TIMESTAMP, nullable=True))
+    retention_until: datetime | None = Field(
+        default=None, sa_column=Column(TIMESTAMP, nullable=True)
+    )
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP,
+            server_default=func.current_timestamp(),
+            onupdate=func.current_timestamp(),
+            nullable=False,
+        ),
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    deleted_flag: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
     )

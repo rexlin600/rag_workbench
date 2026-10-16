@@ -28,7 +28,6 @@ from foundation.domains.pipeline.models.kb_config import (
     KnowledgeBaseModelBinding,
     KnowledgeBaseParserBinding,
     KnowledgeBaseProcessingConfig,
-    KnowledgeProcessingPreset,
 )
 from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
 from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
@@ -84,7 +83,6 @@ async def session():
                     KnowledgeBaseMediaConfig.__table__,
                     KnowledgeBaseIndexConfig.__table__,
                     KnowledgeBaseGraphConfig.__table__,
-                    KnowledgeProcessingPreset.__table__,
                     KnowledgeIndexRevision.__table__,
                 ],
             )

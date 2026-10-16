@@ -6,7 +6,14 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import TIMESTAMP, BigInteger, Boolean, func, Integer
+from sqlalchemy import (
+    TIMESTAMP,
+    BigInteger,
+    Boolean,
+    Integer,
+    String,
+    func,
+)
 from sqlmodel import JSON, Column, Field, SQLModel
 
 
@@ -65,4 +72,12 @@ class DocumentLoader(DocumentLoaderBase, table=True):
         default=False,
         sa_column=Column(Boolean, nullable=False, default=False),
         description="删除标记: 0-未删除, 1-已删除",
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
     )

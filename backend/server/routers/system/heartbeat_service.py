@@ -2,7 +2,7 @@
 
 口径：
 - core：自身进程 → running（版本 = APP_VERSION，uptime = 进程存活秒数）；
-- ingest：读 PG studio_pipeline_jobs 心跳（worker 执行期写 heartbeat_at）；
+- ingest：读 PG kb_job_queue 心跳（worker 执行期写 heartbeat_at）；
 - eval-runner：读 PG eval_runs（claimed_at / heartbeat_at）；
 - doc-parsing / model-gateway：本期 in-process/local 形态 → running，endpoint 以
   inproc:// 标注；
@@ -138,7 +138,7 @@ async def list_service_nodes() -> list[ServiceNode]:
 
     nodes: list[ServiceNode] = [
         _core_node(),
-        _pg_heartbeat_node("ingest", "pg-heartbeat:studio_pipeline_jobs", heartbeats["ingest"]),
+        _pg_heartbeat_node("ingest", "pg-heartbeat:kb_job_queue", heartbeats["ingest"]),
         _inproc_node("doc-parsing"),
         _inproc_node("model-gateway"),
         _pg_heartbeat_node("eval-runner", "pg-heartbeat:eval_runs", heartbeats["eval-runner"]),

@@ -16,7 +16,9 @@ class GraphStore(SQLModel, table=True):
     id: int | None = Field(
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
-    name: str = Field(max_length=128, description="连接实例唯一名称（如 生产 Neo4j 主集群）")
+    name: str = Field(
+        max_length=128, description="连接实例唯一名称（如 生产 Neo4j 主集群）"
+    )
     engine_type: str = Field(
         default="neo4j",
         sa_column=Column(
@@ -44,7 +46,9 @@ class GraphStore(SQLModel, table=True):
     is_default: bool = Field(default=True, description="是否默认连接（仅引导）")
     created_at: datetime | None = Field(
         default=None,
-        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        sa_column=Column(
+            TIMESTAMP, server_default=func.current_timestamp(), nullable=False
+        ),
     )
     updated_at: datetime | None = Field(
         default=None,
@@ -57,4 +61,12 @@ class GraphStore(SQLModel, table=True):
     )
     deleted_flag: bool = Field(
         default=False, sa_column=Column(Boolean, nullable=False, default=False)
+    )
+
+    created_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+
+    updated_by: str | None = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
     )

@@ -55,7 +55,13 @@ class EmbeddingStrategyFactory:
         if cached is not None:
             return cached
 
+        # 原始键未命中时走仓库权威别名表（如目录值 aliyun/dashscope → alibaba）；
+        # 命中原始键的（zhipuai 等）不走别名，避免被归一到非策略键。
         target = _STRATEGY_PROVIDER_MAP.get(key)
+        if target is None:
+            from foundation.engine.provider.vendors import PROVIDER_ALIASES
+
+            target = _STRATEGY_PROVIDER_MAP.get(PROVIDER_ALIASES.get(key, key))
         if target is None:
             raise ValueError(
                 f"未找到嵌入策略: {provider}，支持的提供商: {list(_STRATEGY_PROVIDER_MAP.keys())}"

@@ -35,6 +35,7 @@ from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
 from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
 from foundation.domains.pipeline.models.knowledge_document import (
     DocumentIndexState,
+    DocumentVersion,
     KnowledgeDocument,
 )
 from foundation.engine.provider.storage import build_storage_driver, validate_object_key
@@ -112,12 +113,26 @@ class KBDagOrchestrator:
         effective = attempt.effective_config_snapshot or {}
         resources = attempt.resource_snapshot or {}
         document = self._document(attempt)
+        version = self._version(attempt)
+        # 解析路由权威来源：版本记录的扩展名（object key 为纯哈希名无后缀），
+        # 回退原始文件名 → 文档标题（历史版本无记录时）。
+        file_ext = (
+            (version.file_extension if version else None)
+            or (
+                Path(version.original_filename).suffix.lower().lstrip(".")
+                if version and version.original_filename
+                else ""
+            )
+            or Path(document.title).suffix.lower().lstrip(".")
+        )
 
         # parse：物化源对象 → 本地 temp → LoadDocumentService
-        local_path = self._materialize_source(attempt)
-        loader_id = self._resolve_loader(document.title, effective)
+        local_path = self._materialize_source(attempt, file_ext)
+        loader_id = self._resolve_loader(document.title, effective, version)
         self._stage_transition(attempt.id, "parse", "running")
-        loaded_path = self._run_parse(local_path, loader_id, effective)
+        loaded_path, loaded_doc_id = self._run_parse(
+            local_path, loader_id, effective, file_ext
+        )
         self._stage_transition(attempt.id, "parse", "succeeded", progress=100)
         self._record_stage_artifact(attempt.id, "parse", {"file_path": str(loaded_path), "loader": loader_id})
 
@@ -128,7 +143,9 @@ class KBDagOrchestrator:
         chunk_params = dict(chunk_cfg.get("chunk_params") or {})
         chunk_params.update(chunk_cfg.get("overrides") or {})
         self._stage_transition(attempt.id, "chunk", "running")
-        chunk_result = self._run_chunk(Path(loaded_path).stem, chunk_cfg.get("chunk_strategy_code", "simple"), chunk_params)
+        chunk_result = self._run_chunk(
+            loaded_doc_id, chunk_cfg.get("chunk_strategy_code", "simple"), chunk_params
+        )
         self._stage_transition(attempt.id, "chunk", "succeeded", progress=100)
         self._record_stage_artifact(
             attempt.id, "chunk",
@@ -140,8 +157,13 @@ class KBDagOrchestrator:
         # embed
         embed_binding = self._embedding_binding(attempt)
         self._stage_transition(attempt.id, "embed", "running")
+        # embed 以 chunk 产物的 metadata.id 检索切块文件（非输出文件名 stem）
+        chunk_artifact_id = (
+            str((chunk_result.get("metadata") or {}).get("id") or "")
+            or Path(chunk_result["file_path"]).stem
+        )
         embedded_path = self._run_embed(
-            Path(chunk_result["file_path"]).stem,
+            chunk_artifact_id,
             embed_binding,
             resources,
         )
@@ -169,7 +191,10 @@ class KBDagOrchestrator:
         }
         return self._chain_result
 
-    def _run_parse(self, local_path: str, loader_id: str, effective: dict) -> str:
+    def _run_parse(
+        self, local_path: str, loader_id: str, effective: dict, file_ext: str = ""
+    ) -> tuple[str, str]:
+        """解析 → (已加载文档路径, doc_id)。doc_id 是切块阶段检索已加载文档的键。"""
         from foundation.domains.pipeline.services.load_pipeline_service import (
             LoadDocumentService,
         )
@@ -179,13 +204,13 @@ class KBDagOrchestrator:
         service = LoadDocumentService()
         events: list[dict] = []
 
-        async def _consume() -> str:
+        async def _consume() -> tuple[str, str]:
             async for raw in service.load_document_stream(
                 file_path=local_path,
                 loader_id=loader_id,
                 loader_params=(effective.get("parser_override") or {}).get("loader_params"),
                 file_size=Path(local_path).stat().st_size if Path(local_path).exists() else 0,
-                file_extension=Path(local_path).suffix.lower().lstrip("."),
+                file_extension=file_ext or Path(local_path).suffix.lower().lstrip("."),
                 db=self.session,
                 batch_size=10,
                 progress_callback=lambda v, m: json.dumps({"type": "progress", "value": v, "message": m}),
@@ -196,7 +221,12 @@ class KBDagOrchestrator:
             done = next((e for e in reversed(events) if e.get("type") == "done"), None)
             if not done or not done.get("file_path"):
                 raise RuntimeError("解析未产出已加载文档")
-            return str(done["file_path"])
+            doc_id = (done.get("metadata") or {}).get("doc_id")
+            if not doc_id:
+                from foundation.utils.identity_util import derive_doc_id
+
+                doc_id = derive_doc_id(local_path)
+            return str(done["file_path"]), str(doc_id)
 
         return asyncio.run(_consume())
 
@@ -294,6 +324,11 @@ class KBDagOrchestrator:
             revision.activated_at = _utcnow()
             kb.active_index_revision_id = revision.id
             self.session.commit()
+        # 首个文档可查询即完成开通：draft → ready（provisioning 中间态由
+        # 懒建 Collection 场景跳过；ready 与回填迁移口径一致）
+        if kb.status == "draft":
+            kb.status = "ready"
+            self.session.commit()
 
     # ===================== 富化 =====================
 
@@ -359,16 +394,21 @@ class KBDagOrchestrator:
 
     def _document(self, attempt: DocumentProcessingAttempt) -> KnowledgeDocument:
         from foundation.domains.pipeline.models.knowledge_document import (
-            DocumentVersion,
+            KnowledgeDocument,
         )
 
-        version = self.session.get(DocumentVersion, attempt.document_version_id)
+        version = self._version(attempt)
         return self.session.get(KnowledgeDocument, version.document_id)
+
+    def _version(self, attempt: DocumentProcessingAttempt) -> DocumentVersion:
+        return self.session.get(DocumentVersion, attempt.document_version_id)
 
     def _kb_id(self, attempt: DocumentProcessingAttempt) -> int:
         return self._document(attempt).knowledge_base_id
 
-    def _materialize_source(self, attempt: DocumentProcessingAttempt) -> str:
+    def _materialize_source(
+        self, attempt: DocumentProcessingAttempt, file_ext: str = ""
+    ) -> str:
         """持久对象 → 本地 temp 原始文件（loader 输入；中间文件可清理）。"""
         import tempfile
 
@@ -399,14 +439,22 @@ class KBDagOrchestrator:
 
         data = asyncio.run(_download())
         ORIGINAL_DOCUMENT_DIR.mkdir(parents=True, exist_ok=True)
-        suffix = Path(object_key).suffix or ""
+        # object key 为纯哈希名（无后缀）；临时文件必须带回原始扩展名，
+        # 否则 loader 与 LoadDocumentService 的类型识别会失败。
+        suffix = Path(object_key).suffix or (f".{file_ext}" if file_ext else "")
         target = Path(tempfile.mkstemp(dir=ORIGINAL_DOCUMENT_DIR, suffix=suffix)[1])
         target.write_bytes(data)
         return str(target)
 
-    def _resolve_loader(self, filename: str, effective: dict) -> str:
+    def _resolve_loader(
+        self,
+        filename: str,
+        effective: dict,
+        version: DocumentVersion | None = None,
+    ) -> str:
         """格式组 → 解析绑定 → loader id；无绑定时取该组内置默认。"""
-        extension = Path(filename).suffix.lower().lstrip(".")
+        source_name = (version.original_filename if version else None) or filename
+        extension = Path(source_name).suffix.lower().lstrip(".")
         group = EXTENSION_FORMAT_GROUPS.get(extension)
         binding = ((effective.get("parser") or {}).get(group) or {}) if group else {}
         engine_id = binding.get("parsing_engine_id")
@@ -416,7 +464,9 @@ class KBDagOrchestrator:
             engine = self.session.get(ParsingEngine, int(engine_id))
             if engine is not None and engine.enabled:
                 return engine.engine_name
-        return self._default_loader(extension)
+        # 版本记录的扩展名是权威来源（标题可能被改名/无后缀）
+        loader_ext = (version.file_extension if version else None) or extension
+        return self._default_loader(loader_ext)
 
     @staticmethod
     def _default_loader(extension: str) -> str:

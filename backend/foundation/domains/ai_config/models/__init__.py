@@ -17,7 +17,6 @@ from foundation.domains.ai_config.models.rerank_config import (
     RerankConfig,
     RerankConfigBase,
 )
-from foundation.domains.ai_config.models.usage_ledger import GwUsageLedger
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.domains.ai_config.models.web_search_config import WebSearchConfig
 
@@ -27,7 +26,6 @@ __all__ = [
     'EmbeddingConfig',
     'FileStorage',
     'GraphStore',
-    'GwUsageLedger',
     'LLMConfig',
     'MediaModelConfig',
     'ModelCatalog',

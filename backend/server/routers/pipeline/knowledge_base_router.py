@@ -8,14 +8,17 @@ KB 列表/详情只暴露业务视图；运行时绑定端点已随 RuntimeProfi
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import func, or_
 from sqlmodel import select
 
 from foundation.infra.database import get_session
 from foundation.infra.logger import setup_logger
+from server.routers.pipeline.schemas import default_error_responses
+from server.web.pagination import Page
 
 logger = setup_logger(__name__)
 
@@ -23,10 +26,14 @@ router = APIRouter(prefix="/knowledge-bases", tags=["pipeline"])
 
 
 class KnowledgeBaseCreateRequest(BaseModel):
-    """轻量创建：名称/描述（无配置草稿；正式创建走 /knowledge-bases/direct）。"""
+    """轻量创建：业务信息先落为草稿，资源在设置侧栏中按需绑定。"""
 
     name: str = Field(..., min_length=1, max_length=128)
     description: str | None = None
+    kb_type: Literal["rag"] = Field(
+        default="rag",
+        description="知识库类型；当前仅开放文档知识库（RAG）",
+    )
 
 
 class KnowledgeBaseUpdateRequest(BaseModel):
@@ -55,6 +62,10 @@ class KnowledgeBaseView(BaseModel):
     embedding_model: str | None = None
     graph_store_name: str | None = None
     storage_name: str | None = None
+
+
+class KnowledgeBasePage(Page[KnowledgeBaseView]):
+    """知识库列表分页响应。"""
 
 
 def _iso(value) -> str | None:
@@ -101,28 +112,63 @@ async def _get_kb(session, kb_id: int):
     return kb
 
 
-@router.get("", operation_id="listKnowledgeBases", response_model=list[KnowledgeBaseView])
-async def list_knowledge_bases(session: Any = Depends(get_session)):
+@router.get(
+    "",
+    operation_id="listKnowledgeBases",
+    response_model=KnowledgeBasePage,
+    responses=default_error_responses(),
+)
+async def list_knowledge_bases(
+    page: int = Query(1, ge=1, description="页码（1 起）"),
+    size: int = Query(12, ge=1, le=100, description="每页条数（1-100）"),
+    keyword: str | None = Query(None, max_length=128, description="按名称或描述搜索"),
+    status: str | None = Query(None, max_length=32, description="按知识库状态筛选"),
+    kb_type: str | None = Query(None, max_length=16, description="按知识库类型筛选"),
+    session: Any = Depends(get_session),
+):
+    """按条件分页查询知识库业务视图。"""
     from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
 
+    predicates = [KnowledgeBase.deleted_flag == False]  # noqa: E712
+    if keyword and keyword.strip():
+        needle = f"%{keyword.strip()}%"
+        predicates.append(or_(KnowledgeBase.name.ilike(needle), KnowledgeBase.description.ilike(needle)))
+    if status:
+        predicates.append(KnowledgeBase.status == status)
+    if kb_type:
+        predicates.append(KnowledgeBase.kb_type == kb_type)
+
+    total = (await session.execute(select(func.count()).select_from(KnowledgeBase).where(*predicates))).scalar_one()
     rows = (
         (await session.execute(
             select(KnowledgeBase)
-            .where(KnowledgeBase.deleted_flag == False)  # noqa: E712
-            .order_by(KnowledgeBase.id)
+            .where(*predicates)
+            .order_by(KnowledgeBase.id.desc())
+            .offset((page - 1) * size)
+            .limit(size)
         ))
         .scalars()
         .all()
     )
-    return [_kb_view(kb, await _kb_summary(session, kb)) for kb in rows]
+    return KnowledgeBasePage(
+        items=[_kb_view(kb, await _kb_summary(session, kb)) for kb in rows],
+        total=total,
+        page=page,
+        size=size,
+    )
 
 
 @router.post("", operation_id="createKnowledgeBase", response_model=KnowledgeBaseView, status_code=201)
 async def create_knowledge_base(body: KnowledgeBaseCreateRequest, session: Any = Depends(get_session)):
-    """轻量创建无配置草稿（draft）；带资源直配的正式创建走 /knowledge-bases/direct。"""
+    """创建未配置资源的知识库草稿；资源配置由设置侧栏完成。"""
     from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
 
-    kb = KnowledgeBase(name=body.name, description=body.description, status="draft")
+    kb = KnowledgeBase(
+        name=body.name,
+        description=body.description,
+        kb_type=body.kb_type,
+        status="draft",
+    )
     session.add(kb)
     await session.commit()
     await session.refresh(kb)

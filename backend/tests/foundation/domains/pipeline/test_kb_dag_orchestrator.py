@@ -27,7 +27,6 @@ from foundation.domains.pipeline.models.kb_config import (
     KnowledgeBaseProcessingConfig,
     KnowledgeBaseMediaConfig,
     KnowledgeBaseGraphConfig,
-    KnowledgeProcessingPreset,
 )
 from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
 from foundation.domains.pipeline.models.collection_metadata import CollectionMetadata
@@ -68,7 +67,6 @@ _TABLES = [
     KnowledgeBaseMediaConfig.__table__,
     KnowledgeBaseIndexConfig.__table__,
     KnowledgeBaseGraphConfig.__table__,
-    KnowledgeProcessingPreset.__table__,
     KnowledgeIndexRevision.__table__,
     KnowledgeBaseCollection.__table__,
     KnowledgeDocument.__table__,
@@ -201,15 +199,15 @@ def _stub_chain(monkeypatch, tmp_path, *, fail_stage: str | None = None):
     source = tmp_path / "src.txt"
     source.write_bytes(b"data")
 
-    def _materialize(self, attempt):
+    def _materialize(self, attempt, file_ext=""):
         return str(source)
 
-    def _parse(self, local_path, loader_id, effective):
+    def _parse(self, local_path, loader_id, effective, file_ext=""):
         if fail_stage == "parse":
             raise RuntimeError("parse boom")
         out = tmp_path / "loaded_abc.jsonl"
         out.write_text("{}")
-        return str(out)
+        return str(out), "doc42"
 
     def _chunk(self, file_id, strategy, params):
         if fail_stage == "chunk":

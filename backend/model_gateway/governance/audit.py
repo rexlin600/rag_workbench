@@ -1,8 +1,9 @@
-"""审计写台账：网关每次模型调用留痕（gw_usage_ledger，本期与预算共用台账）。
+"""审计留痕：网关每次模型调用经 budget.record_usage 出口留痕。
 
-审计行与用量行的区分：审计关注请求生命周期（status=success|error|canceled
-+ 失败原因 + 扩展 detail），token 计数允许为 0；用量行由调用方按响应 usage
-填写。密钥永不入台账（resolver 只回明文给本进程内存调用点）。
+gw_usage_ledger 台账已退役（见 budget.py 桩实现说明）：审计事件现在
+只打 debug 日志，不再落库。审计关注请求生命周期（status=success|error
+|canceled + 失败原因 + 扩展 detail），token 计数允许为 0；密钥永不
+入日志（resolver 只回明文给本进程内存调用点）。
 """
 
 from __future__ import annotations
