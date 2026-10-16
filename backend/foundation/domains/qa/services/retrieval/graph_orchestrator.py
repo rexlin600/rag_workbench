@@ -100,36 +100,69 @@ def merge_graph_dual_path(
 async def graph_paths_available(
     session: Any, kb_snapshot: dict[str, Any] | None
 ) -> set:
-    """图路径可用性（按路径）：当前知识库作用域各图路径是否有已完成产物。
+    """图路径可用性（按路径）：当前知识库作用域图谱是否已构建就绪。
 
-    - graph_local ← stage="graph"（图谱构建登记）；
-    - graph_global ← stage="graph_index"（图检索索引构建登记）。
+    阶段 3（kb_pipeline_artifacts 退役）：以 ``document_versions.index_states``
+    的 ``graph_state`` 为事实源——collection 经知识库激活索引修订的
+    collection_manifest 归属到 KB，该 KB 任一版本存在 ``graph_state='ready'``
+    即视为 graph_local / graph_global 可用（图谱构建完成会链动维护索引）。
+    无 KB 归属的旧集合保持不可用判定（空集）。
 
-    登记为准、不运行时查图——登记存在但产物被清的极端情况由检索空结果
-    按 no_link / fail-open 兜底，不算错误。登记表异常返回空集（不阻塞主链）。
+    不运行时查图——登记存在但产物被清的极端情况由检索空结果按 no_link /
+    fail-open 兜底，不算错误。查询异常返回空集（不阻塞主链）。
     """
-    from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
-
     collection = str((kb_snapshot or {}).get("collection_name") or "").strip()
     if not collection:
         return set()
     try:
         from sqlalchemy import select
 
-        stage_by_path = {"graph": "graph_local", "graph_index": "graph_global"}
-        stmt = (
-            select(PipelineArtifact.stage)
-            .where(
-                PipelineArtifact.stage.in_(list(stage_by_path)),
-                PipelineArtifact.status == "completed",
-                PipelineArtifact.metadata_json["collection_name"].as_string() == collection,
-            )
-            .distinct()
+        from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
+        from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
+        from foundation.domains.pipeline.models.knowledge_document import (
+            DocumentVersion,
+            KnowledgeDocument,
         )
-        rows = (await session.execute(stmt)).scalars().all()
-        return {stage_by_path[s] for s in rows if s in stage_by_path}
+
+        manifest_rows = (
+            await session.execute(
+                select(KnowledgeBase.id, KnowledgeIndexRevision.collection_manifest)
+                .join(
+                    KnowledgeIndexRevision,
+                    KnowledgeIndexRevision.id == KnowledgeBase.active_index_revision_id,
+                )
+                .where(KnowledgeBase.deleted_flag.is_(False))
+            )
+        ).all()
+        kb_ids = [
+            int(kb_id)
+            for kb_id, manifest in manifest_rows
+            if any(
+                isinstance(m, dict) and m.get("name") == collection
+                for m in (manifest or [])
+            )
+        ]
+        if not kb_ids:
+            return set()
+        states_iter = (
+            await session.execute(
+                select(DocumentVersion.index_states)
+                .join(KnowledgeDocument, DocumentVersion.document_id == KnowledgeDocument.id)
+                .where(
+                    KnowledgeDocument.knowledge_base_id.in_(kb_ids),
+                    KnowledgeDocument.deleted_flag.is_(False),
+                )
+            )
+        ).scalars()
+        for states in states_iter:
+            if any(
+                (entry or {}).get("graph_state") == "ready"
+                for entry in (states or {}).values()
+            ):
+                return {"graph_local", "graph_global"}
+        return set()
     except Exception:
-        # 登记表异常不阻塞问答主链（fail-open 到无图路径）
+        # 事实源查询异常不阻塞问答主链（fail-open 到无图路径）
         return set()
 
 

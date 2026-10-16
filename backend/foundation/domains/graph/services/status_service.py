@@ -1,10 +1,12 @@
 """图谱构建页状态查询（同步实现，路由侧 asyncio.to_thread 包装）。
 
-事实源：**Neo4j 图**。
+事实源：**Neo4j 图** + **document_versions / trace**。
 - 文档「在图里有没有贡献、落在哪些知识库」由图反查决定（`doc_presence`）；
 - 构建状态（内容哈希/schema 版本）由图内 `:BuildState` 节点承载
   （原 graph_document_state 表已下线，不再有本地状态表）；
-- 页面行本身来自切块产物登记表（哪些文档存在、文件路径）。
+- 页面行本身来自切块产物（哪些文档存在、文件路径）——阶段 3 起
+  kb_pipeline_artifacts 退役，改由「document_versions → 最新 attempt 的
+  trace.stage=chunk 产物」解析（chunk_artifact_lookup）。
 
 状态机：
 - unbuilt：图里无该文档贡献，且无有效 BuildState
@@ -17,6 +19,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Sequence
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -31,10 +34,6 @@ from foundation.domains.graph.services.state.stage_status import (
     GRAPH_STAGE_STATUSES,
     STAGE_STATUS_LABELS,
     derive_graph_stage,
-)
-from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
-from foundation.domains.pipeline.services.artifact_registry_service import (
-    ArtifactRegistryService,
 )
 
 logger = logging.getLogger(__name__)
@@ -211,6 +210,16 @@ def _graph_block(
     }
 
 
+def _iter_all_chunk_rows(sync_db) -> list[dict[str, Any]]:
+    """全部有切块产物的文档行（不做分页；vanished 对账的全量集）。"""
+    from foundation.domains.pipeline.services.chunk_artifact_lookup import (
+        list_chunk_documents,
+    )
+
+    rows, _total = list_chunk_documents(sync_db, page=1, page_size=10**9)
+    return rows
+
+
 def build_graph_status(
     sync_db,
     *,
@@ -219,30 +228,24 @@ def build_graph_status(
     search: str | None = None,
     collection_name: str | None = None,
 ) -> dict[str, Any]:
-    registry = ArtifactRegistryService(sync_db)
-    # 文档级分页：一行一份文档（按 doc_id 取最新产物），total = 文档数（P0-6）
-    rows, total = registry.list_documents_paginated(
-        "chunk", page=page, page_size=page_size, search=search
+    from foundation.domains.pipeline.services.chunk_artifact_lookup import (
+        list_chunk_documents,
+    )
+
+    # 文档级分页：一行一份文档（有切块产物的文档版本），total = 文档数（P0-6）
+    rows, total = list_chunk_documents(
+        sync_db, page=page, page_size=page_size, search=search
     )
 
     # 全量 doc_id 集（vanished 判定不能只看当前页）
-    all_doc_ids = {
-        str(x)
-        for x in sync_db.execute(
-            select(PipelineArtifact.doc_id).where(
-                PipelineArtifact.stage == "chunk",
-                PipelineArtifact.doc_id.is_not(None),
-            )
-        ).scalars().all()
-        if x
-    }
+    all_doc_ids = {str(row["doc_id"]) for row in _iter_all_chunk_rows(sync_db) if row["doc_id"]}
 
     storage = _get_storage()  # 图事实源查询（doc_presence）仍需图存储
     states_by_id = _load_build_states()
 
     # 图事实源：按 doc_id 反查图内落点（页面行 + BuildState 行，覆盖 phantom 对账）
     presence_doc_ids = list(dict.fromkeys(
-        [str(r.doc_id) for r in rows if r.doc_id]
+        [str(r["doc_id"]) for r in rows if r["doc_id"]]
         + [s.doc_id for states in states_by_id.values() for s in states if s.doc_id]
     ))
     presence, graph_reachable = _doc_presence(storage, presence_doc_ids)
@@ -262,29 +265,32 @@ def build_graph_status(
     items: list[dict[str, Any]] = []
     seen_ids = set()
     for row in rows:
-        doc_id = str(row.doc_id or "")
+        doc_id = str(row["doc_id"] or "")
         if not doc_id or doc_id in seen_ids:
             continue
         seen_ids.add(doc_id)
-        file_alive = bool(row.file_path) and Path(row.file_path).exists()
+        file_alive = bool(row["file_path"]) and Path(row["file_path"]).exists()
         states = states_by_id.get(doc_id) or []
         if collection_name:
             states = [s for s in states if s.graph_id == collection_name]
-        current_hash = content_hash_of_chunk_artifact(row.file_path) if file_alive else ""
-        graph_cols, graph_entities = _presence_of(row.doc_id)
+        current_hash = content_hash_of_chunk_artifact(row["file_path"]) if file_alive else ""
+        graph_cols, graph_entities = _presence_of(row["doc_id"])
 
         item: dict[str, Any] = {
-            "artifact_id": row.artifact_id,
-            "doc_id": row.doc_id,
-            "doc_name": row.doc_name or doc_id,
-            "doc_category": row.doc_category,
-            "doc_size": row.doc_size,
-            "chunk_total": row.item_count,
-            "chunk_code": row.stage_code,
-            "chunk_name": row.stage_name,
-            "file_path": row.file_path,
+            "artifact_id": row["artifact_id"],
+            "doc_id": row["doc_id"],
+            "doc_name": row["doc_name"] or doc_id,
+            "doc_category": row["doc_category"],
+            "doc_size": row["doc_size"],
+            "chunk_total": row["chunk_total"],
+            "chunk_code": row["chunk_code"],
+            "chunk_name": row["chunk_name"],
+            "file_path": row["file_path"],
             "file_alive": file_alive,
-            "created_at": row.created_at.isoformat() if row.created_at else None,
+            "created_at": (
+                row["created_at"].isoformat()
+                if hasattr(row["created_at"], "isoformat") else row["created_at"]
+            ),
             "graph_available": graph_reachable,
         }
         if states or graph_cols:
@@ -440,42 +446,38 @@ def _build_stage_status(sync_db, items, states_by_id, stat_collections, live_sta
                 (item.get("graph") or {}).get("state") or "unbuilt"
             )
 
-    # 图检索索引产物快照（stage=graph_index 每库最新一条 completed）
+    # 图检索索引产物快照（每库最新一份；阶段 3 起扫描 GRAPH_DIR 的
+    # graph_index JSONL——kb_pipeline_artifacts 登记已退役，产物文件
+    # 仍是索引构建的持久记录与嵌入参数来源）
     index_states: dict[str, dict[str, Any]] = {}
     try:
-        art_rows = (
-            sync_db.execute(
-                select(PipelineArtifact)
-                .where(
-                    PipelineArtifact.stage == "graph_index",
-                    PipelineArtifact.status == "completed",
-                )
-                .order_by(PipelineArtifact.updated_at.desc())
-                .limit(500)
+        from foundation.utils.runtime_paths_util import GRAPH_DIR
+        from foundation.utils.datahub.file_util import read_jsonl_metadata
+
+        if GRAPH_DIR.exists():
+            candidates = sorted(
+                (p for p in GRAPH_DIR.glob("*_graphrag_index_*.jsonl") if p.is_file()),
+                key=lambda p: p.stat().st_mtime,
             )
-            .scalars()
-            .all()
-        )
-        for art in art_rows:
-            meta = art.metadata_json or {}
-            col = str(meta.get("collection_name") or "").strip()
-            if not col or col in index_states:
-                continue
-            info = meta.get("graph_index") or {}
-            result = meta.get("result") or {}
-            vector = result.get("vector") or {}
-            built_at = art.updated_at
-            index_states[col] = {
-                "built_at": (
-                    built_at.isoformat(timespec="seconds")
-                    if hasattr(built_at, "isoformat") else str(built_at or "")
-                ),
-                "rows": int(info.get("graph_index_rows") or vector.get("rows") or 0),
-                "vector_collection": vector.get("collection") or "",
-                "entities": int(result.get("entities") or 0),
-                "relations": int(result.get("relations") or 0),
-                "file_path": art.file_path or "",
-            }
+            for path in candidates:
+                meta = read_jsonl_metadata(path) or {}
+                col = str(meta.get("collection_name") or "").strip()
+                if not col or col in index_states:
+                    continue
+                info = meta.get("graph_index") or {}
+                result = meta.get("result") or {}
+                vector = result.get("vector") or {}
+                built_at = datetime.fromtimestamp(
+                    path.stat().st_mtime, tz=timezone.utc
+                ).replace(tzinfo=None)
+                index_states[col] = {
+                    "built_at": built_at.isoformat(timespec="seconds"),
+                    "rows": int(info.get("graph_index_rows") or vector.get("rows") or 0),
+                    "vector_collection": vector.get("collection") or "",
+                    "entities": int(result.get("entities") or 0),
+                    "relations": int(result.get("relations") or 0),
+                    "file_path": str(path),
+                }
     except Exception as e:
         logger.warning("[图谱状态] 索引产物读取失败: %s", e)
 

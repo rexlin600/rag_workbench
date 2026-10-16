@@ -44,7 +44,7 @@ class PresetKBFilter(BaseModel):
     不指定任何具体库。谓词为空 = 任意知识库均可。
 
     能力位：hybrid（BM25+向量混合索引，studio_collection_metadata.enable_hybrid_search）、
-    graph（已完成图谱产物，pipeline_artifacts 有 graph/graph_index 登记）。
+    graph（图谱已就绪，document_versions.index_states 的 graph_state=ready）。
     """
 
     model_config = ConfigDict(extra="forbid")

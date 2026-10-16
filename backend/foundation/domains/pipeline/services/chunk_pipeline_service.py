@@ -311,14 +311,6 @@ class ChunkDocumentService:
         chunk_duration = round(end_time - start_time, 2)
         result_metadata.chunk.chunk_duration = chunk_duration
 
-        from foundation.domains.pipeline.services.artifact_registry_service import (
-            register_artifact_safely,
-        )
-        register_artifact_safely(
-            db, "chunk", result_metadata.model_dump(), output_path,
-            upstream_artifact_id=loaded_artifact_id,
-        )
-
         self.logger.info(
             "[文档切块] 状态=完成 策略=%s chunk数=%d 耗时秒=%.3f",
             chunk_strategy_code, total_chunks, chunk_duration

@@ -3,8 +3,6 @@
 发布：
 - JobStateChange：加工任务状态变更（manager 状态机收尾时发布；
   WorkerLoop 出进程改造后由 worker 接线）。
-- ArtifactRegistered：产物登记（register_artifact_safely / 占位行落库处
-  发布——管线服务既有实现不动，发布点随 R2 ingest 段接线）。
 
 消费：
 - （当前无）加工为异步批处理负载；前端进度经轮询/SSE 直读任务对象，

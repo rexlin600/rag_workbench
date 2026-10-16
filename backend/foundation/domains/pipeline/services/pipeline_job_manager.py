@@ -21,7 +21,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-JOB_TYPES = ("kb_dag", "kb_task", "load", "chunk", "embed", "store", "graph", "graph_index")
+JOB_TYPES = ("kb_dag", "kb_task", "graph", "graph_index")
 TERMINAL_STATUSES = frozenset({"done", "error"})
 # 图谱族（构建/索引）：长任务，全 worker 共享串行额度；其余四类短任务
 # 可并行领取（受 manager 线程池 max_workers 约束）
@@ -268,9 +268,9 @@ class PipelineJobManager:
                     (JobRow.heartbeat_at.is_(None)) | (JobRow.heartbeat_at < stale_before),
                 )
             ).scalars().all()
-            # 六类任务的 queued 都是合法长态（等待 ingest worker 领取——
-            # R2 起全部任务出 API 进程，见 submit(enqueue_only)），不按孤儿回收；
-            # 只有 running 且心跳过期的行才判定执行进程死亡。
+            # queued 是合法长态（等待 ingest worker 领取——任务出 API 进程，
+            # 见 submit(enqueue_only)），不按孤儿回收；只有 running 且心跳
+            # 过期的行才判定执行进程死亡。
             rows = [r for r in rows if r.status != "queued"]
             for row in rows:
                 row.status = "error"
@@ -280,25 +280,11 @@ class PipelineJobManager:
             if rows:
                 session.commit()
                 logger.warning("[流水线任务] 孤儿回收 数量=%d ids=%s", len(rows), [r.id for r in rows])
-                for row in rows:
-                    self._fail_job_placeholder(row.id, row.error)
         except Exception:
             session.rollback()
             logger.warning("[流水线任务] 孤儿回收失败", exc_info=True)
         finally:
             session.close()
-
-    @staticmethod
-    def _fail_job_placeholder(job_id: str, message: str) -> None:
-        """任务转 error 时联动把登记表占位行置 failed（幂等，失败仅告警）"""
-        try:
-            from foundation.domains.pipeline.services.artifact_registry_service import (
-                fail_placeholder_safely,
-            )
-
-            fail_placeholder_safely(job_id, message)
-        except Exception:
-            logger.debug("[流水线任务] 占位行置失败联动异常 id=%s", job_id, exc_info=True)
 
     def _heartbeat_loop(self) -> None:
         from sqlalchemy import update
@@ -466,10 +452,9 @@ class PipelineJobManager:
     ) -> PipelineJob:
         """提交任务。
 
-        enqueue_only=False（默认）：入库后在**本进程**线程池执行（R2 之前的
-        load/chunk/embed/store 行为，兼容单进程部署与既有调用方）。
+        enqueue_only=False（默认）：入库后在**本进程**线程池执行。
         enqueue_only=True：纯入队——只建 queued 占位行，由 ingest worker
-        领取执行（R2 六类任务全部出 API 进程）。
+        领取执行（kb_dag/kb_task/graph/graph_index 四类，阶段 3 收敛）。
         """
         if job_type not in JOB_TYPES:
             raise ValueError(f"不支持的任务类型: {job_type}")
@@ -544,10 +529,10 @@ class PipelineJobManager:
         return self.try_claim_graph_job(job_type="graph_index")
 
     def try_claim_job(self, job_type: str) -> str | None:
-        """领取任意一类任务到本进程执行（ingest worker 调用，R2 起六类全出进程）。
+        """领取任意一类任务到本进程执行（ingest worker 调用）。
 
         - graph / graph_index：沿用图谱串行额度（全 worker 同时至多 1 个）；
-        - load / chunk / embed / store：短任务，按 manager 线程池容量并行。
+        - 其余短任务按 manager 线程池容量并行。
 
         领取后纳入内存写穿缓存，进度落库与心跳由本 manager 既有机制接管；
         无可领取任务或额度已满返回 None。
@@ -693,8 +678,6 @@ class PipelineJobManager:
             job.error = event.get("message") or "任务失败"
         job.updated_at = _now().isoformat()
         self._update_row(job, force=event_type in TERMINAL_STATUSES)
-        if job.status == "error":
-            self._fail_job_placeholder(job_id, job.error or "任务失败")
 
     def _run_job(self, job_id: str) -> None:
         with self._lock:

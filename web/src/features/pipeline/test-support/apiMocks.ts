@@ -1,29 +1,22 @@
 /** vi.mock 工厂：生成 pipeline / model-management / graph 三个生成客户端模块的 mock。
- * 测试内用法：vi.mock('<模块>', async () => (await import('<本文件>')).pipelineApiMock()) */
+ * 测试内用法：vi.mock('<模块>', async () => (await import('<本文件>')).pipelineApiMock())
+ * 阶段 3（产物登记退役）：旧链 hooks（documents/jobs/records/uploads）已随
+ * /pipeline/{documents,jobs,records,files} 端点下线，不再出现在本 mock。 */
 import { vi } from 'vitest'
-import { idleMutation, makeRecord, q } from '@/features/pipeline/test-support/fixtures'
+import { idleMutation, makeCollection, q } from '@/features/pipeline/test-support/fixtures'
 
 export interface PipelineApiMockOverrides {
   knowledgeBases?: unknown
-  documents?: unknown
-  jobs?: unknown
   collections?: unknown
   collection?: unknown
-  records?: unknown
-  recordContent?: unknown
 }
 
 export function pipelineApiMock(over: PipelineApiMockOverrides = {}) {
-  const documents = over.documents ?? { items: [], total: 0, page: 1, size: 16 }
-  const jobs = over.jobs ?? { items: [], total: 0, page: 1, size: 8 }
   const collections = over.collections ?? { items: [], total: 0, page: 1, size: 12 }
   const rawKnowledgeBases = over.knowledgeBases ?? []
   const knowledgeBases = Array.isArray(rawKnowledgeBases)
     ? { items: rawKnowledgeBases, total: rawKnowledgeBases.length, page: 1, size: 12 }
     : rawKnowledgeBases
-  const records = over.records ?? { items: [makeRecord()], total: 1, page: 1, size: 3 }
-  const recordContent =
-    over.recordContent ?? { items: [{ ts: '14:02:11', level: 'info', tag: '解析', message: '解析启动' }], total: 1 }
   /* 稳定引用：KBSettingsDialog 的 effect 依赖 existing.data?.data / options.data?.data，
    * 若每次渲染返回新对象会引发无限 setCfg 重渲染（测试进程堆 OOM）。 */
   const kbConfigResult = q({})
@@ -31,8 +24,6 @@ export function pipelineApiMock(over: PipelineApiMockOverrides = {}) {
 
   return {
     /* queries（AxiosResponse 包裹：{ data: { data: payload } }） */
-    useListPipelineDocuments: vi.fn(() => q(documents)),
-    useListPipelineJobs: vi.fn(() => q(jobs)),
     useListVectorCollections: vi.fn(() => q(collections)),
     useListKnowledgeBases: vi.fn(() => q(knowledgeBases)),
     useGetKnowledgeBaseConfig: vi.fn(() => kbConfigResult),
@@ -40,23 +31,14 @@ export function pipelineApiMock(over: PipelineApiMockOverrides = {}) {
     useCreateKnowledgeBaseDirect: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
     useUpdateKnowledgeBaseConfig: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
     useCreateKnowledgeBase: vi.fn(() => idleMutation()),
-    useGetVectorCollection: vi.fn(() => q(over.collection ?? { name: 'kb_prod', dimension: 1024, metric_type: 'COSINE', provider: 'milvus', db: 'default' })),
-    useListPipelineRecords: vi.fn((_stage: unknown, _params?: unknown) => q(records)),
-    useGetPipelineRecordContent: vi.fn(() => q(recordContent)),
+    useGetVectorCollection: vi.fn(() => q(over.collection ?? makeCollection('kb_prod'))),
     /* mutations */
-    useCreatePipelineJob: vi.fn(() => idleMutation()),
-    useCancelPipelineJob: vi.fn(() => idleMutation()),
-    useUploadPipelineFile: vi.fn(() => idleMutation()),
     useCreateVectorCollection: vi.fn(() => idleMutation()),
     useDeleteVectorCollection: vi.fn(() => idleMutation()),
-    useDeletePipelineRecord: vi.fn(() => idleMutation()),
     usePreviewChunkStrategy: vi.fn(() => idleMutation()),
     /* query key helpers（invalidate 用） */
-    getListPipelineDocumentsQueryKey: vi.fn((...rest: unknown[]) => ['/api/v1/pipeline/documents', ...rest]),
-    getListPipelineJobsQueryKey: vi.fn((...rest: unknown[]) => ['/api/v1/pipeline/jobs', ...rest]),
     getListKnowledgeBasesQueryKey: vi.fn((...rest: unknown[]) => ['/api/v1/knowledge-bases', ...rest]),
     getListVectorCollectionsQueryKey: vi.fn((...rest: unknown[]) => ['/api/v1/vector/stores/collections', ...rest]),
-    getListPipelineRecordsQueryKey: vi.fn((...rest: unknown[]) => ['/api/v1/pipeline/records', ...rest]),
     listVectorCollectionVectors: vi.fn(),
   }
 }

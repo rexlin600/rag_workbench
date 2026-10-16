@@ -70,7 +70,8 @@ def main() -> None:
         raise ValueError("Vector bulk delete must send the ID-list body as Axios data")
     eval_client = (generated / "eval/eval.ts").read_text()
     for source, names in (
-        (pipeline, ("uploadPipelineFile",)),
+        # 阶段 3（产物登记退役）：uploadPipelineFile 随 /pipeline/files 端点下线，
+        # multipart 断言仅保留评测集导入双内容端点
         (eval_client, ("createEvalSetWithFormData", "addEvalSetItemsWithFormData")),
     ):
         for name in names:

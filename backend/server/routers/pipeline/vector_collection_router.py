@@ -89,10 +89,12 @@ def _collection_view(info: Any, provider: str, db: str) -> VectorCollectionView:
 async def _enrich_with_metadata(
     session: AsyncSession, provider: str, db: str, items: list[VectorCollectionView]
 ) -> None:
-    """集合视图补充 studio_collection_metadata.id 与图谱产物能力位（kb 选择场景）。
+    """集合视图补充 studio_collection_metadata.id 与图谱能力位（kb 选择场景）。
 
-    登记缺失（集合未走平台建库）时 id 保持 null；graph_built 以 pipeline_artifacts
-    中该集合已完成的 graph / graph_index 登记为准（与问答运行时同源）。
+    登记缺失（集合未走平台建库）时 id 保持 null；graph_built 以
+    ``document_versions.index_states`` 聚合为准（阶段 3 起替代
+    kb_pipeline_artifacts 登记）：collection 经知识库激活索引修订的
+    collection_manifest 归属 KB，该 KB 任一版本 graph_state='ready' 即 true。
     """
     if not items:
         return
@@ -122,26 +124,63 @@ async def _enrich_with_metadata(
             if meta is not None:
                 item.id = meta.id
                 item.enable_hybrid_search = bool(meta.enable_hybrid_search)
-        # 图谱能力位：按集合名查已完成产物登记
-        from foundation.domains.pipeline.models.pipeline_artifact import (
-            PipelineArtifact,
+        # 图谱能力位：collection → KB（激活修订 manifest）→ 任一版本图谱就绪
+        from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
+        from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
+        from foundation.domains.pipeline.models.knowledge_document import (
+            DocumentVersion,
+            KnowledgeDocument,
         )
 
-        graph_names = set(
-            (
-                await session.execute(
-                    select(PipelineArtifact.metadata_json["collection_name"].as_string())
-                    .where(
-                        PipelineArtifact.stage.in_(["graph", "graph_index"]),
-                        PipelineArtifact.status == "completed",
-                        PipelineArtifact.metadata_json["collection_name"].as_string().in_(names),
-                    )
-                    .distinct()
+        manifest_rows = (
+            await session.execute(
+                select(KnowledgeBase.id, KnowledgeIndexRevision.collection_manifest)
+                .join(
+                    KnowledgeIndexRevision,
+                    KnowledgeIndexRevision.id == KnowledgeBase.active_index_revision_id,
                 )
-            ).scalars().all()
-        )
+                .where(KnowledgeBase.deleted_flag.is_(False))
+            )
+        ).all()
+        kb_by_collection: dict[str, list[int]] = {}
+        for kb_id, manifest in manifest_rows:
+            for m in manifest or []:
+                if isinstance(m, dict) and m.get("name") in names:
+                    kb_by_collection.setdefault(str(m["name"]), []).append(int(kb_id))
+
+        graph_ready_kb_ids = {
+            kb_id
+            for kb_ids in kb_by_collection.values()
+            for kb_id in kb_ids
+        }
+        ready_kbs: set[int] = set()
+        if graph_ready_kb_ids:
+            version_rows = (
+                await session.execute(
+                    select(
+                        KnowledgeDocument.knowledge_base_id,
+                        DocumentVersion.index_states,
+                    )
+                    .join(
+                        DocumentVersion,
+                        DocumentVersion.document_id == KnowledgeDocument.id,
+                    )
+                    .where(
+                        KnowledgeDocument.knowledge_base_id.in_(graph_ready_kb_ids),
+                        KnowledgeDocument.deleted_flag.is_(False),
+                    )
+                )
+            ).all()
+            for kb_id, states in version_rows:
+                if any(
+                    (entry or {}).get("graph_state") == "ready"
+                    for entry in (states or {}).values()
+                ):
+                    ready_kbs.add(int(kb_id))
         for item in items:
-            item.graph_built = item.name in graph_names
+            item.graph_built = any(
+                kb_id in ready_kbs for kb_id in kb_by_collection.get(item.name, [])
+            )
     except Exception as exc:  # noqa: BLE001 — 能力位补充失败不影响列表主流程
         logger.warning("[集合查询] 元数据能力位补充失败 错误=%s", exc)
 

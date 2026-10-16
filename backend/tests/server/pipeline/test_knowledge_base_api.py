@@ -31,7 +31,6 @@ from foundation.domains.pipeline.models.knowledge_document import (
     DocumentVersion,
     KnowledgeDocument,
 )
-from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
 from foundation.infra.database import get_session
 from server.bootstrap.errors import register_exception_handlers
 from server.routers.pipeline.knowledge_base_router import router as kb_router
@@ -67,7 +66,6 @@ async def app():
                     KnowledgeIndexRevision.__table__,
                     KnowledgeDocument.__table__,
                     DocumentVersion.__table__,
-                    PipelineArtifact.__table__,
                 ],
             )
         )

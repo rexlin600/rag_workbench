@@ -4,13 +4,13 @@
 1. 第三方日志配置；
 2. DB 连接检查 + init_db（建表/幂等迁移）；
 3. 内置默认向量库保障（pgvector 探测 + 配置行保障）；
-4. 产物登记表存量回填（PG 咨询锁保证多 worker 只回填一次）；
-5. jieba 分词器预热（DashVector 稀疏编码首请求防卡）；
-6. app_context 注入（AsyncSessionLocal / redis 工厂）。
+4. jieba 分词器预热（DashVector 稀疏编码首请求防卡）；
+5. app_context 注入（AsyncSessionLocal / redis 工厂）。
 
 领域事件订阅在 create_app 装配期完成（见 app_factory.register_domain_events）。
 评测中断回收改由独立 eval worker 启动时按心跳判定（eval_worker_claim），
 API 进程不再"启动即回收"——多 worker 下那会误杀其他进程正在执行的 run。
+（阶段 3：产物登记表存量回填段已随 kb_pipeline_artifacts 退役删除。）
 """
 
 from __future__ import annotations
@@ -46,7 +46,6 @@ async def lifespan(app: FastAPI):
         AsyncSessionLocal,
         check_db_connection,
         close_database,
-        engine,
         init_db,
     )
     from foundation.infra.logger import configure_third_party_loggers
@@ -95,38 +94,6 @@ async def lifespan(app: FastAPI):
                             logger.warning("[启动] 内置解析引擎目录灌入失败 错误=%s", e)
                 except Exception as e:
                     logger.warning("[启动] 内置默认向量库保障失败 错误=%s", e)
-
-                # 产物登记表存量回填：为升级前已产生的产物文件补登记（幂等）。
-                # 多 worker 下用 PG 咨询锁保证只回填一次（sqlite 测试库跳过锁）
-                try:
-                    from foundation.domains.pipeline.api import pipeline_api
-                    from sqlalchemy import text as _text
-
-                    async def _backfill_locked():
-                        if engine.dialect.name == "postgresql":
-                            async with engine.connect() as _conn:
-                                await _conn.execute(_text("SELECT pg_advisory_lock(94001)"))
-                                try:
-                                    registered = await asyncio.to_thread(
-                                        pipeline_api.backfill_artifacts_from_dirs
-                                    )
-                                    attributed = await asyncio.to_thread(
-                                        pipeline_api.backfill_kb_attribution
-                                    )
-                                    return registered, attributed
-                                finally:
-                                    await _conn.execute(_text("SELECT pg_advisory_unlock(94001)"))
-                        registered = await asyncio.to_thread(pipeline_api.backfill_artifacts_from_dirs)
-                        attributed = await asyncio.to_thread(pipeline_api.backfill_kb_attribution)
-                        return registered, attributed
-
-                    registered, attributed = await _backfill_locked()
-                    if registered:
-                        logger.info("[启动] 产物登记存量回填完成 数量=%d", registered)
-                    if attributed:
-                        logger.info("[启动] 产物 KB 归属存量回填完成 行数=%d", attributed)
-                except Exception as e:
-                    logger.warning("[启动] 产物登记存量回填失败 错误=%s", e)
             else:
                 logger.warning("[启动] 数据库连接失败，部分功能不可用")
         except Exception as e:

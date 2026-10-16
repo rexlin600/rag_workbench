@@ -10,6 +10,8 @@
 - 事件接线：``register_event_handlers(bus)``（订阅关系见 ``pipeline.events``）。
 
 本域 services 的既有实现不变；新增跨域操作先在这里挂门面再使用。
+阶段 3（产物登记退役）：登记表门面（find_artifact / list_artifacts_paginated /
+delete_artifact_record / 资源删除服务 / 占位行联动）随 kb_pipeline_artifacts 下线。
 """
 
 from __future__ import annotations
@@ -19,35 +21,14 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.pipeline.events import register_event_handlers  # noqa: F401
-from foundation.domains.pipeline.models.pipeline_artifact import (  # noqa: F401
-    PipelineArtifact,
-)
 from foundation.domains.pipeline.models.pipeline_job import (  # noqa: F401
     PipelineJob,
-)
-from foundation.domains.pipeline.services.artifact_registry_service import (
-    ArtifactRegistryService,
-    backfill_artifacts_from_dirs,
-    backfill_kb_attribution,
-    fail_placeholder_safely,
-    insert_processing_placeholder_safely,
-    register_artifact_safely,
-    with_registry,
 )
 from foundation.domains.pipeline.services.chunk_pipeline_service import (
     ChunkDocumentService,
 )
-from foundation.domains.pipeline.services.chunk_resource_service import (
-    ChunkedDocumentService,
-)
 from foundation.domains.pipeline.services.collection_pipeline_service import (
     CollectionService,
-)
-from foundation.domains.pipeline.services.embed_resource_service import (
-    EmbeddedDocumentService,
-)
-from foundation.domains.pipeline.services.load_resource_service import (
-    LoadedDocumentService,
 )
 from foundation.domains.pipeline.services.pipeline_job_manager import (
     get_pipeline_job_manager,
@@ -58,39 +39,24 @@ from foundation.domains.pipeline.services.vector_store_resource_service import (
 from foundation.engine.processing.loader.factory import LoaderFactory
 
 __all__ = [
-    "ArtifactRegistryService",
-    "PipelineArtifact",
     "PipelineJob",
-    "backfill_artifacts_from_dirs",
-    "backfill_kb_attribution",
     "create_collection",
-    "delete_artifact_record",
-    "delete_chunked_document",
     "delete_collection",
-    "delete_embedded_document",
-    "delete_loaded_document",
     "delete_vectors",
-    "fail_placeholder_safely",
-    "find_artifact",
     "get_collection",
     "get_pipeline_job_manager",
     "get_vector_by_id",
-    "insert_processing_placeholder_safely",
     "job_manager",
-    "latest_load_artifact_by_doc_id",
-    "list_artifacts_paginated",
     "list_collections",
     "list_jobs_paged",
     "load_document_by_id",
     "preview_separator_chunks",
     "query_vectors",
-    "register_artifact_safely",
     "register_event_handlers",
     "supported_loader_file_types",
-    "with_registry",
 ]
 
-# ─── 加工任务（manager + 登记表联动）────────────────────────────────────────
+# ─── 加工任务（manager）──────────────────────────────────────────────────────
 
 
 def job_manager():
@@ -155,79 +121,6 @@ def supported_loader_file_types() -> set[str]:
         except Exception:  # noqa: BLE001, S112 个别加载器失败不影响整体
             continue
     return types
-
-
-# ─── 加工记录（登记表；同步口径供线程池调用）────────────────────────────────
-
-
-def find_artifact(artifact_id: str, *, stage: str | None = None) -> Any:
-    """按 artifact_id 查登记行（stage 缺省跨阶段查找）。"""
-
-    def _query(registry: ArtifactRegistryService):
-        return registry.find_by_artifact_id(artifact_id, stage=stage)
-
-    return with_registry(_query)
-
-
-def latest_load_artifact_by_doc_id(doc_id: str) -> Any:
-    """load 阶段按 doc_id 取最新登记行（旧路由口径）。"""
-
-    def _query(registry: ArtifactRegistryService):
-        return registry.find_latest_load_by_doc_id(doc_id)
-
-    return with_registry(_query)
-
-
-def list_artifacts_paginated(
-    stage: str, *, page: int = 1, page_size: int = 20, search: str | None = None
-) -> tuple[list[Any], int]:
-    """登记行分页。"""
-
-    def _query(registry: ArtifactRegistryService):
-        return registry.list_paginated(stage, page=page, page_size=page_size, search=search)
-
-    return with_registry(_query)
-
-
-def delete_artifact_record(
-    artifact_id: str, *, stage: str, cascade: bool = False
-) -> dict[str, Any]:
-    """删除登记行（含级联；未找到返回 success=False）。"""
-
-    def _delete(registry: ArtifactRegistryService):
-        row = registry.find_by_artifact_id(artifact_id, stage=stage)
-        if row is None:
-            return {"success": False, "message": f"未找到产物 '{artifact_id}'"}
-        ok, message, cascade_deleted = registry.delete(row, cascade=cascade)
-        result: dict[str, Any] = {"success": ok, "message": message}
-        if cascade_deleted:
-            result["cascade_deleted"] = cascade_deleted
-        return result
-
-    return with_registry(_delete)
-
-
-# ─── 加工记录删除（异步资源服务）────────────────────────────────────────────
-
-
-async def delete_loaded_document(
-    db: AsyncSession, record_id: str, *, cascade: bool = False
-) -> dict[str, Any]:
-    return await LoadedDocumentService(db).delete_loaded_document(
-        record_id, cascade=cascade
-    )
-
-
-async def delete_chunked_document(
-    db: AsyncSession, record_id: str, *, cascade: bool = False
-) -> dict[str, Any]:
-    return await ChunkedDocumentService(db).delete_chunked_document(
-        record_id, cascade=cascade
-    )
-
-
-async def delete_embedded_document(db: AsyncSession, record_id: str) -> dict[str, Any]:
-    return await EmbeddedDocumentService(db).delete_embedded_document(record_id)
 
 
 # ─── 向量集合与数据（/vector/stores）────────────────────────────────────────

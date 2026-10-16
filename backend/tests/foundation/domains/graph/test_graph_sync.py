@@ -426,6 +426,8 @@ def test_graph_doc_ids_and_orphan_detection():
 
 
 # ── build_graph_status 文档级列表（P0-6/P0-13）：真实路径回归 ──
+# 阶段 3（产物登记退役）：页面行改由 document_versions → 最新 attempt 的
+# trace.stage=chunk 产物解析（chunk_artifact_lookup）。
 
 def test_build_graph_status_document_level(monkeypatch, tmp_path):
     from sqlalchemy import create_engine
@@ -433,16 +435,29 @@ def test_build_graph_status_document_level(monkeypatch, tmp_path):
     from sqlmodel import SQLModel
 
     from foundation.domains.graph.services import status_service as gss
-    from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
+    from foundation.domains.pipeline.models.document_processing import (
+        DocumentProcessingAttempt,
+    )
+    from foundation.domains.pipeline.models.knowledge_document import (
+        DocumentVersion,
+        KnowledgeDocument,
+    )
 
     engine = create_engine(f"sqlite:///{tmp_path / 'status.db'}")
-    SQLModel.metadata.create_all(engine, tables=[PipelineArtifact.__table__])
+    SQLModel.metadata.create_all(
+        engine,
+        tables=[
+            KnowledgeDocument.__table__,
+            DocumentVersion.__table__,
+            DocumentProcessingAttempt.__table__,
+        ],
+    )
     factory = sessionmaker(bind=engine)
 
     chunk_file1 = tmp_path / "a1.jsonl"
     chunk_file2 = tmp_path / "a2.jsonl"
-    _write_chunk_jsonl(chunk_file1, _rows(3))
-    _write_chunk_jsonl(chunk_file2, _rows(3))
+    _write_chunk_jsonl(chunk_file1, _rows(3), doc_id="d1", artifact_id="a1")
+    _write_chunk_jsonl(chunk_file2, _rows(3), doc_id="d1", artifact_id="a2")
 
     st = InMemoryGraphStorage()
     states_payload = {"d1": {"kb": {
@@ -457,15 +472,31 @@ def test_build_graph_status_document_level(monkeypatch, tmp_path):
     monkeypatch.setattr(gss, "_get_storage", lambda: st)
 
     with factory() as db:
-        # 同一 doc_id 两个产物 → 文档级只 1 行
-        db.add(PipelineArtifact(
-            stage="chunk", artifact_id="a1", doc_id="d1", doc_name="a.jsonl",
-            file_path=str(chunk_file1), item_count=3, metadata_json={}, status="completed",
-        ))
-        db.add(PipelineArtifact(
-            stage="chunk", artifact_id="a2", doc_id="d1", doc_name="a.jsonl",
-            file_path=str(chunk_file2), item_count=3, metadata_json={}, status="completed",
-        ))
+        doc = KnowledgeDocument(knowledge_base_id=1, title="a.jsonl")
+        db.add(doc)
+        db.flush()
+        # 同一文档两个版本（各自 attempt 指向不同切块文件）→ 文档级只 1 行
+        for vid, chunk_path in ((101, chunk_file1), (102, chunk_file2)):
+            version = DocumentVersion(
+                id=vid, document_id=doc.id, version_no=vid - 100,
+                content_hash=f"h{vid}", mime_type="text/plain", bytes=42,
+                file_extension="jsonl",
+            )
+            db.add(version)
+            db.flush()
+            db.add(DocumentProcessingAttempt(
+                document_version_id=vid, index_revision_id=1, status="queryable",
+                effective_config_snapshot={}, resource_snapshot={},
+                fencing_token="00000000-0000-0000-0000-000000000000",
+                trace=[{
+                    "stage": "chunk", "status": "succeeded",
+                    "artifacts": [{
+                        "artifact_type": "chunk_output",
+                        "storage_uri": None,
+                        "metadata": {"file_path": str(chunk_path), "item_count": 3},
+                    }],
+                }],
+            ))
         db.commit()
         data = gss.build_graph_status(db, page=1, page_size=10)
 

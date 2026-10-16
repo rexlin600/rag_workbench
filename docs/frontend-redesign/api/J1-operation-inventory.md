@@ -1,6 +1,6 @@
 # J1 全量操作签收清单（待评审）
 
-草案 SHA-256：`69893bc3ff1ce6c048af073f8631208b52ed2af731bc6096d40242fdf6c60077`。本清单由 `python3 web/scripts/render-j1-inventory.py --write` 生成；仅记录待核对范围，**不代表前后端签收**。字段语义与 D1–D9 见 [J1 契约签收单](J1-contract-review.md)。
+草案 SHA-256：`930c19b3c0057aecf3821846bece7a9b730467a1802ddc72ed3144b8d49280ea`。本清单由 `python3 web/scripts/render-j1-inventory.py --write` 生成；仅记录待核对范围，**不代表前后端签收**。字段语义与 D1–D9 见 [J1 契约签收单](J1-contract-review.md)。
 
 鉴权边界：`pending` / `proposed`；此项须与 132 个操作一同签收。
 
@@ -97,20 +97,11 @@
 | `DELETE /media-models/{config_id}` | `deleteMediaModel` | path:config_id* | — | 204: 无响应体 | default | 基础 | proposed |
 | `PATCH /media-models/{config_id}/status` | `setMediaModelStatus` | path:config_id* | application/json: EnabledPatch | 200: application/json: MediaModelView | default | 基础 | proposed |
 
-## pipeline（39 个操作）
+## pipeline（30 个操作）
 
 | 方法与路径 | operationId | 参数（* 必填） | 请求体 | 2xx 响应 | 错误码 | 来源 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `GET /pipeline/documents` | `listPipelineDocuments` | query:page, query:size, query:sort, query:status, query:provider, query:db, query:collection | — | 200: application/json: PaginatedDocumentStatusResponse | 422 | G3 · 文档统一视图 | proposed |
-| `POST /pipeline/files/uploads` | `uploadPipelineFile` | — | multipart/form-data: object | 200: application/json: FileUploadResult | 422 | G4 · 文件上传 | proposed |
-| `GET /pipeline/jobs` | `listPipelineJobs` | query:page, query:size, query:job_type, query:status | — | 200: application/json: PipelineJobPage | default | 基础 | proposed |
-| `GET /pipeline/jobs/{job_id}` | `getPipelineJob` | path:job_id* | — | 200: application/json: PipelineJobView | default | 基础 | proposed |
-| `DELETE /pipeline/jobs/{job_id}` | `cancelPipelineJob` | path:job_id* | — | 204: 无响应体 | default | 基础 | proposed |
 | `POST /chunk/strategies/previews` | `previewChunkStrategy` | — | application/json: ChunkPreviewRequest | 200: application/json: ChunkPreviewResult | default | 基础 | proposed |
-| `GET /pipeline/records/{stage}` | `listPipelineRecords` | path:stage*, query:page, query:size, query:search | — | 200: application/json: PipelineRecordPage | default | 基础 | proposed |
-| `GET /pipeline/records/{stage}/{record_id}` | `getPipelineRecord` | path:stage*, path:record_id* | — | 200: application/json: PipelineRecord | default | 基础 | proposed |
-| `DELETE /pipeline/records/{stage}/{record_id}` | `deletePipelineRecord` | path:stage*, path:record_id* | — | 204: 无响应体 | default | 基础 | proposed |
-| `GET /pipeline/records/{stage}/{record_id}/content` | `getPipelineRecordContent` | path:stage*, path:record_id* | — | 200: application/json: object, text/event-stream: string | default | 基础 | proposed |
 | `GET /vector/stores/{provider}/{db}/collections` | `listVectorCollections` | path:provider*, path:db*, query:page, query:size | — | 200: application/json: VectorCollectionPage | default | 基础 | proposed |
 | `POST /vector/stores/{provider}/{db}/collections` | `createVectorCollection` | path:provider*, path:db* | application/json: CollectionCreate | 201: application/json: VectorCollectionView | default | 基础 | proposed |
 | `GET /vector/stores/{provider}/{db}/collections/{name}` | `getVectorCollection` | path:provider*, path:db*, path:name* | — | 200: application/json: VectorCollectionView | default | 基础 | proposed |

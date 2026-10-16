@@ -422,11 +422,15 @@ class KBDagOrchestrator:
             self._enqueue_graph_jobs(attempt)
 
     def _enqueue_graph_jobs(self, attempt: DocumentProcessingAttempt) -> None:
-        """图谱两段经既有任务链执行：携带 attempt_id 回写 trace。"""
+        """图谱两段经既有任务链执行：携带 attempt_id 回写 trace。
+
+        file_ids 传 document_version_id（与 KB 图谱批次统一口径）：
+        _run_graph_sync 按「版本最新 attempt 的 trace.stage=chunk 产物」
+        解析切块文件路径（阶段 3 图谱任务改造）。
+        """
         resources = attempt.resource_snapshot or {}
         graph_store_id = (resources.get("graph") or {}).get("graph_store_id")
         namespace = (resources.get("graph") or {}).get("namespace") or ""
-        chunk_artifact_id = (self._chain_result or {}).get("chunk_artifact_id")
         if not graph_store_id:
             self._stage_transition(attempt.id, "graph_extract", "skipped", error_code="graph_store_missing")
             self._stage_transition(attempt.id, "graph_index", "skipped", error_code="graph_store_missing")
@@ -440,7 +444,7 @@ class KBDagOrchestrator:
                 "resources": {"graph_store_id": graph_store_id},
                 "graph_namespace": namespace,
             },
-            "file_ids": [chunk_artifact_id] if chunk_artifact_id else [],
+            "file_ids": [attempt.document_version_id],
         }
         self.manager.enqueue("graph", params, label=f"attempt-{attempt.id}-graph-extract")
         logger.info("[DAG] 图谱抽取已入队 attempt=%s", attempt.id)
@@ -582,10 +586,12 @@ class KBDagOrchestrator:
         )
         if entry is not None:
             entry["metadata"] = dict(metadata)
+            if not entry.get("storage_uri") and metadata.get("file_path"):
+                entry["storage_uri"] = str(metadata["file_path"])
         else:
             artifacts.append({
                 "artifact_type": artifact_type,
-                "storage_uri": None,
+                "storage_uri": str(metadata.get("file_path") or "") or None,
                 "metadata": dict(metadata),
             })
         target["artifacts"] = artifacts

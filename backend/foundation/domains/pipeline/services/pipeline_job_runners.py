@@ -7,21 +7,9 @@ import json
 import logging
 from pathlib import Path
 
-from foundation.domains.pipeline.services.chunk_pipeline_service import (
-    ChunkDocumentService,
-)
-from foundation.domains.pipeline.services.embed_pipeline_service import (
-    EmbeddingDocumentService,
-)
-from foundation.domains.pipeline.services.load_pipeline_service import (
-    LoadDocumentService,
-)
 from foundation.domains.pipeline.services.pipeline_job_manager import (
     PipelineJob,
     PipelineJobManager,
-)
-from foundation.domains.pipeline.services.vector_store_pipeline_service import (
-    VectorStoreService,
 )
 from foundation.infra.database import get_sync_db
 from foundation.infra.settings import jobs as _job_settings
@@ -62,10 +50,6 @@ def run_pipeline_job(manager: PipelineJobManager, job: PipelineJob) -> None:
     runners = {
         "kb_dag": _run_kb_dag,
         "kb_task": _run_kb_task,
-        "load": _run_load,
-        "chunk": _run_chunk,
-        "embed": _run_embed,
-        "store": _run_store,
         "graph": _run_graph_extract,
         "graph_index": _run_graph_index,
     }
@@ -73,7 +57,7 @@ def run_pipeline_job(manager: PipelineJobManager, job: PipelineJob) -> None:
     if runner is None:
         raise ValueError(f"不支持的任务类型: {job.job_type}")
 
-    # 直配 DAG 阶段跟踪：携带 attempt_id 的任务在调度层驱动 StageRun
+    # 直配 DAG 阶段跟踪：携带 attempt_id 的任务在调度层驱动 trace 阶段回写
     # （kb_dag 内部自管，不在此重复）；fencing——Attempt 已取消则不执行
     attempt_id = job.params.get("attempt_id")
     stage = _DAG_STAGE_BY_JOB.get(job.job_type)
@@ -95,24 +79,9 @@ def run_pipeline_job(manager: PipelineJobManager, job: PipelineJob) -> None:
             _graph_build_event(int(build_id), "finished", succeeded=True)
         return
 
-    # 任务上下文透传给产物登记：完成登记据此回填占位行；
-    # knowledge_base_id 同步透传，产物登记据此写 kb_id 归属列。
-    # 在 asyncio.run 之前设置，load 的内部事件循环同样可见。
-    from foundation.domains.pipeline.services.artifact_registry_service import (
-        current_job_id,
-        current_kb_id,
-    )
-
-    job_kb_id = job.params.get("knowledge_base_id")
-    token = current_job_id.set(job.id)
-    kb_token = current_kb_id.set(int(job_kb_id) if job_kb_id else None)
-    try:
-        # 目录扫描等前置工作前的首条反馈，消除"提交后页面无变化"的静默段
-        manager.publish(job.id, {"type": "progress", "message": _START_MESSAGES.get(job.job_type)})
-        runner(manager, job)
-    finally:
-        current_job_id.reset(token)
-        current_kb_id.reset(kb_token)
+    # 目录扫描等前置工作前的首条反馈，消除"提交后页面无变化"的静默段
+    manager.publish(job.id, {"type": "progress", "message": _START_MESSAGES.get(job.job_type)})
+    runner(manager, job)
 
 
 def _run_kb_task(manager: PipelineJobManager, job: PipelineJob) -> None:
@@ -186,12 +155,9 @@ def _run_kb_dag(manager: PipelineJobManager, job: PipelineJob) -> None:
         sync_db.close()
 
 
-#: 直配 DAG：任务类型 → document_processing_stage_runs 阶段名
+#: 直配 DAG：任务类型 → document_processing_attempts.trace 阶段名
+#: （load/chunk/embed/store 四类旧链任务已随阶段 3 退役）
 _DAG_STAGE_BY_JOB = {
-    "load": "parse",
-    "chunk": "chunk",
-    "embed": "embed",
-    "store": "vector_index",
     "graph": "graph_extract",
     "graph_index": "graph_index",
 }
@@ -255,137 +221,18 @@ def _dag_stage_event(
 
 _START_MESSAGES = {
     "kb_dag": "正在准备加工链…",
-    "load": "正在读取文件…",
-    "chunk": "正在定位源文件…",
-    "embed": "正在定位源文件…",
-    "store": "正在读取向量文件…",
     "graph": "正在定位切块产物…",
     "graph_index": "正在读取图谱快照…",
 }
 
 
-def _run_load(manager: PipelineJobManager, job: PipelineJob) -> None:
-    params = job.params
-
-    async def _consume() -> None:
-        sync_db = get_sync_db()
-        try:
-            service = LoadDocumentService()
-
-            def progress_callback(value: int, message: str) -> str:
-                return json.dumps({"type": "progress", "value": value, "message": message})
-
-            async for raw in service.load_document_stream(
-                file_path=params["file_path"],
-                loader_id=params["loader_id"],
-                loader_params=params.get("loader_params"),
-                file_size=params.get("file_size"),
-                file_extension=params.get("file_extension"),
-                db=sync_db,
-                batch_size=int(params.get("batch_size") or 10),
-                progress_callback=progress_callback,
-            ):
-                event = json.loads(raw) if isinstance(raw, str) else raw
-                if isinstance(event, dict):
-                    manager.publish(job.id, event)
-        finally:
-            sync_db.close()
-
-    asyncio.run(_consume())
-
-
-def _run_chunk(manager: PipelineJobManager, job: PipelineJob) -> None:
-    params = job.params
-    sync_db = get_sync_db()
-    try:
-        service = ChunkDocumentService()
-
-        def progress_callback(value: int, message: str) -> None:
-            manager.publish(job.id, {"type": "progress", "value": value, "message": message})
-
-        result = service.chunk_document(
-            file_id=params["file_id"],
-            chunk_strategy_code=params["chunk_strategy"],
-            chunk_strategy_params=params.get("chunk_strategy_params"),
-            db=sync_db,
-            tokenizer_path=params.get("tokenizer_path"),
-            progress_callback=progress_callback,
-        )
-        if not result.get("success", False):
-            manager.publish(job.id, {"type": "error", "message": result.get("message") or "文档切块失败"})
-            return
-        metadata = result.get("metadata") or {}
-        total = ((metadata.get("chunk") or {}).get("total")) or 0
-        manager.publish(job.id, {
-            "type": "done",
-            "metadata": metadata,
-            "chunks": [],
-            "total": total,
-        })
-    finally:
-        sync_db.close()
-
-
-def _run_embed(manager: PipelineJobManager, job: PipelineJob) -> None:
-    params = job.params
-    sync_db = get_sync_db()
-    try:
-        service = EmbeddingDocumentService()
-        for event in service.embed_document_stream(
-            source_type=params["source_type"],
-            source_id=params["source_id"],
-            provider=params["provider"],
-            model_name=params["model_name"],
-            dimension=params.get("dimension"),
-            max_input_length=params.get("max_input_length"),
-            db=sync_db,
-        ):
-            if isinstance(event, dict):
-                manager.publish(job.id, event)
-    finally:
-        sync_db.close()
-
-
-def _run_store(manager: PipelineJobManager, job: PipelineJob) -> None:
-    params = job.params
-    sync_db = get_sync_db()
-    try:
-        service = VectorStoreService()
-        stored = False
-        for event in service.store_vectors_stream(
-            file_path=params["file_path"],
-            provider=params["provider"],
-            vector_db_name=params["vector_db_name"],
-            collection_name=params["collection_name"],
-            dimension=int(params["dimension"]),
-            batch_size=int(params.get("batch_size") or 10),
-            db=sync_db,
-            field_map=params.get("field_map"),
-            schema_types=params.get("schema_types"),
-        ):
-            if isinstance(event, dict):
-                if event.get("type") == "done":
-                    stored = True
-                manager.publish(job.id, event)
-        # 入库成功即文档进入知识库：按 doc 系谱回填产物归属（load/chunk/embed
-        # 任务自身不携带 KB 上下文，此处是归属的最终落点；失败仅告警）
-        if stored and params.get("knowledge_base_id"):
-            from foundation.domains.pipeline.services.artifact_registry_service import (
-                attribute_doc_lineage_safely,
-            )
-
-            attribute_doc_lineage_safely(
-                params["file_path"], int(params["knowledge_base_id"])
-            )
-    finally:
-        sync_db.close()
-
-
 def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
-    """图谱构建任务：窗口抽取 → 确定性 ID → 入图 → 产物登记。
+    """图谱构建任务：窗口抽取 → 确定性 ID → 入图。
 
-    file_ids（多产物）走文档级同步：未变跳过 / 变更扣旧账重抽 / 消失对账清理；
-    单产物（file_path/file_id，向后兼容）直接构建，不做增量判定。
+    file_ids（document_version_ids）走文档级同步：未变跳过 / 变更扣旧账重抽 /
+    消失对账清理；单产物（file_path/file_id，向后兼容）直接构建，不做增量判定。
+    产物 JSONL（graph 产物文件）仍由抽取服务落盘 GRAPH_DIR 供诊断回看，
+    元数据登记已随 kb_pipeline_artifacts 退役（阶段 3）。
     """
     params = job.params
 
@@ -527,30 +374,6 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
                         collection_name=params["collection_name"],
                     )
 
-            # 产物登记（stage=graph）：读取产物 JSONL 首行 metadata 幂等登记，
-            # 模式谓词的图可用性探测即查询此登记。dry-run 只是抽样报价，
-            # 不得登记（否则错误激活图路可用性，甚至覆盖全量构建的登记行）
-            if not params.get("dry_run"):
-                try:
-                    from foundation.domains.pipeline.services.artifact_registry_service import (
-                        ArtifactRegistryService,
-                    )
-
-                    registry = ArtifactRegistryService(sync_db)
-                    paths = result.get("artifact_paths") or [result.get("artifact_path")]
-                    for path in filter(None, paths):
-                        with open(path, encoding="utf-8") as fh:
-                            meta_line = json.loads(fh.readline())
-                        registry.register(
-                            stage="graph",
-                            metadata=meta_line,
-                            file_path=Path(path),
-                            kb_id=params.get("knowledge_base_id"),
-                        )
-                except Exception as e:
-                    logger.warning("[图谱构建] 产物登记失败 collection=%s 错误=%s",
-                                   params["collection_name"], e)
-
             manager.publish(job.id, {
                 "type": "done",
                 "metadata": {
@@ -578,10 +401,11 @@ def _run_graph_extract(manager: PipelineJobManager, job: PipelineJob) -> None:
 
 
 def _run_graph_index(manager: PipelineJobManager, job: PipelineJob) -> None:
-    """图检索索引构建任务：图谱快照 → 实体+关系行 → 向量写入 → 登记。
+    """图检索索引构建任务：图谱快照 → 实体+关系行 → 向量写入。
 
-    纯 embedding 零 LLM；产物 stage=graph_index，graph_global 路径可用性
-    据此判定。index_mode=rebuild（默认）删旧建新全量重嵌入；
+    纯 embedding 零 LLM；产物 JSONL 落 GRAPH_DIR（graph_global 路径可用性与
+    自动增量入队的嵌入参数来源；元数据登记已随 kb_pipeline_artifacts 退役）。
+    index_mode=rebuild（默认）删旧建新全量重嵌入；
     index_mode=incremental 增量对齐（活图快照 diff 集合现存行，只嵌入差异，
     集合缺失时自动回退全量）。
     """
@@ -599,9 +423,6 @@ def _run_graph_index(manager: PipelineJobManager, job: PipelineJob) -> None:
         from sqlmodel.ext.asyncio.session import AsyncSession as _AsyncSession
 
         from foundation.domains.graph.services.vector_index import GraphVectorIndex
-        from foundation.domains.pipeline.services.artifact_registry_service import (
-            ArtifactRegistryService,
-        )
         from foundation.domains.qa.services.retrieval.search_service import (
             create_embed_fn,
         )
@@ -609,7 +430,7 @@ def _run_graph_index(manager: PipelineJobManager, job: PipelineJob) -> None:
         from foundation.infra.settings.core import DATABASE_URL as _DATABASE_URL
         from foundation.infra.settings.core import pg_application_name as _pg_name
 
-        # sync：产物登记（AUTOCOMMIT 专用引擎，同图谱构建理由）
+        # sync：词表/产物文件写盘会话（AUTOCOMMIT 专用引擎，同图谱构建理由）
         sync_engine = _create_sync_engine(
             _DATABASE_URL.replace("+asyncpg", ""),
             poolclass=_SyncNullPool,
@@ -695,7 +516,8 @@ def _run_graph_index(manager: PipelineJobManager, job: PipelineJob) -> None:
                         ),
                     )
 
-            # 产物落盘 + 登记（stage=graph_index；graph_global 可用性数据源）
+            # 产物落盘（stage=graph_index 的 JSONL；graph_global 可用性与
+            # 自动增量入队的嵌入参数数据源；不再登记元数据表）
             import hashlib as _hashlib
             import json as _json
 
@@ -739,17 +561,6 @@ def _run_graph_index(manager: PipelineJobManager, job: PipelineJob) -> None:
             }
             with open(artifact_path, "w", encoding="utf-8") as fh:
                 fh.write(_json.dumps(meta_line, ensure_ascii=False) + "\n")
-            try:
-                ArtifactRegistryService(sync_db).register(
-                    stage="graph_index",
-                    metadata=meta_line,
-                    file_path=Path(artifact_path),
-                    kb_id=params.get("knowledge_base_id"),
-                )
-            except Exception as e:
-                logger.warning(
-                    "[图检索索引] 产物登记失败 graph=%s 错误=%s", graph_id, e
-                )
 
             manager.publish(job.id, {
                 "type": "done",
@@ -774,30 +585,24 @@ async def _run_graph_sync(
     service,
     template_id=None,
 ) -> dict:
-    """多产物文档级同步：plan（skip/build/rebuild/cleanup）→ 执行 → 聚合结果。"""
+    """多产物文档级同步：plan（skip/build/rebuild/cleanup）→ 执行 → 聚合结果。
+
+    file_ids 即 document_version_ids（DAG 富化链与 KB 图谱批次统一口径）：
+    切块文件路径按「版本最新非删除 attempt 的 trace.stage=chunk 产物」解析。
+    """
     from foundation.domains.graph.services.build.sync import (
         GraphSyncService,
         load_build_states,
         plan_sync,
     )
-    from foundation.domains.pipeline.services.artifact_registry_service import (
-        ArtifactRegistryService,
+    from foundation.domains.pipeline.services.chunk_artifact_lookup import (
+        resolve_chunk_artifacts,
     )
     from foundation.engine.provider.graph.factory import GraphStorageFactory
 
     collection = params["collection_name"]
     mode = params.get("mode") or "incremental"
-    registry = ArtifactRegistryService(sync_db)
-    artifacts = []
-    for fid in params.get("file_ids") or []:
-        row = registry.find_by_artifact_id(fid, stage="chunk")
-        if row is not None and row.file_path:
-            artifacts.append({
-                "artifact_id": row.artifact_id,
-                "doc_name": row.doc_name,
-                "doc_id": row.doc_id,
-                "file_path": row.file_path,
-            })
+    artifacts = resolve_chunk_artifacts(sync_db, params.get("file_ids") or [])
 
     if (params.get("runtime_snapshot") or {}).get("resources", {}).get("graph_store_id"):
         storage, _graph_ns = _snapshot_graph_adapter(params)
@@ -894,10 +699,13 @@ def _chain_graph_index_delta(
 
     触发条件（全部满足才入队，成本安全）：
     - 非 dry-run 且本次同步有实际变更（build/rebuild/cleanup）；
-    - 该图已构建过图检索索引（stage=graph_index 登记存在）——索引从未
-      建过则不代建（全量嵌入成本由用户显式决策）。
+    - 该库图谱已就绪——knowledge_operations(operation_type='graph_build')
+      最新 succeeded/partial，或任一版本 ``index_states[*].graph_state='ready'``
+      （kb_pipeline_artifacts 退役后的事实源，阶段 3）——图谱从未建过则
+      不代建索引（全量嵌入成本由用户显式决策）。
     入队 job_type=graph_index（index_mode=incremental），嵌入参数取自
-    上次索引产物登记；登记缺失或解析失败时不入队（返回 None）。
+    GRAPH_DIR 中该图最新的 graph_index 产物 JSONL；产物缺失或解析失败时
+    不入队（返回 None）。
     """
     if dry_run:
         return None
@@ -910,27 +718,72 @@ def _chain_graph_index_delta(
     try:
         from sqlalchemy import select as sa_select
 
-        from foundation.domains.pipeline.models.pipeline_artifact import (
-            PipelineArtifact,
+        from foundation.domains.pipeline.models.kb_tasks import KnowledgeOperation
+        from foundation.domains.pipeline.models.knowledge_document import (
+            DocumentVersion,
+            KnowledgeDocument,
         )
+        from foundation.utils.runtime_paths_util import GRAPH_DIR
 
         graph_id = params.get("graph_id") or collection
-        row = sync_db.execute(
-            sa_select(PipelineArtifact)
-            .where(
-                PipelineArtifact.stage == "graph_index",
-                PipelineArtifact.doc_id == f"{graph_id}_graphrag_index",
+        kb_id = params.get("knowledge_base_id")
+
+        ready = False
+        if kb_id:
+            op = sync_db.execute(
+                sa_select(KnowledgeOperation.id)
+                .where(
+                    KnowledgeOperation.knowledge_base_id == int(kb_id),
+                    KnowledgeOperation.operation_type == "graph_build",
+                    KnowledgeOperation.status.in_(("succeeded", "partial")),
+                )
+                .order_by(KnowledgeOperation.id.desc())
+                .limit(1)
+            ).first()
+            ready = op is not None
+        if not ready and kb_id:
+            # 版本索引事实兜底（批次回填失败/历史数据）：任一版本图谱就绪即可
+            versions = sync_db.execute(
+                sa_select(DocumentVersion.index_states)
+                .join(KnowledgeDocument, DocumentVersion.document_id == KnowledgeDocument.id)
+                .where(
+                    KnowledgeDocument.knowledge_base_id == int(kb_id),
+                    KnowledgeDocument.deleted_flag.is_(False),
+                )
+            ).scalars()
+            ready = any(
+                any(
+                    (entry or {}).get("graph_state") == "ready"
+                    for entry in (states or {}).values()
+                )
+                for states in versions
             )
-            .order_by(PipelineArtifact.id.desc())
-        ).scalars().first()
-        if row is None:
+        if not ready:
             logger.info(
-                "[图谱同步] 图检索索引未构建，跳过自动增量 collection=%s", collection
+                "[图谱同步] 图谱未就绪，跳过自动增量 collection=%s", collection
             )
             return None
-        index_params = ((row.metadata_json or {}).get("graph_index") or {}).get(
-            "graph_index_params"
-        ) or {}
+
+        # 嵌入参数：该图最新 graph_index 产物 JSONL 的首行 metadata
+        index_params: dict = {}
+        candidates = sorted(
+            (p for p in GRAPH_DIR.glob(f"{graph_id}_graphrag_index_*.jsonl") if p.is_file()),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        for path in candidates:
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    meta_line = json.loads(fh.readline())
+                index_params = ((meta_line.get("graph_index") or {}).get(
+                    "graph_index_params"
+                )) or {}
+                if index_params:
+                    break
+            except Exception as exc:  # noqa: BLE001 单文件损坏尝试更旧一份
+                logger.warning(
+                    "[图谱同步] 索引产物解析失败 path=%s 错误=%s", path, exc
+                )
         embedding = str(index_params.get("embedding") or "")
         emb_provider, _, emb_model = embedding.partition("/")
         dimension = int(index_params.get("dimension") or 0)

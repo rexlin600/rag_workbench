@@ -6,22 +6,20 @@
 - publish progress/done/error 更新内存与数据库行
 - 终态强制落库、非终态按节流窗口合并
 - 孤儿回收：心跳过期的非终态任务被置 error，新鲜心跳不受影响
-- 登记表占位行生命周期：processing → completed / failed / register 回退
+- 任务类型收敛（阶段 3）：仅 kb_dag/kb_task/graph/graph_index
 """
 
 import time
 from datetime import timedelta
-from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlmodel import SQLModel
 
-from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
 from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
-from foundation.domains.pipeline.services import artifact_registry_service as registry_service
 from foundation.domains.pipeline.services.pipeline_job_manager import (
+    JOB_TYPES,
     PipelineJobManager,
     TERMINAL_STATUSES,
     _now,
@@ -30,14 +28,14 @@ from foundation.domains.pipeline.services.pipeline_job_manager import (
 
 @pytest.fixture(autouse=True)
 def sync_db(monkeypatch, tmp_path):
-    """sqlite 任务表+登记表；get_sync_db 替换为会话工厂（对齐生产
+    """sqlite 任务表；get_sync_db 替换为会话工厂（对齐生产
     '每次调用新开 session' 语义——manager 的工作线程与测试线程各自
     持有独立会话，避免 sqlite 线程亲和导致的竞态）"""
     engine = create_engine(
         f"sqlite:///{tmp_path / 'jobs.db'}",
         connect_args={"check_same_thread": False},
     )
-    SQLModel.metadata.create_all(engine, tables=[JobRow.__table__, PipelineArtifact.__table__])
+    SQLModel.metadata.create_all(engine, tables=[JobRow.__table__])
     factory = sessionmaker(bind=engine)
     monkeypatch.setattr("foundation.infra.database.get_sync_db", factory)
     session = factory()
@@ -76,7 +74,7 @@ def _row(sync_db, job_id: str) -> JobRow:
         session.close()
 
 
-def _put(manager: PipelineJobManager, job_id: str = "job-x", job_type: str = "chunk"):
+def _put(manager: PipelineJobManager, job_id: str = "job-x", job_type: str = "graph_index"):
     """直插内存任务并落库（不经过 executor），用于精确控制事件序列"""
     from foundation.domains.pipeline.services.pipeline_job_manager import PipelineJob
 
@@ -87,7 +85,7 @@ def _put(manager: PipelineJobManager, job_id: str = "job-x", job_type: str = "ch
 
 
 def test_submit_persists_and_runs_to_done(manager, sync_db):
-    job = manager.submit("chunk", {"file_id": "f1"}, label="demo")
+    job = manager.submit("kb_task", {"task_type": "storage_migration", "migration_id": 1}, label="demo")
     for _ in range(50):
         row = _row(sync_db, job.id)
         if row is not None and row.status == "done":
@@ -106,7 +104,7 @@ def test_submit_persists_and_runs_to_done(manager, sync_db):
 
 def test_publish_progress_updates_memory_and_row(manager, sync_db):
     job = _put(manager)
-    manager.publish(job.id, {"type": "progress", "value": 40, "message": "切块中"})
+    manager.publish(job.id, {"type": "progress", "value": 40, "message": "读取图谱快照"})
     fetched = manager.get(job.id)
     assert fetched.progress["value"] == 40
     assert fetched.status == "queued"
@@ -117,27 +115,21 @@ def test_publish_progress_updates_memory_and_row(manager, sync_db):
     assert row.status == "queued"
 
 
-def test_error_event_marks_row_error_and_fails_placeholder(manager, sync_db):
+def test_error_event_marks_row_error(manager, sync_db):
     job = _put(manager, "job-err")
-    registry_service.insert_processing_placeholder_safely("chunk", job.id, "a.pdf")
 
-    manager.publish(job.id, {"type": "error", "message": "加载失败"})
+    manager.publish(job.id, {"type": "error", "message": "构建失败"})
 
     row = _row(sync_db, job.id)
     assert row.status == "error"
-    assert row.error == "加载失败"
-    placeholder = sync_db.execute(
-        select(PipelineArtifact).where(PipelineArtifact.job_id == job.id)
-    ).scalars().one()
-    assert placeholder.status == "failed"
-    assert placeholder.error_message == "加载失败"
+    assert row.error == "构建失败"
 
 
 def test_orphan_recovery_marks_stale_rows(sync_db, monkeypatch):
     # 两条非终态：一条心跳过期，一条新鲜
-    stale = JobRow(id="stale-job", job_type="load", label="a", status="running",
+    stale = JobRow(id="stale-job", job_type="graph", label="a", status="running",
                    heartbeat_at=_now() - timedelta(minutes=10))
-    fresh = JobRow(id="fresh-job", job_type="load", label="b", status="running",
+    fresh = JobRow(id="fresh-job", job_type="graph", label="b", status="running",
                    heartbeat_at=_now())
     sync_db.add_all([stale, fresh])
     sync_db.commit()
@@ -149,95 +141,14 @@ def test_orphan_recovery_marks_stale_rows(sync_db, monkeypatch):
     assert sync_db.get(JobRow, "fresh-job").status == "running"
 
 
-def test_placeholder_lifecycle_complete(sync_db):
-    service = registry_service.ArtifactRegistryService(sync_db)
-    service.insert_processing_placeholder("load", "job-9", "报告.docx", {"loader_id": "pdf"})
-
-    row = sync_db.execute(select(PipelineArtifact).where(PipelineArtifact.job_id == "job-9")).scalars().one()
-    assert row.status == "processing"
-
-    metadata = {
-        "id": "art-1",
-        "doc_id": "doc-1",
-        "doc_name": "报告.docx",
-        "loading": {"total": 3, "loading_name": "PDF加载器"},
-    }
-    done = service.complete_placeholder("job-9", "load", metadata, Path("/tmp/art-1.jsonl"))
-    assert done is True
-    sync_db.refresh(row)
-    assert row.status == "completed"
-    assert row.artifact_id == "art-1"
-    assert row.doc_id == "doc-1"
-    assert row.item_count == 3
-    assert row.file_path == "/tmp/art-1.jsonl"
-
-
-def test_placeholder_lifecycle_fail(sync_db):
-    service = registry_service.ArtifactRegistryService(sync_db)
-    service.insert_processing_placeholder("chunk", "job-10", "b.pdf")
-    updated = service.fail_placeholder("job-10", "切块超时")
-    assert updated == 1
-    row = sync_db.execute(select(PipelineArtifact).where(PipelineArtifact.job_id == "job-10")).scalars().one()
-    assert row.status == "failed"
-    assert row.error_message == "切块超时"
-    # 幂等：再次置失败不再命中
-    assert service.fail_placeholder("job-10", "again") == 0
-
-
-def test_register_artifact_safely_completes_placeholder(sync_db, monkeypatch):
-    service = registry_service.ArtifactRegistryService(sync_db)
-    service.insert_processing_placeholder("embed", "job-11", "c.pdf")
-    token = registry_service.current_job_id.set("job-11")
-    try:
-        registry_service.register_artifact_safely(
-            sync_db, "embed",
-            {"id": "art-2", "doc_id": "doc-2", "embedding": {"total": 5}},
-            Path("/tmp/art-2.jsonl"),
-        )
-    finally:
-        registry_service.current_job_id.reset(token)
-    row = sync_db.execute(select(PipelineArtifact).where(PipelineArtifact.artifact_id == "art-2")).scalars().one()
-    assert row.status == "completed"
-    assert row.job_id == "job-11"
-
-
-def test_register_artifact_safely_falls_back_without_placeholder(sync_db):
-    # 无任务上下文（存量回填路径）→ 普通 register
-    registry_service.register_artifact_safely(
-        sync_db, "load",
-        {"id": "art-3", "doc_id": "doc-3", "loading": {"total": 1}},
-        Path("/tmp/art-3.jsonl"),
-    )
-    row = sync_db.execute(select(PipelineArtifact).where(PipelineArtifact.artifact_id == "art-3")).scalars().one()
-    assert row.status == "completed"
-    assert row.job_id is None
-
-
-def test_complete_placeholder_yields_to_existing_artifact(sync_db):
-    """重跑同一产物：真实产物已有登记行时，占位行让位并走幂等更新"""
-    service = registry_service.ArtifactRegistryService(sync_db)
-    registry_service.register_artifact_safely(
-        sync_db, "load",
-        {"id": "art-4", "doc_id": "doc-4", "loading": {"total": 2}},
-        Path("/tmp/art-4.jsonl"),
-    )
-    service.insert_processing_placeholder("load", "job-12", "d.pdf")
-
-    token = registry_service.current_job_id.set("job-12")
-    try:
-        registry_service.register_artifact_safely(
-            sync_db, "load",
-            {"id": "art-4", "doc_id": "doc-4", "loading": {"total": 9}},
-            Path("/tmp/art-4.jsonl"),
-        )
-    finally:
-        registry_service.current_job_id.reset(token)
-    # 占位行已删除，仅剩真实产物行且被幂等更新
-    rows = sync_db.execute(select(PipelineArtifact).where(PipelineArtifact.doc_id == "doc-4")).scalars().all()
-    assert len(rows) == 1
-    assert rows[0].artifact_id == "art-4"
-    assert rows[0].item_count == 9
-
-
 def test_terminal_statuses_constant():
     assert TERMINAL_STATUSES == frozenset({"done", "error"})
+
+
+def test_job_types_converged_after_phase3(manager):
+    # 阶段 3：load/chunk/embed/store 旧链任务类型退役
+    assert JOB_TYPES == ("kb_dag", "kb_task", "graph", "graph_index")
+    with pytest.raises(ValueError):
+        manager.submit("load", {"file_path": "/tmp/a.txt"})
+    with pytest.raises(ValueError):
+        manager.enqueue("store", {"file_path": "/tmp/a.jsonl"})

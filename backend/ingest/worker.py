@@ -1,10 +1,11 @@
-"""文档加工 worker：六类任务（load/chunk/embed/store/graph_extract/graph_index）统一领取执行。
+"""文档加工 worker：知识域任务（kb_dag/kb_task/graph/graph_index）统一领取执行。
 
-R2 结构：API 侧六类 submit 全部改纯入队（queued 占位行），本 worker 用
-foundation.services.WorkerLoop 轮询领取——短任务（load/chunk/embed/store）
-按 manager 线程池容量并行，图谱族（graph/graph_index）保持全 worker 串行。
+API 侧 submit 全部纯入队（queued 占位行），本 worker 用
+foundation.services.WorkerLoop 轮询领取——短任务按 manager 线程池容量并行，
+图谱族（graph/graph_index）保持全 worker 串行。
 SIGTERM 排水沿用既有语义：在跑任务标记重新排队（已抽取窗口命中 LLM 响应
 缓存，续跑近乎零成本）后强制退出。
+（阶段 3：load/chunk/embed/store 四类旧链任务已随 kb_pipeline_artifacts 退役。）
 
 供 ``python -m ingest``（见 __main__.py 瘦壳）与测试复用。
 """
@@ -24,7 +25,7 @@ GRAPH_SCHEDULER_LOCK_KEY = 94004
 POLL_INTERVAL = GRAPH_WORKER_POLL_INTERVAL
 
 # 短任务优先领取（保证端到端时延），图谱族其次（串行长任务）
-_CLAIM_ORDER = ("kb_dag", "kb_task", "load", "chunk", "embed", "store", "graph", "graph_index")
+_CLAIM_ORDER = ("kb_dag", "kb_task", "graph", "graph_index")
 
 logger = logging.getLogger("ingest")
 

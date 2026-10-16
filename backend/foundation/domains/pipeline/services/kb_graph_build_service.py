@@ -109,12 +109,10 @@ class KBGraphBuildService:
             self._set_graph_state(version, revision.id, "building")
         await self.session.commit()
 
-        # 执行：入队既有 graph 任务链（携带 build_id=operation.id 批次回填）
+        # 执行：入队既有 graph 任务链（携带 build_id=operation.id 批次回填）；
+        # file_ids 为 document_version_ids（_run_graph_sync 按版本 trace
+        # 的 chunk 产物解析切块文件，阶段 3 统一口径）
         if self.manager is not None:
-            # TODO(phase3): file_ids 语义已改为直接传 document_version_ids 列表
-            # （原 "dag-{vid}" 伪 ID 与 _run_graph_sync 按 kb_pipeline_artifacts
-            # artifact_id 的解析不匹配，属已知 bug）；_run_graph_sync 侧按
-            # document_version_ids 解析切块产物的对接在 Phase 3 图谱任务改造落地。
             job = self.manager.enqueue(
                 "graph",
                 {

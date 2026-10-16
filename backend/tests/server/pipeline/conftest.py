@@ -1,9 +1,6 @@
-"""pipeline 域行为测试基建：双引擎 sqlite（异步路由会话 + 同步登记表/任务表会话）。"""
+"""pipeline 域行为测试基建：双引擎 sqlite（异步路由会话 + 同步任务表会话）。"""
 
 from __future__ import annotations
-
-import json
-from pathlib import Path
 
 import pytest
 import pytest_asyncio
@@ -17,7 +14,6 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.domains.pipeline.models.collection_metadata import CollectionMetadata
-from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
 from foundation.domains.pipeline.models.pipeline_job import PipelineJob as JobRow
 from foundation.infra.database import get_session
 from server.bootstrap.errors import register_exception_handlers
@@ -43,7 +39,6 @@ def _bigint_sqlite(type_, compiler, **kw):
 
 _TABLES = [
     JobRow.__table__,
-    PipelineArtifact.__table__,
     VectorDatabase.__table__,
     CollectionMetadata.__table__,
 ]
@@ -132,7 +127,7 @@ def bound_kb(sync_db):
 
 @pytest.fixture
 def sync_db(monkeypatch, tmp_path):
-    """同步 sqlite（任务表 + 登记表 + 配置表）；get_sync_db 替换为会话工厂"""
+    """同步 sqlite（任务表 + 配置表）；get_sync_db 替换为会话工厂"""
     engine = create_engine(
         f"sqlite:///{tmp_path / 'pipeline.db'}",
         connect_args={"check_same_thread": False},
@@ -189,32 +184,3 @@ async def client(app):
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
-
-
-@pytest.fixture
-def manager(sync_db, monkeypatch):
-    """本地 PipelineJobManager 实例（不走全局单例）"""
-    from foundation.domains.pipeline.services.pipeline_job_manager import (
-        PipelineJobManager,
-    )
-
-    mgr = PipelineJobManager(max_workers=2)
-    # 注意：包 __init__ 的 `router as pipeline_job_router` 会遮蔽同名子模块属性，
-    # 必须从 sys.modules 取真实模块对象
-    import sys
-
-    job_router_module = sys.modules["server.routers.pipeline.pipeline_job_router"]
-    monkeypatch.setattr(job_router_module, "get_pipeline_job_manager", lambda: mgr)
-    yield mgr
-    mgr.shutdown()
-
-
-def write_artifact_file(
-    directory: Path, file_stem: str, rows: list[dict], metadata: dict
-) -> Path:
-    """写一个产物 JSONL（首行 metadata，其后数据行），返回文件路径"""
-    path = directory / f"{file_stem}.jsonl"
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(json.dumps({"type": "metadata", **metadata}, ensure_ascii=False) + "\n")
-        f.writelines(json.dumps({"type": "document", **row}, ensure_ascii=False) + "\n" for row in rows)
-    return path

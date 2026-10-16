@@ -1,8 +1,9 @@
-"""pipeline 资源行为测试：加工记录（含 SSE）、切块预览、集合与向量。
+"""pipeline 资源行为测试：切块预览、集合与向量。
 
 阶段 2 · 目录表退役：/loaders 与 /chunk/strategies 目录 CRUD 端点已删除
 （事实源改为 LoaderFactory / ChunkStrategyFactory 代码目录），仅保留
 POST /chunk/strategies/previews 的行为测试。
+阶段 3 · 产物登记退役：/pipeline/records 加工记录端点已删除。
 """
 
 from __future__ import annotations
@@ -12,130 +13,13 @@ from typing import ClassVar
 import pytest
 from pydantic import BaseModel
 
-from foundation.domains.pipeline.models.pipeline_artifact import PipelineArtifact
 from foundation.domains.pipeline.schemas.resp.collection_resp import (
     CollectionInfo,
     CollectionListResponse,
 )
 from foundation.domains.pipeline.schemas.resp.pagination_resp import PaginationInfo
-from tests.server.pipeline.conftest import write_artifact_file
 
 pytestmark = pytest.mark.asyncio
-
-# ─── 加工记录 ────────────────────────────────────────────────────────────────
-
-
-@pytest.fixture
-def seed_artifacts(sync_db, tmp_path):
-    """load(doc-1) + chunk(art-chunk-1, doc-1) + embed(art-embed-1) 登记行与产物文件"""
-    load_file = write_artifact_file(
-        tmp_path, "load-doc-1",
-        [{"id": "d1", "content": "hello"}, {"id": "d2", "content": "world"}],
-        {"id": "art-load-1", "doc_id": "doc-1"},
-    )
-    chunk_file = write_artifact_file(
-        tmp_path, "chunk-doc-1",
-        [{"id": "c1", "content": "hello chunk"}],
-        {"id": "art-chunk-1", "doc_id": "doc-1"},
-    )
-    sync_db.add(
-        PipelineArtifact(
-            stage="load", artifact_id="art-load-1", doc_id="doc-1",
-            doc_name="doc.txt", doc_category="txt", doc_size=100,
-            file_path=str(load_file), item_count=2, status="completed",
-        )
-    )
-    sync_db.add(
-        PipelineArtifact(
-            stage="chunk", artifact_id="art-chunk-1", doc_id="doc-1",
-            doc_name="doc.txt", doc_category="txt", doc_size=100,
-            file_path=str(chunk_file), item_count=1, status="completed",
-        )
-    )
-    sync_db.commit()
-    return {"load_file": load_file, "chunk_file": chunk_file}
-
-
-async def test_list_records_load_and_store(app, client, sync_db, seed_artifacts):
-    resp = await client.get("/api/v1/pipeline/records/load")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["total"] == 1
-    item = body["items"][0]
-    assert item["id"] == "art-load-1"
-    assert item["stage"] == "load"
-    assert item["status"] == "completed"
-    assert item["content_count"] == 2
-    assert item["file_name"] == "doc.txt"
-
-    # store 无登记行 → 空页
-    resp = await client.get("/api/v1/pipeline/records/store")
-    assert resp.status_code == 200
-    assert resp.json() == {"items": [], "total": 0, "page": 1, "size": 20}
-
-    # 未知阶段 → 404
-    resp = await client.get("/api/v1/pipeline/records/bogus")
-    assert resp.status_code == 404
-
-
-async def test_get_record_detail_and_404(app, client, seed_artifacts):
-    # load 阶段按 doc_id 定位（旧口径）
-    resp = await client.get("/api/v1/pipeline/records/load/doc-1")
-    assert resp.status_code == 200
-    assert resp.json()["id"] == "art-load-1"
-
-    # chunk 阶段按 artifact_id
-    resp = await client.get("/api/v1/pipeline/records/chunk/art-chunk-1")
-    assert resp.status_code == 200
-    assert resp.json()["content_count"] == 1
-
-    resp = await client.get("/api/v1/pipeline/records/chunk/nope")
-    assert resp.status_code == 404
-
-
-async def test_record_content_json_and_sse(app, client, seed_artifacts):
-    resp = await client.get("/api/v1/pipeline/records/load/doc-1/content")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["total"] == 2
-    assert {i["id"] for i in body["items"]} == {"d1", "d2"}
-
-    resp = await client.get(
-        "/api/v1/pipeline/records/load/doc-1/content",
-        headers={"Accept": "text/event-stream"},
-    )
-    assert resp.status_code == 200
-    assert resp.headers["content-type"].startswith("text/event-stream")
-    text = resp.text
-    assert "event: progress" in text
-    assert "event: delta" in text
-    assert "event: done" in text
-    assert "d1" in text
-
-    resp = await client.get("/api/v1/pipeline/records/load/ghost/content")
-    assert resp.status_code == 404
-
-
-async def test_delete_record_downstream_conflict_and_cascade(
-    app, client, seed_artifacts
-):
-    # load 删除存在下游 chunk → 409
-    resp = await client.delete("/api/v1/pipeline/records/load/doc-1")
-    assert resp.status_code == 409
-    # cascade → 204 且下游一并删除
-    resp = await client.delete(
-        "/api/v1/pipeline/records/load/doc-1", params={"cascade": "true"}
-    )
-    assert resp.status_code == 204
-    resp = await client.get("/api/v1/pipeline/records/chunk/art-chunk-1")
-    assert resp.status_code == 404
-    resp = await client.get("/api/v1/pipeline/records/load/doc-1")
-    assert resp.status_code == 404
-
-
-async def test_delete_record_missing_404(app, client, seed_artifacts):
-    resp = await client.delete("/api/v1/pipeline/records/embed/ghost")
-    assert resp.status_code == 404
 
 
 # ─── 切块预览（POST /chunk/strategies/previews；目录 CRUD 已随目录表退役）────

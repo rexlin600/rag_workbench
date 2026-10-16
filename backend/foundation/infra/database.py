@@ -95,7 +95,7 @@ _MIGRATION_INFO_ATTEMPTS = 2
 # 启动增量迁移涉及的表：init_db 每次启动先做列存在性预检，
 # 列已存在（绝大多数重启）时完全跳过对应 ALTER，避免 ACCESS EXCLUSIVE 锁排队
 _MIGRATION_TABLES = (
-    "eval_runs", "eval_run_items", "kb_pipeline_artifacts",
+    "eval_runs", "eval_run_items",
     "graph_schema_type", "sync_model_catalog",
     "knowledge_bases", "ai_file_storages",
 )
@@ -157,15 +157,6 @@ async def _load_column_guard(conn):
 async def _ensure_column(conn, guard, table: str, column: str, ddl: str) -> None:
     """列已存在时跳过 ALTER（等价于 ADD COLUMN IF NOT EXISTS，但不再拿排他锁）。"""
     if (table.lower(), column.lower()) in guard[0]:
-        return
-    from sqlalchemy import text
-
-    await conn.execute(text(ddl))
-
-
-async def _drop_not_null_if_needed(conn, guard, table: str, column: str, ddl: str) -> None:
-    """列已可空时跳过 DROP NOT NULL。"""
-    if (table.lower(), column.lower()) not in guard[1]:
         return
     from sqlalchemy import text
 
@@ -797,40 +788,8 @@ async def _init_schema(is_pg: bool) -> None:
                     logger.warning("[数据库] 补齐 graph_schema_type.display_config 失败 错误=%s", e)
                 # 登记表"进行中"行：status/job_id/error_message；doc_id/file_path 放宽可空
                 # （processing 占位行尚无产物文件与 doc_id，完成时回填）
-                try:
-                    await _ensure_column(conn, column_guard, "public.kb_pipeline_artifacts", "status",
-                                         "ALTER TABLE public.kb_pipeline_artifacts "
-                                         "ADD COLUMN IF NOT EXISTS status varchar(16) NOT NULL DEFAULT 'completed'")
-                    await _ensure_column(conn, column_guard, "public.kb_pipeline_artifacts", "job_id",
-                                         "ALTER TABLE public.kb_pipeline_artifacts "
-                                         "ADD COLUMN IF NOT EXISTS job_id varchar(36)")
-                    await _ensure_column(conn, column_guard, "public.kb_pipeline_artifacts", "error_message",
-                                         "ALTER TABLE public.kb_pipeline_artifacts "
-                                         "ADD COLUMN IF NOT EXISTS error_message text")
-                    await _drop_not_null_if_needed(conn, column_guard, "public.kb_pipeline_artifacts", "doc_id",
-                                                   "ALTER TABLE public.kb_pipeline_artifacts ALTER COLUMN doc_id DROP NOT NULL")
-                    await _drop_not_null_if_needed(conn, column_guard, "public.kb_pipeline_artifacts", "file_path",
-                                                   "ALTER TABLE public.kb_pipeline_artifacts ALTER COLUMN file_path DROP NOT NULL")
-                    await conn.execute(text(
-                        "CREATE INDEX IF NOT EXISTS idx_kb_pipeline_artifacts_status "
-                        "ON public.kb_pipeline_artifacts (status)"
-                    ))
-                    await conn.execute(text(
-                        "CREATE INDEX IF NOT EXISTS idx_kb_pipeline_artifacts_job_id "
-                        "ON public.kb_pipeline_artifacts (job_id)"
-                    ))
-                    # KB 归属列：知识库文档/分块精确计数的数据源（无归属的历史行为空，
-                    # 启动时按历史 store 任务回填，见 artifact_registry_service）
-                    await _ensure_column(conn, column_guard, "public.kb_pipeline_artifacts", "kb_id",
-                                         "ALTER TABLE public.kb_pipeline_artifacts "
-                                         "ADD COLUMN IF NOT EXISTS kb_id bigint")
-                    await conn.execute(text(
-                        "CREATE INDEX IF NOT EXISTS idx_kb_pipeline_artifacts_kb_id "
-                        "ON public.kb_pipeline_artifacts (kb_id)"
-                    ))
-                except Exception as e:
-                    degraded.append("产物登记表增量列")
-                    logger.warning("[数据库] 补齐产物登记表增量列失败 错误=%s", e)
+                # 阶段 3（产物登记退役）：kb_pipeline_artifacts 增量列守卫段已删除，
+                # 表本身进入 drop_dead_tables 清单。
 
                 # 补齐评测 prompt 模板快照列与默认数据种子
                 try:
@@ -953,7 +912,8 @@ async def _init_schema(is_pg: bool) -> None:
                         pass
                     degraded.append("RuntimeProfile 下线")
                     logger.warning("[数据库] RuntimeProfile 三表下线失败 错误=%s", e)
-                # 死表清理（数据模型精简报告 · 7 表压缩 + 阶段 2 目录表退役）：
+                # 死表清理（数据模型精简报告 · 7 表压缩 + 阶段 2 目录表退役 +
+                # 阶段 3 产物登记退役）：
                 # 直配六表收敛进 knowledge_base_configs、领域任务四表收敛进
                 # knowledge_operations、collections/stage_runs/artifacts/
                 # storage_objects/index_states 转宿主表 JSONB
@@ -961,7 +921,10 @@ async def _init_schema(is_pg: bool) -> None:
                 # gw_usage_ledger 为计量桩表（自迭代0 建表后从未产生任何行）；
                 # kb_document_loaders / kb_chunking_strategies 目录表退役——
                 # 目录事实源改为代码注册表（engine LoaderFactory /
-                # ChunkStrategyFactory 的 catalog），运行时数据无消费方，直接 DROP。
+                # ChunkStrategyFactory 的 catalog），运行时数据无消费方，直接 DROP；
+                # kb_pipeline_artifacts 产物登记表退役——中间产物元数据收敛为
+                # document_processing_attempts.trace JSONB 与 GRAPH_DIR 产物文件
+                # （studio_pipeline_artifacts 更名发生在同段之前，DROP 按新名命中）。
                 try:
                     await conn.execute(text("SAVEPOINT drop_dead_tables"))
                     for _dead in (
@@ -984,6 +947,7 @@ async def _init_schema(is_pg: bool) -> None:
                         "gw_usage_ledger",
                         "kb_document_loaders",
                         "kb_chunking_strategies",
+                        "kb_pipeline_artifacts",
                     ):
                         await conn.execute(
                             text(f"DROP TABLE IF EXISTS public.{_dead} CASCADE")

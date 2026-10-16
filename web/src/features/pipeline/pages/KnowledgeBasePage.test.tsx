@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Component as KnowledgeBasePageComponent } from '@/features/pipeline/pages/KnowledgeBasePage'
 
 vi.mock('@/api/generated/pipeline/pipeline', async () => {
-  const { makeDoc: doc, makeCollection: col } = await import(
+  const { makeCollection: col } = await import(
     '@/features/pipeline/test-support/fixtures'
   )
   const { pipelineApiMock: mock } = await import('@/features/pipeline/test-support/apiMocks')
@@ -34,12 +34,6 @@ vi.mock('@/api/generated/pipeline/pipeline', async () => {
         graph_runtime_name: '图谱构建',
       },
     ],
-    documents: {
-      items: [doc({ collection: 'kb_prod', chunk_count: 438, entity_count: 512 })],
-      total: 1,
-      page: 1,
-      size: 100,
-    },
     collections: {
       items: [col('kb_prod'), col('rag-papers')],
       total: 2,
@@ -121,28 +115,16 @@ describe('KnowledgeBasePage · 态 1 逻辑知识库卡片网格', () => {
   })
 })
 
-describe('KnowledgeBasePage · 态 2 库内文档表', () => {
-  it('渲染生命周期 tabs + 文档表格（R5 徽章/指标/操作）+ 任务表；:id 为 ref_key（provider::db::collection）', () => {
+describe('KnowledgeBasePage · 态 2 旧直链引导（阶段 3 旧链下线）', () => {
+  it(':id 旧 ref_key 直链不再渲染文档表，改为引导回知识库列表', () => {
     renderPage('/pipeline/libraries/' + encodeURIComponent('::default::kb_prod'))
-    expect(screen.getByRole('heading', { name: 'kb_prod' })).toBeInTheDocument()
-    // 生命周期 tab（全部/…/失败/已完成）
-    for (const label of ['全部', '已解析', '已切块', '已嵌入', '已索引', '已构建图谱', '失败', '已完成']) {
-      expect(screen.getByRole('button', { name: new RegExp(label) })).toBeInTheDocument()
-    }
-    // 文档行（到达态徽章 + 指标列 + collection + 操作）
-    expect(screen.getAllByText('GraphRAG技术白皮书.pdf').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText('438').length).toBeGreaterThanOrEqual(2)
-    expect(screen.getAllByText('kb_prod').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByRole('link', { name: /链路分析/ })[0]).toHaveAttribute(
-      'href',
-      '/pipeline/documents/12/trace',
-    )
-    expect(screen.getAllByRole('link', { name: /详情/ })[0]).toHaveAttribute(
-      'href',
-      '/pipeline/documents/12#tab=overview',
-    )
-    // 任务表卡（心跳/进度/重试/取消）
-    expect(screen.getByText('处理任务')).toBeInTheDocument()
+    expect(
+      screen.getByText('文档管理已迁移至知识库工作台'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /返回知识库列表/ })).toBeInTheDocument()
+    // 旧链 UI 不存在
+    expect(screen.queryByText('处理任务')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /链路分析/ })).not.toBeInTheDocument()
   })
 })
 
@@ -166,7 +148,6 @@ describe('KnowledgeBasePage · 加载失败态', () => {
   afterEach(async () => {
     const pipeline = await import('@/api/generated/pipeline/pipeline')
     vi.mocked(pipeline.useListKnowledgeBases).mockReset()
-    vi.mocked(pipeline.useListPipelineDocuments).mockReset()
   })
 
   it('态 1：逻辑知识库查询失败 → 错误提示 + 重试按钮，而非空态', async () => {
@@ -177,18 +158,6 @@ describe('KnowledgeBasePage · 加载失败态', () => {
     expect(screen.getByText('知识库列表加载失败')).toBeInTheDocument()
     expect(screen.getByText(/运行时服务/)).toBeInTheDocument()
     expect(screen.queryByText('暂无逻辑知识库')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /重试/ }))
-    expect(err.refetch).toHaveBeenCalledTimes(1)
-  })
-
-  it('态 2：文档列表查询失败 → 错误提示 + 重试按钮，而非「暂无文档」空态', async () => {
-    const pipeline = await import('@/api/generated/pipeline/pipeline')
-    const err = errorQuery('向量数据库服务不可用: connection refused')
-    vi.mocked(pipeline.useListPipelineDocuments).mockReturnValue(err.query as never)
-    renderPage('/pipeline/libraries/' + encodeURIComponent('::default::kb_prod'))
-    expect(screen.getByText('文档列表加载失败')).toBeInTheDocument()
-    expect(screen.getByText(/connection refused/)).toBeInTheDocument()
-    expect(screen.queryByText('暂无文档')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /重试/ }))
     expect(err.refetch).toHaveBeenCalledTimes(1)
   })

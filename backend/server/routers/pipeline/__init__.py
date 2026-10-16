@@ -3,6 +3,10 @@
 由协调者挂载到 ``/api/v1``；行为来源 ``server/routers_legacy/pipeline/``。
 阶段 2（目录表退役）：loader_router 整文件删除，chunk_strategy_router
 仅保留 POST /chunk/strategies/previews。
+阶段 3（产物登记退役）：record_router / document_view_router /
+file_upload_router / pipeline_job_router 随 kb_pipeline_artifacts 与
+旧链 load/chunk/embed/store 任务下线——文档加工统一走
+``/knowledge-bases/{kb_id}`` 直配链（上传 / 文档 / 任务 / 图谱批次）。
 """
 
 from fastapi import APIRouter
@@ -22,19 +26,11 @@ from server.routers.pipeline.kb_document_router import (
 from server.routers.pipeline.kb_domain_task_router import (
     router as kb_domain_task_router,
 )
-from server.routers.pipeline.document_view_router import router as document_view_router
-from server.routers.pipeline.file_upload_router import router as file_upload_router
-from server.routers.pipeline.pipeline_job_router import router as pipeline_job_router
-from server.routers.pipeline.record_router import router as record_router
 from server.routers.pipeline.vector_collection_router import (
     router as vector_collection_router,
 )
 
 router = APIRouter()
-router.include_router(pipeline_job_router)
-router.include_router(file_upload_router)
-router.include_router(document_view_router)
-router.include_router(record_router)
 router.include_router(chunk_strategy_router)
 router.include_router(vector_collection_router)
 router.include_router(kb_config_router)

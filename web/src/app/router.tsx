@@ -17,7 +17,9 @@ const routeFallback = (
   </div>
 )
 
-/** 22 条路由（方案 A §2/§3）：懒加载域级 chunk + 错误边界包裹。 */
+/** 20 条路由（方案 A §2/§3）：懒加载域级 chunk + 错误边界包裹。
+ * 阶段 3（产物登记退役）：/pipeline/documents/:id 与 /pipeline/documents/:id/trace
+ * 两条旧链路由删除（文档加工统一走 /pipeline/kb/:id 工作台）。 */
 export const router = createBrowserRouter([
   {
     path: '/',
@@ -50,8 +52,6 @@ export const router = createBrowserRouter([
       { path: 'pipeline/libraries', lazy: () => import('@/features/pipeline/pages/KnowledgeBasePage') },
       { path: 'pipeline/libraries/:id', lazy: () => import('@/features/pipeline/pages/KnowledgeBasePage') },
       { path: 'pipeline/kb/:id', lazy: () => import('@/features/pipeline/pages/KnowledgeBaseWorkbenchPage') },
-      { path: 'pipeline/documents/:id', lazy: () => import('@/features/pipeline/pages/DocumentDetailPage') },
-      { path: 'pipeline/documents/:id/trace', lazy: () => import('@/features/pipeline/pages/RunsPage') },
       { path: 'graph/explore', lazy: () => import('@/features/graph/pages/GraphExplorePage') },
       { path: 'graph/schema/:libraryId', lazy: () => import('@/features/graph/pages/GraphExplorePage') },
       { path: 'eval/runs', lazy: () => import('@/features/evaluation/pages/RunsPage') },

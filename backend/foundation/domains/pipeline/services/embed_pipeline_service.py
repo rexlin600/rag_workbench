@@ -299,14 +299,6 @@ class EmbeddingDocumentService:
             item_type="document"
         )
 
-        from foundation.domains.pipeline.services.artifact_registry_service import (
-            register_artifact_safely,
-        )
-        register_artifact_safely(
-            db, "embed", result_metadata.model_dump(), output_path,
-            upstream_artifact_id=upstream_artifact_id,
-        )
-
         return {
             "success": True,
             "file_path": str(output_path),
@@ -595,14 +587,6 @@ class EmbeddingDocumentService:
             metadata=result_metadata.model_dump(),
             items_generator=(item for item in embedded_items),
             item_type="document",
-        )
-
-        from foundation.domains.pipeline.services.artifact_registry_service import (
-            register_artifact_safely,
-        )
-        register_artifact_safely(
-            db, "embed", result_metadata.model_dump(), output_path,
-            upstream_artifact_id=upstream_artifact_id,
         )
 
         yield {

@@ -206,11 +206,6 @@ class LoadDocumentService:
             item_type="document"
         )
 
-        from foundation.domains.pipeline.services.artifact_registry_service import (
-            register_artifact_safely,
-        )
-        register_artifact_safely(db, "load", result_metadata.model_dump(), output_path)
-
         return {
             "success": True,
             "file_path": str(output_path),
@@ -388,11 +383,6 @@ class LoadDocumentService:
             load_duration = round(end_time - start_time, 2)
 
             result_metadata.loading.loading_duration = load_duration
-
-            from foundation.domains.pipeline.services.artifact_registry_service import (
-                register_artifact_safely,
-            )
-            register_artifact_safely(db, "load", result_metadata.model_dump(), output_path)
 
             done_event = json.dumps({
                 "type": "done",

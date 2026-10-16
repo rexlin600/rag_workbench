@@ -36,7 +36,9 @@ def _draft_ops() -> dict:
 
 
 def test_draft_pipeline_op_count():
-    assert len(_draft_ops()) == 39
+    # 阶段 3（产物登记退役）：/pipeline/{jobs,files,documents,records} 旧链
+    # 端点（9 操作）下线，39 → 30
+    assert len(_draft_ops()) == 30
 
 
 def test_all_pipeline_operations_present(pipeline_spec):
