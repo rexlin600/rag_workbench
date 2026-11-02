@@ -14,7 +14,6 @@ OPENAPI_TAGS = [
     {"name": "graph", "description": "图谱：实体/关系/子图/词表/构建状态/清理（15 操作）"},
     {"name": "qa", "description": "问答：主链（SSE 五事件）/会话/模版/配置/编排（17 操作）"},
     {"name": "eval", "description": "评测：数据集/任务（13 操作）"},
-    {"name": "system", "description": "系统监控：中间件/服务拓扑/事件流（3 操作）"},
 ]
 
 OPENAPI_DESCRIPTION = """

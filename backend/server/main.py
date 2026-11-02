@@ -1,4 +1,4 @@
-"""RAG Workbench 服务入口（监听端口见 .env 的 PORT，默认 8080）。
+"""RAG Workbench 服务入口（监听端口见 .env 的 PORT，默认 18080）。
 
 薄壳：装配全部在 ``server.bootstrap.app_factory.create_app``。
 支持 ``uvicorn server.main:app``（start-local.sh）与直接 ``python server/main.py``；

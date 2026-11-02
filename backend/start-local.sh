@@ -19,7 +19,7 @@ BACKEND_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # backend/
 REPO_DIR="$(cd "$BACKEND_DIR/.." && pwd)"                     # 仓库根
 ROOT_DIR="$BACKEND_DIR"
 INSTALL_SH="$ROOT_DIR/scripts/install.sh"
-DEFAULT_BACKEND_PORT=8080
+DEFAULT_BACKEND_PORT=18080
 
 export FORCE_COLOR="${FORCE_COLOR:-1}"
 export LOG_COLOR="${LOG_COLOR:-1}"

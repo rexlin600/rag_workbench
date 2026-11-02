@@ -33,8 +33,9 @@ GATEWAY_GRPC_PORT = int(os.getenv("GATEWAY_GRPC_PORT", "50051"))
 # ─── LLM 超时 / 重试（engine transport 与网关共用的缺省口径）────────────────
 
 LLM_CONNECT_TIMEOUT_SECONDS = float(os.getenv("LLM_CONNECT_TIMEOUT_SECONDS", "10"))
-LLM_REQUEST_TIMEOUT_SECONDS = float(os.getenv("LLM_REQUEST_TIMEOUT_SECONDS", "60"))
-LLM_MAX_RETRIES = int(os.getenv("LLM_MAX_RETRIES", "2"))
+# 单次请求 90s：实测 judge 长尾 61s，须留足余量
+LLM_REQUEST_TIMEOUT_SECONDS = float(os.getenv("LLM_REQUEST_TIMEOUT_SECONDS", "90"))
+LLM_MAX_RETRIES = int(os.getenv("LLM_MAX_RETRIES", "1"))
 
 # ─── 全局 LLM 供应商限流开关（false 时 rate_limit 直接放行）──────────────────
 

@@ -61,7 +61,7 @@ EVAL_DB_POOL_TIMEOUT = int(os.getenv("EVAL_DB_POOL_TIMEOUT", "60"))
 
 # ─── 评测 HTTP 客户端（eval_runner → core 回打）────────────────────────────
 
-EVAL_CORE_BASE_URL = os.getenv("EVAL_CORE_BASE_URL", "http://127.0.0.1:8080")
+EVAL_CORE_BASE_URL = os.getenv("EVAL_CORE_BASE_URL", "http://127.0.0.1:18080")
 EVAL_QA_HTTP_TIMEOUT = float(os.getenv("EVAL_QA_HTTP_TIMEOUT", "500"))
 EVAL_EXECUTION_MODE = (os.getenv("EVAL__EXECUTION") or "http").strip().lower()
 

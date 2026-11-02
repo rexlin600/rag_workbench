@@ -81,7 +81,7 @@ async def require_prompt_template(
     session: AsyncSession,
     *,
     template_id: int | None,
-    expected_type: int,
+    expected_type: int | None,
     scene_name: str,
 ) -> PromptTemplateRuntime:
     if template_id is None:
@@ -96,11 +96,13 @@ async def require_prompt_template(
         raise PromptTemplateConfigurationError(
             f"{scene_name}提示词模板不存在、已禁用或已删除：{template_id}"
         )
-    validate_prompt_template_contract(
-        template,
-        expected_type=expected_type,
-        scene_name=scene_name,
-    )
+    # expected_type 为空（自定义任务类型）时仅要求模板存在且启用，不强制类型匹配
+    if expected_type is not None:
+        validate_prompt_template_contract(
+            template,
+            expected_type=expected_type,
+            scene_name=scene_name,
+        )
     return _runtime_snapshot(template)
 
 

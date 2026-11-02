@@ -454,8 +454,8 @@ async def test_preset_resolution_and_model_override(
     assert request.retrieval_overrides["retrieval_mode"] == "graph"
     assert request.retrieval_overrides["enable_parent_context"] is True
     assert request.retrieval_mode == "graph"
-    assert request.agent_intent_config["prompt_template_id"] == 2
-    assert request.agent_planner_config["max_query_chars"] == 1200
+    assert request.preset_intent_config["prompt_template_id"] == 2
+    assert request.preset_planner_config["max_query_chars"] == 1200
 
 
 # ── 停止语义（服务级直测：断开 / 取消 → canceled 持久化） ────────────────────

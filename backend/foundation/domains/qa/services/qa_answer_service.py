@@ -494,8 +494,8 @@ def build_document_request(
         llm_parameters=llm_parameters,
         retrieval_mode=(target.retrieval_overrides or {}).get("retrieval_mode"),
         retrieval_overrides=target.retrieval_overrides or None,
-        agent_intent_config=target.intent_config or None,
-        agent_planner_config=target.planner_config or None,
+        preset_intent_config=target.intent_config or None,
+        preset_planner_config=target.planner_config or None,
         force_rag=payload.force_rag,
         eval_mode=bool(payload.retrieval_snapshot),
     )

@@ -12,7 +12,6 @@ from typing import Any
 from fastapi import APIRouter, Depends, Path, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from foundation.domains.ai_config.models.llm_task import TASK_TYPES
 from foundation.domains.ai_config.services.llm_task_crud_service import (
     LLMTaskCRUDService,
     LLMTaskDuplicateTypeError,
@@ -50,7 +49,11 @@ class LlmTaskCreateReq(LlmTaskBaseReq):
     """创建请求；task_type 每类型仅一条，重复创建返回 409。"""
 
     task_type: str = Field(
-        max_length=32, description="任务类型：prompt_optimize / eval / graph_extract"
+        max_length=32,
+        description=(
+            "任务类型 key：内建 prompt_optimize / eval / graph_extract，"
+            "或自定义小写字母数字下划线（同类型唯一，重复创建 409）"
+        ),
     )
 
 
@@ -92,7 +95,7 @@ def _view(task) -> LlmTaskView:
 )
 async def list_llm_tasks(
     task_type: str | None = Query(
-        default=None, description=f"按任务类型过滤（{'/'.join(TASK_TYPES)}）"
+        default=None, description="按任务类型 key 过滤"
     ),
     paging: PaginationParams = Depends(pagination_deps(list(_TASK_SORT_FIELDS))),
     session=Depends(get_session),

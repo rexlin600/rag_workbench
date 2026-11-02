@@ -1,4 +1,4 @@
-"""RAG Agent 预设：意图识别、检索规划、召回策略与知识库能力约束。"""
+"""问答预设：意图识别、检索规划、召回策略与知识库能力约束。"""
 
 from datetime import datetime
 from typing import Any, Literal
@@ -12,7 +12,7 @@ RetrievalModeLiteral = Literal[
 
 
 class PresetIntentConfig(BaseModel):
-    """Agent 预设的意图识别节。"""
+    """问答预设的意图识别节。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -22,7 +22,7 @@ class PresetIntentConfig(BaseModel):
 
 
 class PresetPlannerConfig(BaseModel):
-    """Agent 预设的检索规划节。"""
+    """问答预设的检索规划节。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -35,7 +35,7 @@ class PresetPlannerConfig(BaseModel):
     @model_validator(mode="after")
     def _require_enabled(self) -> "PresetPlannerConfig":
         if not self.enabled:
-            raise PydanticCustomError("planner_required", "Agent 预设必须启用检索规划")
+            raise PydanticCustomError("planner_required", "问答预设必须启用检索规划")
         return self
 
 
@@ -71,7 +71,7 @@ class PresetKBFilter(BaseModel):
 
 
 class PresetRetrievalConfig(BaseModel):
-    """Agent 预设检索节；未展示的既有 RetrievalConfig 高级字段原样保留。"""
+    """问答预设检索节；未展示的既有 RetrievalConfig 高级字段原样保留。"""
 
     model_config = ConfigDict(extra="allow")
 
@@ -109,7 +109,7 @@ class PresetContextConfig(BaseModel):
 
 
 class Preset(BaseModel):
-    """RAG Agent 预设（在线问答全链路配置）。"""
+    """问答预设（在线问答全链路配置）。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -145,7 +145,7 @@ class Preset(BaseModel):
 
 
 class PresetCreate(BaseModel):
-    """创建 RAG Agent 预设。"""
+    """创建问答预设。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -160,7 +160,7 @@ class PresetCreate(BaseModel):
 
 
 class PresetUpdate(BaseModel):
-    """全量更新 RAG Agent 预设。"""
+    """全量更新问答预设。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -175,7 +175,7 @@ class PresetUpdate(BaseModel):
 
 
 class PresetPatch(BaseModel):
-    """部分更新 Agent 预设（含默认预设切换）。"""
+    """部分更新问答预设（含默认预设切换）。"""
 
     model_config = ConfigDict(extra="forbid")
 

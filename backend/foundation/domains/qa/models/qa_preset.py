@@ -1,6 +1,7 @@
 """问答模版表 qa_presets（R2 迭代：模版独立存储，脱离 qa_configs.answer_llm_config JSONB）。
 
-- is_system：系统预置模版（迁移种子生成），不可编辑、不可删除（服务层 409）
+- is_system：历史系统预置行（已不再种子生成），名称不可改、不可删除（服务层 409）；
+  仅作旧数据兼容保留
 - is_current：全局唯一当前模版（同事务内互斥切换）
 - kb_filter：知识库能力约束——预设不钦定
   具体知识库，只约束可搭配库的能力位（any_of/all_of/none_of；空 = 任意库）
@@ -23,7 +24,7 @@ from sqlmodel import Column, Field, SQLModel
 
 
 class QaPreset(SQLModel, table=True):
-    """RAG Agent 预设（一行定义一次在线问答的理解、规划、检索与上下文策略）。"""
+    """问答预设（一行定义一次在线问答的理解、规划、检索与上下文策略）。"""
 
     __tablename__ = "qa_presets"
 
@@ -77,7 +78,7 @@ class QaPreset(SQLModel, table=True):
     schema_version: int = Field(
         default=1,
         sa_column=Column(Integer, nullable=False, default=1, server_default="1"),
-        description="Agent 预设结构版本",
+        description="问答预设结构版本",
     )
     revision: int = Field(
         default=1,

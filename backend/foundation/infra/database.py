@@ -236,6 +236,13 @@ async def _ensure_standard_table_contract(conn, guard) -> None:
             f"ALTER TABLE {qualified_table} ADD COLUMN IF NOT EXISTS "
             "deleted_flag boolean NOT NULL DEFAULT false",
         )
+        # 自定义任务类型改造：移除历史三类白名单 CHECK（幂等）
+        if table_name.endswith("ai_llm_tasks"):
+            await conn.execute(text(
+                "ALTER TABLE public.ai_llm_tasks "
+                "DROP CONSTRAINT IF EXISTS ck_llm_task_type"
+            ))
+
         if (table_name.lower(), "id") not in guard[0]:
             # IF NOT EXISTS 兜底：列守卫在 create_all 之前加载，同事务新建的
             # 表不在守卫里，裸 ALTER 会撞 DuplicateColumn（首部署即现）。
@@ -458,11 +465,11 @@ async def _ensure_default_qa_config(conn) -> bool:
     return bool(result.rowcount)
 
 
-async def _backfill_agent_preset_stages(conn) -> None:
-    """把历史预设升级为完整 RAG Agent 预设。
+async def _backfill_preset_stages(conn) -> None:
+    """把历史预设升级为完整问答预设。
 
     意图/规划仅在新列为空时从旧全局配置回填；检索数量同时收敛到
-    Agent 预设的最低质量基线（初召回 >= 20，最终上下文 >= 10）。
+    问答预设的最低质量基线（初召回 >= 20，最终上下文 >= 10）。
     """
     from sqlalchemy import text
 
@@ -624,12 +631,15 @@ async def _init_schema(is_pg: bool) -> None:
                         "r.indexname, tgt); END IF; "
                         "END LOOP; END $$"
                     ))
-                    # 兼容性视图：为更名的队列创建 kb_job_queue 兼容视图，避免旧进程/未重启 worker / 滚动部署期间报 UndefinedTable
+                    # 兼容视图退役：表名与代码实体一一对应，不保留旧名别名；
+                    # 历史版本创建的 kb_job_queue 视图在此清理（只命中视图——
+                    # 同名旧表已由上方更名段转为 knowledge_job_queue）
                     await conn.execute(text(
                         "DO $$ BEGIN "
-                        "IF to_regclass('public.knowledge_job_queue') IS NOT NULL "
-                        "AND to_regclass('public.kb_job_queue') IS NULL THEN "
-                        "EXECUTE 'CREATE OR REPLACE VIEW public.kb_job_queue AS SELECT * FROM public.knowledge_job_queue'; "
+                        "IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                        "WHERE n.nspname = 'public' AND c.relname = 'kb_job_queue' "
+                        "AND c.relkind IN ('v', 'm')) THEN "
+                        "EXECUTE 'DROP VIEW public.kb_job_queue'; "
                         "END IF; END $$"
                     ))
                     await conn.execute(text("RELEASE SAVEPOINT studio_rename"))
@@ -868,6 +878,24 @@ async def _init_schema(is_pg: bool) -> None:
                         pass
                     degraded.append("RuntimeProfile 下线")
                     logger.warning("[数据库] RuntimeProfile 三表下线失败 错误=%s", e)
+                # 宿主表 JSONB 收敛列（阶段 3 产物登记退役 + 阶段 4 集合登记退役）：
+                # create_all 不给已有表加列，存量库需幂等补齐——对象位置/索引事实/
+                # 中间产物 Trace/物理集合清单分别收敛进 document_versions.
+                # storage_locations/index_states、document_processing_attempts.trace、
+                # knowledge_index_revisions.collection_manifest（旧登记表见下方死表
+                # 清理，宿主列必须先于 DROP 就位）。
+                try:
+                    await _ensure_column(conn, column_guard, "public.document_versions", "storage_locations",
+                                         "ALTER TABLE public.document_versions ADD COLUMN IF NOT EXISTS storage_locations json NOT NULL DEFAULT '[]'::json")
+                    await _ensure_column(conn, column_guard, "public.document_versions", "index_states",
+                                         "ALTER TABLE public.document_versions ADD COLUMN IF NOT EXISTS index_states json NOT NULL DEFAULT '{}'::json")
+                    await _ensure_column(conn, column_guard, "public.document_processing_attempts", "trace",
+                                         "ALTER TABLE public.document_processing_attempts ADD COLUMN IF NOT EXISTS trace json NOT NULL DEFAULT '[]'::json")
+                    await _ensure_column(conn, column_guard, "public.knowledge_index_revisions", "collection_manifest",
+                                         "ALTER TABLE public.knowledge_index_revisions ADD COLUMN IF NOT EXISTS collection_manifest json NOT NULL DEFAULT '[]'::json")
+                except Exception as e:
+                    degraded.append("宿主表 JSONB 收敛列")
+                    logger.warning("[数据库] 补齐宿主表 JSONB 收敛列失败 错误=%s", e)
                 # 死表清理（数据模型精简报告 · 7 表压缩 + 阶段 2 目录表退役 +
                 # 阶段 3 产物登记退役 + 阶段 4 集合登记退役）：
                 # 直配六表收敛进 knowledge_base_configs、领域任务四表收敛进
@@ -935,7 +963,8 @@ async def _init_schema(is_pg: bool) -> None:
                         ins_res = await conn.execute(text("""
                             INSERT INTO public.ai_prompt_templates (
                                 template_code, template_name, template_type, language, version,
-                                system_prompt, user_prompt_template, variables, description, is_enabled
+                                system_prompt, user_prompt_template, variables, description, is_enabled,
+                                deleted_flag
                             ) VALUES (
                                 'ragas_context_precision_v1',
                                 'RAGAS上下文精确率评测',
@@ -946,7 +975,8 @@ async def _init_schema(is_pg: bool) -> None:
                                 E'question:\\n{{question}}\\n\\ncontext:\\n{{context}}\\n\\nanswer:\\n{{answer}}',
                                 '{"question": "用户当前问题", "context": "待评估的检索切块", "answer": "参考答案（Ground Truth）"}'::jsonb,
                                 'RAGAS 评测裁判提示词：评估检索上下文对于推导参考答案是否有用（支持多要点部分覆盖判定）',
-                                true
+                                true,
+                                false
                             ) RETURNING id
                         """))
                         ins_row = ins_res.fetchone()
@@ -976,12 +1006,14 @@ async def _init_schema(is_pg: bool) -> None:
                             text("""
                                 INSERT INTO public.ai_prompt_templates (
                                     template_code, template_name, template_type, language, version,
-                                    system_prompt, user_prompt_template, variables, description, is_enabled
+                                    system_prompt, user_prompt_template, variables, description, is_enabled,
+                                    deleted_flag
                                 ) VALUES (
                                     'graph_extract_v1', '图谱抽取（实体与关系）', 19, 1, 'v1.0',
                                     :system_prompt, :user_prompt, CAST(:variables AS jsonb),
                                     '图谱构建窗口抽取提示词：按类型词表（含说明/示例）抽取实体与关系，输出严格 JSON',
-                                    true
+                                    true,
+                                    false
                                 ) RETURNING id
                             """),
                             {
@@ -1004,10 +1036,9 @@ async def _init_schema(is_pg: bool) -> None:
                     degraded.append("图谱种子")
                     logger.warning("[数据库] 初始化图谱抽取提示词种子或补齐绑定失败 错误=%s", e)
 
-                # 系统 RAG Agent 预设种子（表 qa_presets）。
-                # 预设口径：不钦定具体知识库，只带 kb_filter 能力约束——
-                # 初始无知识库时种子依然成立，建库后自动适配。
-                # 注意：JSON 字面量含 ":10" 会被 text() 误判绑定参数，用 exec_driver_sql 直通
+                # 问答预设表结构迁移（表 qa_presets）。
+                # 内置系统预设已下线：不再种子任何预设场景（预设列表初始为空，需用户自建）；
+                # 预设口径：不钦定具体知识库，只带 kb_filter 能力约束。
                 try:
                     await _ensure_column(
                         conn, column_guard, "public.qa_presets", "intent_config",
@@ -1029,53 +1060,6 @@ async def _init_schema(is_pg: bool) -> None:
                         "ALTER TABLE public.qa_presets ADD COLUMN IF NOT EXISTS "
                         "revision integer NOT NULL DEFAULT 1",
                     )
-                    await conn.exec_driver_sql("""
-                        INSERT INTO public.qa_presets
-                            (name, description, enabled, is_current, is_system,
-                             kb_filter, retrieval_config, context_config, deleted_flag, schema_version)
-                        SELECT * FROM (VALUES
-                            ('通用问答', '日常知识问答默认模版：hybrid 混合检索，精度与召回均衡；要求知识库已启用混合索引', true, true, true,
-                             '{"all_of":["hybrid"]}'::jsonb,
-                             '{"retrieve_n":30,"top_k":20,"similarity_threshold":0.3,"retrieval_mode":"hybrid","enable_rerank":true,"rerank_top_n":30}'::jsonb,
-                             '{"enable_parent_context":true,"inject_parent_content":true,"parent_inject_mode":"window","parent_window_tokens":600,"parent_max_tokens":8000}'::jsonb,
-                             false, 2),
-                            ('幻觉敏感', '对抗性与桥接类问题推荐：mix 全路径检索，图证据抗幻觉（新闻/事实类语料定论）；要求知识库已构建图谱', true, false, true,
-                             '{"all_of":["graph"]}'::jsonb,
-                             '{"retrieve_n":30,"top_k":20,"similarity_threshold":0.3,"retrieval_mode":"mix","enable_rerank":true,"rerank_top_n":30}'::jsonb,
-                             '{"enable_parent_context":true,"inject_parent_content":true,"parent_inject_mode":"window","parent_window_tokens":600,"parent_max_tokens":8000}'::jsonb,
-                             false, 2),
-                            ('快速问答', '低延迟优先：vector 稠密直检，关闭重排；任意知识库可用', true, false, true,
-                             NULL,
-                             '{"retrieve_n":30,"top_k":20,"similarity_threshold":0.3,"retrieval_mode":"vector","enable_rerank":false}'::jsonb,
-                             '{"enable_parent_context":false,"inject_parent_content":true,"parent_inject_mode":"window","parent_window_tokens":600,"parent_max_tokens":8000}'::jsonb,
-                             false, 2)
-                        ) AS seed(name, description, enabled, is_current, is_system,
-                                  kb_filter, retrieval_config, context_config, deleted_flag, schema_version)
-                        WHERE NOT EXISTS (
-                            SELECT 1 FROM public.qa_presets WHERE is_system = true
-                        )
-                    """)
-                    # 恰好一个当前模版：无任何 is_current 时回退到「通用问答」系统模版
-                    await conn.execute(text("""
-                        UPDATE public.qa_presets SET is_current = true
-                        WHERE is_system = true AND name = '通用问答'
-                          AND NOT EXISTS (SELECT 1 FROM public.qa_presets WHERE is_current = true)
-                    """))
-                    # R5 召回默认值收敛（一次性，schema_version 守卫避免覆盖用户后续调整）：
-                    # 系统预设统一 TopN 20 · 阈值 0.3 · 候选 TopK 30；开重排的行补 rerank_top_n=30
-                    # 满足 top_k ≤ rerank_top_n ≤ retrieve_n。JSON 字面量含冒号，须走 exec_driver_sql。
-                    await conn.exec_driver_sql("""
-                        UPDATE public.qa_presets
-                        SET retrieval_config = CASE
-                                WHEN COALESCE((retrieval_config->>'enable_rerank')::boolean, false)
-                                THEN jsonb_set(
-                                    retrieval_config || '{"top_k":20,"retrieve_n":30,"similarity_threshold":0.3}'::jsonb,
-                                    '{rerank_top_n}', '30'::jsonb, true)
-                                ELSE retrieval_config || '{"top_k":20,"retrieve_n":30,"similarity_threshold":0.3}'::jsonb
-                            END,
-                            schema_version = 2
-                        WHERE is_system = true AND schema_version < 2
-                    """)
                     # 一次性列收敛：knowledge_bases（具体绑定，已废弃）→ kb_filter（能力约束）
                     await conn.execute(text(
                         "ALTER TABLE public.qa_presets DROP COLUMN IF EXISTS knowledge_bases"
@@ -1083,18 +1067,18 @@ async def _init_schema(is_pg: bool) -> None:
                     await conn.execute(text(
                         "ALTER TABLE public.qa_presets ADD COLUMN IF NOT EXISTS kb_filter jsonb"
                     ))
-                    # 存量系统预设按名回填能力约束（种子 NOT EXISTS 只管首次；此处幂等按 NULL 判定）
-                    await conn.execute(text("""
-                        UPDATE public.qa_presets SET kb_filter = '{"all_of":["hybrid"]}'::jsonb
-                        WHERE is_system = true AND name = '通用问答' AND kb_filter IS NULL
+                    # 内置系统预设下线：软删除历史种子行（幂等，无需版本戳；用户自建预设不受影响）。
+                    cleanup = await conn.execute(text("""
+                        UPDATE public.qa_presets
+                        SET deleted_flag = true, is_current = false
+                        WHERE is_system = true AND deleted_flag = false
                     """))
-                    await conn.execute(text("""
-                        UPDATE public.qa_presets SET kb_filter = '{"all_of":["graph"]}'::jsonb
-                        WHERE is_system = true AND name = '幻觉敏感' AND kb_filter IS NULL
-                    """))
+                    removed = int(getattr(cleanup, "rowcount", 0) or 0)
+                    if removed > 0:
+                        logger.info("[数据库] 已下线内置问答预设 %d 个", removed)
                 except Exception as e:
-                    degraded.append("系统问答模版种子")
-                    logger.warning("[数据库] 初始化系统问答模版种子失败 错误=%s", e)
+                    degraded.append("问答预设表结构迁移")
+                    logger.warning("[数据库] 问答预设表结构迁移/内置预设清理失败 错误=%s", e)
 
                 # M2a/M2d（v2）：模型配置表凭据列——model_key / protocol / credential_id。
                 # 新表（目录三表、凭据、厂商档案、图库连接、用量台账、会话/消息）由 create_all 建表。
@@ -1306,8 +1290,8 @@ async def _init_schema(is_pg: bool) -> None:
                     try:
                         if await _ensure_default_qa_config(conn):
                             logger.info("[数据库] 已恢复问答编排默认配置")
-                        await _backfill_agent_preset_stages(conn)
-                        logger.info("[数据库] 已补齐 RAG Agent 预设的意图/规划节")
+                        await _backfill_preset_stages(conn)
+                        logger.info("[数据库] 已补齐问答预设的意图/规划节")
                     except Exception as e:  # noqa: BLE001 - 单个自愈段失败不得阻断启动
                         degraded.append("问答默认配置恢复")
                         logger.warning("[数据库] 恢复问答编排默认配置失败 错误=%s", e)

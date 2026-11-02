@@ -1,4 +1,4 @@
-"""Agent 预设路由：在线问答策略 CRUD 与默认预设切换。"""
+"""问答预设路由：在线问答策略 CRUD 与默认预设切换。"""
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,7 +21,7 @@ def _preset_view(item: dict) -> Preset:
 
 router = APIRouter(prefix="/qa", tags=["qa"])
 
-_404 = {"404": {"description": "Agent 预设不存在"}}
+_404 = {"404": {"description": "问答预设不存在"}}
 _422 = {"422": {"description": "校验失败"}}
 
 
@@ -29,7 +29,7 @@ _422 = {"422": {"description": "校验失败"}}
     "/presets",
     response_model=list[Preset],
     operation_id="listPresets",
-    summary="Agent 预设列表",
+    summary="问答预设列表",
     description="非分页：一次性返回全量（沿袭现 /qa/config/presets 只读全量口径）。",
     responses=_422,
 )
@@ -42,7 +42,7 @@ async def list_presets(db: AsyncSession = Depends(get_session)) -> list[dict]:
     "/presets",
     response_model=Preset,
     operation_id="createPreset",
-    summary="创建 Agent 预设",
+    summary="创建问答预设",
     responses=_422,
 )
 async def create_preset(
@@ -56,7 +56,7 @@ async def create_preset(
     "/presets/{id}",
     response_model=Preset,
     operation_id="getPreset",
-    summary="Agent 预设详情",
+    summary="问答预设详情",
     responses={**_404, **_422},
 )
 async def get_preset(id: int, db: AsyncSession = Depends(get_session)) -> dict:
@@ -68,7 +68,7 @@ async def get_preset(id: int, db: AsyncSession = Depends(get_session)) -> dict:
     "/presets/{id}",
     response_model=Preset,
     operation_id="updatePreset",
-    summary="全量更新 Agent 预设",
+    summary="全量更新问答预设",
     responses={**_404, **_422},
 )
 async def update_preset(
@@ -82,7 +82,7 @@ async def update_preset(
     "/presets/{id}",
     response_model=Preset,
     operation_id="patchPreset",
-    summary="部分更新 Agent 预设",
+    summary="部分更新问答预设",
     description="is_current=true 表示设为默认预设；原默认项在同一事务内自动回退。",
     responses={**_404, **_422},
 )
@@ -97,7 +97,7 @@ async def patch_preset(
     "/presets/{id}",
     status_code=204,
     operation_id="deletePreset",
-    summary="删除 Agent 预设（删除默认项时自动回退系统默认）",
+    summary="删除问答预设（删除默认项后无默认预设，回落系统默认配置）",
     responses={**_404, **_422},
 )
 async def delete_preset(id: int, db: AsyncSession = Depends(get_session)) -> None:

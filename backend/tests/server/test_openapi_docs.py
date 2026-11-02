@@ -54,8 +54,7 @@ def test_openapi_schema_uses_scalar_metadata():
         assert _CHINESE.search(tag["description"]), tag
 
     assert "/api/health" in schema["paths"]
-    # 六域目标契约表面（132 操作，docs/frontend-redesign/api/openapi-draft.json）
+    # 五域目标契约表面（166 操作，docs/frontend-redesign/api/openapi-draft.json）
     assert "/api/v1/llm/configs" in schema["paths"]
     assert "/api/v1/qa/answers" in schema["paths"]
     assert "/api/v1/eval/runs" in schema["paths"]
-    assert "/api/v1/system/middleware" in schema["paths"]

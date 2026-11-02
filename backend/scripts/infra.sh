@@ -106,7 +106,7 @@ export_compose_env() {
     export MINIO_ACCESS_KEY="$(read_env_var MINIO_ACCESS_KEY minioadmin)"
     export MINIO_SECRET_KEY="$(read_env_var MINIO_SECRET_KEY minioadmin)"
     export MINIO_CONSOLE_PORT="$(read_env_var MINIO_CONSOLE_PORT 9001)"
-    export ATTU_PORT="$(read_env_var ATTU_PORT 8005)"
+    export ATTU_PORT="$(read_env_var ATTU_PORT 18005)"
 }
 
 check_port_conflict() {
@@ -318,7 +318,7 @@ print_summary() {
     printf " %-14s | %-20s | %-16s | %-20s\n" \
         "Milvus" "localhost:19530" "默认无凭据" "Metrics: http://localhost:9091"
     printf " %-14s | %-20s | %-16s | %-20s\n" \
-        "MinIO (Milvus)" "localhost:9000 (s3)" "${MINIO_ACCESS_KEY} / ***" "http://localhost:${MINIO_CONSOLE_PORT}"
+        "MinIO (Milvus)" "容器内 :9000 (s3)" "${MINIO_ACCESS_KEY} / ***" "http://localhost:${MINIO_CONSOLE_PORT}"
     printf " %-14s | %-20s | %-16s | %-20s\n" \
         "Attu (Milvus)" "localhost:${ATTU_PORT}" "-" "http://localhost:${ATTU_PORT}"
     echo -e "${BOLD}─────────────────────────────────────────────────────────────────────────────${NC}"

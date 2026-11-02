@@ -25,11 +25,11 @@ DROP TABLE IF EXISTS
     public.eval_sets,
     public.graph_llm_cache,
     public.graph_schema_type,
+    public.knowledge_job_queue,
     public.knowledge_base_configs,
     public.knowledge_bases,
     public.knowledge_documents,
     public.knowledge_index_revisions,
-    public.knowledge_job_queue,
     public.knowledge_operations,
     public.qa_chat_messages,
     public.qa_chat_sessions,
@@ -219,7 +219,6 @@ CREATE TABLE public.ai_llm_tasks (
     deleted_flag boolean NOT NULL,
     created_by character varying(64),
     updated_by character varying(64),
-    CONSTRAINT ck_llm_task_type CHECK (((task_type)::text = ANY ((ARRAY['prompt_optimize'::character varying, 'eval'::character varying, 'graph_extract'::character varying])::text[])))
 );
 
 CREATE SEQUENCE public.ai_llm_tasks_id_seq
@@ -420,6 +419,7 @@ CREATE TABLE public.document_processing_attempts (
     resource_snapshot json NOT NULL,
     fencing_token uuid NOT NULL,
     error json,
+    trace json DEFAULT '[]'::json NOT NULL,
     queued_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     started_at timestamp without time zone,
     finished_at timestamp without time zone,
@@ -449,6 +449,8 @@ CREATE TABLE public.document_versions (
     bytes bigint NOT NULL,
     source_etag character varying(512),
     process_overrides json DEFAULT '{}'::json NOT NULL,
+    storage_locations json DEFAULT '[]'::json NOT NULL,
+    index_states json DEFAULT '{}'::json NOT NULL,
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     original_filename character varying(512),
     file_extension character varying(32),
@@ -660,6 +662,24 @@ CREATE SEQUENCE public.graph_schema_type_id_seq
 
 ALTER SEQUENCE public.graph_schema_type_id_seq OWNED BY public.graph_schema_type.id;
 
+CREATE TABLE public.knowledge_job_queue (
+    id character varying(36) NOT NULL,
+    job_type character varying(16) NOT NULL,
+    label character varying(255),
+    params jsonb,
+    status character varying(16) NOT NULL,
+    progress jsonb,
+    result jsonb,
+    error text,
+    owner_id character varying(64),
+    heartbeat_at timestamp without time zone,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    created_by character varying(64),
+    updated_by character varying(64),
+    deleted_flag boolean DEFAULT false NOT NULL
+);
+
 CREATE TABLE public.knowledge_base_configs (
     id bigint NOT NULL,
     knowledge_base_id bigint NOT NULL,
@@ -779,6 +799,7 @@ CREATE TABLE public.knowledge_index_revisions (
     processing_config_snapshot json NOT NULL,
     index_config_snapshot json NOT NULL,
     media_config_snapshot json DEFAULT '{}'::json NOT NULL,
+    collection_manifest json DEFAULT '[]'::json NOT NULL,
     compatibility_fingerprint character varying(64) NOT NULL,
     coverage json DEFAULT '{}'::json NOT NULL,
     validation_result json DEFAULT '{}'::json NOT NULL,
@@ -801,24 +822,6 @@ CREATE SEQUENCE public.knowledge_index_revisions_id_seq
     CACHE 1;
 
 ALTER SEQUENCE public.knowledge_index_revisions_id_seq OWNED BY public.knowledge_index_revisions.id;
-
-CREATE TABLE public.knowledge_job_queue (
-    id character varying(36) NOT NULL,
-    job_type character varying(16) NOT NULL,
-    label character varying(255),
-    params jsonb,
-    status character varying(16) NOT NULL,
-    progress jsonb,
-    result jsonb,
-    error text,
-    owner_id character varying(64),
-    heartbeat_at timestamp without time zone,
-    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    created_by character varying(64),
-    updated_by character varying(64),
-    deleted_flag boolean DEFAULT false NOT NULL
-);
 
 CREATE TABLE public.knowledge_operations (
     id bigint NOT NULL,

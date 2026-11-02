@@ -19,7 +19,6 @@ from sqlalchemy import (
     TIMESTAMP,
     BigInteger,
     Boolean,
-    CheckConstraint,
     ForeignKey,
     Index,
     Integer,
@@ -31,9 +30,27 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, Field, SQLModel
 
+# 内建三类任务（消费方按 task_type 精确读取；自定义任务类型不受此限）
 TASK_TYPES = ("prompt_optimize", "eval", "graph_extract")
 
-# 任务类型 → 后端强校验的提示词模板类型（与消费方 require_prompt_template 对齐）
+# 内建任务类型目录：label 与默认描述（前端新建任务时自动带入，可编辑）
+TASK_TYPE_CATALOG: dict[str, dict[str, str]] = {
+    "prompt_optimize": {
+        "label": "提示词优化",
+        "description": "模板库提示词的智能改写，按目标类型优化 system / user 提示词并校验变量占位符。",
+    },
+    "eval": {
+        "label": "评测 LLM",
+        "description": "评测任务的 RAGAS Judge，按评分准则对答案与引用逐项打分并快照进评测运行。",
+    },
+    "graph_extract": {
+        "label": "抽取 LLM",
+        "description": "图谱构建窗口抽取实体与关系（schema 白名单 + 严格 JSON 契约）。",
+    },
+}
+
+# 内建类型 → 后端强校验的提示词模板类型（与消费方 require_prompt_template 对齐）；
+# 自定义任务类型不在映射内：仅校验模板存在且启用，不强制模板类型匹配
 TASK_PROMPT_TEMPLATE_TYPES: dict[str, int] = {
     "eval": 20,
     "graph_extract": 19,
@@ -46,11 +63,9 @@ class LLMTask(SQLModel, table=True):
 
     __tablename__ = "ai_llm_tasks"
     __table_args__ = (
-        CheckConstraint(
-            "task_type IN ('prompt_optimize','eval','graph_extract')",
-            name="ck_llm_task_type",
-        ),
         # 类型唯一（软删不占坑）：同 task_type 未删除行至多一条
+        # （历史 CHECK 白名单 ck_llm_task_type 已随自定义任务类型能力移除，
+        #  重启迁移会对其执行 DROP CONSTRAINT IF EXISTS 兜底）
         Index(
             "ux_llm_task_type_active",
             "task_type",
@@ -72,7 +87,7 @@ class LLMTask(SQLModel, table=True):
     task_type: str = Field(
         max_length=32,
         sa_column=Column(String(32), nullable=False, index=True),
-        description="任务类型：prompt_optimize-提示词优化 / eval-评测 LLM / graph_extract-图谱抽取",
+        description="任务类型 key：内建 prompt_optimize / eval / graph_extract，或自定义小写字母数字下划线（同类型唯一）",
     )
     name: str = Field(
         max_length=200,

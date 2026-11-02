@@ -12,7 +12,7 @@ PE_PAYLOAD = {
     "engine_type": "mineru",
     "engine_name": "mineru-自建",
     "display_name": "MinerU 自建部署",
-    "base_url": "http://127.0.0.1:8888",
+    "base_url": "http://127.0.0.1:18888",
     "parameters": {"timeout_seconds": 120},
 }
 

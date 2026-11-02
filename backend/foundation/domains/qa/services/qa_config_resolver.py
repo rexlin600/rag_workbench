@@ -322,10 +322,10 @@ class QAConfigResolver(BaseService):
         intent_config: dict[str, Any] | None,
         planner_config: dict[str, Any] | None,
     ) -> ResolvedQAConfig:
-        """在全局兼容配置上叠加所选 Agent 预设的意图与规划节。
+        """在全局兼容配置上叠加所选问答预设的意图与规划节。
 
         返回新的 dataclass，不修改 ``resolve_active`` 的模块级 TTL 缓存对象。
-        旧调用未传 Agent 配置时仍使用全局值。
+        旧调用未传预设配置时仍使用全局值。
         """
         resolved = await self.resolve_active()
         if not intent_config and not planner_config:
@@ -349,7 +349,7 @@ class QAConfigResolver(BaseService):
             self.session,
             template_id=intent_dto.prompt_template_id,
             expected_type=12,
-            scene_name="Agent 预设·意图识别",
+            scene_name="问答预设·意图识别",
         )
 
         rewrite_llm = resolved.rewrite_llm
@@ -360,7 +360,7 @@ class QAConfigResolver(BaseService):
                 self.session,
                 template_id=planner_dto.prompt_template_id,
                 expected_type=2,
-                scene_name="Agent 预设·检索规划",
+                scene_name="问答预设·检索规划",
             )
 
         return replace(

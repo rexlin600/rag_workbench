@@ -130,7 +130,7 @@ async def test_set_llm_config_status(client):
 
 
 async def test_disable_llm_config_blocked_by_business_reference(client, db_session):
-    """被问答默认配置 / Agent 预设 / 任务模型引用的模型禁用 → 409 + detail.references 全量占用位置。"""
+    """被问答默认配置 / 问答预设 / 任务模型引用的模型禁用 → 409 + detail.references 全量占用位置。"""
     from foundation.domains.ai_config.models.llm_task import LLMTask
     from foundation.domains.qa.models.qa_config_defaults import QAConfigDefaults
     from foundation.domains.qa.models.qa_preset import QaPreset
@@ -183,8 +183,8 @@ async def test_disable_llm_config_blocked_by_business_reference(client, db_sessi
         "问答默认配置 · 应答 LLM",
         "问答默认配置 · 意图识别 LLM",
         "问答默认配置 · 查询重写 LLM",
-        "Agent 预设「客服Bot」 · 意图识别 LLM",
-        "Agent 预设「客服Bot」 · 检索规划 LLM",
+        "问答预设「客服Bot」 · 意图识别 LLM",
+        "问答预设「客服Bot」 · 检索规划 LLM",
         "任务模型 · 评测 LLM",
     }
     assert all(r["target"] for r in refs)

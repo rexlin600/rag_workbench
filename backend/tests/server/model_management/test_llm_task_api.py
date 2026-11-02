@@ -90,13 +90,30 @@ async def test_create_duplicate_task_type_conflict(client, db_session):
     assert second.json()["code"] == "conflict"
 
 
-async def test_create_invalid_task_type(client, db_session):
+async def test_create_custom_task_type(client, db_session):
+    """自定义任务类型（放开白名单后）：不强制模板类型匹配，创建成功并带默认描述回退。"""
+    llm_id = await _seed_llm(db_session)
+    tpl_id = await _seed_template(db_session, 20)  # 自定义类型不校验模板类型
+    resp = await client.post(
+        "/llm-tasks",
+        json=_payload(llm_id, tpl_id, task_type="summarize") | {"description": None},
+    )
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["task_type"] == "summarize"
+
+    # 重复创建同类 → 409（唯一约束对自定义类型同样生效）
+    second = await client.post("/llm-tasks", json=_payload(llm_id, tpl_id, task_type="summarize"))
+    assert second.status_code == 409
+
+
+async def test_create_invalid_task_type_key(client, db_session):
     llm_id = await _seed_llm(db_session)
     tpl_id = await _seed_template(db_session, 20)
     resp = await client.post(
-        "/llm-tasks", json=_payload(llm_id, tpl_id, task_type="summarize")
+        "/llm-tasks", json=_payload(llm_id, tpl_id, task_type="Summarize-1")
     )
-    # String(32) + pydantic 不做枚举白名单：落服务层 ValueError → 422 invalid_request
+    # key 规范：小写字母开头，仅小写字母/数字/下划线 → 422 invalid_request
     assert resp.status_code == 422
     assert resp.json()["code"] == "invalid_request"
 

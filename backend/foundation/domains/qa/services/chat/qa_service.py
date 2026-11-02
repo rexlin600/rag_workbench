@@ -757,8 +757,8 @@ class DocumentQAService:
         # retrieval_overrides（评测按 run 快照）按字段覆盖，快照另锁库身份。
         await recorder.start("resolve_config", "正在加载问答编排")
         resolved = await QAConfigResolver(self.session).resolve_for_agent(
-            getattr(request, "agent_intent_config", None),
-            getattr(request, "agent_planner_config", None),
+            getattr(request, "preset_intent_config", None),
+            getattr(request, "preset_planner_config", None),
         )
         retrieval_config = resolved.retrieval_config
         # 合并发生在 TTL 缓存之后：浅拷贝 resolved 再替换顶层字段，

@@ -99,8 +99,8 @@ async def test_vector_params_milvus_host_port_and_tls():
 
 async def test_vector_params_tencent_maps_password_to_api_key():
     """basic 凭据的 password 在腾讯向量库语义上即 api key。"""
-    params = _params("tencent_vectordb", "http://10.0.0.8:8080", username="root", password="key=today")
-    assert params["addr"] == "http://10.0.0.8:8080"
+    params = _params("tencent_vectordb", "http://10.0.0.8:18080", username="root", password="key=today")
+    assert params["addr"] == "http://10.0.0.8:18080"
     assert params["username"] == "root"
     assert params["api_key"] == "key=today"
 

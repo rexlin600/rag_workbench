@@ -91,14 +91,14 @@ class DocumentQARequest(BaseModel):
         description="检索编排按字段覆盖（评测按 run 快照传入；字段同 RetrievalConfig，优先于实时编排）。"
             "force_rag=true 时自适应路由同时被禁用，意图恒为 rag",
     )
-    agent_intent_config: dict[str, Any] | None = Field(
+    preset_intent_config: dict[str, Any] | None = Field(
         None,
-        description="内部运行时字段：所选 Agent 预设的意图识别节",
+        description="内部运行时字段：所选问答预设的意图识别节",
         exclude=True,
     )
-    agent_planner_config: dict[str, Any] | None = Field(
+    preset_planner_config: dict[str, Any] | None = Field(
         None,
-        description="内部运行时字段：所选 Agent 预设的检索规划节",
+        description="内部运行时字段：所选问答预设的检索规划节",
         exclude=True,
     )
     retrieval_mode: RetrievalMode | None = Field(

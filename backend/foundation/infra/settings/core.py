@@ -31,7 +31,7 @@ def _split_env_list(value: str) -> list[str]:
 
 # 服务器配置（PORT / FRONTEND_PORT 以 .env 为准；下方为未配置时的默认值）
 HOST = os.getenv("HOST", "0.0.0.0")
-PORT = int(os.getenv("PORT", "8080"))
+PORT = int(os.getenv("PORT", "18080"))
 FRONTEND_PORT = os.getenv("FRONTEND_PORT", "9999")
 
 CORS_ORIGINS: list[str] = _split_env_list(
@@ -45,42 +45,20 @@ CORS_ORIGINS: list[str] = _split_env_list(
 API_V1_PREFIX = "/api/v1"
 
 # JWT 与路径白名单：本期鉴权边界为受信网络/前置网关（J1 未定稿），服务端未
-# 装配鉴权中间件——三项保留变量缺失时告警并用内置默认，不再阻断启动。
+# 装配鉴权中间件——保留常量契约，缺失时用内置默认，完整清单见 docs/env-reference.md。
 # 鉴权契约定稿后恢复硬校验。
-_jwt_secret = os.getenv("JWT_SECRET_KEY")
-if not _jwt_secret:
-    import warnings as _warnings
-
-    _warnings.warn(
-        "JWT_SECRET_KEY 未设置：本期鉴权未启用（受信网络口径），使用内置默认值；"
-        "鉴权契约定稿后该项恢复必填",
-        stacklevel=2,
-    )
-    _jwt_secret = "insecure-default-jwt-secret-key"
-JWT_SECRET_KEY: str = _jwt_secret
+JWT_SECRET_KEY: str = os.getenv("JWT_SECRET_KEY") or "insecure-default-jwt-secret-key"
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "120"))
 JWT_REFRESH_THRESHOLD_MINUTES = int(os.getenv("JWT_REFRESH_THRESHOLD_MINUTES", "5"))
 JWT_ISSUER = "foundation"
 
-_auth_exempt_raw = os.getenv("AUTH_EXEMPT_PATHS")
-_role_user_whitelist_raw = os.getenv("ROLE_USER_API_WHITELIST")
-
-if not _auth_exempt_raw or not _role_user_whitelist_raw:
-    import warnings as _warnings
-
-    _warnings.warn(
-        "AUTH_EXEMPT_PATHS / ROLE_USER_API_WHITELIST 未设置：本期鉴权未启用"
-        "（受信网络口径），使用内置默认白名单；鉴权契约定稿后恢复必填",
-        stacklevel=2,
-    )
-    _auth_exempt_raw = _auth_exempt_raw or (
-        "/health,/docs,/openapi.json,/api/health"
-    )
-    _role_user_whitelist_raw = _role_user_whitelist_raw or "/api/v1"
-
-AUTH_EXEMPT_PATHS = _split_env_list(_auth_exempt_raw)
-ROLE_USER_API_WHITELIST = _split_env_list(_role_user_whitelist_raw)
+AUTH_EXEMPT_PATHS = _split_env_list(
+    os.getenv("AUTH_EXEMPT_PATHS") or "/health,/docs,/openapi.json,/api/health"
+)
+ROLE_USER_API_WHITELIST = _split_env_list(
+    os.getenv("ROLE_USER_API_WHITELIST") or "/api/v1"
+)
 
 APP_NAME = "RAG Workbench"
 APP_VERSION = "1.0.0"

@@ -9,7 +9,7 @@
 用法::
 
     # 先启动 server：cd backend && .venv/bin/python -m uvicorn server.main:app --port 8080
-    backend/.venv/bin/python backend/scripts/bench_api.py [--base-url http://127.0.0.1:8080]
+    backend/.venv/bin/python backend/scripts/bench_api.py [--base-url http://127.0.0.1:18080]
         [--concurrency 20] [--rounds 200] [--p99-ms 200]
 """
 
@@ -23,7 +23,7 @@ import time
 
 import httpx
 
-# 常规接口样本（六域各取代表性只读端点；分页小页避免大响应干扰）
+# 常规接口样本（五域各取代表性只读端点；分页小页避免大响应干扰）
 ENDPOINTS = [
     ("GET", "/api/v1/llm/configs?page=1&size=10", "模型配置列表"),
     ("GET", "/api/v1/models?page=1&size=10", "模型目录列表"),
@@ -35,7 +35,6 @@ ENDPOINTS = [
     ("GET", "/api/v1/qa/presets?page=1&size=10", "问答模版列表"),
     ("GET", "/api/v1/eval/runs?page=1&size=10", "评测任务列表"),
     ("GET", "/api/v1/eval/sets?page=1&size=10", "评测集列表"),
-    ("GET", "/api/v1/system/middleware", "中间件状态"),
     ("GET", "/api/health", "探活"),
 ]
 
@@ -84,7 +83,7 @@ async def bench_one(
 
 async def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--base-url", default="http://127.0.0.1:8080")
+    parser.add_argument("--base-url", default="http://127.0.0.1:18080")
     parser.add_argument("--concurrency", type=int, default=20)
     parser.add_argument("--rounds", type=int, default=200)
     parser.add_argument("--p99-ms", type=float, default=200.0)

@@ -5,7 +5,7 @@ LLM 配置在业务侧的引用位置：
   查询重写四类场景（JSONB 内嵌 llm_config_id）；
 - ai_llm_tasks（任务模型 · 未删除行）：评测 / 图谱抽取 / 提示词优化三类任务
   场景（阶段 6a 起独立实体，替代原 fast_llm_config 三分区）；
-- qa_presets（RAG Agent 预设 · 未删除行）：意图识别 / 检索规划两节。
+- qa_presets（问答预设 · 未删除行）：意图识别 / 检索规划两节。
 
 禁用被引用模型 → 路由层 409（conflict），``detail.references`` 携带全部占用位置；
 前端弹窗列出，业务侧全部替换后才允许禁用。评测运行（eval_runs）为历史快照档案，
@@ -91,7 +91,7 @@ async def list_llm_config_references(session: AsyncSession, config_id: int) -> l
         if _dig(row.planner_config, "llm_config_id") == config_id:
             scenes.append("检索规划 LLM")
         for scene in scenes:
-            refs.append({"scene": f"Agent 预设「{row.name}」 · {scene}", "target": row.name})
+            refs.append({"scene": f"问答预设「{row.name}」 · {scene}", "target": row.name})
 
     # 任务模型表（ai_llm_tasks）：eval / graph_extract / prompt_optimize 三类任务行
     task_rows = (

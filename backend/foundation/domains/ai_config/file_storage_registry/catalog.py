@@ -59,7 +59,7 @@ def _registry_types() -> list[dict[str, Any]]:
             "runtime_ready": True,
             "description": "MinIO / S3 兼容对象存储（自建文档/图片桶的常用选择）。",
             "connection_fields": [
-                _field("endpoint", required=True, default="http://127.0.0.1:9000",
+                _field("endpoint", required=True, default="http://127.0.0.1:19000",
                        description="服务接入点地址"),
                 _field("bucket", required=True, description="桶名"),
                 _field("access_key", required=False, sensitive=True,

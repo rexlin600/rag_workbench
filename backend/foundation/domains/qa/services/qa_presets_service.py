@@ -1,13 +1,14 @@
-"""G5 问答模版服务（R2：持久化于独立表 qa_presets，脱离 qa_configs JSONB）。
+"""G5 问答预设服务（R2：持久化于独立表 qa_presets，脱离 qa_configs JSONB）。
 
 存储口径：
-- 模版行即全量四节配置（基本信息 / 检索 retrieval_config / 上下文 context_config /
+- 预设行即全量四节配置（基本信息 / 检索 retrieval_config / 上下文 context_config /
   知识库能力过滤 kb_filter）；预设不钦定具体知识库，只约束可搭配库的能力位。
-- ``is_system=true`` 的系统预置模版（迁移种子）配置可编辑（R3 放开）：
-  说明 / 启用 / 检索 / 上下文 / 知识库过滤均可改；仅名称不可改（422 invalid_request）、
-  不可删除（DELETE → 409 system_preset_readonly）。
-- 全局只允许一个 ``is_current``，切换与删除在同一事务内完成；删除当前模版后
-  is_current 回退系统模版「通用问答」。
+- 内置系统预设已下线：不再种子任何内置场景，预设列表初始为空、由用户自行创建。
+  历史遗留的 ``is_system=true`` 行仍保持保护语义（R3 放开配置编辑）：说明 / 启用 /
+  检索 / 上下文 / 知识库过滤均可改；仅名称不可改（422 invalid_request）、
+  不可删除（DELETE → 409 system_preset_readonly）。该字段仅作旧数据兼容保留。
+- 全局只允许一个 ``is_current``，切换与删除在同一事务内完成；删除当前预设后
+  不自动回退任何预设（不复活系统预设），问答主链回落系统默认配置。
 - 旧 JSONB 兼容：qa_configs.answer_llm_config.presets 里运行时写入的历史
   用户模版在首次访问时幂等迁移到表（按 name 判重），迁移完清空该 JSONB 键。
 """
@@ -48,9 +49,6 @@ PRESETS_JSON_KEY = "presets"
 
 # 读旧行时的检索节默认值来源（RetrievalConfig 默认即系统默认口径）
 _DEFAULT_RETRIEVAL = RetrievalConfig()
-
-# 系统模版名（迁移种子）；删除当前模版后 is_current 回退到该行
-FALLBACK_SYSTEM_PRESET_NAME = "通用问答"
 
 
 def _default_retrieval_dict() -> dict[str, Any]:
@@ -124,7 +122,7 @@ def _utcnow() -> datetime:
 
 
 class QaPresetsService(BaseService):
-    """问答模版 CRUD（独立表驱动 + 系统模版保护 + 唯一当前模版约束）。"""
+    """问答预设 CRUD（独立表驱动 + 历史系统行保护 + 唯一当前预设约束）。"""
 
     def __init__(self, session: AsyncSession):
         super().__init__(session)
@@ -224,13 +222,13 @@ class QaPresetsService(BaseService):
             "created_at": created_at,
         }
 
-    async def _validate_agent_sections(
+    async def _validate_preset_sections(
         self,
         *,
         intent: PresetIntentConfig | None,
         planner: PresetPlannerConfig | None,
     ) -> None:
-        """校验 Agent 阶段引用：模型必须启用，提示词类型必须与阶段匹配。"""
+        """校验预设阶段引用：模型必须启用，提示词类型必须与阶段匹配。"""
         from foundation.domains.ai_config.services.llm_config_service import (
             LLMConfigService,
         )
@@ -274,21 +272,21 @@ class QaPresetsService(BaseService):
                 PresetRetrievalConfig.model_validate(raw_retrieval)
             except ValidationError as exc:
                 raise QaInvalidRequestError(
-                    f"Agent 预设「{name}」检索节配置不合法",
+                    f"问答预设「{name}」检索节配置不合法",
                     detail=exc.errors(include_url=False),
                 ) from exc
             extras = {key for key in raw_retrieval if key not in PresetRetrievalConfig.model_fields}
             illegal = extras - legal_keys
             if illegal:
                 raise QaInvalidRequestError(
-                    f"Agent 预设「{name}」检索节含 RetrievalConfig 不支持的字段: {sorted(illegal)}"
+                    f"问答预设「{name}」检索节含 RetrievalConfig 不支持的字段: {sorted(illegal)}"
                 )
         if context is not None:
             try:
                 PresetContextConfig.model_validate(context or {})
             except ValidationError as exc:
                 raise QaInvalidRequestError(
-                    f"Agent 预设「{name}」上下文节配置不合法",
+                    f"问答预设「{name}」上下文节配置不合法",
                     detail=exc.errors(include_url=False),
                 ) from exc
         if kb_filter is not None:
@@ -296,7 +294,7 @@ class QaPresetsService(BaseService):
                 PresetKBFilter.model_validate(kb_filter)
             except ValidationError as exc:
                 raise QaInvalidRequestError(
-                    f"Agent 预设「{name}」知识库能力过滤配置不合法",
+                    f"问答预设「{name}」知识库能力过滤配置不合法",
                     detail=exc.errors(include_url=False),
                 ) from exc
         return kb_filter
@@ -308,7 +306,7 @@ class QaPresetsService(BaseService):
     async def resolve_effective_preset(
         self, preset_id: int | None
     ) -> dict[str, Any] | None:
-        """按 ID 或当前模版解析（问答主链用）；无模版时返回 None（系统默认）。"""
+        """按 ID 或当前模版解析（问答主链用）；当前模版须启用，否则返回 None（系统默认）。"""
         await self._ensure_migrated()
         if preset_id is not None:
             row = await self._find_row(preset_id)
@@ -319,7 +317,7 @@ class QaPresetsService(BaseService):
             return self._row_view(row)
         stmt = (
             self.filter_not_deleted(select(QaPreset), QaPreset)
-            .where(QaPreset.is_current.is_(True))
+            .where(QaPreset.is_current.is_(True), QaPreset.enabled.is_(True))
             .limit(1)
         )
         row = (await self.session.execute(stmt)).scalar_one_or_none()
@@ -355,7 +353,7 @@ class QaPresetsService(BaseService):
 
     async def create_preset(self, payload: PresetCreate) -> dict[str, Any]:
         await self._ensure_migrated()
-        await self._validate_agent_sections(
+        await self._validate_preset_sections(
             intent=payload.intent_config,
             planner=payload.planner_config,
         )
@@ -397,7 +395,7 @@ class QaPresetsService(BaseService):
         await self._ensure_migrated()
         row = await self._require_row(preset_id)
         self._assert_name_immutable_for_system(row, payload.name)
-        await self._validate_agent_sections(
+        await self._validate_preset_sections(
             intent=payload.intent_config,
             planner=payload.planner_config,
         )
@@ -434,7 +432,7 @@ class QaPresetsService(BaseService):
         if payload.enabled is not None:
             row.enabled = payload.enabled
         if payload.intent_config is not None or payload.planner_config is not None:
-            await self._validate_agent_sections(
+            await self._validate_preset_sections(
                 intent=payload.intent_config,
                 planner=payload.planner_config,
             )
@@ -484,23 +482,10 @@ class QaPresetsService(BaseService):
         return self._row_view(row)
 
     async def delete_preset(self, preset_id: int) -> None:
-        """删除模版；删除 is_current 行后 is_current 回退到系统模版「通用问答」。"""
+        """删除预设；删除当前预设后不自动回退任何预设（问答主链回落系统默认配置）。"""
         await self._ensure_migrated()
         row = await self._require_row(preset_id)
         self._assert_not_system(row, "删除")
-        was_current = bool(row.is_current)
         row.deleted_flag = True
         row.is_current = False
-        if was_current:
-            stmt = (
-                self.filter_not_deleted(select(QaPreset), QaPreset)
-                .where(
-                    QaPreset.is_system.is_(True),
-                    QaPreset.name == FALLBACK_SYSTEM_PRESET_NAME,
-                )
-                .limit(1)
-            )
-            fallback = (await self.session.execute(stmt)).scalar_one_or_none()
-            if fallback is not None and not fallback.deleted_flag:
-                fallback.is_current = True
         await self.session.commit()

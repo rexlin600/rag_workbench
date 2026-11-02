@@ -1,15 +1,19 @@
-"""任务模型 CRUD 服务（ai_llm_tasks，阶段 6a：三任务场景独立实体化）。
+"""任务模型 CRUD 服务（ai_llm_tasks）。
 
-每 task_type（prompt_optimize / eval / graph_extract）仅一条未删除记录：
-新增时类型已存在 → ``LLMTaskDuplicateTypeError``（路由层转 409 conflict）；
-编辑即全量覆盖（task_type 不可改）。删除/停用后消费方（评测 Judge、图谱
-抽取、提示词优化）按「未配置」语义回退。
+每 task_type 仅一条未删除记录：新增时类型已存在 →
+``LLMTaskDuplicateTypeError``（路由层转 409 conflict）；编辑即全量覆盖
+（task_type 不可改）。删除/停用后消费方（评测 Judge、图谱抽取、提示词
+优化及自定义任务）按「未配置」语义回退。
 
-引用校验：LLM 配置须存在且启用；提示词模板经 required_prompt_template_service
-强校验存在 + 启用 + 类型匹配（eval→20 / graph_extract→19 / prompt_optimize→14）。
+任务类型开放为自定义 key（``^[a-z][a-z0-9_]{0,31}$``），内建三类
+（prompt_optimize / eval / graph_extract）带默认名称与描述（见
+``TASK_TYPE_CATALOG``）且创建时未提供则自动带入；模板引用校验仅对
+内建三类强制类型匹配（eval→20 / graph_extract→19 / prompt_optimize→14），
+自定义任务只校验模板存在且启用。
 """
 
 import logging
+import re
 from typing import Any
 
 from sqlalchemy import select
@@ -18,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from foundation.domains.ai_config.models.llm_config import LLMConfig
 from foundation.domains.ai_config.models.llm_task import (
     TASK_PROMPT_TEMPLATE_TYPES,
-    TASK_TYPES,
+    TASK_TYPE_CATALOG,
     LLMTask,
 )
 from foundation.domains.ai_config.repository.llm_task import LLMTaskRepository
@@ -30,9 +34,7 @@ logger = logging.getLogger(__name__)
 
 # 场景中文名（校验报错与日志定位用）
 TASK_TYPE_LABELS: dict[str, str] = {
-    "prompt_optimize": "提示词优化",
-    "eval": "评测 LLM ",
-    "graph_extract": "图谱抽取 LLM ",
+    key: meta["label"] for key, meta in TASK_TYPE_CATALOG.items()
 }
 
 
@@ -56,8 +58,6 @@ class LLMTaskCRUDService:
 
     async def get_enabled_by_type(self, task_type: str) -> LLMTask | None:
         """取指定类型的启用任务行（消费方解析入口；无记录/停用均返回 None）。"""
-        if task_type not in TASK_TYPES:
-            return None
         row = (
             await self.session.execute(
                 select(LLMTask).where(
@@ -78,10 +78,15 @@ class LLMTaskCRUDService:
             data.get("llm_config_id"),
             data.get("prompt_template_id"),
         )
+        catalog = TASK_TYPE_CATALOG.get(task_type, {})
         task = LLMTask(
             task_type=task_type,
-            name=str(data.get("name") or TASK_TYPE_LABELS[task_type].strip()),
-            description=data.get("description"),
+            name=str(data.get("name") or catalog.get("label", task_type)),
+            description=(
+                data.get("description")
+                if data.get("description") is not None
+                else catalog.get("description")
+            ),
             llm_config_id=int(data["llm_config_id"]),
             prompt_template_id=int(data["prompt_template_id"]),
             llm_parameters=params,
@@ -127,10 +132,10 @@ class LLMTaskCRUDService:
     @staticmethod
     def _validated_task_type(task_type: Any) -> str:
         normalized = str(task_type or "").strip()
-        if normalized not in TASK_TYPES:
+        if not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", normalized):
             raise ValueError(
-                f"不支持的任务类型: {normalized or '(空)'}，仅支持 "
-                + " / ".join(TASK_TYPES)
+                "任务类型 key 需以小写字母开头，仅含小写字母 / 数字 / 下划线，"
+                f"长度 ≤ 32：收到 {normalized or '(空)'}"
             )
         return normalized
 
@@ -152,7 +157,7 @@ class LLMTaskCRUDService:
     async def _validate_refs(
         self, task_type: str, llm_config_id: Any, prompt_template_id: Any
     ) -> None:
-        label = TASK_TYPE_LABELS[task_type]
+        label = TASK_TYPE_LABELS.get(task_type, task_type)
         if not llm_config_id:
             raise ValueError(f"{label.strip()}必须选择 LLM 配置")
         llm = (
@@ -169,9 +174,10 @@ class LLMTaskCRUDService:
             raise ValueError(f"未找到或未启用{label}配置")
         if not prompt_template_id:
             raise ValueError(f"{label.strip()}必须选择提示词模板")
+        # 内建三类强制模板类型匹配；自定义任务只校验模板存在且启用
         await require_prompt_template(
             self.session,
             template_id=int(prompt_template_id),
-            expected_type=TASK_PROMPT_TEMPLATE_TYPES[task_type],
+            expected_type=TASK_PROMPT_TEMPLATE_TYPES.get(task_type),
             scene_name=label,
         )

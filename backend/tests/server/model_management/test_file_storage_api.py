@@ -12,7 +12,7 @@ FS_PAYLOAD = {
     "storage_type": "minio",
     "storage_name": "文档桶A",
     "display_name": "MinIO 文档桶",
-    "connection_config": {"endpoint": "http://127.0.0.1:9000", "bucket": "docs"},
+    "connection_config": {"endpoint": "http://127.0.0.1:19000", "bucket": "docs"},
 }
 
 

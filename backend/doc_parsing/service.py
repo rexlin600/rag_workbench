@@ -18,6 +18,7 @@ import grpc
 from doc_parsing.gen import doc_parsing_pb2 as pb2
 from doc_parsing.gen import doc_parsing_pb2_grpc as pb2_grpc
 from doc_parsing.registry import is_registered, loader_catalog
+from doc_parsing.storage import StorageNotConfigured
 from foundation.infra.settings.core import LOG_LEVEL
 from foundation.infra.settings.parsing import (
     PARSING_GRPC_BATCH_SIZE,
@@ -98,7 +99,7 @@ class DocParsingService(pb2_grpc.DocParsingServicer):
 
         try:
             file_path = resolve_source(request)
-        except (ValueError, FileNotFoundError) as exc:
+        except (ValueError, FileNotFoundError, StorageNotConfigured) as exc:
             context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(exc))
 
         logger.info(

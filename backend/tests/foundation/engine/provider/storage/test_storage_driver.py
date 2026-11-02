@@ -158,7 +158,7 @@ async def test_local_health_check(local_driver):
 # ---- MinIO 驱动（无真连接）----
 
 def test_minio_validate_config_requires_bucket():
-    driver = MinioStorageDriver(2, {"endpoint": "http://127.0.0.1:9000"})
+    driver = MinioStorageDriver(2, {"endpoint": "http://127.0.0.1:19000"})
     errors = driver.validate_config()
     assert any("bucket" in e for e in errors)
 
@@ -171,7 +171,7 @@ def test_minio_validate_config_pairs_credentials():
 
 def test_minio_validate_config_ok():
     driver = MinioStorageDriver(
-        2, {"endpoint": "http://127.0.0.1:9000", "bucket": "docs", "access_key": "a", "secret_key": "s"}
+        2, {"endpoint": "http://127.0.0.1:19000", "bucket": "docs", "access_key": "a", "secret_key": "s"}
     )
     assert driver.validate_config() == []
 
