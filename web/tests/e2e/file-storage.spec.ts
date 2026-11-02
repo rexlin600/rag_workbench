@@ -11,7 +11,7 @@ const fileStorageRow = (over: Record<string, unknown> = {}) => ({
   storage_name: 'E2E 文档桶',
   display_name: 'E2E 文档桶',
   description: null,
-  connection_config: { endpoint: 'http://127.0.0.1:9000', bucket: 'docs' },
+  connection_config: { endpoint: 'http://127.0.0.1:19000', bucket: 'docs' },
   credential_id: null,
   is_builtin: false,
   enabled: true,
@@ -37,7 +37,7 @@ test('新建文件存储实例：类型选择 → 保存 → 列表出现新行'
     { url: '/api/v1/file-storages/types', json: [
         { type: 'local', display_name: '本地磁盘', connection_fields: [] },
         { type: 'minio', display_name: 'MinIO', connection_fields: [
-            { name: 'endpoint', type: 'string', required: true, default: 'http://127.0.0.1:9000' },
+            { name: 'endpoint', type: 'string', required: true, default: 'http://127.0.0.1:19000' },
             { name: 'bucket', type: 'string', required: true },
             { name: 'access_key', type: 'string', required: false, sensitive: true },
             { name: 'secret_key', type: 'string', required: false, sensitive: true },
@@ -62,7 +62,7 @@ test('新建文件存储实例：类型选择 → 保存 → 列表出现新行'
   await page.getByRole('button', { name: '存储类型' }).click()
   await page.getByRole('option', { name: 'MinIO' }).click()
   await expect(page.getByText('「access_key」')).toBeVisible()
-  await page.fill('input[placeholder="http://127.0.0.1:9000"]', 'http://127.0.0.1:9000')
+  await page.fill('input[placeholder="http://127.0.0.1:19000"]', 'http://127.0.0.1:19000')
 
   await page.getByRole('button', { name: '保存', exact: true }).click()
 

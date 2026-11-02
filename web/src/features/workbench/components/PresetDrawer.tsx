@@ -69,18 +69,48 @@ export function PresetDrawer(props: Props) {
   }
   if (!open) return null
   return <Sheet open onOpenChange={(value) => !value && props.onClose()}>
-    <SheetContent side="right" aria-label="Agent 预设配置" className="flex w-[min(760px,94vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(760px,94vw)]">
-      <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12"><SlidersHorizontal className="ic-lg" style={{ color: 'var(--primary)' }} /><div><SheetTitle>{props.mode === 'create' ? '新建 Agent 预设' : '配置 Agent 预设'}</SheetTitle><SheetDescription>按在线问答执行顺序配置意图、规划、召回与上下文</SheetDescription></div></SheetHeader>
-      <div className="drawer-b flex-1 overflow-y-auto p-[18px]">
-        <Section no={1} title="基本信息" open><div className="grid g2"><Field label="预设名称"><input className="input" value={form.name} disabled={props.mode === 'edit'} onChange={(e) => set('name', e.target.value)} /></Field><label className="field"><span className="label">启用</span><input type="checkbox" role="switch" className="switch" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} /></label></div><Field label="适用场景"><textarea className="textarea" rows={2} value={form.description} onChange={(e) => set('description', e.target.value)} /></Field></Section>
-        <Section no={2} title="知识库约束" count={form.kbRequireHybrid || form.kbRequireGraph || form.kbExcludeGraph ? '有约束' : '任意库'}><p className="help">不绑定具体知识库，只限定当前方案需要的知识库能力。</p><Check label="要求混合索引" checked={form.kbRequireHybrid} onChange={(v) => set('kbRequireHybrid', v)} /><Check label="要求图谱产物" checked={form.kbRequireGraph} onChange={(v) => setForm((old) => ({ ...old, kbRequireGraph: v, kbExcludeGraph: v ? false : old.kbExcludeGraph }))} /><Check label="排除图谱产物" checked={form.kbExcludeGraph} onChange={(v) => setForm((old) => ({ ...old, kbExcludeGraph: v, kbRequireGraph: v ? false : old.kbRequireGraph }))} /></Section>
-        <Section no={3} title="意图识别" count="链路前置"><StageFields prefix="intent" modelId={form.intentLlmId} promptId={form.intentPromptId} temperature={form.intentTemperature} models={llmOptions} prompts={intentPrompts} onModel={(v) => set('intentLlmId', v)} onPrompt={(v) => set('intentPromptId', v)} onTemperature={(v) => set('intentTemperature', v)} /></Section>
-        <Section no={4} title="检索规划" count="链路前置"><StageFields prefix="planner" modelId={form.plannerLlmId} promptId={form.plannerPromptId} temperature={form.plannerTemperature} models={llmOptions} prompts={plannerPrompts} onModel={(v) => set('plannerLlmId', v)} onPrompt={(v) => set('plannerPromptId', v)} onTemperature={(v) => set('plannerTemperature', v)} /><Field label="最大问题长度"><input className="input num" type="number" min={1} value={form.plannerMaxQueryChars} onChange={(e) => set('plannerMaxQueryChars', Number(e.target.value))} /></Field></Section>
-        <Section no={5} title="召回配置" count={`${form.retrieveN} → ${form.contextTopK}`}><div className="grid g3"><Field label="初始候选"><input className="input num" type="number" min={20} value={form.retrieveN} onChange={(e) => set('retrieveN', Number(e.target.value))} /><span className="help">最低 20</span></Field><Field label="相似度阈值"><input className="input num" type="number" min={0.2} max={1} step={0.05} value={form.threshold} onChange={(e) => set('threshold', Number(e.target.value))} /><span className="help">最低 0.2</span></Field><Field label="最终上下文"><input className="input num" type="number" min={10} value={form.contextTopK} onChange={(e) => set('contextTopK', Number(e.target.value))} /><span className="help">最低 10</span></Field></div></Section>
-        <Section no={6} title="检索模式" count={retrievalModeLabel(form.mode)}><div className="grid g2">{RETRIEVAL_MODES.map((item) => <label key={item.value} className="card" style={{ padding: 10, cursor: 'pointer', borderColor: form.mode === item.value ? 'var(--primary)' : undefined }}><span className="row"><input type="radio" name="retrieval-mode" checked={form.mode === item.value} onChange={() => set('mode', item.value)} /><b>{item.label}</b></span><span className="help">{item.desc}</span></label>)}</div></Section>
-        <Section no={7} title="重排序" count={form.rerank ? '开启' : '默认关闭'}><Check label="启用二阶段精排" checked={form.rerank} onChange={(v) => set('rerank', v)} />{form.rerank && <div className="grid g2"><SelectField label="重排序模型" value={form.rerankModelId ?? 0} options={rerankModels} onChange={(v) => set('rerankModelId', v || null)} /><Field label="重排保留数"><input className="input num" type="number" value={form.rerankTopN} onChange={(e) => set('rerankTopN', Number(e.target.value))} /></Field></div>}</Section>
-        <Section no={8} title="上下文" count={form.parentInject ? '开启' : '默认关闭'}><Check label="启用父块上下文注入" checked={form.parentInject} onChange={(v) => set('parentInject', v)} />{form.parentInject && <div className="grid g3"><Field label="注入模式"><select className="select" value={form.parentMode} onChange={(e) => set('parentMode', e.target.value as 'window' | 'full')}><option value="window">命中窗口</option><option value="full">父块全文</option></select></Field><Field label="窗口 tokens"><input className="input num" type="number" value={form.parentWindow} onChange={(e) => set('parentWindow', Number(e.target.value))} /></Field><Field label="全文上限"><input className="input num" type="number" value={form.parentMax} onChange={(e) => set('parentMax', Number(e.target.value))} /></Field></div>}</Section>
-        {errors.length > 0 && <div className="callout warn"><AlertTriangle className="ic-sm" />{errors[0]}</div>}
+    <SheetContent side="right" aria-label="问答预设配置" className="flex w-[min(760px,94vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(760px,94vw)]">
+      <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12"><SlidersHorizontal className="ic-lg" style={{ color: 'var(--primary)' }} /><div><SheetTitle>{props.mode === 'create' ? '新建问答预设' : '配置问答预设'}</SheetTitle><SheetDescription>按在线问答执行顺序配置意图、规划、召回与上下文</SheetDescription></div></SheetHeader>
+      <div className="drawer-b drawer-form flex-1 overflow-y-auto p-[18px]">
+        <div className="grid g2">
+          <Field label="预设名称"><input className="input" value={form.name} disabled={props.mode === 'edit'} onChange={(e) => set('name', e.target.value)} /></Field>
+          <label className="field"><span className="label">启用</span><span className="row" style={{ height: 32 }}><input type="checkbox" role="switch" className="switch" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} /></span></label>
+        </div>
+        <Field label="适用场景"><textarea className="textarea" rows={2} value={form.description} onChange={(e) => set('description', e.target.value)} /></Field>
+
+        <div className="drawer-sec">知识库约束<span className="cnt">只限定能力，不绑定具体库</span></div>
+        <div className="grid g3">
+          <Check label="要求混合索引" checked={form.kbRequireHybrid} onChange={(v) => set('kbRequireHybrid', v)} />
+          <Check label="要求图谱产物" checked={form.kbRequireGraph} onChange={(v) => setForm((old) => ({ ...old, kbRequireGraph: v, kbExcludeGraph: v ? false : old.kbExcludeGraph }))} />
+          <Check label="排除图谱产物" checked={form.kbExcludeGraph} onChange={(v) => setForm((old) => ({ ...old, kbExcludeGraph: v, kbRequireGraph: v ? false : old.kbRequireGraph }))} />
+        </div>
+
+        <div className="drawer-sec">意图识别<span className="cnt">链路前置</span></div>
+        <StageFields prefix="intent" modelId={form.intentLlmId} promptId={form.intentPromptId} temperature={form.intentTemperature} models={llmOptions} prompts={intentPrompts} onModel={(v) => set('intentLlmId', v)} onPrompt={(v) => set('intentPromptId', v)} onTemperature={(v) => set('intentTemperature', v)} />
+
+        <div className="drawer-sec">检索规划<span className="cnt">链路前置</span></div>
+        <StageFields prefix="planner" modelId={form.plannerLlmId} promptId={form.plannerPromptId} temperature={form.plannerTemperature} models={llmOptions} prompts={plannerPrompts} onModel={(v) => set('plannerLlmId', v)} onPrompt={(v) => set('plannerPromptId', v)} onTemperature={(v) => set('plannerTemperature', v)} />
+        <Field label="最大问题长度"><input className="input num" type="number" min={1} value={form.plannerMaxQueryChars} onChange={(e) => set('plannerMaxQueryChars', Number(e.target.value))} /></Field>
+
+        <div className="drawer-sec">召回与模式<span className="cnt">{form.retrieveN} → {form.contextTopK}</span></div>
+        <div className="grid g3">
+          <Field label="初始候选"><input className="input num" type="number" min={20} value={form.retrieveN} onChange={(e) => set('retrieveN', Number(e.target.value))} /><span className="help">最低 20</span></Field>
+          <Field label="相似度阈值"><input className="input num" type="number" min={0.2} max={1} step={0.05} value={form.threshold} onChange={(e) => set('threshold', Number(e.target.value))} /><span className="help">最低 0.2</span></Field>
+          <Field label="最终上下文"><input className="input num" type="number" min={10} value={form.contextTopK} onChange={(e) => set('contextTopK', Number(e.target.value))} /><span className="help">最低 10</span></Field>
+        </div>
+        <div className="grid g2" style={{ marginTop: 8 }}>
+          {RETRIEVAL_MODES.map((item) => <label key={item.value} className="card" style={{ padding: 10, cursor: 'pointer', borderColor: form.mode === item.value ? 'var(--primary)' : undefined }}><span className="row"><input type="radio" name="retrieval-mode" checked={form.mode === item.value} onChange={() => set('mode', item.value)} /><b>{item.label}</b></span><span className="help">{item.desc}</span></label>)}
+        </div>
+
+        <div className="drawer-sec">重排序<span className="cnt">{form.rerank ? `保留 ${form.rerankTopN}` : '默认关闭'}</span></div>
+        <Check label="启用二阶段精排" checked={form.rerank} onChange={(v) => set('rerank', v)} />
+        {form.rerank && <div className="grid g2" style={{ marginTop: 8 }}><SelectField label="重排序模型" value={form.rerankModelId ?? 0} options={rerankModels} onChange={(v) => set('rerankModelId', v || null)} /><Field label="重排保留数"><input className="input num" type="number" value={form.rerankTopN} onChange={(e) => set('rerankTopN', Number(e.target.value))} /></Field></div>}
+
+        <div className="drawer-sec">上下文注入<span className="cnt">{form.parentInject ? '开启' : '默认关闭'}</span></div>
+        <Check label="启用父块上下文注入" checked={form.parentInject} onChange={(v) => set('parentInject', v)} />
+        {form.parentInject && <div className="grid g3" style={{ marginTop: 8 }}><Field label="注入模式"><select className="select" value={form.parentMode} onChange={(e) => set('parentMode', e.target.value as 'window' | 'full')}><option value="window">命中窗口</option><option value="full">父块全文</option></select></Field><Field label="窗口 tokens"><input className="input num" type="number" value={form.parentWindow} onChange={(e) => set('parentWindow', Number(e.target.value))} /></Field><Field label="全文上限"><input className="input num" type="number" value={form.parentMax} onChange={(e) => set('parentMax', Number(e.target.value))} /></Field></div>}
+
+        {errors.length > 0 && <div className="callout warn" style={{ marginTop: 12 }}><AlertTriangle className="ic-sm" />{errors[0]}</div>}
         <div className="help row" style={{ marginTop: 12 }}><Info className="ic-sm" />应答模型仍在知识问答页按会话选择；后台支撑模型在“任务模型”中维护。</div>
       </div>
       <div className="drawer-f mt-auto flex justify-end gap-2 border-t border-border px-[18px] py-3"><button className="btn" onClick={props.onClose}>取消</button><button className="btn primary" disabled={Boolean(errors.length) || props.saving} onClick={submit}><Save className="ic-sm" />{props.saving ? '保存中…' : '保存预设'}</button></div>
@@ -88,7 +118,6 @@ export function PresetDrawer(props: Props) {
   </Sheet>
 }
 
-function Section({ no, title, count, open, children }: { no: number; title: string; count?: string; open?: boolean; children: ReactNode }) { return <details className="sec" open={open}><summary style={{ listStyle: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '13px 2px', fontWeight: 600 }}><span className="sec-no" style={{ width: 20, height: 20, borderRadius: 5, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'var(--primary)', color: 'var(--primary-fg)', fontSize: 11 }}>{no}</span>{title}{count && <span className="muted" style={{ fontSize: 12, fontWeight: 400 }}>{count}</span>}<ChevronRight className="ic-sm" style={{ marginLeft: 'auto' }} /></summary><div className="sec-b">{children}</div></details> }
 function Field({ label, children }: { label: string; children: ReactNode }) { return <label className="field"><span className="label">{label}</span>{children}</label> }
 function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (value: boolean) => void }) { return <label className="row field" style={{ cursor: 'pointer', gap: 8 }}><input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /><span>{label}</span></label> }
 function SelectField({ label, value, options, onChange }: { label: string; value: number; options: ModelOption[]; onChange: (value: number) => void }) {

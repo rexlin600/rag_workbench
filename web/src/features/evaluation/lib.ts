@@ -85,17 +85,6 @@ export function formatErrorRate(value: number | null | undefined): string {
 }
 
 /** UTC ISO → 本地 YYYY-MM-DD（列表日期列）。 */
-export function formatDay(input: string | null | undefined): string {
-  if (!input) return '—'
-  const d = new Date(input)
-  if (Number.isNaN(d.getTime())) return '—'
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
-}
-
-/* ------------------------------------------------------------------ *
- * 题集导入解析（.jsonl 每行一题 / CSV · 竖线行按列拆分；失败行计数并记录行号）
- * ------------------------------------------------------------------ */
 export interface ParsedItemRow {
   question: string
   ground_truth: string
@@ -167,23 +156,6 @@ function avg(nums: number[]): number | null {
   return nums.reduce((a, b) => a + b, 0) / nums.length
 }
 
-export function computeItemMetrics(items: EvalRunItemResp[]): ItemMetrics {
-  return {
-    faithfulness: avg(items.map((i) => i.faithfulness).filter((v): v is number => v != null)),
-    answer_relevancy: avg(items.map((i) => i.answer_relevancy).filter((v): v is number => v != null)),
-    context_precision: avg(items.map((i) => i.context_precision).filter((v): v is number => v != null)),
-    context_recall: avg(items.map((i) => i.context_recall).filter((v): v is number => v != null)),
-    ragas_score: avg(items.map((i) => i.ragas_score).filter((v): v is number => v != null)),
-    citationCoverage: avg(
-      items
-        .map((i): number | null => (i.citation_valid == null ? null : i.citation_valid ? 1 : 0))
-        .filter((v): v is number => v != null),
-    ),
-    sampleCount: items.length,
-  }
-}
-
-/** 四指标均值（缺项跳过）：RunCompareTable 的 Δ最优 口径。 */
 export function meanScore(m: ItemMetrics): number | null {
   const vals = [m.faithfulness, m.answer_relevancy, m.context_precision, m.context_recall].filter(
     (v): v is number => v != null,

@@ -1,6 +1,6 @@
 # J1 全量操作签收清单（待评审）
 
-草案 SHA-256：`686593530a8494823dfcc61a346f3c899ef6607973e65f32f2b1cde70ade144b`。本清单由 `python3 web/scripts/render-j1-inventory.py --write` 生成；仅记录待核对范围，**不代表前后端签收**。字段语义与 D1–D9 见 [J1 契约签收单](J1-contract-review.md)。
+草案 SHA-256：`d3d36e20aaadb03a6dcc489e23cb9709c98e7aba92cff3e84853c88ea457f3a9`。本清单由 `python3 web/scripts/render-j1-inventory.py --write` 生成；仅记录待核对范围，**不代表前后端签收**。字段语义与 D1–D9 见 [J1 契约签收单](J1-contract-review.md)。
 
 鉴权边界：`pending` / `proposed`；此项须与 169 个操作一同签收。
 
@@ -165,12 +165,12 @@
 | `GET /qa/sessions/{id}` | `getSession` | path:id* | — | 200: application/json: SessionDetail | 404, 422 | G1 · qa 会话 | proposed |
 | `PATCH /qa/sessions/{id}` | `updateSession` | path:id* | application/json: SessionUpdate | 200: application/json: Session | 404, 422 | G1 · qa 会话 | proposed |
 | `DELETE /qa/sessions/{id}` | `deleteSession` | path:id* | — | 204: 无响应体 | 404, 422 | G1 · qa 会话 | proposed |
-| `GET /qa/presets` | `listPresets` | — | — | 200: application/json: array | 422 | G5 · Agent 预设 | proposed |
-| `POST /qa/presets` | `createPreset` | — | application/json: PresetCreate | 200: application/json: Preset | 422 | G5 · Agent 预设 | proposed |
-| `GET /qa/presets/{id}` | `getPreset` | path:id* | — | 200: application/json: Preset | 404, 422 | G5 · Agent 预设 | proposed |
-| `PUT /qa/presets/{id}` | `updatePreset` | path:id* | application/json: PresetUpdate | 200: application/json: Preset | 404, 422 | G5 · Agent 预设 | proposed |
-| `PATCH /qa/presets/{id}` | `patchPreset` | path:id* | application/json: PresetPatch | 200: application/json: Preset | 404, 422 | G5 · Agent 预设 | proposed |
-| `DELETE /qa/presets/{id}` | `deletePreset` | path:id* | — | 204: 无响应体 | 404, 422 | G5 · Agent 预设 | proposed |
+| `GET /qa/presets` | `listPresets` | — | — | 200: application/json: array | 422 | G5 · 问答预设 | proposed |
+| `POST /qa/presets` | `createPreset` | — | application/json: PresetCreate | 200: application/json: Preset | 422 | G5 · 问答预设 | proposed |
+| `GET /qa/presets/{id}` | `getPreset` | path:id* | — | 200: application/json: Preset | 404, 422 | G5 · 问答预设 | proposed |
+| `PUT /qa/presets/{id}` | `updatePreset` | path:id* | application/json: PresetUpdate | 200: application/json: Preset | 404, 422 | G5 · 问答预设 | proposed |
+| `PATCH /qa/presets/{id}` | `patchPreset` | path:id* | application/json: PresetPatch | 200: application/json: Preset | 404, 422 | G5 · 问答预设 | proposed |
+| `DELETE /qa/presets/{id}` | `deletePreset` | path:id* | — | 204: 无响应体 | 404, 422 | G5 · 问答预设 | proposed |
 | `POST /qa/answers` | `submitQaAnswer` | — | application/json: QaAnswerRequest | 200: application/json: QaAnswerResult, text/event-stream: string | default, 422 | 基础 | proposed |
 | `GET /qa/config` | `getQaConfig` | — | — | 200: application/json: QaConfig | default | 基础 | proposed |
 | `PUT /qa/config` | `updateQaConfig` | — | application/json: UpdateQAConfigRequest | 200: application/json: QaConfig | default | 基础 | proposed |
@@ -196,11 +196,3 @@
 | `GET /eval/runs/{run_id}/items/{item_id}` | `getEvalRunItem` | path:run_id*, path:item_id* | — | 200: application/json: EvalRunItemDetailResp | default | 基础 | proposed |
 | `POST /eval/runs/{run_id}/retries` | `retryEvalRun` | path:run_id* | — | 200: application/json: EvalRunResp | default | 基础 | proposed |
 | `POST /eval/runs/{run_id}/cancel` | `cancelEvalRun` | path:run_id* | — | 204: 无响应体 | 404, 409, default | 基础 | 缺失 |
-
-## system（3 个操作）
-
-| 方法与路径 | operationId | 参数（* 必填） | 请求体 | 2xx 响应 | 错误码 | 来源 | 状态 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `GET /system/middleware` | `getSystemMiddleware` | — | — | 200: application/json: array | 422 | G6 · 系统监控 | proposed |
-| `GET /system/services` | `getSystemServices` | — | — | 200: application/json: array | 422 | G6 · 系统监控 | proposed |
-| `GET /system/events` | `listSystemEvents` | query:page, query:size, query:sort, query:level | — | 200: application/json: PaginatedSystemEventResponse | 422 | G6 · 系统监控 | proposed |

@@ -18,13 +18,6 @@ export function formatPricePerMillion(
   return `${symbol}${perMillion.toLocaleString('en-US', { maximumFractionDigits: 2 })}`
 }
 
-export function formatCost(cost: number | null | undefined): string {
-  if (cost === null || cost === undefined) return '—'
-  if (cost === 0) return '$0'
-  if (cost < 0.01) return '<$0.01'
-  return `$${cost.toLocaleString('en-US', { maximumFractionDigits: 4 })}`
-}
-
 /** 相对时间：刚刚 / N 分钟前 / N 小时前 / 昨天 / N 天前 / 超过 30 天落日期。 */
 export function formatRelativeTime(input: string | Date | null | undefined): string {
   if (!input) return '—'
@@ -66,17 +59,4 @@ export function formatDuration(seconds: number | null | undefined): string {
 export function formatScore(value: number | null | undefined): string {
   if (value === null || value === undefined) return '—'
   return value.toFixed(3)
-}
-
-/** 字节数。 */
-export function formatBytes(bytes: number | null | undefined): string {
-  if (bytes === null || bytes === undefined) return '—'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let value = bytes
-  let unit = 0
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024
-    unit += 1
-  }
-  return `${value.toFixed(value >= 100 || unit === 0 ? 0 : 1)} ${units[unit]}`
 }

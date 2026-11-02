@@ -17,9 +17,10 @@ const routeFallback = (
   </div>
 )
 
-/** 20 条路由（方案 A §2/§3）：懒加载域级 chunk + 错误边界包裹。
+/** 19 条路由（方案 A §2/§3）：懒加载域级 chunk + 错误边界包裹。
  * 阶段 3（产物登记退役）：/pipeline/documents/:id 与 /pipeline/documents/:id/trace
- * 两条旧链路由删除（文档加工统一走 /pipeline/kb/:id 工作台）。 */
+ * 两条旧链路由删除（文档加工统一走 /pipeline/kb/:id 工作台）；
+ * 服务拓扑页（/system）已下线，路由与实现一并移除。 */
 export const router = createBrowserRouter([
   {
     path: '/',
@@ -33,22 +34,26 @@ export const router = createBrowserRouter([
       { index: true, element: <Navigate to="/workbench/chat" replace /> },
       { path: 'workbench/chat', lazy: () => import('@/features/workbench/pages/KnowledgeChatPage') },
       { path: 'workbench/chat/s/:sessionId', lazy: () => import('@/features/workbench/pages/KnowledgeChatPage') },
-      { path: 'system/agent-presets', lazy: () => import('@/features/workbench/pages/PresetsPage') },
+      { path: 'system/qa-presets', lazy: () => import('@/features/workbench/pages/PresetsPage') },
+      // 旧路径兼容：agent-presets 为预设页更名前路径，已重定向至问答预设
+      { path: 'system/agent-presets', element: <Navigate to="/system/qa-presets" replace /> },
       { path: 'system/task-models', lazy: () => import('@/features/system/pages/LlmRolesPage') },
-      { path: 'workbench/presets', element: <Navigate to="/system/agent-presets" replace /> },
+      { path: 'workbench/presets', element: <Navigate to="/system/qa-presets" replace /> },
       { path: 'system/llm-roles', element: <Navigate to="/system/task-models" replace /> },
-      { path: 'models/configs/:kind', lazy: () => import('@/features/model-management/pages/ConfigsPage') },
-      { path: 'models/credentials', lazy: () => import('@/features/model-management/pages/CredentialsPage') },
-      { path: 'models/prompts', lazy: () => import('@/features/model-management/pages/PromptsPage') },
-      // 数据与扩展：数据存储（向量/图/文件存储）与扩展引擎（解析/网络搜索）
-      { path: 'data/storages/:kind', lazy: () => import('@/features/data-extension/pages/DataStoragesPage') },
-      { path: 'data/engines/:kind', lazy: () => import('@/features/data-extension/pages/ExtensionEnginesPage') },
+      { path: 'models', lazy: () => import('@/features/model-management/pages/ModelsPage') },
+      { path: 'data', lazy: () => import('@/features/data-extension/pages/DataExtensionPage') },
+      // 旧「模型管理」三页 / 「数据与扩展」两页已合并为 /models 与 /data（深链重定向，tab/kind 随参迁移）
+      { path: 'models/credentials', element: <Navigate to="/models?tab=credentials" replace /> },
+      { path: 'models/configs/:kind', element: <Navigate to="/models?tab=configs" replace /> },
+      { path: 'models/prompts', element: <Navigate to="/models?tab=prompts" replace /> },
+      { path: 'data/storages/:kind', element: <Navigate to="/data?tab=storages" replace /> },
+      { path: 'data/engines/:kind', element: <Navigate to="/data?tab=engines" replace /> },
       // 旧「模型配置」六 Tab 中的存储/搜索 Tab 迁移后的兼容跳转
-      { path: 'models/configs/vector', element: <Navigate to="/data/storages/vector" replace /> },
-      { path: 'models/configs/graph', element: <Navigate to="/data/storages/graph" replace /> },
-      { path: 'models/configs/web-search', element: <Navigate to="/data/engines/web-search" replace /> },
-      { path: 'models/configs/file', element: <Navigate to="/data/storages/file" replace /> },
-      { path: 'models/configs/parsing', element: <Navigate to="/data/engines/parsing" replace /> },
+      { path: 'models/configs/vector', element: <Navigate to="/data?tab=storages" replace /> },
+      { path: 'models/configs/graph', element: <Navigate to="/data?tab=storages" replace /> },
+      { path: 'models/configs/web-search', element: <Navigate to="/data?tab=engines" replace /> },
+      { path: 'models/configs/file', element: <Navigate to="/data?tab=storages" replace /> },
+      { path: 'models/configs/parsing', element: <Navigate to="/data?tab=engines" replace /> },
       { path: 'pipeline/libraries', lazy: () => import('@/features/pipeline/pages/KnowledgeBasePage') },
       { path: 'pipeline/libraries/:id', lazy: () => import('@/features/pipeline/pages/KnowledgeBasePage') },
       { path: 'pipeline/kb/:id', lazy: () => import('@/features/pipeline/pages/KnowledgeBaseWorkbenchPage') },
@@ -58,7 +63,6 @@ export const router = createBrowserRouter([
       { path: 'eval/runs/:id', lazy: () => import('@/features/evaluation/pages/AnalysisPage') },
       { path: 'eval/analysis', lazy: () => import('@/features/evaluation/pages/AnalysisIndexPage') },
       { path: 'eval/datasets', lazy: () => import('@/features/evaluation/pages/DatasetsPage') },
-      { path: 'system', lazy: () => import('@/features/system/pages/StatusPage') },
     ],
   },
   { path: '*', hydrateFallbackElement: routeFallback, lazy: () => import('@/features/NotFoundPage') },

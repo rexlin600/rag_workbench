@@ -148,7 +148,7 @@ flowchart TB
 | Redis | `redis:6-alpine` | 6379 | 缓存 |
 | Neo4j | `neo4j:5-community` | 7474 / 7687 | GraphRAG 图存储（可选） |
 | Milvus | `milvusdb/milvus:v3.0.1` | 19530 | 向量库（standalone） |
-| Attu | `zilliz/attu:v3.0.0` | 8005 | Milvus Web 控制台 |
+| Attu | `zilliz/attu:v3.0.0` | 18005 | Milvus Web 控制台 |
 | MinIO | `minio/minio` | 9001 | Milvus 对象存储 |
 
 数据库账号、密码与端口与 `backend/.env` 对齐（`infra.sh` 通过 `--env-file` 显式传入）。容器运行中如需重置种子数据：`./backend/scripts/infra.sh init-db`。
@@ -170,7 +170,7 @@ psql -d rag_workbench -f backend/sql/init.sql
 开两个终端：
 
 ```bash
-# 终端 1 — 后端 API（:8080）+ ingest / benchmark worker
+# 终端 1 — 后端 API（:18080）+ ingest / benchmark worker
 backend/start-local.sh
 
 # 终端 2 — 前端（:9999）
@@ -180,8 +180,8 @@ web/start-local.sh
 | 服务 | 地址 |
 | --- | --- |
 | 前端 | http://127.0.0.1:9999 |
-| API | http://127.0.0.1:8080 |
-| API 文档 | http://127.0.0.1:8080/docs（**Scalar**，不是 Swagger） |
+| API | http://127.0.0.1:18080 |
+| API 文档 | http://127.0.0.1:18080/docs（**Scalar**，不是 Swagger） |
 
 - `SKIP_SYNC=1` 跳过启动前的依赖安装
 - `SKIP_EVAL_WORKER=1` 不拉起评测 worker
@@ -195,14 +195,9 @@ web/start-local.sh
 cp backend/.env.example backend/.env
 ```
 
-> [!IMPORTANT]
-> `JWT_SECRET_KEY`、`AUTH_EXEMPT_PATHS`、`ROLE_USER_API_WHITELIST` 是历史鉴权体系留下的配置契约，**当前应用已无鉴权中间件**（详见[已知限制](#已知限制与安全说明)）：缺失时启动仅告警并使用内置默认值，不阻断启动。本地开发填占位值即可，生产环境请填入真实随机值：
->
-> ```bash
-> python -c "import secrets; print(secrets.token_urlsafe(48))"
-> ```
+`.env` 只保留**随部署环境变化**的项（端口、PostgreSQL / Redis 连接、`MASTER_KEY`、运行目录、日志级别）。行为调优参数（超时、并发、预算、限流等）的默认值全部内置在 `foundation/infra/settings/` 代码中，绝大多数部署无需改动；确需覆盖时在 `.env` 加一行同名变量、重启对应服务即生效，完整参数清单与调优依据见 [`docs/env-reference.md`](docs/env-reference.md)。MinIO / 向量库 / 图数据库等存储连接同样不走 env，统一在「数据与扩展 → 数据存储」页管理。
 
-`.env` 按 §1-§8 域分节，与 `foundation/infra/settings/` 代码分模块（core / gateway / retrieval / parsing / jobs）镜像，**所有影响运行行为的参数均已显式列出（含默认值），直接改值重启即生效**。
+> 历史鉴权契约（`JWT_SECRET_KEY` 等）当前未启用（应用无鉴权中间件，详见[已知限制](#已知限制与安全说明)），不在 `.env.example` 中列出；确需预置时同样按上述方式添加即可。
 
 **端口与 API 地址只在后端 `.env` 声明一处**，前端不维护自己的 `.env` —— `web/vite.config.ts` 会自动读取并派生：
 
@@ -216,11 +211,11 @@ cp backend/.env.example backend/.env
 如需在**不改后端 `.env`** 的前提下临时覆盖（例如前端连远程后端），使用前端专用变量名，不会与后端变量冲突：
 
 ```bash
-VITE_API_URL=http://10.0.0.5:8080 npm run dev
-VITE_API_HOST=10.0.0.5 VITE_DEV_PORT=8888 npm run dev
+VITE_API_URL=http://10.0.0.5:18080 npm run dev
+VITE_API_HOST=10.0.0.5 VITE_DEV_PORT=18888 npm run dev
 ```
 
-`web/start-local.sh` 同样支持用 `FRONTEND_PORT=8888` 覆盖。
+`web/start-local.sh` 同样支持用 `FRONTEND_PORT=18888` 覆盖。
 
 ---
 
@@ -241,7 +236,7 @@ VITE_API_HOST=10.0.0.5 VITE_DEV_PORT=8888 npm run dev
 **无状态问答接口**
 
 ```bash
-curl -X POST http://127.0.0.1:8080/api/v1/document-qa/search \
+curl -X POST http://127.0.0.1:18080/api/v1/document-qa/search \
   -H 'Content-Type: application/json' \
   -d '{
     "question": "……",

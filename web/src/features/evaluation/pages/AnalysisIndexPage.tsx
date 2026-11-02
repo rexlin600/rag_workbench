@@ -62,8 +62,7 @@ export function Component() {
   return (
     <main className="page">
       <div className="page-head">
-        <div className="breadcrumb"><span>评测分析</span><span>/</span>分析看板</div>
-        <h1>分析看板</h1>
+<h1>分析看板</h1>
         <p className="muted" style={{ fontSize: '12.5px', margin: '2px 0 0' }}>双任务指标对比与逐题 case 下钻</p>
       </div>
       <div className="content">

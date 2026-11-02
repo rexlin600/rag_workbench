@@ -5,7 +5,6 @@
  */
 import '@/features/model-management/model-mgmt.css'
 import { useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
 import {
   useListParsingEngines,
   useListWebSearchConfigs,
@@ -24,10 +23,11 @@ const KIND_TABS: Array<{ kind: PageKind; label: string }> = [
   { kind: 'web-search', label: '网络搜索' },
 ]
 
-export function Component() {
-  const { kind } = useParams()
-  const navigate = useNavigate()
-  const active = (KIND_TABS.some((t) => t.kind === kind) ? kind : 'parsing') as PageKind
+export function ExtensionEnginesPage({ kind: kindProp = 'parsing', onKindChange }: {
+  kind?: PageKind
+  onKindChange?: (kind: PageKind) => void
+}) {
+  const active = (KIND_TABS.some((t) => t.kind === kindProp) ? kindProp : 'parsing') as PageKind
 
   /* Tab 计数（轻量 size=1 查询） */
   const parsingCount = useListParsingEngines({ page: 1, size: 1 }).data?.data?.total
@@ -42,22 +42,9 @@ export function Component() {
   const [webDrawer, setWebDrawer] = useState<{ editing: WebSearchConfigView | null } | null>(null)
 
   return (
-    <div className="app-page mm">
-      <header className="page-head">
-        <div className="spread">
-          <div>
-            <div className="breadcrumb">
-              <span>数据与扩展</span>
-              <span>/</span>扩展引擎
-            </div>
-            <h1>扩展引擎</h1>
-          </div>
-        </div>
-      </header>
-
-      <main className="content">
+    <>
         <div className="toolbar">
-          <div className="tabs" role="tablist" aria-label="按引擎类型切换">
+          <div className="tabs seg2" role="tablist" aria-label="按引擎类型切换">
             {KIND_TABS.map((t) => (
               <button
                 key={t.kind}
@@ -65,7 +52,7 @@ export function Component() {
                 role="tab"
                 aria-selected={active === t.kind}
                 className={cn('tab', active === t.kind && 'active')}
-                onClick={() => navigate(`/data/engines/${t.kind}`)}
+                onClick={() => onKindChange?.(t.kind)}
               >
                 {t.label}
                 <span className="cnt">{counts[t.kind] ?? '—'}</span>
@@ -82,7 +69,6 @@ export function Component() {
         {active === 'web-search' ? (
           <WebSearchTab onOpenDrawer={(editing) => setWebDrawer({ editing })} />
         ) : null}
-      </main>
 
       <ParsingEngineDrawer
         open={!!parsingDrawer}
@@ -95,6 +81,6 @@ export function Component() {
         editing={webDrawer?.editing ?? null}
         onClose={() => setWebDrawer(null)}
       />
-    </div>
+    </>
   )
 }

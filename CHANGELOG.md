@@ -8,6 +8,12 @@
 
 ### Changed
 
+- **env 配置精简（85 项 → 17 项）**: `backend/.env.example` 只保留随部署环境变化的项（端口 / PostgreSQL / Redis 连接、`MASTER_KEY`、运行目录、日志级别）；超时、并发、预算、限流等行为调优参数的默认值全部收口到 `foundation/infra/settings/` 代码内，需要覆盖时在 `.env` 加一行同名变量即可（原有环境变量覆盖能力不变），完整清单与实测依据移至 `docs/env-reference.md`。配套调整：`LLM_REQUEST_TIMEOUT_SECONDS` 代码默认值 60→90、`LLM_MAX_RETRIES` 2→1（对齐原 `.env` 实测口径）；移除 JWT / 白名单缺失的启动告警（鉴权本期未启用，内置默认值即可）。已有环境的 `.env` 无需改动，多出的变量仍按原样生效。
+
+- **解析对象存储连接改由文件存储注册表管理**: 档 B `doc_parsing` 服务不再读取 `PARSING__STORAGE_*` 环境变量（随 env 精简一并下线），改为运行时读取「数据与扩展 → 数据存储 → 文件存储」注册表（`ai_file_storages`，`storage_type=minio`）：endpoint/bucket 存 `connection_config`，AccessKey/SecretKey 经 `credential_id` 托管凭据库实时解密，与厂商 API Key 同一口径。档 B `storage_key` 契约未携带实例归属，要求启用的 minio 实例恰好一个（零个/多个在解析请求上返回 `INVALID_ARGUMENT` 并提示）；桶仍按需自动创建。已按旧口径使用 MinIO 存储的部署需在「文件存储」页注册实例后重启 `doc_parsing` 服务。
+
+- **默认端口全面避开 8000-9000 区间**: 后端 API `PORT` 8080 → **18080**（`.env`、`EVAL_CORE_BASE_URL`、`bench_api`、前后端启动脚本与文档同步），Milvus 控制台 Attu 8005 → **18005**，文档解析对象存储宿主端口 9000 → **19000**（容器内端口不变），解析引擎/MinIO 地址示例与前端 mock 同步改为 18888 / 19000。已按旧端口部署的环境需更新 `backend/.env` 的 `PORT` 后重启。
+
 - **知识库工作台 UI 全面重构与规范化**:
   - 重构“管理知识库配置”为规范的双栏居中模态弹窗（`KBSettingsDialog`），彻底替代旧版侧滑抽屉。
   - 美化“概览”页签，去除生硬底色块，升级为标准顶置横向指标条（`.stat-strip`）与四象限配置看板。
@@ -33,6 +39,11 @@
   - **知识问答界面文案与导航轻量化**:
     - 移除输入框底部操作栏中未实装的 `/ 命令 · @ 文档 ·` 引导文案，精简保留 `⏎ 发送` 提示。
     - 移除全局左侧导航栏（`SideNav`）中「知识问答」旁的「核心」徽章，使菜单呈现更清爽一致。
+  - **知识问答预设改为自动跟随默认预设（不可在页内切换）**: 移除输入框底部的问答预设下拉与「问答预设管理」跳转按钮；问答链路自动采用「问答预设」页启用中的默认预设（`is_current` + `enabled`），页面仅只读展示预设名，能力过滤（`kb_filter`）照常约束可选知识库。后端 `resolve_effective_preset` 的当前模版回落同步要求启用（停用的当前模版不再隐式生效，返回系统默认）。修复会话深链点击「新会话」无反应的问题（路由回 `/workbench/chat` 时未清空选中会话；发送首条消息后路由与真实 URL 不同步导致导航成空操作），现点击即清空选中并回到新会话空态。
+
+### Removed
+
+- **服务拓扑页（`/system`）整体下线**: 移除前端 `StatusPage` 页面、`TopologyDiagram` 拓扑图与 `ServiceCard` 中间件卡组件，及对应路由与侧边导航「服务拓扑」入口；后端同步移除系统监控 API `GET /system/middleware`、`GET /system/services`、`GET /system/events`（`server/routers/system` 整包：中间件探测、服务心跳清单、派生事件流）及其测试，OpenAPI 契约（draft / J1 清单 / 生成客户端）由六域收缩为五域 106 路径 / 166 操作。进程与依赖健康仍经 `/api/health`、`/readyz` 探针观测。
 
 
 ## [v1.8.0] - 2026-10-15

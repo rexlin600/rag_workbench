@@ -26,68 +26,6 @@ type KBConfig = {
   processing?: { chunk_strategy_code?: string }
 }
 
-const ROLE_LABEL: Record<string, string> = {
-  embedding: '嵌入模型',
-  reranker: '重排模型',
-  summary: '摘要 LLM',
-  metadata: '标签 LLM',
-  question_generation: '问题生成 LLM',
-  graph_extract: '图谱抽取 LLM',
-}
-
-export function KnowledgeBaseRuntimePanel({ knowledgeBaseId }: { knowledgeBaseId: number }) {
-  const config = useGetKnowledgeBaseConfig(knowledgeBaseId)
-  const cfg: KBConfig | undefined = config.data?.data
-
-  const rows: Array<[string, string]> = cfg
-    ? [
-        ['状态', cfg.status ?? '—'],
-        [
-          '模型绑定',
-          (cfg.model_bindings ?? [])
-            .map((b) => ROLE_LABEL[b.role] ?? b.role)
-            .join(' · ') || '未配置',
-        ],
-        [
-          '向量存储',
-          cfg.index
-            ? `实例 #${cfg.index.vector_database_id} · ${cfg.index.distance_metric ?? 'COSINE'}${cfg.index.hybrid_enabled ? ' · 混合检索' : ''}`
-            : '未配置',
-        ],
-        ['切块策略', cfg.processing?.chunk_strategy_code ?? '—'],
-        [
-          '图谱',
-          cfg.graph?.enabled
-            ? `已启用 · 实例 #${cfg.graph.graph_store_id} · ${cfg.graph.namespace ?? ''}`
-            : '未启用',
-        ],
-      ]
-    : []
-
-  return (
-    <section className="card pad">
-      <div className="split">
-        <h2>配置合同</h2>
-        <span className="hint">结构性变更经设置侧栏提交并进入索引迁移</span>
-      </div>
-      {config.isLoading ? (
-        <p className="hint">加载配置中…</p>
-      ) : config.isError ? (
-        <p className="hint">该知识库尚无直配合同（存量库请经设置侧栏补全配置）</p>
-      ) : (
-        <div className="runtime-rows">
-          {rows.map(([k, v]) => (
-            <div key={k} className="runtime-row">
-              <span className="runtime-label">{k}</span>
-              <span className="runtime-value mono">{v}</span>
-            </div>
-          ))}
-        </div>
-      )}
-    </section>
-  )
-}
-
 export function KnowledgeBaseLightCreateDialog({ open, onOpenChange, onCreated }: {
   open: boolean
   onOpenChange: (v: boolean) => void

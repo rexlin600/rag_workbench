@@ -1,8 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { Component as ConfigsPage } from './ConfigsPage'
+import { ConfigsPage } from './ConfigsPage'
 
 const llmPage = {
   items: [
@@ -156,15 +155,11 @@ return ({
 })
 })
 
-function renderPage(initialPath = '/models/configs/llm') {
+function renderPage(kind: 'llm' | 'embedding' | 'rerank' | 'media' | 'unknown-kind' = 'llm') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[initialPath]}>
-        <Routes>
-          <Route path="/models/configs/:kind" element={<ConfigsPage />} />
-        </Routes>
-      </MemoryRouter>
+      <ConfigsPage kind={kind as never} />
     </QueryClientProvider>,
   )
 }
@@ -174,7 +169,6 @@ describe('ConfigsPage', () => {
 
   it('渲染三类模型 Tab（路由参数驱动；向量/图/文件存储/搜索已迁移「数据与扩展」）', () => {
     renderPage()
-    expect(screen.getByRole('heading', { name: '模型配置' })).toBeInTheDocument()
     for (const label of ['大模型', '嵌入模型', '重排序模型']) {
       const tabs = screen.getAllByRole('tab', { name: new RegExp(`^${label}`) })
       expect(tabs.length).toBeGreaterThanOrEqual(1)
@@ -222,7 +216,7 @@ describe('ConfigsPage', () => {
   })
 
   it('嵌入模型表格：维度多值展示、无「默认」列', () => {
-    renderPage('/models/configs/embedding')
+    renderPage('embedding')
     expect(screen.getByText('text-embedding-v4')).toBeInTheDocument()
     // dimensions 多值展示：统一从大到小排序（mock 故意乱序）
     expect(screen.getByText('2048 / 1536 / 1024 / 768')).toBeInTheDocument()
@@ -232,20 +226,20 @@ describe('ConfigsPage', () => {
   })
 
   it('大模型表格：无「默认」列（模型不设全局默认，由各场景显式绑定）', () => {
-    renderPage('/models/configs/llm')
+    renderPage('llm')
     expect(screen.getByText('gpt-4o')).toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: '默认' })).not.toBeInTheDocument()
     expect(screen.queryByText('默认', { selector: '.badge' })).not.toBeInTheDocument()
   })
 
   it('重排模型表格：无「默认」列（模型不设全局默认，由各场景显式绑定）', () => {
-    renderPage('/models/configs/rerank')
+    renderPage('rerank')
     expect(screen.queryByRole('columnheader', { name: '默认' })).not.toBeInTheDocument()
     expect(screen.queryByText('默认', { selector: '.badge' })).not.toBeInTheDocument()
   })
 
   it('未知 kind 回退到大模型 Tab（旧 vector/web-search 路由由全局重定向接管）', () => {
-    renderPage('/models/configs/unknown-kind')
+    renderPage('unknown-kind')
     expect(screen.getByRole('tab', { name: /^大模型/ })).toHaveAttribute('aria-selected', 'true')
   })
 })

@@ -7,7 +7,7 @@ import tailwindcss from '@tailwindcss/vite'
 const DEFAULT_FRONTEND_PORT = 9999
 const DEFAULT_API_HOST = '127.0.0.1'
 /** 后端 .env 缺失或未设 PORT 时的兜底，正常运行时以 backend/.env 的 PORT 为准 */
-const DEFAULT_API_PORT = '8080'
+const DEFAULT_API_PORT = '18080'
 
 /**
  * 后端 .env 是端口与地址的唯一事实源，前端不再维护自己的 .env：
@@ -72,7 +72,6 @@ export default defineConfig(() => {
             'vendor-query': ['@tanstack/react-query', 'axios'],
             'vendor-graph': ['@antv/g6'],
             'vendor-charts': ['echarts'],
-            'vendor-editor': ['@uiw/react-codemirror', '@codemirror/lang-json'],
           },
         },
       },

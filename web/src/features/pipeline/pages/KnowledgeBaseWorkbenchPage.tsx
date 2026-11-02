@@ -13,8 +13,6 @@ import {
   Activity,
   AlertCircle,
   CheckCircle2,
-  ChevronDown,
-  ChevronRight,
   Clock,
   Cpu,
   Database,
@@ -26,15 +24,19 @@ import {
   Pause,
   Play,
   RotateCw,
-  Search,
   Settings2,
   SlidersHorizontal,
   Square,
-  Trash2,
   Upload,
   X,
 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
 import { toast } from 'sonner'
 
 import {
@@ -108,13 +110,6 @@ export function Component() {
     <div className="pl app-page">
       {/* 顶部面包屑与标题区 */}
       <header className="page-head" style={{ marginBottom: 16 }}>
-        <div className="breadcrumb" style={{ marginBottom: 10 }}>
-          <span>工作台</span>
-          <span>/</span>
-          <Link to="/pipeline/libraries">知识库</Link>
-          <span>/</span>
-          <b style={{ color: 'var(--foreground)' }}>{kbName}</b>
-        </div>
 
         <div className="kb-head-card">
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
@@ -1842,21 +1837,22 @@ function UploadDocumentModal({
   }
 
   return (
-    <div className="modal-dialog-overlay" onClick={onClose}>
-      <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-dialog-head">
-          <div>
-            <h2 style={{ fontSize: 16, fontWeight: 700 }}>上传文档</h2>
-            <p className="sub" style={{ fontSize: 12, marginTop: 2 }}>
+    <Sheet open onOpenChange={(v) => !v && onClose()}>
+      <SheetContent
+        side="right"
+        aria-label="上传文档"
+        className="flex w-[min(620px,94vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(620px,94vw)]"
+      >
+        <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
+          <div className="min-w-0 flex-1">
+            <SheetTitle className="text-[15px] leading-snug">上传文档</SheetTitle>
+            <p className="cell-sub" style={{ fontSize: 12, marginTop: 2 }}>
               文档可覆写已绑定的解析与加工参数，但不能临时更换嵌入模型、向量库或命名空间。
             </p>
           </div>
-          <button type="button" className="btn ghost icon" onClick={onClose} aria-label="关闭">
-            <X className="ic ic-sm" />
-          </button>
-        </div>
+        </SheetHeader>
 
-        <div className="modal-dialog-body">
+        <div className="drawer-b flex-1 overflow-y-auto p-[18px]">
           {/* 上传拖放框 */}
           <div
             className="dropzone"
@@ -1947,7 +1943,7 @@ function UploadDocumentModal({
           </details>
         </div>
 
-        <div className="modal-dialog-foot">
+        <div className="drawer-f mt-auto flex justify-end gap-2 border-t border-border px-[18px] py-3">
           <button type="button" className="btn" onClick={onClose}>
             取消
           </button>
@@ -1960,8 +1956,8 @@ function UploadDocumentModal({
             开始上传与加工
           </button>
         </div>
-      </div>
-    </div>
+      </SheetContent>
+    </Sheet>
   )
 }
 
@@ -1997,21 +1993,22 @@ function GraphBuildModal({
   }
 
   return (
-    <div className="modal-dialog-overlay" onClick={onClose}>
-      <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-dialog-head">
-          <div>
-            <h2 style={{ fontSize: 16, fontWeight: 700 }}>构建知识图谱</h2>
-            <p className="sub" style={{ fontSize: 12, marginTop: 2 }}>
+    <Sheet open onOpenChange={(v) => !v && onClose()}>
+      <SheetContent
+        side="right"
+        aria-label="构建知识图谱"
+        className="flex w-[min(520px,92vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(520px,92vw)]"
+      >
+        <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
+          <div className="min-w-0 flex-1">
+            <SheetTitle className="text-[15px] leading-snug">构建知识图谱</SheetTitle>
+            <p className="cell-sub" style={{ fontSize: 12, marginTop: 2 }}>
               图谱构建只读取当前知识库已可查询的文档版本，并写入绑定的图数据库。
             </p>
           </div>
-          <button type="button" className="btn ghost icon" onClick={onClose} aria-label="关闭">
-            <X className="ic ic-sm" />
-          </button>
-        </div>
+        </SheetHeader>
 
-        <div className="modal-dialog-body">
+        <div className="drawer-b flex-1 overflow-y-auto p-[18px]">
           <div className="field">
             <label className="label">构建范围</label>
             <select className="select" value={scope} onChange={(e) => setScope(e.target.value as any)}>
@@ -2033,7 +2030,7 @@ function GraphBuildModal({
           </div>
         </div>
 
-        <div className="modal-dialog-foot">
+        <div className="drawer-f mt-auto flex justify-end gap-2 border-t border-border px-[18px] py-3">
           <button type="button" className="btn" onClick={onClose}>
             取消
           </button>
@@ -2041,8 +2038,8 @@ function GraphBuildModal({
             开始构建
           </button>
         </div>
-      </div>
-    </div>
+      </SheetContent>
+    </Sheet>
   )
 }
 
@@ -2059,21 +2056,22 @@ function MigrationModal({
 }) {
   if (!open) return null
   return (
-    <div className="modal-dialog-overlay" onClick={onClose}>
-      <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-dialog-head">
-          <div>
-            <h2 style={{ fontSize: 16, fontWeight: 700 }}>创建索引迁移</h2>
-            <p className="sub" style={{ fontSize: 12, marginTop: 2 }}>
+    <Sheet open onOpenChange={(v) => !v && onClose()}>
+      <SheetContent
+        side="right"
+        aria-label="创建索引迁移"
+        className="flex w-[min(520px,92vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(520px,92vw)]"
+      >
+        <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
+          <div className="min-w-0 flex-1">
+            <SheetTitle className="text-[15px] leading-snug">创建索引迁移</SheetTitle>
+            <p className="cell-sub" style={{ fontSize: 12, marginTop: 2 }}>
               结构性变更不会覆盖正在使用的索引。
             </p>
           </div>
-          <button type="button" className="btn ghost icon" onClick={onClose} aria-label="关闭">
-            <X className="ic ic-sm" />
-          </button>
-        </div>
+        </SheetHeader>
 
-        <div className="modal-dialog-body">
+        <div className="drawer-b flex-1 overflow-y-auto p-[18px]">
           <div className="notice">
             将创建影子 revision 和新的物理 Collection，对所有有效文档重建；验证通过后方可切换。
           </div>
@@ -2093,7 +2091,7 @@ function MigrationModal({
           </div>
         </div>
 
-        <div className="modal-dialog-foot">
+        <div className="drawer-f mt-auto flex justify-end gap-2 border-t border-border px-[18px] py-3">
           <button type="button" className="btn" onClick={onClose}>
             关闭
           </button>
@@ -2108,7 +2106,7 @@ function MigrationModal({
             知道了
           </button>
         </div>
-      </div>
-    </div>
+      </SheetContent>
+    </Sheet>
   )
 }

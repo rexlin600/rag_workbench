@@ -1,8 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { Component as DataStoragesPage } from './DataStoragesPage'
+import { DataStoragesPage } from './DataStoragesPage'
 
 const vectorPage = {
   items: [
@@ -104,15 +103,11 @@ vi.mock('@/api/generated/pipeline/pipeline', () => {
   return { useListVectorCollections: vi.fn(() => query({ items: [], total: 6, page: 1, size: 1 })) }
 })
 
-function renderPage(initialPath = '/data/storages/vector') {
+function renderPage(kind: 'vector' | 'graph' | 'file' = 'vector') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[initialPath]}>
-        <Routes>
-          <Route path="/data/storages/:kind" element={<DataStoragesPage />} />
-        </Routes>
-      </MemoryRouter>
+      <DataStoragesPage kind={kind} />
     </QueryClientProvider>,
   )
 }
@@ -122,7 +117,6 @@ describe('DataStoragesPage', () => {
 
   it('渲染三 Tab（向量数据库/图数据库/文件存储）与计数徽标', () => {
     renderPage()
-    expect(screen.getByRole('heading', { name: '数据存储' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /^向量数据库/ })).toHaveAttribute('aria-selected', 'true')
     for (const label of ['向量数据库', '图数据库', '文件存储']) {
       expect(screen.getByRole('tab', { name: new RegExp(`^${label}`) })).toBeInTheDocument()
@@ -130,7 +124,7 @@ describe('DataStoragesPage', () => {
   })
 
   it('向量 Tab：实例行展示类型/索引/角色/状态', () => {
-    renderPage('/data/storages/vector')
+    renderPage('vector')
     expect(screen.getByText('Milvus 主库')).toBeInTheDocument()
     expect(screen.getByText('milvus')).toBeInTheDocument()
     expect(screen.getByText('HNSW')).toBeInTheDocument()
@@ -140,7 +134,7 @@ describe('DataStoragesPage', () => {
   })
 
   it('图数据库 Tab：引擎类型列展示 engine_type + 行内连通测试列', () => {
-    renderPage('/data/storages/graph')
+    renderPage('graph')
     expect(screen.getByRole('tab', { name: /^图数据库/ })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByText('生产 Neo4j')).toBeInTheDocument()
     expect(screen.getAllByText('neo4j').length).toBeGreaterThanOrEqual(1)
@@ -148,7 +142,7 @@ describe('DataStoragesPage', () => {
   })
 
   it('文件存储 Tab：内置实例带「内置」徽标，且不可停用或删除', () => {
-    renderPage('/data/storages/file')
+    renderPage('file')
     expect(screen.getByRole('tab', { name: /^文件存储/ })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getAllByText('本地磁盘').length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText('内置')).toBeInTheDocument()

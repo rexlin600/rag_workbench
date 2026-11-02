@@ -95,7 +95,7 @@ function EmptyState({ onPick }: { onPick: (text: string) => void }) {
         <Sparkles className="ic-lg" />
       </div>
       <div className="e-t">有什么可以帮你？</div>
-      <p>选择知识库后，GraphRAG 会检索内容并给出带引用来源的回答。</p>
+      <p>GraphRAG 会检索你的知识库并给出带引用来源的回答。</p>
       <div className="row wrap" style={{ justifyContent: 'center' }}>
         {EMPTY_SUGGESTIONS.map((s) => (
           <button type="button" key={s} className="chip" onClick={() => onPick(s)}>

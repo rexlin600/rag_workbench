@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const streamMock = vi.fn(async () => {})
+// 用例内按需 mockImplementationOnce：成功空实现 / 注入 onError 等回调
+const streamMock = vi.fn()
 const stopMock = vi.fn()
 vi.mock('@/api/sse', () => ({ useSSE: () => ({ stream: streamMock, stop: stopMock }) }))
 
@@ -23,6 +24,14 @@ const sessionsFixture = {
     page: 1,
     size: 100,
   },
+}
+
+const historyMessage = {
+  id: 101,
+  role: 'user',
+  content: '深链会话里的历史提问',
+  citations: [],
+  created_at: todayIso,
 }
 
 const presetBase = {
@@ -59,7 +68,10 @@ const presetsFixture = {
 vi.mock('@/api/generated/qa/qa', () => ({
   useListSessions: vi.fn(() => ({ data: sessionsFixture, isLoading: false })),
   useCreateSession: vi.fn(() => ({ mutateAsync: createSessionMock })),
-  useGetSession: vi.fn(() => ({ data: undefined, isLoading: false })),
+  useGetSession: vi.fn((id: number) => ({
+    data: id === 1 ? { data: { messages: [historyMessage] } } : undefined,
+    isLoading: false,
+  })),
   useUpdateSession: vi.fn(() => ({ mutate: vi.fn() })),
   useDeleteSession: vi.fn(() => ({ mutateAsync: vi.fn() })),
   useListPresets: vi.fn(() => ({ data: presetsFixture })),
@@ -90,6 +102,7 @@ vi.mock('@/api/generated/pipeline/pipeline', () => ({
 }))
 
 import { Component } from './KnowledgeChatPage'
+import { useListPresets } from '@/api/generated/qa/qa'
 
 function renderPage(initialEntry = '/workbench/chat') {
   const queryClient = new QueryClient({
@@ -107,13 +120,22 @@ function renderPage(initialEntry = '/workbench/chat') {
   )
 }
 
+/** 知识库范围在发送时自动解析（useQueries 拉集合）；发送前先 flush 异步查询，避免命中空范围守卫。 */
+async function flushKbScope() {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 20))
+  })
+}
+
 describe('KnowledgeChatPage', () => {
   beforeEach(() => {
     streamMock.mockClear()
     createSessionMock.mockReset()
+    // 单测对默认预设的覆写不跨用例泄漏
+    vi.mocked(useListPresets).mockReturnValue({ data: presetsFixture } as never)
   })
 
-  it('渲染会话列表、空态引导与 Composer 预设和模型', () => {
+  it('渲染会话列表与空态引导；预设与知识库选择不在此页暴露', () => {
     renderPage()
 
     // 左栏：分组与会话
@@ -130,8 +152,13 @@ describe('KnowledgeChatPage', () => {
     // 引用内容仅在点击回答引用角标后以弹窗展示
     expect(screen.queryByText('暂无引用')).not.toBeInTheDocument()
 
-    // Composer 默认选中当前预设与第一个模型
-    expect((screen.getByLabelText('Agent 预设') as HTMLSelectElement).value).toBe('11')
+    // Nebula 减法：无预设下拉、无预设只读文案、无知识库选择控件
+    expect(screen.queryByLabelText('问答预设')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('知识库')).not.toBeInTheDocument()
+    expect(screen.queryByText('预设 深度研究')).not.toBeInTheDocument()
+    expect(screen.getByText('检索范围由系统预设自动决定，无需配置')).toBeInTheDocument()
+
+    // 模型下拉默认选中第一个可用模型
     expect(screen.getAllByText('gpt-4o').length).toBeGreaterThan(0)
   })
 
@@ -141,21 +168,16 @@ describe('KnowledgeChatPage', () => {
     expect(screen.getByPlaceholderText(/询问 GraphRAG/)).toHaveValue('对比两个模型的索引成本')
   })
 
-  it('发送：无会话时先 createSession 再走 SSE 流式（Enter 发送）', async () => {
+  it('发送：无会话时先 createSession 再走 SSE 流式（Enter 发送）；知识库自动携带全部可选库', async () => {
     createSessionMock.mockResolvedValue({
       data: { id: 9, title: '测试', pinned: false, created_at: todayIso, updated_at: todayIso, message_count: 0 },
     })
     renderPage()
 
-    // 先选择知识库（契约 R2：请求携带 libraries = LibraryRef 三元组）
-    const kbSelect = (await screen.findByLabelText('知识库')) as HTMLSelectElement
-    await waitFor(() => {
-      expect(Array.from(kbSelect.options).some((o) => o.value === 'news_kb')).toBe(true)
-    })
-    fireEvent.change(kbSelect, { target: { value: 'news_kb' } })
-
+    // 知识库范围界面零选择：flush 查询后直接发送（契约 R2：libraries 自动携带全部可选库）
     const textarea = screen.getByPlaceholderText(/询问 GraphRAG/)
     fireEvent.change(textarea, { target: { value: '混合检索与图检索的成本差异？' } })
+    await flushKbScope()
     fireEvent.keyDown(textarea, { key: 'Enter' })
 
     await waitFor(() => expect(createSessionMock).toHaveBeenCalledTimes(1))
@@ -173,7 +195,6 @@ describe('KnowledgeChatPage', () => {
       libraries: [{ provider: 'milvus', db: 'default', collection: 'news_kb' }],
     })
     expect(body!.runtime_overrides).toBeUndefined()
-
     // 用户消息（靠右气泡）与生成中状态出现
     expect(await screen.findByText('混合检索与图检索的成本差异？')).toBeInTheDocument()
     expect(screen.getByText('生成中')).toBeInTheDocument()
@@ -186,5 +207,66 @@ describe('KnowledgeChatPage', () => {
     fireEvent.change(textarea, { target: { value: '第一行' } })
     fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: true })
     expect(streamMock).not.toHaveBeenCalled()
+  })
+
+  it('深链会话点击新会话：清空选中回到新会话空态', () => {
+    renderPage('/workbench/chat/s/1')
+    expect(screen.getByText('深链会话里的历史提问')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '新会话' }))
+
+    expect(screen.queryByText('深链会话里的历史提问')).not.toBeInTheDocument()
+    expect(screen.getByText('有什么可以帮你？')).toBeInTheDocument()
+  })
+
+  it('生成失败后不卡死页面：点新会话清掉残留失败态，且可再次发送', async () => {
+    createSessionMock.mockResolvedValue({
+      data: { id: 9, title: '测试', pinned: false, created_at: todayIso, updated_at: todayIso, message_count: 0 },
+    })
+    // 第一次发送：服务端返回错误（如未配模型 / 连接中断）
+    streamMock.mockImplementationOnce(async (_url: string, _body: unknown, handlers: { onError: (d: { code: string; message: string }) => void }) => {
+      handlers.onError({ code: 'llm_error', message: '模型调用失败' })
+    })
+    renderPage()
+
+    const textarea = screen.getByPlaceholderText(/询问 GraphRAG/)
+    fireEvent.change(textarea, { target: { value: '触发一次失败' } })
+    await flushKbScope()
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+
+    expect(await screen.findByText(/模型调用失败/)).toBeInTheDocument()
+
+    // 点新会话：残留失败直播态被清掉，回到空态（此前被「回答生成中」永久拦截）
+    fireEvent.click(screen.getByRole('button', { name: '新会话' }))
+    expect(screen.queryByText(/模型调用失败/)).not.toBeInTheDocument()
+    expect(screen.getByText('有什么可以帮你？')).toBeInTheDocument()
+
+    // 再次发送不再被 liveRef 卡住
+    streamMock.mockImplementationOnce(async () => {})
+    fireEvent.change(screen.getByPlaceholderText(/询问 GraphRAG/), { target: { value: '第二次提问' } })
+    fireEvent.keyDown(screen.getByPlaceholderText(/询问 GraphRAG/), { key: 'Enter' })
+    await waitFor(() => expect(streamMock).toHaveBeenCalledTimes(2))
+  })
+
+  it('无启用中的默认预设：请求不带 preset_id', async () => {
+    vi.mocked(useListPresets).mockReturnValue({
+      data: { data: [{ id: 11, name: '已停用预设', ...presetBase, is_current: true, enabled: false }] },
+    } as never)
+
+    createSessionMock.mockResolvedValue({
+      data: { id: 9, title: '测试', pinned: false, created_at: todayIso, updated_at: todayIso, message_count: 0 },
+    })
+    renderPage()
+
+    expect(screen.getByText('检索范围由系统预设自动决定，无需配置')).toBeInTheDocument()
+
+    const textarea = screen.getByPlaceholderText(/询问 GraphRAG/)
+    fireEvent.change(textarea, { target: { value: '预设字段缺失时如何请求？' } })
+    await flushKbScope()
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+
+    await waitFor(() => expect(streamMock).toHaveBeenCalledTimes(1))
+    const [, body] = streamMock.mock.calls[0] as unknown as [string, Record<string, unknown>]
+    expect(body!.preset_id).toBeUndefined()
   })
 })

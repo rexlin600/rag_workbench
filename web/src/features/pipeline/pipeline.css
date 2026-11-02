@@ -11,19 +11,10 @@
 .pl .ext-xlsx { background: color-mix(in oklab, var(--ok) 12%, var(--card)); color: var(--ok); }
 .pl .ext-pptx { background: color-mix(in oklab, var(--warn) 14%, var(--card)); color: var(--warn); }
 .pl .ext-md   { background: color-mix(in oklab, var(--muted-fg) 12%, var(--card)); color: var(--muted-fg); }
-.pl .ext-chip:not([class*='ext-']) { background: var(--secondary); color: var(--muted-fg); }
 .pl .tbl .cell-main { display: flex; align-items: center; gap: 6px; }
 .pl .ext-lg { font-size: 13px; padding: 5px 9px; border-radius: 6px; }
 
-/* ---- 知识库列表：统计 + 条件查询 + 分页卡片 ---- */
-.pl .kb-hero { display: grid; grid-template-columns: minmax(280px, 1.55fr) repeat(3, minmax(150px, .8fr)); margin-bottom: 16px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
-.pl .kb-hero > div { min-width: 0; padding: 14px 16px; border-right: 1px solid var(--border); }
-.pl .kb-hero > div:last-child { border-right: 0; }
-.pl .kb-hero-intro b { font-size: 14px; font-weight: 650; }
-.pl .kb-hero-intro p { margin: 4px 0 0; color: var(--muted-fg); font-size: 12.5px; line-height: 1.6; }
-.pl .kb-hero-stat { display: grid; align-content: center; gap: 2px; }
-.pl .kb-hero-stat b { font-size: 20px; line-height: 1.2; letter-spacing: -.03em; }
-.pl .kb-hero-stat span { color: var(--muted-fg); font-size: 12px; }
+/* ---- 知识库列表：条件查询 + 分页卡片 ---- */
 .pl .kb-filterbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
 .pl .kb-filterbar > .input { width: min(280px, 100%); }
 .pl .kb-filterbar > .select { width: 150px; }
@@ -34,6 +25,8 @@
 .pl .kb-card { min-width: 0; overflow: hidden; cursor: pointer; transition: border-color .12s, box-shadow .12s; }
 .pl .kb-card:hover { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 8%, transparent); }
 .pl .kb-card h3 { font-size: 15px; }
+.pl .kb-thumb { flex: none; margin-right: 12px; border-radius: 10px; background: color-mix(in oklab, var(--primary) 5%, var(--secondary)); border: 1px solid var(--border); padding: 2px 4px; }
+.pl .kb-head-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; align-items: flex-start; }
 .pl .kb-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
 .pl .kb-tags span { border-radius: 4px; background: var(--secondary); color: var(--secondary-fg); padding: 3px 7px; font-size: 11.5px; line-height: 1.3; }
 .pl .kb-rule { height: 1px; margin: 0 0 10px; background: var(--border); }
@@ -45,11 +38,6 @@
 .pl .kb-card h3[contenteditable='true'] { outline: 2px solid var(--ring); border-radius: 4px; padding: 0 4px; }
 .pl .kb-grid-message { grid-column: 1 / -1; }
 @media (max-width: 720px) {
-  .pl .kb-hero { grid-template-columns: 1fr 1fr; }
-  .pl .kb-hero-intro { grid-column: 1 / -1; }
-  .pl .kb-hero > div:nth-child(2) { border-left: 0; }
-  .pl .kb-hero > div:nth-child(3) { border-top: 1px solid var(--border); }
-  .pl .kb-hero > div:nth-child(4) { border-top: 1px solid var(--border); border-right: 0; }
   .pl .kb-filterbar > .input { width: 100%; }
   .pl .kb-filterbar > .select { flex: 1; min-width: 130px; }
   .pl .kb-filter-result { width: 100%; margin-left: 0; }

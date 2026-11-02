@@ -33,7 +33,7 @@ export function presetIsSystem(p: Preset): boolean {
   return Boolean((p as { is_system?: boolean }).is_system)
 }
 
-/** Agent 预设：将在线问答的意图、规划和检索策略封装为可复用方案。 */
+/** 问答预设：将在线问答的意图、规划和检索策略封装为可复用方案。 */
 export function Component() {
   const queryClient = useQueryClient()
   const { toggle: toggleTheme } = useTheme()
@@ -223,17 +223,12 @@ export function Component() {
       <header className="page-head">
         <div className="spread">
           <div>
-            <div className="breadcrumb">
-              <span>系统配置</span>
-              <span>/</span>
-              <span>Agent 预设</span>
-            </div>
-            <h1>Agent 预设</h1>
+<h1>问答预设</h1>
           </div>
           <div className="actions">
             <button type="button" className="btn primary" id="btn-new-preset" onClick={() => setDrawer({ mode: 'create', preset: null })}>
               <Plus className="ic-sm ic" />
-              新建 Agent 预设
+              新建问答预设
             </button>
             <button type="button" className="btn ghost icon" title="切换 Light / Dark" aria-label="切换主题" onClick={toggleTheme}>
               <Moon className="ic" />
@@ -259,8 +254,8 @@ export function Component() {
             <div className="e-ic">
               <SlidersHorizontal className="ic-lg" />
             </div>
-            <div className="e-t">暂无 Agent 预设</div>
-            <p>新建一个方案，配置意图识别、检索规划、召回与上下文策略后即可在问答页使用。</p>
+            <div className="e-t">暂无问答预设</div>
+            <p>预设不再内置，请点击「新建问答预设」，手动配置意图识别、检索规划、召回与上下文策略后再使用。</p>
           </div>
         ) : (
           <div className="grid g3" id="preset-grid">

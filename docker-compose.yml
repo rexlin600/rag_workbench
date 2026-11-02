@@ -190,7 +190,7 @@ services:
 
   # ---------------------------------------------------------------------------
   # Attu (Milvus 官方 Web 管理面板，默认启动)
-  # 访问地址: http://localhost:8005
+  # 访问地址: http://localhost:18005
   # ---------------------------------------------------------------------------
   attu:
     image: zilliz/attu:v3.0.0
@@ -202,7 +202,7 @@ services:
       # 删掉 ATTU_AUTH_MODE,并加 ATTU_ADMIN_USER / ATTU_ADMIN_PASSWORD 引导管理员账号
       ATTU_AUTH_MODE: none
     ports:
-      - "${ATTU_PORT:-8005}:3000"
+      - "${ATTU_PORT:-18005}:3000"
     depends_on:
       milvus:
         condition: service_healthy
@@ -224,7 +224,7 @@ services:
       MINIO_ROOT_USER: ${PARSING__STORAGE_ACCESS_KEY:-minioadmin}
       MINIO_ROOT_PASSWORD: ${PARSING__STORAGE_SECRET_KEY:-minioadmin}
     ports:
-      - "${PARSING__STORAGE_PORT:-9000}:9000"
+      - "${PARSING__STORAGE_PORT:-19000}:9000"
       - "${PARSING__STORAGE_CONSOLE_PORT:-9002}:9001"
     volumes:
       - doc_storage_data:/data

@@ -141,11 +141,9 @@ describe('KnowledgeBaseWorkbenchPage', () => {
       </QueryClientProvider>,
     )
 
-    // 顶部面包屑与标题
+    // 顶部标题（面包屑已由全局顶栏接管）
     await waitFor(() => {
-      expect(screen.getByText('工作台')).toBeInTheDocument()
       expect(screen.getByRole('heading', { level: 1, name: '产品技术文档库' })).toBeInTheDocument()
-      expect(screen.getByRole('link', { name: '知识库' })).toBeInTheDocument()
       expect(screen.queryByRole('link', { name: /返回知识库列表/ })).not.toBeInTheDocument()
     })
 

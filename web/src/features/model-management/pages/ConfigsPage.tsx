@@ -11,7 +11,6 @@
 import '@/features/model-management/model-mgmt.css'
 import { Pencil, Plus, Power, Search, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
@@ -62,10 +61,11 @@ const KIND_TABS: Array<{ kind: PageKind; label: string; create: string }> = [
   { kind: 'media', label: '媒体模型', create: '新建媒体模型' },
 ]
 
-export function Component() {
-  const { kind } = useParams()
-  const navigate = useNavigate()
-  const active = (KIND_TABS.some((t) => t.kind === kind) ? kind : 'llm') as PageKind
+export function ConfigsPage({ kind: kindProp = 'llm', onKindChange }: {
+  kind?: PageKind
+  onKindChange?: (kind: PageKind) => void
+}) {
+  const active = (KIND_TABS.some((t) => t.kind === kindProp) ? kindProp : 'llm') as PageKind
 
   /* Tab 计数（轻量 size=1 查询） */
   const llmCount = useListLlmConfigs({ page: 1, size: 1 }).data?.data?.total
@@ -91,24 +91,11 @@ export function Component() {
   const [modelDrawer, setModelDrawer] = useState<{ kind: ModelConfigKind; initial: ModelConfigInitial | null } | null>(null)
 
   return (
-    <div className="app-page mm">
-      <header className="page-head">
-        <div className="spread">
-          <div>
-            <div className="breadcrumb">
-              <span>模型管理</span>
-              <span>/</span>模型配置
-            </div>
-            <h1>模型配置</h1>
-          </div>
-        </div>
-      </header>
-
-      <main className="content">
+    <>
         {/* Tab 与评测任务页同款：tokens.css 原生 .tabs/.tab/.cnt（主色下划线 -1px
             贴合底线、计数徽标统一灰底）；路由参数驱动 value */}
         <div className="toolbar">
-          <div className="tabs" role="tablist" aria-label="按模型类型切换">
+          <div className="tabs seg2" role="tablist" aria-label="按模型类型切换">
             {KIND_TABS.map((t) => (
               <button
                 key={t.kind}
@@ -116,7 +103,7 @@ export function Component() {
                 role="tab"
                 aria-selected={active === t.kind}
                 className={cn('tab', active === t.kind && 'active')}
-                onClick={() => navigate(`/models/configs/${t.kind}`)}
+                onClick={() => onKindChange?.(t.kind)}
               >
                 {t.label}
                 <span className="cnt">{counts[t.kind] ?? '—'}</span>
@@ -144,7 +131,6 @@ export function Component() {
           />
         ) : null}
         {active === 'media' ? <MediaModelTab /> : null}
-      </main>
 
       <ModelMgmtModelConfigDrawer
         open={!!modelDrawer}
@@ -153,7 +139,7 @@ export function Component() {
         catalogModels={catalogModels}
         onClose={() => setModelDrawer(null)}
       />
-    </div>
+    </>
   )
 }
 

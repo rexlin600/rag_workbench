@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = ROOT / "docs/frontend-redesign/api/openapi-draft.json"
 OUTPUT = ROOT / "docs/frontend-redesign/api/J1-operation-inventory.md"
-DOMAINS = ("model_management", "pipeline", "graph", "qa", "eval", "system")
+DOMAINS = ("model_management", "pipeline", "graph", "qa", "eval")
 METHODS = {"get", "post", "put", "patch", "delete"}
 
 

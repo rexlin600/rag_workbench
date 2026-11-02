@@ -6,7 +6,6 @@
  */
 import '@/features/model-management/model-mgmt.css'
 import { useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
 import {
   useListFileStorages,
   useListGraphStores,
@@ -29,10 +28,11 @@ const KIND_TABS: Array<{ kind: PageKind; label: string; create: string }> = [
   { kind: 'file', label: '文件存储', create: '新建存储实例' },
 ]
 
-export function Component() {
-  const { kind } = useParams()
-  const navigate = useNavigate()
-  const active = (KIND_TABS.some((t) => t.kind === kind) ? kind : 'vector') as PageKind
+export function DataStoragesPage({ kind: kindProp = 'vector', onKindChange }: {
+  kind?: PageKind
+  onKindChange?: (kind: PageKind) => void
+}) {
+  const active = (KIND_TABS.some((t) => t.kind === kindProp) ? kindProp : 'vector') as PageKind
 
   /* Tab 计数（轻量 size=1 查询） */
   const vectorCount = useListVectorStores({ page: 1, size: 1 }).data?.data?.total
@@ -54,22 +54,9 @@ export function Component() {
   const [fileDrawer, setFileDrawer] = useState<{ editing: FileStorageView | null } | null>(null)
 
   return (
-    <div className="app-page mm">
-      <header className="page-head">
-        <div className="spread">
-          <div>
-            <div className="breadcrumb">
-              <span>数据与扩展</span>
-              <span>/</span>数据存储
-            </div>
-            <h1>数据存储</h1>
-          </div>
-        </div>
-      </header>
-
-      <main className="content">
+    <>
         <div className="toolbar">
-          <div className="tabs" role="tablist" aria-label="按存储类型切换">
+          <div className="tabs seg2" role="tablist" aria-label="按存储类型切换">
             {KIND_TABS.map((t) => (
               <button
                 key={t.kind}
@@ -77,7 +64,7 @@ export function Component() {
                 role="tab"
                 aria-selected={active === t.kind}
                 className={cn('tab', active === t.kind && 'active')}
-                onClick={() => navigate(`/data/storages/${t.kind}`)}
+                onClick={() => onKindChange?.(t.kind)}
               >
                 {t.label}
                 <span className="cnt">{counts[t.kind] ?? '—'}</span>
@@ -91,7 +78,6 @@ export function Component() {
           <GraphTab connState={connState} setConn={setConn} onOpenDrawer={(editing) => setGraphDrawer({ editing })} />
         ) : null}
         {active === 'file' ? <FileStorageTab onOpenDrawer={(editing) => setFileDrawer({ editing })} /> : null}
-      </main>
 
       <VectorDrawer
         open={!!vectorDrawer}
@@ -108,6 +94,6 @@ export function Component() {
         editing={fileDrawer?.editing ?? null}
         onClose={() => setFileDrawer(null)}
       />
-    </div>
+    </>
   )
 }

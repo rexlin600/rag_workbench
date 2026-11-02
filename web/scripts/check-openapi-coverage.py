@@ -17,8 +17,7 @@ EXPECTED = {
     "eval": 15,
     "G1 · qa 会话": 5,
     "G2 · 凭据库": 7,
-    "G5 · Agent 预设": 6,
-    "G6 · 系统监控": 3,
+    "G5 · 问答预设": 6,
 }
 DOMAINS = {
     "model_management": 91,
@@ -26,13 +25,11 @@ DOMAINS = {
     "graph": 14,
     "qa": 16,
     "eval": 15,
-    "system": 3,
 }
 P0_DOMAINS = {
     "G1 · qa 会话": "qa",
     "G2 · 凭据库": "model_management",
-    "G5 · Agent 预设": "qa",
-    "G6 · 系统监控": "system",
+    "G5 · 问答预设": "qa",
 }
 
 
@@ -78,11 +75,11 @@ def main():
     canonical_paths = [re.sub(r"\{[^{}]+\}", "{}", path) for path in paths]
     assert len(canonical_paths) == len(set(canonical_paths)), \
         "OpenAPI paths must not differ only by placeholder names"
-    assert len(paths) == 109, f"Expected 109 paths, found {len(paths)}"
-    assert len(operations) == 169, f"Expected 169 operations, found {len(operations)}"
+    assert len(paths) == 106, f"Expected 106 paths, found {len(paths)}"
+    assert len(operations) == 166, f"Expected 166 operations, found {len(operations)}"
     assert counts == EXPECTED, f"Domain operation mismatch: {counts - Counter(EXPECTED)}; missing: {Counter(EXPECTED) - counts}"
     assert domains == DOMAINS, f"Six-domain distribution mismatch: {domains}"
-    assert {tag["name"] for tag in spec["tags"]} == set(DOMAINS), "OpenAPI tags must be the six domains"
+    assert {tag["name"] for tag in spec["tags"]} == set(DOMAINS), "OpenAPI tags must be the five domains"
     for _, _, operation in operations:
         group = operation.get("x-contract-group")
         if group is not None:

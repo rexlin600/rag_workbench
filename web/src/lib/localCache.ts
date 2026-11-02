@@ -65,22 +65,3 @@ export function cacheSet<T>(key: string, value: T, ttlMs = 0): void {
     // 序列化失败或配额已满：静默降级（缓存是纯加速层，不阻塞主流程）
   }
 }
-
-/** 清除单键或全部本应用缓存（key 省略时清空 rwb:cache:* 前缀）。 */
-export function cacheClear(key?: string): void {
-  if (!isStorageAvailable()) return
-  try {
-    if (key) {
-      window.localStorage.removeItem(PREFIX + key)
-      return
-    }
-    const doomed: string[] = []
-    for (let i = 0; i < window.localStorage.length; i += 1) {
-      const k = window.localStorage.key(i)
-      if (k?.startsWith(PREFIX)) doomed.push(k)
-    }
-    for (const k of doomed) window.localStorage.removeItem(k)
-  } catch {
-    /* 容错 */
-  }
-}

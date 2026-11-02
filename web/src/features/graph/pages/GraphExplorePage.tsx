@@ -778,13 +778,7 @@ export function GraphExploreView({
       <header className="page-head">
         <div className="spread">
           <div>
-            <div className="breadcrumb">
-              <span>工作台</span>
-              <span>/</span>
-              图谱探索<span>/</span>
-              <b style={{ color: 'var(--foreground)' }}>{libraryName}</b>
-            </div>
-            <h1>图谱探索</h1>
+<h1>图谱探索</h1>
             <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
               {libraryName}
             </div>

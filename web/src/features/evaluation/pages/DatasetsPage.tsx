@@ -6,21 +6,7 @@ import { useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import {
-  AlertTriangle,
-  Check,
-  ChevronDown,
-  Database,
-  Download,
-  EyeOff,
-  Info,
-  List,
-  LoaderCircle,
-  Pencil,
-  Plus,
-  RefreshCw,
-  Upload,
-} from 'lucide-react'
+import { ArrowLeft, AlertTriangle, Check, ChevronDown, Database, Download, EyeOff, Info, List, LoaderCircle, Pencil, Plus, RefreshCw, Upload } from 'lucide-react'
 import {
   downloadEvalSetTemplate,
   useAddEvalSetItemsWithFormData,
@@ -515,19 +501,6 @@ export function Component() {
       <div className="page-head">
         <div className="spread">
           <div>
-            {editId == null ? (
-              <div className="breadcrumb"><span>评测分析</span><span>/</span>数据集</div>
-            ) : (
-              <div className="breadcrumb">
-                <button type="button" className="btn ghost sm" style={{ marginRight: 2 }} onClick={backToList}>
-                  <svg className="ic ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
-                  返回数据集
-                </button>
-                <span>评测分析</span><span>/</span>
-                <a href="/eval/datasets" onClick={(e) => { e.preventDefault(); backToList() }}>数据集</a>
-                <span>/</span><b style={{ color: 'var(--foreground)' }}>{curSet?.name ?? `#${editId}`} · 题目</b>
-              </div>
-            )}
             <h1>{editId == null ? '数据集' : '题目管理'}</h1>
             {editId == null ? (
               <p className="muted" style={{ margin: '3px 0 0', fontSize: '12.5px' }}>管理及导入 RAG 系统的离线黄金测试集，用作后续模型效果自动化评估</p>
@@ -554,10 +527,16 @@ export function Component() {
                 </button>
               </>
             ) : (
-              <button type="button" className="btn" onClick={refresh} disabled={itemsQuery.isFetching}>
-                <RefreshCw className={`ic${itemsQuery.isFetching ? ' ic-spin' : ''}`} />
-                刷新
-              </button>
+              <>
+                <button type="button" className="btn" onClick={backToList}>
+                  <ArrowLeft className="ic ic-sm" />
+                  返回数据集
+                </button>
+                <button type="button" className="btn" onClick={refresh} disabled={itemsQuery.isFetching}>
+                  <RefreshCw className={`ic${itemsQuery.isFetching ? ' ic-spin' : ''}`} />
+                  刷新
+                </button>
+              </>
             )}
           </div>
         </div>

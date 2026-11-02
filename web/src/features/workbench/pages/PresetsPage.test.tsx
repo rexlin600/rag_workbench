@@ -66,6 +66,7 @@ vi.mock('@/api/generated/pipeline/pipeline', () => ({
   })),
 }))
 
+import { useListPresets } from '@/api/generated/qa/qa'
 import { Component } from './PresetsPage'
 
 function renderPage() {
@@ -82,10 +83,21 @@ function renderPage() {
 }
 
 describe('PresetsPage', () => {
+  it('无预设时展示「暂无问答预设」引导与新建入口', () => {
+    vi.mocked(useListPresets).mockReturnValueOnce({ data: { data: [] }, isLoading: false } as never)
+    renderPage()
+
+    expect(screen.getByText('暂无问答预设', { selector: '.e-t' })).toBeInTheDocument()
+    expect(screen.getByText(/预设不再内置/)).toBeInTheDocument()
+    expect(screen.getByText(/「新建问答预设」/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /新建问答预设/ })).toBeInTheDocument()
+    expect(screen.queryByText('快速问答')).not.toBeInTheDocument()
+  })
+
   it('渲染预设卡片、当前使用徽章与计数', () => {
     renderPage()
 
-    expect(screen.getByText('Agent 预设', { selector: 'h1' })).toBeInTheDocument()
+    expect(screen.getByText('问答预设', { selector: 'h1' })).toBeInTheDocument()
     expect(screen.getByText('快速问答')).toBeInTheDocument()
     expect(screen.getByText('深度研究')).toBeInTheDocument()
     expect(screen.getByText('代码库问答')).toBeInTheDocument()
@@ -108,7 +120,7 @@ describe('PresetsPage', () => {
     // 「配置」按钮对所有预设可用，系统预设同样打开编辑抽屉
     const buttons = screen.getAllByText('配置')
     fireEvent.click(buttons[buttons.length - 1]) // 通用问答（系统）
-    expect(screen.getByText('配置 Agent 预设')).toBeInTheDocument()
+    expect(screen.getByText('配置问答预设')).toBeInTheDocument()
 
     // 名称锁定；说明与启用可改；保存可用
     const nameInput = screen.getByLabelText(/预设名称/) as HTMLInputElement
@@ -124,25 +136,20 @@ describe('PresetsPage', () => {
     renderPage()
 
     fireEvent.click(screen.getByText('通用问答'))
-    expect(screen.getByText('配置 Agent 预设')).toBeInTheDocument()
+    expect(screen.getByText('配置问答预设')).toBeInTheDocument()
   })
 
-  it('点击「配置」打开抽屉：仅①基本信息默认展开，名称锁定', () => {
+  it('点击「配置」打开抽屉：内容平铺全展开（分组标题不折叠），名称锁定回填', () => {
     renderPage()
 
     const buttons = screen.getAllByText('配置')
     fireEvent.click(buttons[0]) // 快速问答
 
-    expect(screen.getByText('配置 Agent 预设')).toBeInTheDocument()
-    // 八节标签按在线链路顺序展示
-    expect(screen.getByText('基本信息')).toBeInTheDocument()
-    expect(screen.getByText('知识库约束')).toBeInTheDocument()
-    expect(screen.getByText('意图识别')).toBeInTheDocument()
-    expect(screen.getByText('检索规划')).toBeInTheDocument()
-    expect(screen.getByText('召回配置')).toBeInTheDocument()
-    expect(screen.getByText('检索模式')).toBeInTheDocument()
-    expect(screen.getByText('重排序')).toBeInTheDocument()
-    expect(screen.getByText('上下文')).toBeInTheDocument()
+    expect(screen.getByText('配置问答预设')).toBeInTheDocument()
+    // 平铺分组：五组标题全部可见（drawer-sec，无折叠）
+    for (const title of ['知识库约束', '意图识别', '检索规划', '召回与模式', '重排序', '上下文注入']) {
+      expect(screen.getByText(title)).toBeInTheDocument()
+    }
     // 基本信息：名称锁定回填，说明回填
     const nameInput = screen.getByLabelText(/预设名称/) as HTMLInputElement
     expect(nameInput).toHaveValue('快速问答')
@@ -152,11 +159,11 @@ describe('PresetsPage', () => {
     expect(screen.getByText('保存预设')).toBeInTheDocument()
   })
 
-  it('「新建 Agent 预设」默认使用 20 / 0.2 / 10 质量基线，重排/上下文默认关闭', () => {
+  it('「新建问答预设」默认使用 20 / 0.2 / 10 质量基线，重排/上下文默认关闭', () => {
     renderPage()
 
-    fireEvent.click(screen.getByText('新建 Agent 预设'))
-    expect(screen.getByRole('heading', { name: '新建 Agent 预设' })).toBeInTheDocument()
+    fireEvent.click(screen.getByText('新建问答预设'))
+    expect(screen.getByRole('heading', { name: '新建问答预设' })).toBeInTheDocument()
     expect(screen.getByLabelText(/预设名称/)).toHaveValue('')
     expect(screen.getByText('初始候选').closest('label')?.querySelector('input')).toHaveValue(20)
     expect(screen.getByText('相似度阈值').closest('label')?.querySelector('input')).toHaveValue(0.2)

@@ -10,11 +10,7 @@ import {
 } from 'react'
 import { cn } from '@/lib/utils'
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+        } from '@/components/ui/dialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -93,21 +89,21 @@ export interface PipelineDialogProps {
 }
 
 export function PipelineDialog({ open, onClose, title, icon, children, footer }: PipelineDialogProps) {
+  // Nebula 全局统一：新建 / 编辑一律右滑抽屉
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent
-        showCloseButton={false}
+    <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
+      <SheetContent
         aria-label={title}
-        className="top-[14vh] left-1/2 translate-x-[-50%] translate-y-0 rounded-[10px] border border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(520px,92vw)]"
+        className="flex w-[min(520px,92vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(520px,92vw)]"
       >
-        <DialogHeader className="dialog-h flex items-center gap-2.5 px-[18px] pt-3.5 pr-12">
+        <SheetHeader className="dialog-h flex items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
           {icon}
-          <DialogTitle className="text-[15px]">{title}</DialogTitle>
-        </DialogHeader>
-        <div className="dialog-b px-[18px] pb-1 pt-3 text-[13.5px] text-muted-foreground">{children}</div>
-        {footer != null && <div className="dialog-f flex justify-end gap-2 px-[18px] py-3.5">{footer}</div>}
-      </DialogContent>
-    </Dialog>
+          <SheetTitle className="text-[15px]">{title}</SheetTitle>
+        </SheetHeader>
+        <div className="dialog-b flex-1 overflow-y-auto px-[18px] pb-1 pt-3 text-[13.5px] text-muted-foreground">{children}</div>
+        {footer != null && <div className="dialog-f mt-auto flex justify-end gap-2 border-t border-border px-[18px] py-3.5">{footer}</div>}
+      </SheetContent>
+    </Sheet>
   )
 }
 

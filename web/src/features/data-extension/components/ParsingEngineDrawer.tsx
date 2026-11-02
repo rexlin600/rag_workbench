@@ -322,7 +322,7 @@ export function ParsingEngineDrawer({
         </span>
         <input
           className="input mono"
-          placeholder="http://127.0.0.1:8888"
+          placeholder="http://127.0.0.1:18888"
           value={baseUrl}
           onChange={(e) => setBaseUrl(e.target.value)}
         />

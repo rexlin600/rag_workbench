@@ -12,15 +12,15 @@ function renderNav(pathname: string) {
 }
 
 describe('SideNav 高亮', () => {
-  it('位于 /system/task-models 时仅「任务模型」高亮，/system 前缀不误亮', () => {
+  it('位于 /system/task-models 时仅「任务模型」高亮，同组「问答预设」不误亮', () => {
     renderNav('/system/task-models')
     expect(screen.getByRole('link', { name: /任务模型/ })).toHaveClass('active')
-    expect(screen.getByRole('link', { name: /服务拓扑/ })).not.toHaveClass('active')
+    expect(screen.getByRole('link', { name: /问答预设/ })).not.toHaveClass('active')
   })
 
-  it('位于 /system 时「服务拓扑」高亮', () => {
-    renderNav('/system')
-    expect(screen.getByRole('link', { name: /服务拓扑/ })).toHaveClass('active')
+  it('位于 /system/qa-presets 时「问答预设」高亮', () => {
+    renderNav('/system/qa-presets')
+    expect(screen.getByRole('link', { name: /问答预设/ })).toHaveClass('active')
     expect(screen.getByRole('link', { name: /任务模型/ })).not.toHaveClass('active')
   })
 

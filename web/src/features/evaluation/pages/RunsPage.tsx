@@ -690,8 +690,7 @@ export function Component() {
       <div className="page-head">
         <div className="spread">
           <div>
-            <div className="breadcrumb"><span>评测分析</span><span>/</span>评测任务</div>
-            <h1>评测任务</h1>
+<h1>评测任务</h1>
             <p className="muted" style={{ fontSize: '12.5px', margin: '2px 0 0' }}>启动 RAG 系统多维度指标评测，跟踪及分析历史任务进度</p>
           </div>
           <div className="actions">

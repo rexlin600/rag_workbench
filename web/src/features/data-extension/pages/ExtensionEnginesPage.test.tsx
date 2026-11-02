@@ -1,8 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { Component as ExtensionEnginesPage } from './ExtensionEnginesPage'
+import { ExtensionEnginesPage } from './ExtensionEnginesPage'
 
 const parsingPage = {
   items: [
@@ -27,7 +26,7 @@ const parsingPage = {
       engine_name: 'mineru-自建',
       display_name: 'MinerU 自建部署',
       description: null,
-      base_url: 'http://127.0.0.1:8888',
+      base_url: 'http://127.0.0.1:18888',
       parameters: { timeout_seconds: 120 },
       supported_formats: [{ extension: 'pdf' }],
       credential_id: null,
@@ -105,15 +104,11 @@ vi.mock('@/api/generated/model-management/model-management', () => {
   }
 })
 
-function renderPage(initialPath = '/data/engines/parsing') {
+function renderPage(kind: 'parsing' | 'web-search' = 'parsing') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[initialPath]}>
-        <Routes>
-          <Route path="/data/engines/:kind" element={<ExtensionEnginesPage />} />
-        </Routes>
-      </MemoryRouter>
+      <ExtensionEnginesPage kind={kind} />
     </QueryClientProvider>,
   )
 }
@@ -123,13 +118,12 @@ describe('ExtensionEnginesPage', () => {
 
   it('渲染两 Tab（解析引擎/网络搜索）与计数徽标', () => {
     renderPage()
-    expect(screen.getByRole('heading', { name: '扩展引擎' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /^解析引擎/ })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('tab', { name: /^网络搜索/ })).toBeInTheDocument()
   })
 
   it('解析引擎 Tab：按类型打包卡片（名称/描述/状态），未注册类型置灰提示', () => {
-    renderPage('/data/engines/parsing')
+    renderPage('parsing')
     // 三张类型卡片：内置（1 个解析方式全部启用）/ MinerU（0/1 启用）/ 未注册
     expect(screen.getByText('内置解析引擎')).toBeInTheDocument()
     expect(screen.getByText('全部启用 · 1 个解析方式')).toBeInTheDocument()
@@ -140,7 +134,7 @@ describe('ExtensionEnginesPage', () => {
   })
 
   it('解析引擎 Tab：点击卡片进类型详情——内置行仅详情/启停，远程行可编辑/删除/注册', () => {
-    renderPage('/data/engines/parsing')
+    renderPage('parsing')
     // 内置卡片 → 详情：解析方式行带 .pdf，详情/启停入口，无删除
     fireEvent.click(screen.getByText('内置解析引擎'))
     expect(screen.getByText('PyMuPDF')).toBeInTheDocument()
@@ -151,14 +145,14 @@ describe('ExtensionEnginesPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '返回类型列表' }))
     fireEvent.click(screen.getByText('MinerU'))
     expect(screen.getByText('MinerU 自建部署')).toBeInTheDocument()
-    expect(screen.getByText('http://127.0.0.1:8888')).toBeInTheDocument()
+    expect(screen.getByText('http://127.0.0.1:18888')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '编辑' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '删除' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '注册MinerU实例' })).toBeInTheDocument()
   })
 
   it('解析引擎 Tab：未注册类型详情给注册引导空态', () => {
-    renderPage('/data/engines/parsing')
+    renderPage('parsing')
     fireEvent.click(screen.getByText('云厂商解析服务'))
     expect(screen.getByText('尚未注册实例')).toBeInTheDocument()
     // 工具栏与空态各有一个注册入口
@@ -166,7 +160,7 @@ describe('ExtensionEnginesPage', () => {
   })
 
   it('网络搜索 Tab：服务行展示供应商/地区/状态', () => {
-    renderPage('/data/engines/web-search')
+    renderPage('web-search')
     expect(screen.getByRole('tab', { name: /^网络搜索/ })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByText('Tavily 主搜索')).toBeInTheDocument()
     expect(screen.getByText('全球')).toBeInTheDocument()

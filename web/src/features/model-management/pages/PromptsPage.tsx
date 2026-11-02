@@ -73,7 +73,7 @@ function ConfirmDialog({
   )
 }
 
-export function Component() {
+export function PromptsPage() {
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
   const [size, setSize] = useState<number>(DEFAULT_PAGE_SIZE)
@@ -126,27 +126,8 @@ export function Component() {
   }
 
   return (
-    <div className="app-page mm">
-      <header className="page-head">
-        <div className="spread">
-          <div>
-            <div className="breadcrumb">
-              <span>模型管理</span>
-              <span>/</span>提示词模板
-            </div>
-            <h1>提示词模板</h1>
-          </div>
-          <div className="actions">
-            <button type="button" className="btn primary" onClick={() => setEditor({ editing: null })}>
-              <Plus className="ic ic-sm" />
-              新建模板
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="content">
-        <div className="toolbar" style={{ marginBottom: 14 }}>
+    <>
+      <div className="toolbar" style={{ marginBottom: 14 }}>
           <div className="search-wrap" style={{ width: 260 }}>
             <Search className="ic" />
             <input
@@ -194,6 +175,10 @@ export function Component() {
           <span className="muted" style={{ fontSize: '12.5px' }}>
             共 {filtered.length} 个
           </span>
+          <button type="button" className="btn primary" onClick={() => setEditor({ editing: null })}>
+            <Plus className="ic ic-sm" />
+            新建模板
+          </button>
         </div>
 
         <div className="table-wrap">
@@ -301,7 +286,6 @@ export function Component() {
           onPageChange={setPage}
           onSizeChange={(s) => { setSize(s); setPage(1) }}
         />
-      </main>
 
       {editor ? (
         <PromptEditor
@@ -361,7 +345,7 @@ export function Component() {
         onConfirm={() => runBatch('toggle', batchConfirm === 'enable')}
         confirmText="确认"
       />
-    </div>
+    </>
   )
 }
 
@@ -613,7 +597,7 @@ function PromptEditor({
 
       <div className="field" style={{ marginBottom: 0 }}>
         <span className="help" style={{ marginTop: 0 }}>
-          提示词全局公用，不与具体模型绑定（渲染时由 Agent 预设或任务模型配置决定模型）。
+          提示词全局公用，不与具体模型绑定（渲染时由问答预设或任务模型配置决定模型）。
         </span>
       </div>
     </ModelMgmtDrawer>

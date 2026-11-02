@@ -66,7 +66,7 @@ export function ModelMgmtRefsDialog({
         ))}
       </div>
       <p className="muted" style={{ fontSize: 12.5 }}>
-        替换入口：系统配置的「任务模型」与「Agent 预设」页面。全部替换后回到本页重新停用。
+        替换入口：系统配置的「任务模型」与「问答预设」页面。全部替换后回到本页重新停用。
       </p>
     </ModelMgmtDialog>
   )

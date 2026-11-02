@@ -2,15 +2,11 @@
 /** evaluation 域通用小组件：模式 pill / 状态徽章 / 分页器 / 确认弹窗 / 抽屉与弹窗外壳。
  *  决策 #10：抽屉=shadcn Sheet、弹窗=shadcn Dialog、分页=shadcn Pagination；遮罩/Esc 由 Radix 接管。 */
 import { type ReactNode } from 'react'
-import { CheckCircle2, Info, LoaderCircle, TriangleAlert, XCircle } from 'lucide-react'
+import { Info, LoaderCircle, TriangleAlert, XCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { PAGE_SIZE_OPTIONS } from '@/lib/pagination'
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+        } from '@/components/ui/dialog'
 import {
   Pagination,
   PaginationContent,
@@ -250,31 +246,30 @@ export function EvalDialog({
   footer?: ReactNode
   children: ReactNode
 }) {
+  // Nebula 全局统一：新建 / 编辑一律右滑抽屉（宽度按内容复杂度分档）
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent
-        showCloseButton={false}
+    <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
+      <SheetContent
+        showCloseButton
         aria-label={typeof title === 'string' ? title : '弹窗'}
         className={cn(
-          'top-[14vh] left-1/2 translate-x-[-50%] translate-y-0 rounded-[10px] border border-border bg-card p-0 text-card-foreground shadow-pop',
-          // 限高 + 头/底固定、正文滚动：长内容（逐题答案/命中分块）不再溢出视口被裁切
-          'max-h-[80vh] grid-rows-[auto_minmax(0,1fr)_auto]',
+          'flex w-[min(520px,92vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(520px,92vw)]',
           xwide
-            ? 'sm:max-w-[min(920px,94vw)]'
+            ? 'w-[min(920px,94vw)] sm:max-w-[min(920px,94vw)]'
             : wide
-              ? 'sm:max-w-[min(760px,94vw)]'
-              : 'sm:max-w-[min(520px,92vw)]',
+              ? 'w-[min(760px,94vw)] sm:max-w-[min(760px,94vw)]'
+              : '',
         )}
       >
-        <DialogHeader className="dialog-h flex items-center gap-2.5 px-[18px] pt-3.5 pr-12">
+        <SheetHeader className="drawer-h flex items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
           {icon}
-          <DialogTitle className="text-[15px]">{title}</DialogTitle>
+          <SheetTitle className="text-[15px]">{title}</SheetTitle>
           {badge}
-        </DialogHeader>
-        <div className="dialog-b min-h-0 overflow-y-auto px-[18px] pb-1 pt-3 text-[13.5px] text-muted-foreground">{children}</div>
-        {footer ? <div className="dialog-f flex justify-end gap-2 px-[18px] py-3.5">{footer}</div> : null}
-      </DialogContent>
-    </Dialog>
+        </SheetHeader>
+        <div className="dialog-b min-h-0 flex-1 overflow-y-auto px-[18px] pb-1 pt-3 text-[13.5px] text-muted-foreground">{children}</div>
+        {footer ? <div className="dialog-f mt-auto flex justify-end gap-2 border-t border-border px-[18px] py-3.5">{footer}</div> : null}
+      </SheetContent>
+    </Sheet>
   )
 }
 
@@ -339,8 +334,4 @@ export function EvalEmpty({ title, hint, icon }: { title: string; hint?: string;
 }
 
 /* ---------------- 成功提示小图标 ---------------- */
-export function EvalOkIcon({ className }: { className?: string }) {
-  return <CheckCircle2 className={cn('ic', className)} />
-}
-
 export type { EvalMode }

@@ -1,6 +1,6 @@
 /**
  * CredentialsPage — /models/credentials（原型 credentials.html）。
- * 凭据库（R3 显式绑定口径）：MASTER_KEY 警示 + 掩码列表（useListCredentials）+
+ * 凭据库（R3 显式绑定口径）：掩码列表（useListCredentials）+
  * 新建（厂商下拉来自注册表 useListProviderOptions——含模型厂商与 infra 厂商，附能力声明；
  * ApiKeyField 写后即焚）/ 测试 / 轮换 / 编辑（仅元数据——密钥加密存储不可回显，
  * 更换密钥一律走「轮换」）。
@@ -9,7 +9,7 @@
  * （绑定入口在各类模型配置抽屉；被引用的凭据不可删除 → 409）。
  */
 import '@/features/model-management/model-mgmt.css'
-import { KeyRound, Link2, Lock, Pencil, Plus, PencilLine, Shield, ShieldAlert, Trash2 } from 'lucide-react'
+import { KeyRound, Link2, Lock, Pencil, Plus, PencilLine, Shield, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { ToolbarSearch } from '@/components/mgmt-bits'
 import { cn } from '@/lib/utils'
@@ -92,7 +92,7 @@ function ConfirmDialog({
   )
 }
 
-export function Component() {
+export function CredentialsPage() {
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
   const [size, setSize] = useState<number>(DEFAULT_PAGE_SIZE)
@@ -181,38 +181,10 @@ export function Component() {
   })
 
   return (
-    <div className="app-page mm">
-      <header className="page-head">
-        <div className="spread">
-          <div>
-            <div className="breadcrumb">
-              <span>模型管理</span>
-              <span>/</span>凭据库
-            </div>
-            <h1>凭据库</h1>
-          </div>
-          <div className="actions">
-            <button type="button" className="btn primary" onClick={() => setCreateOpen(true)}>
-              <Plus className="ic ic-sm" />
-              新建凭据
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="content">
-        {/* MASTER_KEY 警示 */}
-        <div className="callout warn" style={{ marginBottom: 'var(--sp-4)' }}>
-          <ShieldAlert className="ic" style={{ color: 'var(--warn)' }} />
-          <span>
-            <b>MASTER_KEY 是唯一解密密钥</b>
-            ：丢失后所有凭据不可恢复，轮换时需重新加密全部凭据。请按运维手册备份并定期轮换。
-          </span>
-        </div>
-
-        {/* 按场景分类展示多个 Tab（下划线激活态 + 实时计数徽标） */}
-        <div className="toolbar" style={{ marginBottom: 'var(--sp-3)' }}>
-          <div className="tabs" role="tablist" aria-label="按场景分类切换">
+    <>
+      {/* 二级 Tab：场景分类（下划线激活态 + 计数徽标）；一级分区页签由合并页渲染于上方 */}
+      <div className="toolbar" style={{ marginBottom: 0 }}>
+          <div className="tabs seg2" role="tablist" aria-label="按场景分类切换">
             {tabs.map((t) => (
               <button
                 key={t.key}
@@ -267,6 +239,11 @@ export function Component() {
               ]}
             />
           </div>
+          <span className="flex1" />
+          <button type="button" className="btn primary" onClick={() => setCreateOpen(true)}>
+            <Plus className="ic ic-sm" />
+            新建凭据
+          </button>
         </div>
 
         <div className="table-wrap">
@@ -400,7 +377,6 @@ export function Component() {
           onPageChange={setPage}
           onSizeChange={(s) => { setSize(s); setPage(1) }}
         />
-      </main>
 
       {/* ===== 新建凭据（右侧抽屉：字段较多，与模型配置类抽屉一致） ===== */}
       <CreateCredentialDrawer
@@ -494,7 +470,7 @@ export function Component() {
           )
         }}
       />
-    </div>
+    </>
   )
 }
 

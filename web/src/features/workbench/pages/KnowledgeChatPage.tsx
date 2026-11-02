@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import type { Citation, LibraryRef, Preset, Session } from '@/api/generated/model'
+import type { Citation, LibraryRef, Session } from '@/api/generated/model'
 import {
   getGetSessionQueryKey,
   getListSessionsQueryKey,
@@ -45,6 +45,9 @@ interface LiveState {
 /**
  * 知识问答（/workbench/chat 与 /workbench/chat/s/:sessionId）：
  * 三栏 = 会话列表 · 消息流 + Composer · 引用面板（角标联动 + 分块查看 + 图谱缩略）。
+ * Nebula 减法：用户侧只感知「模型 + 思考强度」——问答预设自动采用「问答预设」页启用的
+ * 默认预设（is_current + enabled）且不在此页暴露；知识库范围界面零选择，
+ * 发送时自动携带全部满足预设 kb_filter 的库（契约 R2：libraries 必传）。
  * 流式走 useSSE() POST /api/v1/qa/answers；发送前无会话则先 createSession；断线不自动重发。
  */
 export function Component() {
@@ -54,11 +57,12 @@ export function Component() {
   const { stream, stop } = useSSE()
 
   // ── 会话与选中态（activeId 本地维护：发送时建会话仅 replaceState，避免路由切换打断流式） ──
+  // 路由是选中会话的唯一事实源：深链进入选中该会话，回到 /workbench/chat 则清空选中（新会话态）
   const [activeId, setActiveId] = useState<number | null>(sessionIdParam ? Number(sessionIdParam) : null)
   const activeIdRef = useRef<number | null>(activeId)
   activeIdRef.current = activeId
   useEffect(() => {
-    if (sessionIdParam != null) setActiveId(Number(sessionIdParam))
+    setActiveId(sessionIdParam != null ? Number(sessionIdParam) : null)
   }, [sessionIdParam])
 
   const [search, setSearch] = useState('')
@@ -74,7 +78,8 @@ export function Component() {
 
   const presetsQuery = useListPresets()
   const presets = useMemo(() => presetsQuery.data?.data ?? [], [presetsQuery.data])
-  const enabledPresets = useMemo(() => presets.filter((p) => p.enabled), [presets])
+  // 默认预设：问答预设页启用的当前预设（is_current + enabled）；本页不可切换，仅展示与随请求下发
+  const defaultPreset = useMemo(() => presets.find((p) => p.is_current && p.enabled), [presets])
 
   const llmQuery = useListLlmConfigs({ page: 1, size: 100 })
   const models = useMemo(
@@ -89,13 +94,12 @@ export function Component() {
     [llmQuery.data],
   )
 
-  // ── Composer 运行时选择（默认取当前预设 / 第一个可用模型） ──
-  const [presetId, setPresetId] = useState<number | undefined>(undefined)
+  // ── Composer 运行时选择（模型与思考强度可调；预设不可选，跟随默认预设） ──
   const [modelKey, setModelKey] = useState<string | undefined>(undefined)
   const [effort, setEffort] = useState<ReasoningEffort>('off')
 
-  // ── 知识库选择（契约 R2：QaAnswerRequest.libraries = LibraryRef[]，三元组匹配 studio_collection_metadata） ──
-  const [libraryRefs, setLibraryRefs] = useState<LibraryRef[]>([])
+  // ── 知识库范围（Nebula 减法）：界面零选择，发送时自动携带全部满足默认预设
+  //    kb_filter 能力约束的库（契约 R2：libraries 必传；范围 = 预设约束 ∩ 实际可选） ──
   const storesQuery = useListVectorStores({ page: 1, size: 50 })
   const stores = useMemo(() => storesQuery.data?.data.items ?? [], [storesQuery.data])
   const collectionQueries = useQueries({
@@ -125,19 +129,11 @@ export function Component() {
   )
 
   useEffect(() => {
-    if (presetId == null) {
-      const current = presets.find((p) => p.is_current && p.enabled) ?? enabledPresets[0]
-      if (current) setPresetId(current.id)
-    }
-  }, [presets, enabledPresets, presetId])
-
-  useEffect(() => {
     if (modelKey == null && models.length > 0) setModelKey(models[0].key)
   }, [models, modelKey])
 
-  const currentPreset: Preset | undefined = presets.find((p) => p.id === presetId)
-  // 预设 kb_filter 能力约束：过滤可选知识库（请求侧后端仍权威校验）
-  const filter = currentPreset?.kb_filter ?? null
+  // 预设 kb_filter 能力约束：请求侧后端仍权威校验
+  const filter = defaultPreset?.kb_filter ?? null
   const selectableKbs = useMemo(() => {
     const anyOf = filter?.any_of ?? []
     const allOf = filter?.all_of ?? []
@@ -189,6 +185,16 @@ export function Component() {
     }
   }, [messages])
 
+  // ── 直播态是否仍在推流；已停止/已失败视为残留态（不拦截操作，下次发送/新会话时清掉），
+  //    否则一次失败的生成会永久卡死发送与新会话（仅剩一条自动消失的 toast，看起来像点击无反应） ──
+  const streamingNow = () =>
+    Boolean(liveRef.current && !liveRef.current.settled && !liveRef.current.error)
+
+  const clearLive = () => {
+    liveRef.current = null
+    setLive(null)
+  }
+
   const patchLive = (patch: Partial<LiveState>) => {
     if (!liveRef.current) return
     liveRef.current = { ...liveRef.current, ...patch }
@@ -201,9 +207,10 @@ export function Component() {
       toast.error('请输入问题后再发送')
       return
     }
-    if (liveRef.current) return
-    if (libraryRefs.length === 0) {
-      toast.error('请先在底部工具栏选择要检索的知识库')
+    if (streamingNow()) return
+    if (liveRef.current) clearLive()
+    if (selectableKbs.length === 0) {
+      toast.error('暂无可用知识库：请先在知识库工作台完成文档检索索引')
       return
     }
 
@@ -243,8 +250,8 @@ export function Component() {
       {
         question: text,
         session_id: sid,
-        libraries: libraryRefs,
-        ...(presetId != null ? { preset_id: presetId } : {}),
+        libraries: selectableKbs.map((kb) => kb.ref),
+        ...(defaultPreset ? { preset_id: defaultPreset.id } : {}),
         ...(modelKey != null ? { model_key: modelKey } : {}),
         ...(effort !== 'off' ? { runtime_overrides: { reasoning_effort: effort } } : {}),
       },
@@ -350,7 +357,7 @@ export function Component() {
   const [deleteBusy, setDeleteBusy] = useState(false)
 
   const guardStreaming = () => {
-    if (liveRef.current) {
+    if (streamingNow()) {
       toast.info('回答生成中，请先停止或等待完成')
       return true
     }
@@ -359,13 +366,23 @@ export function Component() {
 
   const selectSession = (s: Session) => {
     if (guardStreaming()) return
+    if (liveRef.current) clearLive()
     setPaneOpen(false)
     navigate(`/workbench/chat/s/${s.id}`)
   }
 
   const newSession = () => {
     if (guardStreaming()) return
-    navigate('/workbench/chat')
+    if (liveRef.current) clearLive()
+    setPaneOpen(false)
+    // 显式重置选中态（不能只靠导航：发送首条消息后路由与真实 URL 已不同步，
+    // navigate('/workbench/chat') 可能与当前路由位置相同而不触发任何状态变化）
+    window.history.replaceState(null, '', '/workbench/chat')
+    setActiveId(null)
+    setSearch('')
+    if (sessionIdParam != null) navigate('/workbench/chat', { replace: true })
+    // 空态下点击也有可感知反馈：聚焦输入框准备提问
+    document.getElementById('q-input')?.focus()
   }
 
   const renameSession = (id: number, title: string) => {
@@ -406,6 +423,7 @@ export function Component() {
       return
     }
     toast.info('已切换到该会话，可再次点击导出完整历史')
+    if (liveRef.current) clearLive()
     navigate(`/workbench/chat/s/${s.id}`)
   }
 
@@ -497,17 +515,11 @@ export function Component() {
               onSend={() => void doSend(input)}
               streaming={Boolean(live && !live.settled && !live.error)}
               onStop={stopGen}
-              presets={enabledPresets.map((p) => ({ id: p.id, name: p.name }))}
-              presetId={presetId}
-              onPresetChange={setPresetId}
               models={models}
               modelKey={modelKey}
               onModelChange={setModelKey}
               effort={effort}
               onEffortChange={setEffort}
-              kbOptions={selectableKbs}
-              libraryRefs={libraryRefs}
-              onLibraryRefsChange={setLibraryRefs}
             />
           </section>
 

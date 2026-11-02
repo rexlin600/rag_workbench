@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSetPromptStatus } from '@/api/generated/model-management/model-management'
-import { Component as PromptsPage } from './PromptsPage'
+import { PromptsPage } from './PromptsPage'
 
 const rows = [
   {
@@ -64,7 +64,6 @@ describe('PromptsPage', () => {
 
   it('渲染表格：类型胶囊（中文）、变量列、版本徽章、更新时间', () => {
     renderPage()
-    expect(screen.getByRole('heading', { name: '提示词模板' })).toBeInTheDocument()
     expect(screen.getByText('RAG 系统问答')).toBeInTheDocument()
     expect(screen.getByText('用户引导')).toBeInTheDocument() // 行模板名（类型 10 映射「答案精炼」）
     expect(screen.getAllByText('RAG查询').length).toBeGreaterThanOrEqual(1) // 类型胶囊 + 下拉选项

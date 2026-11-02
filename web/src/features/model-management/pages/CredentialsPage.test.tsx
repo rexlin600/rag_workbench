@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { Component as CredentialsPage } from './CredentialsPage'
+import { CredentialsPage } from './CredentialsPage'
 
 const rows = [
   {
@@ -133,10 +133,8 @@ function renderPage() {
 describe('CredentialsPage', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('渲染 MASTER_KEY 警示与场景筛选，不展示冗余统计卡', () => {
+  it('渲染场景筛选，不展示冗余统计卡', () => {
     renderPage()
-    expect(screen.getByRole('heading', { name: '凭据库' })).toBeInTheDocument()
-    expect(screen.getByText(/MASTER_KEY 是唯一解密密钥/)).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /^大模型/ })).toBeInTheDocument()
     expect(screen.queryByText('凭据总数')).not.toBeInTheDocument()
     expect(screen.queryByText(/加密存储 AES-GCM/)).not.toBeInTheDocument()

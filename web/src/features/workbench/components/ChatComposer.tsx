@@ -1,5 +1,5 @@
 // R2-D: 下拉轮子已迁移 shadcn 标准件
-import { ChevronDown, Plus, SendHorizontal, Settings2, SlidersHorizontal, Square, X } from 'lucide-react'
+import { ChevronDown, Plus, SendHorizontal, SlidersHorizontal, Square } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -8,7 +8,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import type { LibraryRef } from '@/api/generated/model'
 import { ModelMgmtProviderIcon } from '@/features/model-management/components/ModelMgmtProviderIcon'
 
 export type ReasoningEffort = 'off' | 'minimal' | 'low' | 'medium' | 'high'
@@ -32,35 +31,22 @@ export interface ComposerModelOption {
   provider?: string
 }
 
-export interface ComposerKbOption {
-  /** LibraryRef 三元组（QaAnswerRequest.libraries 项；匹配 studio_collection_metadata） */
-  ref: { provider: string; db: string; collection: string }
-  name: string
-  /** 能力位（kb_filter 过滤用） */
-  hybrid: boolean
-  graph: boolean
-}
-
 export interface ChatComposerProps {
   value: string
   onChange: (value: string) => void
   onSend: () => void
   streaming: boolean
   onStop: () => void
-  presets: { id: number; name: string }[]
-  presetId: number | undefined
-  onPresetChange: (id: number | undefined) => void
   models: ComposerModelOption[]
   modelKey: string | undefined
   onModelChange: (key: string | undefined) => void
   effort: ReasoningEffort
   onEffortChange: (effort: ReasoningEffort) => void
-  kbOptions: ComposerKbOption[]
-  libraryRefs: LibraryRef[]
-  onLibraryRefsChange: (refs: LibraryRef[]) => void
 }
 
-/** 底部输入区：Enter 发送 · Shift+Enter 换行；左下预设下拉，右下模型与思考强度合并下拉。 */
+/** 底部输入区：Enter 发送 · Shift+Enter 换行。
+ *  Nebula 减法：知识库范围由默认预设（kb_filter）圈定并在发送时自动携带，
+ *  预设不在此页暴露 —— 用户侧只感知「模型 + 思考强度」。 */
 export function ChatComposer(props: ChatComposerProps) {
   const { value, onChange, streaming } = props
   const currentModel = props.models.find((m) => m.key === props.modelKey)
@@ -126,64 +112,6 @@ export function ChatComposer(props: ChatComposerProps) {
           }}
         />
         <div className="row wrap" style={{ marginTop: 8, gap: 6 }}>
-          <select
-            className="select"
-            id="q-preset"
-            aria-label="Agent 预设"
-            title="Agent 预设（在系统配置中维护）"
-            style={{ width: 160, height: 28, fontSize: 10.5 }}
-            value={props.presetId != null ? String(props.presetId) : ''}
-            onChange={(e) => props.onPresetChange(e.target.value ? Number(e.target.value) : undefined)}
-            disabled={props.presets.length === 0}
-          >
-            {props.presets.length === 0 && <option value="">默认预设</option>}
-            {props.presets.map((p) => (
-              <option key={p.id} value={String(p.id)}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-          <a className="btn icon sm ghost" href="/system/agent-presets" title="Agent 预设管理" aria-label="Agent 预设管理">
-            <Settings2 className="ic-sm ic" />
-          </a>
-          <select
-            className="select"
-            id="q-libraries"
-            aria-label="知识库"
-            title="本次会话检索的知识库（预设只约束能力，具体库在此选择）"
-            style={{ width: 170, height: 28, fontSize: 10.5 }}
-            value=""
-            onChange={(e) => {
-              const ref = props.kbOptions.find((kb) => kb.ref.collection === e.target.value)?.ref
-              if (ref && !props.libraryRefs.some((r) => r.collection === ref.collection && r.provider === ref.provider && r.db === ref.db)) {
-                props.onLibraryRefsChange([...props.libraryRefs, ref])
-              }
-            }}
-            disabled={props.kbOptions.length === 0}
-          >
-            <option value="">{props.libraryRefs.length ? `已选 ${props.libraryRefs.length} 个知识库` : '选择知识库…'}</option>
-            {props.kbOptions
-              .filter((kb) => !props.libraryRefs.some((r) => r.collection === kb.ref.collection && r.provider === kb.ref.provider && r.db === kb.ref.db))
-              .map((kb) => (
-                <option key={`${kb.ref.provider}::${kb.ref.db}::${kb.ref.collection}`} value={kb.ref.collection}>
-                  {kb.name}
-                  {kb.hybrid ? ' · 混合' : ''}
-                  {kb.graph ? ' · 图谱' : ''}
-                </option>
-              ))}
-          </select>
-          {props.libraryRefs.length > 0 && (
-            <button
-              type="button"
-              className="btn icon sm ghost"
-              title="清空已选知识库"
-              aria-label="清空已选知识库"
-              onClick={() => props.onLibraryRefsChange([])}
-            >
-              <X className="ic-sm ic" />
-            </button>
-          )}
-          <span className="flex1" />
           {/* R2-D: 下拉轮子换 shadcn DropdownMenu（radio 组：模型 / 思考强度） */}
           <DropdownMenu>
             <DropdownMenuTrigger
@@ -261,17 +189,7 @@ export function ChatComposer(props: ChatComposerProps) {
       </div>
       <div className="field c-foot" style={{ margin: '7px auto 0', maxWidth: 760, pointerEvents: 'auto' }}>
         <span className="help spread mono" style={{ margin: 0, fontSize: 10 }}>
-          <span className="row wrap" style={{ gap: 5 }}>
-            <span>{props.presets.find((p) => p.id === props.presetId)?.name ?? '默认预设'}</span>
-            <span>·</span>
-            <span>{modelLabel}</span>
-            <span>·</span>
-            <span>
-              思考 {effortLabel(props.effort)}
-            </span>
-            <span>·</span>
-            <span>{props.libraryRefs.length} 个知识库</span>
-          </span>
+          <span className="muted">检索范围由系统预设自动决定，无需配置</span>
           <span className="nowrap">⏎ 发送</span>
         </span>
       </div>

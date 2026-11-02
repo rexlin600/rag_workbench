@@ -1,4 +1,4 @@
-import { Link, useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 import { ArrowRight, Plus } from 'lucide-react'
 import { useState } from 'react'
 import {
@@ -8,6 +8,7 @@ import { apiErrorMessage } from '@/lib/apiError'
 import { cn } from '@/lib/utils'
 import { PipelinePager } from '@/features/pipeline/components/PipelinePager'
 import { KBSettingsDialog } from '@/features/pipeline/components/KBSettingsDialog'
+import { KbConstellation } from '@/features/pipeline/components/KbConstellation'
 import { KnowledgeBaseLightCreateDialog } from '@/features/pipeline/components/KnowledgeBaseRuntime'
 import '@/features/pipeline/pipeline.css'
 
@@ -42,11 +43,7 @@ function LibraryListView() {
       <header className="page-head">
         <div className="spread">
           <div>
-            <div className="breadcrumb">
-              <span>工作台</span>
-              <span>/</span>知识库
-            </div>
-            <h1>知识库</h1>
+<h1>知识库</h1>
             <p className="sub">知识库是文档、索引和加工配置的业务边界；资源在知识库设置中按需绑定。</p>
           </div>
           <div className="actions">
@@ -82,12 +79,7 @@ function LegacyLibraryView() {
       <header className="page-head">
         <div className="spread">
           <div>
-            <div className="breadcrumb">
-              <span>工作台</span>
-              <span>/</span>
-              <Link to="/pipeline/libraries">知识库</Link>
-            </div>
-            <h1>库内文档</h1>
+<h1>库内文档</h1>
           </div>
         </div>
       </header>
@@ -200,8 +192,13 @@ function LogicalKnowledgeBaseSection() {
           >
             <div className="card-b">
               <div className="spread">
-                <h3 className="truncate">{kb.name}</h3>
-                <span className={cn('badge', state.tone)}><span className="dot" />{state.label}</span>
+                <div className="kb-thumb">
+                  <KbConstellation seed={kb.id} />
+                </div>
+                <div className="kb-head-main">
+                  <h3 className="truncate">{kb.name}</h3>
+                  <span className={cn('badge', state.tone)}><span className="dot" />{state.label}</span>
+                </div>
               </div>
               <div className="kb-tags">
                 <span>RAG 检索</span>

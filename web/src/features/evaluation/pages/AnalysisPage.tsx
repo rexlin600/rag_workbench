@@ -309,11 +309,7 @@ export function Component() {
       <div className="page-head">
         <div className="spread">
           <div>
-            <div className="breadcrumb">
-              <span>评测分析</span><span>/</span>
-              <Link to="/eval/runs">评测任务</Link><span>/</span>分析看板 · run-{runId}
-            </div>
-            <h1>分析看板</h1>
+<h1>分析看板</h1>
             <div className="row" style={{ gap: 10, marginTop: 2 }}>
               <span className="mono muted" style={{ fontSize: '12.5px' }}>run-{runId}</span>
               {run ? (

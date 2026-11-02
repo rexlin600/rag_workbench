@@ -24,9 +24,9 @@ def main() -> None:
 
     generated = Path(__file__).resolve().parents[1] / "src/api/generated"
     domain_dirs = {path.name for path in generated.iterdir() if path.is_dir()} - {"model"}
-    expected_dirs = {"model-management", "pipeline", "graph", "qa", "eval", "system"}
+    expected_dirs = {"model-management", "pipeline", "graph", "qa", "eval"}
     if domain_dirs != expected_dirs:
-        raise ValueError(f"Expected six generated domain directories, found {sorted(domain_dirs)}")
+        raise ValueError(f"Expected five generated domain directories, found {sorted(domain_dirs)}")
     url_functions = [
         function
         for file in generated.rglob("*.ts")

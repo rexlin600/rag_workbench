@@ -3,7 +3,7 @@
   "info": {
     "title": "GraphRAG Core HTTP API — Sprint 1 契约草案（§7.2 基础 + §7.3 P0）",
     "version": "0.2.0",
-    "description": "Sprint 1 契约待评审草案：方案 B §7.2 的 108 个基础操作及 §7.3 的 24 个 P0 操作，共 85 路径 / 132 个 HTTP 操作（阶段 5 后基线：107 路径 / 164 操作——GET /graph/build-states 随 graph_build_state 表退役下线；阶段 6a 后基线：109 路径 / 169 操作——/llm-tasks 任务模型 CRUD 5 操作上线，fast_llm_config 三分区迁 ai_llm_tasks）。每个操作已有请求与响应 Schema 提案，x-contract-status=proposed 表示尚未获 J1 签收；逐项核对领域 DTO、D1-D9 值域、错误体、分页及 SSE 后改为 reviewed，严格检查方可通过。/qa/orchestration/flow 已标记 deprecated，保留兼容至正式下线评审。",
+    "description": "Sprint 1 契约待评审草案：方案 B §7.2 的 108 个基础操作及 §7.3 的 24 个 P0 操作，共 85 路径 / 132 个 HTTP 操作（阶段 5 后基线：107 路径 / 164 操作——GET /graph/build-states 随 graph_build_state 表退役下线；阶段 6a 后基线：109 路径 / 169 操作——/llm-tasks 任务模型 CRUD 5 操作上线，fast_llm_config 三分区迁 ai_llm_tasks；服务拓扑页下线后基线：106 路径 / 166 操作——/system/middleware、/system/services、/system/events 3 操作随服务拓扑页面移除下线）。每个操作已有请求与响应 Schema 提案，x-contract-status=proposed 表示尚未获 J1 签收；逐项核对领域 DTO、D1-D9 值域、错误体、分页及 SSE 后改为 reviewed，严格检查方可通过。/qa/orchestration/flow 已标记 deprecated，保留兼容至正式下线评审。",
     "contact": {
       "name": "GraphRAG 后端",
       "url": "https://example.invalid"
@@ -12,7 +12,7 @@
   "servers": [
     {
       "url": "/api/v1",
-      "description": "core 主服务（server :8080）"
+      "description": "core 主服务（server :18080）"
     }
   ],
   "tags": [
@@ -35,10 +35,6 @@
     {
       "name": "eval",
       "description": "评测数据集与运行"
-    },
-    {
-      "name": "system",
-      "description": "中间件、服务与事件监控"
     }
   ],
   "paths": {
@@ -567,14 +563,14 @@
     "/qa/presets": {
       "get": {
         "operationId": "listPresets",
-        "summary": "Agent 预设列表（行即完整问答链路配置；只读端点 /qa/config/presets 保留兼容）",
-        "description": "对应 Agent 预设卡片。非分页：一次性返回全量（沿袭现 /qa/config/presets 只读全量口径）。",
+        "summary": "问答预设列表（行即完整问答链路配置；只读端点 /qa/config/presets 保留兼容）",
+        "description": "对应问答预设卡片。非分页：一次性返回全量（沿袭现 /qa/config/presets 只读全量口径）。",
         "tags": [
           "qa"
         ],
         "responses": {
           "200": {
-            "description": "Agent 预设全量列表",
+            "description": "问答预设全量列表",
             "content": {
               "application/json": {
                 "schema": {
@@ -592,11 +588,11 @@
         },
         "x-contract-status": "proposed",
         "x-source": "方案 B §7.3 前端联调 P0 规格；J1 待签收",
-        "x-contract-group": "G5 · Agent 预设"
+        "x-contract-group": "G5 · 问答预设"
       },
       "post": {
         "operationId": "createPreset",
-        "summary": "创建 Agent 预设（意图 / 规划 / 召回 / 检索模式 / 重排 / 上下文）",
+        "summary": "创建问答预设（意图 / 规划 / 召回 / 检索模式 / 重排 / 上下文）",
         "tags": [
           "qa"
         ],
@@ -612,7 +608,7 @@
         },
         "responses": {
           "200": {
-            "description": "创建成功，返回 Agent 预设",
+            "description": "创建成功，返回问答预设",
             "content": {
               "application/json": {
                 "schema": {
@@ -627,19 +623,19 @@
         },
         "x-contract-status": "proposed",
         "x-source": "方案 B §7.3 前端联调 P0 规格；J1 待签收",
-        "x-contract-group": "G5 · Agent 预设"
+        "x-contract-group": "G5 · 问答预设"
       }
     },
     "/qa/presets/{id}": {
       "get": {
         "operationId": "getPreset",
-        "summary": "Agent 预设详情（编辑抽屉回填）",
+        "summary": "问答预设详情（编辑抽屉回填）",
         "tags": [
           "qa"
         ],
         "responses": {
           "200": {
-            "description": "Agent 预设详情",
+            "description": "问答预设详情",
             "content": {
               "application/json": {
                 "schema": {
@@ -669,11 +665,11 @@
             }
           }
         ],
-        "x-contract-group": "G5 · Agent 预设"
+        "x-contract-group": "G5 · 问答预设"
       },
       "put": {
         "operationId": "updatePreset",
-        "summary": "全量更新 Agent 预设",
+        "summary": "全量更新问答预设",
         "tags": [
           "qa"
         ],
@@ -689,7 +685,7 @@
         },
         "responses": {
           "200": {
-            "description": "更新成功，返回 Agent 预设",
+            "description": "更新成功，返回问答预设",
             "content": {
               "application/json": {
                 "schema": {
@@ -719,11 +715,11 @@
             }
           }
         ],
-        "x-contract-group": "G5 · Agent 预设"
+        "x-contract-group": "G5 · 问答预设"
       },
       "patch": {
         "operationId": "patchPreset",
-        "summary": "部分更新 Agent 预设（含 is_current 默认预设切换，N2）",
+        "summary": "部分更新问答预设（含 is_current 默认预设切换，N2）",
         "tags": [
           "qa"
         ],
@@ -739,7 +735,7 @@
         },
         "responses": {
           "200": {
-            "description": "更新成功，返回 Agent 预设（is_current 切换为幂等切换：原默认行自动回退）",
+            "description": "更新成功，返回问答预设（is_current 切换为幂等切换：原默认行自动回退）",
             "content": {
               "application/json": {
                 "schema": {
@@ -769,11 +765,11 @@
             }
           }
         ],
-        "x-contract-group": "G5 · Agent 预设"
+        "x-contract-group": "G5 · 问答预设"
       },
       "delete": {
         "operationId": "deletePreset",
-        "summary": "删除 Agent 预设（删除 is_current 行自动回退系统默认）",
+        "summary": "删除问答预设（删除默认项后无默认预设，回落系统默认配置）",
         "tags": [
           "qa"
         ],
@@ -802,122 +798,7 @@
             }
           }
         ],
-        "x-contract-group": "G5 · Agent 预设"
-      }
-    },
-    "/system/middleware": {
-      "get": {
-        "operationId": "getSystemMiddleware",
-        "summary": "中间件健康（状态 + 延迟 + 版本；复用 /readyz 探测依赖）",
-        "description": "对应 system 中间件卡片；core 主服务承载（方案 B §8.2）。",
-        "tags": [
-          "system"
-        ],
-        "responses": {
-          "200": {
-            "description": "中间件健康列表（PG / Redis / Milvus / Neo4j / MinIO）",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/MiddlewareStatus"
-                  }
-                }
-              }
-            }
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationError"
-          }
-        },
-        "x-contract-status": "proposed",
-        "x-source": "方案 B §7.3 前端联调 P0 规格；J1 待签收",
-        "x-contract-group": "G6 · 系统监控"
-      }
-    },
-    "/system/services": {
-      "get": {
-        "operationId": "getSystemServices",
-        "summary": "服务清单（core / ingest / doc-parsing / model-gateway / eval-runner：运行态 + 版本 + 心跳年龄）",
-        "description": "读 PG 心跳；对应 system 服务卡片。",
-        "tags": [
-          "system"
-        ],
-        "responses": {
-          "200": {
-            "description": "服务节点列表",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ServiceNode"
-                  }
-                }
-              }
-            }
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationError"
-          }
-        },
-        "x-contract-status": "proposed",
-        "x-source": "方案 B §7.3 前端联调 P0 规格；J1 待签收",
-        "x-contract-group": "G6 · 系统监控"
-      }
-    },
-    "/system/events": {
-      "get": {
-        "operationId": "listSystemEvents",
-        "summary": "系统事件流（任务状态 / 目录同步 / 熔断回退 / 迁移步骤事件，分页）",
-        "description": "对应 system 事件表；P1-16 先定轮询（10s 退避），SSE 推送列 P2 增强。",
-        "tags": [
-          "system"
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Page"
-          },
-          {
-            "$ref": "#/components/parameters/Size"
-          },
-          {
-            "$ref": "#/components/parameters/Sort"
-          },
-          {
-            "name": "level",
-            "in": "query",
-            "required": false,
-            "description": "按级别过滤",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "info",
-                "warn",
-                "error"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "分页系统事件列表",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PaginatedSystemEventResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationError"
-          }
-        },
-        "x-contract-status": "proposed",
-        "x-source": "方案 B §7.3 前端联调 P0 规格；J1 待签收",
-        "x-contract-group": "G6 · 系统监控"
+        "x-contract-group": "G5 · 问答预设"
       }
     },
     "/models": {
@@ -1374,7 +1255,7 @@
             "$ref": "#/components/responses/ValidationError"
           },
           "409": {
-            "description": "模型仍被业务引用（问答默认配置 / Agent 预设），替换后重试；detail.references 为 ModelReferenceItem[]",
+            "description": "模型仍被业务引用（问答默认配置 / 问答预设），替换后重试；detail.references 为 ModelReferenceItem[]",
             "content": {
               "application/json": {
                 "schema": {
@@ -7139,25 +7020,6 @@
           }
         ]
       },
-      "PaginatedSystemEventResponse": {
-        "description": "PaginatedResponse(SystemEvent)",
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/PaginatedResponse"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "items": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/SystemEvent"
-                }
-              }
-            }
-          }
-        ]
-      },
       "Session": {
         "type": "object",
         "description": "会话（qa 域；qa-chat 左栏 SessionList 行）",
@@ -7656,7 +7518,7 @@
       },
       "PresetIntentConfig": {
         "type": "object",
-        "description": "Agent 意图识别阶段配置",
+        "description": "问答预设的意图识别节。",
         "required": [
           "llm_config_id",
           "prompt_template_id"
@@ -7679,7 +7541,7 @@
       },
       "PresetPlannerConfig": {
         "type": "object",
-        "description": "Agent 检索规划阶段配置",
+        "description": "问答预设的检索规划节。",
         "required": [
           "llm_config_id",
           "prompt_template_id"
@@ -7711,7 +7573,7 @@
       },
       "Preset": {
         "type": "object",
-        "description": "Agent 预设：封装一次在线问答所需的意图识别、检索规划与检索策略",
+        "description": "问答预设（在线问答全链路配置）。",
         "required": [
           "id",
           "name",
@@ -7729,11 +7591,11 @@
         "properties": {
           "id": {
             "type": "integer",
-            "description": "Agent 预设 ID"
+            "description": "问答预设 ID"
           },
           "name": {
             "type": "string",
-            "description": "Agent 预设名称"
+            "description": "问答预设名称"
           },
           "description": {
             "type": [
@@ -7794,7 +7656,7 @@
       },
       "PresetCreate": {
         "type": "object",
-        "description": "创建 Agent 预设",
+        "description": "创建问答预设。",
         "required": [
           "name",
           "intent_config",
@@ -7841,7 +7703,7 @@
       },
       "PresetUpdate": {
         "type": "object",
-        "description": "全量更新 Agent 预设",
+        "description": "全量更新问答预设。",
         "required": [
           "name",
           "intent_config",
@@ -7889,7 +7751,7 @@
       },
       "PresetPatch": {
         "type": "object",
-        "description": "部分更新 Agent 预设（含默认预设切换）",
+        "description": "部分更新问答预设（含默认预设切换）。",
         "minProperties": 1,
         "properties": {
           "name": {
@@ -7933,135 +7795,6 @@
           }
         },
         "required": []
-      },
-      "MiddlewareStatus": {
-        "type": "object",
-        "description": "中间件健康项（复用 /readyz 探测依赖；system 中间件卡片）",
-        "required": [
-          "component",
-          "status",
-          "metrics"
-        ],
-        "properties": {
-          "component": {
-            "type": "string",
-            "enum": [
-              "postgresql",
-              "milvus",
-              "neo4j",
-              "redis"
-            ],
-            "description": "中间件组件（MinIO 等扩展项由实现侧追加枚举）"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "up",
-              "degraded",
-              "down"
-            ],
-            "description": "健康状态"
-          },
-          "metrics": {
-            "type": "object",
-            "description": "探测指标（latency_ms / version / 连接数等，键随组件而异）"
-          }
-        }
-      },
-      "ServiceNode": {
-        "type": "object",
-        "description": "服务清单节点（读 PG 心跳；system 服务卡片）",
-        "required": [
-          "name",
-          "endpoint",
-          "health"
-        ],
-        "properties": {
-          "name": {
-            "type": "string",
-            "description": "服务名（core / ingest / doc-parsing / model-gateway / eval-runner）"
-          },
-          "endpoint": {
-            "type": "string",
-            "description": "服务端点（host:port 或 unix 域）"
-          },
-          "version": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "运行版本（心跳上报，未上报为 null）"
-          },
-          "health": {
-            "type": "string",
-            "enum": [
-              "running",
-              "stale",
-              "stopped"
-            ],
-            "description": "运行态（心跳年龄判定：running < 3×间隔 < stale < 5×间隔 → stopped）"
-          },
-          "cpu_percent": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "description": "CPU 占比（心跳携带，未上报为 null）"
-          },
-          "memory_percent": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "description": "内存占比（心跳携带，未上报为 null）"
-          },
-          "uptime_seconds": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "description": "持续运行秒数（心跳携带，未上报为 null）"
-          }
-        }
-      },
-      "SystemEvent": {
-        "type": "object",
-        "description": "系统事件（任务状态 / 目录同步 / 熔断回退 / 迁移步骤事件）",
-        "required": [
-          "id",
-          "level",
-          "source",
-          "message",
-          "created_at"
-        ],
-        "properties": {
-          "id": {
-            "type": "integer",
-            "description": "事件 ID"
-          },
-          "level": {
-            "type": "string",
-            "enum": [
-              "info",
-              "warn",
-              "error"
-            ],
-            "description": "事件级别"
-          },
-          "source": {
-            "type": "string",
-            "description": "事件来源（pipeline / catalog / gateway / migration / …）"
-          },
-          "message": {
-            "type": "string",
-            "description": "事件内容"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "事件时间"
-          }
-        }
       },
       "SSEEvent": {
         "oneOf": [
@@ -12885,7 +12618,7 @@
           }
         },
         "additionalProperties": true,
-        "description": "Agent 预设的召回、检索模式与重排序配置；高级字段在编辑时原样保留。"
+        "description": "问答预设检索节；未展示的既有 RetrievalConfig 高级字段原样保留。"
       },
       "QaAnswerResult": {
         "type": "object",
@@ -13240,11 +12973,11 @@
         "properties": {
           "scene": {
             "type": "string",
-            "description": "引用场景，如「问答默认配置 · 应答 LLM」「Agent 预设「客服」 · 意图识别 LLM」"
+            "description": "引用场景，如「问答默认配置 · 应答 LLM」「问答预设「客服」 · 意图识别 LLM」"
           },
           "target": {
             "type": "string",
-            "description": "所在业务对象名（问答默认配置名 / Agent 预设名）"
+            "description": "所在业务对象名（问答默认配置名 / 问答预设名）"
           }
         },
         "additionalProperties": false
