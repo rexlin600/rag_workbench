@@ -527,3 +527,13 @@ body:has(.drawer[data-open]) .mask, body:has(.dialog[data-open]) .mask { opacity
 .drawer-sec { margin: 14px 0 8px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-fg); display: flex; align-items: center; gap: 8px; }
 .drawer-sec:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .drawer-sec .cnt { font-weight: 400; letter-spacing: 0; text-transform: none; }
+
+/* ---- 抽屉内容增强：带图标的分组标题与字段 label、彩色帮助注解 ---- */
+.drawer-sec .sec-ic { width: 15px; height: 15px; color: var(--primary); flex: none; }
+.drawer-sec .sec-cnt { margin-left: auto; font-weight: 500; font-size: 11px; color: var(--muted-fg); background: var(--secondary); border: 1px solid var(--border); border-radius: 99px; padding: 1px 9px; letter-spacing: 0; text-transform: none; }
+.field .label .fld-ic { width: 13px; height: 13px; color: var(--muted-fg); vertical-align: -2px; margin-right: 4px; }
+.field .help.h-ic { display: flex; align-items: flex-start; gap: 5px; }
+.field .help.h-ic svg { width: 12px; height: 12px; flex: none; margin-top: 2px; }
+.field .help.h-key svg { color: var(--warn); }
+.field .help.h-tip svg { color: var(--info); }
+.field .help.h-ok svg { color: var(--ok); }

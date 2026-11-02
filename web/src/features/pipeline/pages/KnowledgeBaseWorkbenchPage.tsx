@@ -29,6 +29,7 @@ import {
   Square,
   Upload,
   X,
+  FileSearch, Scissors, Sparkles,
 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -1873,7 +1874,7 @@ function UploadDocumentModal({
           {/* 解析配置 */}
           <details className="sec" open>
             <summary>
-              <span className="sec-no">1</span>
+              <FileSearch className="ic ic-sm" style={{ color: 'var(--primary)' }} aria-hidden />
               <span className="sec-title">解析配置</span>
               <span className="cnt">继承 KB 默认</span>
             </summary>
@@ -1901,9 +1902,9 @@ function UploadDocumentModal({
           {/* 切块覆写 */}
           <details className="sec">
             <summary>
-              <span className="sec-no">2</span>
+              <Scissors className="ic ic-sm" style={{ color: 'var(--primary)' }} aria-hidden />
               <span className="sec-title">切块覆写</span>
-              <span className="cnt">可选</span>
+              <span className="cnt">可选覆写 size / overlap</span>
             </summary>
             <div className="sec-b">
               <div className="form-2col">
@@ -1922,9 +1923,9 @@ function UploadDocumentModal({
           {/* 富化覆写 */}
           <details className="sec">
             <summary>
-              <span className="sec-no">3</span>
+              <Sparkles className="ic ic-sm" style={{ color: 'var(--primary)' }} aria-hidden />
               <span className="sec-title">富化覆写</span>
-              <span className="cnt">异步，不阻塞可查询</span>
+              <span className="cnt">异步 · 不阻塞可查询</span>
             </summary>
             <div className="sec-b" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>

@@ -8,7 +8,7 @@ import type {
   LlmTaskView,
   PromptView,
 } from '@/api/generated/model'
-import { Bot, Info, Play } from 'lucide-react'
+import { Bot, Info, KeyRound, Play, PlugZap, SlidersHorizontal, SquareStack } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   Sheet,
@@ -326,7 +326,7 @@ export function LlmTaskDrawer({
                 <input className="input mono" id="task-type-select" value={editType} disabled style={{ opacity: 0.65 }} />
               )}
               {errors.type ? <span className="err-msg">{errors.type}</span> : (
-                <span className="help">内建类型自动带默认名称与描述；自定义 key 下方手动填写</span>
+                <span className="help h-ic h-key"><KeyRound aria-hidden />同一类型仅一条配置；内建类型自动带默认名称与描述</span>
               )}
             </div>
             <div className="field">
@@ -342,7 +342,7 @@ export function LlmTaskDrawer({
             <span className="help">展示在任务卡片上；内建类型自带默认描述，可按需修改</span>
           </div>
 
-          <div className="drawer-sec">绑定<span className="cnt">{boundLlm ? llmLabel(boundLlm) : '未绑定'} · {boundPrompt?.template_name ?? '未绑定'}</span></div>
+          <div className="drawer-sec"><PlugZap className="sec-ic" aria-hidden />绑定<span className="sec-cnt">{boundLlm ? llmLabel(boundLlm) : '未绑定'} · {boundPrompt?.template_name ?? '未绑定'}</span></div>
           <div className="form-grid">
             <div className="field">
               <label className="label" htmlFor="role-llm">
@@ -407,7 +407,7 @@ export function LlmTaskDrawer({
             </div>
           </div>
 
-          <div className="drawer-sec">LLM 参数<span className="cnt">temp {num(temperature) ?? meta?.suggestTemp ?? 0.3} · max {num(maxTokens) ?? '—'}</span></div>
+          <div className="drawer-sec"><SlidersHorizontal className="sec-ic" aria-hidden />LLM 参数<span className="sec-cnt">temp {num(temperature) ?? meta?.suggestTemp ?? 0.3} · max {num(maxTokens) ?? '—'}</span></div>
           <div className="form-grid">
             <div className="field">
               <label className="label" htmlFor="role-temp">温度</label>
@@ -428,7 +428,7 @@ export function LlmTaskDrawer({
             </div>
           </div>
 
-          <div className="drawer-sec">测试连接<span className="cnt">{boundLlm ? llmLabel(boundLlm) : '未绑定 LLM'}</span></div>
+          <div className="drawer-sec"><PlugZap className="sec-ic" aria-hidden />测试连接<span className="sec-cnt">{boundLlm ? llmLabel(boundLlm) : '未绑定 LLM'}</span></div>
           <div className="field" style={{ marginBottom: 0 }}>
             <label className="label" htmlFor="role-test-credential">测试凭据</label>
             <select
