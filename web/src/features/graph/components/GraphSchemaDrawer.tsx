@@ -450,7 +450,7 @@ export function GraphSchemaDrawer({ open, onClose, collection, libraryName, type
       <SheetContent
         side="right"
         aria-label="图谱 Schema 管理"
-        className="flex w-[min(760px,94vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(760px,94vw)]"
+        className="flex w-[min(880px,94vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(880px,94vw)]"
       >
         <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
           <Braces className="ic ic-sm" aria-hidden />

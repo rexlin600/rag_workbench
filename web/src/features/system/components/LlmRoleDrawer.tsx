@@ -251,7 +251,7 @@ export function LlmTaskDrawer({
       <SheetContent
         side="right"
         aria-label="任务配置"
-        className="flex w-[min(760px,94vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(760px,94vw)]"
+        className="flex w-[min(880px,94vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(880px,94vw)]"
       >
         <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
           <Bot className="ic-lg" style={{ color: 'var(--primary)' }} aria-hidden />

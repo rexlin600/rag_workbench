@@ -69,7 +69,7 @@ export function PresetDrawer(props: Props) {
   }
   if (!open) return null
   return <Sheet open onOpenChange={(value) => !value && props.onClose()}>
-    <SheetContent side="right" aria-label="问答预设配置" className="flex w-[min(760px,94vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(760px,94vw)]">
+    <SheetContent side="right" aria-label="问答预设配置" className="flex w-[min(880px,94vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(880px,94vw)]">
       <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12"><SlidersHorizontal className="ic-lg" style={{ color: 'var(--primary)' }} /><div><SheetTitle>{props.mode === 'create' ? '新建问答预设' : '配置问答预设'}</SheetTitle><SheetDescription>按在线问答执行顺序配置意图、规划、召回与上下文</SheetDescription></div></SheetHeader>
       <div className="drawer-b drawer-form flex-1 overflow-y-auto p-[18px]">
         <div className="grid g2">

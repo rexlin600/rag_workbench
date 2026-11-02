@@ -94,7 +94,7 @@ export function PipelineDialog({ open, onClose, title, icon, children, footer }:
     <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
       <SheetContent
         aria-label={title}
-        className="flex w-[min(520px,92vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(520px,92vw)]"
+        className="flex w-[min(640px,92vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(640px,92vw)]"
       >
         <SheetHeader className="dialog-h flex items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
           {icon}

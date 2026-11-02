@@ -56,7 +56,7 @@ export function ModelMgmtDrawer({
         side="right"
         aria-label={label ?? (typeof title === 'string' ? title : '抽屉')}
         onEscapeKeyDown={guardEscapeWhileComboboxOpen}
-        className={`${SHEET_BASE} w-[min(560px,92vw)] sm:max-w-[min(560px,92vw)]${wide ? ' w-[min(760px,94vw)] sm:max-w-[min(760px,94vw)]' : ''}`}
+        className={`${SHEET_BASE} w-[min(640px,92vw)] sm:max-w-[min(640px,92vw)]${wide ? ' w-[min(880px,94vw)] sm:max-w-[min(880px,94vw)]' : ''}`}
       >
         <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
           <div className="min-w-0 flex-1">
@@ -105,7 +105,7 @@ export function ModelMgmtDialog({
         // 居中用 inset-0 + mx-auto 而非 translate；且必须把 translate 钉为 none——
         // Tailwind v4 的 translate-x-0 也生成 translate:0px（非 none），依旧会成为
         // fixed 后代（下拉弹层）的包含块，致其视口定位整体偏移。
-        className="mm top-[14vh] left-0 right-0 mx-auto rounded-[10px] border border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(520px,92vw)]"
+        className="mm top-[14vh] left-0 right-0 mx-auto rounded-[10px] border border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(640px,92vw)]"
       >
         <DialogHeader className="dialog-h flex items-center gap-2.5 px-[18px] pt-3.5 pr-12">
           {icon}

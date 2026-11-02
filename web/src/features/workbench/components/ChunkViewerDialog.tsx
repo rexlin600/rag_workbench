@@ -28,7 +28,7 @@ export function ChunkViewerDialog({ citation, onClose }: ChunkViewerProps) {
         showCloseButton
         aria-label={`引用 ${no}`}
         style={{ top: '18vh', width: 'min(620px, 92vw)' }}
-        className="top-[18vh] left-1/2 translate-x-[-50%] translate-y-0 rounded-[10px] border border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(620px,92vw)]"
+        className="top-[18vh] left-1/2 translate-x-[-50%] translate-y-0 rounded-[10px] border border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(720px,92vw)]"
       >
         <DialogHeader
           className="dialog-h flex items-center gap-2.5 px-[18px] pt-3.5 pr-12"

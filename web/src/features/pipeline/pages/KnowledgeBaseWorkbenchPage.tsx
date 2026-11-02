@@ -1841,7 +1841,7 @@ function UploadDocumentModal({
       <SheetContent
         side="right"
         aria-label="上传文档"
-        className="flex w-[min(620px,94vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(620px,94vw)]"
+        className="flex w-[min(720px,94vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(720px,94vw)]"
       >
         <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
           <div className="min-w-0 flex-1">
@@ -1997,7 +1997,7 @@ function GraphBuildModal({
       <SheetContent
         side="right"
         aria-label="构建知识图谱"
-        className="flex w-[min(520px,92vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(520px,92vw)]"
+        className="flex w-[min(640px,92vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(640px,92vw)]"
       >
         <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
           <div className="min-w-0 flex-1">
@@ -2060,7 +2060,7 @@ function MigrationModal({
       <SheetContent
         side="right"
         aria-label="创建索引迁移"
-        className="flex w-[min(520px,92vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(520px,92vw)]"
+        className="flex w-[min(640px,92vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(640px,92vw)]"
       >
         <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
           <div className="min-w-0 flex-1">

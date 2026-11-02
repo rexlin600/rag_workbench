@@ -201,8 +201,8 @@ export function EvalDrawer({
         aria-label={typeof title === 'string' ? title : '抽屉'}
         className={cn(
           'flex flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop',
-          'w-[min(560px,92vw)] sm:max-w-[min(560px,92vw)]',
-          wide && 'w-[min(760px,94vw)] sm:max-w-[min(760px,94vw)]',
+          'w-[min(640px,92vw)] sm:max-w-[min(640px,92vw)]',
+          wide && 'w-[min(880px,94vw)] sm:max-w-[min(880px,94vw)]',
         )}
       >
         <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
@@ -253,11 +253,11 @@ export function EvalDialog({
         showCloseButton
         aria-label={typeof title === 'string' ? title : '弹窗'}
         className={cn(
-          'flex w-[min(520px,92vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(520px,92vw)]',
+          'flex w-[min(640px,92vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(640px,92vw)]',
           xwide
-            ? 'w-[min(920px,94vw)] sm:max-w-[min(920px,94vw)]'
+            ? 'w-[min(1040px,94vw)] sm:max-w-[min(1040px,94vw)]'
             : wide
-              ? 'w-[min(760px,94vw)] sm:max-w-[min(760px,94vw)]'
+              ? 'w-[min(880px,94vw)] sm:max-w-[min(880px,94vw)]'
               : '',
         )}
       >
