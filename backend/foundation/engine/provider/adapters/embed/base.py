@@ -94,7 +94,7 @@ class BaseEmbeddingStrategy(ABC):
                 )
         else:
             self.logger.warning(
-                "模型 %s/%s 未配置维度白名单，跳过校验 requested=%s",
+                "[嵌入适配] 模型 %s/%s 未配置维度白名单，跳过校验 requested=%s",
                 self.provider, self.model_name, dimension,
             )
 

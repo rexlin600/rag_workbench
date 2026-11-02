@@ -85,7 +85,7 @@ def get_field_type_name(field) -> str:
             }
             return type_map.get(dtype, str(dtype))
     except Exception as e:
-        logger.warning("无法获取字段类型 错误=%s", e)
+        logger.warning("[向量适配] 无法获取字段类型 错误=%s", e)
     return 'UNKNOWN'
 
 
@@ -173,7 +173,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         try:
             from pymilvus import MilvusClient
         except ImportError:
-            logger.error("未安装 pymilvus 库，无法使用 Milvus 策略")
+            logger.error("[向量适配] 未安装 pymilvus 库，无法使用 Milvus 策略")
             self._connection_error = "未安装 pymilvus 库"
             raise RuntimeError("请安装 pymilvus 库: pip install pymilvus") from None
 
@@ -213,7 +213,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         except Exception as e:
             self._is_connected = False
             self._connection_error = str(e)
-            logger.error("连接 Milvus Standalone 失败 错误=%s", e)
+            logger.error("[向量适配] 连接 Milvus Standalone 失败 错误=%s", e)
             raise RuntimeError(f"无法连接到 Milvus Standalone ({host}:{port}): {e!s}") from None
 
     def batch_insert_vectors(
@@ -307,7 +307,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             }
             if unsupported_optional_fields:
                 logger.debug(
-                    "Collection '%s' 未声明可选字段 %s 且未开启 dynamic field，入库时将忽略这些字段",
+                    "[向量适配] Collection '%s' 未声明可选字段 %s 且未开启 dynamic field，入库时将忽略这些字段",
                     collection_name, unsupported_optional_fields,
                 )
 
@@ -429,7 +429,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
                 if schema_field_defaults:
                     logger.info(
-                        "Collection '%s' 的声明字段 %s 在部分行数据中缺失，缺失行将填充默认值",
+                        "[向量适配] Collection '%s' 的声明字段 %s 在部分行数据中缺失，缺失行将填充默认值",
                         collection_name, sorted(schema_field_defaults),
                     )
 
@@ -449,7 +449,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
         except Exception as e:
             error_msg = str(e)
-            logger.error("Milvus Standalone 批量插入失败 错误=%s", error_msg, exc_info=True)
+            logger.error("[向量适配] Milvus Standalone 批量插入失败 错误=%s", error_msg, exc_info=True)
 
             # 检查是否是 INT8 溢出错误
             if "out of range: [-128, 127]" in error_msg or "INT8" in error_msg:
@@ -481,7 +481,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         except Exception as e:
             # 预检失败不阻断入库，由实际插入时报错兜底
             logger.warning(
-                "父子字段预检失败（按支持处理，插入时再校验） collection=%s 错误=%s",
+                "[向量适配] 父子字段预检失败（按支持处理，插入时再校验） collection=%s 错误=%s",
                 collection_name, str(e),
             )
             return True
@@ -502,7 +502,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             collection = Collection(collection_name, using=self.connection_alias)
             collection.flush()
         except Exception as e:
-            logger.error("刷新 Collection '%s' 失败 错误=%s", collection_name, e)
+            logger.error("[向量适配] 刷新 Collection '%s' 失败 错误=%s", collection_name, e)
             # flush 失败不抛出异常，因为数据已经插入，只是可能还未持久化
             # Milvus 会在后台自动刷盘
 
@@ -559,7 +559,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             if primary_field is None:
                 primary_field = "id"
                 primary_field_type = "UNKNOWN"
-                logger.warning("未找到主键字段，使用默认字段名 'id'")
+                logger.warning("[向量适配] 未找到主键字段，使用默认字段名 'id'")
 
             # 构建查询表达式 - 根据主键类型使用不同的表达式
             if expr is None:
@@ -615,8 +615,8 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                 all_primary_keys = [result.get(primary_field, 'MISSING') for result in results]
                 unique_keys = set(all_primary_keys)
                 if len(unique_keys) < len(all_primary_keys):
-                    logger.warning("检测到重复的主键！总共有 %s 条结果，但只有 %s 个唯一主键", len(all_primary_keys), len(unique_keys))
-                    logger.warning("重复的主键值 %s", [k for k in unique_keys if all_primary_keys.count(k) > 1])
+                    logger.warning("[向量适配] 检测到重复的主键！总共有 %s 条结果，但只有 %s 个唯一主键", len(all_primary_keys), len(unique_keys))
+                    logger.warning("[向量适配] 重复的主键值 %s", [k for k in unique_keys if all_primary_keys.count(k) > 1])
 
             custom_field_names = custom_field_names_from_schema(schema_fields)
 
@@ -698,7 +698,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             )
 
         except Exception as e:
-            logger.error("查询向量数据失败 错误=%s", e, exc_info=True)
+            logger.error("[向量适配] 查询向量数据失败 错误=%s", e, exc_info=True)
             raise RuntimeError(f"查询向量数据失败: {e!s}") from None
 
     def get_vector_by_id(
@@ -827,7 +827,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             )
 
         except Exception as e:
-            logger.error("获取向量数据详情失败 错误=%s", e, exc_info=True)
+            logger.error("[向量适配] 获取向量数据详情失败 错误=%s", e, exc_info=True)
             raise RuntimeError(f"获取向量数据详情失败: {e!s}") from None
 
     def delete_vectors(
@@ -890,7 +890,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             return len(ids)
 
         except Exception as e:
-            logger.error("删除向量数据失败 错误=%s", e, exc_info=True)
+            logger.error("[向量适配] 删除向量数据失败 错误=%s", e, exc_info=True)
             raise RuntimeError(f"删除向量数据失败: {e!s}") from None
 
     def similarity_search(
@@ -1121,7 +1121,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                 )
             else:
                 # 没有搜索结果
-                logger.warning("在 Collection '%s' 中未找到匹配结果", collection_name)
+                logger.warning("[向量适配] 在 Collection '%s' 中未找到匹配结果", collection_name)
                 return VectorSearchResponse(
                     results=[],
                     total=0,
@@ -1129,10 +1129,10 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                 )
 
         except MilvusException as e:
-            logger.error("Milvus 向量检索失败 错误=%s", e, exc_info=True)
+            logger.error("[向量适配] Milvus 向量检索失败 错误=%s", e, exc_info=True)
             raise RuntimeError(f"Milvus 向量检索失败: {e!s}") from None
         except Exception as e:
-            logger.error("向量检索失败 错误=%s", e, exc_info=True)
+            logger.error("[向量适配] 向量检索失败 错误=%s", e, exc_info=True)
             raise RuntimeError(f"向量检索失败: {e!s}") from None
 
 
@@ -1184,12 +1184,12 @@ class MilvusStandaloneSearchStrategy(MilvusStandaloneVectorStoreStrategy):
                         count=visible_count if visible_count is not None else coll.num_entities
                     ))
                 except Exception as e:
-                    logger.warning("获取 Milvus 集合 %s 详情失败 错误=%s", name, e)
+                    logger.warning("[向量适配] 获取 Milvus 集合 %s 详情失败 错误=%s", name, e)
                     results.append(CollectionInfo(name=name))
 
             return results
         except Exception as e:
-            logger.error("获取 Milvus 集合列表失败 错误=%s", e)
+            logger.error("[向量适配] 获取 Milvus 集合列表失败 错误=%s", e)
             raise RuntimeError(f"获取 Milvus 集合列表失败: {e}")
 
     def get_capabilities(self) -> VectorDBCapability:
@@ -1258,7 +1258,7 @@ class MilvusStandaloneSearchStrategy(MilvusStandaloneVectorStoreStrategy):
                 )
             return mapping
         except Exception as e:
-            logger.error("按 embedding_id 批量反查失败 错误=%s", e, exc_info=True)
+            logger.error("[向量适配] 按 embedding_id 批量反查失败 错误=%s", e, exc_info=True)
             raise RuntimeError(f"按 embedding_id 批量反查失败: {e!s}")
 
     def get_vectors_by_ref_chunk_ids(
@@ -1307,7 +1307,7 @@ class MilvusStandaloneSearchStrategy(MilvusStandaloneVectorStoreStrategy):
                 )
             return mapping
         except Exception as e:
-            logger.error("按 ref_chunk_id 批量反查失败 错误=%s", e, exc_info=True)
+            logger.error("[向量适配] 按 ref_chunk_id 批量反查失败 错误=%s", e, exc_info=True)
             raise RuntimeError(f"按 ref_chunk_id 批量反查失败: {e!s}")
 
     def hybrid_search(

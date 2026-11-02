@@ -101,8 +101,8 @@ class ZhipuRerankStrategy(BaseRerankStrategy):
             return rerank_results
 
         except httpx.HTTPStatusError as e:
-            self.logger.error("智谱 AI Rerank API 错误 status=%s text=%s", e.response.status_code, e.response.text)
+            self.logger.error("[重排适配] 智谱 AI Rerank API 错误 status=%s text=%s", e.response.status_code, e.response.text)
             raise
         except Exception as e:
-            self.logger.error("智谱 AI Rerank 调用失败 错误=%s", e)
+            self.logger.error("[重排适配] 智谱 AI Rerank 调用失败 错误=%s", e)
             raise

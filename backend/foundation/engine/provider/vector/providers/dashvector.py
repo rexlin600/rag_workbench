@@ -28,7 +28,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             import dashvector
             self.dashvector = dashvector
         except ImportError:
-            logger.error("未安装 dashvector 库，无法使用 DashVector 策略")
+            logger.error("[向量适配] 未安装 dashvector 库，无法使用 DashVector 策略")
             raise RuntimeError("请安装 dashvector 库: pip install dashvector") from None
         self.client = self._init_client()
         # collection_name -> 稠密维度缓存，避免 sparse_search 每次都发一次 describe() 请求。
@@ -153,7 +153,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             return insert_count
 
         except Exception as e:
-            logger.error("DashVector 批量插入失败 错误=%s", e, exc_info=True)
+            logger.error("[向量适配] DashVector 批量插入失败 错误=%s", e, exc_info=True)
             raise RuntimeError(f"DashVector 批量插入失败: {e!s}") from None
 
     def query_vectors(
@@ -207,7 +207,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
 
             # 检查响应
             if not resp or not resp.output or len(resp.output) == 0:
-                logger.warning("DashVector Collection '%s' 中未找到 ID 为 %s 的文档", collection_name, vector_id)
+                logger.warning("[向量适配] DashVector Collection '%s' 中未找到 ID 为 %s 的文档", collection_name, vector_id)
                 return None
 
             # 获取第一个（也是唯一一个）匹配的文档
@@ -262,7 +262,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             )
 
         except Exception as e:
-            logger.error("DashVector 根据 ID 查询向量失败 错误=%s", e, exc_info=True)
+            logger.error("[向量适配] DashVector 根据 ID 查询向量失败 错误=%s", e, exc_info=True)
             # 如果文档不存在，返回 None 而不是抛出异常
             if "not found" in str(e).lower() or "不存在" in str(e):
                 return None
@@ -327,7 +327,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
 
             # 检查响应
             if not resp or resp.output == []:
-                logger.warning("DashVector Collection '%s' 未找到匹配结果", collection_name)
+                logger.warning("[向量适配] DashVector Collection '%s' 未找到匹配结果", collection_name)
                 return VectorSearchResponse(
                     results=[],
                     total=0,
@@ -394,7 +394,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             )
 
         except Exception as e:
-            logger.error("DashVector 向量检索失败 错误=%s", e, exc_info=True)
+            logger.error("[向量适配] DashVector 向量检索失败 错误=%s", e, exc_info=True)
             raise RuntimeError(f"DashVector 向量检索失败: {e!s}") from None
 
 
@@ -409,7 +409,7 @@ class DashVectorSearchStrategy(DashVectorVectorStoreStrategy):
         try:
             resp = self.client.list()
             if resp.code != 0:
-                logger.error("DashVector list 失败 错误=%s", resp.message)
+                logger.error("[向量适配] DashVector list 失败 错误=%s", resp.message)
                 return []
 
             # 分页
@@ -434,11 +434,11 @@ class DashVectorSearchStrategy(DashVectorVectorStoreStrategy):
                     else:
                         results.append(CollectionInfo(name=name))
                 except Exception as e:
-                    logger.warning("获取 DashVector 集合 %s 详情失败 错误=%s", name, e)
+                    logger.warning("[向量适配] 获取 DashVector 集合 %s 详情失败 错误=%s", name, e)
                     results.append(CollectionInfo(name=name))
             return results
         except Exception as e:
-            logger.error("获取 DashVector 集合列表失败 错误=%s", e)
+            logger.error("[向量适配] 获取 DashVector 集合列表失败 错误=%s", e)
             raise RuntimeError(f"获取 DashVector 集合列表失败: {e}")
 
     def get_capabilities(self):
@@ -472,7 +472,7 @@ class DashVectorSearchStrategy(DashVectorVectorStoreStrategy):
                     mapping[str(doc.id)] = self._doc_to_query_result(doc)
                 return mapping
         except Exception as e:
-            logger.warning("DashVector fetch 批量取回失败，降级为逐条查询: %s", str(e))
+            logger.warning("[向量适配] DashVector fetch 批量取回失败，降级为逐条查询: %s", str(e))
 
         return super().get_vectors_by_doc_ids(collection_name, doc_ids)
 

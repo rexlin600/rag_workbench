@@ -181,7 +181,7 @@ class SemanticChunk(BaseChunkStrategy):
             try:
                 text_chunks = text_splitter.split_text(content)
                 self.logger.debug(
-                    "文档 %d 切块完成, 切块数量=%d",
+                    "[文档处理] 文档 %d 切块完成, 切块数量=%d",
                     doc_index + 1, len(text_chunks),
                 )
 
@@ -194,7 +194,7 @@ class SemanticChunk(BaseChunkStrategy):
                     )
             except Exception as e:
                 self.logger.error(
-                    "文档 %d 语义切块失败, 错误=%s",
+                    "[文档处理] 文档 %d 语义切块失败, 错误=%s",
                     doc_index + 1, str(e),
                     exc_info=True,
                 )

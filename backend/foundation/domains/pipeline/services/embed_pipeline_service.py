@@ -228,7 +228,7 @@ class EmbeddingDocumentService:
                 for idx, vec in zip(api_indices, api_embeddings, strict=False):
                     embeddings[idx] = vec
         except Exception as e:
-            self.logger.error("批量生成向量嵌入失败, 错误=%s", str(e))
+            self.logger.error("[加工管道] 批量生成向量嵌入失败, 错误=%s", str(e))
             raise ValueError(f"生成向量嵌入失败: {e!s}") from None
 
         self._aggregate_parent_vectors(embeddings, pc_plan)
@@ -742,7 +742,7 @@ class EmbeddingDocumentService:
             result = db.execute(stmt)
             return result.scalar_one_or_none()
         except Exception as e:
-            self.logger.error("查询嵌入模型失败, 错误=%s", str(e))
+            self.logger.error("[加工管道] 查询嵌入模型失败, 错误=%s", str(e))
             raise
 
     def _load_loaded_document(self, file_id: str) -> dict[str, Any] | None:
@@ -765,12 +765,12 @@ class EmbeddingDocumentService:
                                 return {"metadata": data["metadata"], "documents": data["items"]}
                             return data
                 except Exception as e:
-                    self.logger.warning("加载文件失败, path=%s, 错误=%s", file_path, str(e))
+                    self.logger.warning("[加工管道] 加载文件失败, path=%s, 错误=%s", file_path, str(e))
                     continue
 
             return None
         except Exception as e:
-            self.logger.error("查找已加载文档失败, 错误=%s", str(e))
+            self.logger.error("[加工管道] 查找已加载文档失败, 错误=%s", str(e))
             raise
 
     def _load_chunked_document(self, chunk_file_id: str) -> dict[str, Any] | None:
@@ -795,10 +795,10 @@ class EmbeddingDocumentService:
                         if data:
                             return {"metadata": data["metadata"], "chunks": data["items"]}
                 except Exception as e:
-                    self.logger.warning("加载文件失败, path=%s, 错误=%s", file_path, str(e))
+                    self.logger.warning("[加工管道] 加载文件失败, path=%s, 错误=%s", file_path, str(e))
                     continue
 
             return None
         except Exception as e:
-            self.logger.error("查找已切块文档失败, 错误=%s", str(e))
+            self.logger.error("[加工管道] 查找已切块文档失败, 错误=%s", str(e))
             raise

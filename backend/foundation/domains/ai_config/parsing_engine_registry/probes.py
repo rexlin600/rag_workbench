@@ -63,5 +63,5 @@ def test_parsing_engine_connection(
             return _probe_remote(engine_type, params)
         return False, f"不支持的解析引擎类型: {engine_type}"
     except Exception as e:  # noqa: BLE001
-        logger.exception("解析引擎连接测试异常 type=%s", engine_type)
+        logger.exception("[解析引擎] 解析引擎连接测试异常 type=%s", engine_type)
         return False, f"连接测试异常：{e}"

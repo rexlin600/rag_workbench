@@ -97,7 +97,7 @@ class PgVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                     [(r[0], r[1], r[2], r[3]) for r in rows],
                     template="(%s, %s, %s::vector, %s::jsonb)",
                 )
-            logger.debug("pgvector upsert %s 条向量到集合 '%s'", len(rows), collection_name)
+            logger.debug("[向量适配] pgvector upsert %s 条向量到集合 '%s'", len(rows), collection_name)
             return len(rows)
         except Exception as e:
             raise RuntimeError(f"pgvector 写入集合 '{collection_name}' 失败: {e}") from e
@@ -112,7 +112,7 @@ class PgVectorVectorStoreStrategy(BaseVectorStoreStrategy):
     ) -> VectorDataListResponse:
         table = self._get_table(collection_name)
         if expr:
-            logger.warning("pgvector 暂不支持 expr 过滤语法，该参数已被忽略")
+            logger.warning("[向量适配] pgvector 暂不支持 expr 过滤语法，该参数已被忽略")
         try:
             with self.conn.cursor() as cur:
                 cur.execute(f"SELECT count(*) FROM {table}")
@@ -179,7 +179,7 @@ class PgVectorVectorStoreStrategy(BaseVectorStoreStrategy):
     ) -> VectorSearchResponse:
         table = self._get_table(collection_name)
         if expr:
-            logger.warning("pgvector 暂不支持 expr 过滤语法，该参数已被忽略")
+            logger.warning("[向量适配] pgvector 暂不支持 expr 过滤语法，该参数已被忽略")
         try:
             dimension, metric, _desc, _count = _collection_meta(self.conn, collection_name)
             operator = METRIC_OPERATOR.get(metric, "<=>")
@@ -284,7 +284,7 @@ class PgVectorSearchStrategy(PgVectorVectorStoreStrategy):
                     items.append(info)
             return items
         except Exception as e:
-            logger.error("列出 pgvector 集合失败 错误=%s", e)
+            logger.error("[向量适配] 列出 pgvector 集合失败 错误=%s", e)
             raise RuntimeError(f"列出集合失败: {e}") from e
 
     def get_collection_info(self, name: str) -> CollectionInfo | None:
@@ -312,7 +312,7 @@ class PgVectorSearchStrategy(PgVectorVectorStoreStrategy):
                 fields_schema={},
             )
         except Exception as e:  # noqa: BLE001
-            logger.warning("获取 pgvector 集合 '%s' 失败 错误=%s", name, e)
+            logger.warning("[向量适配] 获取 pgvector 集合 '%s' 失败 错误=%s", name, e)
             return None
 
     def get_capabilities(self):

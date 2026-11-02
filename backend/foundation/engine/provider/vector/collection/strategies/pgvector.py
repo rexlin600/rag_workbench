@@ -77,7 +77,7 @@ class PgVectorCollectionStrategy(BaseCollectionStrategy):
                 pagination=PaginationInfo(page=page, page_size=page_size, total=total, total_pages=total_pages),
             )
         except Exception as e:
-            logger.error("列出 pgvector 集合失败 错误=%s", e)
+            logger.error("[向量适配] 列出 pgvector 集合失败 错误=%s", e)
             raise RuntimeError(f"列出集合失败: {e}") from e
 
     def create_collection(self, data: CollectionCreate, index_type: str = None) -> CollectionInfo:
@@ -117,7 +117,7 @@ class PgVectorCollectionStrategy(BaseCollectionStrategy):
                 )
             return self.get_collection(data.name)
         except Exception as e:
-            logger.error("创建 pgvector 集合失败 错误=%s", e)
+            logger.error("[向量适配] 创建 pgvector 集合失败 错误=%s", e)
             raise RuntimeError(f"创建集合失败: {e}") from e
 
     def delete_collection(self, name: str) -> bool:
@@ -126,7 +126,7 @@ class PgVectorCollectionStrategy(BaseCollectionStrategy):
                 cur.execute(f"DROP TABLE IF EXISTS {qualified_table(name)}")
             return True
         except Exception as e:  # noqa: BLE001
-            logger.error("删除 pgvector 集合失败 错误=%s", e)
+            logger.error("[向量适配] 删除 pgvector 集合失败 错误=%s", e)
             return False
 
     def get_collection(self, name: str) -> CollectionInfo | None:
@@ -154,7 +154,7 @@ class PgVectorCollectionStrategy(BaseCollectionStrategy):
                 fields_schema={},
             )
         except Exception as e:  # noqa: BLE001
-            logger.warning("获取 pgvector 集合 '%s' 失败 错误=%s", name, e)
+            logger.warning("[向量适配] 获取 pgvector 集合 '%s' 失败 错误=%s", name, e)
             return None
 
 

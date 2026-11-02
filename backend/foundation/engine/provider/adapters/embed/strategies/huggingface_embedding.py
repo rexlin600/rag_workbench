@@ -78,7 +78,7 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
                 self.model_name, trust_remote_code=True
             )
             self.logger.debug(
-                "Tokenizer 已加载: method=huggingface_embedding_strategy tokenizer=%s",
+                "[嵌入适配] Tokenizer 已加载: method=huggingface_embedding_strategy tokenizer=%s",
                 self.model_name,
             )
             self.model = self.AutoModel.from_pretrained(
@@ -87,7 +87,7 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
             self.model.to(self.device)
             self.model.eval()  # 设置为评估模式
         except Exception as e:
-            self.logger.error("初始化 HuggingFace 模型失败 错误=%s", e)
+            self.logger.error("[嵌入适配] 初始化 HuggingFace 模型失败 错误=%s", e)
             raise RuntimeError(
                 f"初始化模型 {self.model_name} 失败: {e!s}\n"
                 f"请检查：\n"
@@ -149,7 +149,7 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
 
             return embedding
         except Exception as e:
-            self.logger.error("HuggingFace 嵌入失败 错误=%s", e)
+            self.logger.error("[嵌入适配] HuggingFace 嵌入失败 错误=%s", e)
             raise
 
     def _process_single_batch(self, batch_texts: list[str], dimension: int) -> list[list[float]]:

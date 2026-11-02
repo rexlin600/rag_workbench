@@ -90,7 +90,7 @@ def _get_field_type_map():
             'sparse_float_vector': DataType.SPARSE_FLOAT_VECTOR,
         }
     except ImportError:
-        logger.error("未安装 pymilvus 库")
+        logger.error("[向量适配] 未安装 pymilvus 库")
         FIELD_TYPE_MAP = {}
 
     return FIELD_TYPE_MAP
@@ -139,7 +139,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         try:
             from pymilvus import MilvusClient
         except ImportError:
-            logger.error("未安装 pymilvus 库，无法使用 Milvus 策略")
+            logger.error("[向量适配] 未安装 pymilvus 库，无法使用 Milvus 策略")
             raise RuntimeError("请安装 pymilvus 库: pip install pymilvus") from None
 
         # 获取连接参数
@@ -189,7 +189,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             register_milvus_client(getattr(self, "_connection_alias", "default"), client)
             return client
         except Exception as e:
-            logger.error("创建 MilvusClient 失败 错误=%s", e)
+            logger.error("[向量适配] 创建 MilvusClient 失败 错误=%s", e)
             self._is_connected = False
             self._connection_error = str(e)
             raise RuntimeError(f"无法创建 MilvusClient ({uri}): {e!s}") from None
@@ -227,7 +227,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             # 使用 MilvusClient.list_collections() 获取集合名称列表
             all_names = self.client.list_collections()
         except Exception as e:
-            logger.error("列出集合失败 错误=%s", e)
+            logger.error("[向量适配] 列出集合失败 错误=%s", e)
             return CollectionListResponse(
                 items=[],
                 pagination=PaginationInfo(page=page, page_size=page_size, total=0, total_pages=0)
@@ -270,10 +270,10 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             if any(keyword in exception_name or keyword in error_msg for keyword in [
                 "collectionnotfound", "notfound", "not exist", "not found", "does not exist"
             ]):
-                logger.warning("Collection %s not found", name)
+                logger.warning("[向量适配] Collection %s not found", name)
                 return None
 
-            logger.error("Error getting collection info for '%s' 错误=%s", name, e)
+            logger.error("[向量适配] Error getting collection info for '%s' 错误=%s", name, e)
             raise e
 
         # 2. 使用 MilvusClient.get_collection_stats() 获取统计信息
@@ -282,7 +282,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             stats = self.client.get_collection_stats(collection_name=name)
             count = stats.get("row_count", 0)
         except Exception as e:
-            logger.warning("Failed to get stats for collection '%s' 错误=%s", name, e)
+            logger.warning("[向量适配] Failed to get stats for collection '%s' 错误=%s", name, e)
 
         # row_count 基于 segment 统计：Milvus 删除是逻辑删除，要等 compaction 才扣减，
         # 在 Attu 等外部工具删除数据后这里仍显示旧值。改用 count(*) 取实时可见行数，
@@ -295,7 +295,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             if visible_count is not None:
                 count = visible_count
         except Exception as e:
-            logger.warning("Failed to count visible entities for collection '%s' 错误=%s", name, e)
+            logger.warning("[向量适配] Failed to count visible entities for collection '%s' 错误=%s", name, e)
 
         # 3. 解析字段信息
         fields_schema = {}
@@ -390,7 +390,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                             metric_type = str(metric_type_val).upper()
 
             except Exception as e:
-                logger.warning("获取 Collection '%s' 索引信息失败 错误=%s，使用默认值", name, e)
+                logger.warning("[向量适配] 获取 Collection '%s' 索引信息失败 错误=%s，使用默认值", name, e)
 
         # 5. 解析一致性级别
         consistency_level_value = desc.get("consistency_level", 2)
@@ -510,7 +510,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         try:
             from pymilvus import Collection, CollectionSchema, DataType, FieldSchema
         except ImportError:
-            logger.error("未安装 pymilvus 库，无法使用 Milvus 策略")
+            logger.error("[向量适配] 未安装 pymilvus 库，无法使用 Milvus 策略")
             raise RuntimeError("请安装 pymilvus 库: pip install pymilvus") from None
 
         # 1. 构建基础字段
@@ -527,17 +527,17 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                 field_type_str = field_def.get("type", "").lower()
 
                 if not field_name:
-                    logger.warning("跳过没有名称的字段定义")
+                    logger.warning("[向量适配] 跳过没有名称的字段定义")
                     continue
 
                 # 跳过已定义的基础字段
                 if field_name in ["id", "vector", "content", "embedding_id", "word_count", "token_count", "dimension", "ref_chunk_id", "chunk_level", "parent_id", "child_start", "child_end"]:
-                    logger.warning("字段 '%s' 已作为基础字段定义，跳过", field_name)
+                    logger.warning("[向量适配] 字段 '%s' 已作为基础字段定义，跳过", field_name)
                     continue
 
                 milvus_type = field_type_map.get(field_type_str)
                 if not milvus_type:
-                    logger.warning("未知的字段类型 '%s'，跳过字段 '%s'", field_type_str, field_name)
+                    logger.warning("[向量适配] 未知的字段类型 '%s'，跳过字段 '%s'", field_type_str, field_name)
                     continue
 
                 try:
@@ -552,7 +552,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                             nullable=bool(field_def.get("nullable", False)),
                         ))
                 except Exception as e:
-                    logger.error("添加字段 '%s' 失败 错误=%s", field_name, e)
+                    logger.error("[向量适配] 添加字段 '%s' 失败 错误=%s", field_name, e)
                     raise
 
         # 3. 创建 Schema
@@ -586,7 +586,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                 **extra_kwargs
             )
         except Exception as e:
-            logger.error("创建集合失败 错误=%s", e)
+            logger.error("[向量适配] 创建集合失败 错误=%s", e)
             raise RuntimeError(f"创建集合失败: {e!s}") from None
 
         # 5. 创建索引
@@ -674,7 +674,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
 
             collection.flush()
         except Exception as e:
-            logger.error("创建索引失败 错误=%s", e)
+            logger.error("[向量适配] 创建索引失败 错误=%s", e)
             raise RuntimeError(f"创建索引失败: {e!s}") from None
 
         # 获取集合信息并添加嵌入模型信息
@@ -721,7 +721,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         try:
             from pymilvus import Collection, CollectionSchema, DataType, FieldSchema
         except ImportError:
-            logger.error("未安装 pymilvus 库，无法使用 Milvus 策略")
+            logger.error("[向量适配] 未安装 pymilvus 库，无法使用 Milvus 策略")
             raise RuntimeError("请安装 pymilvus 库: pip install pymilvus") from None
 
         # 1. 获取字段类型映射
@@ -738,19 +738,19 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             field_type_str = field_def.get("type", "").lower()
 
             if not field_name:
-                logger.warning("跳过没有名称的字段定义")
+                logger.warning("[向量适配] 跳过没有名称的字段定义")
                 continue
 
             # 跳过已定义的基础字段
             if field_name in ["id", "vector", "content", "embedding_id", "word_count", "token_count", "dimension", "ref_chunk_id", "chunk_level", "parent_id", "child_start", "child_end"]:
-                logger.warning("字段 '%s' 已作为基础字段定义，跳过", field_name)
+                logger.warning("[向量适配] 字段 '%s' 已作为基础字段定义，跳过", field_name)
                 continue
 
             # 查找对应的 Milvus DataType
             milvus_type = field_type_map.get(field_type_str)
 
             if not milvus_type:
-                logger.warning("未知的字段类型 '%s'，跳过字段 '%s'", field_type_str, field_name)
+                logger.warning("[向量适配] 未知的字段类型 '%s'，跳过字段 '%s'", field_type_str, field_name)
                 continue
 
             # 创建字段定义
@@ -767,7 +767,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                         nullable=bool(field_def.get("nullable", False)),
                     ))
             except Exception as e:
-                logger.error("添加字段 '%s' 失败 错误=%s", field_name, e)
+                logger.error("[向量适配] 添加字段 '%s' 失败 错误=%s", field_name, e)
                 raise
 
         # 4. 创建 Schema
@@ -801,7 +801,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                 **extra_kwargs
             )
         except Exception as e:
-            logger.error("创建集合失败 错误=%s", e)
+            logger.error("[向量适配] 创建集合失败 错误=%s", e)
             raise RuntimeError(f"创建集合失败: {e!s}") from None
 
         # 6. 创建索引（向量字段需要索引才能进行搜索和 load）
@@ -891,7 +891,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             # 刷新以确保索引持久化
             collection.flush()
         except Exception as e:
-            logger.error("创建索引失败 错误=%s", e)
+            logger.error("[向量适配] 创建索引失败 错误=%s", e)
             raise RuntimeError(f"创建索引失败: {e!s}") from None
 
         # 获取集合信息并添加嵌入模型信息
@@ -908,5 +908,5 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             self.client.drop_collection(collection_name=name)
             return True
         except Exception as e:
-            logger.error("删除集合失败 错误=%s", e)
+            logger.error("[向量适配] 删除集合失败 错误=%s", e)
             return False

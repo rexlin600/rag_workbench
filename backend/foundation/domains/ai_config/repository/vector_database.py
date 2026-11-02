@@ -82,7 +82,7 @@ class VectorDatabaseRepository(BaseRepository[VectorDatabase]):
         if engine_provider == provider_token:
             return None
         logger.info(
-            "向量库配置未命中品牌 provider=%s，回退底层引擎 provider=%s db=%s",
+            "[AI配置] 向量库配置未命中品牌 provider=%s，回退底层引擎 provider=%s db=%s",
             provider, engine_provider, vector_db_name,
         )
         return (await self.session.execute(_stmt(engine_provider))).scalar_one_or_none()

@@ -46,11 +46,11 @@ class LocalRerankStrategy(BaseRerankStrategy):
 
         except ImportError:
             self.logger.error(
-                "未安装 FlagEmbedding 库，请先安装: pip install -U FlagEmbedding"
+                "[重排适配] 未安装 FlagEmbedding 库，请先安装: pip install -U FlagEmbedding"
             )
             raise
         except Exception as e:
-            self.logger.error("加载本地 Rerank 模型失败 错误=%s", e)
+            self.logger.error("[重排适配] 加载本地 Rerank 模型失败 错误=%s", e)
             raise
 
     async def _rerank_impl(
@@ -100,5 +100,5 @@ class LocalRerankStrategy(BaseRerankStrategy):
             return rerank_results
 
         except Exception as e:
-            self.logger.error("本地 Rerank 执行失败 错误=%s", e)
+            self.logger.error("[重排适配] 本地 Rerank 执行失败 错误=%s", e)
             raise

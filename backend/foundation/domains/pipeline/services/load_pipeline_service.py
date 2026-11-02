@@ -117,7 +117,7 @@ class LoadDocumentService:
                 raw_types = loader_cls.file_types()
                 file_types = [ext.lstrip(".").lower() for ext in raw_types]
             except Exception as e:
-                self.logger.warning("无法获取加载器 %s 的文件类型, 错误=%s", loader_id, str(e))
+                self.logger.warning("[加工管道] 无法获取加载器 %s 的文件类型, 错误=%s", loader_id, str(e))
 
         extension_to_file_type_map = {ext: ext for ext in file_types}
 
@@ -125,7 +125,7 @@ class LoadDocumentService:
             try:
                 file_size = Path(file_path).stat().st_size
             except Exception as e:
-                self.logger.warning("无法获取文件大小, 错误=%s", str(e))
+                self.logger.warning("[加工管道] 无法获取文件大小, 错误=%s", str(e))
                 file_size = None
 
         self.logger.info(
@@ -267,7 +267,7 @@ class LoadDocumentService:
                     raw_types = loader_cls.file_types()
                     file_types = [ext.lstrip(".").lower() for ext in raw_types]
                 except Exception as e:
-                    self.logger.warning("无法获取加载器 %s 的文件类型, 错误=%s", loader_id, str(e))
+                    self.logger.warning("[加工管道] 无法获取加载器 %s 的文件类型, 错误=%s", loader_id, str(e))
 
             extension_to_file_type_map = {ext: ext for ext in file_types}
 
@@ -275,7 +275,7 @@ class LoadDocumentService:
                 try:
                     file_size = Path(file_path).stat().st_size
                 except Exception as e:
-                    self.logger.warning("无法获取文件大小, 错误=%s", str(e))
+                    self.logger.warning("[加工管道] 无法获取文件大小, 错误=%s", str(e))
                     file_size = None
 
             loader_config = {
@@ -399,5 +399,5 @@ class LoadDocumentService:
             )
 
         except Exception as e:
-            self.logger.error("流式文档加载失败, 错误=%s", str(e), exc_info=True)
+            self.logger.error("[加工管道] 流式文档加载失败, 错误=%s", str(e), exc_info=True)
             yield json.dumps({"type": "error", "message": str(e)})

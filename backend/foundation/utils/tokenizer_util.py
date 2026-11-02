@@ -84,7 +84,7 @@ def _get_tiktoken_encoding(encoding_name: str = "cl100k_base"):
             import tiktoken
             cache[encoding_name] = tiktoken.get_encoding(encoding_name)
             logger.debug(
-                "Tokenizer 已加载: method=tiktoken_fallback tokenizer=%s",
+                "[系统] Tokenizer 已加载: method=tiktoken_fallback tokenizer=%s",
                 encoding_name,
             )
         except Exception:
@@ -282,7 +282,7 @@ def download_tokenizer(hf_model_name: str, force: bool = False) -> Path | None:
         except Exception as exc:
             last_error = exc
             logger.warning(
-                "下载 tokenizer 失败: repo=%s endpoint=%s error=%s",
+                "[系统] 下载 tokenizer 失败: repo=%s endpoint=%s error=%s",
                 hf_model_name,
                 endpoint,
                 exc,
@@ -292,7 +292,7 @@ def download_tokenizer(hf_model_name: str, force: bool = False) -> Path | None:
         local_path.rmdir()
 
     if last_error:
-        logger.error("Tokenizer 下载最终失败: repo=%s error=%s", hf_model_name, last_error)
+        logger.error("[系统] Tokenizer 下载最终失败: repo=%s error=%s", hf_model_name, last_error)
 
     return None
 
@@ -341,12 +341,12 @@ def _try_load_tokenizer(tokenizer_path: str, trust_remote_code: bool) -> Any | N
             str(local_path), trust_remote_code=trust_remote_code, local_files_only=True
         )
         logger.debug(
-            "Tokenizer 已加载: method=local_cache tokenizer=%s",
+            "[系统] Tokenizer 已加载: method=local_cache tokenizer=%s",
             tokenizer_path,
         )
         return tokenizer
     except Exception as e:
-        logger.debug("从本地缓存加载 tokenizer 失败 错误=%s", e)
+        logger.debug("[系统] 从本地缓存加载 tokenizer 失败 错误=%s", e)
         return None
 
 

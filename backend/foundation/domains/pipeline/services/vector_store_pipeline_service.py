@@ -94,7 +94,7 @@ class VectorStoreService:
         embedded_dimension = metadata.get("embedding", {}).get("embedding_params", {}).get("dimension")
         if embedded_dimension and embedded_dimension != dimension:
             self.logger.warning(
-                "请求的维度 %d 与嵌入文档的维度 %d 不匹配，将使用嵌入文档的维度",
+                "[加工管道] 请求的维度 %d 与嵌入文档的维度 %d 不匹配，将使用嵌入文档的维度",
                 dimension, embedded_dimension,
             )
             dimension = embedded_dimension
@@ -116,7 +116,7 @@ class VectorStoreService:
                     db, provider, vector_db_name, collection_name
                 )
             except Exception as e:
-                self.logger.warning("解析 enable_hybrid_search 失败，按 False 处理, 错误=%s", e)
+                self.logger.warning("[加工管道] 解析 enable_hybrid_search 失败，按 False 处理, 错误=%s", e)
 
         stored_count = 0
         failed_count = 0
@@ -144,7 +144,7 @@ class VectorStoreService:
                     "batch_size": len(batch_items)
                 })
             except Exception as e:
-                self.logger.error("批次 %d 存储失败, 错误=%s", batch_index, str(e), exc_info=True)
+                self.logger.error("[加工管道] 批次 %d 存储失败, 错误=%s", batch_index, str(e), exc_info=True)
                 failed_count += len(batch_items)
                 processed_count += len(batch_items)
                 batch_results.append({
@@ -162,7 +162,7 @@ class VectorStoreService:
             try:
                 strategy.flush(collection_name)
             except Exception as flush_error:
-                self.logger.warning("刷新数据失败（不影响已插入的数据）, 错误=%s", str(flush_error))
+                self.logger.warning("[加工管道] 刷新数据失败（不影响已插入的数据）, 错误=%s", str(flush_error))
 
         end_time = time.time()
         duration = round(end_time - start_time, 2)
@@ -281,7 +281,7 @@ class VectorStoreService:
                     db, provider, vector_db_name, collection_name
                 )
             except Exception as e:
-                self.logger.warning("解析 enable_hybrid_search 失败，按 False 处理, 错误=%s", e)
+                self.logger.warning("[加工管道] 解析 enable_hybrid_search 失败，按 False 处理, 错误=%s", e)
 
         stored_count = 0
         failed_count = 0
@@ -319,7 +319,7 @@ class VectorStoreService:
                     **self._progress_metrics(start_time, stored_count, max(total_count, processed_count)),
                 }
             except Exception as e:
-                self.logger.error("批次 %d 存储失败, 错误=%s", batch_index, str(e), exc_info=True)
+                self.logger.error("[加工管道] 批次 %d 存储失败, 错误=%s", batch_index, str(e), exc_info=True)
                 failed_count += len(batch_items)
                 processed_count += len(batch_items)
                 batch_count += 1
@@ -340,7 +340,7 @@ class VectorStoreService:
                 elapsed = time.time() - start_time
                 rate = processed_count / elapsed if elapsed > 0 else 0.0
                 self.logger.info(
-                    "向量写入进度 collection=%s 批次=%d 进度=%d/%d 失败=%d 速率=%.0f条/秒",
+                    "[加工管道] 向量写入进度 collection=%s 批次=%d 进度=%d/%d 失败=%d 速率=%.0f条/秒",
                     collection_name, batch_index, processed_count,
                     max(total_count, processed_count), failed_count, rate,
                 )
@@ -352,7 +352,7 @@ class VectorStoreService:
             try:
                 strategy.flush(collection_name)
             except Exception as flush_error:
-                self.logger.warning("刷新数据失败, 错误=%s", str(flush_error))
+                self.logger.warning("[加工管道] 刷新数据失败, 错误=%s", str(flush_error))
 
         yield {
             "type": "done",
@@ -406,7 +406,7 @@ class VectorStoreService:
                         return True
             return False
         except Exception as e:
-            self.logger.warning("父子切块探测失败，按普通入库处理, path=%s, 错误=%s", file_path, str(e))
+            self.logger.warning("[加工管道] 父子切块探测失败，按普通入库处理, path=%s, 错误=%s", file_path, str(e))
             return False
 
     def _precheck_parent_child(self, strategy, collection_name: str) -> None:
@@ -434,7 +434,7 @@ class VectorStoreService:
 
             return None
         except Exception as e:
-            self.logger.error("读取 metadata 失败, path=%s, 错误=%s", file_path, str(e))
+            self.logger.error("[加工管道] 读取 metadata 失败, path=%s, 错误=%s", file_path, str(e))
             return None
 
     @staticmethod
@@ -474,14 +474,14 @@ class VectorStoreService:
                                 batch = []
 
                     except json.JSONDecodeError as e:
-                        self.logger.warning("跳过无效行 %d, 错误=%s", line_num, str(e))
+                        self.logger.warning("[加工管道] 跳过无效行 %d, 错误=%s", line_num, str(e))
                         continue
 
                 if batch:
                     yield batch
 
         except Exception as e:
-            self.logger.error("读取嵌入文档失败, path=%s, 错误=%s", file_path, str(e))
+            self.logger.error("[加工管道] 读取嵌入文档失败, path=%s, 错误=%s", file_path, str(e))
             raise
 
     def _parse_vector_db_parameters(self, parameters: list) -> dict[str, Any]:
@@ -546,5 +546,5 @@ class VectorStoreService:
             )
             return log_file
         except Exception as e:
-            self.logger.error("写入操作日志失败, 错误=%s", str(e))
+            self.logger.error("[加工管道] 写入操作日志失败, 错误=%s", str(e))
             return log_file

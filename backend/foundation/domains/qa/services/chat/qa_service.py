@@ -1989,7 +1989,7 @@ class DocumentQAService:
             stop_reason,
         )
         logger.debug(
-            "llm_prompt_preview | system_prompt前500字:\n%s\n\nuser_prompt前500字:\n%s",
+            "[问答] llm_prompt_preview | system_prompt前500字:\n%s\n\nuser_prompt前500字:\n%s",
             system_prompt[:500],
             user_prompt[:500],
         )

@@ -366,12 +366,12 @@ class ChunkDocumentService:
                                 "documents": data["items"]
                             }
                 except Exception as e:
-                    self.logger.warning("加载文件失败, path=%s, 错误=%s", file_path, str(e))
+                    self.logger.warning("[加工管道] 加载文件失败, path=%s, 错误=%s", file_path, str(e))
                     continue
 
             return None
         except Exception as e:
-            self.logger.error("查找已加载文档失败, 错误=%s", str(e))
+            self.logger.error("[加工管道] 查找已加载文档失败, 错误=%s", str(e))
             raise
 
     def preview_separator_chunks(

@@ -202,5 +202,5 @@ def test_vector_store_connection(vs_type: str, params: dict[str, Any]) -> tuple[
     try:
         return probe(params)
     except Exception as e:
-        logger.exception("向量库连接测试异常 type=%s", vs_type)
+        logger.exception("[向量库注册] 向量库连接测试异常 type=%s", vs_type)
         return False, f"连接测试异常：{e}"

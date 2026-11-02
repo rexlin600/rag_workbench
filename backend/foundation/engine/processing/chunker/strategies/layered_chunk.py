@@ -164,7 +164,7 @@ class LayeredChunk(BaseChunkStrategy):
                 {"symbol": "##", "name": "Header 2"},
             ]
             self.logger.warning(
-                "未提供 headers_to_split_on 参数，使用默认层级定义: #, ##"
+                "[文档处理] 未提供 headers_to_split_on 参数，使用默认层级定义: #, ##"
             )
 
         # 验证每个层级定义项并构建 headers_to_split_on 元组列表
@@ -240,7 +240,7 @@ class LayeredChunk(BaseChunkStrategy):
             try:
                 langchain_docs = markdown_splitter.split_text(processed_content)
             except Exception as e:
-                self.logger.error("文档 %s 切块失败 错误=%s，跳过此文档", doc_index, e)
+                self.logger.error("[文档处理] 文档 %s 切块失败 错误=%s，跳过此文档", doc_index, e)
                 # 如果切块失败，保留原文档
                 chunked_documents.append(doc)
                 continue

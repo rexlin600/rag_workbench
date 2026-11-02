@@ -42,10 +42,10 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                 self.client = dashscope
             else:
                 self.logger.warning(
-                    "未能解析 API Key：请在凭据库创建凭据并绑定到本配置（唯一合法密钥源）"
+                    "[嵌入适配] 未能解析 API Key：请在凭据库创建凭据并绑定到本配置（唯一合法密钥源）"
                 )
         except ImportError:
-            self.logger.error("未安装 dashscope 库，无法使用 Alibaba Cloud 嵌入策略")
+            self.logger.error("[嵌入适配] 未安装 dashscope 库，无法使用 Alibaba Cloud 嵌入策略")
             raise RuntimeError("请安装 dashscope 库: pip install dashscope") from None
 
         self.max_retries = self._read_non_negative_int(
@@ -104,7 +104,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                 return value
         except (TypeError, ValueError):
             pass
-        self.logger.warning("%s=%r 无效，使用默认值 %s", key, raw, default)
+        self.logger.warning("[嵌入适配] %s=%r 无效，使用默认值 %s", key, raw, default)
         return default
 
     def _read_positive_float(self, key: str, env_name: str, default: float) -> float:
@@ -117,7 +117,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                 return value
         except (TypeError, ValueError):
             pass
-        self.logger.warning("%s=%r 无效，使用默认值 %s", key, raw, default)
+        self.logger.warning("[嵌入适配] %s=%r 无效，使用默认值 %s", key, raw, default)
         return default
 
     def _read_bool(self, key: str, default: bool) -> bool:
@@ -131,7 +131,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
             return True
         if normalized in {"0", "false", "no", "off"}:
             return False
-        self.logger.warning("%s=%r 无效，使用默认值 %s", key, raw, default)
+        self.logger.warning("[嵌入适配] %s=%r 无效，使用默认值 %s", key, raw, default)
         return default
 
     def _call_text_embedding(self, text_embedding, **kwargs):
@@ -149,9 +149,9 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
             from dashscope.api_entities.http_request import close_shared_sync_session
 
             close_shared_sync_session()
-            self.logger.warning("检测到嵌入传输异常，已重置 DashScope 同步连接池")
+            self.logger.warning("[嵌入适配] 检测到嵌入传输异常，已重置 DashScope 同步连接池")
         except Exception as exc:  # pragma: no cover - 兼容旧版 SDK
-            self.logger.debug("重置 DashScope 同步连接池失败: %s", exc)
+            self.logger.debug("[嵌入适配] 重置 DashScope 同步连接池失败: %s", exc)
 
     def _read_positive_int_env(self, name: str, default: int) -> int:
         raw = os.getenv(name)
@@ -163,7 +163,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                 return value
         except ValueError:
             pass
-        self.logger.warning("%s=%r 无效，使用默认值 %s", name, raw, default)
+        self.logger.warning("[嵌入适配] %s=%r 无效，使用默认值 %s", name, raw, default)
         return default
 
     def _read_positive_float_env(self, name: str, default: float) -> float:
@@ -176,7 +176,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                 return value
         except ValueError:
             pass
-        self.logger.warning("%s=%r 无效，使用默认值 %s", name, raw, default)
+        self.logger.warning("[嵌入适配] %s=%r 无效，使用默认值 %s", name, raw, default)
         return default
 
     def _wait_for_request_slot(self) -> None:
@@ -313,7 +313,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                     if attempt < self.max_retries:
                         raise
                     else:
-                        self.logger.error("达到最大重试次数，嵌入失败 错误=%s", e)
+                        self.logger.error("[嵌入适配] 达到最大重试次数，嵌入失败 错误=%s", e)
                         raise ValueError(f"生成向量嵌入失败（已重试 {self.max_retries} 次）: {e!s}") from None
 
         if last_error:
@@ -350,7 +350,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
         for attempt in range(self.max_retries + 1):
             # P0: 若全局背压激活则等待恢复
             if not self._rl_event.is_set():
-                self.logger.debug("批次 %d 等待全局限流恢复", batch_num)
+                self.logger.debug("[嵌入适配] 批次 %d 等待全局限流恢复", batch_num)
                 if not self._rl_event.wait(timeout=self.max_rate_limit_wait):
                     raise TimeoutError(
                         f"批次 {batch_num} 等待全局限流恢复超过 {self.max_rate_limit_wait:.1f}s"
@@ -407,7 +407,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                                 acquired = True
                         if acquired:
                             self.logger.warning(
-                                "批次 %d 触发限流(429)，全局暂停 %.1f 秒（第 %d/%d 次）",
+                                "[嵌入适配] 批次 %d 触发限流(429)，全局暂停 %.1f 秒（第 %d/%d 次）",
                                 batch_num, wait_seconds, attempt + 1, self.max_retries,
                             )
                             try:
@@ -418,7 +418,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                                 self._rl_event.set()
                         else:
                             # 其他 worker 已在处理背压，等待恢复即可
-                            self.logger.warning("批次 %d 等待其他 worker 完成限流恢复", batch_num)
+                            self.logger.warning("[嵌入适配] 批次 %d 等待其他 worker 完成限流恢复", batch_num)
                             if not self._rl_event.wait(timeout=self.max_rate_limit_wait):
                                 raise TimeoutError(
                                     f"批次 {batch_num} 等待其他 worker 限流恢复超时"
@@ -431,7 +431,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                         # 5xx：指数退避 + jitter
                         wait_seconds = delay + random.uniform(0, delay * 0.25)
                         self.logger.warning(
-                            "批次 %d 服务端异常(状态码=%d)，%.1f秒后重试（第 %d/%d 次）",
+                            "[嵌入适配] 批次 %d 服务端异常(状态码=%d)，%.1f秒后重试（第 %d/%d 次）",
                             batch_num, response.status_code, wait_seconds,
                             attempt + 1, self.max_retries,
                         )
@@ -448,7 +448,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                     self._record_retry()
                     wait_seconds = delay + random.uniform(0, delay * 0.25)
                     self.logger.warning(
-                        "批次 %d 网络错误(%s)，%.1f秒后重试（第 %d/%d 次）: %s",
+                        "[嵌入适配] 批次 %d 网络错误(%s)，%.1f秒后重试（第 %d/%d 次）: %s",
                         batch_num, type(e).__name__, wait_seconds,
                         attempt + 1, self.max_retries, str(e),
                     )
@@ -459,7 +459,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                     if attempt < self.max_retries:
                         raise
                     else:
-                        self.logger.error("批次 %s 达到最大重试次数，批量嵌入失败 错误=%s", batch_num, e)
+                        self.logger.error("[嵌入适配] 批次 %s 达到最大重试次数，批量嵌入失败 错误=%s", batch_num, e)
                         raise ValueError(f"批量生成向量嵌入失败（批次 {batch_num}，已重试 {self.max_retries} 次）: {e!s}") from None
 
         raise ValueError(f"批次 {batch_num} 处理失败：未知错误")
@@ -531,7 +531,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                     try:
                         embeddings, batch_latency_ms = future.result()
                     except Exception as e:
-                        self.logger.error("子批 [%s:%s] 处理失败 错误=%s", start, end, e)
+                        self.logger.error("[嵌入适配] 子批 [%s:%s] 处理失败 错误=%s", start, end, e)
                         raise
                     self._record_completed_batch(end - start, batch_latency_ms, len(texts))
                     submit_next()

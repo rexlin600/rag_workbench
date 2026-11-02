@@ -81,7 +81,7 @@ class QAConfigDefaultsService(BaseService):
         )
         if retrieval_dict.get("enable_rerank") and not retrieval_dict.get("rerank_model_id"):
             logger.warning(
-                "Rerank 已启用但缺少 rerank_model_id，自动降级为禁用 retrieval=%s",
+                "[问答配置] Rerank 已启用但缺少 rerank_model_id，自动降级为禁用 retrieval=%s",
                 retrieval_dict,
             )
             retrieval_dict["enable_rerank"] = False
@@ -343,7 +343,7 @@ class QAConfigDefaultsService(BaseService):
 
             return result_data
         except Exception as e:
-            logger.error("获取激活配置失败 错误=%s", e)
+            logger.error("[问答配置] 获取激活配置失败 错误=%s", e)
             raise
 
     async def update_config(self, config_data: dict[str, Any]) -> dict[str, Any] | None:
@@ -495,7 +495,7 @@ class QAConfigDefaultsService(BaseService):
             }
         except Exception as e:
             await self.session.rollback()
-            logger.error("删除配置失败 错误=%s", e)
+            logger.error("[问答配置] 删除配置失败 错误=%s", e)
             raise
 
     async def restore_config(self, config_id: int) -> dict[str, Any]:
@@ -533,5 +533,5 @@ class QAConfigDefaultsService(BaseService):
             }
         except Exception as e:
             await self.session.rollback()
-            logger.error("恢复配置失败 错误=%s", e)
+            logger.error("[问答配置] 恢复配置失败 错误=%s", e)
             raise

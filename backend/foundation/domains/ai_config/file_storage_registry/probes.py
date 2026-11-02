@@ -121,14 +121,14 @@ def test_file_storage_connection(
         try:
             return _probe_local(params)
         except Exception as e:  # noqa: BLE001
-            logger.exception("本地存储探针异常")
+            logger.exception("[文件存储] 本地存储探针异常")
             return False, f"连接测试异常：{e}"
     if storage_type in ("minio", "s3"):
         display = "MinIO" if storage_type == "minio" else "Amazon S3"
         try:
             return _probe_s3_like(params, display)
         except Exception as e:  # noqa: BLE001
-            logger.exception("对象存储探针异常 type=%s", storage_type)
+            logger.exception("[文件存储] 对象存储探针异常 type=%s", storage_type)
             return False, f"连接测试异常：{e}"
     if storage_type == "oss":
         endpoint = (params.get("endpoint") or "").strip()

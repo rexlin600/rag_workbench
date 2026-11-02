@@ -72,7 +72,7 @@ class ModelCatalogService:
         self._providers = providers_doc.get("providers", {})
         self._models = models_doc.get("providers", {})
         logger.info(
-            "模型目录已加载：%d 个厂商，%d 条模型目录",
+            "[引擎提供者] 模型目录已加载：%d 个厂商，%d 条模型目录",
             len(self._providers),
             sum(len(v) for v in self._models.values()),
         )
