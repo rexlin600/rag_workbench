@@ -10,6 +10,7 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react'
+import type { WorkerFeatureKey } from '@/app/layout/useWorkerFeatures'
 
 /** 全局导航的唯一事实源：SideNav 渲染分组、Topbar 派生面包屑、⌘K 命令面板消费扁平清单。 */
 export interface NavItem {
@@ -21,6 +22,8 @@ export interface NavItem {
 export interface NavGroup {
   group: string
   items: NavItem[]
+  /** 依赖的后台 worker：对应进程未运行时，整组导航与路由一并隐藏（见 useWorkerFeatures）。 */
+  feature?: WorkerFeatureKey
 }
 
 export const NAV_GROUPS: NavGroup[] = [
@@ -33,6 +36,7 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     group: '评测分析',
+    feature: 'eval_worker',
     items: [
       { to: '/eval/datasets', label: '数据集', icon: List },
       { to: '/eval/runs', label: '评测任务', icon: History },

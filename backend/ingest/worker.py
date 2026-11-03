@@ -18,10 +18,11 @@ import os
 import threading
 
 from foundation.infra.settings.jobs import GRAPH_WORKER_POLL_INTERVAL
+from foundation.services.worker_lock import GRAPH_SCHEDULER_LOCK_KEY
 from foundation.services.worker_loop import WorkerLoop
 
 # 图谱构建与评测使用独立调度锁，互不阻塞、可独立部署扩缩容
-GRAPH_SCHEDULER_LOCK_KEY = 94004
+# （锁键常量收编于 foundation.services.worker_lock，/api/features 存活探测同源）
 POLL_INTERVAL = GRAPH_WORKER_POLL_INTERVAL
 
 # 短任务优先领取（保证端到端时延），图谱族其次（串行长任务）

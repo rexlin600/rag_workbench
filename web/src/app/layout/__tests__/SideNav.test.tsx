@@ -1,13 +1,20 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { SideNav } from '@/app/layout/SideNav'
+import { DEFAULT_WORKER_FEATURES } from '@/app/layout/useWorkerFeatures'
 
 function renderNav(pathname: string) {
+  // 预填 worker 存活探测缓存（全部可用），聚焦高亮逻辑本身
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  queryClient.setQueryData(['worker-features'], { ...DEFAULT_WORKER_FEATURES })
   return render(
-    <MemoryRouter initialEntries={[pathname]}>
-      <SideNav />
-    </MemoryRouter>,
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[pathname]}>
+        <SideNav />
+      </MemoryRouter>
+    </QueryClientProvider>,
   )
 }
 
@@ -32,9 +39,11 @@ describe('SideNav 高亮', () => {
   it('提供可访问的侧边栏收起控制', () => {
     const onCollapsedChange = vi.fn()
     render(
-      <MemoryRouter>
-        <SideNav collapsed={false} onCollapsedChange={onCollapsedChange} />
-      </MemoryRouter>,
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <SideNav collapsed={false} onCollapsedChange={onCollapsedChange} />
+        </MemoryRouter>
+      </QueryClientProvider>,
     )
 
     const button = screen.getByRole('button', { name: '收起侧边栏' })
@@ -46,9 +55,11 @@ describe('SideNav 高亮', () => {
   it('折叠状态以品牌图标作为展开入口', () => {
     const onCollapsedChange = vi.fn()
     render(
-      <MemoryRouter>
-        <SideNav collapsed onCollapsedChange={onCollapsedChange} />
-      </MemoryRouter>,
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <SideNav collapsed onCollapsedChange={onCollapsedChange} />
+        </MemoryRouter>
+      </QueryClientProvider>,
     )
 
     const button = screen.getByRole('button', { name: '展开侧边栏' })

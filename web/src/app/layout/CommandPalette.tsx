@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Search } from 'lucide-react'
-import { NAV_PAGES } from '@/app/layout/nav'
+import { NAV_GROUPS, NAV_PAGES } from '@/app/layout/nav'
 import { useTheme } from '@/app/layout/ThemeProvider'
+import { useWorkerFeatures } from '@/app/layout/useWorkerFeatures'
 
 interface PaletteItem {
   key: string
@@ -14,16 +15,21 @@ interface PaletteItem {
 }
 
 /** ⌘K 命令面板：跨页面跳转 + 全局动作。↑↓ 选择 · ⏎ 执行 · ESC 关闭。
- *  页面清单来自 nav.ts（与 SideNav 同源）；动作区当前含主题切换。 */
+ *  页面清单来自 nav.ts（与 SideNav 同源，随 worker 存活状态过滤）；动作区当前含主题切换。 */
 export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const navigate = useNavigate()
   const { toggle } = useTheme()
+  const { features } = useWorkerFeatures()
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
 
   const items = useMemo<PaletteItem[]>(() => {
-    const pages: PaletteItem[] = NAV_PAGES.map((p) => ({
+    const pages: PaletteItem[] = NAV_PAGES.filter((p) => {
+      // 与 SideNav 同一过滤口径：依赖未运行 worker 的分组不入清单
+      const group = NAV_GROUPS.find((g) => g.group === p.group)
+      return !group?.feature || features[group.feature]
+    }).map((p) => ({
       key: `page:${p.to}`,
       group: '页面',
       label: p.label,
@@ -37,7 +43,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
     const q = query.trim().toLowerCase()
     if (!q) return all
     return all.filter((item) => `${item.label}${item.group}${item.hint}`.toLowerCase().includes(q))
-  }, [query, toggle])
+  }, [query, toggle, features])
 
   useEffect(() => {
     if (open) {

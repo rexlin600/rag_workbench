@@ -5,6 +5,7 @@
 
 import asyncio
 import json
+import os
 from collections.abc import AsyncGenerator
 
 from sqlalchemy import UniqueConstraint, create_engine
@@ -86,6 +87,9 @@ class _MigrationLockBusy(RuntimeError):
 _PG_MIGRATION_LOCK_KEY = 94002
 _MIGRATION_MAX_ATTEMPTS = 6
 _MIGRATION_BACKOFF_SECONDS = 5
+# 迁移前置已完成标记（由 start-local.sh / 发布流水线在单点执行 foundation.migrate
+# 后设置）：进程启动走只读快速校验，不再全量重跑迁移、不取迁移锁
+_SCHEMA_READY_ENV = "RAGWB_SCHEMA_READY"
 # 锁忙重试中前 N 次记 INFO（并发冷启动的短暂等待是预期场景），持续拿不到才升级 WARN
 _MIGRATION_INFO_ATTEMPTS = 2
 
@@ -318,6 +322,12 @@ async def _ensure_pg_constraint(conn, table: str, constraint: str, ddl: str) -> 
     await conn.execute(text(ddl))
 
 
+# 问答默认配置自愈的缺依赖告警去重：init_db 锁忙退避会整段重跑 _init_schema，
+# 同一批缺失依赖在每次重试都会命中；同进程内仅首次告警，避免重试刷屏。
+# 键为缺失依赖名元组：缺失集合变化时仍会重新告警。
+_qa_missing_deps_warned: set[tuple[str, ...]] = set()
+
+
 async def _ensure_default_qa_config(conn) -> bool:
     """空配置表时恢复 v1.6 的问答编排默认配置。
 
@@ -357,7 +367,10 @@ async def _ensure_default_qa_config(conn) -> bool:
     ).mappings().one()
     missing = [name for name, value in refs.items() if value is None]
     if missing:
-        logger.warning("[数据库] 跳过问答默认配置恢复，缺少依赖: %s", ", ".join(missing))
+        key = tuple(missing)
+        if key not in _qa_missing_deps_warned:
+            _qa_missing_deps_warned.add(key)
+            logger.warning("[数据库] 跳过问答默认配置恢复，缺少依赖: %s", ", ".join(missing))
         return False
 
     fast_id = refs["fast_llm_id"]
@@ -465,15 +478,18 @@ async def _ensure_default_qa_config(conn) -> bool:
     return bool(result.rowcount)
 
 
-async def _backfill_preset_stages(conn) -> None:
+async def _backfill_preset_stages(conn) -> bool:
     """把历史预设升级为完整问答预设。
 
     意图/规划仅在新列为空时从旧全局配置回填；检索数量同时收敛到
     问答预设的最低质量基线（初召回 >= 20，最终上下文 >= 10）。
+    WHERE 守卫只命中真正需要修补的行——已合规的行不再每次启动空写
+    （PG 的 rowcount 按 WHERE 命中行计，须由守卫保证命中即有改动），
+    返回是否有行被实际补齐，供调用方按需打印 INFO。
     """
     from sqlalchemy import text
 
-    await conn.execute(text("""
+    backfilled = await conn.execute(text("""
         UPDATE public.qa_presets AS preset
         SET intent_config = CASE
                 WHEN preset.intent_config = '{}'::jsonb
@@ -515,8 +531,20 @@ async def _backfill_preset_stages(conn) -> None:
             LIMIT 1
         ) AS config
         WHERE preset.deleted_flag = false
+          AND (
+               preset.intent_config = '{}'::jsonb
+            OR preset.planner_config = '{}'::jsonb
+            OR preset.retrieval_config->>'top_k' IS NULL
+            OR preset.retrieval_config->>'similarity_threshold' IS NULL
+            OR preset.retrieval_config->>'retrieve_n' IS NULL
+            OR COALESCE((preset.retrieval_config->>'top_k')::int, 10) < 10
+            OR COALESCE((preset.retrieval_config->>'similarity_threshold')::numeric, 0.2) < 0.2
+            OR COALESCE((preset.retrieval_config->>'retrieve_n')::int, 20) < GREATEST(COALESCE((preset.retrieval_config->>'top_k')::int, 10), 20)
+            OR preset.schema_version IS DISTINCT FROM 1
+            OR preset.revision IS DISTINCT FROM GREATEST(COALESCE(preset.revision, 1), 1)
+          )
     """))
-    await conn.execute(text("""
+    clamped = await conn.execute(text("""
         UPDATE public.qa_presets
         SET retrieval_config = jsonb_set(
             retrieval_config,
@@ -531,7 +559,37 @@ async def _backfill_preset_stages(conn) -> None:
             true
         )
         WHERE deleted_flag = false
+          AND COALESCE((retrieval_config->>'rerank_top_n')::int, 10)
+              IS DISTINCT FROM LEAST(
+                  GREATEST(COALESCE((retrieval_config->>'rerank_top_n')::int, 10),
+                           COALESCE((retrieval_config->>'top_k')::int, 10)),
+                  COALESCE((retrieval_config->>'retrieve_n')::int, 20)
+              )
     """))
+    return (backfilled.rowcount or 0) > 0 or (clamped.rowcount or 0) > 0
+
+
+async def _core_tables_present() -> bool:
+    """只读快速校验：跨域核心表齐备即视为 schema 就绪（不取迁移锁）。
+
+    供迁移前置后的快速路径使用：选各域代表性表而非全表清单——
+    前置步骤跑的是同一份代码，全量结构由它保证；此处只需识别
+    "前置被跳过 / 库被重建" 这类明显失配，缺失即回退全量迁移。
+    """
+    from sqlalchemy import text
+
+    async with engine.connect() as conn:
+        got = (
+            await conn.execute(text("""
+                SELECT count(*) FROM (
+                    SELECT to_regclass('public.qa_presets') AS reg
+                    UNION ALL SELECT to_regclass('public.ai_llm_configs')
+                    UNION ALL SELECT to_regclass('public.eval_runs')
+                    UNION ALL SELECT to_regclass('public.knowledge_job_queue')
+                ) t WHERE reg IS NOT NULL
+            """))
+        ).scalar()
+    return bool(got and int(got) == 4)
 
 
 async def init_db() -> None:
@@ -543,8 +601,19 @@ async def init_db() -> None:
     3. 列存在性预检：无新迁移的常规启动零 ALTER。
     所有迁移语句幂等，拿不到锁时按 backoff 重试即可收敛，
     多次失败后抛错由调用方记录并继续启动。
+
+    迁移前置（``RAGWB_SCHEMA_READY=1``）：仅做只读核心表校验后直接返回，
+    多进程启动不再挤占迁移锁；校验失败自动回退全量迁移，安全网不丢。
     """
     is_pg = engine.dialect.name == "postgresql"
+    if is_pg and os.getenv(_SCHEMA_READY_ENV) == "1":
+        try:
+            if await _core_tables_present():
+                logger.info("[数据库] 迁移前置已完成，跳过全量迁移（只读快速路径）")
+                return
+            logger.warning("[数据库] %s=1 但核心表缺失，回退全量迁移", _SCHEMA_READY_ENV)
+        except Exception as e:  # noqa: BLE001 - 快速路径失败不阻断启动
+            logger.warning("[数据库] 迁移快速路径校验失败，回退全量迁移 错误=%s", e)
     last_error: Exception | None = None
     for attempt in range(1, _MIGRATION_MAX_ATTEMPTS + 1):
         try:
@@ -1290,8 +1359,8 @@ async def _init_schema(is_pg: bool) -> None:
                     try:
                         if await _ensure_default_qa_config(conn):
                             logger.info("[数据库] 已恢复问答编排默认配置")
-                        await _backfill_preset_stages(conn)
-                        logger.info("[数据库] 已补齐问答预设的意图/规划节")
+                        if await _backfill_preset_stages(conn):
+                            logger.info("[数据库] 已补齐问答预设的意图/规划节")
                     except Exception as e:  # noqa: BLE001 - 单个自愈段失败不得阻断启动
                         degraded.append("问答默认配置恢复")
                         logger.warning("[数据库] 恢复问答编排默认配置失败 错误=%s", e)

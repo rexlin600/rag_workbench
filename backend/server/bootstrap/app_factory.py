@@ -27,6 +27,7 @@ from server.bootstrap.openapi import (
     docs_router,
 )
 from server.routers import router as api_router
+from server.web.features import router as features_router
 from server.web.health import router as health_router
 
 
@@ -68,6 +69,7 @@ def create_app() -> FastAPI:
     app.include_router(docs_router)
     app.include_router(api_router, prefix="/api/v1")
     app.include_router(health_router)
+    app.include_router(features_router)
     register_exception_handlers(app)
 
     @app.get("/api/health", tags=["health"])

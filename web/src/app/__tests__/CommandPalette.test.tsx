@@ -1,24 +1,31 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { CommandPalette } from '@/app/layout/CommandPalette'
 import { ThemeProvider } from '@/app/layout/ThemeProvider'
+import { DEFAULT_WORKER_FEATURES, type WorkerFeatures } from '@/app/layout/useWorkerFeatures'
 
 function LocationProbe() {
   const location = useLocation()
   return <div data-testid="loc">{location.pathname}</div>
 }
 
-function renderPalette() {
+function renderPalette(features: Partial<WorkerFeatures> = {}) {
+  // 预填 worker 存活探测缓存：测试确定性，不发真实请求
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  queryClient.setQueryData(['worker-features'], { ...DEFAULT_WORKER_FEATURES, ...features })
   return render(
-    <ThemeProvider>
-      <MemoryRouter initialEntries={['/workbench/chat']}>
-        <Routes>
-          <Route path="*" element={<LocationProbe />} />
-        </Routes>
-        <CommandPalette open onOpenChange={() => {}} />
-      </MemoryRouter>
-    </ThemeProvider>,
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider>
+        <MemoryRouter initialEntries={['/workbench/chat']}>
+          <Routes>
+            <Route path="*" element={<LocationProbe />} />
+          </Routes>
+          <CommandPalette open onOpenChange={() => {}} />
+        </MemoryRouter>
+      </ThemeProvider>
+    </QueryClientProvider>,
   )
 }
 
@@ -66,5 +73,15 @@ describe('CommandPalette', () => {
     fireEvent.keyDown(input, { key: 'Escape' })
     open = false
     expect(open).toBe(false)
+  })
+
+  it('worker 未运行：依赖其的页面不入清单（评测域整组隐藏）', () => {
+    renderPalette({ eval_worker: false })
+    expect(screen.queryByText('评测任务')).not.toBeInTheDocument()
+    expect(screen.queryByText('数据集')).not.toBeInTheDocument()
+    expect(screen.queryByText('分析看板')).not.toBeInTheDocument()
+    // 其余页面不受影响
+    expect(screen.getByText('知识问答')).toBeInTheDocument()
+    expect(screen.getAllByRole('option')).toHaveLength(7)
   })
 })

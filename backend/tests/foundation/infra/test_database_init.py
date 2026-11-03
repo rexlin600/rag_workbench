@@ -115,6 +115,47 @@ async def test_lock_busy_exhausted_raises(monkeypatch, quiet_sleep):
     assert quiet_sleep == [5, 10, 15, 20, 25, 30]
 
 
+async def test_schema_ready_fast_path_skips_full_migration(monkeypatch):
+    """迁移前置完成（SCHEMA_READY=1 + 核心表齐备）：只读校验后跳过全量迁移。"""
+    monkeypatch.setattr(db_mod, "engine", _pg_engine())
+    monkeypatch.setenv("RAGWB_SCHEMA_READY", "1")
+    core_check = AsyncMock(return_value=True)
+    monkeypatch.setattr(db_mod, "_core_tables_present", core_check)
+    init_schema = AsyncMock()
+    monkeypatch.setattr(db_mod, "_init_schema", init_schema)
+
+    await init_db()
+
+    init_schema.assert_not_awaited()
+    core_check.assert_awaited_once()
+
+
+async def test_schema_ready_fallback_when_core_tables_missing(monkeypatch):
+    """前置标记存在但核心表缺失（前置被跳过 / 库被重建）：回退全量迁移自愈。"""
+    monkeypatch.setattr(db_mod, "engine", _pg_engine())
+    monkeypatch.setenv("RAGWB_SCHEMA_READY", "1")
+    monkeypatch.setattr(db_mod, "_core_tables_present", AsyncMock(return_value=False))
+    init_schema = AsyncMock()
+    monkeypatch.setattr(db_mod, "_init_schema", init_schema)
+
+    await init_db()
+
+    init_schema.assert_awaited_once()
+
+
+async def test_schema_ready_ignored_on_sqlite(monkeypatch):
+    """sqlite（测试库）忽略前置标记：始终完整初始化。"""
+    monkeypatch.setattr(db_mod, "engine", _sqlite_engine())
+    monkeypatch.setenv("RAGWB_SCHEMA_READY", "1")
+    monkeypatch.setattr(db_mod, "_core_tables_present", AsyncMock(return_value=True))
+    init_schema = AsyncMock()
+    monkeypatch.setattr(db_mod, "_init_schema", init_schema)
+
+    await init_db()
+
+    init_schema.assert_awaited_once()
+
+
 def _qa_seed_refs(**overrides):
     refs = {
         "fast_llm_id": 16,
@@ -164,3 +205,64 @@ async def test_default_qa_config_seed_waits_for_all_dependencies():
 
     assert await _ensure_default_qa_config(conn) is False
     conn.execute.assert_awaited_once()
+
+
+@pytest.fixture
+def fresh_qa_warn_state(monkeypatch):
+    """重置缺依赖告警去重状态，保证用例间互不串扰。"""
+    monkeypatch.setattr(db_mod, "_qa_missing_deps_warned", set())
+
+
+async def test_missing_deps_warning_deduped_across_retries(
+    monkeypatch, caplog, fresh_qa_warn_state
+):
+    """init_db 锁忙退避会整段重跑自愈：同一批缺失依赖仅首次告警。"""
+    import logging
+
+    refs_result = MagicMock()
+    refs_result.mappings.return_value.one.return_value = _qa_seed_refs(
+        intent_prompt_id=None
+    )
+    conn = AsyncMock()
+    conn.execute.return_value = refs_result
+
+    with caplog.at_level(logging.WARNING, logger="foundation.infra.database"):
+        assert await _ensure_default_qa_config(conn) is False
+        assert await _ensure_default_qa_config(conn) is False
+
+    warnings = [r for r in caplog.records if "缺少依赖" in r.message]
+    assert len(warnings) == 1
+
+
+async def test_missing_deps_warning_rewarns_on_new_missing_set(
+    monkeypatch, caplog, fresh_qa_warn_state
+):
+    """缺失集合变化时重新告警，去重不影响新问题的可见性。"""
+    import logging
+
+    def _conn_for(missing: str) -> AsyncMock:
+        refs_result = MagicMock()
+        refs_result.mappings.return_value.one.return_value = _qa_seed_refs(
+            **{missing: None}
+        )
+        conn = AsyncMock()
+        conn.execute.return_value = refs_result
+        return conn
+
+    with caplog.at_level(logging.WARNING, logger="foundation.infra.database"):
+        assert await _ensure_default_qa_config(_conn_for("intent_prompt_id")) is False
+        assert await _ensure_default_qa_config(_conn_for("rerank_id")) is False
+
+    warnings = [r for r in caplog.records if "缺少依赖" in r.message]
+    assert len(warnings) == 2
+
+
+async def test_backfill_preset_stages_reports_changes_only():
+    """仅当 UPDATE 实际命中行时才视为有补齐（驱动按需 INFO 日志）。"""
+    conn = AsyncMock()
+    conn.execute.return_value = MagicMock(rowcount=0)
+    assert await db_mod._backfill_preset_stages(conn) is False
+
+    conn = AsyncMock()
+    conn.execute.return_value = MagicMock(rowcount=2)
+    assert await db_mod._backfill_preset_stages(conn) is True

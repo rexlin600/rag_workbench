@@ -1,6 +1,7 @@
 import { createBrowserRouter, Navigate } from 'react-router'
 import { AppShell } from '@/app/layout/AppShell'
 import { ErrorBoundary } from '@/app/layout/ErrorBoundary'
+import { RequireWorkerFeature } from '@/app/layout/RequireWorkerFeature'
 
 /** 初次水合 / 懒加载 chunk 就绪前的占位；缺失时 react-router 会告警并渲染空白。 */
 const routeFallback = (
@@ -59,10 +60,17 @@ export const router = createBrowserRouter([
       { path: 'pipeline/kb/:id', lazy: () => import('@/features/pipeline/pages/KnowledgeBaseWorkbenchPage') },
       { path: 'graph/explore', lazy: () => import('@/features/graph/pages/GraphExplorePage') },
       { path: 'graph/schema/:libraryId', lazy: () => import('@/features/graph/pages/GraphExplorePage') },
-      { path: 'eval/runs', lazy: () => import('@/features/evaluation/pages/RunsPage') },
-      { path: 'eval/runs/:id', lazy: () => import('@/features/evaluation/pages/AnalysisPage') },
-      { path: 'eval/analysis', lazy: () => import('@/features/evaluation/pages/AnalysisIndexPage') },
-      { path: 'eval/datasets', lazy: () => import('@/features/evaluation/pages/DatasetsPage') },
+      // 评测域整组依赖 eval worker：未运行时导航隐藏 + 深链重定向（RequireWorkerFeature）
+      {
+        path: 'eval',
+        element: <RequireWorkerFeature feature="eval_worker" />,
+        children: [
+          { path: 'runs', lazy: () => import('@/features/evaluation/pages/RunsPage') },
+          { path: 'runs/:id', lazy: () => import('@/features/evaluation/pages/AnalysisPage') },
+          { path: 'analysis', lazy: () => import('@/features/evaluation/pages/AnalysisIndexPage') },
+          { path: 'datasets', lazy: () => import('@/features/evaluation/pages/DatasetsPage') },
+        ],
+      },
     ],
   },
   { path: '*', hydrateFallbackElement: routeFallback, lazy: () => import('@/features/NotFoundPage') },

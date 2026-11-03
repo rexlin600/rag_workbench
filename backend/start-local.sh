@@ -9,6 +9,8 @@
 #   WORKERS=N            N>1 时以多 worker 无热重载启动（稳定模式）；
 #                        默认 1 = 单 worker + --reload
 #   SKIP_WORKERS=1       不启动评测 / 文档加工 worker（调试用）
+#   START_EVAL_WORKER=1  启动评测 worker（默认不启动；前端评测分析目录/页面
+#                        随 worker 存活探测自动显隐，无需改前端配置）
 
 set -euo pipefail
 
@@ -150,6 +152,18 @@ else
     UVICORN_ARGS+=(--reload)
 fi
 
+# ── 数据库迁移前置：单点执行一次，API / worker 不再并发抢迁移锁 ──
+# 迁移失败立即中止（schema 未就绪时进程起了也没意义）；成功后设置
+# RAGWB_SCHEMA_READY=1，后续进程 init_db 走只读快速路径（见 database.init_db）。
+echo "── 数据库迁移前置 ────────────────────────"
+if ! (cd "$ROOT_DIR" && PYTHONUNBUFFERED=1 "$VENV_PYTHON" -m foundation.migrate); then
+    error "数据库迁移失败，中止启动（详见上方日志）"
+    exit 1
+fi
+export RAGWB_SCHEMA_READY=1
+info "数据库迁移完成（后续进程走快速路径，不抢迁移锁）"
+echo ""
+
 echo "── 启动后端 ──────────────────────────────"
 echo "工作目录: $ROOT_DIR"
 echo "按 Ctrl+C 停止"
@@ -170,12 +184,17 @@ info "后端已启动  http://127.0.0.1:${PORT}/docs （Scalar）"
 echo ""
 
 if [[ "${SKIP_WORKERS:-0}" != "1" ]]; then
-    (
-        cd "$ROOT_DIR"
-        PYTHONUNBUFFERED=1 "$VENV_PYTHON" -m eval_runner
-    ) &
-    EVAL_WORKER_PID=$!
-    info "评测 worker 已启动（PID ${EVAL_WORKER_PID}）"
+    if [[ "${START_EVAL_WORKER:-0}" == "1" ]]; then
+        (
+            cd "$ROOT_DIR"
+            PYTHONUNBUFFERED=1 "$VENV_PYTHON" -m eval_runner
+        ) &
+        EVAL_WORKER_PID=$!
+        info "评测 worker 已启动（PID ${EVAL_WORKER_PID}）"
+    else
+        # 默认不启动：前端评测分析目录/页面随 worker 存活探测自动隐藏
+        info "评测 worker 未启动（START_EVAL_WORKER=1 开启，前端评测分析入口随之自动出现）"
+    fi
 
     (
         cd "$ROOT_DIR"

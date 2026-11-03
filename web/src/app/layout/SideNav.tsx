@@ -1,8 +1,7 @@
 import { NavLink } from 'react-router'
 import { Network, PanelLeftClose } from 'lucide-react'
 import { NAV_GROUPS } from '@/app/layout/nav'
-
-const NAV = NAV_GROUPS
+import { useWorkerFeatures } from '@/app/layout/useWorkerFeatures'
 
 interface SideNavProps {
   collapsed?: boolean
@@ -10,6 +9,11 @@ interface SideNavProps {
 }
 
 export function SideNav({ collapsed = false, onCollapsedChange }: SideNavProps) {
+  // 依赖未运行 worker 的分组整组隐藏（探测未返回前按可用渲染，避免首屏闪烁）
+  const { features } = useWorkerFeatures()
+  const groups = NAV_GROUPS.filter(
+    (section) => !section.feature || features[section.feature],
+  )
   return (
     <aside className="shell-side" aria-label="主导航侧边栏">
       <div className="shell-logo">
@@ -46,7 +50,7 @@ export function SideNav({ collapsed = false, onCollapsedChange }: SideNavProps) 
         )}
       </div>
       <nav className="shell-nav" aria-label="主导航">
-        {NAV.map((section) => (
+        {groups.map((section) => (
           <div key={section.group}>
             <div className="grp">{section.group}</div>
             {section.items.map(({ to, label, icon: Icon }) => (
