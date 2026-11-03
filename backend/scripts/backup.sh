@@ -6,7 +6,9 @@
 #   sql/init.sql    目录/配置类种子数据（显式白名单：提示词模板/解析引擎/本地存储/
 #                   模型同步目录/图谱词表预设；模型配置、凭据、向量库等环境相关
 #                   配置与知识库实例/文档/任务等运行时数据不入种子；
-#                   问答预设不再内置种子，用户自建预设属于运行态数据）
+#                   问答预设不再内置种子，用户自建预设属于运行态数据）。
+#                   无注释；每表一条批量 INSERT（多行 VALUES）；
+#                   末尾 ON CONFLICT DO NOTHING，文件可重复执行。
 #
 # 可选环境变量 DB_HOST / DB_PORT / DB_USER / DB_PASSWORD / DB_NAME 可覆盖 .env。
 # 宿主机没有 pg_dump 时，自动复用 docker compose 中 PostgreSQL 容器的客户端。
@@ -193,18 +195,75 @@ def process_schema(raw: str) -> str:
 
 
 def split_statements(sql: str) -> list[str]:
-    buf: list[str] = []
+    """按顶层分号切分语句。
+
+    跳过单引号串（含 '' 转义）、$$ 美元引用体、行注释（--）与 psql 元命令（\\restrict 等），
+    确保多行文本字面量里出现 ; / -- / \\ 开头行不会被误切。
+    """
     stmts: list[str] = []
-    for line in sql.splitlines():
-        if not line.strip() and not buf:
+    buf: list[str] = []
+    in_single = False
+    dollar_tag: str | None = None
+    at_line_start = True
+    i, n = 0, len(sql)
+    while i < n:
+        ch = sql[i]
+        if in_single:
+            buf.append(ch)
+            if ch == "'":
+                if i + 1 < n and sql[i + 1] == "'":
+                    buf.append("'")
+                    i += 2
+                    continue
+                in_single = False
+            i += 1
+            at_line_start = False
             continue
-        buf.append(line)
-        if line.rstrip().endswith(";"):
-            stmts.append("\n".join(buf).strip())
+        if dollar_tag is not None:
+            buf.append(ch)
+            if sql.startswith(dollar_tag, i):
+                buf.append(sql[i + len(dollar_tag) - 1: i + len(dollar_tag)])
+                i += len(dollar_tag)
+                dollar_tag = None
+            else:
+                i += 1
+            at_line_start = False
+            continue
+        if ch == "'":
+            in_single = True
+            buf.append(ch)
+            i += 1
+            at_line_start = False
+            continue
+        m = re.match(r"\$[A-Za-z_]*\$", sql[i:])
+        if m:
+            dollar_tag = m.group(0)
+            buf.append(dollar_tag)
+            i += len(dollar_tag)
+            at_line_start = False
+            continue
+        if sql.startswith("--", i) or (at_line_start and ch == "\\"):
+            # 行注释 / psql 元命令：整行丢弃（含换行）
+            j = sql.find("\n", i)
+            i = n if j == -1 else j + 1
+            at_line_start = True
+            continue
+        buf.append(ch)
+        if ch == ";":
+            text = "".join(buf).strip()
+            if text:
+                stmts.append(text)
             buf = []
-    if buf:
-        stmts.append("\n".join(buf).strip())
-    return [s for s in stmts if s]
+            at_line_start = True
+        elif ch == "\n":
+            at_line_start = True
+        else:
+            at_line_start = False
+        i += 1
+    text = "".join(buf).strip()
+    if text:
+        stmts.append(text)
+    return stmts
 
 
 def split_columns(body: str) -> list[str]:
@@ -363,65 +422,68 @@ def is_seed_row(qualified: str, stmt: str) -> bool:
 
 
 def process_init(raw: str) -> str:
-    kept: list[str] = []
-    included_tables: list[str] = []
-    for stmt in split_statements(strip_preamble(raw)):
+    """产出无注释、按表合并批量、可重复执行的 init.sql。
+
+    - 每张纳入表只生成一条 INSERT（多行 VALUES），末尾 ON CONFLICT DO NOTHING：
+      重放时主键/唯一键冲突的行静默跳过，文件可重复执行。
+    - pg_dump 自带的 SET / setval 一律丢弃，末尾按纳入表统一重写 setval，
+      避免污染被排除表的序列（如 qa_presets 曾被旧版本误写入 setval）。
+    - 不写任何注释行。
+    """
+    order: list[str] = []
+    columns: dict[str, str] = {}
+    rows: dict[str, list[str]] = {}
+
+    for stmt in split_statements(raw):
         m = INSERT_RE.match(stmt)
         if not m:
-            # 丢弃 pg_dump 自带的 setval，末尾按纳入表统一重写，避免污染被排除表的序列
             continue
         qualified = m.group(1)
         if not is_seed_data(qualified):
             continue
         if not is_seed_row(qualified, stmt):
             continue
-        if qualified not in included_tables:
-            included_tables.append(qualified)
-        kept.append(scrub_ai_vector_db(stmt))
+        stmt = scrub_ai_vector_db(stmt)
+        values = stmt[m.end():].strip()
+        if values.endswith(";"):
+            values = values[:-1].rstrip()
+        if not (values.startswith("(") and values.endswith(")")):
+            raise SystemExit(f"unrecognized row shape for {qualified}: {values[:80]!r}")
+        if qualified not in rows:
+            rows[qualified] = []
+            columns[qualified] = " ".join(m.group(2).split())
+            order.append(qualified)
+        rows[qualified].append(values)
 
-    out: list[str] = [
-        "-- RAG Workbench 目录/配置种子数据",
-        "-- 由 scripts/backup.sh 根据当前数据库生成",
-        "-- 先跑 schema.sql，再跑本文件。",
-        "-- 仅纳入目录/配置类表（显式白名单）：ai_prompt_templates、ai_parsing_engines、",
-        "--   ai_file_storages、sync_model_catalog、sync_provider_profile、",
-        "--   graph_schema_type（仅预设词表行）。",
-        "-- 模型配置/凭据/向量库/编排配置/任务模型等环境相关数据与知识库实例/文档/",
-        "--   任务/评测/聊天等运行时数据均不入种子（新环境经目录 CatalogPicker 重建）。",
-        "-- 问答预设不含内置种子：qa_presets 属运行态数据、不入种子，预设由用户自建。",
-        "-- 不含知识库实例/文档/流水线任务与产物/评测/聊天/图谱等运行时数据，",
-        "--   也不含 rag_vectors 集合表等集合实例数据。",
-        "-- graph_schema_type 仅导出预设词表包（collection_name=''），",
-        "--   按集合维护的用户词表属于运行态数据，不入种子。",
-        "-- 凭据已脱敏：password / api_key / secret / token 等参数值置空。",
-        "-- DataGrip 可整文件执行。",
-        "",
-    ]
-    for stmt in kept:
-        out.append(stmt)
+    out: list[str] = []
+    for table in order:
+        out.append(
+            f"INSERT INTO {table} ({columns[table]}) VALUES\n"
+            + ",\n".join(rows[table])
+            + "\nON CONFLICT DO NOTHING;"
+        )
         out.append("")
 
-    if included_tables:
-        # 无 id 序列的表（如 sync_provider_profile 以 provider 为自然键）自动跳过：
+    if order:
+        # 无 id 序列的表（如以自然键为主键的表）自动跳过：
         # pg_get_serial_sequence 对「列不存在」抛 undefined_column、对「无序列」返回
         # NULL，两种情况都归一为跳过，避免重放时 "column id does not exist"
-        out.append("-- 对齐 IDENTITY / 序列")
-        for table in included_tables:
+        for table in order:
             out.append(
                 "DO $$\n"
                 "DECLARE _seq text;\n"
                 "BEGIN\n"
                 "  BEGIN\n"
-                "    _seq := pg_get_serial_sequence('{t}', 'id');\n"
+                f"    _seq := pg_get_serial_sequence('{table}', 'id');\n"
                 "  EXCEPTION WHEN undefined_column THEN\n"
                 "    _seq := NULL;\n"
                 "  END;\n"
                 "  IF _seq IS NOT NULL THEN\n"
-                "    PERFORM setval(_seq, COALESCE((SELECT MAX(id) FROM {t}), 1), true);\n"
+                f"    PERFORM setval(_seq, COALESCE((SELECT MAX(id) FROM {table}), 1), true);\n"
                 "  END IF;\n"
-                "END $$;".format(t=table)
+                "END $$;"
             )
-        out.append("")
+            out.append("")
 
     return "\n".join(out).rstrip() + "\n"
 
