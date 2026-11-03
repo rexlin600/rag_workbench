@@ -1,6 +1,6 @@
 /**
  * 图数据库 Tab（数据与扩展 · 数据存储）：列表 + 行内连通测试 + 编辑抽屉入口。
- * 引擎类型列展示 engine_type（当前仅 neo4j）。
+ * 引擎类型列经 engineLabel 展示官方产品名（当前仅 Neo4j）。
  */
 import { Pencil, PlugZap, Plus, Search, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
@@ -16,6 +16,7 @@ import { confirmDelete, OpLink, ToolbarSearch } from '@/components/mgmt-bits'
 import { ModelMgmtPager } from '@/features/model-management/components/ModelMgmtPager'
 import { ModelMgmtConnBadge } from '@/features/model-management/components/ModelMgmtPills'
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination'
+import { engineLabel } from '@/lib/terms'
 
 export function GraphTab({
   connState,
@@ -73,6 +74,7 @@ export function GraphTab({
               <th>引擎</th>
               <th>地址</th>
               <th>数据库</th>
+              <th>凭据</th>
               <th>角色</th>
               <th>状态</th>
               <th style={{ width: 240 }}>操作</th>
@@ -86,10 +88,11 @@ export function GraphTab({
                   <div className="cell-sub">{r.is_default ? '默认' : '—'}</div>
                 </td>
                 <td>
-                  <span className="badge neutral mono">{r.engine_type ?? 'neo4j'}</span>
+                  <span className="badge neutral mono">{engineLabel(r.engine_type ?? 'neo4j')}</span>
                 </td>
                 <td className="mono">{r.uri}</td>
                 <td className="mono">{r.database || '—'}</td>
+                <td>{r.credential_id != null ? `#${r.credential_id}` : <span className="muted">—</span>}</td>
                 <td>{r.is_default ? <span className="badge ok">主</span> : <span className="badge neutral">备</span>}</td>
                 <td>
                   <ModelMgmtConnBadge status={connState(`graph:${r.id}`)} />

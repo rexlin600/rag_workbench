@@ -220,8 +220,20 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
 
         ALLOWED_METRICS = {"cosine", "dotproduct", "euclidean"}
 
+        # 本系统统一度量码（COSINE/IP/L2）→ DashVector SDK 度量名映射：
+        # IP 即 dotproduct（DashVector 下唯一支持稀疏检索的度量），L2 即 euclidean。
+        # 缺失映射时 IP/L2 会被静默回落 cosine，导致度量与检索语义不一致。
+        METRIC_ALIASES = {
+            "cosine": "cosine",
+            "ip": "dotproduct",
+            "innerproduct": "dotproduct",
+            "dotproduct": "dotproduct",
+            "l2": "euclidean",
+            "euclidean": "euclidean",
+        }
+
         def _norm_metric(raw: str | None, default: str = "cosine") -> str:
-            v = (raw or default).strip().lower()
+            v = METRIC_ALIASES.get((raw or default).strip().lower(), "")
             if v not in ALLOWED_METRICS:
                 logger.warning("[DashVector 建表] 未知度量 %s，回落为 %s", raw, default)
                 v = default

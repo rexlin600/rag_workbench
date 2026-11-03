@@ -37,9 +37,11 @@ describe('CommandPalette', () => {
   it('打开即列出全部导航页面与动作，按分组展示', () => {
     renderPalette()
     expect(screen.getByRole('dialog', { name: '命令面板' })).toBeInTheDocument()
-    expect(screen.getAllByRole('option')).toHaveLength(10)
+    expect(screen.getAllByRole('option')).toHaveLength(11)
     expect(screen.getByText('页面')).toBeInTheDocument()
     expect(screen.getByText('操作')).toBeInTheDocument()
+    // 凭据库为独立导航页（R5 自 /models 拆分，配置中心首项）
+    expect(screen.getByText('凭据库')).toBeInTheDocument()
     expect(screen.getByText('切换 Light / Dark 主题')).toBeInTheDocument()
   })
 
@@ -50,6 +52,7 @@ describe('CommandPalette', () => {
 
     const options = screen.getAllByRole('option').map((o) => o.textContent)
     expect(options.some((t) => t?.includes('评测任务'))).toBe(true)
+    // 凭据库为独立导航页（R5 拆分），不再被过滤断言排除
     expect(options.some((t) => t?.includes('凭据库'))).toBe(false)
 
     fireEvent.keyDown(input, { key: 'Enter' })
@@ -80,8 +83,8 @@ describe('CommandPalette', () => {
     expect(screen.queryByText('评测任务')).not.toBeInTheDocument()
     expect(screen.queryByText('数据集')).not.toBeInTheDocument()
     expect(screen.queryByText('分析看板')).not.toBeInTheDocument()
-    // 其余页面不受影响
+    // 其余页面不受影响（凭据库/模型管理/数据与扩展等 8 项仍在）
     expect(screen.getByText('知识问答')).toBeInTheDocument()
-    expect(screen.getAllByRole('option')).toHaveLength(7)
+    expect(screen.getAllByRole('option')).toHaveLength(8)
   })
 })

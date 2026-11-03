@@ -22,7 +22,12 @@ from foundation.domains.ai_config.models.rerank_config import RerankConfig
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.domains.pipeline.services.kb_direct_config_service import (
     ENGINE_ALLOWED_METRICS,
+    ENGINE_HYBRID_FORCED_METRIC,
+    ENGINE_HYBRID_NATIVE,
+    ENGINE_PARENT_CHILD,
     RUNTIME_ADAPTED_VECTOR_ENGINES,
+    embedding_default_dimension,
+    embedding_supported_dimensions,
 )
 
 
@@ -75,8 +80,14 @@ class KBConfigOptionsService:
         ).scalars().all()
 
         def _dim(row: EmbeddingConfig) -> int | None:
-            dims = row.dimensions or []
-            return max(dims) if isinstance(dims, list) and dims else None
+            # 默认维度：新增模型表单的「默认参数」(model_config_extra.dimensions)
+            # 优先，兼容旧数据回落最大档位——配置侧展示与回退统一用此口径
+            return embedding_default_dimension(row)
+
+        def _dim_choices(row: EmbeddingConfig) -> list[int]:
+            """模型支持的维度档位（降序）；单档位模型返回空列表（无可选）。"""
+            values = embedding_supported_dimensions(row)
+            return sorted(values, reverse=True) if len(values) > 1 else []
 
         usable_vector_dbs = [v for v in vector_dbs if v.engine_type in RUNTIME_ADAPTED_VECTOR_ENGINES]
 
@@ -99,6 +110,7 @@ class KBConfigOptionsService:
                     "model_display_name": e.model_display_name,
                     "provider": e.provider,
                     "dimension": _dim(e),
+                    "dimensions": _dim_choices(e),
                     "enabled": e.is_enabled is not False,
                 }
                 for e in embeddings
@@ -126,9 +138,18 @@ class KBConfigOptionsService:
                     "id": v.id,
                     "engine_type": v.engine_type,
                     "vector_db_name": v.vector_db_name,
+                    # 展示名优先（管理页填写名称），标识仅兜底
+                    "vector_db_display_name": getattr(v, "vector_db_display_name", None) or v.vector_db_name,
                     "allowed_metrics": sorted(ENGINE_ALLOWED_METRICS.get(v.engine_type, [])),
-                    "hybrid_native": getattr(v, "hybrid_support", "none") == "native",
-                    "parent_child": v.engine_type in {"milvus", "pgvector"},
+                    # 混合检索：引擎适配层已实现即视为原生支持；实例行 hybrid_support
+                    # 列可对未内置引擎（如 pgvector）显式声明 native
+                    "hybrid_native": (
+                        v.engine_type in ENGINE_HYBRID_NATIVE
+                        or getattr(v, "hybrid_support", "none") == "native"
+                    ),
+                    # 引擎混合检索固定度量的场景（DashVector dotproduct ≈ IP）；空 = 不限制
+                    "hybrid_metric": ENGINE_HYBRID_FORCED_METRIC.get(v.engine_type),
+                    "parent_child": v.engine_type in ENGINE_PARENT_CHILD,
                 }
                 for v in usable_vector_dbs
             ],

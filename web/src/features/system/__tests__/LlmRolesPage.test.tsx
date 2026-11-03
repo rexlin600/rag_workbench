@@ -127,7 +127,7 @@ describe('TaskModelsPage（DB 驱动任务类型）', () => {
     expect(within(dialog).getByLabelText('测试凭据')).toBeInTheDocument()
   })
 
-  it('创建模式：类型 key 可输入，自动带入内建默认名称与描述', () => {
+  it('创建模式：选择内建类型自动带入默认名称与描述', () => {
     renderPage()
     fireEvent.click(screen.getByRole('button', { name: /新增任务类型/ }))
     const dialog = screen.getByRole('dialog', { name: '任务配置' })
@@ -137,16 +137,32 @@ describe('TaskModelsPage（DB 驱动任务类型）', () => {
     expect((within(dialog).getByRole('textbox', { name: /任务描述/ }) as HTMLTextAreaElement).value).toContain('模板库提示词的智能改写')
   })
 
-  it('创建自定义任务类型：payload 携带 task_type / name / description', async () => {
+  it('创建模式：已配置类型置灰禁选，不再提供自定义任务类型', () => {
     renderPage()
     fireEvent.click(screen.getByRole('button', { name: /新增任务类型/ }))
     const dialog = screen.getByRole('dialog', { name: '任务配置' })
-    fireEvent.change(within(dialog).getByLabelText(/任务类型/), { target: { value: '__custom__' } })
-    fireEvent.change(within(dialog).getByPlaceholderText('自定义类型 key（小写字母开头）'), { target: { value: 'summarize' } })
-    fireEvent.change(within(dialog).getByRole('textbox', { name: /任务名称/ }), { target: { value: '会话摘要' } })
-    fireEvent.change(within(dialog).getByRole('textbox', { name: /任务描述/ }), { target: { value: '多轮会话摘要生成' } })
+    const typeSelect = within(dialog).getByLabelText(/任务类型/)
+    // eval / graph_extract 已有配置 → option disabled；prompt_optimize 未配置 → 可选
+    expect(within(typeSelect).getByRole('option', { name: /评测 LLM/ })).toBeDisabled()
+    expect(within(typeSelect).getByRole('option', { name: /抽取 LLM/ })).toBeDisabled()
+    expect(within(typeSelect).getByRole('option', { name: /提示词优化/ })).toBeEnabled()
+    // 自定义任务类型入口已移除
+    expect(within(typeSelect).queryByRole('option', { name: /自定义/ })).toBeNull()
+    expect(within(dialog).queryByPlaceholderText('自定义类型 key（小写字母开头）')).toBeNull()
+  })
+
+  it('创建模式：选定类型与 LLM 绑定后参数预填默认值，payload 携带默认参数', async () => {
+    renderPage()
+    fireEvent.click(screen.getByRole('button', { name: /新增任务类型/ }))
+    const dialog = screen.getByRole('dialog', { name: '任务配置' })
+    fireEvent.change(within(dialog).getByLabelText(/任务类型/), { target: { value: 'prompt_optimize' } })
+    // 选定类型即预填默认参数（温度随类型建议值 0.4）
+    expect(within(dialog).getByLabelText('温度')).toHaveValue(0.4)
+    expect(within(dialog).getByLabelText('max_tokens')).toHaveValue(4096)
+    expect(within(dialog).getByLabelText('超时秒数')).toHaveValue(60)
+    expect(within(dialog).getByLabelText('重试次数')).toHaveValue(2)
     fireEvent.change(within(dialog).getByLabelText(/LLM 绑定/), { target: { value: '1' } })
-    fireEvent.change(within(dialog).getByLabelText(/提示词绑定/), { target: { value: '13' } })
+    fireEvent.change(within(dialog).getByLabelText(/提示词绑定/), { target: { value: '15' } })
     fireEvent.click(within(dialog).getByRole('button', { name: '保存' }))
     await vi.waitFor(() => {
       // 抽屉关闭 = 创建成功（失败时停留抽屉并 toast）
@@ -154,11 +170,15 @@ describe('TaskModelsPage（DB 驱动任务类型）', () => {
     })
     expect(createLlmTask).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        task_type: 'summarize',
-        name: '会话摘要',
-        description: '多轮会话摘要生成',
+        task_type: 'prompt_optimize',
         llm_config_id: 1,
-        prompt_template_id: 13,
+        prompt_template_id: 15,
+        llm_parameters: expect.objectContaining({
+          temperature: 0.4,
+          max_tokens: 4096,
+          timeout: 60,
+          max_retries: 2,
+        }),
       }),
     })
   })

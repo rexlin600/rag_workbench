@@ -1,31 +1,31 @@
 /**
  * ModelsPage — /models（配置中心 · 模型管理合并页）。
- * Nebula 布局：单页三段页签（凭据库 / 模型配置 / 提示词模板），嵌入原有
- * 三个内容组件（已改为无页头的受控形态）；旧路由 /models/credentials、
- * /models/configs/:kind、/models/prompts 重定向至本页并携带 ?tab= 参数。
+ * Nebula 布局：单页两段页签（模型配置 / 提示词模板），嵌入原有内容组件
+ * （无页头受控形态）；凭据库已拆分为独立页 /credentials（配置中心首项，
+ * R5 改造），旧路由 /models/credentials 重定向至独立页，/models?tab=credentials
+ * 深链同样转发；旧路由 /models/configs/:kind、/models/prompts 重定向至本页。
  */
 import { useState } from 'react'
-import { useSearchParams } from 'react-router'
-import { useListCredentials, useListEmbeddingConfigs, useListLlmConfigs, useListMediaModels, useListPrompts, useListRerankConfigs } from '@/api/generated/model-management/model-management'
+import { Navigate, useSearchParams } from 'react-router'
+import { useListEmbeddingConfigs, useListLlmConfigs, useListMediaModels, useListPrompts, useListRerankConfigs } from '@/api/generated/model-management/model-management'
 import { cn } from '@/lib/utils'
 import { ConfigsPage } from './ConfigsPage'
-import { CredentialsPage } from './CredentialsPage'
 import { PromptsPage } from './PromptsPage'
 
-type ModelsTab = 'credentials' | 'configs' | 'prompts'
+type ModelsTab = 'configs' | 'prompts'
 
 const TABS: Array<{ key: ModelsTab; label: string }> = [
   { key: 'configs', label: '模型配置' },
   { key: 'prompts', label: '提示词模板' },
-  { key: 'credentials', label: '凭据库' },
 ]
 
-const isTab = (v: string | null): v is ModelsTab =>
-  v === 'credentials' || v === 'configs' || v === 'prompts'
+const isTab = (v: string | null): v is ModelsTab => v === 'configs' || v === 'prompts'
 
 export function Component() {
   const [params, setParams] = useSearchParams()
   const tabParam = params.get('tab')
+  /* 凭据库 Tab 已拆独立页：旧深链原地转发（保持书签/收藏可用） */
+  if (tabParam === 'credentials') return <Navigate to="/credentials" replace />
   const tab: ModelsTab = isTab(tabParam) ? tabParam : 'configs'
 
   const setTab = (next: ModelsTab) => {
@@ -37,14 +37,12 @@ export function Component() {
   }
 
   /* 页签计数（轻量 size=1 查询；模型配置为四类之和） */
-  const credCount = useListCredentials({ page: 1, size: 1 }).data?.data?.total
   const llm = useListLlmConfigs({ page: 1, size: 1 }).data?.data?.total ?? 0
   const embed = useListEmbeddingConfigs({ page: 1, size: 1 }).data?.data?.total ?? 0
   const rerank = useListRerankConfigs({ page: 1, size: 1 }).data?.data?.total ?? 0
   const media = useListMediaModels({ page: 1, size: 1 }).data?.data?.total ?? 0
   const promptCount = useListPrompts({ page: 1, size: 1 }).data?.data?.total
   const counts: Record<ModelsTab, number | undefined> = {
-    credentials: credCount,
     configs: llm + embed + rerank + media,
     prompts: promptCount,
   }
@@ -57,7 +55,7 @@ export function Component() {
         <div className="spread">
           <div>
             <h1>模型管理</h1>
-            <p className="sub">凭据 · 模型配置 · 提示词模板，统一在配置中心管理。</p>
+            <p className="sub">模型配置 · 提示词模板；凭据统一在「凭据库」建档与绑定。</p>
           </div>
         </div>
       </header>
@@ -80,7 +78,6 @@ export function Component() {
           ))}
         </div>
 
-        {tab === 'credentials' ? <CredentialsPage /> : null}
         {tab === 'configs' ? (
           <ConfigsPage kind={configsKind} onKindChange={setConfigsKind} />
         ) : null}

@@ -100,12 +100,20 @@ class KBCollectionProvisioningService:
             )
 
         from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
+        from foundation.domains.pipeline.services.kb_direct_config_service import (
+            embedding_default_dimension,
+            embedding_supported_dimensions,
+        )
 
         embedding = await self.session.get(EmbeddingConfig, cfg.embedding_config_id)
-        dims = getattr(embedding, "dimensions", None) or []
-        dimension = max(dims) if isinstance(dims, list) and dims else None
-        if not dimension:
+        supported = embedding_supported_dimensions(embedding)
+        if not supported:
             raise KBProvisioningError("嵌入模型缺少正整数维度，无法懒建 Collection")
+        # 维度取配置显式选择的档位（config 保存时已校验在模型支持列表内），
+        # 未显式选择时回落模型默认维度（model_config_extra.dimensions 优先）
+        extras = cfg.model_binding_extras or {}
+        chosen = (extras.get("embedding") or {}).get("dimension")
+        dimension = int(chosen) if chosen in supported else embedding_default_dimension(embedding)
 
         physical_name = PHYSICAL_NAME_TEMPLATE.format(kb_id=kb_id, revision=revision.revision)
         index_snapshot = revision.index_config_snapshot or {}

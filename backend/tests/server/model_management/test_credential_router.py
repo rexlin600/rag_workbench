@@ -258,9 +258,11 @@ async def test_bindable_credentials_and_usage_and_delete_protection(client, db_s
     resp = await client.get("/credentials/bindable", params={"kind": "embedding", "provider": "alibaba"})
     assert [i["id"] for i in resp.json()] == [aliyun_cred["id"]]
 
-    # 非法 kind → 422
-    resp = await client.get("/credentials/bindable", params={"kind": "graph"})
+    # 非法 kind → 422（R5 起 graph/storage/parsing 均为合法 kind，能力过滤走注册表）
+    resp = await client.get("/credentials/bindable", params={"kind": "nonexistent"})
     assert resp.status_code == 422
+    resp = await client.get("/credentials/bindable", params={"kind": "graph"})
+    assert resp.status_code == 200
 
     # 建立 LLM 配置绑定百炼凭据
     config = LLMConfig(

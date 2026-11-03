@@ -26,14 +26,15 @@ import {
 } from '@/components/ui/dialog'
 import { Settings2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { CHUNK_STRATEGY_LABEL as CHUNK_LABEL, metricDisplay } from '@/lib/terms'
 
 type Options = {
   file_storages?: Array<{ id: number; display_name: string; is_builtin?: boolean }>
   default_storage_instance_id?: number | null
-  embedding_models?: Array<{ id: number; model_display_name: string; dimension?: number | null; enabled?: boolean }>
+  embedding_models?: Array<{ id: number; model_display_name: string; dimension?: number | null; dimensions?: number[]; enabled?: boolean }>
   llm_models?: Array<{ id: number; model_display_name: string }>
   rerank_models?: Array<{ id: number; model_display_name: string }>
-  vector_databases?: Array<{ id: number; vector_db_name: string; allowed_metrics?: string[]; hybrid_native?: boolean; parent_child?: boolean }>
+  vector_databases?: Array<{ id: number; vector_db_name: string; vector_db_display_name?: string; engine_type?: string; allowed_metrics?: string[]; hybrid_native?: boolean; hybrid_metric?: string | null; parent_child?: boolean }>
   parsing_engines?: Array<{ id: number; display_name: string; supported_formats?: unknown[]; is_builtin?: boolean }>
   graph_stores?: Array<{ id: number; name: string }>
   media_models?: { vision?: Array<{ id: number; model_display_name: string }>; asr?: Array<{ id: number; model_display_name: string }> }
@@ -48,7 +49,7 @@ type Config = {
   name: string
   description: string
   storage_instance_id: number
-  model_bindings: Array<{ role: BindingRole; config_id: number }>
+  model_bindings: Array<{ role: BindingRole; config_id: number; dimension?: number | null }>
   parser_bindings: Array<{ format_group: FormatGroup; parsing_engine_id?: number | null }>
   index: { vector_database_id: number; distance_metric: string; hybrid_enabled?: boolean; parent_child_enabled?: boolean }
   processing: { chunk_strategy_code: string; chunk_params: Record<string, unknown> }
@@ -63,11 +64,6 @@ type Config = {
 const FORMAT_GROUP_LABEL: Record<string, string> = {
   pdf: 'PDF 文档', word: 'Word 文档', presentation: '演示文稿',
   spreadsheet: '表格与 CSV', markdown_text: 'Markdown 与文本', structured: '结构化文件',
-}
-const CHUNK_LABEL: Record<string, string> = {
-  simple: '递归文本切块 · simple', layered: 'Markdown 标题分层 · layered',
-  semantic: '语义切块 · semantic', parent_child: '父子切块 · parent_child',
-  record: '结构化记录透传 · record', no_chunk: '不切块 · no_chunk',
 }
 const GROUPS: Array<{ section: string; items: Array<{ key: string; label: string; icon: LucideIcon }> }> = [
   { section: '基础', items: [
@@ -148,12 +144,19 @@ export function KBSettingsDialog({
   }, [open, existing.data?.data])
 
   const bindingOf = (role: BindingRole) => cfg.model_bindings.find((b) => b.role === role)
-  const setBinding = (role: BindingRole, configId: number | null) => {
+  const setBinding = (role: BindingRole, configId: number | null, dimension?: number | null) => {
     setCfg((c) => ({
       ...c,
       model_bindings: [
         ...c.model_bindings.filter((b) => b.role !== role),
-        ...(configId != null ? [{ role, config_id: configId } as { role: BindingRole; config_id: number }] : []),
+        ...(configId != null
+          ? [{
+              role,
+              config_id: configId,
+              // 维度仅对 embedding 有意义；切换模型时由调用方传入重置后的档位
+              ...(role === 'embedding' ? { dimension: dimension ?? null } : {}),
+            } as { role: BindingRole; config_id: number; dimension?: number | null }]
+          : []),
       ],
       graph: role === 'graph_extract'
         ? { ...c.graph, graph_extract_llm_config_id: configId }
@@ -171,6 +174,21 @@ export function KBSettingsDialog({
   }
   const vectorDb = opts.vector_databases?.find((v) => v.id === cfg.index.vector_database_id)
   const allowedMetrics = vectorDb?.allowed_metrics ?? ['COSINE', 'IP', 'L2']
+  // 距离度量统一展示（terms.ts metricDisplay）：大写代码 + 中文 + 引擎原生别名；
+  // DashVector 的 dotproduct（即 IP）为唯一支持稀疏检索的度量
+  const metricHelp = !vectorDb
+    ? '选择实例后按引擎能力展示'
+    : vectorDb.engine_type === 'dashvector'
+      ? 'DashVector 原生度量：COSINE / dotproduct（=IP，唯一支持稀疏检索）/ euclidean（=L2）'
+      : vectorDb.engine_type === 'milvus'
+        ? 'Milvus 原生支持 COSINE / IP / L2 三种度量；勾选混合检索后走 BM25 + 向量 RRF'
+        : vectorDb.engine_type === 'pgvector'
+          ? 'pgvector 支持 COSINE（余弦）/ IP（内积 <#>）/ L2（欧氏 <->）；混合检索需实例声明 native'
+          : `${vectorDb.vector_db_display_name || vectorDb.vector_db_name} 支持的度量已随实例收窄`
+  // 嵌入维度档位：后端下发的 dimensions 为降序多档列表；单档模型无可选项
+  const embeddingModel = opts.embedding_models?.find((m) => m.id === bindingOf('embedding')?.config_id)
+  const embeddingDimChoices = embeddingModel?.dimensions ?? []
+  const embeddingDimension = bindingOf('embedding')?.dimension ?? embeddingModel?.dimension ?? null
 
   const save = async () => {
     if (!cfg.name.trim()) return toast.error('请填写知识库名称')
@@ -203,9 +221,6 @@ export function KBSettingsDialog({
       setSaving(false)
     }
   }
-
-  const label = (id: number | null | undefined, list: Array<{ id: number; display_name?: string; model_display_name?: string; name?: string }> | undefined) =>
-    list?.find((x) => x.id === id)?.display_name ?? list?.find((x) => x.id === id)?.model_display_name ?? list?.find((x) => x.id === id)?.name ?? '—'
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
@@ -282,13 +297,27 @@ export function KBSettingsDialog({
           {group === 'models' ? (
             <>
               <SettingRow label="Embedding 嵌入模型 *" help="用于文本向量化；创建索引后变更需走索引迁移">
-                <select className="select" value={bindingOf('embedding')?.config_id ?? ''} onChange={(e) => setBinding('embedding', Number(e.target.value) || null)}>
+                <select className="select" value={bindingOf('embedding')?.config_id ?? ''}
+                  onChange={(e) => {
+                    const nextId = Number(e.target.value) || null
+                    // 切换模型后维度回落该模型默认档位（最大维度），避免跨模型残留
+                    const nextModel = opts.embedding_models?.find((m) => m.id === nextId)
+                    setBinding('embedding', nextId, nextModel?.dimension ?? null)
+                  }}>
                   <option value="">请选择（必填）</option>
                   {(opts.embedding_models ?? []).filter((m) => m.enabled !== false).map((m) => (
                     <option key={m.id} value={m.id}>{m.model_display_name}{m.dimension ? ` · ${m.dimension} 维` : ''}</option>
                   ))}
                 </select>
               </SettingRow>
+              {(embeddingDimChoices.length > 1 && bindingOf('embedding')) ? (
+                <SettingRow label="向量维度" help="须为该模型支持的档位；变更将触发索引迁移">
+                  <select className="select" value={embeddingDimension ?? ''}
+                    onChange={(e) => setBinding('embedding', bindingOf('embedding')?.config_id ?? null, Number(e.target.value) || null)}>
+                    {embeddingDimChoices.map((d) => <option key={d} value={d}>{d} 维</option>)}
+                  </select>
+                </SettingRow>
+              ) : null}
               <SettingRow label="重排模型" help="可选，混合检索结果重排序">
                 <select className="select" value={bindingOf('reranker')?.config_id ?? ''} onChange={(e) => setBinding('reranker', Number(e.target.value) || null)}>
                   <option value="">不启用重排</option>
@@ -301,33 +330,48 @@ export function KBSettingsDialog({
                   {(opts.llm_models ?? []).map((m) => <option key={m.id} value={m.id}>{m.model_display_name}</option>)}
                 </select>
               </SettingRow>
-              <SettingRow label="图谱抽取 LLM" help="开启知识图谱时必填">
-                <select className="select" value={bindingOf('graph_extract')?.config_id ?? ''} onChange={(e) => setBinding('graph_extract', Number(e.target.value) || null)}>
-                  <option value="">不绑定</option>
-                  {(opts.llm_models ?? []).map((m) => <option key={m.id} value={m.id}>{m.model_display_name}</option>)}
-                </select>
-              </SettingRow>
             </>
           ) : null}
           {group === 'vector' ? (
             <>
               <SettingRow label="向量数据库实例 *" help="只展示已启用且运行时已适配的实例">
                 <select className="select" value={cfg.index.vector_database_id || ''}
-                  onChange={(e) => setCfg({ ...cfg, index: { ...cfg.index, vector_database_id: Number(e.target.value), distance_metric: 'COSINE' } })}>
+                  onChange={(e) => setCfg({ ...cfg, index: { ...cfg.index, vector_database_id: Number(e.target.value), distance_metric: 'COSINE', hybrid_enabled: false } })}>
                   <option value="">请选择（必填）</option>
-                  {(opts.vector_databases ?? []).map((v) => <option key={v.id} value={v.id}>{v.vector_db_name}</option>)}
+                  {(opts.vector_databases ?? []).map((v) => (
+                    <option key={v.id} value={v.id}>{v.vector_db_display_name || v.vector_db_name}</option>
+                  ))}
                 </select>
               </SettingRow>
-              <SettingRow label="距离度量" help={vectorDb ? `${vectorDb.vector_db_name} 支持的度量已随实例收窄` : '选择实例后收窄选项'}>
+              <SettingRow label="距离度量" help={metricHelp}>
                 <select className="select" value={cfg.index.distance_metric} onChange={(e) => setCfg({ ...cfg, index: { ...cfg.index, distance_metric: e.target.value } })}>
-                  {allowedMetrics.map((m) => <option key={m} value={m}>{m}</option>)}
+                  {allowedMetrics.map((m) => (
+                    <option key={m} value={m}>{metricDisplay(m, vectorDb?.engine_type)}</option>
+                  ))}
                 </select>
               </SettingRow>
-              <SettingRow label="混合检索" help={vectorDb?.hybrid_native ? 'BM25 + 向量 RRF' : '该实例不支持原生混合检索'}>
+              <SettingRow label="混合检索" help={
+                !vectorDb
+                  ? '选择实例后按能力开放'
+                  : vectorDb.hybrid_native
+                    ? (vectorDb.hybrid_metric ? `已启用（该引擎混合检索固定 ${vectorDb.hybrid_metric} 度量）` : '稠密 + 稀疏原生融合')
+                    : '该实例不支持原生混合检索'
+              }>
                 <input type="checkbox" disabled={!vectorDb?.hybrid_native} checked={!!cfg.index.hybrid_enabled}
-                  onChange={(e) => setCfg({ ...cfg, index: { ...cfg.index, hybrid_enabled: e.target.checked } })} />
+                  onChange={(e) => {
+                    // DashVector 等引擎混合检索固定 dotproduct（IP）：勾选时自动切换度量
+                    const forcedMetric = vectorDb?.hybrid_metric
+                    setCfg({
+                      ...cfg,
+                      index: {
+                        ...cfg.index,
+                        hybrid_enabled: e.target.checked,
+                        distance_metric: e.target.checked && forcedMetric ? forcedMetric : cfg.index.distance_metric,
+                      },
+                    })
+                  }} />
               </SettingRow>
-              <SettingRow label="父子分块字段" help={vectorDb?.parent_child ? '写入 chunk_level / parent_id' : '该实例不支持父子分块'}>
+              <SettingRow label="父子分块字段" help={vectorDb?.parent_child ? '写入 chunk_level / parent_id，支持父块上下文回捞' : '该实例不支持父子分块'}>
                 <input type="checkbox" disabled={!vectorDb?.parent_child} checked={!!cfg.index.parent_child_enabled}
                   onChange={(e) => setCfg({ ...cfg, index: { ...cfg.index, parent_child_enabled: e.target.checked } })} />
               </SettingRow>
@@ -430,8 +474,11 @@ export function KBSettingsDialog({
                       {(opts.graph_stores ?? []).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
                     </select>
                   </SettingRow>
-                  <SettingRow label="图谱抽取 LLM *" help="从「模型配置」分组绑定 graph_extract 角色">
-                    <span className="mono">{label(bindingOf('graph_extract')?.config_id, opts.llm_models)}</span>
+                  <SettingRow label="图谱抽取 LLM *" help="文档实体/关系抽取所用模型；仅在此处配置，模型配置分组不再重复展示">
+                    <select className="select" value={bindingOf('graph_extract')?.config_id ?? ''} onChange={(e) => setBinding('graph_extract', Number(e.target.value) || null)}>
+                      <option value="">请选择</option>
+                      {(opts.llm_models ?? []).map((m) => <option key={m.id} value={m.id}>{m.model_display_name}</option>)}
+                    </select>
                   </SettingRow>
                 </>
               ) : null}

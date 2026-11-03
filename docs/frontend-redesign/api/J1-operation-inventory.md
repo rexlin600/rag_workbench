@@ -1,6 +1,6 @@
 # J1 全量操作签收清单（待评审）
 
-草案 SHA-256：`d3d36e20aaadb03a6dcc489e23cb9709c98e7aba92cff3e84853c88ea457f3a9`。本清单由 `python3 web/scripts/render-j1-inventory.py --write` 生成；仅记录待核对范围，**不代表前后端签收**。字段语义与 D1–D9 见 [J1 契约签收单](J1-contract-review.md)。
+草案 SHA-256：`8136cca093b5e8c723bca81f6849fb0f3a4cd00ab9740be9941592c02a37df90`。本清单由 `python3 web/scripts/render-j1-inventory.py --write` 生成；仅记录待核对范围，**不代表前后端签收**。字段语义与 D1–D9 见 [J1 契约签收单](J1-contract-review.md)。
 
 鉴权边界：`pending` / `proposed`；此项须与 169 个操作一同签收。
 

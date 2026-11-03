@@ -99,10 +99,14 @@ async def test_create_get_list_preset_roundtrip(client, seed_active_config):
     assert first.status_code == 200
     preset_id = first.json()["id"]
 
-    # 已有当前预设：后续新建不再自动接管
+    # 唯一启用语义：新建预设默认 enabled=true → 接管生效位，首个预设自动停用
     second = await client.post("/qa/presets", json=_create_body(name="第二模版"))
     assert second.status_code == 200
-    assert second.json()["is_current"] is False
+    assert second.json()["is_current"] is True
+    assert second.json()["enabled"] is True
+    first_after = await client.get(f"/qa/presets/{preset_id}")
+    assert first_after.json()["is_current"] is False
+    assert first_after.json()["enabled"] is False
 
     got = await client.get(f"/qa/presets/{preset_id}")
     assert got.status_code == 200
@@ -112,15 +116,82 @@ async def test_create_get_list_preset_roundtrip(client, seed_active_config):
     assert [item["name"] for item in listed] == ["用户模版", "第二模版"]
 
 
-async def test_patch_preset_switch_is_current_exclusive(client, seed_active_config):
+async def test_patch_preset_enable_exclusive_single_enabled(client, seed_active_config):
+    """唯一启用：PATCH enabled=true 接管生效位（其余预设停用并回退当前项）。"""
     first = (await client.post("/qa/presets", json=_create_body())).json()
     second = (
         await client.post("/qa/presets", json=_create_body(name="第二模版"))
     ).json()
+    # 第二次创建（默认启用）已接管：first 被停用
+    assert second["enabled"] is True
+    assert second["is_current"] is True
+
+    # 切回启用 first：second 同一事务内停用并回退，问答生效位转移
+    resp = await client.patch(f"/qa/presets/{first['id']}", json={"enabled": True})
+    assert resp.status_code == 200
+    assert resp.json()["enabled"] is True
+    assert resp.json()["is_current"] is True
+    listed = (await client.get("/qa/presets")).json()
+    enabled_rows = [row for row in listed if row["enabled"]]
+    assert [row["id"] for row in enabled_rows] == [first["id"]]
+    assert all(row["is_current"] is False for row in listed if row["id"] != first["id"])
+    refreshed_second = await client.get(f"/qa/presets/{second['id']}")
+    assert refreshed_second.json()["enabled"] is False
+    assert refreshed_second.json()["is_current"] is False
+
+
+async def test_patch_preset_disable_clears_current(client, seed_active_config):
+    """停用唯一启用预设：当前指针一并清除（问答回落系统默认），无任何启用行残留。"""
+    only = (await client.post("/qa/presets", json=_create_body())).json()
+    resp = await client.patch(f"/qa/presets/{only['id']}", json={"enabled": False})
+    assert resp.status_code == 200
+    assert resp.json()["enabled"] is False
+    assert resp.json()["is_current"] is False
+    listed = (await client.get("/qa/presets")).json()
+    assert all(row["enabled"] is False and row["is_current"] is False for row in listed)
+
+
+async def test_update_preset_enable_takes_over_exclusively(client, seed_active_config):
+    """PUT enabled=true 同样唯一启用：其余预设停用并回退当前项。"""
+    first = (await client.post("/qa/presets", json=_create_body(name="首模版"))).json()
+    second = (await client.post("/qa/presets", json=_create_body(name="第二模版"))).json()
+    assert second["is_current"] is True  # 创建即接管
+
+    # first 先停用，再通过 PUT 重新启用 → 接管生效位
+    assert (
+        await client.patch(f"/qa/presets/{first['id']}", json={"enabled": False})
+    ).status_code == 200
+    put = await client.put(
+        f"/qa/presets/{first['id']}",
+        json={
+            "name": "首模版",
+            "enabled": True,
+            "intent_config": dict(VALID_INTENT),
+            "planner_config": dict(VALID_PLANNER),
+            "retrieval_config": dict(VALID_RETRIEVAL),
+            "context_config": dict(VALID_CONTEXT),
+        },
+    )
+    assert put.status_code == 200, put.text
+    assert put.json()["enabled"] is True
+    assert put.json()["is_current"] is True
+    listed = (await client.get("/qa/presets")).json()
+    enabled_rows = [row for row in listed if row["enabled"]]
+    assert [row["id"] for row in enabled_rows] == [first["id"]]
+    refreshed_second = await client.get(f"/qa/presets/{second['id']}")
+    assert refreshed_second.json()["enabled"] is False
+    assert refreshed_second.json()["is_current"] is False
+
+
+async def test_patch_preset_switch_is_current_still_exclusive(client, seed_active_config):
+    """兼容保留：显式 is_current=true 切换仍在同一事务内全局互斥。"""
+    first = (await client.post("/qa/presets", json=_create_body())).json()
+    second = (
+        await client.post("/qa/presets", json=_create_body(name="第二模版", enabled=False))
+    ).json()
     assert first["is_current"] is True
     assert second["is_current"] is False
 
-    # 切换当前预设：原当前行自动回退（同一事务内保证全局唯一）
     resp = await client.patch(f"/qa/presets/{second['id']}", json={"is_current": True})
     assert resp.status_code == 200
     assert resp.json()["is_current"] is True

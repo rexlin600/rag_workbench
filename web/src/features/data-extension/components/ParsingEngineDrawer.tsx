@@ -61,7 +61,8 @@ function CredentialField({
   value: number | null
   onChange: (v: number | null) => void
 }) {
-  const bindable = useListBindableCredentials({ kind: 'vector' })
+  // R5：后端 BINDING_KINDS 已含 parsing（能力过滤走注册表 parsing 声明）
+  const bindable = useListBindableCredentials({ kind: 'parsing' })
   const data: unknown = bindable.data?.data
   const options = Array.isArray(data) ? data : []
   const current = options.find((o) => o.id === value) ?? null

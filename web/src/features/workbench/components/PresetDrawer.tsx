@@ -80,7 +80,7 @@ export function PresetDrawer(props: Props) {
       <div className="drawer-b drawer-form flex-1 overflow-y-auto p-[18px]">
         <div className="grid g2">
           <Field label="预设名称" icon={Tag} help="编辑模式下名称由系统锁定" helpTone="key"><input className="input" value={form.name} disabled={props.mode === 'edit'} onChange={(e) => set('name', e.target.value)} /></Field>
-          <label className="field"><span className="label"><ToggleLeft className="fld-ic" aria-hidden />启用</span><span className="row" style={{ height: 32 }}><input type="checkbox" role="switch" className="switch" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} /></span></label>
+          <label className="field"><span className="label"><ToggleLeft className="fld-ic" aria-hidden />启用</span><span className="row" style={{ height: 32 }}><input type="checkbox" role="switch" className="switch" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} /></span><span className="help h-ic h-tip"><Info aria-hidden />全局仅一个预设生效：启用后将自动停用其余预设并接管问答生效位</span></label>
         </div>
         <Field label="适用场景" icon={FileText}><textarea className="textarea" rows={2} value={form.description} onChange={(e) => set('description', e.target.value)} /></Field>
 

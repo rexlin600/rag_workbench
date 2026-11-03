@@ -16,6 +16,7 @@ import { confirmDelete, EnabledBadge, OpLink, ToolbarSearch } from '@/components
 import { ModelMgmtPager } from '@/features/model-management/components/ModelMgmtPager'
 import { ProviderIconSelect } from '@/features/model-management/components/ModelMgmtProviderIcon'
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination'
+import { engineLabel } from '@/lib/terms'
 
 /** connection_config 中拼一个可读的连接摘要（endpoint/bucket/root_path 优先）。 */
 function connSummary(config: Record<string, unknown> | undefined): string {
@@ -32,7 +33,7 @@ function connSummary(config: Record<string, unknown> | undefined): string {
 
 /** 存储类型的内部标识只用于接口与筛选值，界面使用可读名称。 */
 function storageTypeLabel(type: string): string {
-  return type === 'local' ? '本地磁盘' : type
+  return engineLabel(type)
 }
 
 export function FileStorageTab({

@@ -75,4 +75,15 @@ describe('SideNav 高亮', () => {
     expect(kbLink).toHaveClass('active')
     expect(screen.getByRole('link', { name: /知识问答/ })).toBeInTheDocument()
   })
+
+  it('凭据库为配置中心独立入口，位于「模型管理」上方（R5 拆分）', () => {
+    renderNav('/credentials')
+    const credLink = screen.getByRole('link', { name: /凭据库/ })
+    expect(credLink).toBeInTheDocument()
+    expect(credLink).toHaveClass('active')
+    const modelLink = screen.getByRole('link', { name: /模型管理/ })
+    expect(modelLink).not.toHaveClass('active')
+    // 配置中心组内顺序：凭据库 → 模型管理（模型管理在凭据库之后渲染）
+    expect(credLink.compareDocumentPosition(modelLink) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
 })

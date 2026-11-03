@@ -64,50 +64,131 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
-/* ---- LlmRolesPage：角色分组与卡片 ---- */
-.role-group { margin-top: var(--sp-5); }
-.role-group-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 10px; }
-.role-group-head h2 { margin: 0; font-size: 15px; }
-.role-group-head p { margin: 3px 0 0; color: var(--muted-fg); font-size: 12.5px; }
-.role-card {
-  --role-accent: var(--primary);
-  cursor: pointer;
-  transition: border-color .12s, box-shadow .12s, opacity .15s;
+/* =============================================================
+   管理卡片（问答预设 / 任务模型共用 · Nebula 设计语言）
+   —— 电光靛紫渐变发丝描边（悬浮 / 当前使用点亮）· 图标磁贴 ·
+      胶囊指标 chips · 绑定行（LLM / 提示词，未绑定警示色）
+   ============================================================= */
+.mg-card {
+  position: relative;
+  overflow: hidden;
+  display: flex;                     /* 纵向弹性布局：脚注统一沉底，网格多卡脚注水平对齐 */
+  flex-direction: column;
+  transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease;
 }
-.role-card:hover { border-color: var(--ring); box-shadow: var(--shadow-pop); }
-.role-card.off { opacity: .55; }               /* 停用卡整体半透明（开关仍可重新启用） */
-.role-card[data-role='intent'] {
-  --role-accent: #8068a8;
-  border-color: color-mix(in oklab, var(--role-accent) 30%, var(--border));
-  box-shadow: inset 3px 0 0 color-mix(in oklab, var(--role-accent) 78%, transparent);
+.mg-card::before {
+  content: '';
+  position: absolute; inset: 0 0 auto 0; height: 2px;
+  background: linear-gradient(90deg, transparent,
+    color-mix(in oklab, var(--primary) 62%, transparent) 30%,
+    color-mix(in oklab, #9E6BFF 55%, var(--primary)) 70%, transparent);
+  opacity: 0;
+  transition: opacity .16s ease;
+  pointer-events: none;
 }
-.role-card[data-role='plan'] {
-  --role-accent: #b47a3c;
-  border-color: color-mix(in oklab, var(--role-accent) 30%, var(--border));
-  box-shadow: inset 3px 0 0 color-mix(in oklab, var(--role-accent) 78%, transparent);
+.mg-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in oklab, var(--primary) 32%, var(--border));
+  box-shadow: var(--shadow-pop);
 }
-.role-card[data-role='intent']:hover,
-.role-card[data-role='plan']:hover { border-color: var(--role-accent); }
-.role-card[data-role='intent'] .badge,
-.role-card[data-role='plan'] .badge {
-  color: var(--role-accent);
-  border-color: color-mix(in oklab, var(--role-accent) 30%, var(--border));
-  background: color-mix(in oklab, var(--role-accent) 9%, var(--card));
-}
-.pc-h { display: flex; align-items: center; gap: 10px; padding: 14px 16px 0; }
-.pc-ic {
-  width: 36px; height: 36px; border-radius: 9px; flex: none;
+.mg-card:hover::before { opacity: 1; }
+.mg-card.is-current { border-color: color-mix(in oklab, var(--primary) 36%, var(--border)); }
+.mg-card.is-current::before { opacity: 1; }
+.mg-card.off { opacity: .62; }                              /* 停用卡整体半透明（开关仍可恢复） */
+.mg-card.off:hover { transform: none; box-shadow: var(--shadow-card); }
+.mg-card.off::before { opacity: 0; }
+
+.mg-h { display: flex; align-items: center; gap: 10px; padding: 16px 16px 0; }
+.mg-ic {
+  width: 38px; height: 38px; border-radius: 10px; flex: none;
   display: flex; align-items: center; justify-content: center;
-  background: color-mix(in oklab, var(--role-accent) 10%, var(--card)); color: var(--role-accent);
+  background: linear-gradient(135deg,
+    color-mix(in oklab, var(--primary) 16%, var(--card)),
+    color-mix(in oklab, #9E6BFF 10%, var(--card)));
+  border: 1px solid color-mix(in oklab, var(--primary) 20%, transparent);
+  color: var(--primary);
+  transition: background .16s ease, color .16s ease, border-color .16s ease;
 }
-.pc-b { padding: 10px 16px 0; }
-.pc-b p {
+.mg-ic .ic-lg { width: 18px; height: 18px; }
+.mg-card:hover .mg-ic {
+  border-color: color-mix(in oklab, var(--primary) 34%, transparent);
+  background: linear-gradient(135deg,
+    color-mix(in oklab, var(--primary) 22%, var(--card)),
+    color-mix(in oklab, #9E6BFF 14%, var(--card)));
+}
+.mg-card.off .mg-ic { background: var(--secondary); border-color: var(--border); color: var(--muted-fg); }
+.mg-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.mg-t h3 { margin: 0; font-size: 14px; line-height: 1.3; }
+.mg-code {
+  align-self: flex-start;
+  font-family: var(--font-mono); font-size: 10.5px; line-height: 1.6;
+  color: var(--muted-fg); background: var(--secondary);
+  border: 1px solid var(--border); border-radius: 5px; padding: 0 6px;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mg-b { padding: 12px 16px 0; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+.mg-b > p {
   margin: 0; font-size: 12.5px; color: var(--muted-fg); line-height: 1.6;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  min-height: 3.2em;                                   /* 固定两行：各卡分隔线水平对齐 */
 }
-.pc-f { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 16px 14px; border-top: 1px dashed var(--border); }
-.pc-f .metrics { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 6px; font-size: 11.5px; color: var(--muted-fg); }
-.pc-f .metrics .sep { color: var(--border); }
+
+/* 指标胶囊（检索模式 / TopN / 重排 / 参数摘要） */
+.mg-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.mg-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  border-radius: 999px; padding: 1px 9px;
+  font-size: 11px; font-weight: 600; line-height: 1.8; white-space: nowrap;
+  background: var(--secondary); color: var(--secondary-fg); border: 1px solid transparent;
+}
+.mg-chip svg { width: 11px; height: 11px; }
+.mg-chip .num { font-size: 11px; }
+.mg-chip.tint {
+  background: color-mix(in oklab, var(--primary) 10%, var(--card));
+  color: var(--accent-fg);
+  border-color: color-mix(in oklab, var(--primary) 18%, transparent);
+}
+.mg-chip.on { background: var(--ok-soft); color: var(--ok); }
+.mg-chip.dim { background: color-mix(in oklab, var(--muted-fg) 8%, var(--card)); color: var(--muted-fg); border-color: var(--border); }
+
+/* 绑定行（任务模型卡片）：图标 + 键 + 值；未绑定时整行转警示色 */
+.mg-bind {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 10px; border-radius: var(--radius-sm);
+  background: color-mix(in oklab, var(--secondary) 55%, var(--card));
+  border: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+  font-size: 12px;
+}
+.mg-bind .b-ic {
+  width: 22px; height: 22px; border-radius: 6px; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: color-mix(in oklab, var(--primary) 10%, var(--card)); color: var(--primary);
+}
+.mg-bind .b-ic svg { width: 12px; height: 12px; }
+.mg-bind .b-k { flex: none; font-size: 11px; font-weight: 600; color: var(--muted-fg); }
+.mg-bind .b-v { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mg-bind.none .b-ic { background: var(--warn-soft); color: var(--warn); }
+.mg-bind.none { border-style: dashed; }
+.mg-bind.none .b-v { color: var(--warn); font-weight: 500; }
+
+/* 卡片脚注：状态点 / 提示文案 + 操作按钮（flex:1 内容区把它压到卡底） */
+.mg-foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 16px 14px; border-top: 1px dashed var(--border); flex: none; }
+.mg-foot .hint { flex: 1; min-width: 0; font-size: 11px; color: var(--muted-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mg-state { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.mg-state .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 6px currentColor; }
+.mg-state.on { color: var(--ok); }
+.mg-state.off { color: var(--muted-fg); }
+
+.badge.gray { background: var(--secondary); color: var(--secondary-fg); border: 1px solid var(--border); }
+
+/* ---- 固定三列卡片栅格（问答预设 / 任务模型）：窄屏降两列、移动端单列 ---- */
+.g3f { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1100px) {
+  .g3f { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 680px) {
+  .g3f { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* ---- LlmRolesPage：抽屉表单栅格（两列，minmax 防压缩换行） ---- */
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2) var(--sp-4); }
@@ -139,5 +220,4 @@
 
 @media (max-width: 720px) {
   .qa-flow-head { flex-direction: column; }
-  .role-group-head { align-items: flex-start; }
 }

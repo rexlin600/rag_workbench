@@ -4,11 +4,13 @@
 1. 厂商兼容：配置行 provider 与凭据 provider 经别名组归一后等价
    （``provider_lookup_candidates``，如 alibaba ≡ aliyun、PostgreSQL ≡ pgvector）；
 2. 能力兼容：厂商注册表 ``sync_provider_profile.capabilities`` 包含配置的 kind
-   （llm / embedding / rerank / vision / asr / vector / websearch）。
+   （llm / embedding / rerank / vision / asr / vector / graph / storage /
+   parsing / websearch）。
 
 绑定关系为 N 配置 → 1 凭据（配置行 ``credential_id`` 列，无外键、软引用）；
 ``credential_id`` 为空 = 未绑定（requires_auth=false 的本地/免鉴权厂商的合法状态；
-迁移期存量行由运行时按厂商兜底解析）。图数据库仍使用自身加密密码列。
+迁移期存量行由运行时按厂商兜底解析）。R5 起图数据库同样走凭据库绑定，
+自身 user/password_cipher 列仅作存量迁移期回退。
 
 错误以 ``ValueError`` 子类抛出（foundation 不依赖 Web 层），路由映射 4xx。
 """
@@ -55,7 +57,9 @@ BINDING_KINDS: dict[str, tuple[str, str, str]] = {
     "asr": ("ai_media_model_configs", "语音识别模型", "model_display_name"),
     "websearch": ("ai_web_search_configs", "网络搜索", "config_name"),
     "vector": ("ai_vector_databases", "向量库", "vector_db_display_name"),
+    "graph": ("ai_graph_stores", "图数据库", "name"),
     "storage": ("ai_file_storages", "文件存储", "display_name"),
+    "parsing": ("ai_parsing_engines", "文档解析", "display_name"),
 }
 
 

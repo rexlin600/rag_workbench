@@ -50,15 +50,56 @@ logger = logging.getLogger(__name__)
 #: 与 vector_store_registry 目录一致——chroma 已剔除）
 RUNTIME_ADAPTED_VECTOR_ENGINES = {"milvus", "pgvector", "dashvector"}
 
-#: 按引擎收窄的距离度量（方案 §2：DashVector 仅暴露 cosine/dotproduct）
+#: 按引擎收窄的距离度量（DashVector：COSINE=cosine、IP=dotproduct、L2=euclidean，
+#: 三档齐备——dotproduct 为唯一支持稀疏检索的度量）
 ENGINE_ALLOWED_METRICS: dict[str, set[str]] = {
     "milvus": {"COSINE", "IP", "L2"},
     "pgvector": {"COSINE", "IP", "L2"},
-    "dashvector": {"COSINE", "IP"},
+    "dashvector": {"COSINE", "IP", "L2"},
 }
 
-#: 父子分块（chunk_level/parent_id 字段）支持的引擎
-ENGINE_PARENT_CHILD: set[str] = {"milvus", "pgvector"}
+#: 引擎适配层已实现原生混合检索（hybrid_search + sparse_search 双实现）：
+#: Milvus 走 SPARSE_FLOAT_VECTOR + BM25 Function，DashVector 走单向量
+#: dotproduct + sparse_vector（阿里云官方推荐路径）。pgvector 无引擎实现，
+#: 仅当实例行 hybrid_support 列显式声明 native 时放行（由实例配置兜底声明）。
+ENGINE_HYBRID_NATIVE: set[str] = {"milvus", "dashvector"}
+
+#: DashVector 混合检索集合在服务端强制 metric=dotproduct（对应本系统 IP）
+ENGINE_HYBRID_FORCED_METRIC: dict[str, str] = {"dashvector": "IP"}
+
+#: 父子分块（chunk_level/parent_id 字段）支持的引擎：三类引擎的 schema 均
+#: 兼容 chunk_level/parent_id 关联字段（Milvus 固定列、pgvector 表列、
+#: DashVector schema-free 自动扩展），集合建表时统一注入（见
+#: collection_pipeline_service.PARENT_CHILD_SCHEMA_FIELDS）。
+ENGINE_PARENT_CHILD: set[str] = {"milvus", "pgvector", "dashvector"}
+
+
+def embedding_supported_dimensions(row: Any) -> list[int]:
+    """嵌入模型声明的正整数维度档位（原序去重；非法/缺失返回空）。"""
+    dims = getattr(row, "dimensions", None) or []
+    if not isinstance(dims, list):
+        return []
+    return sorted({int(d) for d in dims if isinstance(d, (int, float)) and int(d) > 0})
+
+
+def embedding_default_dimension(row: Any) -> int | None:
+    """嵌入模型的默认维度（未显式选择时的统一回退口径）。
+
+    新增模型表单的「默认参数」落在 ``model_config_extra.dimensions``（如
+    text-embedding-v4 表单默认 1024），优先消费；旧数据/非法值回落最大档位。
+    """
+    supported = embedding_supported_dimensions(row)
+    if not supported:
+        return None
+    extra = getattr(row, "model_config_extra", None) or {}
+    chosen = extra.get("dimensions")
+    try:
+        chosen_int = int(chosen) if chosen is not None else None
+    except (TypeError, ValueError):
+        chosen_int = None
+    if chosen_int is not None and chosen_int in supported:
+        return chosen_int
+    return max(supported)
 
 #: 角色校验时的目标资源模型（存在/enabled/kind 校验用）
 _ROLE_KIND_TARGET = {
@@ -198,17 +239,26 @@ class KBDirectConfigService:
             elif role == "embedding":
                 if binding.enabled:
                     embedding_active = True
-                dim = getattr(row, "dimensions", None) or []
-                dimension = max(dim) if isinstance(dim, list) and dim else None
-                if not dimension or int(dimension) <= 0:
+                supported = embedding_supported_dimensions(row)
+                if not supported:
                     err("model_bindings.embedding", "嵌入模型缺少正整数维度，无法用于索引")
                 else:
-                    embedding_snapshot = {
-                        "config_id": row.id,
-                        "revision": getattr(row, "config_revision", 1) or 1,
-                        "dimension": int(dimension),
-                        "model_name": getattr(row, "model_name", ""),
-                    }
+                    # 维度显式可选：须在模型声明的维度档位内；缺省取模型默认维度
+                    # （model_config_extra.dimensions，与新增模型表单默认参数一致）。
+                    # 选中的维度进入兼容性指纹——变更走索引迁移。
+                    dimension = int(binding.dimension) if binding.dimension is not None else embedding_default_dimension(row)
+                    if binding.dimension is not None and dimension not in supported:
+                        err(
+                            "model_bindings.embedding.dimension",
+                            f"嵌入模型不支持维度 {binding.dimension}（可选：{', '.join(str(d) for d in sorted(supported, reverse=True))}）",
+                        )
+                    else:
+                        embedding_snapshot = {
+                            "config_id": row.id,
+                            "revision": getattr(row, "config_revision", 1) or 1,
+                            "dimension": dimension,
+                            "model_name": getattr(row, "model_name", ""),
+                        }
 
         # 嵌入为单表显式 NOT NULL 列：绑定缺失或 enabled=false 均视为未绑定
         if not embedding_active:
@@ -234,7 +284,10 @@ class KBDirectConfigService:
                     f"{vector_db.engine_type} 不支持度量 {index.distance_metric}"
                     f"（可选：{', '.join(sorted(allowed))}）",
                 )
-            if index.hybrid_enabled and getattr(vector_db, "hybrid_support", "none") != "native":
+            if index.hybrid_enabled and not (
+                vector_db.engine_type in ENGINE_HYBRID_NATIVE
+                or getattr(vector_db, "hybrid_support", "none") == "native"
+            ):
                 err("index.hybrid_enabled", f"向量库 {vector_db.vector_db_name} 不支持原生混合检索")
             if index.parent_child_enabled and vector_db.engine_type not in ENGINE_PARENT_CHILD:
                 err(
@@ -444,6 +497,9 @@ class KBDirectConfigService:
                 "required": binding.required,
                 "parameter_overrides": binding.parameter_overrides or {},
             }
+            # 嵌入维度为索引合同的一部分：显式选择才写入（缺省 = 模型最大维度）
+            if binding.role == "embedding" and binding.dimension is not None:
+                extras[binding.role]["dimension"] = int(binding.dimension)
         cfg.model_binding_extras = extras
 
         # 解析绑定：全量替换
@@ -563,7 +619,14 @@ class KBDirectConfigService:
         revision.compatibility_fingerprint = fingerprint
 
     def _model_bindings_snapshot(self, payload: KBDirectConfigPayload) -> dict[str, Any]:
-        return {b.role: {"config_id": b.config_id, "enabled": b.enabled} for b in payload.model_bindings}
+        return {
+            b.role: {
+                "config_id": b.config_id,
+                "enabled": b.enabled,
+                **({"dimension": int(b.dimension)} if b.role == "embedding" and b.dimension is not None else {}),
+            }
+            for b in payload.model_bindings
+        }
 
     def _structural_diff(
         self, active_rev: KnowledgeIndexRevision, payload: KBDirectConfigPayload, snapshot: dict[str, Any]
@@ -585,6 +648,14 @@ class KBDirectConfigService:
         new_embed = {"config_id": snapshot["embedding"].get("config_id")}
         if old_embed.get("config_id") != new_embed["config_id"]:
             changed.append("model_bindings.embedding")
+        # 维度同为结构字段（集合 dimension 由其决定）：嵌入不变仅维度变化也要迁移
+        old_embed_dimension = (
+            (active_rev.model_bindings_snapshot or {}).get("embedding", {}).get("dimension")
+            or (old_idx.get("collection_schema") or {}).get("dimension")
+            or snapshot["embedding"].get("dimension")
+        )
+        if old_embed_dimension != snapshot["embedding"].get("dimension"):
+            changed.append("model_bindings.embedding.dimension")
         old_proc = active_rev.processing_config_snapshot or {}
         if old_proc.get("chunk_strategy_code") != payload.processing.chunk_strategy_code:
             changed.append("processing.chunk_strategy_code")
@@ -615,6 +686,7 @@ class KBDirectConfigService:
                 {
                     "role": role,
                     "config_id": config_id,
+                    "dimension": extra.get("dimension"),
                     "enabled": True,
                     "required": bool(extra.get("required", False)),
                     "parameter_overrides": extra.get("parameter_overrides") or {},

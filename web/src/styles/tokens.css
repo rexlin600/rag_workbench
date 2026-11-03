@@ -461,10 +461,97 @@ body:has(.drawer[data-open]) .mask, body:has(.dialog[data-open]) .mask { opacity
 .stream-caret { display: inline-block; width: 7px; height: 15px; background: var(--primary); vertical-align: -2px; margin-left: 2px; animation: blink 1s steps(2) infinite; border-radius: 1px; }
 @keyframes blink { 50% { opacity: 0; } }
 .composer { border-top: 0; padding: 12px 16px; background: var(--background); }
-.composer .box { border: 1px solid var(--input); border-radius: 10px; background: var(--card); padding: 8px 10px; transition: border-color .12s, box-shadow .12s; }
-.composer .box:focus-within { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 18%, transparent); }
+.composer .box { position: relative; max-width: 760px; margin: 0 auto; padding: 10px 12px; border: 1px solid var(--border); border-radius: 18px; background: var(--card); box-shadow: var(--shadow-pop); pointer-events: auto; transition: border-color .12s, box-shadow .12s; }
+.composer .box:focus-within { border-color: color-mix(in oklab, var(--primary) 42%, var(--border)); box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 12%, transparent), var(--shadow-pop); }
 .composer textarea { width: 100%; border: none; outline: none; resize: none; background: none; font-family: var(--font-sans); font-size: 13.5px; color: var(--foreground); min-height: 44px; max-height: 160px; line-height: 1.7; }
 .composer textarea::placeholder { color: var(--muted-fg); opacity: .75; }
+/* Composer 控件行：右 = 模型+思考联动 chip（ZCode 样式）+ 发送 */
+.composer-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 30px; padding: 0 9px 0 10px; border-radius: 999px;
+  border: 1px solid transparent; background: var(--secondary); color: var(--foreground);
+  font: 500 11.5px/1 var(--font-sans); letter-spacing: .01em;
+  cursor: pointer; user-select: none; white-space: nowrap; max-width: 230px;
+  transition: background .12s, border-color .12s, color .12s;
+}
+.composer-chip:hover { background: color-mix(in oklab, var(--secondary) 55%, var(--card)); border-color: color-mix(in oklab, var(--border) 60%, transparent); }
+.composer-chip:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+/* 开合态减重：淡化的 accent 底 + 常规前景色，替代原先的重底色 + accent-fg 文本 */
+.composer-chip[data-state='open'] { border-color: color-mix(in oklab, var(--border) 60%, transparent); background: color-mix(in oklab, var(--accent) 40%, var(--card)); color: var(--foreground); }
+.composer-chip[data-state='open'] .chev { transform: rotate(180deg); }
+.composer-chip .chev { flex: none; color: var(--muted-fg); transition: transform .15s; }
+/* DeepSeek 式幽灵 chip：静置无底无边框，悬停浅灰；思考开启/菜单展开时主色点亮 */
+.composer-chip.ghost { background: transparent; border-color: transparent; color: var(--foreground); }
+.composer-chip.ghost:hover { background: color-mix(in oklab, var(--secondary) 70%, transparent); border-color: transparent; }
+.composer-chip.ghost[data-state='open'] { background: color-mix(in oklab, var(--primary) 9%, transparent); border-color: transparent; color: var(--primary); }
+.composer-chip.ghost[data-state='open'] .chev, .composer-chip.ghost[data-state='open'] svg { color: inherit; }
+.composer-chip.ghost.active { color: var(--primary); background: color-mix(in oklab, var(--primary) 8%, transparent); }
+.composer-chip.ghost.active:hover { background: color-mix(in oklab, var(--primary) 13%, transparent); }
+.composer-chip.ghost.active[data-state='open'] { background: color-mix(in oklab, var(--primary) 13%, transparent); }
+.composer-chip.ghost.active .chev { color: inherit; }
+/* Composer 联动菜单浮层：Content 走 Portal 挂 body，圆角/减重在此按标记生效
+   （本应用 Tailwind radius 工具类未生成，shadcn 基类 rounded-md 实际不渲染，这里显式声明） */
+[data-composer-menu] { border-radius: 14px; }
+/* DeepSeek 式模型项：常规字体、悬停浅灰、选中项右侧主色对勾（无圆点无底色条） */
+.composer-model-item .check { margin-left: auto; flex: none; color: var(--primary); }
+.composer-model-item[data-highlighted] { background: color-mix(in oklab, var(--secondary) 70%, transparent); }
+
+/* 思考强度滑杆（五档离散）：点击/拖拽换档，←→ 微调；悬停旋钮微放大，拖拽加主色光环 */
+.effort-value { font: 600 10.5px/1 var(--font-sans); padding: 3px 8px; border-radius: 999px; color: var(--primary); background: color-mix(in oklab, var(--primary) 10%, transparent); }
+.effort-value.off { color: var(--muted-fg); background: color-mix(in oklab, var(--muted-fg) 8%, transparent); }
+.effort-slider {
+  position: relative; height: 22px;
+  display: flex; align-items: center;
+  cursor: pointer; touch-action: none; user-select: none;
+  outline: none;
+}
+.effort-slider .rail {
+  position: absolute; left: 8px; right: 8px; height: 4px; border-radius: 999px;
+  background: color-mix(in oklab, var(--border) 80%, var(--muted-fg));
+  box-shadow: inset 0 1px 1.5px color-mix(in oklab, var(--foreground) 8%, transparent);
+  transition: background .15s;
+}
+.effort-slider:hover .rail { background: color-mix(in oklab, var(--border) 60%, var(--muted-fg)); }
+.effort-slider .fill {
+  position: absolute; left: 8px; height: 4px; border-radius: 999px;
+  background: linear-gradient(90deg, color-mix(in oklab, var(--primary) 55%, transparent), var(--primary));
+  transition: width .18s cubic-bezier(.22, .61, .36, 1);
+}
+.effort-slider .knob {
+  position: absolute; width: 16px; height: 16px; border-radius: 999px;
+  background: #fff;
+  border: 1px solid color-mix(in oklab, var(--foreground) 14%, transparent);
+  box-shadow:
+    0 1px 2px color-mix(in oklab, var(--foreground) 22%, transparent),
+    0 3px 8px color-mix(in oklab, var(--foreground) 14%, transparent);
+  transition: left .18s cubic-bezier(.22, .61, .36, 1), box-shadow .15s, transform .15s, border-color .15s;
+}
+.effort-slider:hover .knob {
+  transform: scale(1.08);
+  box-shadow:
+    0 1px 3px color-mix(in oklab, var(--foreground) 24%, transparent),
+    0 4px 10px color-mix(in oklab, var(--foreground) 16%, transparent);
+}
+.effort-slider:active .knob {
+  transform: scale(1.16);
+  border-color: color-mix(in oklab, var(--primary) 50%, transparent);
+  box-shadow:
+    0 1px 3px color-mix(in oklab, var(--foreground) 26%, transparent),
+    0 0 0 5px color-mix(in oklab, var(--primary) 14%, transparent);
+}
+.effort-slider:focus-visible .knob {
+  box-shadow:
+    0 1px 2px color-mix(in oklab, var(--foreground) 22%, transparent),
+    0 0 0 2px var(--ring);
+}
+.effort-slider .stop-label {
+  position: absolute; top: 100%; transform: translateX(-50%); margin-top: 4px;
+  padding: 1px 4px; border-radius: 4px;
+  font: 500 10px/1.3 var(--font-sans); color: var(--muted-fg); white-space: nowrap;
+  transition: color .12s;
+}
+.effort-slider .stop-label:hover { color: var(--foreground); }
+.effort-slider .stop-label.active { color: var(--primary); font-weight: 700; }
 .think { border-left: 2px solid var(--border); padding: 2px 0 2px 10px; margin: 6px 0; color: var(--muted-fg); font-size: 12.5px; }
 .msg.user { flex-direction: row-reverse; }
 .msg.user .body { background: var(--muted); border-radius: 12px 12px 3px 12px; padding: 8px 13px; max-width: min(78%, 640px); }

@@ -1,5 +1,6 @@
 import {
   Bot,
+  Boxes,
   Database,
   Folder,
   Gauge,
@@ -46,7 +47,8 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     group: '配置中心',
     items: [
-      { to: '/models', label: '模型管理', icon: KeyRound },
+      { to: '/credentials', label: '凭据库', icon: KeyRound },
+      { to: '/models', label: '模型管理', icon: Boxes },
       { to: '/data', label: '数据与扩展', icon: Database },
     ],
   },

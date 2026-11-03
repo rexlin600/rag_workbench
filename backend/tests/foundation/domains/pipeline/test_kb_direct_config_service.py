@@ -90,7 +90,7 @@ async def _seed_resources(session) -> dict:
         model_name="text-embedding-v4",
         model_display_name="text-embedding-v4",
         is_local=False,
-        dimensions=[1024],
+        dimensions=[2048, 1024, 768],
         model_key="Alibaba/text-embedding-v4",
         deleted_flag=False,
     )
@@ -157,6 +157,7 @@ async def _seed_resources(session) -> dict:
 
     milvus = _vdb("Zilliz", "Zilliz", "milvus-prod", "milvus", "native")
     dashvector = _vdb("Alibaba", "阿里云", "dashvector-prod", "dashvector", "none")
+    pg_no_hybrid = _vdb("PostgreSQL", "PostgreSQL", "pg-plain", "pgvector", "none")
     es_unadapted = _vdb("Elastic", "Elastic", "es-logs", "elasticsearch", "none")
     engine_row = ParsingEngine(
         engine_type="builtin",
@@ -193,8 +194,8 @@ async def _seed_resources(session) -> dict:
         deleted_flag=False,
     )
     session.add_all(
-        [storage, embed, embed_alt, embed_disabled, llm, rerank, milvus, dashvector, es_unadapted,
-         engine_row, graph_store, vision, asr]
+        [storage, embed, embed_alt, embed_disabled, llm, rerank, milvus, dashvector, pg_no_hybrid,
+         es_unadapted, engine_row, graph_store, vision, asr]
     )
     await session.flush()
     return {
@@ -206,6 +207,7 @@ async def _seed_resources(session) -> dict:
         "rerank": rerank,
         "milvus": milvus,
         "dashvector": dashvector,
+        "pg_no_hybrid": pg_no_hybrid,
         "es_unadapted": es_unadapted,
         "engine": engine_row,
         "graph_store": graph_store,
@@ -328,6 +330,118 @@ async def test_create_rejects_disabled_embedding(session):
     assert "model_bindings.embedding" in _err_fields(e.value)
 
 
+async def test_embedding_dimension_selectable_and_validated(session):
+    """嵌入维度可选：非法档位按字段拒绝；显式档位进入 extras/快照并回填合同。"""
+    r = await _seed_resources(session)
+    svc = KBDirectConfigService(session)
+
+    # 非法维度（不在模型 dimensions 档位内）→ 字段级错误
+    with pytest.raises(ConfigValidationError) as e:
+        await svc.create(
+            _payload(
+                r,
+                model_bindings=[
+                    KBModelBindingPayload(role="embedding", config_id=r["embed"].id, dimension=999)
+                ],
+            )
+        )
+    assert "model_bindings.embedding.dimension" in _err_fields(e.value)
+
+    # 显式维度 1024：写入 extras 并回填 GET config
+    created = await svc.create(
+        _payload(
+            r,
+            model_bindings=[
+                KBModelBindingPayload(role="embedding", config_id=r["embed"].id, dimension=1024)
+            ],
+        )
+    )
+    config = await svc.get_config(created.knowledge_base_id)
+    embed_binding = next(b for b in config["model_bindings"] if b["role"] == "embedding")
+    assert embed_binding["dimension"] == 1024
+    cfg_row = await KnowledgeBaseConfig.get_for_kb(session, created.knowledge_base_id)
+    assert cfg_row.model_binding_extras["embedding"]["dimension"] == 1024
+
+    # 修订快照记录显式维度（迁移 diff 与指纹共用）
+    rev = (
+        (await session.execute(
+            select(KnowledgeIndexRevision).where(
+                KnowledgeIndexRevision.knowledge_base_id == created.knowledge_base_id
+            )
+        ))
+        .scalars().one()
+    )
+    assert rev.model_bindings_snapshot["embedding"]["dimension"] == 1024
+
+    # 缺省维度 → 回落模型默认维度（model_config_extra.dimensions=1024，
+    # 而非最大档位 2048）；快照不写 dimension 键（缺省口径）
+    r["embed"].model_config_extra = {"dimensions": 1024}
+    session.add(r["embed"])
+    await session.flush()
+    created_default = await svc.create(
+        _payload(r, name="默认维度库",
+                 model_bindings=[KBModelBindingPayload(role="embedding", config_id=r["embed"].id)])
+    )
+    rev_default = (
+        (await session.execute(
+            select(KnowledgeIndexRevision).where(
+                KnowledgeIndexRevision.knowledge_base_id == created_default.knowledge_base_id
+            )
+        ))
+        .scalars().one()
+    )
+    assert "dimension" not in (rev_default.model_bindings_snapshot["embedding"] or {})
+    fingerprint_default = rev_default.compatibility_fingerprint
+    # 缺省口径的指纹与显式选择默认维度一致（同一集合合同）
+    created_explicit = await svc.create(
+        _payload(r, name="显式默认维度库",
+                 model_bindings=[KBModelBindingPayload(role="embedding", config_id=r["embed"].id, dimension=1024)])
+    )
+    rev_explicit = (
+        (await session.execute(
+            select(KnowledgeIndexRevision).where(
+                KnowledgeIndexRevision.knowledge_base_id == created_explicit.knowledge_base_id
+            )
+        ))
+        .scalars().one()
+    )
+    assert rev_explicit.compatibility_fingerprint == fingerprint_default
+
+
+async def test_save_dimension_change_blocked_when_active(session):
+    """维度是索引合同：嵌入不变仅维度变更也须走索引迁移。"""
+    r = await _seed_resources(session)
+    svc = KBDirectConfigService(session)
+    created = await svc.create(
+        _payload(
+            r,
+            model_bindings=[KBModelBindingPayload(role="embedding", config_id=r["embed"].id, dimension=2048)],
+        )
+    )
+    kb = await session.get(KnowledgeBase, created.knowledge_base_id)
+    rev = (
+        (await session.execute(
+            select(KnowledgeIndexRevision).where(KnowledgeIndexRevision.knowledge_base_id == kb.id)
+        ))
+        .scalars().one()
+    )
+    rev.state = "active"
+    rev.activated_at = rev.created_at
+    kb.active_index_revision_id = rev.id
+    session.add(kb)
+    await session.flush()
+
+    with pytest.raises(IndexMigrationRequired) as e:
+        await svc.save(
+            created.knowledge_base_id,
+            _payload(
+                r,
+                model_bindings=[KBModelBindingPayload(role="embedding", config_id=r["embed"].id, dimension=1024)],
+            ),
+        )
+    assert "model_bindings.embedding.dimension" in e.value.changed_fields
+
+
 async def test_create_rejects_wiki_type(session):
     r = await _seed_resources(session)
     svc = KBDirectConfigService(session)
@@ -338,22 +452,19 @@ async def test_create_rejects_wiki_type(session):
     assert "type" in _err_fields(e.value)
 
 
-async def test_create_metric_narrowing_dashvector(session):
+async def test_create_dashvector_metric_mapping(session):
+    """DashVector 三档度量齐备：IP=dotproduct（唯一稀疏检索度量）、L2=euclidean。"""
     r = await _seed_resources(session)
     svc = KBDirectConfigService(session)
-    with pytest.raises(ConfigValidationError) as e:
-        await svc.create(
+    for metric in ("COSINE", "IP", "L2"):
+        ok = await svc.create(
             _payload(
                 r,
-                index=KBIndexConfigPayload(vector_database_id=r["dashvector"].id, distance_metric="L2"),
+                name=f"dv-{metric}",
+                index=KBIndexConfigPayload(vector_database_id=r["dashvector"].id, distance_metric=metric),
             )
         )
-    assert "index.distance_metric" in _err_fields(e.value)
-    # IP（dotproduct）允许
-    ok = await svc.create(
-        _payload(r, index=KBIndexConfigPayload(vector_database_id=r["dashvector"].id, distance_metric="IP"))
-    )
-    assert ok.knowledge_base_id > 0
+        assert ok.knowledge_base_id > 0
 
 
 async def test_create_rejects_unadapted_engine(session):
@@ -375,11 +486,22 @@ async def test_create_hybrid_requires_native(session):
         )
     )
     assert ok.knowledge_base_id > 0
+    # DashVector 引擎适配层已实现原生混合检索（sparse_vector + dotproduct）→ 放行
+    ok_dv = await svc.create(
+        _payload(
+            r,
+            name="dashvector 混合库",
+            index=KBIndexConfigPayload(vector_database_id=r["dashvector"].id, hybrid_enabled=True),
+        )
+    )
+    assert ok_dv.knowledge_base_id > 0
+    # pgvector 引擎无混合实现，实例列 hybrid_support=none → 拒绝
     with pytest.raises(ConfigValidationError) as e2:
         await svc.create(
             _payload(
                 r,
-                index=KBIndexConfigPayload(vector_database_id=r["dashvector"].id, hybrid_enabled=True),
+                name="pg 无混合库",
+                index=KBIndexConfigPayload(vector_database_id=r["pg_no_hybrid"].id, hybrid_enabled=True),
             )
         )
     assert "index.hybrid_enabled" in _err_fields(e2.value)
@@ -388,17 +510,17 @@ async def test_create_hybrid_requires_native(session):
 async def test_create_parent_child_engine_and_index_gate(session):
     r = await _seed_resources(session)
     svc = KBDirectConfigService(session)
-    # dashvector 不支持父子字段
-    with pytest.raises(ConfigValidationError) as e:
-        await svc.create(
-            _payload(
-                r,
-                index=KBIndexConfigPayload(
-                    vector_database_id=r["dashvector"].id, parent_child_enabled=True
-                ),
-            )
+    # dashvector schema-free（chunk_level/parent_id 自动扩展）→ 父子字段放行
+    ok_dv = await svc.create(
+        _payload(
+            r,
+            name="dashvector 父子库",
+            index=KBIndexConfigPayload(
+                vector_database_id=r["dashvector"].id, parent_child_enabled=True
+            ),
         )
-    assert "index.parent_child_enabled" in _err_fields(e.value)
+    )
+    assert ok_dv.knowledge_base_id > 0
     # milvus 支持父子字段，但索引未启用 parent_child → 策略校验拒绝
     with pytest.raises(ConfigValidationError) as e2:
         await svc.create(
@@ -416,6 +538,7 @@ async def test_create_parent_child_engine_and_index_gate(session):
     result = await svc.create(
         _payload(
             r,
+            name="milvus 父子库",
             index=KBIndexConfigPayload(vector_database_id=r["milvus"].id, parent_child_enabled=True),
             processing=KBProcessingConfigPayload(
                 chunk_strategy_code="parent_child",

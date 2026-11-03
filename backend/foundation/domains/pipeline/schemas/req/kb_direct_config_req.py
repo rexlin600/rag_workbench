@@ -32,6 +32,10 @@ class KBModelBindingPayload(BaseModel):
 
     role: ModelRoleName
     config_id: int = Field(description="目标配置行 ID（ai_embedding_configs/ai_rerank_configs/ai_llm_configs）")
+    dimension: int | None = Field(
+        default=None,
+        description="嵌入维度（仅 embedding 角色）：须在模型 dimensions 列表内；空 = 取模型最大维度",
+    )
     enabled: bool = True
     required: bool = False
     parameter_overrides: dict[str, Any] = {}

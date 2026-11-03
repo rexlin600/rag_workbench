@@ -1,10 +1,10 @@
 /**
  * 任务模型（ai_llm_tasks）类型目录与绑定视图。
  *
- * 任务类型开放为自定义 key（小写字母数字下划线，同类型唯一）；内建三类
- * （prompt_optimize / eval / graph_extract）在此维护展示元数据与**默认描述**
- * —— 新建任务选择内建类型时自动带入名称与描述（可编辑）。
- * 自定义任务类型的模板引用仅要求存在且启用，不做模板类型匹配。
+ * 任务类型收敛为内建三类（prompt_optimize / eval / graph_extract），同类型仅一条
+ * 配置；历史自定义类型行仍可展示 / 编辑，但新建入口不再提供自定义 key。
+ * 内建类型在此维护展示元数据与**默认描述**——新建任务选择类型时自动带入
+ * 名称与描述（可编辑），并预填默认 LLM 参数（defaultTaskParams）。
  */
 import { Braces, Gauge, Wand2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -68,6 +68,27 @@ export const taskTypeLabel = (taskType: string): string =>
 /** 内建类型的默认描述；自定义任务返回空串（由用户填写）。 */
 export const defaultTaskDescription = (taskType: string): string =>
   taskTypeMeta(taskType)?.description ?? ''
+
+/** 新建任务抽屉的默认 LLM 参数（温度随类型建议值，其余为通用兜底；后端不强制）。 */
+export interface TaskParamDefaults {
+  temperature: number
+  max_tokens: number
+  timeout: number
+  max_retries: number
+}
+
+export const DEFAULT_TASK_PARAM_FALLBACK: TaskParamDefaults = {
+  temperature: 0.3,
+  max_tokens: 4096,
+  timeout: 60,
+  max_retries: 2,
+}
+
+/** 按任务类型给出抽屉预填默认值（未识别类型回落通用兜底）。 */
+export const defaultTaskParams = (taskType: string): TaskParamDefaults => ({
+  ...DEFAULT_TASK_PARAM_FALLBACK,
+  temperature: taskTypeMeta(taskType)?.suggestTemp ?? DEFAULT_TASK_PARAM_FALLBACK.temperature,
+})
 
 /** 任务行 → 绑定视图（卡片摘要与抽屉回填共用）。 */
 export interface TaskBinding {

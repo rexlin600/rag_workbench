@@ -126,7 +126,9 @@ describe('DataStoragesPage', () => {
   it('向量 Tab：实例行展示类型/索引/角色/状态', () => {
     renderPage('vector')
     expect(screen.getByText('Milvus 主库')).toBeInTheDocument()
-    expect(screen.getByText('milvus')).toBeInTheDocument()
+    // 类型列统一官方产品名（engineLabel），不再裸露小写 provider 标识
+    expect(screen.getByText('Milvus')).toBeInTheDocument()
+    expect(screen.queryByText('milvus')).not.toBeInTheDocument()
     expect(screen.getByText('HNSW')).toBeInTheDocument()
     // parameters 拼接的 URI 展示；无 role 参数时角色列显示 —
     expect(screen.getByText('http://127.0.0.1:19530')).toBeInTheDocument()

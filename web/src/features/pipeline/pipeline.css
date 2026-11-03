@@ -25,7 +25,7 @@
 .pl .kb-card { min-width: 0; overflow: hidden; cursor: pointer; transition: border-color .12s, box-shadow .12s; }
 .pl .kb-card:hover { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 8%, transparent); }
 .pl .kb-card h3 { font-size: 15px; }
-.pl .kb-thumb { flex: none; margin-right: 12px; border-radius: 10px; background: color-mix(in oklab, var(--primary) 5%, var(--secondary)); border: 1px solid var(--border); padding: 2px 4px; }
+.pl .kb-thumb { flex: none; margin-right: 12px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); line-height: 0; }
 .pl .kb-head-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; align-items: flex-start; }
 .pl .kb-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
 .pl .kb-tags span { border-radius: 4px; background: var(--secondary); color: var(--secondary-fg); padding: 3px 7px; font-size: 11.5px; line-height: 1.3; }
@@ -489,7 +489,7 @@
   }
 }
 .pl .config-quad-cell {
-  padding: 18px 20px;
+  padding: 20px 22px;
   border-bottom: 1px solid var(--border);
 }
 .pl .config-quad-cell:nth-child(odd) {
@@ -520,7 +520,7 @@
 .pl .config-kv-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 .pl .config-kv-row {
   display: flex;
@@ -528,6 +528,9 @@
   justify-content: space-between;
   gap: 12px;
   font-size: 12.5px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--muted) 28%, var(--card));
 }
 .pl .config-kv-row .k {
   color: var(--muted-fg);

@@ -2,7 +2,9 @@
  * 新建/编辑 · 图数据库连接抽屉（数据与扩展 · 数据存储 → 图数据库）。
  * 引擎类型目录 useListGraphStoreTypes 驱动（当前仅 neo4j；memgraph /
  * falkordb / nebula 已从支持范围剔除）：切换类型带出默认连接参数。
- * 密码 AES-GCM 密文入库（password 留空表示编辑时不改密码），响应只回掩码。
+ * R5 凭据绑定收口：账号密码不落本表——用户名/密码经「绑定凭据」选择器
+ * 托管凭据库（basic 类型凭据），保存只带 credential_id；服务端校验
+ * 需鉴权引擎必绑，连通测试由服务端按凭据解密探测。
  */
 import { PlugZap } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
@@ -16,6 +18,7 @@ import {
 } from '@/api/generated/model-management/model-management'
 import type { GraphStoreView } from '@/api/generated/model'
 import { ModelMgmtDrawer } from '@/features/model-management/components/ModelMgmtOverlay'
+import { ModelMgmtCredentialSelect } from '@/features/model-management/components/ModelMgmtCredentialSelect'
 import { ProviderIconSelect } from '@/features/model-management/components/ModelMgmtProviderIcon'
 
 interface EngineField {
@@ -40,8 +43,8 @@ function fieldOf(type: EngineTypeEntry | undefined, name: string): EngineField |
   }
 }
 
-const DEFAULTS: Record<string, { uri: string; user: string; database: string }> = {
-  neo4j: { uri: 'bolt://localhost:7687', user: 'neo4j', database: 'neo4j' },
+const DEFAULTS: Record<string, { uri: string; database: string }> = {
+  neo4j: { uri: 'bolt://localhost:7687', database: 'neo4j' },
 }
 
 export function GraphStoreDrawer({
@@ -66,8 +69,7 @@ export function GraphStoreDrawer({
   const [name, setName] = useState('')
   const [engineType, setEngineType] = useState('neo4j')
   const [uri, setUri] = useState('bolt://localhost:7687')
-  const [user, setUser] = useState('neo4j')
-  const [password, setPassword] = useState('')
+  const [credentialId, setCredentialId] = useState<number | null>(null)
   const [database, setDatabase] = useState('neo4j')
   const [isDefault, setIsDefault] = useState(true)
 
@@ -75,8 +77,8 @@ export function GraphStoreDrawer({
   const runtimeReady = activeType ? activeType.runtime_ready !== false : true
   const boltLike = engineType === 'neo4j'
 
-  /* 目录里 password 标 required 的口径；编辑态不强制重填 */
-  const passwordRequired = (fieldOf(activeType, 'password')?.required ?? true) && !editing
+  /* 目录里 password 标 required 的口径 → 该引擎需要鉴权（须绑定凭据） */
+  const authRequired = fieldOf(activeType, 'password')?.required ?? true
 
   useEffect(() => {
     if (!open) return
@@ -84,8 +86,7 @@ export function GraphStoreDrawer({
       setName(editing.name)
       setEngineType(editing.engine_type ?? 'neo4j')
       setUri(editing.uri)
-      setUser(editing.user ?? '')
-      setPassword('')
+      setCredentialId(editing.credential_id ?? null)
       setDatabase(editing.database ?? '')
       setIsDefault(editing.is_default ?? true)
     } else {
@@ -93,8 +94,7 @@ export function GraphStoreDrawer({
       setName('')
       setEngineType('neo4j')
       setUri(d.uri)
-      setUser(d.user)
-      setPassword('')
+      setCredentialId(null)
       setDatabase(d.database)
       setIsDefault(true)
     }
@@ -105,9 +105,7 @@ export function GraphStoreDrawer({
     setEngineType(next)
     const d = DEFAULTS[next] ?? DEFAULTS.neo4j
     setUri(d.uri)
-    setUser(d.user)
     setDatabase(d.database)
-    setPassword('')
   }
 
   const save = async (withTest: boolean) => {
@@ -119,16 +117,15 @@ export function GraphStoreDrawer({
       toast.error('连接地址需以 bolt:// 或 neo4j:// 开头')
       return
     }
-    if (!editing && passwordRequired && !password) {
-      toast.error('请填写密码')
+    if (authRequired && credentialId == null) {
+      toast.error('请绑定凭据（该引擎需要账号密码鉴权，先到「凭据库」建档）')
       return
     }
     const payload = {
       name: name.trim(),
       engine_type: engineType,
       uri: uri.trim(),
-      user: user.trim() || undefined,
-      password: password || undefined,
+      credential_id: credentialId,
       database: database.trim() || undefined,
       is_default: isDefault,
     }
@@ -218,19 +215,11 @@ export function GraphStoreDrawer({
       </div>
       <div className="form-grid" style={{ marginBottom: 14 }}>
         <div>
-          <span className="label">用户名</span>
-          <input className="input mono" value={user} onChange={(e) => setUser(e.target.value)} />
-        </div>
-        <div>
-          <span className="label">
-            密码 {passwordRequired ? <span className="req">*</span> : null}
-          </span>
-          <input
-            className="input mono"
-            type="password"
-            placeholder={editing ? '留空表示不修改密码' : passwordRequired ? '登录密码' : '免鉴权可留空'}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
+          <ModelMgmtCredentialSelect
+            kind="graph"
+            provider={engineType}
+            value={credentialId}
+            onChange={setCredentialId}
           />
         </div>
         <div>

@@ -230,6 +230,20 @@ class TestDashVectorCreateCollection:
         call_kwargs = strategy._client.create.call_args[1]
         assert call_kwargs.get("metric") == "dotproduct"
 
+    def test_create_collection_metric_code_mapping(self):
+        """系统统一度量码映射：COSINE→cosine、IP→dotproduct（唯一稀疏检索度量）、L2→euclidean。
+
+        缺失映射时 IP/L2 会被静默回落 cosine——度量与检索语义不一致。
+        """
+        strategy = _build_strategy()
+        for metric_code, sdk_metric in (("COSINE", "cosine"), ("IP", "dotproduct"), ("L2", "euclidean")):
+            strategy._client = _make_mock_client()
+            strategy._client.list.return_value = None  # 每轮重置 mock
+            data = _make_data(name=f"map_{metric_code.lower()}", metric_type=metric_code)
+            strategy.create_collection(data)
+            call_kwargs = strategy._client.create.call_args[1]
+            assert call_kwargs.get("metric") == sdk_metric, f"{metric_code} → {sdk_metric}"
+
     def test_create_collection_config_level_defaults(self):
         """向量库注册参数（config 的 index 键）作第三级默认：请求未给 dtype/quantize/timeout 时生效。"""
         strategy = _build_strategy()

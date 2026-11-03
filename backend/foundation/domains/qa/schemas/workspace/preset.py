@@ -151,7 +151,7 @@ class PresetCreate(BaseModel):
 
     name: str = Field(..., min_length=1, max_length=200)
     description: str | None = None
-    enabled: bool = True
+    enabled: bool = Field(True, description="创建即启用时接管唯一生效位（其余预设自动停用）")
     intent_config: PresetIntentConfig
     planner_config: PresetPlannerConfig
     retrieval_config: PresetRetrievalConfig
@@ -166,7 +166,7 @@ class PresetUpdate(BaseModel):
 
     name: str = Field(..., min_length=1)
     description: str | None = None
-    enabled: bool | None = None
+    enabled: bool | None = Field(None, description="设为唯一启用预设（其余预设自动停用）")
     intent_config: PresetIntentConfig
     planner_config: PresetPlannerConfig
     retrieval_config: PresetRetrievalConfig
@@ -175,13 +175,16 @@ class PresetUpdate(BaseModel):
 
 
 class PresetPatch(BaseModel):
-    """部分更新问答预设（含默认预设切换）。"""
+    """部分更新问答预设（含唯一启用切换与默认预设切换）。"""
 
     model_config = ConfigDict(extra="forbid")
 
     name: str | None = None
     description: str | None = None
-    enabled: bool | None = None
+    enabled: bool | None = Field(
+        None,
+        description="true=设为唯一启用预设（其余预设自动停用并回退当前项）；false=停用本预设（问答回落系统默认）",
+    )
     is_current: bool | None = Field(None, description="设为默认预设（原默认项自动回退）")
     intent_config: PresetIntentConfig | None = None
     planner_config: PresetPlannerConfig | None = None

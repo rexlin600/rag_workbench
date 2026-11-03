@@ -89,10 +89,16 @@ class EmbeddingDocumentService:
             raise ValueError(f"嵌入模型 {provider}/{model_name} 未启用")
 
         if dimension is None:
-            if not embedding_model.dimensions:
+            # 缺省取模型默认维度（新增模型表单的「默认参数」model_config_extra.dimensions
+            # 优先，回落最大档位），与知识库直配/懒建 Collection 口径一致
+            from foundation.domains.pipeline.services.kb_direct_config_service import (
+                embedding_default_dimension,
+            )
+
+            dimension = embedding_default_dimension(embedding_model)
+            if dimension is None:
                 raise ValueError(f"嵌入模型 {provider}/{model_name} 未配置支持的维度列表")
-            dimension = embedding_model.dimensions[0]
-        elif dimension not in embedding_model.dimensions:
+        elif dimension not in (embedding_model.dimensions or []):
             raise ValueError(
                 f"维度 {dimension} 不在模型支持的维度列表 {embedding_model.dimensions} 中"
             )
@@ -343,10 +349,16 @@ class EmbeddingDocumentService:
             raise ValueError(f"嵌入模型 {provider}/{model_name} 未启用")
 
         if dimension is None:
-            if not embedding_model.dimensions:
+            # 缺省取模型默认维度（新增模型表单的「默认参数」model_config_extra.dimensions
+            # 优先，回落最大档位），与知识库直配/懒建 Collection 口径一致
+            from foundation.domains.pipeline.services.kb_direct_config_service import (
+                embedding_default_dimension,
+            )
+
+            dimension = embedding_default_dimension(embedding_model)
+            if dimension is None:
                 raise ValueError(f"嵌入模型 {provider}/{model_name} 未配置支持的维度列表")
-            dimension = embedding_model.dimensions[0]
-        elif dimension not in embedding_model.dimensions:
+        elif dimension not in (embedding_model.dimensions or []):
             raise ValueError(
                 f"维度 {dimension} 不在模型支持的维度列表 {embedding_model.dimensions} 中"
             )

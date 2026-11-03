@@ -13,12 +13,10 @@ import {
   Activity,
   AlertCircle,
   CheckCircle2,
-  Clock,
   Cpu,
   Database,
   ExternalLink,
   GitBranch,
-  Info,
   Layers,
   Network,
   Pause,
@@ -43,6 +41,7 @@ import { toast } from 'sonner'
 import {
   useGetKnowledgeBase,
   useGetKnowledgeBaseConfig,
+  useListKnowledgeBaseConfigOptions,
   useListKnowledgeBaseDocuments,
   useListKnowledgeBaseAttempts,
   useListKnowledgeBaseGraphBuilds,
@@ -55,8 +54,21 @@ import {
   useRetryKnowledgeBaseAttempt,
 } from '@/api/generated/pipeline/pipeline'
 import { apiErrorMessage } from '@/lib/apiError'
+import {
+  kbTypeLabel as kbTypeLabelOf,
+  chunkStrategyLabel,
+  graphBuildStatusLabel,
+  graphScopeLabel,
+  graphWriteModeLabel,
+  kbStatusMeta,
+  kbTypeLabel,
+  metricDisplay,
+  queryStateLabel,
+  revisionStateMeta,
+} from '@/lib/terms'
 import { formatDate, formatDuration, formatRelativeTime } from '@/lib/format'
 import { KBSettingsDialog } from '@/features/pipeline/components/KBSettingsDialog'
+import { KbCover } from '@/features/pipeline/components/KbCover'
 import { PipelinePager } from '@/features/pipeline/components/PipelinePager'
 import { ToolbarSearch } from '@/components/mgmt-bits'
 import { GraphExploreView } from '@/features/graph/pages/GraphExplorePage'
@@ -88,7 +100,7 @@ const STAGE_LABEL_MAP: Record<string, string> = {
 export function Component() {
   const { id } = useParams()
   const kbId = Number(id)
-  const [tab, setTab] = useState<(typeof TABS)[number]['key']>('overview')
+  const [tab, setTab] = useState<(typeof TABS)[number]['key']>('documents')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [uploadOpen, setUploadOpen] = useState(false)
   const [graphBuildOpen, setGraphBuildOpen] = useState(false)
@@ -105,7 +117,16 @@ export function Component() {
   const activeRev = cfg?.active_index_revision_id || kbData?.active_index_revision_id
   const activeRevText = activeRev ? `r${activeRev} active` : '未激活索引'
   const storageText = kbData?.storage_name || '本地存储'
-  const kbTypeLabel = kbData?.kb_type === 'rag' || !kbData?.kb_type ? 'RAG 检索' : kbData.kb_type
+  const kbTypeLabel = kbTypeLabelOf(kbData?.kb_type)
+
+  // 未开启知识图谱时不展示「图谱构建 / 图谱探索」页签
+  const graphEnabled = !!cfg?.graph?.enabled
+  const visibleTabs = TABS.filter(
+    (t) => graphEnabled || (t.key !== 'graph' && t.key !== 'graph_explore'),
+  )
+  useEffect(() => {
+    if (!graphEnabled && (tab === 'graph' || tab === 'graph_explore')) setTab('documents')
+  }, [graphEnabled, tab])
 
   return (
     <div className="pl app-page">
@@ -114,22 +135,7 @@ export function Component() {
 
         <div className="kb-head-card">
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
-            <div
-              style={{
-                width: 44,
-                height: 44,
-                borderRadius: 10,
-                background: 'color-mix(in oklab, var(--primary) 10%, var(--card))',
-                border: '1px solid color-mix(in oklab, var(--primary) 22%, var(--border))',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--primary)',
-                flexShrink: 0,
-              }}
-            >
-              <Database style={{ width: 22, height: 22 }} />
-            </div>
+            <KbCover seed={kbId} name={kbName} width={64} height={64} radius={12} />
 
             <div style={{ minWidth: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -141,7 +147,7 @@ export function Component() {
                 ) : kbData?.status === 'draft' ? (
                   <span className="status warn" style={{ fontSize: 11.5, padding: '2px 8px' }}>草稿</span>
                 ) : (
-                  <span className="status" style={{ fontSize: 11.5, padding: '2px 8px' }}>{kbData?.status || '就绪'}</span>
+                  <span className="status" style={{ fontSize: 11.5, padding: '2px 8px' }}>{kbStatusMeta(kbData?.status).label}</span>
                 )}
               </div>
 
@@ -172,20 +178,13 @@ export function Component() {
             >
               <Settings2 className="ic ic-sm" /> 知识库配置
             </button>
-            <button
-              type="button"
-              className="btn primary"
-              onClick={() => setUploadOpen(true)}
-            >
-              <Upload className="ic ic-sm" /> 上传文档
-            </button>
           </div>
         </div>
       </header>
 
-      {/* 工作台五标签页签导航 */}
+      {/* 工作台页签导航（图谱页签仅在开启知识图谱后展示） */}
       <nav className="work-nav" aria-label="知识库工作台标签">
-        {TABS.map((t) => (
+        {visibleTabs.map((t) => (
           <button
             key={t.key}
             type="button"
@@ -208,7 +207,7 @@ export function Component() {
             onOpenTrace={(doc) => setTraceDoc(doc)}
           />
         )}
-        {tab === 'graph' && (
+        {tab === 'graph' && graphEnabled && (
           <GraphTab
             kbId={kbId}
             kbData={kbData}
@@ -220,7 +219,7 @@ export function Component() {
             onSwitchToExplore={() => setTab('graph_explore')}
           />
         )}
-        {tab === 'graph_explore' && (
+        {tab === 'graph_explore' && graphEnabled && (
           <GraphExploreView
             collection={cfg?.graph?.graph_namespace || kbData?.name || String(kbId)}
             libraryName={kbName}
@@ -252,6 +251,7 @@ export function Component() {
           open={uploadOpen}
           onClose={() => setUploadOpen(false)}
           kbId={kbId}
+          cfg={cfg}
         />
       )}
       {graphBuildOpen && (
@@ -262,12 +262,7 @@ export function Component() {
         />
       )}
       {migrationOpen && (
-        <MigrationModal
-          open={migrationOpen}
-          onClose={() => setMigrationOpen(false)}
-          kbId={kbId}
-          cfg={cfg}
-        />
+        <MigrationModal open={migrationOpen} onClose={() => setMigrationOpen(false)} />
       )}
       <DocumentTraceDrawer
         open={!!traceDoc}
@@ -294,142 +289,72 @@ function OverviewTab({
   cfg: Record<string, any> | undefined
   onManage: () => void
 }) {
-  const docsQuery = useListKnowledgeBaseDocuments(kbId)
-  const docs = (docsQuery.data?.data ?? []) as Array<Record<string, any>>
+  // 配置侧可选资源目录：绑定 config_id → 业务展示名的唯一解析来源
+  const optionsQuery = useListKnowledgeBaseConfigOptions()
+  const kbOptions = (optionsQuery.data?.data ?? {}) as {
+    embedding_models?: Array<{ id: number; model_display_name: string; dimension?: number | null }>
+    rerank_models?: Array<{ id: number; model_display_name: string }>
+    llm_models?: Array<{ id: number; model_display_name: string }>
+    vector_databases?: Array<{ id: number; vector_db_name: string; vector_db_display_name?: string }>
+    graph_stores?: Array<{ id: number; name: string }>
+  }
 
-  // 覆盖率与失败统计
-  const queryableCount = docs.filter((d) => d.query_state === 'queryable').length
-  const failedCount = docs.filter((d) => d.query_state === 'failed').length
-  const totalCount = docs.length
+  // 模型配置：概览以「知识库配置」保存的绑定为准（config_id → 展示名），
+  // 旧快照的 model_key 与运行时摘要仅作兜底
+  const modelBindings = (cfg?.model_bindings ?? []) as Array<{ role: string; config_id?: number; model_key?: string; dimension?: number | null }>
+  const bindingOf = (role: string) => modelBindings.find((m) => m.role === role)
+  const optionLabel = (list: Array<{ id: number; model_display_name?: string; vector_db_display_name?: string; name?: string }> | undefined, id?: number | null) => {
+    if (id == null) return undefined
+    const row = list?.find((x) => x.id === id)
+    return row?.model_display_name ?? row?.vector_db_display_name ?? row?.name
+  }
 
-  // 最近加工文档
-  const sortedDocs = useMemo(() => {
-    return [...docs].sort((a, b) => {
-      const ta = new Date(a.updated_at || 0).getTime()
-      const tb = new Date(b.updated_at || 0).getTime()
-      return tb - ta
-    })
-  }, [docs])
-  const latestDoc = sortedDocs[0]
-  const latestDocTitle = latestDoc?.title || '暂无加工记录'
-  const latestDocTime = latestDoc?.updated_at ? formatRelativeTime(latestDoc.updated_at) : '—'
-
-  // 模型配置
-  const modelBindings = (cfg?.model_bindings ?? []) as Array<{ role: string; model_key?: string }>
-  const embedBinding = modelBindings.find((m) => m.role === 'embedding')
+  const embedBinding = bindingOf('embedding')
+  const embedName = optionLabel(kbOptions.embedding_models, embedBinding?.config_id)
+  const embedDim = embedBinding?.dimension ?? null
   const rerankBinding = modelBindings.find((m) => m.role === 'rerank' || m.role === 'reranker')
-  const summaryBinding = modelBindings.find((m) => m.role === 'summary')
+  const rerankName = optionLabel(kbOptions.rerank_models, rerankBinding?.config_id)
+  const summaryBinding = bindingOf('summary')
+  const summaryName = optionLabel(kbOptions.llm_models, summaryBinding?.config_id)
+  const graphExtractBinding = bindingOf('graph_extract')
+  const graphExtractName = optionLabel(kbOptions.llm_models, graphExtractBinding?.config_id)
 
-  const embedModel = embedBinding?.model_key || kbData?.embedding_model || null
-  const rerankModel = rerankBinding?.model_key || null
-  const summaryModel = summaryBinding?.model_key || null
+  const embedModel = embedName
+    ? (embedDim ? `${embedName} · ${embedDim} 维` : embedName)
+    : embedBinding?.model_key || kbData?.embedding_model || null
+  const rerankModel = rerankName || rerankBinding?.model_key || null
+  const summaryModel = summaryName || summaryBinding?.model_key || null
 
-  // 存储与图数据库
+  // 存储与图数据库：实例名优先取配置绑定（管理页填写的展示名），运行时摘要兜底
   const storageName = kbData?.storage_name || '本地存储'
-  const vectorStoreName = kbData?.vector_store_name || null
-  const primaryCollection = kbData?.primary_collection as { collection_name?: string } | undefined
+  const vectorStoreName = optionLabel(kbOptions.vector_databases, cfg?.index?.vector_database_id)
+    || kbData?.vector_store_name || null
+  const primaryCollection = kbData?.primary_collection as { collection_name?: string; dimension?: number } | undefined
   const distanceMetric = cfg?.index?.distance_metric || 'COSINE'
-  const isHybrid = kbData?.index_strategy === 'rag_hybrid'
+  const isHybrid = !!(cfg?.index?.hybrid_enabled) || kbData?.index_strategy === 'rag_hybrid'
+  const isParentChild = !!cfg?.index?.parent_child_enabled
 
   const graphEnabled = !!cfg?.graph?.enabled
-  const graphStoreName = kbData?.graph_store_name || (graphEnabled ? 'Neo4j 实例' : null)
-  const graphNamespace = graphEnabled ? `kb_${kbId}_r${cfg?.active_index_revision_id || 1}_graph` : '—'
+  const graphStoreId = (cfg?.graph?.graph_store_id ?? null) as number | null
+  const graphStoreName = optionLabel(kbOptions.graph_stores, graphStoreId)
+    || kbData?.graph_store_name
+    || (graphEnabled && graphStoreId != null ? `图数据库 #${graphStoreId}` : null)
+  const graphNamespace = graphEnabled ? (cfg?.graph?.namespace || `kb_${kbId}`) : '—'
 
   // 解析与分块
   const chunkStrategy = cfg?.processing?.chunk_strategy_code || 'simple'
   const chunkSize = cfg?.processing?.chunk_params?.chunk_size ?? 800
   const chunkOverlap = cfg?.processing?.chunk_params?.chunk_overlap ?? 80
 
-  const activeRev = cfg?.active_index_revision_id || kbData?.active_index_revision_id
-
-  // 知识库运行状态
-  const isReady = kbData?.status === 'ready'
-  const isMigrating = kbData?.status === 'migrating'
-  const statusLabel = isReady ? '就绪' : isMigrating ? '迁移中' : kbData?.status === 'draft' ? '草稿' : (kbData?.status || '正常')
+  // 向量维度：显式选择 > 活跃集合事实 > 模型默认档位
+  const embedOption = kbOptions.embedding_models?.find((m) => m.id === embedBinding?.config_id)
+  const vectorDim = embedBinding?.dimension
+    ?? primaryCollection?.dimension
+    ?? embedOption?.dimension
+    ?? null
 
   return (
     <div className="overview">
-      {/* 运行指标卡 */}
-      <section className="overview-hero">
-        <div className="overview-hero-head">
-          <h2>
-            <Activity className="ic ic-sm" style={{ color: 'var(--primary)' }} />
-            运行概览
-          </h2>
-          <span className={`status ${isReady ? 'ok' : isMigrating ? 'info' : 'warn'}`}>
-            {statusLabel}
-          </span>
-        </div>
-
-        <div className="stat-strip">
-          <div className="stat-strip-item">
-            <div className="stat-label">
-              <Layers className="ic ic-sm" />
-              当前活跃索引
-            </div>
-            <div className="stat-val">
-              {activeRev ? `r${activeRev}` : '—'}
-              <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted-fg)', marginLeft: 6 }}>
-                {activeRev ? '已激活' : '等待首个索引'}
-              </span>
-            </div>
-            <div className="stat-hint">
-              {cfg?.config_revision ? `配置代次 v${cfg.config_revision}` : '默认初始配置'}
-            </div>
-          </div>
-
-          <div className="stat-strip-item">
-            <div className="stat-label">
-              <CheckCircle2 className="ic ic-sm" />
-              可查询覆盖率
-            </div>
-            <div className="stat-val">
-              {queryableCount}
-              <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted-fg)', marginLeft: 4 }}>
-                / {totalCount} 文档
-              </span>
-            </div>
-            <div className="stat-hint">
-              {totalCount > 0 ? `${Math.round((queryableCount / totalCount) * 100)}% 文档可参与 RAG 问答` : '暂无文档入库'}
-            </div>
-          </div>
-
-          <div className="stat-strip-item">
-            <div className="stat-label">
-              <Clock className="ic ic-sm" />
-              最近加工文档
-            </div>
-            <div className="stat-val truncate" style={{ fontSize: 15 }} title={latestDocTitle}>
-              {latestDocTitle}
-            </div>
-            <div className="stat-hint">
-              {latestDoc ? `更新于 ${latestDocTime}` : '暂无加工记录'}
-            </div>
-          </div>
-
-          <div className="stat-strip-item">
-            <div className="stat-label">
-              <AlertCircle className="ic ic-sm" style={{ color: failedCount > 0 ? 'var(--destructive)' : undefined }} />
-              失败待处理
-            </div>
-            <div className="stat-val" style={{ color: failedCount > 0 ? 'var(--destructive)' : 'var(--foreground)' }}>
-              {failedCount}
-              <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted-fg)', marginLeft: 4 }}>
-                份文档
-              </span>
-            </div>
-            <div className="stat-hint">
-              {failedCount > 0 ? '需在文档列表重跑失败流程' : '全部加工流转顺畅'}
-            </div>
-          </div>
-        </div>
-
-        <div className="overview-notice">
-          <Info className="ic ic-sm" style={{ color: 'var(--primary)', flexShrink: 0 }} />
-          <span>文档主链索引完成后即进入可查询状态；摘要、标签与知识图谱抽取属于异步富化，不阻塞问答检索。</span>
-        </div>
-      </section>
-
       {/* 当前配置卡片 */}
       <section className="config-section">
         <div className="config-section-head">
@@ -438,7 +363,7 @@ function OverviewTab({
               <SlidersHorizontal className="ic ic-sm" style={{ color: 'var(--primary)' }} />
               当前配置
             </h2>
-            <div className="sub">资源、解析、加工与图谱在同一页审阅；结构性变更可点击顶部「知识库配置」弹窗调整并走索引迁移。</div>
+            <div className="sub">资源绑定与索引合同一览；变更经顶部「知识库配置」调整，结构性变更走索引迁移。</div>
           </div>
         </div>
 
@@ -517,6 +442,7 @@ function OverviewTab({
                   {vectorStoreName ? (
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                       <span className="cfg-pill cfg-pill-blue">{vectorStoreName}</span>
+                      {vectorDim ? <span className="cfg-param-tag">{vectorDim} 维</span> : null}
                       <span className="cfg-param-tag">{primaryCollection?.collection_name || '已生效'}</span>
                     </div>
                   ) : (
@@ -528,10 +454,11 @@ function OverviewTab({
                 <span className="k">检索度量</span>
                 <span className="v">
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                    <span className="cfg-pill cfg-pill-cyan">{distanceMetric}</span>
+                    <span className="cfg-pill cfg-pill-cyan">{metricDisplay(distanceMetric)}</span>
                     <span className={`cfg-pill ${isHybrid ? 'cfg-pill-purple' : 'cfg-pill-blue'}`}>
                       {isHybrid ? '混合检索 (Hybrid)' : '向量检索 (Dense)'}
                     </span>
+                    {isParentChild ? <span className="cfg-pill cfg-pill-emerald">父子分块</span> : null}
                   </div>
                 </span>
               </div>
@@ -584,6 +511,20 @@ function OverviewTab({
                   )}
                 </span>
               </div>
+              {graphEnabled ? (
+                <div className="config-kv-row">
+                  <span className="k">图谱抽取 LLM</span>
+                  <span className="v">
+                    {graphExtractName ? (
+                      <span className="cfg-pill cfg-pill-fuchsia" title={graphExtractName}>
+                        <code>{graphExtractName}</code>
+                      </span>
+                    ) : (
+                      <span className="cfg-badge-muted">未绑定</span>
+                    )}
+                  </span>
+                </div>
+              ) : null}
             </div>
           </div>
 
@@ -601,7 +542,7 @@ function OverviewTab({
                 <span className="k">切块策略</span>
                 <span className="v">
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                    <span className="cfg-pill cfg-pill-amber">结构化长文 · {chunkStrategy}</span>
+                    <span className="cfg-pill cfg-pill-amber">{chunkStrategyLabel(chunkStrategy)}</span>
                     <span className="cfg-param-tag">{chunkSize} / {chunkOverlap}</span>
                   </div>
                 </span>
@@ -718,6 +659,11 @@ function DocumentsTab({
             <option key={f} value={f}>{f}</option>
           ))}
         </select>
+        <div style={{ marginLeft: 'auto', flexShrink: 0 }}>
+          <button type="button" className="btn primary" onClick={onUpload}>
+            <Upload className="ic ic-sm" /> 上传文档
+          </button>
+        </div>
       </div>
 
       <div className="card table-wrap">
@@ -770,7 +716,7 @@ function DocumentsTab({
                     ) : isFailed ? (
                       <span className="status fail">解析失败</span>
                     ) : (
-                      <span className="status">{d.query_state || '等待中'}</span>
+                      <span className="status">{queryStateLabel(d.query_state)}</span>
                     )}
                   </td>
                   <td>
@@ -1262,118 +1208,6 @@ function GraphTab({
 
   return (
     <div className="overview">
-      <div className="split" style={{ alignItems: 'flex-start' }}>
-        <div>
-          <h2>图谱构建</h2>
-          <p className="sub" style={{ marginTop: 4 }}>
-            基于已入库文档管理实体与语义关系抽取；可实时查看各文档的图谱构建状态、抽取流水与历史批次。
-          </p>
-        </div>
-        <div style={{ display: 'flex', gap: 10, flexShrink: 0 }}>
-          {isGraphEnabled ? (
-            <>
-              {onSwitchToExplore && (
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={onSwitchToExplore}
-                  title="探索当前知识库的知识图谱"
-                >
-                  <Network className="ic ic-sm" /> 探索图谱
-                </button>
-              )}
-              {failedDocs.length > 0 && (
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={start.isPending}
-                  onClick={handleRetryFailed}
-                  title="仅重跑最新批次中处理失败的文档"
-                >
-                  <RotateCw className="ic ic-sm" /> 重跑失败文档 ({failedDocs.length})
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn primary"
-                disabled={start.isPending}
-                onClick={onOpenBuildDialog}
-              >
-                <GitBranch className="ic ic-sm" /> 构建图谱
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="btn primary"
-              onClick={onManage}
-            >
-              <Settings2 className="ic ic-sm" /> 开启知识图谱
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* 顶部统计条 (统一采用 .overview-hero + .stat-strip 规范) */}
-      <div className="overview-hero">
-        <div className="stat-strip">
-          <div className="stat-strip-item">
-            <span className="stat-label">
-              <Network className="ic ic-xs" /> 图谱状态
-            </span>
-            <span className="stat-val" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              {isGraphEnabled ? (
-                <span className="status ok" style={{ fontSize: 13, padding: '2px 8px' }}>已启用</span>
-              ) : (
-                <span className="status" style={{ fontSize: 13, padding: '2px 8px' }}>未开启</span>
-              )}
-            </span>
-            <span className="stat-hint">{cfg?.graph?.store_type || 'GraphRAG 实体网络'}</span>
-          </div>
-
-          <div className="stat-strip-item">
-            <span className="stat-label">
-              <CheckCircle2 className="ic ic-xs" /> 已构建图谱文档
-            </span>
-            <span className="stat-val">{completedDocs.length} / {docs.length}</span>
-            <span className="stat-hint">
-              {docs.length > 0 ? `覆盖率 ${Math.round((completedDocs.length / docs.length) * 100)}%` : '暂无文档'}
-            </span>
-          </div>
-
-          <div className="stat-strip-item">
-            <span className="stat-label">
-              <Activity className="ic ic-xs" /> 抽取中 / 待重试
-            </span>
-            <span className="stat-val" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span>{runningDocs.length}</span>
-              <span style={{ fontSize: 13, fontWeight: 400, color: 'var(--muted-fg)' }}>/</span>
-              <span style={{ color: failedDocs.length > 0 ? 'var(--danger)' : 'inherit' }}>{failedDocs.length} 失败</span>
-            </span>
-            <span className="stat-hint">
-              {failedDocs.length > 0 ? '支持单篇重试或一键重跑' : '抽取状态正常'}
-            </span>
-          </div>
-
-          <div className="stat-strip-item">
-            <span className="stat-label">
-              <Layers className="ic ic-xs" /> 累计构建批次
-            </span>
-            <span className="stat-val">{builds.length}</span>
-            <span className="stat-hint">
-              {latestBuild ? `最近批次 #${latestBuild.id}` : '暂无批次历史'}
-            </span>
-          </div>
-        </div>
-
-        <div className="overview-notice">
-          <Info className="ic ic-sm" style={{ flexShrink: 0 }} />
-          <span>
-            知识图谱抽取与 RAG 向量检索双轨异步运行；无论单篇或全量图谱抽取是否完成，已有切片向量检索均正常对外提供服务。
-          </span>
-        </div>
-      </div>
-
       {/* 若未开启知识图谱，展示轻量引导横幅，不阻断文档列表展示 */}
       {!isGraphEnabled && (
         <div
@@ -1408,35 +1242,65 @@ function GraphTab({
         </div>
       )}
 
-      {/* 主体区域: 始终渲染文档图谱列表与分页 */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {/* 文档图谱状态列表 */}
-          <div className="filterbar" style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <ToolbarSearch
-              value={keyword}
-              onChange={setKeyword}
-              placeholder="按文档名称搜索"
-              width={260}
-            />
-            <select
-              className="select"
-              style={{ width: 160 }}
-              value={graphFilter}
-              onChange={(e) => setGraphFilter(e.target.value)}
+      {/* 主体区域: 始终渲染文档图谱列表与分页（布局对齐文档 Tab：筛选行 → 卡片 → 分页） */}
+      <div
+        className="filterbar"
+        style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}
+      >
+        <ToolbarSearch
+          value={keyword}
+          onChange={setKeyword}
+          placeholder="按文档名称搜索"
+          width={260}
+        />
+        <select
+          className="select"
+          style={{ width: 160 }}
+          value={graphFilter}
+          onChange={(e) => setGraphFilter(e.target.value)}
+        >
+          <option value="all">全部图谱状态 ({docs.length})</option>
+          <option value="completed">已构建图谱 ({completedDocs.length})</option>
+          <option value="running">抽取中 ({runningDocs.length})</option>
+          <option value="failed">抽取失败 ({failedDocs.length})</option>
+          <option value="not_requested">未构建 ({docs.length - completedDocs.length - runningDocs.length - failedDocs.length})</option>
+        </select>
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 10, flexShrink: 0, alignItems: 'center' }}>
+          {isGraphEnabled ? (
+            <>
+              {failedDocs.length > 0 && (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={start.isPending}
+                  onClick={handleRetryFailed}
+                  title="仅重跑最新批次中处理失败的文档"
+                >
+                  <RotateCw className="ic ic-sm" /> 重跑失败文档 ({failedDocs.length})
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn primary"
+                disabled={start.isPending}
+                onClick={onOpenBuildDialog}
+              >
+                <GitBranch className="ic ic-sm" /> 构建图谱
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="btn primary"
+              onClick={onManage}
             >
-              <option value="all">全部图谱状态 ({docs.length})</option>
-              <option value="completed">已构建图谱 ({completedDocs.length})</option>
-              <option value="running">抽取中 ({runningDocs.length})</option>
-              <option value="failed">抽取失败 ({failedDocs.length})</option>
-              <option value="not_requested">未构建 ({docs.length - completedDocs.length - runningDocs.length - failedDocs.length})</option>
-            </select>
-          </div>
+              <Settings2 className="ic ic-sm" /> 开启知识图谱
+            </button>
+          )}
+        </div>
+      </div>
 
           <div className="card table-wrap">
-            <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ fontWeight: 600, fontSize: 14 }}>文档图谱列表</div>
-              <span className="sub" style={{ fontSize: 12 }}>共 {docs.length} 篇文档 · {completedDocs.length} 篇已完成抽取</span>
-            </div>
             <table className="tbl">
               <thead>
                 <tr>
@@ -1504,7 +1368,7 @@ function GraphTab({
                         {d.query_state === 'queryable' ? (
                           <span className="status ok" style={{ fontSize: 11.5, padding: '2px 7px' }}>可检索</span>
                         ) : (
-                          <span className="status" style={{ fontSize: 11.5, padding: '2px 7px' }}>{d.query_state || '等待中'}</span>
+                          <span className="status" style={{ fontSize: 11.5, padding: '2px 7px' }}>{queryStateLabel(d.query_state)}</span>
                         )}
                       </td>
                       <td style={{ fontSize: 12, color: 'var(--muted-fg)' }}>
@@ -1677,15 +1541,11 @@ function GraphTab({
                       </td>
                       <td>
                         <span className={`status ${b.status === 'completed' ? 'ok' : b.status === 'running' ? 'info' : b.status === 'failed' ? 'danger' : ''}`}>
-                          {b.status === 'completed' ? '已完成' : b.status === 'running' ? '运行中' : b.status === 'failed' ? '失败' : b.status}
+                          {graphBuildStatusLabel(b.status)}
                         </span>
                       </td>
-                      <td>
-                        {b.scope === 'all_queryable' ? '全部可查询' : b.scope === 'failed_only' ? '仅重跑失败' : b.scope}
-                      </td>
-                      <td>
-                        {b.write_mode === 'merge' ? '增量合并' : '全量覆盖'}
-                      </td>
+                      <td>{graphScopeLabel(b.scope)}</td>
+                      <td>{graphWriteModeLabel(b.write_mode)}</td>
                       <td className="mono" style={{ fontSize: 12 }}>
                         {b.document_stats?.succeeded ?? 0} / {b.document_count ?? 0}
                         {b.document_stats?.failed ? (
@@ -1703,7 +1563,6 @@ function GraphTab({
               </table>
             </div>
           )}
-        </div>
     </div>
   )
 }
@@ -1722,18 +1581,60 @@ function IndexesTab({
   onOpenMigrationDialog: () => void
 }) {
   const revisionsQuery = useListKnowledgeBaseIndexRevisions(kbId)
-  const revisions = (revisionsQuery.data?.data ?? []) as Array<Record<string, any>>
+  const allRevisions = useMemo(
+    () => (revisionsQuery.data?.data ?? []) as Array<Record<string, any>>,
+    [revisionsQuery.data],
+  )
+
+  // 检索筛选：关键字匹配修订号/指纹，状态下拉匹配修订状态
+  const [keyword, setKeyword] = useState('')
+  const [stateFilter, setStateFilter] = useState('all')
+
+  const stateCounts = useMemo(() => {
+    const counts: Record<string, number> = {}
+    for (const r of allRevisions) counts[r.state] = (counts[r.state] ?? 0) + 1
+    return counts
+  }, [allRevisions])
+
+  const filteredRevisions = useMemo(
+    () =>
+      allRevisions.filter((r) => {
+        if (stateFilter !== 'all' && r.state !== stateFilter) return false
+        const kw = keyword.trim().toLowerCase()
+        if (kw) {
+          const haystack = `r${r.revision} ${String(r.compatibility_fingerprint || '')} v${r.config_revision ?? ''}`.toLowerCase()
+          if (!haystack.includes(kw)) return false
+        }
+        return true
+      }),
+    [allRevisions, stateFilter, keyword],
+  )
 
   return (
     <section>
-      <div className="split" style={{ marginBottom: 14 }}>
-        <div>
-          <h2>索引与迁移</h2>
-          <p className="sub">结构变更创建影子索引，验证后原子切换，旧索引保留到回滚窗口结束。</p>
+      <div className="filterbar" style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap', alignItems: 'center' }}>
+        <ToolbarSearch
+          value={keyword}
+          onChange={setKeyword}
+          placeholder="按修订号、指纹搜索"
+          width={260}
+        />
+        <select
+          className="select"
+          style={{ width: 170 }}
+          value={stateFilter}
+          onChange={(e) => setStateFilter(e.target.value)}
+        >
+          <option value="all">全部状态 ({allRevisions.length})</option>
+          {['active', 'provisioning', 'building', 'retiring', 'retired'].map((s) => (
+            <option key={s} value={s}>{revisionStateMeta(s).label} ({stateCounts[s] ?? 0})</option>
+          ))}
+        </select>
+        <div style={{ marginLeft: 'auto', flexShrink: 0 }}>
+          <button type="button" className="btn primary" onClick={onOpenMigrationDialog}>
+            创建迁移
+          </button>
         </div>
-        <button type="button" className="btn primary" onClick={onOpenMigrationDialog}>
-          创建迁移
-        </button>
       </div>
 
       <div className="card table-wrap">
@@ -1748,21 +1649,21 @@ function IndexesTab({
             </tr>
           </thead>
           <tbody>
-            {revisions.map((r) => {
+            {filteredRevisions.map((r) => {
               const isActive = r.state === 'active'
-              const isRetiring = r.state === 'retiring'
+              const stateMeta = revisionStateMeta(r.state)
 
               return (
                 <tr key={r.id}>
                   <td>
                     <b>r{r.revision}</b>
                     <div className="sub" style={{ fontSize: 11.5 }}>
-                      {isActive ? '当前 active' : isRetiring ? '旧索引' : '历史修订'}
+                      {isActive ? '当前生效版本' : r.state === 'retiring' ? '旧索引（待下线）' : '历史修订'}
                     </div>
                   </td>
                   <td>
-                    <span className={`status ${isActive ? 'ok' : isRetiring ? 'warn' : ''}`}>
-                      {r.state}
+                    <span className={`status ${stateMeta.tone}`}>
+                      {stateMeta.label}
                     </span>
                   </td>
                   <td>v{r.config_revision ?? '—'}</td>
@@ -1776,11 +1677,15 @@ function IndexesTab({
           </tbody>
         </table>
 
-        {revisions.length === 0 && (
+        {filteredRevisions.length === 0 && (
           <div style={{ padding: '40px 16px', textAlign: 'center' }}>
-            <div style={{ fontSize: 15, fontWeight: 600 }}>暂无索引修订记录</div>
+            <div style={{ fontSize: 15, fontWeight: 600 }}>
+              {allRevisions.length === 0 ? '暂无索引修订记录' : '未找到符合筛选条件的修订'}
+            </div>
             <p className="sub" style={{ marginTop: 6, fontSize: 13 }}>
-              保存知识库配置或首个文档入库后，系统将自动创建初始 Index Revision。
+              {allRevisions.length === 0
+                ? '保存知识库配置或首个文档入库后，系统将自动创建初始 Index Revision。'
+                : '请清除或调整搜索关键字与状态下拉选项。'}
             </p>
           </div>
         )}
@@ -1797,14 +1702,18 @@ function UploadDocumentModal({
   open,
   onClose,
   kbId,
+  cfg,
 }: {
   open: boolean
   onClose: () => void
   kbId: number
+  cfg: Record<string, any> | undefined
 }) {
   const [file, setFile] = useState<File | null>(null)
-  const [chunkSize, setChunkSize] = useState('800')
-  const [overlap, setOverlap] = useState('80')
+  const [dragOver, setDragOver] = useState(false)
+  const [chunkOpen, setChunkOpen] = useState(false)
+  const [chunkSize, setChunkSize] = useState('')
+  const [overlap, setOverlap] = useState('')
   const [summary, setSummary] = useState(true)
   const [tagging, setTagging] = useState(true)
   const [graphExtract, setGraphExtract] = useState(true)
@@ -1812,22 +1721,55 @@ function UploadDocumentModal({
   const upload = useUploadKnowledgeBaseDocument()
   const queryClient = useQueryClient()
 
+  // 继承配置展示（只读）：解析路由取 PDF 格式组绑定，切块取知识库默认
+  const pdfEngineId = (cfg?.parser_bindings ?? []).find((b: any) => b?.format_group === 'pdf')?.parsing_engine_id
+  const chunkStrategy = cfg?.processing?.chunk_strategy_code || 'simple'
+
+  // 切块覆写校验：就近提示（正整数；overlap < size）
+  const sizeNum = Number(chunkSize)
+  const overlapNum = Number(overlap)
+  const chunkErrors: string[] = []
+  if (chunkOpen && chunkSize !== '' && (!Number.isFinite(sizeNum) || sizeNum <= 0)) chunkErrors.push('块大小须为正整数')
+  if (chunkOpen && overlap !== '' && (!Number.isFinite(overlapNum) || overlapNum < 0)) chunkErrors.push('块重叠须为不小于 0 的整数')
+  if (chunkOpen && chunkErrors.length === 0 && chunkSize !== '' && overlap !== '' && overlapNum >= sizeNum) {
+    chunkErrors.push('块重叠须小于块大小')
+  }
+
   if (!open) return null
+
+  const handlePickFile = () => document.getElementById('kb-file-input')?.click()
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault()
+    setDragOver(false)
+    const dropped = e.dataTransfer.files?.[0]
+    if (dropped) setFile(dropped)
+  }
 
   const handleUpload = async () => {
     if (!file) {
       toast.error('请选择文件')
       return
     }
+    if (chunkErrors.length > 0) {
+      toast.error(chunkErrors[0])
+      return
+    }
     try {
       const form = new FormData()
       form.append('file', file)
-      const overrides: Record<string, any> = {
-        chunk: { chunk_size: Number(chunkSize), chunk_overlap: Number(overlap) },
-        disable_summary: !summary,
-        disable_graph: !graphExtract,
+      const overrides: Record<string, any> = {}
+      // 切块覆写：仅在展开并填写时提交（未填写的键沿用知识库默认）
+      if (chunkOpen && chunkSize !== '') {
+        overrides.chunk = { chunk_size: Math.trunc(sizeNum), ...(overlap !== '' ? { chunk_overlap: Math.trunc(overlapNum) } : {}) }
       }
-      form.append('overrides_json', JSON.stringify(overrides))
+      // 富化开关：与知识库默认的差量按 disable_* 提交
+      if (!summary) overrides.disable_summary = true
+      if (!tagging) overrides.disable_auto_tag = true
+      if (!graphExtract) overrides.disable_graph = true
+      if (Object.keys(overrides).length > 0) {
+        form.append('overrides_json', JSON.stringify(overrides))
+      }
       await upload.mutateAsync({ kbId, data: form } as never)
       toast.success('上传成功，文档已进入加工队列')
       void queryClient.invalidateQueries({ queryKey: ['/api/v1/knowledge-bases'] })
@@ -1837,125 +1779,221 @@ function UploadDocumentModal({
     }
   }
 
+  const fileExt = file ? String(file.name.split('.').pop() || '').toUpperCase().slice(0, 5) : ''
+
   return (
     <Sheet open onOpenChange={(v) => !v && onClose()}>
       <SheetContent
         side="right"
         aria-label="上传文档"
-        className="flex w-[min(720px,94vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(720px,94vw)]"
+        className="flex w-[min(560px,94vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(560px,94vw)]"
       >
         <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
+          <div
+            className="flex h-8 w-8 flex-none items-center justify-center rounded-lg"
+            style={{ background: 'color-mix(in oklab, var(--primary) 10%, var(--card))', color: 'var(--primary)' }}
+            aria-hidden="true"
+          >
+            <Upload className="h-4 w-4" />
+          </div>
           <div className="min-w-0 flex-1">
             <SheetTitle className="text-[15px] leading-snug">上传文档</SheetTitle>
             <p className="cell-sub" style={{ fontSize: 12, marginTop: 2 }}>
-              文档可覆写已绑定的解析与加工参数，但不能临时更换嵌入模型、向量库或命名空间。
+              解析与加工默认继承知识库配置，可按本文件覆写切块与富化。
             </p>
           </div>
         </SheetHeader>
 
-        <div className="drawer-b flex-1 overflow-y-auto p-[18px]">
-          {/* 上传拖放框 */}
+        <div className="drawer-b flex flex-col gap-4 overflow-y-auto p-[18px]">
+          {/* ① 选择文件：拖放 / 点击均可，键盘经隐藏 input 可达 */}
           <div
-            className="dropzone"
-            onClick={() => document.getElementById('kb-file-input')?.click()}
+            role="button"
+            tabIndex={0}
+            aria-label={file ? `已选择文件 ${file.name}，点击更换` : '点击选择文件或拖入文件'}
+            onClick={handlePickFile}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                handlePickFile()
+              }
+            }}
+            onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={handleDrop}
+            className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-6 py-8 text-center transition-colors"
+            style={{
+              borderColor: dragOver ? 'var(--primary)' : 'var(--border)',
+              background: dragOver
+                ? 'color-mix(in oklab, var(--primary) 8%, var(--card))'
+                : 'color-mix(in oklab, var(--muted) 30%, var(--card))',
+            }}
           >
             <input
               id="kb-file-input"
               type="file"
-              style={{ display: 'none' }}
+              className="sr-only"
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             />
-            <b>{file ? file.name : '点击选择文件，或拖入文件'}</b>
-            <div className="sub" style={{ fontSize: 12 }}>
-              支持 PDF、Office、Markdown、文本、CSV、JSON/JSONL · 单文件最大 100 MB
+            {file ? (
+              <div className="flex w-full items-center gap-3" onClick={(e) => e.stopPropagation()}>
+                <span
+                  className="flex h-9 w-11 flex-none items-center justify-center rounded-md text-[11px] font-bold"
+                  style={{ background: 'color-mix(in oklab, var(--primary) 12%, var(--card))', color: 'var(--primary)' }}
+                  aria-hidden="true"
+                >
+                  {fileExt || 'FILE'}
+                </span>
+                <div className="min-w-0 flex-1 text-left">
+                  <div className="truncate text-[13px] font-semibold" title={file.name}>{file.name}</div>
+                  <div className="text-xs" style={{ color: 'var(--muted-fg)' }}>
+                    {file.size > 1024 * 1024 ? `${(file.size / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(file.size / 1024))} KB`}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={(e) => { e.stopPropagation(); setFile(null) }}
+                >
+                  移除
+                </button>
+              </div>
+            ) : (
+              <>
+                <Upload className="h-5 w-5" style={{ color: 'var(--primary)' }} aria-hidden="true" />
+                <div className="text-[13px] font-semibold">点击选择文件，或拖入文件</div>
+                <div className="text-xs" style={{ color: 'var(--muted-fg)' }}>
+                  支持 PDF、Office、Markdown、文本、CSV、JSON/JSONL · 单文件最大 100 MB
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* ② 继承配置（只读）：修改入口在「知识库配置」 */}
+          <div className="rounded-xl border border-border px-4 py-2" style={{ background: 'color-mix(in oklab, var(--muted) 22%, var(--card))' }}>
+            <div className="kb-setting-row" style={{ borderBottom: 'none', padding: '9px 0' }}>
+              <div className="kb-setting-info">
+                <b style={{ fontSize: 12.5 }}>解析路由 · PDF</b>
+                <p>继承自知识库配置</p>
+              </div>
+              <div className="kb-setting-control">
+                <code style={{ fontSize: 12 }}>{pdfEngineId ? `解析引擎 #${pdfEngineId}` : '内置默认解析器'}</code>
+              </div>
+            </div>
+            <div className="kb-setting-row" style={{ borderBottom: 'none', padding: '9px 0' }}>
+              <div className="kb-setting-info">
+                <b style={{ fontSize: 12.5 }}>切块策略</b>
+                <p>可在下方按本文件覆写参数</p>
+              </div>
+              <div className="kb-setting-control">
+                <code style={{ fontSize: 12 }}>{chunkStrategyLabel(chunkStrategy)}</code>
+              </div>
             </div>
           </div>
 
-          {/* 解析配置 */}
-          <details className="sec" open>
-            <summary>
-              <FileSearch className="ic ic-sm" style={{ color: 'var(--primary)' }} aria-hidden />
-              <span className="sec-title">解析配置</span>
-              <span className="cnt">继承 KB 默认</span>
-            </summary>
-            <div className="sec-b">
-              <div className="form-2col">
-                <div>
-                  <label className="label">PDF 解析器</label>
-                  <select className="select" defaultValue="pymupdf_loader">
-                    <option value="pymupdf_loader">PyMuPDF（内置默认）</option>
-                    <option value="unstructured_pdf_loader">Unstructured PDF（内置）</option>
-                    <option value="pymupdf4llm_loader">PyMuPDF4LLM（内置）</option>
-                  </select>
+          {/* ③ 切块覆写（渐进披露：默认收起） */}
+          <div className="rounded-xl border border-border">
+            <button
+              type="button"
+              className="flex w-full items-center gap-2 px-4 py-3 text-left"
+              aria-expanded={chunkOpen}
+              onClick={() => setChunkOpen((v) => !v)}
+            >
+              <Scissors className="ic ic-sm" style={{ color: 'var(--primary)' }} aria-hidden="true" />
+              <span className="flex-1 text-[13px] font-semibold">切块覆写</span>
+              <span className="text-xs" style={{ color: 'var(--muted-fg)' }}>
+                {chunkOpen ? '收起' : '可选 · 覆写块大小与重叠'}
+              </span>
+            </button>
+            {chunkOpen ? (
+              <div className="border-t border-border px-4 py-3">
+                <div className="form-grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div className="field">
+                    <label className="label" htmlFor="kb-chunk-size">块大小（字符）</label>
+                    <input
+                      id="kb-chunk-size"
+                      className="input"
+                      type="number"
+                      min={1}
+                      placeholder={`${cfg?.processing?.chunk_params?.chunk_size ?? 800}`}
+                      value={chunkSize}
+                      onChange={(e) => setChunkSize(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label className="label" htmlFor="kb-chunk-overlap">块重叠（字符）</label>
+                    <input
+                      id="kb-chunk-overlap"
+                      className="input"
+                      type="number"
+                      min={0}
+                      placeholder={`${cfg?.processing?.chunk_params?.chunk_overlap ?? 80}`}
+                      value={overlap}
+                      onChange={(e) => setOverlap(e.target.value)}
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="label">表格处理</label>
-                  <select className="select" defaultValue="default">
-                    <option value="default">Unstructured Excel · 首行表头</option>
-                    <option value="sheets">每个 sheet 单独处理</option>
-                  </select>
-                </div>
+                {chunkErrors.length > 0 ? (
+                  <div className="mt-2 text-xs" style={{ color: 'var(--destructive)' }} role="alert">
+                    {chunkErrors[0]}
+                  </div>
+                ) : (
+                  <p className="mt-2 text-xs" style={{ color: 'var(--muted-fg)' }}>
+                    留空则沿用知识库默认（{cfg?.processing?.chunk_params?.chunk_size ?? 800} / {cfg?.processing?.chunk_params?.chunk_overlap ?? 80}）。
+                  </p>
+                )}
               </div>
-            </div>
-          </details>
+            ) : null}
+          </div>
 
-          {/* 切块覆写 */}
-          <details className="sec">
-            <summary>
-              <Scissors className="ic ic-sm" style={{ color: 'var(--primary)' }} aria-hidden />
-              <span className="sec-title">切块覆写</span>
-              <span className="cnt">可选覆写 size / overlap</span>
-            </summary>
-            <div className="sec-b">
-              <div className="form-2col">
-                <div>
-                  <label className="label">Chunk size</label>
-                  <input className="input" value={chunkSize} onChange={(e) => setChunkSize(e.target.value)} />
-                </div>
-                <div>
-                  <label className="label">Overlap</label>
-                  <input className="input" value={overlap} onChange={(e) => setOverlap(e.target.value)} />
-                </div>
-              </div>
+          {/* ④ 富化覆写：异步执行，不阻塞可查询 */}
+          <div className="rounded-xl border border-border px-4 py-3">
+            <div className="mb-2 flex items-center gap-2">
+              <Sparkles className="ic ic-sm" style={{ color: 'var(--primary)' }} aria-hidden="true" />
+              <span className="text-[13px] font-semibold">富化覆写</span>
+              <span className="text-xs" style={{ color: 'var(--muted-fg)' }}>异步 · 不阻塞可查询</span>
             </div>
-          </details>
-
-          {/* 富化覆写 */}
-          <details className="sec">
-            <summary>
-              <Sparkles className="ic ic-sm" style={{ color: 'var(--primary)' }} aria-hidden />
-              <span className="sec-title">富化覆写</span>
-              <span className="cnt">异步 · 不阻塞可查询</span>
-            </summary>
-            <div className="sec-b" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+            <div className="flex flex-col gap-1.5">
+              <label className="flex cursor-pointer items-center gap-2.5 text-[13px]">
                 <input type="checkbox" checked={summary} onChange={(e) => setSummary(e.target.checked)} />
-                本文件生成摘要
+                生成本文档摘要
               </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+              <label className="flex cursor-pointer items-center gap-2.5 text-[13px]">
                 <input type="checkbox" checked={tagging} onChange={(e) => setTagging(e.target.checked)} />
-                本文件自动标签
+                生成本文档自动标签
               </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
-                <input type="checkbox" checked={graphExtract} onChange={(e) => setGraphExtract(e.target.checked)} />
-                本文件进行图谱抽取
+              <label className="flex cursor-pointer items-center gap-2.5 text-[13px]">
+                <input
+                  type="checkbox"
+                  checked={graphExtract && !!cfg?.graph?.enabled}
+                  disabled={!cfg?.graph?.enabled}
+                  onChange={(e) => setGraphExtract(e.target.checked)}
+                />
+                进行图谱抽取
+                {!cfg?.graph?.enabled ? (
+                  <span className="text-xs" style={{ color: 'var(--muted-fg)' }}>（知识库未开启图谱）</span>
+                ) : null}
               </label>
             </div>
-          </details>
+          </div>
         </div>
 
-        <div className="drawer-f mt-auto flex justify-end gap-2 border-t border-border px-[18px] py-3">
-          <button type="button" className="btn" onClick={onClose}>
-            取消
-          </button>
-          <button
-            type="button"
-            className="btn primary"
-            disabled={!file || upload.isPending}
-            onClick={() => void handleUpload()}
-          >
-            开始上传与加工
-          </button>
+        <div className="drawer-f mt-auto flex items-center justify-between border-t border-border px-[18px] py-3">
+          <span className="text-xs" style={{ color: 'var(--muted-fg)' }}>
+            {file ? `已选择 1 个文件` : '尚未选择文件'}
+          </span>
+          <div className="flex gap-2">
+            <button type="button" className="btn" onClick={onClose}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn primary"
+              disabled={!file || upload.isPending}
+              onClick={() => void handleUpload()}
+            >
+              {upload.isPending ? '上传中…' : '开始上传与加工'}
+            </button>
+          </div>
         </div>
       </SheetContent>
     </Sheet>
@@ -1977,8 +2015,8 @@ function GraphBuildModal({
 }) {
   const start = useStartKnowledgeBaseGraphBuild()
   const queryClient = useQueryClient()
-  const [scope, setScope] = useState<'all_queryable' | 'changed_only' | 'failed_only'>('all_queryable')
-  const [writeMode, setWriteMode] = useState<'merge' | 'overwrite'>('merge')
+  const [scope, setScope] = useState<'all_queryable' | 'changed_since_last' | 'failed_only'>('all_queryable')
+  const [writeMode, setWriteMode] = useState<'merge' | 'rebuild_namespace'>('merge')
 
   if (!open) return null
 
@@ -2012,17 +2050,18 @@ function GraphBuildModal({
         <div className="drawer-b flex-1 overflow-y-auto p-[18px]">
           <div className="field">
             <label className="label">构建范围</label>
-            <select className="select" value={scope} onChange={(e) => setScope(e.target.value as any)}>
+            <select className="select" value={scope} onChange={(e) => setScope(e.target.value as typeof scope)}>
               <option value="all_queryable">全部可查询文档</option>
+              <option value="changed_since_last">仅自上次构建后变更的文档</option>
               <option value="failed_only">仅重跑失败文档</option>
             </select>
           </div>
 
           <div className="field">
             <label className="label">写入方式</label>
-            <select className="select" value={writeMode} onChange={(e) => setWriteMode(e.target.value as any)}>
+            <select className="select" value={writeMode} onChange={(e) => setWriteMode(e.target.value as typeof writeMode)}>
               <option value="merge">合并节点与关系（推荐）</option>
-              <option value="overwrite">清空当前知识库命名空间后重建</option>
+              <option value="rebuild_namespace">清空当前知识库命名空间后重建</option>
             </select>
           </div>
 

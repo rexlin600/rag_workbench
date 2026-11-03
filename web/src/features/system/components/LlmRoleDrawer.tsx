@@ -8,7 +8,7 @@ import type {
   LlmTaskView,
   PromptView,
 } from '@/api/generated/model'
-import { Bot, Info, KeyRound, Play, PlugZap, SlidersHorizontal, SquareStack } from 'lucide-react'
+import { Bot, Info, KeyRound, Play, PlugZap, SlidersHorizontal } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   Sheet,
@@ -22,6 +22,7 @@ import {
   TASK_TYPE_CATALOG,
   bindingFromTask,
   defaultTaskDescription,
+  defaultTaskParams,
   taskTypeMeta,
 } from '@/features/system/llmRoles'
 import type { TaskPayload } from '@/features/system/llmRoles'
@@ -59,7 +60,7 @@ export function LlmTaskDrawer({
   onClose,
   onSubmit,
 }: {
-  /** create = 新增任务类型（key 可输入）；edit = 编辑既有任务（key 只读） */
+  /** create = 新增内建任务配置（同类型仅一条，已配置类型禁选）；edit = 编辑既有任务（类型只读） */
   mode: 'create' | 'edit'
   task: LlmTaskView | null
   /** create 预填类型（未配置内建类型点「配置」时带入） */
@@ -74,15 +75,7 @@ export function LlmTaskDrawer({
   onSubmit: (payload: TaskPayload) => void
 }) {
   const editType = task?.task_type ?? ''
-  const initialChoice = initialType
-    ? TASK_TYPE_CATALOG.some((m) => m.taskType === initialType)
-      ? initialType
-      : '__custom__'
-    : ''
   const meta = taskTypeMeta(mode === 'edit' ? editType : initialType)
-  const [typeChoice, setTypeChoice] = useState(
-    mode === 'edit' ? 'built-in' : initialChoice,
-  )
   const [taskType, setTaskType] = useState(mode === 'edit' ? editType : initialType)
   const [name, setName] = useState(
     mode === 'edit' ? (task?.name ?? '') : taskTypeMeta(initialType)?.label ?? initialType,
@@ -106,6 +99,15 @@ export function LlmTaskDrawer({
 
   const testMutation = useTestLlmConfigConnection()
 
+  /** 参数空位预填默认值：force=true 无视已有值整体重置（新建打开时），否则只补空字段 */
+  const fillParamDefaults = (typeKey: string, force = false) => {
+    const df = defaultTaskParams(typeKey)
+    setTemperature((prev) => (force || prev === '' ? String(df.temperature) : prev))
+    setMaxTokens((prev) => (force || prev === '' ? String(df.max_tokens) : prev))
+    setTimeoutSec((prev) => (force || prev === '' ? String(df.timeout) : prev))
+    setRetry((prev) => (force || prev === '' ? String(df.max_retries) : prev))
+  }
+
   // 打开时以当前绑定回填（read-modify-write 的「读」侧）
   useEffect(() => {
     if (!open) return
@@ -115,15 +117,10 @@ export function LlmTaskDrawer({
       setDescription(task.description ?? '')
       setEnabled(task.enabled !== false)
     } else {
-      const choice = initialType
-        ? TASK_TYPE_CATALOG.some((m) => m.taskType === initialType)
-          ? initialType
-          : '__custom__'
-        : ''
-      setTypeChoice(choice)
-      setTaskType(choice === '__custom__' ? '' : initialType)
-      setName(choice === '__custom__' ? '' : (taskTypeMeta(initialType)?.label ?? initialType))
-      setDescription(choice === '__custom__' ? '' : defaultTaskDescription(initialType))
+      // 新建：类型收敛为内建三类（不支持自定义 key），选定类型即带出默认名称 / 描述
+      setTaskType(initialType)
+      setName(taskTypeMeta(initialType)?.label ?? initialType)
+      setDescription(defaultTaskDescription(initialType))
       setEnabled(true)
     }
     setLlmId(
@@ -141,6 +138,7 @@ export function LlmTaskDrawer({
     setMaxTokens(typeof p.max_tokens === 'number' ? String(p.max_tokens) : '')
     setTimeoutSec(typeof p.timeout === 'number' ? String(p.timeout) : '')
     setRetry(typeof p.max_retries === 'number' ? String(p.max_retries) : '')
+    if (mode === 'create' && initialType) fillParamDefaults(initialType, true)
     setErrors({})
     setTestResult(null)
     setCredentialChoice('')
@@ -203,12 +201,11 @@ export function LlmTaskDrawer({
 
   const onSaveClick = () => {
     const payload = buildPayload()
-    // 校验：类型规范与占用（仅创建）、LLM 与提示词成对绑定（ai_llm_tasks 两列均必填）
+    // 校验：类型必选且未被占用（前端去重；后端 409 兜底）、LLM 与提示词成对绑定（ai_llm_tasks 两列均必填）
     const nextErrors: { type?: string; llm?: string; prompt?: string } = {}
     if (mode === 'create') {
-      if (!/^[a-z][a-z0-9_]{0,31}$/.test(payload.taskType)) {
-        nextErrors.type = '小写字母开头，仅含小写字母 / 数字 / 下划线'
-      } else if (occupiedTypes.includes(payload.taskType)) {
+      if (!payload.taskType) nextErrors.type = '请选择任务类型'
+      else if (occupiedTypes.includes(payload.taskType)) {
         nextErrors.type = '该任务类型已有配置，请编辑既有任务'
       }
     }
@@ -274,59 +271,36 @@ export function LlmTaskDrawer({
                 任务类型<span className="req">*</span>
               </label>
               {mode === 'create' ? (
-                <>
-                  <select
-                    className="select"
-                    id="task-type-select"
-                    value={typeChoice}
-                    onChange={(e) => {
-                      const v = e.target.value
-                      if (v === '') return
-                      setTypeChoice(v)
-                      if (v === '__custom__') {
-                        // 自定义：类型 key 待填，名称 / 描述清空由用户填写
-                        setTaskType('')
-                        setName('')
-                        setDescription('')
-                      } else {
-                        // 内建类型：自动带出 key / 名称 / 默认描述
-                        setTaskType(v)
-                        setName(taskTypeMeta(v)?.label ?? v)
-                        setDescription(defaultTaskDescription(v))
-                      }
-                      setErrors((er) => ({ ...er, type: undefined }))
-                    }}
-                  >
-                    <option value="" disabled>选择任务类型…</option>
-                    {TASK_TYPE_CATALOG.map((m) => (
-                      <option key={m.taskType} value={m.taskType}>{m.label}（{m.taskType}）</option>
-                    ))}
-                    <option value="__custom__">自定义类型…</option>
-                  </select>
-                  {typeChoice === '__custom__' ? (
-                    <>
-                      <label className="label" htmlFor="task-key" style={{ marginTop: 8, display: 'block' }}>
-                        自定义类型 key<span className="req">*</span>
-                      </label>
-                      <input
-                        className="input mono"
-                        style={{ marginTop: 4 }}
-                        id="task-key"
-                        value={taskType}
-                        placeholder="自定义类型 key（小写字母开头）"
-                        onChange={(e) => {
-                          setTaskType(e.target.value)
-                          setErrors((er) => ({ ...er, type: undefined }))
-                        }}
-                      />
-                    </>
-                  ) : null}
-                </>
+                <select
+                  className="select"
+                  id="task-type-select"
+                  value={taskType}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    if (!v) return
+                    // 内建类型：自动带出 key / 名称 / 默认描述，并补齐参数默认值
+                    setTaskType(v)
+                    setName(taskTypeMeta(v)?.label ?? v)
+                    setDescription(defaultTaskDescription(v))
+                    fillParamDefaults(v)
+                    setErrors((er) => ({ ...er, type: undefined }))
+                  }}
+                >
+                  <option value="" disabled>选择任务类型…</option>
+                  {TASK_TYPE_CATALOG.map((m) => {
+                    const occupied = occupiedTypes.includes(m.taskType)
+                    return (
+                      <option key={m.taskType} value={m.taskType} disabled={occupied}>
+                        {m.label}（{m.taskType}）{occupied ? ' · 已配置' : ''}
+                      </option>
+                    )
+                  })}
+                </select>
               ) : (
                 <input className="input mono" id="task-type-select" value={editType} disabled style={{ opacity: 0.65 }} />
               )}
               {errors.type ? <span className="err-msg">{errors.type}</span> : (
-                <span className="help h-ic h-key"><KeyRound aria-hidden />同一类型仅一条配置；内建类型自动带默认名称与描述</span>
+                <span className="help h-ic h-key"><KeyRound aria-hidden />同一类型仅一条配置；已配置的类型置灰不可选</span>
               )}
             </div>
             <div className="field">
@@ -354,7 +328,10 @@ export function LlmTaskDrawer({
                 invalid={!!errors.llm}
                 value={llmId || NONE_LLM}
                 onValueChange={(value) => {
-                  setLlmId(value === NONE_LLM ? '' : value)
+                  const next = value === NONE_LLM ? '' : value
+                  setLlmId(next)
+                  // 新建：首次选定 LLM 绑定后，参数空位预填默认值（不覆盖已输入项）
+                  if (mode === 'create' && next && !llmId && taskType) fillParamDefaults(taskType)
                   setErrors((er) => ({ ...er, llm: undefined }))
                 }}
                 options={[
@@ -398,7 +375,7 @@ export function LlmTaskDrawer({
                 <span className="help">
                   {meta?.promptType != null
                     ? `推荐类型 ${meta.promptType}（${meta.promptTypeName}）· `
-                    : '自定义任务：不限制模板类型 · '}
+                    : '历史自定义类型：不限制模板类型 · '}
                   <Link to="/models/prompts" className="nowrap">
                     前往模板库
                   </Link>

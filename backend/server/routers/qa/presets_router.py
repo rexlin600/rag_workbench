@@ -83,7 +83,11 @@ async def update_preset(
     response_model=Preset,
     operation_id="patchPreset",
     summary="部分更新问答预设",
-    description="is_current=true 表示设为默认预设；原默认项在同一事务内自动回退。",
+    description=(
+        "enabled=true 表示设为唯一启用预设：其余预设同一事务内自动停用并回退当前项，"
+        "知识问答使用该启用预设的配置；enabled=false 停用本预设（问答回落系统默认）。"
+        "is_current=true 表示设为默认预设；原默认项在同一事务内自动回退。"
+    ),
     responses={**_404, **_422},
 )
 async def patch_preset(

@@ -8,7 +8,7 @@ import { apiErrorMessage } from '@/lib/apiError'
 import { cn } from '@/lib/utils'
 import { PipelinePager } from '@/features/pipeline/components/PipelinePager'
 import { KBSettingsDialog } from '@/features/pipeline/components/KBSettingsDialog'
-import { KbConstellation } from '@/features/pipeline/components/KbConstellation'
+import { KbCover } from '@/features/pipeline/components/KbCover'
 import { KnowledgeBaseLightCreateDialog } from '@/features/pipeline/components/KnowledgeBaseRuntime'
 import '@/features/pipeline/pipeline.css'
 
@@ -193,7 +193,7 @@ function LogicalKnowledgeBaseSection() {
             <div className="card-b">
               <div className="spread">
                 <div className="kb-thumb">
-                  <KbConstellation seed={kb.id} />
+                  <KbCover seed={kb.id} name={kb.name} width={120} height={72} radius={10} />
                 </div>
                 <div className="kb-head-main">
                   <h3 className="truncate">{kb.name}</h3>

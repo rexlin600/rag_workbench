@@ -557,8 +557,15 @@ class KBDagOrchestrator:
         if cfg is None or cfg.embedding_config_id is None:
             raise RuntimeError("知识库缺少嵌入配置")
         row = self.session.get(EmbeddingConfig, cfg.embedding_config_id)
-        dims = row.dimensions or []
-        dimension = max(dims) if isinstance(dims, list) and dims else None
+        from foundation.domains.pipeline.services.kb_direct_config_service import (
+            embedding_default_dimension,
+            embedding_supported_dimensions,
+        )
+
+        supported = embedding_supported_dimensions(row)
+        # 维度与懒建 Collection 口径一致：配置显式选择的档位优先，缺省取模型默认维度
+        chosen = ((cfg.model_binding_extras or {}).get("embedding") or {}).get("dimension")
+        dimension = int(chosen) if chosen in supported else embedding_default_dimension(row)
         return {
             "provider": row.provider,
             "model_name": row.model_name,

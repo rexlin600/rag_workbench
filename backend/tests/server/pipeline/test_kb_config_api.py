@@ -101,6 +101,13 @@ def _payload(r: dict, **over) -> dict:
 
 async def test_config_options_lists_enabled_and_narrows_metrics(client, session):
     r = await _seed(session)
+    # 模型默认参数（新增模型表单写入 model_config_extra.dimensions=1024）：
+    # options 的 dimension 应取默认档位 1024 而非最大档位
+    r["embed"].model_config_extra = {"dimensions": 1024}
+    r["embed_alt"].model_config_extra = {"dimensions": 1024}
+    session.add_all([r["embed"], r["embed_alt"]])
+    await session.flush()
+
     resp = await client.get("/knowledge-bases/config-options")
     assert resp.status_code == 200, resp.text
     body = resp.json()
@@ -108,10 +115,71 @@ async def test_config_options_lists_enabled_and_narrows_metrics(client, session)
     milvus_entry = next(v for v in body["vector_databases"] if v["id"] == r["milvus"].id)
     assert milvus_entry["allowed_metrics"] == ["COSINE", "IP", "L2"]
     dv_entry = next(v for v in body["vector_databases"] if v["id"] == r["dashvector"].id)
-    assert dv_entry["allowed_metrics"] == ["COSINE", "IP"]
-    assert dv_entry["hybrid_native"] is False and milvus_entry["hybrid_native"] is True
+    # DashVector 三档齐备：COSINE=cosine、IP=dotproduct（唯一稀疏检索度量）、L2=euclidean
+    assert dv_entry["allowed_metrics"] == ["COSINE", "IP", "L2"]
+    # DashVector 引擎适配层已实现原生混合检索（sparse_vector + dotproduct）
+    assert dv_entry["hybrid_native"] is True
+    assert dv_entry["hybrid_metric"] == "IP"
+    # schema-free：父子分块字段可写；展示名优先管理页填写
+    assert dv_entry["parent_child"] is True
+    assert dv_entry["vector_db_display_name"] == "dv"
+    assert milvus_entry["hybrid_native"] is True
+    # 嵌入模型下发可选维度档位（单档模型为空列表）；dimension = 默认参数档位
+    embed_entry = next(e for e in body["embedding_models"] if e["id"] == r["embed"].id)
+    assert embed_entry["dimensions"] == []
+    assert embed_entry["dimension"] == 1024
     assert body["chunk_strategies"][0] == "simple" and "record" in body["chunk_strategies"]
     assert set(body["format_groups"]) >= {"pdf", "word", "spreadsheet"}
+
+
+async def test_config_options_default_dimension_prefers_model_extra(client, session):
+    """多档模型：默认维度取 model_config_extra.dimensions（表单默认参数），非最大档位。"""
+    r = await _seed(session)
+    r["embed"].dimensions = [2048, 1536, 1024, 768]
+    r["embed"].model_config_extra = {"dimensions": 1024}
+    session.add(r["embed"])
+    await session.flush()
+
+    body = (await client.get("/knowledge-bases/config-options")).json()
+    embed_entry = next(e for e in body["embedding_models"] if e["id"] == r["embed"].id)
+    assert embed_entry["dimension"] == 1024
+    assert embed_entry["dimensions"] == [2048, 1536, 1024, 768]
+
+    # 未配置默认参数的旧数据：回落最大档位
+    r["embed_alt"].dimensions = [2048, 1024]
+    session.add(r["embed_alt"])
+    await session.flush()
+    body = (await client.get("/knowledge-bases/config-options")).json()
+    alt_entry = next(e for e in body["embedding_models"] if e["id"] == r["embed_alt"].id)
+    assert alt_entry["dimension"] == 2048
+
+
+async def test_embedding_dimension_selectable_and_validated(client, session):
+    """嵌入维度：非法档位 422 字段级错误；合法档位进入配置合同回填。"""
+    r = await _seed(session)
+    resp = await client.post(
+        "/knowledge-bases/direct",
+        json=_payload(
+            r,
+            model_bindings=[{"role": "embedding", "config_id": r["embed"].id, "dimension": 999}],
+        ),
+    )
+    assert resp.status_code == 422, resp.text
+    fields = {e["field"] for e in (resp.json().get("detail") or {}).get("errors", [])}
+    assert "model_bindings.embedding.dimension" in fields
+
+    kb_id = (
+        await client.post(
+            "/knowledge-bases/direct",
+            json=_payload(
+                r,
+                model_bindings=[{"role": "embedding", "config_id": r["embed"].id, "dimension": 1024}],
+            ),
+        )
+    ).json()["knowledge_base_id"]
+    cfg = (await client.get(f"/knowledge-bases/{kb_id}/config")).json()
+    embed_binding = next(b for b in cfg["model_bindings"] if b["role"] == "embedding")
+    assert embed_binding["dimension"] == 1024
 
 
 async def test_create_direct_and_get_config_roundtrip(client, session):
@@ -144,7 +212,8 @@ async def test_create_direct_validation_422_field_errors(client, session):
     detail = body.get("detail") or {}
     fields = {e["field"] for e in detail.get("errors", [])}
     assert "model_bindings.embedding" in fields
-    assert "index.distance_metric" in fields
+    # L2（euclidean）已对 DashVector 合法：不再产生度量字段错误
+    assert "index.distance_metric" not in fields
 
 
 async def test_update_config_409_migration_required(client, session):

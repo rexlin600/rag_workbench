@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useQueries } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Copy, MoreHorizontal, Moon, Plus, SlidersHorizontal, Sparkles, Star, Target, Trash2, Wrench, Zap } from 'lucide-react'
+import { ArrowDownUp, Copy, Layers, MoreHorizontal, Moon, Plus, Route, SlidersHorizontal, Sparkles, Target, Trash2, Wrench } from 'lucide-react'
 import type { Preset } from '@/api/generated/model'
 import {
   getListPresetsQueryKey,
@@ -22,8 +22,9 @@ import {
   type KbOption,
   type PresetFormValues,
 } from '../components/PresetDrawer'
+import '@/features/system/styles.css'
 
-const CARD_ICONS = [Sparkles, Zap, Target, Wrench, SlidersHorizontal]
+const CARD_ICONS = [Sparkles, Target, Wrench, SlidersHorizontal, Layers]
 
 /**
  * 系统预设判定（契约 R2：出参 is_system=true 不可编辑/删除，PUT/PATCH/DELETE → 409
@@ -181,21 +182,16 @@ export function Component() {
     )
   }
 
-  const setCurrent = (p: Preset) => {
-    patchPreset.mutate(
-      { id: p.id, data: { is_current: true } },
-      { onSuccess: () => {
-        toast.success(`已设为当前预设：${p.name}`)
-        invalidate()
-      } },
-    )
-  }
-
+  /** 唯一启用开关：启用即接管问答生效位（后端同事务停用其余预设），停用则问答回落系统默认 */
   const toggleEnabled = (p: Preset, enabled: boolean) => {
     patchPreset.mutate(
       { id: p.id, data: { enabled } },
       { onSuccess: () => {
-        toast.success(`${p.name} 已${enabled ? '启用' : '停用'}`)
+        toast.success(
+          enabled
+            ? `已启用：${p.name} · 其余预设已停用，知识问答将使用该配置`
+            : `已停用：${p.name} · 知识问答将使用系统默认配置`,
+        )
         invalidate()
       } },
     )
@@ -217,6 +213,7 @@ export function Component() {
   }
 
   const enabledCount = presets.filter((p) => p.enabled).length
+  const activePreset = presets.find((p) => p.enabled)
 
   return (
     <div className="app-page">
@@ -240,7 +237,12 @@ export function Component() {
       <main className="content">
         <div className="toolbar">
           <span className="muted" style={{ fontSize: 12.5 }}>
-            共 <b className="num">{presets.length}</b> 个预设 · <b className="num">{enabledCount}</b> 个启用
+            共 <b className="num">{presets.length}</b> 个预设 · 全局仅一个启用 ·{' '}
+            {activePreset ? (
+              <>问答生效：<b style={{ color: 'var(--foreground)' }}>{activePreset.name}</b></>
+            ) : (
+              <>未启用任何预设，知识问答使用系统默认配置</>
+            )}
           </span>
           <span className="spacer" />
         </div>
@@ -258,48 +260,39 @@ export function Component() {
             <p>预设不再内置，请点击「新建问答预设」，手动配置意图识别、检索规划、召回与上下文策略后再使用。</p>
           </div>
         ) : (
-          <div className="grid g3" id="preset-grid">
+          <div className="grid g3f" id="preset-grid">
             {presets.map((p, i) => {
               const Icon = CARD_ICONS[i % CARD_ICONS.length]
+              const rerankLabel = p.retrieval_config.enable_rerank
+                ? rerankModels.find((m) => m.id === p.retrieval_config.rerank_model_id)?.label ?? '开'
+                : '关'
               return (
                 <div
                   key={p.id}
-                  className={'card preset-card' + (p.enabled ? '' : ' off')}
+                  className={'card mg-card' + (p.enabled ? ' is-current' : ' off')}
                   data-preset={p.id}
-                  style={{ cursor: 'pointer', opacity: p.enabled ? undefined : 0.55 }}
+                  style={{ cursor: 'pointer' }}
                   onClick={(e) => {
                     if (e.target instanceof Element && e.target.closest('.switch, label, .btn, .dropdown, a')) return
                     setDrawer({ mode: 'edit', preset: p })
                   }}
                 >
-                  <div className="pc-h" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 16px 0' }}>
-                    <span
-                      className="pc-ic"
-                      style={{
-                        width: 36,
-                        height: 36,
-                        borderRadius: 9,
-                        flex: 'none',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        background: 'color-mix(in oklab, var(--primary) 10%, var(--card))',
-                        color: 'var(--primary)',
-                      }}
-                    >
-                      <Icon className="ic-lg" />
+                  <div className="mg-h">
+                    <span className="mg-ic">
+                      <Icon className="ic-lg" aria-hidden />
                     </span>
-                    <div className="flex1" style={{ minWidth: 0 }}>
-                      <div className="row wrap" style={{ gap: 8 }}>
-                        <h3 style={{ margin: 0 }}>{p.name}</h3>
-                        {p.is_current && (
+                    <div className="mg-t">
+                      <div className="row wrap" style={{ gap: 6 }}>
+                        <h3 className="truncate">{p.name}</h3>
+                        {p.enabled && (
                           <span className="badge ok">
                             <span className="dot" />
-                            当前使用
+                            问答生效中
                           </span>
                         )}
                         {presetIsSystem(p) && <span className="badge gray">系统</span>}
                       </div>
+                      <span className="mg-code">QA Preset · {retrievalModeLabel(p.retrieval_config.retrieval_mode)}</span>
                     </div>
                     <label title="启用 / 停用">
                       <input
@@ -312,35 +305,26 @@ export function Component() {
                       />
                     </label>
                   </div>
-                  <div className="pc-b" style={{ padding: '10px 16px 0' }}>
-                    {/* 固定两行高度：不足两行也占位，保证各卡片虚线分隔线在同一水平线 */}
-                    <p
-                      className="line-clamp-2"
-                      style={{ margin: 0, fontSize: 12.5, color: 'var(--muted-fg)', lineHeight: 1.6, height: '3.2em' }}
-                    >
-                      {p.description || '约束知识库能力并配置检索策略'}
-                    </p>
+                  <div className="mg-b">
+                    <p>{p.description || '约束知识库能力并配置检索策略'}</p>
+                    <div className="mg-chips">
+                      <span className="mg-chip tint">
+                        <Route aria-hidden />
+                        {retrievalModeLabel(p.retrieval_config.retrieval_mode)}
+                      </span>
+                      <span className="mg-chip">
+                        <Layers aria-hidden />
+                        TopN <span className="num">{p.retrieval_config.top_k}</span>
+                      </span>
+                      <span className={'mg-chip' + (p.retrieval_config.enable_rerank ? ' on' : ' dim')}>
+                        <ArrowDownUp aria-hidden />
+                        重排 {rerankLabel}
+                      </span>
+                    </div>
                   </div>
-                  <div
-                    className="pc-f"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 8,
-                      marginTop: 12,
-                      padding: '10px 16px 14px',
-                      borderTop: '1px dashed var(--border)',
-                    }}
-                  >
-                    <span className="metrics num muted" style={{ flex: 1, minWidth: 0, fontSize: 11.5 }}>
-                      <span>{retrievalModeLabel(p.retrieval_config.retrieval_mode)}</span>
-                      <span className="sep" style={{ color: 'var(--border)', margin: '0 4px' }}>·</span>
-                      TopN {p.retrieval_config.top_k}
-                      <span className="sep" style={{ color: 'var(--border)', margin: '0 4px' }}>·</span>
-                      重排{' '}
-                      {p.retrieval_config.enable_rerank
-                        ? rerankModels.find((m) => m.id === p.retrieval_config.rerank_model_id)?.label ?? '开'
-                        : '关'}
+                  <div className="mg-foot">
+                    <span className="hint">
+                      {p.enabled ? '知识问答使用此配置 · 点击卡片编辑' : '点击开关启用为生效预设'}
                     </span>
                     <button
                       type="button"
@@ -373,18 +357,6 @@ export function Component() {
                           >
                             <Copy className="ic-sm ic" />
                             复制预设
-                          </button>
-                          <button
-                            type="button"
-                            className="item"
-                            disabled={p.is_current}
-                            onClick={() => {
-                              setMenuFor(null)
-                              setCurrent(p)
-                            }}
-                          >
-                            <Star className="ic-sm ic" />
-                            设为当前
                           </button>
                           <div className="sep" />
                           <button

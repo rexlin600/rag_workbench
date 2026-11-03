@@ -105,7 +105,10 @@ async def listCredentials(
     responses={"200": {"description": "兼容凭据列表（掩码）"}, "422": _ERR},
 )
 async def listBindableCredentials(
-    kind: str = Query(..., description="配置类型: llm | embedding | rerank | websearch | vector"),
+    kind: str = Query(
+        ...,
+        description="配置类型: llm | embedding | rerank | vision | asr | websearch | vector | graph | storage | parsing",
+    ),
     provider: str | None = Query(None, description="配置行厂商（给定时按同厂商别名组过滤）"),
     session: AsyncSession = Depends(get_session),
 ) -> list[CredentialItem]:

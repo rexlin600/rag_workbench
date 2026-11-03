@@ -18,6 +18,7 @@ import { ModelMgmtPager } from '@/features/model-management/components/ModelMgmt
 import { ModelMgmtPill } from '@/features/model-management/components/ModelMgmtPills'
 import { ModelMgmtProviderIcon, ProviderIconSelect } from '@/features/model-management/components/ModelMgmtProviderIcon'
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination'
+import { engineLabel } from '@/lib/terms'
 import { vectorIndexLabel, vectorParamsToRecord, vectorUri } from './VectorDrawer'
 
 function EnabledBadge({ on }: { on: boolean }) {
@@ -65,7 +66,7 @@ export function VectorTab({
             ariaLabel="类型筛选"
             value={type}
             onValueChange={setType}
-            options={[{ value: 'all', label: '全部类型', iconProvider: null }, ...types.map((t) => ({ value: t, label: t }))]}
+            options={[{ value: 'all', label: '全部类型', iconProvider: null }, ...types.map((t) => ({ value: t, label: engineLabel(t) }))]}
           />
         </div>
         <span className="spacer" />
@@ -170,7 +171,7 @@ function VectorRow({
         <span className="row" style={{ gap: 6 }}>
           <ModelMgmtProviderIcon provider={row.provider} size="sm" />
           <ModelMgmtPill cls="violet" mono>
-            {row.provider}
+            {engineLabel(row.provider)}
           </ModelMgmtPill>
         </span>
       </td>

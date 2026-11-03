@@ -86,7 +86,7 @@ vi.mock('@/api/generated/model-management/model-management', () => ({
     data: {
       data: {
         items: [
-          { provider: 'openai', model_name: 'gpt-4o', model_display_name: 'gpt-4o', is_enabled: true },
+          { provider: 'openai', model_name: 'gpt-4o', model_display_name: 'gpt-4o', is_enabled: true, supports_reasoning: true },
           { provider: 'deepseek', model_name: 'deepseek-v3', model_display_name: 'deepseek-v3', is_enabled: true },
         ],
       },
@@ -102,6 +102,7 @@ vi.mock('@/api/generated/pipeline/pipeline', () => ({
 }))
 
 import { Component } from './KnowledgeChatPage'
+import { useListLlmConfigs } from '@/api/generated/model-management/model-management'
 import { useListPresets } from '@/api/generated/qa/qa'
 
 function renderPage(initialEntry = '/workbench/chat') {
@@ -152,14 +153,15 @@ describe('KnowledgeChatPage', () => {
     // 引用内容仅在点击回答引用角标后以弹窗展示
     expect(screen.queryByText('暂无引用')).not.toBeInTheDocument()
 
-    // Nebula 减法：无预设下拉、无预设只读文案、无知识库选择控件
+    // Nebula 减法：无预设下拉、无预设只读文案、无知识库选择控件、无检索范围提示文案
     expect(screen.queryByLabelText('问答预设')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('知识库')).not.toBeInTheDocument()
     expect(screen.queryByText('预设 深度研究')).not.toBeInTheDocument()
-    expect(screen.getByText('检索范围由系统预设自动决定，无需配置')).toBeInTheDocument()
+    expect(screen.queryByText('检索范围由系统预设自动决定，无需配置')).not.toBeInTheDocument()
 
-    // 模型下拉默认选中第一个可用模型
+    // 模型下拉默认选中第一个可用模型（gpt-4o 支持思考 → 出现「思考」开关 chip）
     expect(screen.getAllByText('gpt-4o').length).toBeGreaterThan(0)
+    expect(screen.getByText('思考')).toBeInTheDocument()
   })
 
   it('空态建议 chip 回填输入框', () => {
@@ -248,6 +250,39 @@ describe('KnowledgeChatPage', () => {
     await waitFor(() => expect(streamMock).toHaveBeenCalledTimes(2))
   })
 
+  it('模型不支持思考：不出现思考强度入口，请求不带 reasoning_effort', async () => {
+    // 唯一模型未声明 supports_reasoning（缺省 = 不支持，与后端 D4 同标准）
+    vi.mocked(useListLlmConfigs).mockReturnValue({
+      data: {
+        data: {
+          items: [
+            { provider: 'deepseek', model_name: 'deepseek-v3', model_display_name: 'deepseek-v3', is_enabled: true },
+          ],
+        },
+      },
+    } as never)
+
+    createSessionMock.mockResolvedValue({
+      data: { id: 9, title: '测试', pinned: false, created_at: todayIso, updated_at: todayIso, message_count: 0 },
+    })
+    renderPage()
+
+    // 思考开关 chip 不出现
+    await flushKbScope()
+    expect(screen.queryByText('思考')).not.toBeInTheDocument()
+
+    // 发送后请求体不带 runtime_overrides（模型选择仍正常下发）
+    const textarea = screen.getByPlaceholderText(/询问 GraphRAG/)
+    fireEvent.change(textarea, { target: { value: '普通模型也能答' } })
+    await flushKbScope()
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+
+    await waitFor(() => expect(streamMock).toHaveBeenCalledTimes(1))
+    const [, body] = streamMock.mock.calls[0] as unknown as [string, Record<string, unknown>]
+    expect(body!.model_key).toBe('deepseek/deepseek-v3')
+    expect(body!.runtime_overrides).toBeUndefined()
+  })
+
   it('无启用中的默认预设：请求不带 preset_id', async () => {
     vi.mocked(useListPresets).mockReturnValue({
       data: { data: [{ id: 11, name: '已停用预设', ...presetBase, is_current: true, enabled: false }] },
@@ -257,8 +292,6 @@ describe('KnowledgeChatPage', () => {
       data: { id: 9, title: '测试', pinned: false, created_at: todayIso, updated_at: todayIso, message_count: 0 },
     })
     renderPage()
-
-    expect(screen.getByText('检索范围由系统预设自动决定，无需配置')).toBeInTheDocument()
 
     const textarea = screen.getByPlaceholderText(/询问 GraphRAG/)
     fireEvent.change(textarea, { target: { value: '预设字段缺失时如何请求？' } })

@@ -135,7 +135,8 @@ export function PipelineDropdown({
       >
         {button}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="menu min-w-[10rem]">
+      {/* 不可用旧 .menu 类（display:none，仅原型 .dropdown.open 可显；Portal 下菜单永远不可见） */}
+      <DropdownMenuContent align="end" className="min-w-[10rem] rounded-xl p-1.5">
         {items.map((item) => (
           <div key={item.key}>
             {item.sepBefore && <DropdownMenuSeparator asChild><div className="sep" /></DropdownMenuSeparator>}

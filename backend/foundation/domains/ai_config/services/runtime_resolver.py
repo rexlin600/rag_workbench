@@ -122,8 +122,10 @@ class GraphStoreRuntimeResolver:
     def build_config(store: GraphStore) -> dict[str, Any]:
         """实例行 → Neo4j 策略 config（uri/user/database/password）。
 
-        password 由密文列在服务端解密后注入——明文只存在于运行期内存中的
-        config，不落库、不进响应层；策略层不再读取任何环境变量。
+        R5 凭据绑定收口：账号密码优先按 ``credential_id`` 从凭据库解密
+        （basic 类型 → username/password）；未绑定/解密失败的存量行回退旧
+        password_cipher 列。明文只存在于运行期内存中的 config，不落库、
+        不进响应层；策略层不再读取任何环境变量。
         """
         from foundation.infra.secrets import decrypt_secret
 
@@ -133,6 +135,16 @@ class GraphStoreRuntimeResolver:
             "user": store.user or connection_config.get("user"),
             "database": store.database or connection_config.get("database"),
         }
+        if getattr(store, "credential_id", None):
+            from foundation.engine.provider.credentials import resolve_runtime_credential
+
+            view = resolve_runtime_credential({"credential_id": store.credential_id})
+            if view is not None:
+                if view.get("username"):
+                    config["user"] = view["username"]
+                if view.get("password"):
+                    config["password"] = view["password"]
+                return {k: v for k, v in config.items() if v is not None}
         password = ""
         if store.password_cipher:
             try:

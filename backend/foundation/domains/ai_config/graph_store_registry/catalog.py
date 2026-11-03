@@ -8,9 +8,9 @@
 （``REMOVED_TYPES``，2026-10 收紧保留口径），目录不展示、列表过滤、
 创建拒绝，存量行仅可删除。
 
-密码字段口径：连接密码为敏感字段，AES-GCM 密文落
-``ai_graph_stores.password_cipher``（不走凭据库 credential_id，与
-历史口径一致——图库自带密码列）。
+密码字段口径（R5 凭据绑定收口）：用户名/密码为敏感字段，一律经凭据库
+``credential_id``（basic 类型凭据）托管，连接表单只出现「绑定凭据」选择器；
+``ai_graph_stores.user/password_cipher`` 仅作存量迁移期回退列。
 """
 
 from __future__ import annotations
@@ -45,9 +45,10 @@ def _registry_types() -> list[dict[str, Any]]:
             "connection_fields": [
                 _field("uri", required=True, default="bolt://localhost:7687",
                        description="Bolt 连接地址"),
-                _field("user", required=False, default="neo4j", description="用户名"),
+                _field("user", required=False, default="neo4j", sensitive=True,
+                       description="用户名（经凭据库绑定凭据提供，不直接录入）"),
                 _field("password", required=True, sensitive=True,
-                       description="密码（AES-GCM 密文存储）"),
+                       description="密码（经凭据库绑定凭据提供，不直接录入）"),
                 _field("database", required=False, default="neo4j", description="数据库名"),
             ],
         },

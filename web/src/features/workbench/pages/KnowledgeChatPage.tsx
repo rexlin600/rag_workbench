@@ -90,6 +90,8 @@ export function Component() {
           key: `${c.provider}/${c.model_name}`,
           label: c.model_display_name || c.model_name,
           provider: c.provider,
+          // 与后端 D4 校验同标准：仅显式 true 视为支持思考（缺省/false 均视为不支持）
+          supportsReasoning: c.supports_reasoning === true,
         })),
     [llmQuery.data],
   )
@@ -130,6 +132,11 @@ export function Component() {
 
   useEffect(() => {
     if (modelKey == null && models.length > 0) setModelKey(models[0].key)
+  }, [models, modelKey])
+
+  // 切到不支持思考的模型时，档位复位为关（D4：后端会 422，前端不产生必失败的选择）
+  useEffect(() => {
+    if (modelKey != null && !models.find((m) => m.key === modelKey)?.supportsReasoning) setEffort('off')
   }, [models, modelKey])
 
   // 预设 kb_filter 能力约束：请求侧后端仍权威校验
@@ -253,7 +260,10 @@ export function Component() {
         libraries: selectableKbs.map((kb) => kb.ref),
         ...(defaultPreset ? { preset_id: defaultPreset.id } : {}),
         ...(modelKey != null ? { model_key: modelKey } : {}),
-        ...(effort !== 'off' ? { runtime_overrides: { reasoning_effort: effort } } : {}),
+        // D4 双保险：模型不支持思考时永不下发 reasoning_effort（正常情况下档位已被重置为关）
+        ...(effort !== 'off' && models.find((m) => m.key === modelKey)?.supportsReasoning
+          ? { runtime_overrides: { reasoning_effort: effort } }
+          : {}),
       },
       {
         onProgress: (d) => patchLive({ stage: d.stage, percent: d.percent }),

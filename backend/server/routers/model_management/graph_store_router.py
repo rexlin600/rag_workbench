@@ -34,25 +34,34 @@ _GRAPH_SORT_FIELDS = ("created_at", "updated_at", "name", "id")
 
 
 class GraphStoreCreateReq(BaseModel):
-    """创建/全量更新请求；password 留空表示更新时不改密码。"""
+    """创建/全量更新请求（R5 凭据绑定收口）。
+
+    账号密码不落本表：经 ``credential_id`` 绑定凭据库 basic 凭据
+    （需鉴权引擎必选，服务端校验厂商/能力兼容）；
+    ``user``/``password`` 仅为存量迁移期遗留兼容字段，新前端不再携带。
+    """
 
     name: str = Field(max_length=128)
     engine_type: str = Field(default="neo4j", max_length=32)
     uri: str = Field(max_length=512)
-    user: str | None = Field(default=None, max_length=128)
-    password: str | None = None
+    credential_id: int | None = Field(
+        default=None, description="绑定凭据 ID（ai_credentials.id，basic 类型；需鉴权引擎必选）"
+    )
+    user: str | None = Field(default=None, max_length=128, description="遗留兼容；新数据经凭据库")
+    password: str | None = Field(default=None, description="遗留兼容；新数据经凭据库")
     database: str | None = Field(default=None, max_length=128)
     is_default: bool = True
 
 
 class GraphStoreView(BaseModel):
-    """响应视图；password 只回掩码。"""
+    """响应视图；密钥只回凭据引用，不回明文/掩码。"""
 
     model_config = ConfigDict(from_attributes=True)
 
     name: str
     engine_type: str = "neo4j"
     uri: str
+    credential_id: int | None = None
     user: str | None = None
     database: str | None = None
     is_default: bool = True

@@ -1,5 +1,9 @@
 """图存储连接入库 ai_graph_stores（M3：NEO4J_* 环境变量退役；资源绑定改造
-后为"图存储连接实例"模型：name 与 engine_type 分离，运行时按 id 选择实例）。"""
+后为"图存储连接实例"模型：name 与 engine_type 分离，运行时按 id 选择实例）。
+
+R5（凭据绑定收口）：账号密码不再落本表——user/password_cipher 仅作存量迁移
+期回退列，新写入一律经 ``credential_id`` 托管凭据库（basic 类型凭据）。
+"""
 
 from datetime import datetime
 from typing import Any
@@ -37,9 +41,18 @@ class GraphStore(SQLModel, table=True):
         description="是否允许新绑定与运行",
     )
     uri: str = Field(max_length=512, description="bolt://… 连接地址")
-    user: str | None = Field(default=None, max_length=128, description="用户名")
+    credential_id: int | None = Field(
+        default=None,
+        index=True,
+        description="绑定凭据 ID（ai_credentials.id，basic 类型；存量行迁移期可空）",
+    )
+    user: str | None = Field(
+        default=None, max_length=128, description="用户名（仅存量迁移期回退列，新数据经凭据库）"
+    )
     password_cipher: str | None = Field(
-        default=None, sa_column=Column(Text), description="密码密文"
+        default=None,
+        sa_column=Column(Text),
+        description="密码密文（仅存量迁移期回退列，新数据经凭据库）",
     )
     database: str | None = Field(default=None, max_length=128, description="数据库名")
     # 仅创建引导用途；不得作为运行时兜底（资源绑定改造约束）

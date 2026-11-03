@@ -41,10 +41,12 @@ export const router = createBrowserRouter([
       { path: 'system/task-models', lazy: () => import('@/features/system/pages/LlmRolesPage') },
       { path: 'workbench/presets', element: <Navigate to="/system/qa-presets" replace /> },
       { path: 'system/llm-roles', element: <Navigate to="/system/task-models" replace /> },
+      { path: 'credentials', lazy: () => import('@/features/credentials/pages/CredentialsVaultPage') },
       { path: 'models', lazy: () => import('@/features/model-management/pages/ModelsPage') },
       { path: 'data', lazy: () => import('@/features/data-extension/pages/DataExtensionPage') },
       // 旧「模型管理」三页 / 「数据与扩展」两页已合并为 /models 与 /data（深链重定向，tab/kind 随参迁移）
-      { path: 'models/credentials', element: <Navigate to="/models?tab=credentials" replace /> },
+      // R5：凭据库自 /models 拆分为独立页，旧 Tab 深链一并迁移
+      { path: 'models/credentials', element: <Navigate to="/credentials" replace /> },
       { path: 'models/configs/:kind', element: <Navigate to="/models?tab=configs" replace /> },
       { path: 'models/prompts', element: <Navigate to="/models?tab=prompts" replace /> },
       { path: 'data/storages/:kind', element: <Navigate to="/data?tab=storages" replace /> },

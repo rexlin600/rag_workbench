@@ -49,3 +49,4 @@ docs/
 .agents/
 .zcode/
 .DS_Store
+.npm-cache/

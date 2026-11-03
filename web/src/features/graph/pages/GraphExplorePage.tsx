@@ -563,7 +563,8 @@ export function GraphExploreView({
         <DropdownMenuTrigger className="btn icon" title="更多" aria-label="更多操作">
           <MoreHorizontal className="ic" aria-hidden />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="menu min-w-[10rem]">
+        {/* 不可用旧 .menu 类（display:none，仅原型 .dropdown.open 可显；Portal 下菜单永远不可见） */}
+        <DropdownMenuContent align="start" className="min-w-[10rem] rounded-xl p-1.5">
           <DropdownMenuItem className="item cursor-pointer" onSelect={exportGraphML}>
             <Braces className="ic ic-sm" aria-hidden />
             导出 GraphML

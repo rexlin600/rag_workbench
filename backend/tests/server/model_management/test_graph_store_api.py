@@ -118,3 +118,88 @@ async def test_create_unknown_engine_type_422(client):
     )
     assert resp.status_code == 422
     assert resp.json()["code"] == "invalid_request"
+
+
+# ================= R5：凭据绑定收口 =================
+
+
+async def _seed_neo4j_profile(db_session, *, requires_auth: bool = True):
+    """入册 neo4j 厂商档案（能力含 graph），驱动绑定校验硬约束。"""
+    from foundation.domains.ai_config.models.provider_profile import ProviderProfile
+
+    db_session.add(
+        ProviderProfile(
+            provider="neo4j",
+            display_name="Neo4j",
+            status="active",
+            capabilities=["graph"],
+            provider_profile={"requires_auth": requires_auth, "auth": "basic"},
+        )
+    )
+    await db_session.commit()
+
+
+async def _seed_basic_credential(db_session, *, provider: str = "neo4j") -> int:
+    from foundation.domains.ai_config.models.credential import Credential
+    from foundation.infra.secrets import encrypt_secret
+
+    cred = Credential(
+        name="Neo4j · 生产凭据",
+        provider=provider,
+        credential_type="basic",
+        username_cipher=encrypt_secret("neo4j"),
+        password_cipher=encrypt_secret("secret-pass"),
+    )
+    db_session.add(cred)
+    await db_session.commit()
+    await db_session.refresh(cred)
+    return int(cred.id)
+
+
+async def test_create_with_credential_binding(client, db_session):
+    """绑定凭据创建：视图回 credential_id 引用，不回任何明文。"""
+    await _seed_neo4j_profile(db_session)
+    cred_id = await _seed_basic_credential(db_session)
+    resp = await client.post(
+        "/graph-stores",
+        json={"name": "prod", "uri": "bolt://localhost:7687", "credential_id": cred_id},
+    )
+    assert resp.status_code == 201, resp.text
+    body = resp.json()
+    assert body["credential_id"] == cred_id
+    assert "password" not in body and "password_cipher" not in body
+
+
+async def test_create_requires_credential_when_registered(client, db_session):
+    """已入册且 requires_auth=true 的引擎未绑凭据 → 422 强制绑定。"""
+    await _seed_neo4j_profile(db_session)
+    resp = await client.post(
+        "/graph-stores",
+        json={"name": "prod", "uri": "bolt://localhost:7687"},
+    )
+    assert resp.status_code == 422, resp.text
+    body = resp.json()
+    assert body["code"] == "invalid_request"
+    assert "绑定凭据" in body["message"]
+
+
+async def test_create_credential_provider_mismatch_rejected(client, db_session):
+    """凭据厂商与配置厂商（别名组）不等价 → 422。"""
+    await _seed_neo4j_profile(db_session)
+    cred_id = await _seed_basic_credential(db_session, provider="openai")
+    resp = await client.post(
+        "/graph-stores",
+        json={"name": "prod", "uri": "bolt://localhost:7687", "credential_id": cred_id},
+    )
+    assert resp.status_code == 422, resp.text
+    assert "不匹配" in resp.json()["message"]
+
+
+async def test_unregistered_engine_without_credential_still_allowed(client):
+    """未入册引擎（保守放行）不强制绑定——存量迁移期口径。"""
+    resp = await client.post(
+        "/graph-stores",
+        json={"name": "legacy", "uri": "bolt://localhost:7687"},
+    )
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["credential_id"] is None

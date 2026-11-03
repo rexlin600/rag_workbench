@@ -4809,8 +4809,13 @@
                 "llm",
                 "embedding",
                 "rerank",
+                "vision",
+                "asr",
                 "websearch",
-                "vector"
+                "vector",
+                "graph",
+                "storage",
+                "parsing"
               ]
             },
             "description": "配置类型"
@@ -12678,14 +12683,6 @@
             "maxLength": 512,
             "description": "bolt://… 连接地址"
           },
-          "user": {
-            "type": "string",
-            "description": "用户名"
-          },
-          "password": {
-            "type": "string",
-            "description": "密码（更新时留空表示不改）"
-          },
           "database": {
             "type": "string",
             "description": "数据库名"
@@ -12700,8 +12697,16 @@
             "maxLength": 32,
             "description": "引擎类型（neo4j/memgraph 已适配；falkordb/nebula 支持注册与连接测试）",
             "default": "neo4j"
+          },
+          "credential_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "绑定凭据 ID（ai_credentials.id，basic 类型；需鉴权引擎必选，null=未绑定）"
           }
-        }
+        },
+        "x-notes": "R5 凭据绑定收口：账号密码不落本表，经 credential_id 托管凭据库"
       },
       "GraphStoreView": {
         "type": "object",
@@ -12719,12 +12724,6 @@
           },
           "uri": {
             "type": "string"
-          },
-          "user": {
-            "type": [
-              "string",
-              "null"
-            ]
           },
           "database": {
             "type": [
@@ -12752,6 +12751,13 @@
           "engine_type": {
             "type": "string",
             "default": "neo4j"
+          },
+          "credential_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "绑定凭据 ID（ai_credentials.id；存量迁移期可空）"
           }
         }
       },
@@ -13002,8 +13008,13 @@
                 "llm",
                 "embedding",
                 "rerank",
+                "vision",
+                "asr",
+                "websearch",
                 "vector",
-                "websearch"
+                "graph",
+                "storage",
+                "parsing"
               ]
             },
             "description": "能力声明"
@@ -14269,7 +14280,37 @@
             "type": "array",
             "items": {
               "type": "object",
-              "additionalProperties": true
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "model_name": {
+                  "type": "string"
+                },
+                "model_display_name": {
+                  "type": "string"
+                },
+                "provider": {
+                  "type": "string"
+                },
+                "dimension": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "默认维度：新增模型表单的「默认参数」(model_config_extra.dimensions) 优先，旧数据回落最大档位"
+                },
+                "dimensions": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "可选维度档位（降序）；单档模型返回空数组"
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              }
             }
           },
           "llm_models": {
@@ -14312,6 +14353,17 @@
                 },
                 "parent_child": {
                   "type": "boolean"
+                },
+                "vector_db_display_name": {
+                  "type": "string",
+                  "description": "管理页填写的实例展示名（优先展示）"
+                },
+                "hybrid_metric": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "该引擎混合检索固定度量（DashVector dotproduct≈IP）；空 = 不限制"
                 }
               }
             }
@@ -14420,6 +14472,13 @@
                 "parameter_overrides": {
                   "type": "object",
                   "additionalProperties": true
+                },
+                "dimension": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "嵌入维度（仅 embedding 角色）：须在模型 dimensions 档位内；空 = 取模型默认维度（model_config_extra.dimensions）；进入索引兼容性指纹"
                 }
               }
             }

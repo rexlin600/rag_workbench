@@ -1273,6 +1273,82 @@ async def _init_schema(is_pg: bool) -> None:
                     degraded.append("存量配置凭据回填")
                     logger.warning("[数据库] 存量配置凭据回填失败 错误=%s", e)
 
+                # R5（图数据库凭据绑定收口）：ai_graph_stores 补 credential_id 列；
+                # 存量行自带密码密文的自动迁移为 basic 凭据并绑定（密码迁移后
+                # 原列保留作回退，不再新写）。逐行 try/except：单行失败仅告警，
+                # 运行时按旧密文列回退，不阻断启动。
+                try:
+                    await _ensure_column(
+                        conn, column_guard, "public.ai_graph_stores", "credential_id",
+                        "ALTER TABLE public.ai_graph_stores "
+                        "ADD COLUMN IF NOT EXISTS credential_id bigint",
+                    )
+                    await conn.execute(text(
+                        "CREATE INDEX IF NOT EXISTS ix_ai_graph_stores_credential_id "
+                        "ON public.ai_graph_stores (credential_id)"
+                    ))
+                    from foundation.infra.secrets import decrypt_secret, encrypt_secret
+
+                    _graph_rows = (
+                        await conn.execute(text(
+                            "SELECT id, name, engine_type, \"user\", password_cipher "
+                            "FROM public.ai_graph_stores "
+                            "WHERE credential_id IS NULL AND deleted_flag = false "
+                            "AND password_cipher IS NOT NULL AND password_cipher != ''"
+                        ))
+                    ).mappings().all()
+                    _graph_migrated = 0
+                    for _row in _graph_rows:
+                        try:
+                            _plain = decrypt_secret(str(_row["password_cipher"]))
+                            if not _plain:
+                                continue
+                            _base_name = f"{_row['name']} 凭据"
+                            _cred_name = _base_name
+                            _dup = (
+                                await conn.execute(text(
+                                    "SELECT id FROM public.ai_credentials "
+                                    "WHERE name = :n AND deleted_flag = false LIMIT 1"
+                                ), {"n": _cred_name})
+                            ).scalar()
+                            if _dup is not None:
+                                _cred_name = f"{_base_name} #{_row['id']}"
+                            _user_cipher = (
+                                encrypt_secret(str(_row["user"])) if _row["user"] else None
+                            )
+                            _cred_id = (
+                                await conn.execute(text(
+                                    "INSERT INTO public.ai_credentials "
+                                    "(name, provider, credential_type, username_cipher, password_cipher, status) "
+                                    "VALUES (:n, :p, 'basic', :u, :pw, 'active') RETURNING id"
+                                ),
+                                {
+                                    "n": _cred_name,
+                                    "p": str(_row["engine_type"] or "neo4j"),
+                                    "u": _user_cipher,
+                                    "pw": encrypt_secret(_plain),
+                                },
+                                )
+                            ).scalar_one()
+                            await conn.execute(text(
+                                "UPDATE public.ai_graph_stores SET credential_id = :cid "
+                                "WHERE id = :gid"
+                            ), {"cid": _cred_id, "gid": _row["id"]})
+                            _graph_migrated += 1
+                        except Exception as row_e:
+                            logger.warning(
+                                "[数据库] 图库连接 #%s 凭据迁移失败（运行时回退旧密文列） 错误=%s",
+                                _row["id"], row_e,
+                            )
+                    if _graph_migrated:
+                        logger.info(
+                            "[数据库] 存量图库连接凭据迁移完成：%d 行绑定 credential_id",
+                            _graph_migrated,
+                        )
+                except Exception as e:
+                    degraded.append("图库凭据列与存量迁移")
+                    logger.warning("[数据库] 图库凭据列补齐/存量迁移失败 错误=%s", e)
+
                 # v3（模型维度收敛）：目录/厂商表改名 sync_*（新表由 create_all 建立），
                 # 旧表数据迁移后删除；sync_log / alerts 两表废弃，直接删。
                 # create_all 在 sqlite（测试）不会建出旧表，改名迁移仅对 PG 有意义。

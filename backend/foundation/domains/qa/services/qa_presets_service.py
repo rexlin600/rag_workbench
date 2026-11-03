@@ -9,6 +9,9 @@
   不可删除（DELETE → 409 system_preset_readonly）。该字段仅作旧数据兼容保留。
 - 全局只允许一个 ``is_current``，切换与删除在同一事务内完成；删除当前预设后
   不自动回退任何预设（不复活系统预设），问答主链回落系统默认配置。
+- 唯一启用语义：``enabled=true``（create/PUT/PATCH）即接管生效位 —— 同一事务内
+  停用其余预设并回退其当前项；``enabled=false`` 停用本预设并清除其当前指针
+  （问答回落系统默认）。因此「启用的那个预设」即知识问答生效的那个配置。
 - 旧 JSONB 兼容：qa_configs.answer_llm_config.presets 里运行时写入的历史
   用户模版在首次访问时幂等迁移到表（按 name 判重），迁移完清空该 JSONB 键。
 """
@@ -342,6 +345,18 @@ class QaPresetsService(BaseService):
         if row.is_system:
             raise QaSystemPresetReadonlyError(row.name, int(row.id))
 
+    async def _apply_exclusive_enable(self, row: QaPreset) -> None:
+        """唯一启用语义：row 接管生效位 —— 同一事务内停用其余预设并回退其当前项。
+
+        问答主链按 ``is_current AND enabled`` 解析生效预设（resolve_effective_preset），
+        因此启用某预设时必须同时接管 is_current，保证「启用的那个即问答生效的那个」。
+        """
+        for other in await self._list_rows():
+            other.enabled = other.id == row.id
+            other.is_current = other.id == row.id
+        row.enabled = True
+        row.is_current = True
+
     @staticmethod
     def _assert_name_immutable_for_system(row: QaPreset, new_name: str) -> None:
         """系统预置模版配置可编辑（R3），仅名称保持稳定（问答页下拉身份）。"""
@@ -366,13 +381,17 @@ class QaPresetsService(BaseService):
             ),
         )
         rows = await self._list_rows()
-        # 首个模版自动成为当前模版（否则永远没有当前模版可切）
-        has_current = any(row.is_current for row in rows)
+        if payload.enabled:
+            # 唯一启用：新预设接管生效位（其余预设停用并回退当前项）
+            for other in rows:
+                other.enabled = False
+                other.is_current = False
+        is_current = bool(payload.enabled)
         row = QaPreset(
             name=payload.name,
             description=payload.description,
             enabled=payload.enabled,
-            is_current=not has_current,
+            is_current=is_current,
             is_system=False,
             kb_filter=kb_filter,
             intent_config=payload.intent_config.model_dump(),
@@ -410,7 +429,12 @@ class QaPresetsService(BaseService):
         row.name = payload.name
         row.description = payload.description
         if payload.enabled is not None:
-            row.enabled = payload.enabled
+            if payload.enabled:
+                await self._apply_exclusive_enable(row)
+            else:
+                row.enabled = False
+                if row.is_current:
+                    row.is_current = False
         row.kb_filter = kb_filter
         row.intent_config = payload.intent_config.model_dump()
         row.planner_config = payload.planner_config.model_dump()
@@ -430,7 +454,14 @@ class QaPresetsService(BaseService):
         if "description" in payload.model_fields_set:
             row.description = payload.description
         if payload.enabled is not None:
-            row.enabled = payload.enabled
+            if payload.enabled:
+                # 唯一启用：本预设接管生效位（其余预设停用并回退当前项）
+                await self._apply_exclusive_enable(row)
+            else:
+                row.enabled = False
+                if row.is_current:
+                    # 停用即退出生效：清除当前指针（问答回落系统默认，避免「当前使用」误导）
+                    row.is_current = False
         if payload.intent_config is not None or payload.planner_config is not None:
             await self._validate_preset_sections(
                 intent=payload.intent_config,

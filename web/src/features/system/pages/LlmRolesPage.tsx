@@ -2,8 +2,8 @@
  * 任务模型（系统配置 → 任务模型）—— DB 驱动的动态任务类型管理。
  *
  * 类型列表来自 ai_llm_tasks 行（每 task_type 一条记录）：
- * - 内建三类（提示词优化 / 评测 LLM / 抽取 LLM）未配置时展示引导卡（默认描述）；
- * - 「新增任务类型」抽屉支持自定义 key（同类型唯一，重复 → 409 提示编辑既有任务）。
+ * - 内建三类（提示词优化 / 评测 LLM / 抽取 LLM）开箱即用（默认描述 + 默认参数）；
+ * - 「新增任务类型」抽屉只提供内建类型（不支持自定义 key），已配置类型禁选（重复 → 409 兜底）。
  * 废除旧版「页面预设三类角色」的硬编码实现。
  */
 import { useMemo, useState } from 'react'
@@ -11,7 +11,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 import type { AxiosError } from 'axios'
-import { Plus, RefreshCw } from 'lucide-react'
+import { Bot, Boxes, FileText, Plus, RefreshCw } from 'lucide-react'
 import type { LlmTaskView } from '@/api/generated/model'
 import {
   getListLlmTasksQueryKey,
@@ -22,18 +22,28 @@ import {
   useListPrompts,
   useUpdateLlmTask,
 } from '@/api/generated/model-management/model-management'
-import { cn } from '@/lib/utils'
 import { LlmTaskDrawer } from '@/features/system/components/LlmRoleDrawer'
 import {
   TASK_TYPE_CATALOG,
   bindingFromTask,
   taskTypeLabel,
+  taskTypeMeta,
 } from '@/features/system/llmRoles'
 import type { TaskPayload } from '@/features/system/llmRoles'
 import '@/features/system/styles.css'
 
-/** 类型 → 图标（内建专用；自定义任务共用 Boxes 观感由任务信息节承担） */
+/** 类型 → 图标（内建专用；历史自定义任务共用 Boxes） */
 const TYPE_ICONS = new Map<string, typeof TASK_TYPE_CATALOG[number]['icon']>(TASK_TYPE_CATALOG.map((m) => [m.taskType, m.icon]))
+
+/** llm_parameters → 卡片参数摘要 chips（仅展示已设置的键） */
+const paramChips = (params: Record<string, unknown>): Array<{ key: string; text: string }> => {
+  const chips: Array<{ key: string; text: string }> = []
+  if (typeof params.temperature === 'number') chips.push({ key: 'temp', text: `temp ${params.temperature}` })
+  if (typeof params.max_tokens === 'number') chips.push({ key: 'max', text: `max ${params.max_tokens}` })
+  if (typeof params.timeout === 'number') chips.push({ key: 'timeout', text: `超时 ${params.timeout}s` })
+  if (typeof params.max_retries === 'number') chips.push({ key: 'retry', text: `重试 ${params.max_retries}` })
+  return chips
+}
 
 interface DrawerState {
   mode: 'create' | 'edit'
@@ -64,8 +74,10 @@ export function Component() {
   const saving =
     createMutation.isPending || updateMutation.isPending || deleteMutation.isPending
   const refresh = () => queryClient.invalidateQueries({ queryKey: getListLlmTasksQueryKey() })
-  const occupiedTypes = useMemo(() => tasks.map((task) => task.task_type), [tasks])
+  const occupiedTypes = useMemo<string[]>(() => tasks.map((task) => String(task.task_type)), [tasks])
   const enabledCount = tasks.filter((task) => task.enabled !== false).length
+  // 内建类型全部已配置时关闭新建入口（同类型仅一条；历史自定义类型行仍可编辑）
+  const allBuiltinConfigured = TASK_TYPE_CATALOG.every((m) => occupiedTypes.includes(m.taskType))
 
   const describeError = (error: unknown): string | null => {
     const status = (error as AxiosError)?.response?.status
@@ -150,40 +162,68 @@ export function Component() {
   const renderTaskCard = (task: LlmTaskView) => {
     const label = taskTypeLabel(task.task_type)
     const binding = bindingFromTask(task)
-    const Icon = TYPE_ICONS.get(task.task_type)
+    const Icon = TYPE_ICONS.get(task.task_type) ?? Boxes
     const llm = llmById.get(binding.llmConfigId ?? -1)
     const prompt = promptById.get(binding.promptTemplateId ?? -1)
+    const enabled = task.enabled !== false
+    const chips = paramChips(binding.params)
     return (
-      <div className="card" key={task.id}>
-        <div className="card-b" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div className="spread" style={{ minWidth: 0 }}>
-            <h3 className="truncate" style={{ fontSize: 14 }}>{label}</h3>
-            <input
-              type="checkbox"
-              role="switch"
-              className="switch"
-              checked={task.enabled !== false}
-              onChange={() => void onToggle(task)}
-              aria-label={`启用 ${label}`}
-            />
+      <div className={'card mg-card' + (enabled ? '' : ' off')} key={task.id}>
+        <div className="mg-h">
+          <span className="mg-ic">
+            <Icon className="ic-lg" aria-hidden />
+          </span>
+          <div className="mg-t">
+            <div className="row wrap" style={{ gap: 6 }}>
+              <h3 className="truncate">{label}</h3>
+              {!taskTypeMeta(task.task_type) && <span className="badge gray">自定义</span>}
+            </div>
+            <span className="mg-code">{task.task_type}</span>
           </div>
-          <code className="mono cell-sub" style={{ marginTop: -6 }}>{task.task_type}</code>
-          <p style={{ fontSize: 12.5, color: 'var(--muted-fg)', margin: 0 }}>
-            {task.description || `自定义任务类型（${task.task_type}），暂无描述。`}
-          </p>
-          <div className="row wrap" style={{ gap: 6 }}>
-            <span className="pill">
-              {llm ? `${llm.provider} · ${llm.model_display_name || llm.model_name}` : '未绑定 LLM'}
-            </span>
-            <span className="pill">{prompt ? prompt.template_name : '未绑定提示词'}</span>
-          </div>
+          <input
+            type="checkbox"
+            role="switch"
+            className="switch"
+            checked={enabled}
+            onChange={() => void onToggle(task)}
+            aria-label={`启用 ${label}`}
+          />
         </div>
-        <div className="kb-foot">
+        <div className="mg-b">
+          <p>{task.description || `自定义任务类型（${task.task_type}），暂无描述。`}</p>
+          <div className={'mg-bind' + (llm ? '' : ' none')}>
+            <span className="b-ic"><Bot aria-hidden /></span>
+            <span className="b-k">LLM</span>
+            <span className="b-v">{llm ? `${llm.provider} · ${llm.model_display_name || llm.model_name}` : '未绑定 LLM'}</span>
+          </div>
+          <div className={'mg-bind' + (prompt ? '' : ' none')}>
+            <span className="b-ic"><FileText aria-hidden /></span>
+            <span className="b-k">提示词</span>
+            <span className="b-v">{prompt ? prompt.template_name : '未绑定提示词'}</span>
+          </div>
+          {chips.length > 0 && (
+            <div className="mg-chips">
+              {chips.map((chip) => (
+                <span className="mg-chip dim" key={chip.key}>
+                  <span className="num">{chip.text}</span>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="mg-foot">
+          <span className={'mg-state ' + (enabled ? 'on' : 'off')}>
+            <span className="dot" aria-hidden />
+            {enabled ? '已启用' : '已停用'}
+          </span>
+          <span className="hint" style={{ textAlign: 'right' }}>
+            {llm && prompt ? '点击编辑调整绑定与参数' : '绑定不完整 · 点击编辑补全'}
+          </span>
           <button className="btn sm" onClick={() => setDrawer({ mode: 'edit', task })}>
             编辑
           </button>
           <button
-            className="btn sm"
+            className="btn sm ghost"
             style={{ color: 'var(--destructive)' }}
             onClick={() => void onRemove(task)}
           >
@@ -202,7 +242,7 @@ export function Component() {
           <div>
             <h1>任务模型</h1>
             <p className="sub">
-              后台支撑任务的模型绑定：内建三类开箱即用（带默认描述），也可新增自定义任务类型（同类型仅一条）；
+              后台支撑任务的模型绑定：内建三类开箱即用（带默认描述与参数），同类型仅一条配置；
               任务所需的提示词模板在{' '}
               <Link to="/models/prompts">模板库</Link>{' '}
               维护，未创建的类型可参考{' '}
@@ -224,6 +264,8 @@ export function Component() {
               type="button"
               className="btn primary"
               onClick={() => setDrawer({ mode: 'create', task: null })}
+              disabled={allBuiltinConfigured}
+              title={allBuiltinConfigured ? '内建任务类型均已配置，如需调整请直接编辑对应卡片' : undefined}
             >
               <Plus className="ic ic-sm" />
               新增任务类型
@@ -253,7 +295,7 @@ export function Component() {
             </p>
           </div>
         ) : (
-          <div className="grid g3">{tasks.map(renderTaskCard)}</div>
+          <div className="grid g3f">{tasks.map(renderTaskCard)}</div>
         )}
 
         {tasksQuery.isError ? (

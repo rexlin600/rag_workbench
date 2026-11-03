@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
 
-const { createMutate } = vi.hoisted(() => ({ createMutate: vi.fn() }))
+const { createMutate, patchMutate } = vi.hoisted(() => ({ createMutate: vi.fn(), patchMutate: vi.fn() }))
 
 const retrievalBase = {
   retrieve_n: 24,
@@ -25,13 +25,14 @@ const contextBase = {
 }
 
 const agentFields = { intent_config: { llm_config_id: 1, prompt_template_id: 11, llm_parameters: {} }, planner_config: { enabled: true, llm_config_id: 1, prompt_template_id: 12, llm_parameters: {}, max_query_chars: 1000 }, schema_version: 1, revision: 1, is_system: false }
+// 唯一启用契约：列表最多一行 enabled=true（问答生效预设）
 const presetsFixture = {
   data: [
-    { ...agentFields, id: 11, name: '快速问答', description: '低延迟优先', enabled: true, is_current: false, retrieval_config: retrievalBase, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
-    { ...agentFields, id: 12, name: '精准检索', description: '混合检索 + 重排序', enabled: true, is_current: false, retrieval_config: retrievalBase, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
-    { ...agentFields, id: 13, name: '深度研究', description: '全局检索 + 图谱扩展 + 长上下文', enabled: true, is_current: true, retrieval_config: { ...retrievalBase, retrieval_mode: 'global' }, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
+    { ...agentFields, id: 11, name: '快速问答', description: '低延迟优先', enabled: false, is_current: false, retrieval_config: retrievalBase, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
+    { ...agentFields, id: 12, name: '精准检索', description: '混合检索 + 重排序', enabled: true, is_current: true, retrieval_config: retrievalBase, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
+    { ...agentFields, id: 13, name: '深度研究', description: '全局检索 + 图谱扩展 + 长上下文', enabled: false, is_current: false, retrieval_config: { ...retrievalBase, retrieval_mode: 'global' }, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
     { ...agentFields, id: 14, name: '代码库问答', description: '仓库语料专用', enabled: false, is_current: false, retrieval_config: { ...retrievalBase, retrieval_mode: 'graph' }, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
-    { ...agentFields, id: 15, name: '通用问答', description: '系统预置', enabled: true, is_current: false, is_system: true, retrieval_config: retrievalBase, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
+    { ...agentFields, id: 15, name: '通用问答', description: '系统预置', enabled: false, is_current: false, is_system: true, retrieval_config: retrievalBase, context_config: contextBase, kb_filter: null, created_at: '2026-10-01T00:00:00Z' },
   ],
 }
 
@@ -39,7 +40,7 @@ vi.mock('@/api/generated/qa/qa', () => ({
   useListPresets: vi.fn(() => ({ data: presetsFixture, isLoading: false })),
   useCreatePreset: vi.fn(() => ({ mutate: createMutate, isPending: false })),
   useUpdatePreset: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
-  usePatchPreset: vi.fn(() => ({ mutate: vi.fn() })),
+  usePatchPreset: vi.fn(() => ({ mutate: patchMutate })),
   useDeletePreset: vi.fn(() => ({ mutateAsync: vi.fn() })),
   getListPresetsQueryKey: vi.fn(() => ['/api/v1/qa/presets']),
 }))
@@ -94,16 +95,17 @@ describe('PresetsPage', () => {
     expect(screen.queryByText('快速问答')).not.toBeInTheDocument()
   })
 
-  it('渲染预设卡片、当前使用徽章与计数', () => {
+  it('渲染预设卡片、问答生效徽章与工具栏生效预设提示', () => {
     renderPage()
 
     expect(screen.getByText('问答预设', { selector: 'h1' })).toBeInTheDocument()
     expect(screen.getByText('快速问答')).toBeInTheDocument()
     expect(screen.getByText('深度研究')).toBeInTheDocument()
     expect(screen.getByText('代码库问答')).toBeInTheDocument()
-    expect(screen.getAllByText('当前使用').length).toBe(1)
+    // 唯一启用：仅 enabled=true 的预设带「问答生效中」徽章
+    expect(screen.getAllByText('问答生效中').length).toBe(1)
     expect(
-      screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '共 5 个预设 · 4 个启用'),
+      screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '共 5 个预设 · 全局仅一个启用 · 问答生效：精准检索'),
     ).toBeInTheDocument()
     // 卡片指标：TopN 与重排模型
     expect(
@@ -112,6 +114,24 @@ describe('PresetsPage', () => {
     expect(screen.getAllByText(/重排/).length).toBeGreaterThan(0)
     // 系统预设带「系统」徽章（fixture 共 5 行：4 自定义 + 1 系统）
     expect(screen.getByText('系统')).toBeInTheDocument()
+  })
+
+  it('启用开关为唯一启用语义：PATCH 仅携带 enabled，toast 说明其余预设自动停用', () => {
+    renderPage()
+
+    // 启用停用中的「快速问答」→ enabled=true（后端接管生效位）
+    fireEvent.click(screen.getByRole('switch', { name: '启用 快速问答' }))
+    expect(patchMutate).toHaveBeenCalledWith(
+      { id: 11, data: { enabled: true } },
+      expect.objectContaining({ onSuccess: expect.any(Function) }),
+    )
+
+    // 停用当前生效的「精准检索」→ enabled=false（问答回落系统默认）
+    fireEvent.click(screen.getByRole('switch', { name: '启用 精准检索' }))
+    expect(patchMutate).toHaveBeenCalledWith(
+      { id: 12, data: { enabled: false } },
+      expect.objectContaining({ onSuccess: expect.any(Function) }),
+    )
   })
 
   it('系统预设可打开配置（名称锁定，说明/启用可改）', () => {
