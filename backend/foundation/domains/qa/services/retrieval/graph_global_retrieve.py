@@ -221,7 +221,7 @@ async def retrieve_global_evidence(
     keyword_service: Any = None,
     embed_fn: _EmbedFn | None = None,
     store: Any = None,
-    vector_db_name: str = "Milvus",
+    engine_type: str = "milvus",
     adapter: Any = None,
     source_store: Any = None,
     source_collection: str | None = None,
@@ -284,7 +284,7 @@ async def retrieve_global_evidence(
                 VectorStoreStrategyFactory,
             )
 
-            store = VectorStoreStrategyFactory.get_strategy(vector_db_name, {})
+            store = VectorStoreStrategyFactory.get_strategy(engine_type, {})
         if adapter is None:
             from foundation.engine.provider.graph.factory import GraphStorageFactory
 

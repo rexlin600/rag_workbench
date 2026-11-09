@@ -232,7 +232,7 @@ async def test_delete_credential_ok(client):
 
 
 async def test_bindable_credentials_and_usage_and_delete_protection(client, db_session):
-    """R3 绑定三件套：候选按能力+厂商过滤 / 引用反查 / 被引用删除 → 409。"""
+    """R3 绑定三件套：候选按厂商同源过滤（能力声明已下线）/ 引用反查 / 被引用删除 → 409。"""
     from foundation.domains.ai_config.models.llm_config import LLMConfig
 
     aliyun_cred = await _create(client, {
@@ -244,15 +244,15 @@ async def test_bindable_credentials_and_usage_and_delete_protection(client, db_s
         "credential_type": "api_key", "api_key": "sk-dv-test-000111",
     })
 
-    # 候选：llm 能力 + aliyun 厂商（别名组）→ 命中百炼凭据
+    # 候选：aliyun 厂商（别名组）→ 命中百炼凭据
     resp = await client.get("/credentials/bindable", params={"kind": "llm", "provider": "aliyun"})
     assert resp.status_code == 200, resp.text
     items = resp.json()
     assert [i["id"] for i in items] == [aliyun_cred["id"]]
 
-    # 能力不含：vector 能力下 aliyun 凭据不可见
+    # 厂商不同源：dashvector 凭据不出现在 aliyun 配置的候选里
     resp = await client.get("/credentials/bindable", params={"kind": "vector", "provider": "aliyun"})
-    assert resp.json() == []
+    assert [i["id"] for i in resp.json()] == [aliyun_cred["id"]]
 
     # 厂商别名组：alibaba（历史行值）≈ aliyun → 命中
     resp = await client.get("/credentials/bindable", params={"kind": "embedding", "provider": "alibaba"})
@@ -325,7 +325,7 @@ async def test_rotate_credential(client, db_session):
     assert resp.status_code == 404
 
 
-async def test_credential_connection_test(client, monkeypatch):
+async def test_credential_connection_test(client, db_session, monkeypatch):
     """连通探测：成功 200 ok=true；向量库缺 Endpoint / 不可测厂商 → 200 ok=false + 原因。"""
     import importlib
 
@@ -336,7 +336,7 @@ async def test_credential_connection_test(client, monkeypatch):
 
     body = await _create(client, API_KEY_PAYLOAD)
 
-    async def _fake_probe(row, timeout_seconds=10):
+    async def _fake_probe(row, timeout_seconds=10, session=None):
         return True, "连通正常（HTTP 200，12ms）", 12
 
     monkeypatch.setattr(credential_router, "test_credential_connection", _fake_probe)
@@ -374,7 +374,11 @@ async def test_credential_connection_test(client, monkeypatch):
     assert data["ok"] is True
     assert data["message"].startswith("DashVector 连接成功")
 
-    # 不可测厂商（联网搜索）→ ok=false + 原因（前端据此屏蔽按钮）
+    # 厂商已入管理表但未配置 BaseURL（联网搜索类）→ 缺 Endpoint → ok=false + 提示
+    from foundation.domains.ai_config.models.provider import Provider
+
+    db_session.add(Provider(provider="tavily", display_name="Tavily"))
+    await db_session.commit()
     tavily = await _create(client, {
         "name": "Tavily 钥", "provider": "tavily",
         "credential_type": "api_key", "api_key": "tvly-test-000111",
@@ -382,7 +386,17 @@ async def test_credential_connection_test(client, monkeypatch):
     resp = await client.post(f"/credentials/{tavily['id']}/connection-tests")
     assert resp.status_code == 200
     assert resp.json()["ok"] is False
-    assert "搜索配额" in resp.json()["message"]
+    assert "Endpoint" in resp.json()["message"]
+
+    # 未入厂商管理的自定义标识 → ok=false + 原因（前端据此屏蔽按钮）
+    custom = await _create(client, {
+        "name": "自建服务钥", "provider": "neo4j-集群",
+        "credential_type": "api_key", "api_key": "sk-custom-test-000111",
+    })
+    resp = await client.post(f"/credentials/{custom['id']}/connection-tests")
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is False
+    assert "未入厂商管理" in resp.json()["message"]
 
     resp = await client.post("/credentials/999/connection-tests")
     assert resp.status_code == 404

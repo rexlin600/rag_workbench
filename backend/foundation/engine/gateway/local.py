@@ -14,8 +14,9 @@ from __future__ import annotations
 
 import logging
 import threading
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, AsyncIterator
 
 from sqlalchemy import text
 
@@ -139,7 +140,8 @@ _ROW_ASSEMBLERS = {
 class LocalModelGateway:
     """ModelGateway 的进程内实现（GATEWAY__MODE=local，默认形态）。
 
-    ``session_factory`` 语义同 ``core.catalog.EngineCatalogReader``（测试注入假工厂）。
+    ``session_factory`` 测试可注入假工厂；缺省走 ``_default_session_factory``
+    （延迟解析 infra 的 AsyncSessionLocal，保证 engine 内 DB 访问入口唯一）。
     """
 
     def __init__(self, session_factory: Any = None) -> None:
@@ -150,9 +152,7 @@ class LocalModelGateway:
         if kind not in _ROW_ASSEMBLERS:
             raise ConfigNotFoundError(f"未知配置类型: {kind!r}")
         stmt, assembler = _ROW_ASSEMBLERS[kind]
-        from foundation.engine.core.catalog import default_session_factory
-
-        factory = self._session_factory or default_session_factory
+        factory = self._session_factory or _default_session_factory
         async with factory() as session:
             result = await session.execute(stmt, {"config_id": int(config_id)})
             row = result.mappings().first()
@@ -317,3 +317,12 @@ def get_local_model_gateway() -> LocalModelGateway:
             if _GATEWAY is None:
                 _GATEWAY = LocalModelGateway()
     return _GATEWAY
+
+
+@asynccontextmanager
+async def _default_session_factory() -> AsyncIterator[Any]:
+    """缺省会话工厂：延迟解析 infra 的 AsyncSessionLocal（避免 import 期依赖）。"""
+    from foundation.infra.database import AsyncSessionLocal
+
+    async with AsyncSessionLocal() as session:
+        yield session

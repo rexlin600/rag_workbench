@@ -6,6 +6,8 @@ collection_manifest）；懒建结果断言修订 manifest 的 role=primary 条�
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from sqlalchemy import BigInteger, select
 from sqlalchemy.dialects.postgresql import JSONB
@@ -19,6 +21,7 @@ from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.domains.pipeline.models.kb_config import KnowledgeBaseConfig
 from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
 from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
+from foundation.domains.pipeline.schemas.resp.collection_resp import CollectionInfo
 from foundation.domains.pipeline.services.kb_collection_provisioning_service import (
     KBCollectionProvisioningService,
     KBProvisioningError,
@@ -102,15 +105,30 @@ async def created_kb(session) -> tuple[int, VectorDatabase]:
 
 @pytest.fixture
 def engine_calls(monkeypatch):
-    """打桩集合策略工厂：记录 create_collection 请求，不接真实向量库。"""
+    """打桩集合策略工厂：``live`` 模拟向量库实查状态（name→dimension），
+    ``fail_create`` 注入创建异常、``concurrent_winner`` 模拟并发竞争方建成的
+    already-exists 场景。不接真实向量库。"""
     calls: list[object] = []
+    live: dict[str, int] = {}
+    ctl = {"fail_create": None, "concurrent_winner": False}
 
     class _FakeStrategy:
         def create_collection(self, data, index_type=None):
             calls.append(data)
+            if ctl["fail_create"] is not None:
+                if ctl["concurrent_winner"]:
+                    live[data.name] = data.dimension
+                raise ctl["fail_create"]
+            live[data.name] = data.dimension
             return data
 
+        def get_collection(self, name):
+            if name not in live:
+                return None
+            return CollectionInfo(name=name, dimension=live[name])
+
         def delete_collection(self, name):
+            live.pop(name, None)
             return True
 
     monkeypatch.setattr(
@@ -118,7 +136,7 @@ def engine_calls(monkeypatch):
         "CollectionStrategyFactory.get_strategy",
         classmethod(lambda cls, name, config: _FakeStrategy()),
     )
-    return calls
+    return SimpleNamespace(calls=calls, live=live, ctl=ctl)
 
 
 async def test_lazy_create_then_idempotent(session, created_kb, engine_calls):
@@ -132,8 +150,8 @@ async def test_lazy_create_then_idempotent(session, created_kb, engine_calls):
     assert entry["metric"] == "IP"
     assert entry["state"] == "ready"
     assert entry["schema_fingerprint"] == "f" * 64
-    assert len(engine_calls) == 1
-    req = engine_calls[0]
+    assert len(engine_calls.calls) == 1
+    req = engine_calls.calls[0]
     assert req.metric_type == "IP" and req.dimension == 1024
 
     # manifest 持久化在修订行上（JSONB 整体赋新值）
@@ -144,16 +162,102 @@ async def test_lazy_create_then_idempotent(session, created_kb, engine_calls):
     ).scalars().one()
     assert rev.collection_manifest == [entry]
 
-    # 二次调用幂等：不再触发引擎创建，返回同一条目
+    # 二次调用幂等：manifest ready + 向量库实查命中 → 不再触发引擎创建
     entry2 = await svc.ensure_primary_collection(kb_id)
     assert entry2 == entry
-    assert len(engine_calls) == 1
+    assert len(engine_calls.calls) == 1
 
     # 直配物理名是派生 Collection：不按旧口径自动回填同名知识库（无孤儿 KB）
     kbs = (
         await session.execute(select(KnowledgeBase).where(KnowledgeBase.deleted_flag.is_(False)))
     ).scalars().all()
     assert len(kbs) == 1 and kbs[0].id == kb_id
+
+
+async def test_manifest_ready_but_live_missing_rebuilds(session, created_kb, engine_calls):
+    """manifest 标记 ready 但向量库缺失（外部删库/建后崩溃）→ 按修订合同原地重建。"""
+    kb_id, _ = created_kb
+    svc = KBCollectionProvisioningService(session)
+    entry = await svc.ensure_primary_collection(kb_id)
+    assert len(engine_calls.calls) == 1
+
+    engine_calls.live.clear()  # 模拟向量库侧集合被删
+    rebuilt = await svc.ensure_primary_collection(kb_id)
+
+    assert rebuilt["name"] == entry["name"]  # 同一修订合同 → 同一物理名
+    assert rebuilt["dimension"] == entry["dimension"]
+    assert rebuilt["state"] == "ready"
+    assert len(engine_calls.calls) == 2  # 重建触发第二次 create
+    rev = (
+        await session.execute(
+            select(KnowledgeIndexRevision).where(KnowledgeIndexRevision.knowledge_base_id == kb_id)
+        )
+    ).scalars().one()
+    assert rev.collection_manifest == [rebuilt]  # 仍是单条 primary（翻新而非追加）
+
+
+async def test_pre_create_live_hit_reconciles_without_create(session, created_kb, engine_calls):
+    """创建前实查已存在（半建状态/并发已建）→ 跳过创建直接回填 manifest。"""
+    kb_id, _ = created_kb
+    engine_calls.live[f"kb_{kb_id}_r1_primary"] = 1024
+    svc = KBCollectionProvisioningService(session)
+
+    entry = await svc.ensure_primary_collection(kb_id)
+
+    assert entry["name"] == f"kb_{kb_id}_r1_primary"
+    assert len(engine_calls.calls) == 0  # 未触发 create
+    rev = (
+        await session.execute(
+            select(KnowledgeIndexRevision).where(KnowledgeIndexRevision.knowledge_base_id == kb_id)
+        )
+    ).scalars().one()
+    assert rev.collection_manifest == [entry]
+
+
+async def test_existing_collection_dimension_mismatch_raises(session, created_kb, engine_calls):
+    """向量库已存在但维度与修订合同不符 → 大声失败，拒绝写入错误 schema。"""
+    kb_id, _ = created_kb
+    engine_calls.live[f"kb_{kb_id}_r1_primary"] = 768
+    svc = KBCollectionProvisioningService(session)
+
+    with pytest.raises(KBProvisioningError, match="维度不符"):
+        await svc.ensure_primary_collection(kb_id)
+
+
+async def test_create_race_already_exists_reconciles(session, created_kb, engine_calls):
+    """create 抛 already-exists 但并发竞争方已建成 → 复查命中，回填 manifest 不抛错。"""
+    kb_id, _ = created_kb
+    engine_calls.ctl["fail_create"] = RuntimeError("创建集合失败: collection already exist")
+    engine_calls.ctl["concurrent_winner"] = True
+    svc = KBCollectionProvisioningService(session)
+
+    entry = await svc.ensure_primary_collection(kb_id)
+
+    assert entry["name"] == f"kb_{kb_id}_r1_primary"
+    assert len(engine_calls.calls) == 1
+    rev = (
+        await session.execute(
+            select(KnowledgeIndexRevision).where(KnowledgeIndexRevision.knowledge_base_id == kb_id)
+        )
+    ).scalars().one()
+    assert rev.collection_manifest == [entry]
+
+
+async def test_create_permanent_failure_raises(session, created_kb, engine_calls):
+    """create 真实失败且复查仍缺失 → 包装为 KBProvisioningError 上抛。"""
+    kb_id, _ = created_kb
+    engine_calls.ctl["fail_create"] = RuntimeError("connection refused")
+    engine_calls.ctl["concurrent_winner"] = False
+    svc = KBCollectionProvisioningService(session)
+
+    with pytest.raises(KBProvisioningError, match="创建 Collection 失败"):
+        await svc.ensure_primary_collection(kb_id)
+    rev = (
+        await session.execute(
+            select(KnowledgeIndexRevision).where(KnowledgeIndexRevision.knowledge_base_id == kb_id)
+        )
+    ).scalars().one()
+    assert rev.collection_manifest == []  # 失败不落 manifest
 
 
 async def test_lazy_create_requires_revision_and_config(session, created_kb):

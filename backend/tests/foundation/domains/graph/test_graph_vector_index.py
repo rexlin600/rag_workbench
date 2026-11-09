@@ -153,7 +153,7 @@ def _index_with(store: _FakeStore):
     async def _embed(texts):
         return [[0.1] * 4 for _ in texts]
 
-    idx = GraphVectorIndex(vector_db_name="Milvus", embed_fn=_embed, dimension=4)
+    idx = GraphVectorIndex(engine_type="milvus", embed_fn=_embed, dimension=4)
     idx._store_strategy = store
     return idx
 

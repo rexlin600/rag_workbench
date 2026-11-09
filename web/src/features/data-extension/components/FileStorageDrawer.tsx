@@ -5,7 +5,8 @@
  * API Key，目录 sensitive=true）不在表单出现：先到「凭据库」建档，回此绑定，
  * 服务端解密后探测（请求体无明文密钥）。内置本地磁盘实例仅可启停/改根路径。
  */
-import { Info, PlugZap } from 'lucide-react'
+import { Database, Info, Link2, PlugZap } from 'lucide-react'
+import { FormCard, Pill } from '@/components/form-kit'
 import { useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -20,6 +21,7 @@ import type { FileStorageView } from '@/api/generated/model'
 import { ModelMgmtConnBadge } from '@/features/model-management/components/ModelMgmtPills'
 import { ModelMgmtDrawer } from '@/features/model-management/components/ModelMgmtOverlay'
 import { ProviderIconSelect } from '@/features/model-management/components/ModelMgmtProviderIcon'
+import { refreshKbOptions } from '@/lib/kbCache'
 
 interface ConnField {
   name: string
@@ -181,7 +183,6 @@ export function FileStorageDrawer({
       const result = resp.data
       if (result.ok) {
         setTestState('ok')
-        toast.success(`连接测试通过${result.latency_ms != null ? ` · 延迟 ${result.latency_ms}ms` : ''}`)
       } else {
         setTestState('err')
         toast.error(`连接测试失败：${result.message}`)
@@ -220,18 +221,27 @@ export function FileStorageDrawer({
         await create.mutateAsync({ data: payload })
       }
       await queryClient.invalidateQueries({ queryKey: ['/api/v1/file-storages'] })
-      toast.success(`${editing ? '已保存' : '已创建'}：${name.trim()}`)
+      // 知识库设置的文件存储下拉读 config-options 聚合键，一并失效
+      refreshKbOptions(queryClient)
       onClose()
     } catch {
       /* 全局 onError 已 toast */
     }
   }
 
+  /* v2：实时校验 → 页脚待完善 chips */
+  const errors: string[] = []
+  if (!name.trim()) errors.push('请填写实例名称')
+  if (!type) errors.push('请选择存储类型')
+  if (credentialRequired && credentialId == null) errors.push('请先绑定该云存储的凭据')
+
   return (
     <ModelMgmtDrawer
       open={open}
       onClose={onClose}
-      wide
+      width="w-[min(660px,94vw)] sm:max-w-[min(660px,94vw)]"
+      cards
+      alerts={errors}
       title={`${editing ? '编辑' : '新建'}文件存储实例`}
       footer={
         <>
@@ -241,88 +251,85 @@ export function FileStorageDrawer({
           <button
             type="button"
             className="btn primary"
-            disabled={create.isPending || update.isPending}
+            disabled={Boolean(errors.length) || create.isPending || update.isPending}
             onClick={() => void save()}
           >
             保存
           </button>
-          <button type="button" className="btn primary" disabled={!type} onClick={() => void runTest()}>
-            <PlugZap className="ic ic-sm" />
-            测试连接
-          </button>
         </>
       }
     >
-      <div className="field">
-        <span className="label">
-          实例名称 <span className="req">*</span>
-        </span>
-        <input
-          className="input"
-          placeholder="如：生产文档桶 / 备份桶"
-          title={isBuiltin ? '内置实例不可改名；同一存储类型下实例名唯一' : '同一存储类型下实例名唯一（同类型可配置多个实例）'}
-          value={name}
-          disabled={isBuiltin}
-          onChange={(e) => setName(e.target.value)}
-        />
-      </div>
-      <div className="field" title={activeType?.description as unknown as string | undefined}>
-        <span className="label">存储类型</span>
-        <ProviderIconSelect
-          ariaLabel="存储类型"
-          disabled={!!editing}
-          value={type}
-          onValueChange={setType}
-          placeholder="选择类型…"
-          options={storageTypes.map((t) => ({ value: t.type, label: t.display_name || t.type }))}
-        />
-      </div>
-
-      {sensitiveNames.size > 0 ? (
-        <div className="callout info" style={{ marginBottom: 12 }}>
-          <Info className="ic" style={{ color: 'var(--info)' }} />
-          <span>
-            该类型的{' '}
-            {[...sensitiveNames].map((n) => `「${n}」`).join('、')}
-            为敏感参数，不在此填写：请先到「凭据库」为对应云厂商建档，再到下方绑定。
-          </span>
+      <FormCard icon={Database} title="基础信息">
+        <div className="form-grid c2">
+          <div className="field">
+            <span className="label">
+              实例名称 <span className="req">*</span>
+            </span>
+            <input
+              className="input"
+              placeholder="如：生产文档桶 / 备份桶"
+              title={isBuiltin ? '内置实例不可改名；同一存储类型下实例名唯一' : '同一存储类型下实例名唯一（同类型可配置多个实例）'}
+              value={name}
+              disabled={isBuiltin}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </div>
+          <div className="field" title={activeType?.description as unknown as string | undefined}>
+            <span className="label">存储类型</span>
+            <ProviderIconSelect
+              ariaLabel="存储类型"
+              disabled={!!editing}
+              value={type}
+              onValueChange={setType}
+              placeholder="选择类型…"
+              options={storageTypes.map((t) => ({ value: t.type, label: t.display_name || t.type }))}
+            />
+          </div>
         </div>
-      ) : null}
+      </FormCard>
 
-      {connFields.length ? (
-        <div className="form-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
-          {connFields.map((f) => (
-            <div className="field" key={f.name} title={f.help}>
-              <span className="label">
-                {f.label} {f.required ? <span className="req">*</span> : null}
-              </span>
-              <input
-                className={`input${f.type === 'number' ? ' num' : ' mono'}`}
-                type={f.type === 'number' ? 'number' : 'text'}
-                placeholder={f.def || f.name}
-                value={conn[f.name] ?? ''}
-                onChange={(e) => setConn((c) => ({ ...c, [f.name]: e.target.value }))}
-              />
-            </div>
-          ))}
-        </div>
-      ) : type ? (
-        <div className="muted" style={{ fontSize: 12.5 }}>
-          该类型无需连接参数（使用服务运行数据目录）。
-        </div>
-      ) : null}
+      <FormCard icon={Link2} title="连接参数" meta={credentialRequired ? <Pill tone="bad">需绑定凭据</Pill> : undefined}>
+        {sensitiveNames.size > 0 ? (
+          <div className="callout info">
+            <Info className="ic" style={{ color: 'var(--info)' }} />
+            <span>
+              该类型的{' '}
+              {[...sensitiveNames].map((n) => `「${n}」`).join('、')}
+              为敏感参数，不在此填写：请先到「凭据库」为对应云厂商建档，再到下方绑定。
+            </span>
+          </div>
+        ) : null}
+        {connFields.length ? (
+          <div className="form-grid c2" style={{ marginTop: sensitiveNames.size ? 8 : 0 }}>
+            {connFields.map((f) => (
+              <div className="field" key={f.name} title={f.help}>
+                <span className="label">
+                  {f.label} {f.required ? <span className="req">*</span> : null}
+                </span>
+                <input
+                  className={`input${f.type === 'number' ? ' num' : ' mono'}`}
+                  type={f.type === 'number' ? 'number' : 'text'}
+                  placeholder={f.def || f.name}
+                  value={conn[f.name] ?? ''}
+                  onChange={(e) => setConn((c) => ({ ...c, [f.name]: e.target.value }))}
+                />
+              </div>
+            ))}
+          </div>
+        ) : type ? (
+          <div className="cell-sub">该类型无需连接参数（使用服务运行数据目录）。</div>
+        ) : null}
+        {type !== 'local' ? (
+          <CredentialField
+            value={credentialId}
+            onChange={setCredentialId}
+            provider={type}
+            required={credentialRequired}
+          />
+        ) : null}
+      </FormCard>
 
-      {type !== 'local' ? (
-        <CredentialField
-          value={credentialId}
-          onChange={setCredentialId}
-          provider={type}
-          required={credentialRequired}
-        />
-      ) : null}
-
-      <div className="field">
-        <span className="label">连接测试</span>
+      <FormCard icon={PlugZap} title="连接测试" collapsible={false}>
         <div className="row">
           <button
             type="button"
@@ -335,7 +342,7 @@ export function FileStorageDrawer({
           </button>
           <ModelMgmtConnBadge status={testState} />
         </div>
-      </div>
+      </FormCard>
     </ModelMgmtDrawer>
   )
 }

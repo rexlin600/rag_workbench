@@ -228,3 +228,36 @@ class TestLLMRunnable:
         chunks = asyncio.run(_run())
         tokens = "".join(c.content for c in chunks if c.type == StreamChunkType.TOKEN)
         assert tokens == "你好，世界"
+
+
+class TestBoundReasoningEffort:
+    """bind 层思考强度映射：单次请求 reasoning_effort 不得与 thinking_budget 同发（DashScope 400 根因）。"""
+
+    def _make_runnable(self, provider: str, model: str):
+        from foundation.engine.provider.adapters.llm.runnable import LLMRunnable
+
+        cfg = _make_llm_config(provider=provider, model_name=model)
+        mock_chat = MagicMock()
+        mock_chat.extra_body = {}
+        with patch(
+            "foundation.engine.provider.adapters.llm.runnable._get_or_build_chat_model",
+            return_value=mock_chat,
+        ):
+            return LLMRunnable(cfg), mock_chat
+
+    def test_alibaba_bind_converts_effort_to_thinking_budget(self):
+        runnable, mock_chat = self._make_runnable("dashscope", "qwen3.8-flash")
+        runnable.runtime_params = {"default_parameters": {"reasoning_effort": "low"}}
+        runnable._bound()
+        kwargs = mock_chat.bind.call_args.kwargs
+        assert "reasoning_effort" not in kwargs
+        assert kwargs["extra_body"]["enable_thinking"] is True
+        assert kwargs["extra_body"]["thinking_budget"] == 4096
+
+    def test_openai_bind_keeps_effort_enum(self):
+        runnable, mock_chat = self._make_runnable("openai", "gpt-4o")
+        runnable.runtime_params = {"default_parameters": {"reasoning_effort": "medium"}}
+        runnable._bound()
+        kwargs = mock_chat.bind.call_args.kwargs
+        assert kwargs["reasoning_effort"] == "medium"
+        assert "extra_body" not in kwargs or "thinking_budget" not in (kwargs.get("extra_body") or {})

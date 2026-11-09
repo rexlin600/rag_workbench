@@ -3,7 +3,8 @@
 - 执行计划(SSE ``pipeline_plan`` 事件)由 :func:`build_pipeline_plan` 从本表派生；
 - SSE 进度事件的 ``phase`` 必须是本表中的执行步骤 id（契约测试强制，防拼写漂移）；
 - ``pipeline_trace``（DONE 响应 / 评测落库）的步骤名与标签来自本表；
-- 流程拓扑图（``server/graph/flow_layout.py``）的节点标签与配色类型从本表派生。
+- 流程拓扑图（``foundation/domains/qa/flow_layout.py``，GET /qa/flow 配置态预览）的
+  节点标签与配色类型从本表派生。
 
 新增检索路（如 GraphRAG ``local`` / ``global``）时只需：
 1. 在 ``STEPS`` 按执行顺序插入 :class:`StepSpec`；

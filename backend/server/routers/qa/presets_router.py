@@ -86,7 +86,8 @@ async def update_preset(
     description=(
         "enabled=true 表示设为唯一启用预设：其余预设同一事务内自动停用并回退当前项，"
         "知识问答使用该启用预设的配置；enabled=false 停用本预设（问答回落系统默认）。"
-        "is_current=true 表示设为默认预设；原默认项在同一事务内自动回退。"
+        "is_current=true 与 enabled=true 同语义（同一接管事务，含启用本行）——"
+        "当前指针不落在停用行上，保证「启用的那个即问答生效的那个」。"
     ),
     responses={**_404, **_422},
 )

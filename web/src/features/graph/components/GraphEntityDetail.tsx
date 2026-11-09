@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
 import { CircleHelp, GitFork, Pencil, Sparkles, Star, Trash2, X } from 'lucide-react'
 import { formatRelativeTime } from '@/lib/format'
 import type { GraphEntity, GraphRelation } from '@/api/generated/model'
@@ -185,7 +184,8 @@ export function GraphEntityDetail({
           <dd>
             {entity.sources[0] ? (
               <>
-                <Link to={`/pipeline/documents/${entity.sources[0].doc_id}`}>文档 {entity.sources[0].doc_id.slice(0, 8)}</Link> · 块{' '}
+                {/* /pipeline/documents/:id 已退役（详情收敛至知识库工作台抽屉），此处仅展示检索侧标识 */}
+                <span className="mono">文档 {entity.sources[0].doc_id.slice(0, 8)}</span> · 块{' '}
                 <span className="mono">#{entity.sources[0].chunk_id.slice(0, 8)}</span>
               </>
             ) : (

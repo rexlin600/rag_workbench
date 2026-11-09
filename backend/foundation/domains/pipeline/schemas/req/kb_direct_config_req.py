@@ -1,9 +1,10 @@
 """知识库直配请求/响应模型（Weknora 直配模式 · 方案 §2/§5）。
 
-「知识库设置」侧栏的完整配置合同：创建与编辑共用同一载荷；服务层在
-事务内原子校验资源（存在/enabled/维度/度量兼容/能力门控），结构性
-变更（嵌入/向量库/维度/schema/切块/索引策略）在已有 active 索引修订
-时返回 ``requires_index_migration``，不允许原地更新。
+「知识库设置」侧栏的完整配置合同：创建与保存共用同一载荷；服务层在
+事务内原子校验资源（存在/enabled/维度/度量兼容/能力门控）。结构性配置
+（嵌入/向量库/维度/schema）首次保存后冻结为不可变索引合同，此后变更
+返回 409 ``config_locked``，唯一出路是删除知识库后重建。分块不锁定：
+修改保存后仅对新上传文档生效（已入库文档沿用入库时切块快照）。
 """
 
 from __future__ import annotations
@@ -113,9 +114,7 @@ class KBConfigFieldError(BaseModel):
 
 
 class KBDirectConfigResult(BaseModel):
-    """保存结果：requires_index_migration=true 表示结构性变更被拒绝原地应用。"""
+    """保存结果（结构性变更被拒绝时以 409 config_locked 返回，不走本模型）。"""
 
     knowledge_base_id: int
     config_revision: int
-    requires_index_migration: bool = False
-    changed_fields: list[str] = []

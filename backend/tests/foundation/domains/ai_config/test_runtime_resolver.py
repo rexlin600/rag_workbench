@@ -132,7 +132,7 @@ def test_vector_factory_no_env_merge():
     from foundation.engine.provider.vector.collection.factory import CollectionStrategyFactory
 
     CollectionStrategyFactory._strategies = None
-    strategy = CollectionStrategyFactory.get_strategy("Milvus", {"host": "db-only-host"})
+    strategy = CollectionStrategyFactory.get_strategy("milvus", {"host": "db-only-host"})
     assert strategy.config["host"] == "db-only-host"
     with pytest.raises(ValueError, match="不支持的向量数据库"):
         CollectionStrategyFactory.get_strategy("Unknown", {})

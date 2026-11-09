@@ -1,8 +1,6 @@
 /**
- * 模型管理域 · 目录/厂商/类型元数据工具。
- * 数据来源：src/api/generated/model（契约类型），此处只做展示层换算与匹配。
+ * 模型管理域 · 厂商/类型元数据工具（展示层换算；厂商档案数据源为厂商管理表）。
  */
-import type { CatalogModel } from '@/api/generated/model'
 
 /* ============ 厂商 brand 元数据（ProviderIcon 三级回退的最后一级） ============ */
 
@@ -63,28 +61,6 @@ export function providerIconUrl(provider: string | null | undefined): string {
   return `/api/v1/models/providers/${encodeURIComponent(key)}/icon`
 }
 
-/* ============ 目录匹配（配置行 ↔ 目录快照） ============ */
-
-/** 按 provider + model_name 在目录条目中找快照（model_key=provider/id，多口径匹配）。 */
-export function matchCatalogModel(
-  items: CatalogModel[] | undefined,
-  provider: string | null | undefined,
-  modelName: string | null | undefined,
-): CatalogModel | undefined {
-  if (!items || !modelName) return undefined
-  const p = (provider ?? '').trim().toLowerCase()
-  const m = modelName.trim().toLowerCase()
-  if (!m) return undefined
-  return (
-    items.find((it) => it.model_key?.toLowerCase() === `${p}/${m}`) ??
-    items.find(
-      (it) =>
-        (!p || (it.provider ?? '').toLowerCase() === p) &&
-        (it.id?.toLowerCase() === m || it.name?.toLowerCase() === m),
-    )
-  )
-}
-
 /* ============ 能力中文胶囊（supports_* → 深度思考/视觉/JSON 输出/工具调用） ============ */
 
 export interface CapabilityFlag {
@@ -93,27 +69,13 @@ export interface CapabilityFlag {
   cls: 'blue' | 'violet' | 'green' | 'orange'
 }
 
-/** 固定展示顺序：深度思考 → 视觉 → JSON 输出 → 工具调用（列表/抽屉/快照均按此排布）。 */
+/** 固定展示顺序：深度思考 → 视觉 → JSON 输出 → 工具调用（列表/抽屉均按此排布）。 */
 export const LLM_CAPABILITIES: CapabilityFlag[] = [
   { key: 'reasoning', label: '深度思考', cls: 'violet' },
   { key: 'vision', label: '视觉', cls: 'blue' },
   { key: 'json', label: 'JSON 输出', cls: 'green' },
   { key: 'function', label: '工具调用', cls: 'orange' },
 ]
-
-export function capabilityValue(model: CatalogModel | undefined, key: CapabilityFlag['key']): boolean {
-  if (!model) return false
-  switch (key) {
-    case 'vision':
-      return !!model.supports_vision
-    case 'reasoning':
-      return !!model.supports_reasoning || !!model.reasoning
-    case 'json':
-      return false // 同步目录不再提供 json_output 能力位
-    case 'function':
-      return false // 同步目录不再提供 function_calling 能力位
-  }
-}
 
 /* ============ 厂商能力胶囊（注册表 capabilities → 大模型/嵌入/重排/向量库/搜索） ============ */
 
@@ -144,7 +106,14 @@ export const PROVIDER_CAPABILITY_BY_KEY = new Map(
   PROVIDER_CAPABILITIES.map((capability) => [capability.key, capability]),
 )
 
-/* ============ 动态默认参数预设（目录契约无 supported_openai_params 字段，按原型口径预设） ============ */
+/** 场景标签候选顺序（厂商 categories 多选 / 凭据「使用场景」下拉共用）。 */
+export const CAPABILITY_ORDER = PROVIDER_CAPABILITIES.map((capability) => capability.key)
+
+/** 场景标签 → 中文展示名（未知标签原样返回，供前向兼容展示）。 */
+export const capabilityLabel = (capability: string) =>
+  PROVIDER_CAPABILITY_BY_KEY.get(capability)?.label ?? capability
+
+/* ============ 动态默认参数预设（默认参数表单的字段规格） ============ */
 
 export type ParamFieldType = 'number' | 'text' | 'select'
 
@@ -169,7 +138,7 @@ export const LLM_PARAM_FIELDS: ParamFieldSpec[] = [
     name: 'reasoning_effort',
     label: 'reasoning_effort',
     type: 'select',
-    options: ['low', 'medium', 'high'],
+    options: ['minimal', 'low', 'medium', 'high'],
   },
 ]
 

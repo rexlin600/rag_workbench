@@ -8,6 +8,17 @@
 
 ### Changed
 
+- **问答预设应答节去模型化：只配提示词模板，应答模型固定走全局编排**: `qa_presets.answer_config` 从「LLM + 提示词模板 + 调用参数」三键瘦身为仅 `prompt_template_id`（type=1）——预设只管话术，不再绑定应答 LLM（模型易停用/换厂商、`llm_parameters` 跨厂商不兼容，且聊天页已有按次模型选择器，预设绑模型是冗余事实源）。应答模型解析固定为：全局编排行（`qa_config_defaults.answer_llm_config`）← 请求级 `model_key` 覆盖；随之**移除「预设驱动可脱离全局编排行」能力**（原 `_resolve_from_preset` 分支删除），全局编排行缺失/损坏时问答在流式开始前 503 `config_missing` 预检拦截。配套：意图/规划节照常绑定 LLM（结构化输出提示词对模型能力敏感）；保存期/运行时预检对应答节只校验提示词存在、启用且类型匹配；启动迁移把存量行 `answer_config` 幂等清洗为 prompt-only（剥离 `llm_config_id`/`llm_parameters` 旧键，读路径对历史脏行出参规约兜底）；预设抽屉应答节只剩提示词模板选择器（卡片 chip 改展示应答提示词模板名），契约 `PresetAnswerConfig` 同步瘦身并重新生成客户端。
+
+- **文档加工产物可查看：切块内容分页浏览入口**: 文档详情抽屉新增「加工产物」区（切块产物条目 + 数量），点击「查看切块」在抽屉内切换为切块浏览视图——头部展示实际生效的切块参数（切块策略/块大小/重叠大小/分隔符正则/合并小块等中文标签，取自切块产物 JSONL 文件头冻结值），下方按页浏览全部切块（序号、词数、token 数、内容预览、长块展开全文），支持 PipelinePager 分页与每页条数切换，「返回文档详情」回到信息视图。后端配套新增 `GET /knowledge-bases/{kb_id}/documents/{document_id}/chunks`（`listKnowledgeBaseDocumentChunks`：读取该文档版本最新 Attempt 的切块 JSONL 产物，按 `.idx` 行索引 seek 分页，返回切块参数事实 + 条目列表），Attempt 详情视图新增 `chunk_effective` 字段（优先 trace chunk 产物 metadata 冻结的 chunk_params，历史 Attempt 回退读产物文件头）；DAG 编排器在 chunk 阶段成功后把实际生效的切块参数冻结进 trace 产物 metadata。Trace 抽屉的阶段明细同步改为优先展示 `chunk_effective` 实际生效事实（「块大小/重叠大小」等中文标签替代原 `分块参数 chunk_size` 裸键名），Attempt 概览「切块参数（冻结快照）」在快照为空时回显产物事实（如 `simple · 1000/200`），不再是空白。
+- **切块参数中文标签统一（`terms.ts`）**: 新增 `chunkParamLabel` / `chunkParamValue` / `chunkParamsSummary`——`chunk_size → 块大小`、`chunk_overlap → 重叠大小`、`is_separator_regex → 分隔符正则`（布尔转 是/否）等，未知键回退原键名；详情/Trace/切块浏览共用同一映射。
+
+- **厂商/模型数据体系重构：厂商档案改为用户手工维护，模型目录自动带出全面下线**: 内置目录（`providers.json` + `models.generated.json`）经启动同步到 `sync_provider_profile` / `sync_model_catalog` 的链路整体退役（启动迁移一次性 DROP 两表，`models.generated.json` 删除），模型参数、能力位、计费等不再由目录自动回填——运行时本就以配置行自身数据为准，不受影响。新设计：
+  - **新增「厂商管理」表 `ai_providers` 与系统配置页**（`/system/providers`）：只维护厂商标识、中文名 / 英文名 / 展示名、图标（.svg 上传 / 外链 / 内置资产）、BaseURL、官网地址，以及**适用场景标签 `categories`**（可多选：大模型/嵌入/重排/视觉/语音/向量库/图数据库/文件存储/文档解析/联网搜索；种子按内置定义自动推导初值，存量行仅补 NULL 不覆盖用户改动）——标签仅用于各「选择厂商」下拉按场景收窄候选与归类展示，绑定校验仍为厂商同源、不构成硬性规则；首次访问自动用内置厂商定义一次性灌入种子（此后完全由用户维护，不再自动同步），`GET /models/providers/{id}/icon` 优先读该表图标再回退内置 SVG。配套 CRUD 契约：`GET /providers`（**分页**：默认按厂商名称/展示名升序，支持 `q` 关键字与 `category` 场景过滤）、`POST /providers`、`GET/PUT/DELETE /providers/{provider_id}`；管理页列顺序为 图标 / 中文名 / 英文名 / 展示名 / 标识 / 适用场景 / BaseURL / 官网 / 操作。
+  - **选择厂商/模型的交互全面改为「选厂商自动带出，其余手填」**：新建/编辑大模型 / 嵌入 / 重排配置时厂商下拉读厂商管理表，选中只自动带出展示名与 BaseURL；模型名称改为手动输入，上下文 / 维度 / 能力位 / 默认参数全部手动填写；「模型目录」页与「完整快照」回填入口移除，列表价格列（目录数据源）一并下线。媒体模型厂商下拉同样改为全量厂商 + 展示名 / BaseURL 自动带出。
+  - **凭据绑定兼容性简化为厂商同源**：厂商能力声明（capabilities）与鉴权口径（requires_auth）随目录一并下线，「配置 ↔ 凭据」绑定改为可选、仅校验凭据与配置厂商同源（别名组等价）；凭据库页面的场景分组页签随数据源移除改为扁平列表，新建凭据时场景仅作标注、厂商下拉不再按能力收窄；凭据连通性测试的默认端点兜底改读厂商管理表 BaseURL。
+  - 契约联动：`/models`、`/models/detail`、`/models/providers` 3 操作下线，厂商 CRUD 5 操作上线；`ProviderOption` 结构更新（去 capabilities / requires_auth / default_credential_type，增 name_zh / name_en / base_url / website）。
+
 - **env 配置精简（85 项 → 17 项）**: `backend/.env.example` 只保留随部署环境变化的项（端口 / PostgreSQL / Redis 连接、`MASTER_KEY`、运行目录、日志级别）；超时、并发、预算、限流等行为调优参数的默认值全部收口到 `foundation/infra/settings/` 代码内，需要覆盖时在 `.env` 加一行同名变量即可（原有环境变量覆盖能力不变），完整清单与实测依据移至 `docs/env-reference.md`。配套调整：`LLM_REQUEST_TIMEOUT_SECONDS` 代码默认值 60→90、`LLM_MAX_RETRIES` 2→1（对齐原 `.env` 实测口径）；移除 JWT / 白名单缺失的启动告警（鉴权本期未启用，内置默认值即可）。已有环境的 `.env` 无需改动，多出的变量仍按原样生效。
 
 - **解析对象存储连接改由文件存储注册表管理**: 档 B `doc_parsing` 服务不再读取 `PARSING__STORAGE_*` 环境变量（随 env 精简一并下线），改为运行时读取「数据与扩展 → 数据存储 → 文件存储」注册表（`ai_file_storages`，`storage_type=minio`）：endpoint/bucket 存 `connection_config`，AccessKey/SecretKey 经 `credential_id` 托管凭据库实时解密，与厂商 API Key 同一口径。档 B `storage_key` 契约未携带实例归属，要求启用的 minio 实例恰好一个（零个/多个在解析请求上返回 `INVALID_ARGUMENT` 并提示）；桶仍按需自动创建。已按旧口径使用 MinIO 存储的部署需在「文件存储」页注册实例后重启 `doc_parsing` 服务。
@@ -40,6 +51,23 @@
     - 移除输入框底部操作栏中未实装的 `/ 命令 · @ 文档 ·` 引导文案，精简保留 `⏎ 发送` 提示。
     - 移除全局左侧导航栏（`SideNav`）中「知识问答」旁的「核心」徽章，使菜单呈现更清爽一致。
   - **知识问答预设改为自动跟随默认预设（不可在页内切换）**: 移除输入框底部的问答预设下拉与「问答预设管理」跳转按钮；问答链路自动采用「问答预设」页启用中的默认预设（`is_current` + `enabled`），页面仅只读展示预设名，能力过滤（`kb_filter`）照常约束可选知识库。后端 `resolve_effective_preset` 的当前模版回落同步要求启用（停用的当前模版不再隐式生效，返回系统默认）。修复会话深链点击「新会话」无反应的问题（路由回 `/workbench/chat` 时未清空选中会话；发送首条消息后路由与真实 URL 不同步导致导航成空操作），现点击即清空选中并回到新会话空态。
+  - **抽屉宽度全局收敛为「视口百分比 × 叠放层级」契约**: 右滑抽屉默认宽度不再按固定 px 分档，改由 `ui/sheet.tsx` 统一按叠放层级注入——一级（页面直开）占可见区域 **45%**、二级（抽屉上再开抽屉，如配置抽屉 → 快照抽屉）**42%**、三级 **39%**、四级起 36% 封底；层级越深略窄，底层抽屉左缘露出一条作为层级线索，关闭任一层后其余抽屉层级自动重算（组件卸载/挂载序即叠放序）。原 560/640 等默认档 px 宽度全部移除统一走该契约（1440 宽屏一级 648px≈原 640，1920 宽屏升至 864px，大屏显著加宽）；wide（880px）/ xwide（1040px）档及居中 Dialog 仍按内容复杂度显式指定，不受影响。
+
+### Fixed
+
+- **修复阶段耗时不准（重跑沿用阶段显示 2h4m 等虚假耗时）**: 从失败阶段续跑（retry_from_stage）时，新 Attempt 的沿用阶段继承旧 Attempt 的 `started_at/finished_at`；而 DAG 编排器对被重跑阶段只补写 `finished_at` 不覆盖 `started_at`，耗时被算成「旧开始 → 新结束」的跨 Attempt 差值（如截图中解析/分块显示 2h4m）。现 `_invalidate_resume` 在阶段真实重跑前清除其及其后阶段的沿用时间戳；前端 `stageDuration` 对 `resumed` 阶段不再渲染耗时（DAG 显示「完成 · 沿用」），避免把继承时间戳误读成本次执行耗时。
+
+- **修复加工流水 DAG 首阶段左侧连接线溢出卡片宽度**: 水平步进器连接线以 `left: calc(-50% + 24px)` 从上一圆点起算，首个阶段没有左邻仍以负偏移起画，线条伸出卡片左缘（截图中「文件落盘」左侧的悬空线）。现 `.tfd-step:first-child::before` 直接不绘制。
+
+- **修复 Attempt「排队」时间显示偏差 +8 小时**: `DocumentProcessingAttempt.queued_at` 依赖列的 `server_default=CURRENT_TIMESTAMP`，取 DB 会话本地时区，而代码侧（trace 时间戳、started_at/finished_at）均为 UTC naive，两者混用导致「排队 21:29」vs「开始 13:29」的 8 小时错位。现上传入队与重跑入队均显式写入 `_utcnow()`（仅影响新 Attempt，存量行的排队时间保持原值）。
+
+- **修复知识库上传文档报错（Expected UploadFile, received: str）**: 文档上传弹窗误将预构建的 `FormData` 整体作为 mutation body 传入，orval 生成端二次包装时对 `FormData` 实例取 `.file` 得到 `undefined`，被序列化为字符串 `"undefined"` 发送，后端校验拒绝（`POST /knowledge-bases/{id}/documents` 422）。现改为传结构化 body（`{ file, overrides_json? }`），由生成客户端组装 multipart；移除 `as never` 强转恢复类型检查，并新增回归测试断言 body 形态。
+
+- **修复文档「详情」跳转 404**: 文档列表「详情」按钮仍跳转已退役的 `/pipeline/documents/:id` 死路由（命中 NotFound 兜底页）。现改为打开工作台内「文档详情」抽屉（`DocumentDetailDrawer`）：文件信息（类型/大小/哈希/标签）、加工状态四宫格（索引/图谱/分块/大小）、版本与来源、加工历史（Attempt 列表 + Trace 直达），并提供取消/重跑上下文操作；详情内「查看 Trace」与 Trace 抽屉单向切换，不再发生路由跳转。
+
+### Changed
+
+- **重绘文档加工「加工流水与 Trace」抽屉（`DocumentTraceDrawer`）**: 抽屉容器由页面内 fixed 覆盖层改为 shadcn `Sheet` portal 承载——旧实现的 `z-index` 被页面堆叠上下文穿透（无遮罩变暗、页内元素叠加绘制在抽屉之上）。视觉层按 Nebula tokens 重排：Attempt 概览卡（状态徽章 + 排队/开始/结束时间条 + 索引修订/文档版本/切块参数/Fencing Token 事实网格 + 历史 Attempt 分段切换）、6 阶段 DAG 水平步进器（状态色圆点 + 贯穿连接线 + 运行中脉冲 + 每步耗时）、执行 Trace 垂直时间轴（状态节点 + 耗时徽章 + 运行进度条 + 错误码 mono 展示）。Attempt 状态枚举对齐后端（queued/running/queryable/partial/failed/cancelled），`queryable` 正确显示为「可查询」绿色徽章；亮/暗主题均适配。
 
 ### Removed
 

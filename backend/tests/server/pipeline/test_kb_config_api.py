@@ -2,7 +2,7 @@
 
 自带 app + 全量元数据 sqlite；覆盖：config-options 目录（度量收窄/仅
 启用资源）、direct 创建（422 字段级错误体）、config 读取回填、PUT 409
-迁移拦截（requires_index_migration + changed_fields）。
+结构锁定拦截（config_locked + changed_fields）。
 """
 
 from __future__ import annotations
@@ -10,18 +10,14 @@ from __future__ import annotations
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlmodel import SQLModel
 
-import foundation.domains.ai_config.models  # noqa: F401
+import foundation.domains.ai_config.models
 import foundation.domains.pipeline.models  # noqa: F401
 from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
 from foundation.domains.ai_config.models.file_storage import FileStorage
-from foundation.domains.ai_config.models.llm_config import LLMConfig
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
-from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
-from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
 from foundation.infra.database import get_session
 from server.bootstrap.errors import register_exception_handlers
 from server.routers.pipeline import router as pipeline_router
@@ -216,18 +212,11 @@ async def test_create_direct_validation_422_field_errors(client, session):
     assert "index.distance_metric" not in fields
 
 
-async def test_update_config_409_migration_required(client, session):
+async def test_update_config_409_locked_after_first_save(client, session):
+    """配置已保存（direct 创建即首次保存）→ 结构性变更 409 config_locked，
+    与修订是否激活、是否已上传文档无关。"""
     r = await _seed(session)
     kb_id = (await client.post("/knowledge-bases/direct", json=_payload(r))).json()["knowledge_base_id"]
-    # 模拟 active 修订（激活链路在 Wave C）
-    rev = (
-        (await session.execute(select(KnowledgeIndexRevision)))
-        .scalars().first()
-    )
-    rev.state = "active"
-    kb = await session.get(KnowledgeBase, kb_id)
-    kb.active_index_revision_id = rev.id
-    await session.flush()
 
     resp = await client.put(
         f"/knowledge-bases/{kb_id}/config",
@@ -238,7 +227,8 @@ async def test_update_config_409_migration_required(client, session):
     )
     assert resp.status_code == 409, resp.text
     detail = resp.json()["detail"]
-    assert detail["requires_index_migration"] is True
+    assert detail["config_locked"] is True
+    assert "requires_index_migration" not in detail
     assert "model_bindings.embedding" in detail["changed_fields"]
 
 
@@ -291,6 +281,44 @@ async def test_upload_document_enqueues_kb_dag(client, session, monkeypatch):
     assert job_type == "kb_dag"
     assert params["attempt_id"] == body["attempt_id"]
     assert params["fencing_token"] == body["fencing_token"]
+
+
+async def test_update_config_structural_locked_unconditional(client, session):
+    """配置保存后结构性配置永久锁定（与文档无关）；非结构性变更原地生效。"""
+    r = await _seed(session)
+    kb_id = (await client.post("/knowledge-bases/direct", json=_payload(r))).json()["knowledge_base_id"]
+
+    # 结构性变更（换向量库）→ 409 锁定，无需已上传文档
+    locked = await client.put(
+        f"/knowledge-bases/{kb_id}/config",
+        json=_payload(r, index={"vector_database_id": r["dashvector"].id, "distance_metric": "COSINE"}),
+    )
+    assert locked.status_code == 409, locked.text
+    detail = locked.json()["detail"]
+    assert detail["config_locked"] is True
+    assert "index.vector_database_id" in detail["changed_fields"]
+
+    # 非结构性变更（仅改名称，index 与当前基线一致）仍可保存
+    fine = await client.put(
+        f"/knowledge-bases/{kb_id}/config",
+        json=_payload(r, name="改名不影响结构"),
+    )
+    assert fine.status_code == 200, fine.text
+
+
+async def test_update_config_chunk_change_applies(client, session):
+    """配置保存后分块变更不锁定：200 保存生效（仅对新上传文档生效）。"""
+    r = await _seed(session)
+    kb_id = (await client.post("/knowledge-bases/direct", json=_payload(r))).json()["knowledge_base_id"]
+
+    resp = await client.put(
+        f"/knowledge-bases/{kb_id}/config",
+        json=_payload(r, processing={"chunk_strategy_code": "layered", "chunk_params": {}}),
+    )
+    assert resp.status_code == 200, resp.text
+
+    detail = (await client.get(f"/knowledge-bases/{kb_id}/config")).json()
+    assert detail["processing"]["chunk_strategy_code"] == "layered"
 
 
 async def test_update_config_not_found(client, session):

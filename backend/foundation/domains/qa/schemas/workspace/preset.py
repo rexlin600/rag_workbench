@@ -39,6 +39,19 @@ class PresetPlannerConfig(BaseModel):
         return self
 
 
+class PresetAnswerConfig(BaseModel):
+    """问答预设的应答节：预设只管话术——仅约束应答提示词模板。
+
+    提示词模板必须是 RAG 查询类型（type=1，{{context}}/{{question}}/{{history}}）；
+    应答模型一律取全局编排行（qa_config_defaults.answer_llm_config）或
+    请求级 model_key 覆盖，预设不绑定 LLM。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    prompt_template_id: int = Field(..., ge=1, description="应答提示词模板 ID（类型 1）")
+
+
 class PresetKBFilter(BaseModel):
     """知识库能力过滤（kb_filter 口径）：约束预设可搭配的知识库能力位，
     不指定任何具体库。谓词为空 = 任意知识库均可。
@@ -125,9 +138,28 @@ class Preset(BaseModel):
     planner_config: PresetPlannerConfig
     retrieval_config: PresetRetrievalConfig
     context_config: PresetContextConfig
+    # 出参容忍脏行：应答节缺提示词引用（历史迁移行/直写库）输出 null；历史行遗留的
+    # llm_config_id / llm_parameters 旧键在此剥离（extra=forbid 读路径不被脏行炸穿）
+    answer_config: PresetAnswerConfig | None = Field(
+        None, description="应答节（提示词模板 type=1）；应答模型取全局编排/请求级覆盖；null = 未配置"
+    )
     kb_filter: dict[str, list[str]] | None = Field(
         None, description="知识库能力过滤（kb_filter）；null = 任意知识库"
     )
+
+    @field_validator("answer_config", mode="before")
+    @classmethod
+    def _incomplete_answer_to_none(cls, v):
+        """剥离应答节历史旧键并规约缺失提示词引用的脏行为 null。"""
+        if isinstance(v, dict):
+            v = {
+                key: value
+                for key, value in v.items()
+                if key in PresetAnswerConfig.model_fields
+            }
+            if not v.get("prompt_template_id"):
+                return None
+        return v
     created_at: datetime
     schema_version: int = 1
     revision: int = 1
@@ -156,6 +188,9 @@ class PresetCreate(BaseModel):
     planner_config: PresetPlannerConfig
     retrieval_config: PresetRetrievalConfig
     context_config: PresetContextConfig
+    answer_config: PresetAnswerConfig = Field(
+        ..., description="应答节（提示词模板 type=1）；应答模型取全局编排/请求级覆盖"
+    )
     kb_filter: PresetKBFilter | None = None
 
 
@@ -171,6 +206,9 @@ class PresetUpdate(BaseModel):
     planner_config: PresetPlannerConfig
     retrieval_config: PresetRetrievalConfig
     context_config: PresetContextConfig
+    answer_config: PresetAnswerConfig = Field(
+        ..., description="应答节（提示词模板 type=1）；应答模型取全局编排/请求级覆盖"
+    )
     kb_filter: PresetKBFilter | None = None
 
 
@@ -190,6 +228,9 @@ class PresetPatch(BaseModel):
     planner_config: PresetPlannerConfig | None = None
     retrieval_config: PresetRetrievalConfig | None = None
     context_config: PresetContextConfig | None = None
+    answer_config: PresetAnswerConfig | None = Field(
+        None, description="应答节（提示词模板 type=1）；应答模型取全局编排/请求级覆盖"
+    )
     kb_filter: PresetKBFilter | None = None
 
     @model_validator(mode="after")

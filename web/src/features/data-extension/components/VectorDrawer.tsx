@@ -9,7 +9,7 @@
  * 先到「凭据库」建档，回此绑定（服务端解密后探测/连接，请求体无明文密钥）。
  * 状态启停在列表行内（useSetVectorStoreStatus）。
  */
-import { AlertTriangle, ChevronDown, ChevronRight, Info, PlugZap } from 'lucide-react'
+import { AlertTriangle, Info, Link2, PenLine, PlugZap, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -20,12 +20,14 @@ import {
   listVectorStoreTypes,
   getListVectorStoreTypesQueryKey,
 } from '@/api/generated/model-management/model-management'
+import { FormCard, Pill } from '@/components/form-kit'
 import { useStableQuery } from '@/hooks/useStableQuery'
 import type { VectorStoreView } from '@/api/generated/model'
 import { ModelMgmtCredentialSelect } from '@/features/model-management/components/ModelMgmtCredentialSelect'
 import { ModelMgmtDrawer } from '@/features/model-management/components/ModelMgmtOverlay'
 import { ModelMgmtConnBadge } from '@/features/model-management/components/ModelMgmtPills'
 import { ProviderIconSelect } from '@/features/model-management/components/ModelMgmtProviderIcon'
+import { refreshKbOptions, refreshVectorCollections } from '@/lib/kbCache'
 
 /* ---- parameters 列表（[{name,value}] / 单键 dict 双口径）↔ Record ---- */
 
@@ -230,8 +232,6 @@ function SchemaField({
   )
 }
 
-const GRID2 = { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } as const
-
 export function VectorDrawer({
   open,
   onClose,
@@ -347,7 +347,6 @@ export function VectorDrawer({
       const result = resp.data
       if (result.ok) {
         setTestState('ok')
-        toast.success(`连接测试通过${result.latency_ms != null ? ` · 延迟 ${result.latency_ms}ms` : ''}`)
       } else {
         setTestState('err')
         toast.error(`连接测试失败：${result.message}`)
@@ -357,21 +356,16 @@ export function VectorDrawer({
     }
   }
 
+  /* v2：实时校验 → 页脚待完善 chips + 保存禁用（保存时同样拦截） */
+  const errors: string[] = []
+  if (!displayName.trim()) errors.push('请填写配置名称')
+  if (!type) errors.push('请选择向量库类型')
+  const missingConn = type ? connFields.find((f) => f.required && !(conn[f.name] ?? '').trim()) : null
+  if (missingConn) errors.push(`请填写连接参数「${missingConn.label}」`)
+
   const save = async () => {
     const name = displayName.trim()
-    if (!name) {
-      toast.error('请填写配置名称')
-      return
-    }
-    if (!type) {
-      toast.error('请选择向量库类型')
-      return
-    }
-    const missing = connFields.find((f) => f.required && !(conn[f.name] ?? '').trim())
-    if (missing) {
-      toast.error(`请填写连接参数「${missing.label}」`)
-      return
-    }
+    if (errors.length) return
     const connOut = coerceOut(connFields, conn)
     if (!connOut) return
     // 高级区收起 = 不提交索引参数（走引擎/建集合默认），对齐 WeKnora「收起即放弃高级配置」
@@ -388,7 +382,8 @@ export function VectorDrawer({
       credential_id: credentialId,
       parameters: recordToVectorParams({ ...connOut, ...idxOut }),
       enable: editing?.enable ?? true,
-      hybrid_support: 'none',
+      // hybrid_support 由后端按类型目录声明派生（客户端上报曾把 Milvus 写成 none，
+      // 导致 KB 能力位失效、问答侧被预设 kb_filter 过滤）
     }
     try {
       if (editing) {
@@ -397,7 +392,9 @@ export function VectorDrawer({
         await create.mutateAsync({ data: payload })
       }
       await queryClient.invalidateQueries({ queryKey: ['/api/v1/vector/stores'] })
-      toast.success(`${editing ? '已保存' : '已创建'}：${name}`)
+      // 知识库设置下拉与集合选择器读聚合键，一并失效
+      refreshKbOptions(queryClient)
+      refreshVectorCollections(queryClient)
       onClose()
     } catch {
       /* 全局 onError 已 toast */
@@ -410,90 +407,78 @@ export function VectorDrawer({
     <ModelMgmtDrawer
       open={open}
       onClose={onClose}
-      wide
+      width="w-[min(660px,94vw)] sm:max-w-[min(660px,94vw)]"
+      cards
+      alerts={errors}
       title={`${editing ? '编辑' : '新建'}向量库配置`}
       subtitle={activeType ? activeType.description || activeType.display_name : '选择类型后展示连接与索引参数'}
       footer={
         <>
-          <button type="button" className="btn" onClick={onClose}>
+          <button type="button" className="btn" onClick={onClose} disabled={Boolean(errors.length)}>
             取消
           </button>
-          <button type="button" className="btn primary" disabled={saving} onClick={() => void save()}>
+          <button type="button" className="btn primary" disabled={saving || Boolean(errors.length)} onClick={() => void save()}>
             {editing ? '保存' : '创建'}
           </button>
         </>
       }
     >
-      {/* 基础信息（两列并排，紧凑；说明悬停查看） */}
-      <div className="form-grid" style={GRID2}>
-        <div className="field">
-          <span className="label">
-            配置名称 <span className="req">*</span>
-          </span>
-          <input
-            className="input"
-            placeholder="如：Milvus 主库"
-            title={`实例标识 ${editing?.vector_db_name || displayName.toLowerCase().replace(/[^a-z0-9_-]+/g, '_').slice(0, 64) || 'vector_db'}`}
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-          />
+      <FormCard icon={PenLine} title="基础信息">
+        <div className="form-grid c2">
+          <div className="field">
+            <span className="label">
+              配置名称 <span className="req">*</span>
+            </span>
+            <input
+              className="input"
+              placeholder="如：Milvus 主库"
+              title={`实例标识 ${editing?.vector_db_name || displayName.toLowerCase().replace(/[^a-z0-9_-]+/g, '_').slice(0, 64) || 'vector_db'}`}
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+            />
+          </div>
+          <div className="field" title={activeType?.description}>
+            <span className="label">向量库类型</span>
+            <ProviderIconSelect
+              ariaLabel="向量库类型"
+              disabled={!!editing}
+              value={type}
+              onValueChange={setType}
+              placeholder="选择类型…"
+              options={[
+                ...types.map((t) => ({ value: t.type, label: t.display_name || t.type })),
+                ...(type && !types.some((t) => t.type === type)
+                  ? [{ value: type, label: type }]
+                  : []),
+              ]}
+            />
+          </div>
         </div>
-        <div className="field" title={activeType?.description}>
-          <span className="label">向量库类型</span>
-          <ProviderIconSelect
-            ariaLabel="向量库类型"
-            disabled={!!editing}
-            value={type}
-            onValueChange={setType}
-            placeholder="选择类型…"
-            options={[
-              ...types.map((t) => ({ value: t.type, label: t.display_name || t.type })),
-              ...(type && !types.some((t) => t.type === type)
-                ? [{ value: type, label: type }]
-                : []),
-            ]}
-          />
-        </div>
-      </div>
-
-      {activeType && activeType.runtime_ready === false ? (
-        <div className="callout warn" style={{ marginBottom: 8, padding: '6px 10px', fontSize: 12.5 }}>
-          <AlertTriangle className="ic" style={{ color: 'var(--warn)' }} />
-          <span>
-            检索引擎尚未适配：当前支持注册与连接测试，知识库绑定 / 入库检索待引擎适配后开放
-          </span>
-        </div>
-      ) : null}
-      {activeType && activeType.use_default_connection ? (
-        <div className="callout info" style={{ marginBottom: 8, padding: '6px 10px', fontSize: 12.5 }}>
-          <Info className="ic" style={{ color: 'var(--info)' }} />
-          <span>
-            内置默认库随服务自动注册；此处注册独立实例，host 留空则继承本服务 DATABASE_URL
-          </span>
-        </div>
-      ) : null}
+        {activeType && activeType.runtime_ready === false ? (
+          <div className="callout warn" style={{ marginTop: 8 }}>
+            <AlertTriangle className="ic" style={{ color: 'var(--warn)' }} />
+            <span>检索引擎尚未适配：当前支持注册与连接测试，知识库绑定 / 入库检索待引擎适配后开放</span>
+          </div>
+        ) : null}
+      </FormCard>
 
       {/* 连接参数（类型专属 schema 驱动；敏感字段经凭据绑定） */}
       {type ? (
-        <div className="cond-block">
-          <div className="spread" style={{ marginBottom: 6 }}>
-            <span className="cond-t">连接参数</span>
-            <span className="muted" style={{ fontSize: 12 }}>
-              {activeType ? `${activeType.display_name} · schema 驱动` : '选择类型后展示'}
-            </span>
-          </div>
+        <FormCard icon={Link2} title="连接参数" meta={<Pill>{activeType ? `${activeType.display_name} · schema 驱动` : '选择类型后展示'}</Pill>}>
+          {activeType && activeType.use_default_connection ? (
+            <div className="callout info">
+              <Info className="ic" style={{ color: 'var(--info)' }} />
+              <span>内置默认库随服务自动注册；此处注册独立实例，host 留空则继承本服务 DATABASE_URL</span>
+            </div>
+          ) : null}
           {sensitiveNames.size > 0 ? (
-            <div
-              className="muted"
-              style={{ fontSize: 12, marginBottom: 8 }}
-              title={`${[...sensitiveNames].join('、')} 为敏感参数，不在此填写`}
-            >
+            <div className="cell-sub" title={`${[...sensitiveNames].join('、')} 为敏感参数，不在此填写`}>
               {[...sensitiveNames].map((n) => `「${n}」`).join('、')}
               为敏感参数，经下方「绑定凭据」提供（先到「凭据库」建档）
             </div>
           ) : null}
           {connFields.length ? (
-            <div className="form-grid">
+            <div className="form-grid c2">
               {connFields.map((f) => (
                 <SchemaField
                   key={f.name}
@@ -505,9 +490,7 @@ export function VectorDrawer({
               ))}
             </div>
           ) : (
-            <div className="muted" style={{ fontSize: 12.5 }}>
-              该类型暂未声明连接参数 schema，可注册后由引擎按缺省连接。
-            </div>
+            <div className="cell-sub">该类型暂未声明连接参数 schema，可注册后由引擎按缺省连接。</div>
           )}
           <ModelMgmtCredentialSelect
             kind="vector"
@@ -515,45 +498,33 @@ export function VectorDrawer({
             value={credentialId}
             onChange={setCredentialId}
           />
-        </div>
+        </FormCard>
       ) : null}
 
-      {/* 高级设置（索引参数；对齐 WeKnora：默认折叠，收起 = 不提交、走引擎默认；dense 高密度排布） */}
+      {/* 高级设置（索引参数；收起 = 不提交、走引擎默认；dense 高密度排布） */}
       {type && idxFields.length ? (
-        <div className="cond-block">
-          <div className="spread">
-            <button
-              type="button"
-              className="btn sm ghost"
-              aria-expanded={advancedOpen}
-              onClick={() => setAdvancedOpen((v) => !v)}
-            >
-              {advancedOpen ? <ChevronDown className="ic ic-sm" /> : <ChevronRight className="ic ic-sm" />}
-              高级设置
-            </button>
-            <span className="muted" style={{ fontSize: 12 }}>
-              {advancedOpen ? '索引参数 · 新建集合时的默认值' : '索引参数收起，使用引擎默认'}
-            </span>
+        <FormCard
+          icon={SlidersHorizontal}
+          title="高级设置 · 索引参数"
+          open={advancedOpen}
+          onToggle={setAdvancedOpen}
+          meta={<Pill tone={advancedOpen ? 'on' : 'muted'}>{advancedOpen ? '新建集合时的默认值' : '收起 · 使用引擎默认'}</Pill>}
+        >
+          <div className="form-grid dense c3">
+            {idxFields.map((f) => (
+              <SchemaField
+                key={f.name}
+                f={f}
+                value={idx[f.name] ?? ''}
+                onChange={(v) => setIdx((s) => ({ ...s, [f.name]: v }))}
+                locked={!!editing}
+              />
+            ))}
           </div>
-          {advancedOpen ? (
-            <div className="form-grid dense">
-              {idxFields.map((f) => (
-                <SchemaField
-                  key={f.name}
-                  f={f}
-                  value={idx[f.name] ?? ''}
-                  onChange={(v) => setIdx((s) => ({ ...s, [f.name]: v }))}
-                  locked={!!editing}
-                />
-              ))}
-            </div>
-          ) : null}
-        </div>
+        </FormCard>
       ) : null}
 
-      {/* 连接测试 */}
-      <div className="field">
-        <span className="label">连接测试</span>
+      <FormCard icon={PlugZap} title="连接测试" collapsible={false}>
         <div className="row">
           <button
             type="button"
@@ -565,11 +536,9 @@ export function VectorDrawer({
             测试连接
           </button>
           <ModelMgmtConnBadge status={testState} />
-          <span className="muted" style={{ fontSize: 12 }}>
-            预计 1–2s
-          </span>
+          <span className="help" style={{ marginTop: 0 }}>预计 1–2s</span>
         </div>
-      </div>
+      </FormCard>
     </ModelMgmtDrawer>
   )
 }

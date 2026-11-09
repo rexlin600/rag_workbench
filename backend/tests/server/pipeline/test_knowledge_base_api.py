@@ -1,18 +1,21 @@
-"""知识库路由行为测试（Weknora 直配口径：轻量创建 + 摘要 + 业务编辑）。
+"""知识库路由行为测试（Weknora 直配口径：轻量创建 + 摘要 + 业务编辑 + 物理删除）。
 
 运行时端点（GET /{kb_id}/runtime、POST /{kb_id}/graph-runtime）与
 /runtime-profiles 全组已随 RuntimeProfile 三表下线删除；正式创建与配置
 读写由 /knowledge-bases/direct、/{kb_id}/config 承担（见
 test_kb_config_api.py）。摘要主 Collection 取 active 修订
 collection_manifest；chunk_count 扫 document_versions.index_states。
+物理删除：外部清理（向量/图谱/文件）打桩记录调用，断言 DB 硬删完整。
 """
 
 from __future__ import annotations
 
+import uuid
+
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import BigInteger
+from sqlalchemy import BigInteger, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.ext.compiler import compiles
@@ -23,13 +26,21 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from foundation.domains.ai_config.models.embedding_config import EmbeddingConfig
 from foundation.domains.ai_config.models.file_storage import FileStorage
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
+from foundation.domains.graph.models.graph_llm_cache import GraphLlmCache
+from foundation.domains.graph.models.graph_schema_type import GraphSchemaType
+from foundation.domains.pipeline.models.document_processing import (
+    DocumentProcessingAttempt,
+)
 from foundation.domains.pipeline.models.kb_config import KnowledgeBaseConfig
 from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
+from foundation.domains.pipeline.models.kb_tasks import KnowledgeOperation
 from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
 from foundation.domains.pipeline.models.knowledge_document import (
     DocumentVersion,
     KnowledgeDocument,
 )
+from foundation.domains.pipeline.models.pipeline_job import PipelineJob
+from foundation.domains.pipeline.services.kb_delete_service import KBDeleteService
 from foundation.infra.database import get_session
 from server.bootstrap.errors import register_exception_handlers
 from server.routers.pipeline.knowledge_base_router import router as kb_router
@@ -64,6 +75,11 @@ async def app():
                     KnowledgeIndexRevision.__table__,
                     KnowledgeDocument.__table__,
                     DocumentVersion.__table__,
+                    DocumentProcessingAttempt.__table__,
+                    PipelineJob.__table__,
+                    KnowledgeOperation.__table__,
+                    GraphLlmCache.__table__,
+                    GraphSchemaType.__table__,
                 ],
             )
         )
@@ -212,3 +228,144 @@ async def test_runtime_endpoints_removed(client, seeded):
             f"/knowledge-bases/{seeded['kb_id']}/graph-runtime", json={"graph_runtime_version_id": 1}
         )
     ).status_code == 404
+
+
+# ===================== 物理删除（deleteKnowledgeBase） =====================
+
+
+async def _seed_delete_assets(app, kb_id: int) -> None:
+    """补种 attempt / 任务队列 / 操作行 / 图谱缓存 / 图谱 schema 词条。"""
+    async with app.state.session_factory() as session:
+        revision = (
+            await session.execute(
+                select(KnowledgeIndexRevision).where(
+                    KnowledgeIndexRevision.knowledge_base_id == kb_id
+                )
+            )
+        ).scalars().first()
+        version = (
+            await session.execute(select(DocumentVersion))
+        ).scalars().first()
+        session.add(
+            DocumentProcessingAttempt(
+                document_version_id=version.id,
+                index_revision_id=revision.id,
+                status="queryable",
+                effective_config_snapshot={},
+                resource_snapshot={
+                    "collection": {"vector_db_name": "qa_db", "physical_name": "seed_docs"}
+                },
+                fencing_token=str(uuid.uuid4()),
+            )
+        )
+        session.add(
+            PipelineJob(
+                id="done-job-1", job_type="kb_dag", label=f"kb{kb_id}-attempt1",
+                params={"knowledge_base_id": kb_id}, status="done",
+            )
+        )
+        session.add(
+            KnowledgeOperation(
+                knowledge_base_id=kb_id, target_index_revision_id=revision.id,
+                operation_type="graph_build", status="succeeded",
+            )
+        )
+        session.add(
+            GraphLlmCache(
+                cache_key="k" * 64, scene="graph_extract", model_identity="m",
+                doc_id=str(version.document_id), response={},
+            )
+        )
+        session.add(
+            GraphSchemaType(
+                collection_name="seed_docs", kind="entity", label="角色",
+            )
+        )
+        await session.commit()
+
+
+def _stub_purges(monkeypatch, *, vector_failures: list[str] | None = None) -> list[tuple]:
+    """打桩三类外部清理，记录调用参数；vector 可注入失败。"""
+    calls: list[tuple] = []
+
+    async def fake_vector(self, rows, names):
+        calls.append(("vector", [r.vector_db_name for r in rows], list(names)))
+        return list(vector_failures or [])
+
+    async def fake_graph(self, target, names, cfg):
+        calls.append(("graph", target, list(names)))
+        return []
+
+    async def fake_files(self, groups):
+        calls.append(("files", dict(groups)))
+        return []
+
+    monkeypatch.setattr(KBDeleteService, "_purge_vector_collections", fake_vector)
+    monkeypatch.setattr(KBDeleteService, "_purge_graph", fake_graph)
+    monkeypatch.setattr(KBDeleteService, "_purge_files", fake_files)
+    return calls
+
+
+async def test_delete_kb_hard_deletes_everything(app, client, seeded, monkeypatch):
+    await _seed_delete_assets(app, seeded["kb_id"])
+    calls = _stub_purges(monkeypatch)
+
+    resp = await client.delete(f"/knowledge-bases/{seeded['kb_id']}")
+    assert resp.status_code == 204, resp.text
+
+    # 外部清理被调用：向量实例含当前绑定（qa_db）；集合名含 manifest 条目
+    kinds = [c[0] for c in calls]
+    assert kinds == ["vector", "graph", "files"]
+    assert calls[0][1] == ["qa_db"]
+    assert "seed_docs" in calls[0][2]
+
+    # DB 硬删：KB 及级联 + 显式清理目标全部为空
+    async with app.state.session_factory() as session:
+        assert await session.get(KnowledgeBase, seeded["kb_id"]) is None
+        for model in (
+            KnowledgeDocument, DocumentVersion, KnowledgeIndexRevision,
+            KnowledgeBaseConfig, DocumentProcessingAttempt, PipelineJob,
+            KnowledgeOperation, GraphLlmCache, GraphSchemaType,
+        ):
+            remaining = (await session.execute(select(model))).scalars().all()
+            assert remaining == [], f"{model.__name__} 未清理干净"
+
+
+async def test_delete_kb_aborts_when_vector_purge_fails(app, client, seeded, monkeypatch):
+    """外部清理失败 → 409 中止，DB 数据原样保留（可重试）。"""
+    await _seed_delete_assets(app, seeded["kb_id"])
+    _stub_purges(monkeypatch, vector_failures=["向量集合 qa_db/seed_docs 删除失败：boom"])
+
+    resp = await client.delete(f"/knowledge-bases/{seeded['kb_id']}")
+    assert resp.status_code == 409, resp.text
+    assert "boom" in resp.json()["message"]
+
+    async with app.state.session_factory() as session:
+        assert await session.get(KnowledgeBase, seeded["kb_id"]) is not None
+        assert (await session.execute(select(KnowledgeDocument))).scalars().all() != []
+
+
+async def test_delete_kb_rejected_with_pending_jobs(app, client, seeded):
+    """存在 queued 任务 → 409 提示先取消；无任务后再删成功。"""
+    async with app.state.session_factory() as session:
+        session.add(
+            PipelineJob(
+                id="queued-job-1", job_type="kb_dag", label="kb1-attempt9",
+                params={"knowledge_base_id": seeded["kb_id"]}, status="queued",
+            )
+        )
+        await session.commit()
+
+    resp = await client.delete(f"/knowledge-bases/{seeded['kb_id']}")
+    assert resp.status_code == 409, resp.text
+    assert "取消" in resp.json()["message"]
+    assert await session_kb_exists(app, seeded["kb_id"])
+
+
+async def session_kb_exists(app, kb_id: int) -> bool:
+    async with app.state.session_factory() as session:
+        return await session.get(KnowledgeBase, kb_id) is not None
+
+
+async def test_delete_missing_kb_404(client, seeded):
+    assert (await client.delete("/knowledge-bases/999")).status_code == 404

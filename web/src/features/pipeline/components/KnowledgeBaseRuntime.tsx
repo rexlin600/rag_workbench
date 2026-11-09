@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Plus } from 'lucide-react'
+import { FormCard } from '@/components/form-kit'
 
 import {
   getListKnowledgeBasesQueryKey,
@@ -54,7 +55,6 @@ export function KnowledgeBaseLightCreateDialog({ open, onOpenChange, onCreated }
       { data: { name: name.trim(), description: description.trim() || null, kb_type: kbType } },
       {
         onSuccess: (resp) => {
-          toast.success(`知识库「${resp.data.name}」已创建，请在设置中完成资源配置`)
           void queryClient.invalidateQueries({ queryKey: getListKnowledgeBasesQueryKey() })
           onOpenChange(false)
           onCreated?.(resp.data.id)
@@ -69,6 +69,7 @@ export function KnowledgeBaseLightCreateDialog({ open, onOpenChange, onCreated }
       open={open}
       onClose={() => onOpenChange(false)}
       title="新建知识库"
+      cards
       footer={
         <>
           <button type="button" className="btn" onClick={() => onOpenChange(false)}>取消</button>
@@ -79,30 +80,32 @@ export function KnowledgeBaseLightCreateDialog({ open, onOpenChange, onCreated }
         </>
       }
     >
-      <p className="hint" style={{ marginBottom: 10 }}>
-        创建后可在工作台的「管理知识库配置」中按需绑定模型、向量库、解析和图谱资源。
-      </p>
-      <div className="field">
-        <label className="label" htmlFor="knowledge-base-name">名称 *</label>
-        <input id="knowledge-base-name" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="如：产品技术文档库" />
-      </div>
-      <div className="field">
-        <label className="label" htmlFor="knowledge-base-description">描述</label>
-        <textarea id="knowledge-base-description" className="textarea" value={description} onChange={(e) => setDescription(e.target.value)} />
-      </div>
-      <div className="field">
-        <label className="label" htmlFor="knowledge-base-type">知识库类型 *</label>
-        <select
-          id="knowledge-base-type"
-          className="select"
-          value={kbType}
-          onChange={(event) => setKbType(event.target.value as 'rag')}
-        >
-          <option value="rag">文档知识库（RAG）</option>
-          <option disabled>Wiki 知识库（即将推出）</option>
-        </select>
-        <p className="hint">RAG 类型支持文档解析、向量检索与可选的知识图谱富化。</p>
-      </div>
+      <FormCard icon={Plus} title="基础信息">
+        <p className="help" style={{ marginTop: 0 }}>
+          创建后可在工作台的「管理知识库配置」中按需绑定模型、向量库、解析和图谱资源。
+        </p>
+        <div className="field">
+          <label className="label" htmlFor="knowledge-base-name">名称 *</label>
+          <input id="knowledge-base-name" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="如：产品技术文档库" />
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="knowledge-base-description">描述</label>
+          <textarea id="knowledge-base-description" className="textarea" value={description} onChange={(e) => setDescription(e.target.value)} />
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="knowledge-base-type">知识库类型 *</label>
+          <select
+            id="knowledge-base-type"
+            className="select"
+            value={kbType}
+            onChange={(event) => setKbType(event.target.value as 'rag')}
+          >
+            <option value="rag">文档知识库（RAG）</option>
+            <option disabled>Wiki 知识库（即将推出）</option>
+          </select>
+          <p className="hint">RAG 类型支持文档解析、向量检索与可选的知识图谱富化。</p>
+        </div>
+      </FormCard>
     </PipelineDialog>
   )
 }

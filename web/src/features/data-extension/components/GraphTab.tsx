@@ -12,11 +12,12 @@ import {
   useTestGraphStoreConnection,
 } from '@/api/generated/model-management/model-management'
 import type { GraphStoreView } from '@/api/generated/model'
-import { confirmDelete, OpLink, ToolbarSearch } from '@/components/mgmt-bits'
+import { confirmDelete, OpLink, ToolbarSearch, RefreshButton } from '@/components/mgmt-bits'
 import { ModelMgmtPager } from '@/features/model-management/components/ModelMgmtPager'
 import { ModelMgmtConnBadge } from '@/features/model-management/components/ModelMgmtPills'
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination'
 import { engineLabel } from '@/lib/terms'
+import { refreshKbOptions } from '@/lib/kbCache'
 
 export function GraphTab({
   connState,
@@ -48,8 +49,7 @@ export function GraphTab({
       onSuccess: (resp) => {
         const result = resp.data
         setConn((c) => ({ ...c, [key]: result.ok ? 'ok' : 'err' }))
-        if (result.ok) toast.success(`连接测试通过${result.latency_ms != null ? ` · 延迟 ${result.latency_ms}ms` : ''}`)
-        else toast.error(`连接测试失败：${result.message}`)
+        if (!result.ok) toast.error(`连接测试失败：${result.message}`)
       },
       onError: () => setConn((c) => ({ ...c, [key]: 'err' })),
     })
@@ -60,6 +60,7 @@ export function GraphTab({
       <div className="toolbar" style={{ marginTop: 'var(--sp-4)' }}>
         <ToolbarSearch value={q} onChange={(v) => { setQ(v); setPage(1) }} placeholder="按连接名筛选" />
         <span className="spacer" />
+        <RefreshButton queryKeys={['/api/v1/graph-stores']} />
         <button type="button" className="btn primary" onClick={() => onOpenDrawer(null)}>
           <Plus className="ic ic-sm" />
           新建图数据库连接
@@ -116,8 +117,8 @@ export function GraphTab({
                         if (!confirmDelete(r.name)) return
                         del.mutate({ id: r.id }, {
                           onSuccess: () => {
-                            toast.success(`已删除：${r.name}`)
                             void queryClient.invalidateQueries({ queryKey: ['/api/v1/graph-stores'] })
+                            refreshKbOptions(queryClient)
                           },
                         })
                       }}

@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Braces, Check, GitFork, Info, Network, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { FormCard, Pill } from '@/components/form-kit'
 import { toast } from 'sonner'
 import {
   Sheet,
@@ -81,7 +82,6 @@ export function GraphSchemaDrawer({ open, onClose, collection, libraryName, type
       { data: { kind, label, collection_name: collection ?? '', enabled: true, origin: 'manual' } },
       {
         onSuccess: () => {
-          toast.success(`已新增${kind === 'entity' ? '实体' : '关系'}类型「${label}」`)
           setAdding(null)
           setAddLabel('')
           invalidate()
@@ -116,7 +116,6 @@ export function GraphSchemaDrawer({ open, onClose, collection, libraryName, type
           } else {
             invalidate()
           }
-          toast.success(`类型已重命名：「${item.label}」→「${next}」`)
           setRenaming(null)
         },
       },
@@ -125,7 +124,6 @@ export function GraphSchemaDrawer({ open, onClose, collection, libraryName, type
 
   const handleDelete = (item: GraphVocabularyItem) => {
     if (item.id == null) {
-      toast.info('该词条来自全局预设，无独立 ID，未删除')
       setConfirmDel(null)
       return
     }
@@ -133,7 +131,6 @@ export function GraphSchemaDrawer({ open, onClose, collection, libraryName, type
       { typeId: item.id },
       {
         onSuccess: () => {
-          toast.success(`已删除类型「${item.label}」`)
           invalidate()
         },
       },
@@ -144,7 +141,6 @@ export function GraphSchemaDrawer({ open, onClose, collection, libraryName, type
   const handleToggle = (item: GraphVocabularyItem, on: boolean) => {
     if (on) {
       if (item.id == null) {
-        toast.info('该词条无独立 ID，无法提升')
         return
       }
       if (item.status === 'observed') {
@@ -152,17 +148,13 @@ export function GraphSchemaDrawer({ open, onClose, collection, libraryName, type
           { typeId: item.id, data: { status: 'promoted' } },
           {
             onSuccess: () => {
-              toast.success(`已提升「${item.label}」：observed → promoted`)
               invalidate()
             },
           },
         )
-      } else {
-        toast.success(`已启用「${item.label}」`)
       }
     } else {
       // 契约仅提供 observed→promoted；停用暂无对应操作
-      toast.info('当前契约未提供停用操作（仅 observed → promoted）')
     }
   }
 
@@ -184,7 +176,6 @@ export function GraphSchemaDrawer({ open, onClose, collection, libraryName, type
           }),
         ),
       )
-      toast.success(`已写入默认词表（${defaults.length} 项）`)
       invalidate()
     } catch {
       toast.error('默认词表写入失败，请重试')
@@ -452,19 +443,19 @@ export function GraphSchemaDrawer({ open, onClose, collection, libraryName, type
         aria-label="图谱 Schema 管理"
         className="flex w-[min(880px,94vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(880px,94vw)]"
       >
-        <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
+        <SheetHeader className="drawer-h flex-row items-center gap-2.5">
           <Braces className="ic ic-sm" aria-hidden />
           <div className="min-w-0 flex-1">
             <SheetTitle className="row text-[15px] leading-snug" style={{ gap: 8 }}>
               图谱 Schema · {libraryName}
               <code>graph_schema_type</code>
             </SheetTitle>
-            <SheetDescription style={{ fontSize: 12 }}>实体 / 关系类型定义：颜色 · 形状 · 属性 · 启用，应用后同步图例</SheetDescription>
+            <SheetDescription className="cell-sub">实体 / 关系类型定义：颜色 · 形状 · 属性 · 启用，应用后同步图例</SheetDescription>
           </div>
         </SheetHeader>
-        <div className="drawer-b flex-1 overflow-y-auto p-[18px]">
+        <div className="drawer-b f-cards">
           {items.length === 0 && defaults.length > 0 ? (
-            <div className="callout info" style={{ marginBottom: 14 }}>
+            <div className="callout info">
               <Info className="ic" style={{ color: 'var(--info)', marginTop: 2 }} aria-hidden />
               <span>
                 当前作用域还没有词表，可一键写入默认词表（{defaults.length} 项）。
@@ -475,48 +466,56 @@ export function GraphSchemaDrawer({ open, onClose, collection, libraryName, type
             </div>
           ) : null}
 
-          <div className="spread" style={{ marginBottom: 8 }}>
-            <div className="row" style={{ gap: 6 }}>
-              <Network className="ic ic-sm" aria-hidden />
-              <h4 style={{ margin: 0 }}>实体类型</h4>
-            </div>
-            <button
-              className="btn sm"
-              onClick={() => {
-                setAdding('entity')
-                setAddLabel('')
-              }}
-            >
-              <Plus className="ic ic-sm" aria-hidden />
-              添加类型
-            </button>
-          </div>
-          {entityTable}
+          <FormCard
+            icon={Network}
+            title="实体类型"
+            meta={
+              <>
+                <Pill>{entityItems.length} 项</Pill>
+                <button
+                  className="btn sm"
+                  onClick={() => {
+                    setAdding('entity')
+                    setAddLabel('')
+                  }}
+                >
+                  <Plus className="ic ic-sm" aria-hidden />
+                  添加类型
+                </button>
+              </>
+            }
+          >
+            {entityTable}
+          </FormCard>
 
-          <div className="spread" style={{ marginBottom: 8 }}>
-            <div className="row" style={{ gap: 6 }}>
-              <GitFork className="ic ic-sm" aria-hidden />
-              <h4 style={{ margin: 0 }}>关系类型</h4>
-            </div>
-            <button
-              className="btn sm"
-              onClick={() => {
-                setAdding('relation')
-                setAddLabel('')
-              }}
-            >
-              <Plus className="ic ic-sm" aria-hidden />
-              添加类型
-            </button>
-          </div>
-          {relationTable}
+          <FormCard
+            icon={GitFork}
+            title="关系类型"
+            meta={
+              <>
+                <Pill>{relationItems.length} 项</Pill>
+                <button
+                  className="btn sm"
+                  onClick={() => {
+                    setAdding('relation')
+                    setAddLabel('')
+                  }}
+                >
+                  <Plus className="ic ic-sm" aria-hidden />
+                  添加类型
+                </button>
+              </>
+            }
+          >
+            {relationTable}
+          </FormCard>
 
           <div className="callout info">
             <Info className="ic" style={{ color: 'var(--info)', marginTop: 2 }} aria-hidden />
             <span>Schema 变更不追溯已有图数据，重新构建图谱后生效。</span>
           </div>
         </div>
-        <div className="drawer-f mt-auto flex justify-end gap-2 border-t border-border px-[18px] py-3">
+        <div className="drawer-f mt-auto">
           <button className="btn" onClick={onClose}>
             取消
           </button>

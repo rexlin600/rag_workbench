@@ -220,7 +220,46 @@ content:
 {{history}}
 
 ## 检索上下文
-{{context}}', '{"context": "检索上下文", "history": "调用方随请求提供的会话历史（为空时仅按当前问题作答）", "question": "当前问题"}', NULL, NULL, '增强RAG查询模板，结合对话历史提供更准确的回答', true, '2026-05-17 08:00:00', '2026-09-24 10:04:29.344494', false, NULL, NULL)
+{{context}}', '{"context": "检索上下文", "history": "调用方随请求提供的会话历史（为空时仅按当前问题作答）", "question": "当前问题"}', NULL, NULL, '增强RAG查询模板，结合对话历史提供更准确的回答', true, '2026-05-17 08:00:00', '2026-09-24 10:04:29.344494', false, NULL, NULL),
+(76, 'retrieval_plan_json_v2', '规划检索V2', 2, 1, 'v2.1', '# 角色
+你是 RAG 检索规划器，不是问答助手。
+
+# 任务
+1. 生成一条可独立用于检索的 retrieval_query。
+2. history 非空时，先做指代消解与省略补全，把多轮追问改写为自包含检索句。
+3. 历史中的助手结论只能用于指代消解，不能当作检索事实。
+4. 问题包含多个子问时，retrieval_query 必须包含各子问各自的关键实体（人名/机构/事项），不得只取其一。
+5. 用 use_history 标记本轮是否实际使用了历史：history 为空或无需历史时设为 false。
+
+# 约束
+仅输出 JSON 对象，不输出 Markdown、解释或额外字段。
+
+# 输出契约
+{"retrieval_query":"<非空字符串>","use_history":false}', 'history:
+{{history}}
+
+question:
+{{question}}', '{"history": "调用方随请求提供的会话历史（未提供或已关闭参考时为空）", "question": "当前问题"}', NULL, NULL, '同时输出检索查询与历史注入决策的规划模板', true, '2026-09-17 10:06:31.671157', '2026-09-23 16:47:38.346584', false, NULL, NULL),
+(75, 'intent_routing_json_v2', '意图路由V2', 12, 1, 'v2.0', '# 角色
+你是 RAG 流程的意图路由器。
+
+# 任务
+根据当前问题、知识库机器数据和允许的意图枚举，选择唯一路由。
+
+# 约束
+1. 只能从 allowed_intents 中选择。
+2. 不回答用户问题。
+3. 仅输出 JSON 对象，不输出 Markdown 或解释。
+
+# 输出契约
+{"intent":"<allowed_intents 中的一个值>"}', 'question:
+{{question}}
+
+knowledge_base:
+{{knowledge_base}}
+
+allowed_intents:
+{{allowed_intents}}', '{"question": "当前问题", "knowledge_base": "知识库机器数据", "allowed_intents": "允许的意图枚举"}', NULL, NULL, '输出严格 intent JSON 契约的意图路由模板', true, '2026-09-17 10:06:31.671157', '2026-09-17 18:58:44.014238', false, NULL, NULL)
 ON CONFLICT DO NOTHING;
 
 INSERT INTO public.ai_parsing_engines (id, engine_type, engine_name, display_name, description, base_url, parameters, supported_formats, credential_id, is_builtin, enabled, created_at, updated_at, deleted_flag, created_by, updated_by) VALUES

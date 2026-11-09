@@ -42,6 +42,15 @@ def _build_strategy():
         strategy._req_interval = 0
         strategy._last_req_time = 0.0
         strategy._req_time_lock = threading.Lock()
+        # AIMD 自适应限速状态（与 __init__ 口径一致）
+        strategy.aimd_enabled = True
+        strategy._configured_rps = 8.0
+        strategy._effective_rps = 8.0
+        strategy._min_rps = 0.5
+        strategy._aimd_ok_step = 20
+        strategy._consecutive_ok = 0
+        import queue as _queue
+        strategy._rl_notice_queue = _queue.SimpleQueue()
         strategy._metrics_lock = threading.Lock()
         strategy._embed_started_at = 0.0
         strategy._completed_items = 0
@@ -285,3 +294,127 @@ class TestDocStudioAlibabaEmbedding:
         assert max_active_calls <= 2
         assert strategy.last_batch_metrics["concurrency"] == 2
         assert strategy.last_batch_metrics["throughput_per_second"] > 0
+
+
+class TestAimdAdaptiveRateLimit:
+    """AIMD 自适应限速：429 乘性减半、连续成功加性回升、通知哨兵透传。"""
+
+    def test_decrease_rps_halves_with_floor(self):
+        strategy, _, _ = _build_strategy()
+        strategy._effective_rps = 8.0
+        strategy._decrease_rps()
+        assert strategy._effective_rps == 4.0
+        strategy._effective_rps = 0.6
+        strategy._decrease_rps()
+        assert strategy._effective_rps == 0.5  # 下限钳制
+        strategy._decrease_rps()
+        assert strategy._effective_rps == 0.5
+
+    def test_decrease_rps_disabled_is_noop(self):
+        strategy, _, _ = _build_strategy()
+        strategy.aimd_enabled = False
+        strategy._effective_rps = 8.0
+        strategy._decrease_rps()
+        assert strategy._effective_rps == 8.0
+
+    def test_success_streak_increases_rps_to_configured_cap(self):
+        strategy, _, _ = _build_strategy()
+        strategy._effective_rps = 4.0
+        for _ in range(strategy._aimd_ok_step):
+            strategy._note_batch_success()
+        assert strategy._effective_rps == 4.5  # 一档 +0.5
+        for _ in range(strategy._aimd_ok_step * 10):
+            strategy._note_batch_success()
+        assert strategy._effective_rps == strategy._configured_rps  # 封顶
+
+    def test_429_triggers_decrease_and_notice(self):
+        strategy, _, mock_te = _build_strategy()
+        strategy.max_retries = 1
+
+        def too_many_requests(**kwargs):
+            result = MagicMock()
+            result.status_code = 429
+            result.headers = {}  # 无 Retry-After 头
+            result.message = "Requests rate limit exceeded. Please try again later."
+            return result
+
+        mock_te.call.side_effect = too_many_requests
+        import foundation.engine.provider.adapters.embed.strategies.alibaba_cloud_embedding as _mod
+
+        with patch.object(_mod.time, "sleep", lambda *_: None):
+            with pytest.raises(ValueError):
+                strategy._process_single_batch(["text"], 0, 1536)
+
+        assert strategy._effective_rps == 4.0  # 撞 429 即减半
+        notice = strategy._rl_notice_queue.get_nowait()
+        assert notice["batch"] == 1
+        assert notice["reason"] == "rps"  # 消息无 quota/tpm/allocated → RPS 窗口
+        assert notice["wait_seconds"] >= 0
+
+    def test_429_tpm_message_reason(self):
+        strategy, _, mock_te = _build_strategy()
+        strategy.max_retries = 1
+
+        def quota_exceeded(**kwargs):
+            result = MagicMock()
+            result.status_code = 429
+            result.headers = {}
+            result.message = "Alibaba Cloud API failed: TPM quota is exceeded for this model"
+            return result
+
+        mock_te.call.side_effect = quota_exceeded
+        import foundation.engine.provider.adapters.embed.strategies.alibaba_cloud_embedding as _mod
+
+        with patch.object(_mod.time, "sleep", lambda *_: None):
+            with pytest.raises(ValueError):
+                strategy._process_single_batch(["text"], 0, 1536)
+
+        notice = strategy._rl_notice_queue.get_nowait()
+        assert notice["reason"] == "tpm"
+
+    def test_wait_slot_uses_effective_rps(self):
+        strategy, _, _ = _build_strategy()
+        strategy._effective_rps = 1.0
+        strategy._last_req_time = time.monotonic()
+        sleeps: list[float] = []
+        import foundation.engine.provider.adapters.embed.strategies.alibaba_cloud_embedding as _mod
+
+        with patch.object(_mod.time, "sleep", lambda s: sleeps.append(s)):
+            strategy._wait_for_request_slot()
+        assert sleeps and abs(sleeps[0] - 1.0) < 0.1  # 间隔 = 1/有效RPS
+
+    def test_embed_batch_stream_relays_notice_sentinel(self):
+        strategy, _, mock_te = _build_strategy()
+        mock_result = MagicMock()
+        mock_result.status_code = 200
+        mock_result.output = {"embeddings": [{"embedding": [0.1] * 1536}]}
+
+        # 模拟 worker 线程在全局限流暂停期间入队通知（生产时序：处理中入队）
+        def call_with_notice(**kwargs):
+            strategy._rl_notice_queue.put({"wait_seconds": 60.0, "batch": 93, "reason": "tpm"})
+            return mock_result
+
+        mock_te.call.side_effect = call_with_notice
+
+        chunks = list(strategy.embed_batch_stream(["text1"], 1536))
+        sentinels = [c for c in chunks if isinstance(c[2], dict)]
+        batches = [c for c in chunks if not isinstance(c[2], dict)]
+        assert len(sentinels) == 1
+        assert sentinels[0][0] == -1 and sentinels[0][1] == -1
+        assert sentinels[0][2]["reason"] == "tpm"
+        assert len(batches) == 1  # 正常子批不受影响
+
+    def test_embed_batch_skips_notice_sentinel(self):
+        strategy, _, mock_te = _build_strategy()
+        mock_result = MagicMock()
+        mock_result.status_code = 200
+        mock_result.output = {"embeddings": [{"embedding": [0.1] * 1536}]}
+
+        def call_with_notice(**kwargs):
+            strategy._rl_notice_queue.put({"wait_seconds": 2.0, "batch": 5, "reason": "rps"})
+            return mock_result
+
+        mock_te.call.side_effect = call_with_notice
+
+        result = strategy.embed_batch(["text1"], 1536)
+        assert len(result) == 1 and len(result[0]) == 1536  # 哨兵未污染结果

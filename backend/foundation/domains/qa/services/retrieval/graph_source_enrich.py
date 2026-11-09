@@ -299,6 +299,7 @@ async def build_source_store(    provider: str | None, vector_db_name: str, sess
     """
     try:
         provider_config: dict[str, Any] = {}
+        engine_type: str | None = None
         if session is not None:
             from foundation.domains.ai_config.services.vector_database_crud_service import (
                 VectorDatabaseCRUDService,
@@ -332,12 +333,18 @@ async def build_source_store(    provider: str | None, vector_db_name: str, sess
                 provider_config = parameters_to_dict(db_config.parameters)
                 provider_config["hybrid_support"] = db_config.hybrid_support
                 provider_config["credential_id"] = db_config.credential_id
+                engine_type = db_config.engine_type
         from foundation.engine.provider.vector.factory import (
             VectorSearchStrategyFactory,
         )
 
+        if not engine_type:
+            raise ValueError(
+                f"向量库实例未配置，无法解析引擎类型：provider={provider} db={vector_db_name}"
+            )
+
         return VectorSearchStrategyFactory.get_strategy(
-            vector_db_name=vector_db_name, provider_config=provider_config
+            engine_type=engine_type, provider_config=provider_config
         )
     except Exception as e:
         logger.warning("[图证据富化] 向量库策略装配失败，跳过富化 错误=%s", e)

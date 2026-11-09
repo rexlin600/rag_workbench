@@ -70,7 +70,7 @@ class CollectionService:
         # parameters 键值 + credential_id（敏感参数由策略经凭据链解密）
         config = build_vector_config(vector_db)
 
-        return CollectionStrategyFactory.get_strategy(vector_db_name, config)
+        return CollectionStrategyFactory.get_strategy(vector_db.engine_type, config)
 
     async def create_collection(self, provider: str, vector_db_name: str, data: CollectionCreate) -> CollectionInfo:
         """创建集合（仅向量库侧；集合能力位事实源为 KB manifest/实查，不再登记）"""

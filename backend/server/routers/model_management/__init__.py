@@ -2,12 +2,12 @@
 
 聚合配置路由：llm / embedding / rerank / vector stores / web-search /
 graph stores / file storages / parsing engines。
-同域的 catalog / credentials / prompts 路由由其他施工批次追加到本包。
+同域的 providers（厂商管理）/ credentials / prompts 路由由其他施工批次追加到本包。
 """
 
 from fastapi import APIRouter
 
-from server.routers.model_management.catalog_router import router as catalog_router
+from server.routers.model_management.provider_router import router as provider_router
 from server.routers.model_management.credential_router import (
     router as credential_router,
 )
@@ -54,7 +54,7 @@ router.include_router(graph_store_router)
 router.include_router(file_storage_router)
 router.include_router(media_model_router)
 router.include_router(parsing_engine_router)
-router.include_router(catalog_router)
+router.include_router(provider_router)
 router.include_router(credential_router)
 router.include_router(prompt_router)
 

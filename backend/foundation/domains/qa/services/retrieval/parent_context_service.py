@@ -404,6 +404,7 @@ class ParentContextService:
     ) -> dict[str, str]:
         """按 embedding_id 批量反查父块记录（engine 能力矩阵分发）"""
         provider_config: dict[str, Any] = {}
+        engine_type: str | None = None
         if self.session is not None:
             try:
                 svc = VectorDatabaseCRUDService(self.session)
@@ -412,11 +413,24 @@ class ParentContextService:
                     provider_config = parameters_to_dict(db_config.parameters)
                     provider_config["hybrid_support"] = db_config.hybrid_support
                     provider_config["credential_id"] = db_config.credential_id
+                    engine_type = db_config.engine_type
             except Exception as e:
                 logger.warning("[父块注入] 加载向量库配置失败 错误=%s", str(e))
 
+        if not engine_type:
+            if self.session is None:
+                # 无会话直连模式（脚本/测试注入）：按调用方声明的标识装配，
+                # 工厂精确匹配 slug 兜底非法值
+                engine_type = vector_db_name
+            else:
+                logger.warning(
+                    "[父块注入] 向量库实例 %s/%s 未配置，无法解析引擎类型，跳过父块回捞",
+                    provider, vector_db_name,
+                )
+                return {}
+
         store = VectorSearchStrategyFactory.get_strategy(
-            vector_db_name=vector_db_name,
+            engine_type=engine_type,
             provider_config=provider_config,
         )
         if not store.get_capabilities().fetch_by_doc_id:

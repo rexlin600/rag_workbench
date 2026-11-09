@@ -101,6 +101,11 @@ class DocumentQARequest(BaseModel):
         description="内部运行时字段：所选问答预设的检索规划节",
         exclude=True,
     )
+    preset_answer_config: dict[str, Any] | None = Field(
+        None,
+        description="内部运行时字段：所选问答预设的应答节（提示词模板 type=1；应答模型固定走全局编排）",
+        exclude=True,
+    )
     retrieval_mode: RetrievalMode | None = Field(
         None,
         description="检索模式覆盖（路径预设）：vector=纯向量；hybrid=稠密+稀疏；local/global/graph 为图路径预设；mix=全路径。"
@@ -110,7 +115,7 @@ class DocumentQARequest(BaseModel):
     model_config = ConfigDict(
         json_schema_extra={
             "example": {
-                "provider": "Milvus",
+                "provider": "milvus",
                 "vector_db_name": "test_db",
                 "collection_name": "docs",
                 "question": "什么是机器学习？",

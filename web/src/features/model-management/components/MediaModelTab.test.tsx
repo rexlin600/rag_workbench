@@ -43,9 +43,9 @@ vi.mock('@/api/generated/model-management/model-management', () => ({
   useUpdateMediaModel: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
   useListBindableCredentials: vi.fn(() => ({ data: { data: { items: [], total: 0 } } })),
   useListProviderOptions: vi.fn(() => ({ data: { data: [
-    { value: 'dashscope', label: '阿里云百炼', capabilities: ['vision', 'asr'] },
-    { value: 'openai', label: 'OpenAI', capabilities: ['vision', 'asr'] },
-    { value: 'milvus', label: 'Milvus', capabilities: ['vector'] },
+    { value: 'dashscope', label: '阿里云百炼', categories: ['llm', 'vision', 'asr'] },
+    { value: 'openai', label: 'OpenAI', categories: ['vision'] },
+    { value: 'milvus', label: 'Milvus', categories: ['vector'] },
   ] } })),
 }))
 
@@ -93,6 +93,6 @@ describe('MediaModelTab', () => {
     fireEvent.click(screen.getByRole('button', { name: '新建媒体模型' }))
     await waitFor(() => expect(screen.getByLabelText('模型类别')).toBeInTheDocument())
     expect(screen.getByLabelText('模型类别')).toBeEnabled()
-    expect(screen.getByRole('button', { name: '媒体模型提供方' })).toHaveTextContent('选择支持该媒体能力的厂商…')
+    expect(screen.getByRole('button', { name: '媒体模型提供方' })).toHaveTextContent('选择厂商…')
   })
 })

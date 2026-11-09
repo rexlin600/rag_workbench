@@ -5,8 +5,8 @@
 - POST /knowledge-bases/direct —— 创建 KB + 完整直配（原子校验，任一字段失败 422
   按字段返回）；
 - GET  /knowledge-bases/{kb_id}/config —— 直配全量合同（侧栏回填）；
-- PUT  /knowledge-bases/{kb_id}/config —— 保存配置；结构性变更且已有 active 索引
-  修订时 409 requires_index_migration（须走索引迁移，不原地更新）；
+- PUT  /knowledge-bases/{kb_id}/config —— 保存配置；首次保存建立索引合同，
+  此后结构性配置锁定（409 config_locked + changed_fields，变更须删除重建）；
 - GET  /knowledge-bases/{kb_id}/index-revisions —— 修订历史。
 """
 
@@ -49,7 +49,7 @@ class KBConfigErrorResponse(BaseModel):
 
     message: str
     errors: list[KBFieldError] = []
-    requires_index_migration: bool = False
+    config_locked: bool = False
     changed_fields: list[str] = []
 
 
@@ -114,7 +114,7 @@ async def get_kb_config(
     "/{kb_id}/config",
     operation_id="updateKnowledgeBaseConfig",
     response_model=KBDirectConfigResult,
-    summary="保存知识库配置（结构性变更需索引迁移）",
+    summary="保存知识库配置（首次保存后结构性配置锁定）",
     responses=ERROR_RESPONSES,
 )
 async def update_kb_config(
@@ -134,9 +134,10 @@ async def update_kb_config(
         ) from exc
     except IndexMigrationRequired as exc:
         raise conflict(
-            "结构性变更需要索引迁移，不允许原地更新",
+            "结构性配置保存后已锁定不可修改（嵌入模型/向量维度/向量库/度量/分块等）；"
+            "如需变更请删除知识库后重建",
             detail={
-                "requires_index_migration": True,
+                "config_locked": True,
                 "changed_fields": exc.changed_fields,
             },
         ) from exc

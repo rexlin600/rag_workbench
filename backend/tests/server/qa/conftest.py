@@ -120,6 +120,19 @@ async def client(app):
         yield async_client
 
 
+@pytest.fixture(autouse=True)
+def _clear_qa_config_cache():
+    """resolve_active 的模块级 TTL 缓存跨测试共享（进程级单例），逐测清空防串味：
+    前测缓存的激活配置会让后测「无配置 → 503 预检」类用例假通过。"""
+    from foundation.domains.qa.services.qa_config_resolver import (
+        invalidate_qa_config_cache,
+    )
+
+    invalidate_qa_config_cache()
+    yield
+    invalidate_qa_config_cache()
+
+
 @pytest.fixture
 async def seed_active_config(db_session):
     """写入一份激活问答编排配置（含应答 LLM 配置与默认知识库绑定）。"""

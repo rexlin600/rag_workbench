@@ -174,6 +174,26 @@ def _get_or_build_chat_model(llm_config: LLMConfigLike, fresh: bool = False) -> 
         provider_extra = dict(llm_config.provider_extra or {})
         extra_headers = dict(llm_config.extra_headers or {}) or None
 
+        # 思考强度：抽象档位 → 各厂商真实参数（OpenAI 枚举 / Qwen thinking_budget /
+        # Anthropic budget_tokens 等，映射规则收敛在 engine.provider.reasoning）
+        try:
+            from foundation.engine.provider.reasoning import apply_reasoning_effort
+
+            apply_reasoning_effort(
+                getattr(llm_config, "provider", "") or "",
+                llm_config.model_name,
+                init_kw,
+                model_kw,
+                provider_extra,
+                init_kw.get("reasoning_effort"),
+            )
+        except Exception:  # noqa: BLE001 —— 映射失败不阻断建模，回退原样透传
+            logger.warning(
+                "[LLM工厂] reasoning_effort 厂商映射失败，保留透传 model=%s",
+                llm_config.model_name,
+                exc_info=True,
+            )
+
         provider_lower = (getattr(llm_config, "provider", "") or "").lower()
         if provider_lower in _ALIBABA_PROVIDERS and not getattr(
             llm_config, "disable_incremental_output", False

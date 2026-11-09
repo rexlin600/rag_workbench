@@ -338,19 +338,13 @@ async def test_test_llm_config_connection_404(client):
     assert resp.status_code == 404
 
 
-async def test_create_requires_credential_when_provider_needs_auth(client, db_session):
-    """R4 收紧：注册表在册且 requires_auth=true 的厂商，未绑定凭据 → 422。"""
-    from foundation.domains.ai_config.services.catalog_sync_service import (
-        CatalogSyncService,
-    )
-
-    await CatalogSyncService(db_session).ensure_provider_profiles()  # deepseek 入册
-
+async def test_create_allows_unbound_credential(client, db_session):
+    """厂商能力声明下线后绑定可选：未绑凭据可保存，绑定同厂商凭据回填引用。"""
     resp = await client.post("/llm/configs", json=LLM_PAYLOAD)
-    assert resp.status_code == 422, resp.text
-    assert "必须绑定凭据" in resp.json()["message"]
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["credential_id"] is None
 
-    # 建凭据并绑定 → 201
+    # 建凭据并绑定 → 201（换个模型名避开 (provider, model_name) 唯一约束）
     cred = (
         await client.post(
             "/credentials",
@@ -362,19 +356,17 @@ async def test_create_requires_credential_when_provider_needs_auth(client, db_se
             },
         )
     ).json()
-    resp = await client.post("/llm/configs", json={**LLM_PAYLOAD, "credential_id": cred["id"]})
+    resp = await client.post(
+        "/llm/configs",
+        json={**LLM_PAYLOAD, "model_name": "deepseek-reasoner", "credential_id": cred["id"]},
+    )
     assert resp.status_code == 201, resp.text
     assert resp.json()["credential_id"] == cred["id"]
 
 
 async def test_create_allows_unbound_when_provider_free_of_auth(client, db_session):
-    """R4 收紧：注册表 requires_auth=false 的厂商（如 pgvector），不绑凭据可保存。"""
+    """绑定可选：pgvector 等本地服务不绑凭据可保存。"""
     from foundation.domains.ai_config.models.vector_database import VectorDatabase
-    from foundation.domains.ai_config.services.catalog_sync_service import (
-        CatalogSyncService,
-    )
-
-    await CatalogSyncService(db_session).ensure_provider_profiles()  # pgvector 入册（免鉴权）
 
     svc_payload = {
         "provider": "PostgreSQL",

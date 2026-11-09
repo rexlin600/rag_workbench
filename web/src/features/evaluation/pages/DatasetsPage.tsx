@@ -56,7 +56,6 @@ async function saveTemplate() {
     a.click()
     a.remove()
     URL.revokeObjectURL(url)
-    toast.success('已下载题集模板 eval-set-template.jsonl')
   } catch {
     toast.error('模板下载失败，请稍后重试')
   }
@@ -319,7 +318,6 @@ export function Component() {
     try {
       const resp = await createJson.mutateAsync({ data: { name: newName.trim(), description: newDesc.trim() || null } })
       const created = resp.data
-      toast.success(`已创建数据集「${created?.name ?? newName.trim()}」· 点击数据集名称进入题目管理`)
       setDrawerNew(false)
       setNewName('')
       setNewDesc('')
@@ -354,7 +352,6 @@ export function Component() {
       const resp = await createForm.mutateAsync({
         data: { file: upFile, name, description: upDesc.trim() || `上传创建 · ${upParse?.okCount ?? ''}${upParse?.okCount ? ' 条题目' : '由文件解析'}`.trim() || null },
       })
-      toast.success(`已创建「${resp.data?.name ?? name}」· 文件题目已导入`)
       setDlgUpload(false)
       setUpFile(null); setUpParse(null); setUpName(''); setUpDesc('')
       invalidateSets()
@@ -367,7 +364,6 @@ export function Component() {
     if (!delTarget) return
     try {
       await deleteSet.mutateAsync({ setId: delTarget.id })
-      toast.success(`已删除数据集「${delTarget.name}」`)
       setDelTarget(null)
       invalidateSets()
     } catch {
@@ -397,7 +393,6 @@ export function Component() {
       const resp = await addForm.mutateAsync({ setId: editId, data: { file: impFile } })
       const added = resp.data?.added ?? 0
       if (added > 0) {
-        toast.success(`成功导入 ${added} 条题目`)
         closeImport()
         invalidateSets()
       } else {
@@ -425,7 +420,6 @@ export function Component() {
           }],
         },
       })
-      toast.success('题目已保存')
       setItemEdit(null)
       invalidateSets()
     } catch {
@@ -437,7 +431,6 @@ export function Component() {
     if (!editId || !delItem) return
     try {
       await deleteItem.mutateAsync({ setId: editId, itemId: delItem.id })
-      toast.success(`已删除题目 #${delItem.id}`)
       setDelItem(null)
       invalidateSets()
     } catch {
@@ -462,7 +455,6 @@ export function Component() {
           }],
         },
       })
-      toast.success('已标记无效（运行评测时跳过）')
       setInvalidItem(null)
       invalidateSets()
     } catch {
@@ -488,7 +480,6 @@ export function Component() {
           }],
         },
       })
-      toast.success('已恢复有效')
       invalidateSets()
     } catch {
       toast.error('恢复失败，请重试')

@@ -319,6 +319,349 @@ async def test_pre_flight_unknown_model_key_422(client, seed_active_config, seed
     assert "model_key" in resp.json()["message"]
 
 
+async def test_pre_flight_config_missing_503(client):
+    """编排激活行缺失：流式开始前 503 config_missing（预检），不再于流中段才暴露。"""
+    resp = await client.post(
+        "/qa/answers",
+        json={"question": "什么是 GraphRAG？"},
+        headers={"Accept": "application/json"},
+    )
+    assert resp.status_code == 503
+    body = resp.json()
+    assert body["code"] == "config_missing"
+    assert "问答编排配置不可用" in body["message"]
+
+
+async def _seed_stage_refs(db_session):
+    """无全局编排行场景的最小引用种子：启用的 LLM 1 + 三类提示词模板。"""
+    db_session.add(
+        LLMConfig(
+            id=1,
+            provider="zhipuai",
+            provider_display_name="智谱",
+            model_name="glm-4",
+            model_display_name="GLM-4",
+            supports_reasoning=True,
+            is_enabled=True,
+        )
+    )
+    from foundation.domains.ai_config.models.prompt_template import PromptTemplate
+
+    for tpl_id, tpl_type, tpl_code, tpl_body in (
+        (1, 1, "seed_answer", "{{context}}\n{{question}}\n{{history}}"),
+        (2, 12, "seed_intent", "{{question}}\n{{knowledge_base}}\n{{allowed_intents}}"),
+        (4, 2, "seed_rewrite", "{{question}}\n{{history}}"),
+    ):
+        db_session.add(
+            PromptTemplate(
+                id=tpl_id,
+                template_code=tpl_code,
+                template_name=f"种子模板{tpl_id}",
+                template_type=tpl_type,
+                user_prompt_template=tpl_body,
+                is_enabled=True,
+            )
+        )
+    await db_session.commit()
+
+
+async def test_preset_answer_prompt_never_replaces_global_config_503(
+    client, db_session, seed_library, stub_engine
+):
+    """应答模型固定走全局编排（预设只管话术）：编排行缺失时，
+    即使预设应答节（提示词模板）完整也在流式开始前 503 config_missing。"""
+    await _seed_stage_refs(db_session)
+    preset = (
+        await client.post(
+            "/qa/presets",
+            json={
+                "name": "话术预设",
+                "intent_config": {
+                    "llm_config_id": 1,
+                    "prompt_template_id": 2,
+                    "llm_parameters": {},
+                },
+                "planner_config": {
+                    "enabled": True,
+                    "llm_config_id": 1,
+                    "prompt_template_id": 4,
+                    "llm_parameters": {},
+                    "max_query_chars": 1000,
+                },
+                "retrieval_config": dict(
+                    {
+                        "retrieve_n": 30,
+                        "top_k": 20,
+                        "similarity_threshold": 0.2,
+                        "retrieval_mode": "hybrid",
+                        "enable_rerank": False,
+                    }
+                ),
+                "context_config": {
+                    "enable_parent_context": False,
+                    "inject_parent_content": True,
+                    "parent_inject_mode": "window",
+                    "parent_window_tokens": 600,
+                    "parent_max_tokens": 8000,
+                },
+                "answer_config": {"prompt_template_id": 1},
+            },
+        )
+    ).json()
+    assert preset.get("id")
+
+    resp = await client.post(
+        "/qa/answers",
+        json={
+            "question": "什么是 GraphRAG？",
+            "preset_id": preset["id"],
+            "libraries": [
+                {"provider": "Milvus", "db": "qa_db", "collection": "qa_docs"}
+            ],
+        },
+        headers={"Accept": "application/json"},
+    )
+    assert resp.status_code == 503, resp.text
+    body = resp.json()
+    assert body["code"] == "config_missing"
+    assert "问答编排配置不可用" in body["message"]
+    assert stub_engine.requests == []
+
+
+async def test_preset_answer_prompt_overrides_global_template_only(
+    client, db_session, seed_active_config
+):
+    """预设应答节只换提示词模板：模型与调用参数保持全局编排行（预设不绑 LLM）。"""
+    from foundation.domains.ai_config.models.prompt_template import PromptTemplate
+    from foundation.domains.qa.services.qa_config_resolver import QAConfigResolver
+
+    db_session.add(
+        PromptTemplate(
+            id=5,
+            template_code="preset_answer",
+            template_name="预设应答模板",
+            template_type=1,
+            user_prompt_template="{{context}}\n{{question}}\n{{history}}",
+            is_enabled=True,
+        )
+    )
+    await db_session.commit()
+
+    preset = (
+        await client.post(
+            "/qa/presets",
+            json={
+                "name": "话术预设",
+                "intent_config": {
+                    "llm_config_id": 1,
+                    "prompt_template_id": 2,
+                    "llm_parameters": {},
+                },
+                "planner_config": {
+                    "enabled": True,
+                    "llm_config_id": 1,
+                    "prompt_template_id": 4,
+                    "llm_parameters": {},
+                    "max_query_chars": 1000,
+                },
+                "retrieval_config": {
+                    "retrieve_n": 30,
+                    "top_k": 20,
+                    "similarity_threshold": 0.2,
+                    "retrieval_mode": "hybrid",
+                    "enable_rerank": False,
+                },
+                "context_config": {
+                    "enable_parent_context": False,
+                    "inject_parent_content": True,
+                    "parent_inject_mode": "window",
+                    "parent_window_tokens": 600,
+                    "parent_max_tokens": 8000,
+                },
+                "answer_config": {"prompt_template_id": 5},
+            },
+        )
+    ).json()
+
+    resolved = await QAConfigResolver(db_session).resolve_for_agent(
+        preset["intent_config"], preset["planner_config"], preset["answer_config"]
+    )
+    # 提示词模板被预设覆盖；应答模型与配置节保持全局行
+    assert resolved.prompt_template.id == 5
+    assert resolved.answer_llm.id == 1
+    assert resolved.answer_llm_config.prompt_template_id == 1
+    assert resolved.answer_llm_config.llm_config_id == 1
+
+
+async def test_preset_runtime_reference_invalidated_422(
+    client, db_session, seed_active_config, seed_library, stub_engine
+):
+    """生效预设的引用运行时失效（LLM 保存后被停用）：预检 422 早失败，不进流。"""
+    preset = (
+        await client.post("/qa/presets", json=_preset_body(name="引用失效预设"))
+    ).json()
+
+    llm = await db_session.get(LLMConfig, 1)
+    llm.is_enabled = False
+    await db_session.commit()
+
+    resp = await client.post(
+        "/qa/answers",
+        json={
+            "question": "什么是 GraphRAG？",
+            "preset_id": preset["id"],
+            "knowledge_base_ids": [seed_library],
+        },
+        headers={"Accept": "application/json"},
+    )
+    assert resp.status_code == 422
+    assert "意图识别" in resp.json()["message"]
+
+
+def _preset_body(name: str) -> dict:
+    return {
+        "name": name,
+        "intent_config": {
+            "llm_config_id": 1,
+            "prompt_template_id": 2,
+            "llm_parameters": {},
+        },
+        "planner_config": {
+            "enabled": True,
+            "llm_config_id": 1,
+            "prompt_template_id": 4,
+            "llm_parameters": {},
+            "max_query_chars": 1000,
+        },
+        "retrieval_config": {
+            "retrieve_n": 30,
+            "top_k": 20,
+            "similarity_threshold": 0.2,
+            "retrieval_mode": "hybrid",
+            "enable_rerank": False,
+        },
+        "context_config": {
+            "enable_parent_context": False,
+            "inject_parent_content": True,
+            "parent_inject_mode": "window",
+            "parent_window_tokens": 600,
+            "parent_max_tokens": 8000,
+        },
+        "answer_config": {"prompt_template_id": 1},
+    }
+
+
+async def test_kb_filter_violated_by_secondary_unit_422(
+    client, db_session, seed_active_config, seed_library, stub_engine
+):
+    """kb_filter 逐单元校验：第 2 个知识库不满足能力位时 422 并指名该库。"""
+    from foundation.domains.pipeline.models.kb_config import KnowledgeBaseConfig
+    from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
+    from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
+
+    # 主库开混合索引能力（cfg.hybrid_enabled 门控 × 实例 native → hybrid_support=native）
+    primary_cfg = await KnowledgeBaseConfig.get_for_kb(db_session, seed_library)
+    primary_cfg.hybrid_enabled = True
+
+    kb2 = KnowledgeBase(name="问答测试库-qa_docs_2", status="ready")
+    db_session.add(kb2)
+    await db_session.flush()
+    revision2 = KnowledgeIndexRevision(
+        knowledge_base_id=kb2.id, revision=1, state="active", config_revision=1,
+        model_bindings_snapshot={}, processing_config_snapshot={},
+        index_config_snapshot={}, compatibility_fingerprint="f" * 64,
+        collection_manifest=[{
+            "role": "primary", "name": "qa_docs_2", "dimension": 1024,
+            "metric": "COSINE", "state": "ready", "schema_fingerprint": "f" * 64,
+        }],
+    )
+    db_session.add(revision2)
+    await db_session.flush()
+    kb2.active_index_revision_id = revision2.id
+    db_session.add(
+        KnowledgeBaseConfig(
+            knowledge_base_id=kb2.id,
+            embedding_config_id=primary_cfg.embedding_config_id,
+            vector_database_id=primary_cfg.vector_database_id,
+        )
+    )
+    await db_session.commit()
+
+    preset = (
+        await client.post(
+            "/qa/presets",
+            json={**_preset_body("混合库预设"), "kb_filter": {"all_of": ["hybrid"]}},
+        )
+    ).json()
+
+    resp = await client.post(
+        "/qa/answers",
+        json={
+            "question": "什么是 GraphRAG？",
+            "preset_id": preset["id"],
+            "knowledge_base_ids": [seed_library, kb2.id],
+        },
+        headers={"Accept": "application/json"},
+    )
+    assert resp.status_code == 422
+    message = resp.json()["message"]
+    assert str(kb2.id) in message
+    assert "缺少" in message
+
+
+async def test_select_answer_runtime_uses_request_override(db_session, seed_active_config):
+    """聊天页模型选择器（answer_llm_config_id → ctx 覆盖）真实生效：
+    返回所选模型及其自身参数；无覆盖时回落全局编排运行时（旧行为）。"""
+    from types import SimpleNamespace
+
+    from foundation.domains.qa.schemas.dto.qa_config_sections_dto import AnswerLLMConfig
+    from foundation.domains.qa.services.chat.qa_service import (
+        DocumentQAService,
+        _QAContext,
+    )
+
+    resolved = SimpleNamespace(
+        answer_llm_config=AnswerLLMConfig(llm_config_id=1, prompt_template_id=1),
+        prompt_template=SimpleNamespace(id=1),
+        answer_llm=SimpleNamespace(id=1, provider="zhipuai", model_name="glm-4"),
+    )
+    override = SimpleNamespace(id=2, provider="openai", model_name="gpt-4o")
+
+    def _ctx(**overrides):
+        return _QAContext(
+            resolved=resolved,
+            memory_context="",
+            memory_tokens=0,
+            memory_stats={},
+            query_text="q",
+            search_results=None,
+            search_time=0.0,
+            rerank_time=None,
+            rerank_tokens=None,
+            **overrides,
+        )
+
+    service = DocumentQAService(db_session)
+    config, prompt_template, answer_llm = service._select_answer_runtime(
+        _ctx(
+            answer_llm_override=override,
+            answer_llm_parameters={
+                "provider_extra": {"enable_thinking": True},
+                "default_parameters": {"temperature": 0.3},
+            },
+        )
+    )
+    assert answer_llm is override
+    assert config.llm_config_id == 2
+    assert config.llm_parameters["default_parameters"] == {"temperature": 0.3}
+    # 提示词模板仍取全局应答模板
+    assert prompt_template is resolved.prompt_template
+
+    config_fallback, _, answer_llm_fallback = service._select_answer_runtime(_ctx())
+    assert answer_llm_fallback is resolved.answer_llm
+    assert config_fallback.llm_config_id == 1
+
+
 async def test_reasoning_effort_unsupported_model_422(client, seed_active_config, seed_library, db_session):
     db_session.add(
         LLMConfig(
@@ -425,6 +768,7 @@ async def test_preset_resolution_and_model_override(
                 "parent_window_tokens": 600,
                 "parent_max_tokens": 8000,
             },
+            "answer_config": {"prompt_template_id": 1},
             "kb_filter": None,
         },
     )

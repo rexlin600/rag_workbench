@@ -61,15 +61,17 @@ def get_storage(graph_store: str = "neo4j", config: dict[str, Any] | None = None
 
 
 def graph_vector_index(
-    vector_db_name: str = "Milvus",
+    engine_type: str = "milvus",
     embed_fn: Any = None,
     dimension: int = 1024,
+    provider_config: dict[str, Any] | None = None,
 ) -> GraphVectorIndex:
-    """图检索向量索引（纠偏联动 / 构建期写入）。"""
+    """图检索向量索引（纠偏联动 / 构建期写入）；engine_type 为引擎 slug。"""
     return GraphVectorIndex(
-        vector_db_name=vector_db_name or "Milvus",
+        engine_type=engine_type or "milvus",
         embed_fn=embed_fn,
         dimension=dimension,
+        provider_config=provider_config,
     )
 
 

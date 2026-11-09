@@ -197,6 +197,38 @@ async def update_knowledge_base(
     return _kb_view(kb, await _kb_summary(session, kb))
 
 
+@router.delete(
+    "/{kb_id}",
+    operation_id="deleteKnowledgeBase",
+    status_code=204,
+    responses=default_error_responses(),
+)
+async def delete_knowledge_base(kb_id: int, session: Any = Depends(get_session)):
+    """物理删除知识库：向量集合、图谱数据、源文件、文档/版本/Attempt/
+    索引修订/直配配置/任务队列一次性硬删，不可恢复。
+
+    存在排队中/执行中的加工任务时返回 409（先取消再删）；外部系统清理失败
+    时整体中止并保留全部数据，可修复后重试。
+    """
+    from fastapi import Response
+    from server.bootstrap.errors import conflict, not_found
+
+    from foundation.domains.pipeline.services.kb_delete_service import (
+        KBDeleteError,
+        KBDeleteService,
+        KBNotFoundError,
+    )
+
+    svc = KBDeleteService(session)
+    try:
+        await svc.delete_kb(kb_id)
+    except KBNotFoundError as exc:
+        raise not_found("知识库", kb_id) from exc
+    except KBDeleteError as exc:
+        raise conflict(str(exc)) from exc
+    return Response(status_code=204)
+
+
 async def _kb_summary(session, kb) -> dict[str, Any]:
     """直配口径的业务摘要：绑定资源业务名 + 主 Collection（修订 manifest）+ 资产计数。"""
     from sqlalchemy import func

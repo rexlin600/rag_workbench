@@ -78,7 +78,9 @@ def test_all_orm_tables_follow_id_and_audit_contract():
     # − 1（阶段 5 构建状态台账退役：graph_build_state 增量簿记迁
     # knowledge_operations(graph_build) 的 progress.document_ledger）
     # + 1（阶段 6a 任务模型 ai_llm_tasks 落表）
-    assert len(contracts) == 32
+    # − 2（厂商数据重构：目录同步表 sync_model_catalog / sync_provider_profile
+    #   退役，DROP 于启动迁移；+ 1 厂商管理表 ai_providers 落表）
+    assert len(contracts) == 31
     for _, table in contracts:
         assert tuple(column.name for column in table.primary_key.columns) == ("id",)
         assert {

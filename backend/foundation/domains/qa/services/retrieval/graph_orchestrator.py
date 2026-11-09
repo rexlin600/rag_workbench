@@ -38,6 +38,32 @@ from foundation.infra.settings.retrieval import (
 logger = logging.getLogger(__name__)
 
 
+async def resolve_vector_engine(
+    session: Any, provider: str | None, vector_db_name: str | None
+) -> str:
+    """请求身份 → 引擎 slug（实例行优先，按名兜底；未命中回退默认 milvus，
+    保留独立图谱场景的环境变量兜底装配）。"""
+    if session is None or not vector_db_name:
+        return "milvus"
+    try:
+        from sqlalchemy import select
+
+        from foundation.domains.ai_config.models.vector_database import VectorDatabase
+
+        stmt = select(VectorDatabase).where(
+            VectorDatabase.vector_db_name == vector_db_name,
+            VectorDatabase.deleted_flag.is_(False),
+        )
+        if provider:
+            stmt = stmt.where(VectorDatabase.provider == provider)
+        row = (await session.execute(stmt.limit(1))).scalar_one_or_none()
+        if row is not None and row.engine_type:
+            return row.engine_type
+    except Exception as e:
+        logger.warning("[图检索] 引擎类型解析失败，回退默认 slug: %s", e)
+    return "milvus"
+
+
 def split_local_pool(pool: list[Any]) -> tuple[list[Any], list[Any]]:
     """local 池拆分为 (关系块, 文本单元块)——配比预留需要分别计数。"""
     rel, text = [], []
@@ -346,7 +372,9 @@ async def run_graph_paths(
                     query_text, retrieval_config, graph_scope,
                     keyword_service=keyword_service,
                     embed_fn=global_embed_fn,
-                    vector_db_name=request.vector_db_name,
+                    engine_type=await resolve_vector_engine(
+                        session, request.provider, request.vector_db_name
+                    ),
                     source_store=global_source_store,
                     source_collection=request.collection_name,
                 )

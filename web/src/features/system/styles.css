@@ -191,8 +191,8 @@
 }
 
 /* ---- LlmRolesPage：抽屉表单栅格（两列，minmax 防压缩换行） ---- */
-.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2) var(--sp-4); }
-.form-grid .field { margin-bottom: 14px; min-width: 0; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2) var(--sp-3); }
+.form-grid .field { min-width: 0; }
 .drawer-h .cell-sub { font-size: 12px; color: var(--muted-fg); margin-top: 1px; }
 
 /* ---- LlmRolesPage：分节折叠（绑定默认展开，其余默认收起） ---- */

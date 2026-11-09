@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { MessageSquareText, MoreHorizontal, Pencil, Plus, Search, Star, Download, Trash2, X } from 'lucide-react'
+import { Loader2, MessageSquareText, MoreHorizontal, Pencil, Plus, Search, Star, Download, Trash2, X } from 'lucide-react'
 import type { Session } from '@/api/generated/model'
 import { formatSessionStamp, groupSessions } from '../lib/sessionGroup'
 
@@ -7,6 +7,8 @@ export interface SessionSidebarProps {
   sessions: Session[]
   activeId: number | null
   loading?: boolean
+  /** 后台仍在生成回答的会话 ID：行内以转圈图标提示，切走后生成不中断 */
+  streamingIds?: number[]
   search: string
   paneOpen: boolean
   onSearchChange: (value: string) => void
@@ -105,6 +107,7 @@ export function SessionSidebar(props: SessionSidebarProps) {
           </div>
           {group.items.map((s) => {
             const active = s.id === activeId
+            const streaming = props.streamingIds?.includes(s.id) ?? false
             return (
               <div
                 key={s.id}
@@ -116,7 +119,13 @@ export function SessionSidebar(props: SessionSidebarProps) {
                   props.onSelect(s)
                 }}
               >
-                <MessageSquareText className="ic-sm ic" />
+                {streaming ? (
+                  <span title="回答生成中" style={{ display: 'inline-flex', alignItems: 'center' }}>
+                    <Loader2 className="ic-sm ic ic-spin" />
+                  </span>
+                ) : (
+                  <MessageSquareText className="ic-sm ic" />
+                )}
                 {editingId === s.id ? (
                   <input
                     ref={editRef}
@@ -144,7 +153,11 @@ export function SessionSidebar(props: SessionSidebarProps) {
                 <span className="tm num muted" style={{ fontSize: 10 }}>
                   {formatSessionStamp(s.updated_at)}
                 </span>
-                <div className="dropdown more" style={{ display: editingId === s.id ? 'none' : undefined }}>
+                {/* open 类必带：旧 .menu 基类 display:none，仅 .dropdown.open 可显（缺失即菜单永久不可见） */}
+                <div
+                  className={'dropdown more' + (menuFor === s.id ? ' open' : '')}
+                  style={{ display: editingId === s.id ? 'none' : undefined }}
+                >
                   <button
                     type="button"
                     className="btn ghost icon sm"

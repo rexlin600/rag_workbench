@@ -6,18 +6,18 @@
 import { Pencil, Plus, Power, Search, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { toast } from 'sonner'
 import {
   useDeleteMediaModel,
   useListMediaModels,
   useSetMediaModelStatus,
 } from '@/api/generated/model-management/model-management'
 import type { MediaModelView } from '@/api/generated/model'
-import { confirmDelete, EnabledBadge, OpLink, ToolbarSearch } from '@/components/mgmt-bits'
+import { confirmDelete, EnabledBadge, OpLink, RefreshButton, ToolbarSearch } from '@/components/mgmt-bits'
 import { ModelMgmtPager } from '@/features/model-management/components/ModelMgmtPager'
 import { ModelMgmtProviderIcon, ProviderIconSelect } from '@/features/model-management/components/ModelMgmtProviderIcon'
 import { providerLabel } from '../lib/catalog'
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination'
+import { refreshKbOptions } from '@/lib/kbCache'
 import { MediaModelDrawer } from './MediaModelDrawer'
 
 const KIND_LABEL: Record<string, string> = { vision: '视觉理解', asr: '语音识别' }
@@ -60,6 +60,7 @@ export function MediaModelTab() {
           />
         </div>
         <span className="spacer" />
+        <RefreshButton queryKeys={['/api/v1/media-models']} />
         <button type="button" className="btn primary" onClick={() => setDrawer({ open: true, editing: null })}>
           <Plus className="ic ic-sm" />
           新建媒体模型
@@ -114,8 +115,8 @@ export function MediaModelTab() {
                           { configId: r.id, data: { enabled: r.is_enabled === false } },
                           {
                             onSuccess: () => {
-                              toast.success(`已${r.is_enabled === false ? '启用' : '停用'}：${r.model_display_name}`)
                               void queryClient.invalidateQueries({ queryKey: ['/api/v1/media-models'] })
+                              refreshKbOptions(queryClient)
                             },
                           },
                         )
@@ -130,8 +131,8 @@ export function MediaModelTab() {
                         if (!confirmDelete(r.model_display_name)) return
                         del.mutate({ configId: r.id }, {
                           onSuccess: () => {
-                            toast.success(`已删除：${r.model_display_name}`)
                             void queryClient.invalidateQueries({ queryKey: ['/api/v1/media-models'] })
+                            refreshKbOptions(queryClient)
                           },
                         })
                       }}

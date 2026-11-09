@@ -4,14 +4,13 @@
 import { Pencil, Plus, Power, Search, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { toast } from 'sonner'
 import {
   useDeleteWebSearchConfig,
   useListWebSearchConfigs,
   useUpdateWebSearchConfig,
 } from '@/api/generated/model-management/model-management'
 import type { WebSearchConfigView } from '@/api/generated/model'
-import { confirmDelete, EnabledBadge, OpLink, ToolbarSearch } from '@/components/mgmt-bits'
+import { confirmDelete, EnabledBadge, OpLink, ToolbarSearch, RefreshButton } from '@/components/mgmt-bits'
 import { ModelMgmtPager } from '@/features/model-management/components/ModelMgmtPager'
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination'
 
@@ -39,6 +38,7 @@ export function WebSearchTab({
       <div className="toolbar" style={{ marginTop: 'var(--sp-4)' }}>
         <ToolbarSearch value={q} onChange={(v) => { setQ(v); setPage(1) }} placeholder="按服务名筛选" />
         <span className="spacer" />
+        <RefreshButton queryKeys={['/api/v1/web-search/configs']} />
         <button type="button" className="btn primary" onClick={() => onOpenDrawer(null)}>
           <Plus className="ic ic-sm" />
           新建搜索配置
@@ -99,7 +99,6 @@ export function WebSearchTab({
                             },
                             {
                               onSuccess: () => {
-                                toast.success(`已${r.is_enabled === false ? '启用' : '停用'}：${r.config_name}`)
                                 void queryClient.invalidateQueries({ queryKey: ['/api/v1/web-search/configs'] })
                               },
                             },
@@ -115,7 +114,6 @@ export function WebSearchTab({
                           if (!confirmDelete(r.config_name)) return
                           del.mutate({ id: r.id }, {
                             onSuccess: () => {
-                              toast.success(`已删除：${r.config_name}`)
                               void queryClient.invalidateQueries({ queryKey: ['/api/v1/web-search/configs'] })
                             },
                           })

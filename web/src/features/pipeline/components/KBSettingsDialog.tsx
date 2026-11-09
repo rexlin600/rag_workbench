@@ -2,13 +2,16 @@
  * 知识库设置侧栏。
  *
  * 左侧固定分组导航（基础 / 索引与解析 / 存储），右侧呈现当前分组配置；
- * 轻量创建后的资源配置走 PUT /{id}/config——保存即生效，结构性变更返回
- * 409 requires_index_migration 引导走索引迁移。
+ * 轻量创建后的资源配置走 PUT /{id}/config——首次保存建立索引合同，此后
+ * 结构性配置（嵌入模型/向量维度/向量库/度量等）前后端双向锁定：
+ * 前端禁用控件，服务端 409 config_locked 兜底；变更唯一出路是删除知识库
+ * 后重建。分块设置不锁定——修改后仅对新上传文档生效，已入库文档沿用
+ * 入库时的切块快照；解析/媒体/图谱等运行时配置可随时调整。
  * 下拉选项只列出 config-options 返回的已启用资源；度量随向量实例收窄。
  */
 import { useEffect, useState } from 'react'
 import {
-  AudioLines, Boxes, Database, FileSearch, Image, Info, Network, Scissors, Sparkles, type LucideIcon,
+  AudioLines, Boxes, Database, FileSearch, Image, Info, Lock, Network, Scissors, Sparkles, TriangleAlert, type LucideIcon,
 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -16,14 +19,14 @@ import {
   useGetKnowledgeBaseConfig,
   useListKnowledgeBaseConfigOptions,
   useUpdateKnowledgeBaseConfig,
-  getListKnowledgeBasesQueryKey,
 } from '@/api/generated/pipeline/pipeline'
 import { apiErrorMessage } from '@/lib/apiError'
+import { refreshKb } from '@/lib/kbCache'
 import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-} from '@/components/ui/dialog'
+  Sheet,
+  SheetContent,
+  SheetTitle,
+} from '@/components/ui/sheet'
 import { Settings2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { CHUNK_STRATEGY_LABEL as CHUNK_LABEL, metricDisplay } from '@/lib/terms'
@@ -85,6 +88,9 @@ const DEFAULT_CONFIG: Config = {
   media: {}, graph: {},
 }
 
+/** 配置首次保存后锁定（不可修改）的结构性配置分组；分块设置不锁定（仅对新文档生效）。 */
+const LOCKED_GROUPS = ['models', 'vector']
+
 /**
  * config-options 的 supported_formats 在旧实例中可能是格式组、扩展名，或
  * { extension/extensions } 对象。创建页只做展示过滤，最终可用性仍由后端校验。
@@ -117,6 +123,9 @@ export function KBSettingsDialog({
   const options = useListKnowledgeBaseConfigOptions()
   const opts: Options = (options.data?.data ?? {}) as Options
   const existing = useGetKnowledgeBaseConfig(kbId, { query: { enabled: open } })
+  // 锁定信号：配置行已存在（即首次保存已完成，与文档数无关；与后端 save()
+  // 锁门槛同口径）。加载中视为未锁定，保存时由服务端 409 兜底
+  const structuralLocked = !!existing.data?.data
   const update = useUpdateKnowledgeBaseConfig()
 
   const [group, setGroup] = useState('basic')
@@ -203,8 +212,9 @@ export function KBSettingsDialog({
     try {
       const payload = { ...cfg, name: cfg.name.trim(), description: cfg.description.trim() || null }
       await update.mutateAsync({ kbId, data: payload })
-      toast.success('知识库配置已保存')
-      await queryClient.invalidateQueries({ queryKey: getListKnowledgeBasesQueryKey() })
+      // 失效本库明细族（明细/配置/attempts 等）+ 列表 + config-options，
+      // 否则重开设置或回到工作台仍展示保存前的旧配置
+      await refreshKb(queryClient, kbId)
       onClose()
     } catch (err) {
       const msg = apiErrorMessage(err) || '保存失败'
@@ -212,8 +222,8 @@ export function KBSettingsDialog({
       if (detail && Array.isArray(detail.errors)) {
         const first = detail.errors[0] as { field?: string; message?: string }
         toast.error(`${first.field ?? '配置错误'}：${first.message ?? msg}`, { duration: 6000 })
-      } else if (detail && detail.requires_index_migration) {
-        toast.error(`结构性变更需要索引迁移：${((detail.changed_fields as string[]) ?? []).join('、')}`, { duration: 8000 })
+      } else if (detail && detail.config_locked) {
+        toast.error(`结构性配置已锁定不可修改（涉及：${((detail.changed_fields as string[]) ?? []).join('、')}）；如需变更请删除知识库后重建`, { duration: 8000 })
       } else {
         toast.error(msg)
       }
@@ -223,25 +233,24 @@ export function KBSettingsDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent
-        className="sm:!max-w-[900px] w-[95vw] h-[82vh] max-h-[720px] p-0 flex flex-col gap-0 overflow-hidden bg-card border border-border rounded-xl shadow-2xl"
-        showCloseButton={true}
+    <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
+      <SheetContent
+        side="right"
+        aria-label="管理知识库配置"
+        className="flex w-[min(880px,94vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(880px,94vw)]"
       >
-        {/* 对话框头部 */}
-        <div className="px-6 py-4 border-b border-border flex items-center justify-between shrink-0 bg-card pr-12">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-              <Settings2 className="w-4 h-4" />
-            </div>
-            <div>
-              <DialogTitle className="text-[15px] font-semibold text-foreground">管理知识库配置</DialogTitle>
-              <p className="text-xs text-muted-fg mt-0.5">
-                修改资源、解析或索引结构后，将由索引迁移安全切换；已有文档不会被原地破坏。
-              </p>
-            </div>
+        {/* 抽屉头部 */}
+        <div className="drawer-h flex-row items-center gap-2.5 pr-12">
+          <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <Settings2 className="w-4 h-4" />
           </div>
-          <span className="badge muted hidden sm:inline-flex">修改配置将生成新索引修订</span>
+          <div className="min-w-0 flex-1">
+            <SheetTitle className="text-[15px] font-semibold text-foreground leading-snug">管理知识库配置</SheetTitle>
+            <p className="text-xs text-muted-fg mt-0.5">
+              结构性配置（嵌入模型/向量库）保存后锁定不可修改；分块/解析/媒体/图谱等保存即生效，仅对新上传文档生效。
+            </p>
+          </div>
+          <span className="badge muted hidden sm:inline-flex">首次保存建立索引合同，此后锁定不可变</span>
         </div>
 
         {/* 对话框主体：左侧分类 + 右侧表单 */}
@@ -280,9 +289,27 @@ export function KBSettingsDialog({
                 {GROUPS.flatMap((section) => section.items).find((item) => item.key === group)?.label}
               </h3>
               <p className="text-xs text-muted-fg mt-1">
-                修改资源、解析或索引结构后，将由索引迁移安全切换；已有文档不会被原地破坏。
+                {structuralLocked && LOCKED_GROUPS.includes(group)
+                  ? '配置保存后本分组的结构性配置已锁定；如需变更请删除知识库后重建。'
+                  : group === 'chunking'
+                    ? '分块设置可随时调整；修改后仅对新上传文档生效，已入库文档沿用入库时的切块快照。'
+                    : '首次保存后本分组的结构性配置将永久锁定；分块、解析、媒体、图谱等运行时配置可随时调整。'}
               </p>
             </div>
+            {structuralLocked && LOCKED_GROUPS.includes(group) ? (
+              <div
+                className="kb-locked-banner"
+                role="note"
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px',
+                  borderRadius: 8, fontSize: 12.5, color: 'var(--muted-foreground, #6b7280)',
+                  background: 'var(--muted, rgba(0,0,0,0.04))', border: '1px dashed var(--border, #d4d4d8)',
+                }}
+              >
+                <Lock className="ic ic-xs" style={{ flexShrink: 0 }} aria-hidden="true" />
+                <span>结构性配置保存后永久锁定（嵌入模型 / 向量维度 / 向量库 / 度量）；分块设置不锁定，修改后仅对新上传文档生效。如需变更结构性配置请删除知识库后重建。</span>
+              </div>
+            ) : null}
           {group === 'basic' ? (
             <>
               <div className="field"><span className="label">知识库名称 *</span>
@@ -296,8 +323,8 @@ export function KBSettingsDialog({
           ) : null}
           {group === 'models' ? (
             <>
-              <SettingRow label="Embedding 嵌入模型 *" help="用于文本向量化；创建索引后变更需走索引迁移">
-                <select className="select" value={bindingOf('embedding')?.config_id ?? ''}
+              <SettingRow label="Embedding 嵌入模型 *" help={structuralLocked ? '保存后锁定，不可修改' : '用于文本向量化；保存后锁定，如需更换请删除知识库后重建'}>
+                <select className="select" disabled={structuralLocked} value={bindingOf('embedding')?.config_id ?? ''}
                   onChange={(e) => {
                     const nextId = Number(e.target.value) || null
                     // 切换模型后维度回落该模型默认档位（最大维度），避免跨模型残留
@@ -311,8 +338,8 @@ export function KBSettingsDialog({
                 </select>
               </SettingRow>
               {(embeddingDimChoices.length > 1 && bindingOf('embedding')) ? (
-                <SettingRow label="向量维度" help="须为该模型支持的档位；变更将触发索引迁移">
-                  <select className="select" value={embeddingDimension ?? ''}
+                <SettingRow label="向量维度" help={structuralLocked ? '保存后锁定，不可修改' : '须为该模型支持的档位；保存后锁定'}>
+                  <select className="select" disabled={structuralLocked} value={embeddingDimension ?? ''}
                     onChange={(e) => setBinding('embedding', bindingOf('embedding')?.config_id ?? null, Number(e.target.value) || null)}>
                     {embeddingDimChoices.map((d) => <option key={d} value={d}>{d} 维</option>)}
                   </select>
@@ -334,8 +361,8 @@ export function KBSettingsDialog({
           ) : null}
           {group === 'vector' ? (
             <>
-              <SettingRow label="向量数据库实例 *" help="只展示已启用且运行时已适配的实例">
-                <select className="select" value={cfg.index.vector_database_id || ''}
+              <SettingRow label="向量数据库实例 *" help={structuralLocked ? '保存后锁定，不可修改' : '只展示已启用且运行时已适配的实例'}>
+                <select className="select" disabled={structuralLocked} value={cfg.index.vector_database_id || ''}
                   onChange={(e) => setCfg({ ...cfg, index: { ...cfg.index, vector_database_id: Number(e.target.value), distance_metric: 'COSINE', hybrid_enabled: false } })}>
                   <option value="">请选择（必填）</option>
                   {(opts.vector_databases ?? []).map((v) => (
@@ -343,21 +370,23 @@ export function KBSettingsDialog({
                   ))}
                 </select>
               </SettingRow>
-              <SettingRow label="距离度量" help={metricHelp}>
-                <select className="select" value={cfg.index.distance_metric} onChange={(e) => setCfg({ ...cfg, index: { ...cfg.index, distance_metric: e.target.value } })}>
+              <SettingRow label="距离度量" help={structuralLocked ? '保存后锁定，不可修改' : metricHelp}>
+                <select className="select" disabled={structuralLocked} value={cfg.index.distance_metric} onChange={(e) => setCfg({ ...cfg, index: { ...cfg.index, distance_metric: e.target.value } })}>
                   {allowedMetrics.map((m) => (
                     <option key={m} value={m}>{metricDisplay(m, vectorDb?.engine_type)}</option>
                   ))}
                 </select>
               </SettingRow>
               <SettingRow label="混合检索" help={
-                !vectorDb
-                  ? '选择实例后按能力开放'
-                  : vectorDb.hybrid_native
-                    ? (vectorDb.hybrid_metric ? `已启用（该引擎混合检索固定 ${vectorDb.hybrid_metric} 度量）` : '稠密 + 稀疏原生融合')
-                    : '该实例不支持原生混合检索'
+                structuralLocked
+                  ? '保存后锁定，不可修改'
+                  : !vectorDb
+                    ? '选择实例后按能力开放'
+                    : vectorDb.hybrid_native
+                      ? (vectorDb.hybrid_metric ? `已启用（该引擎混合检索固定 ${vectorDb.hybrid_metric} 度量）` : '稠密 + 稀疏原生融合')
+                      : '该实例不支持原生混合检索'
               }>
-                <input type="checkbox" disabled={!vectorDb?.hybrid_native} checked={!!cfg.index.hybrid_enabled}
+                <input type="checkbox" disabled={structuralLocked || !vectorDb?.hybrid_native} checked={!!cfg.index.hybrid_enabled}
                   onChange={(e) => {
                     // DashVector 等引擎混合检索固定 dotproduct（IP）：勾选时自动切换度量
                     const forcedMetric = vectorDb?.hybrid_metric
@@ -371,8 +400,8 @@ export function KBSettingsDialog({
                     })
                   }} />
               </SettingRow>
-              <SettingRow label="父子分块字段" help={vectorDb?.parent_child ? '写入 chunk_level / parent_id，支持父块上下文回捞' : '该实例不支持父子分块'}>
-                <input type="checkbox" disabled={!vectorDb?.parent_child} checked={!!cfg.index.parent_child_enabled}
+              <SettingRow label="父子分块字段" help={structuralLocked ? '保存后锁定，不可修改' : vectorDb?.parent_child ? '写入 chunk_level / parent_id，支持父块上下文回捞' : '该实例不支持父子分块'}>
+                <input type="checkbox" disabled={structuralLocked || !vectorDb?.parent_child} checked={!!cfg.index.parent_child_enabled}
                   onChange={(e) => setCfg({ ...cfg, index: { ...cfg.index, parent_child_enabled: e.target.checked } })} />
               </SettingRow>
             </>
@@ -392,7 +421,7 @@ export function KBSettingsDialog({
           ) : null}
           {group === 'chunking' ? (
             <>
-              <SettingRow label="分块策略" help="对应当前 ChunkStrategyFactory 注册码；修改走新索引修订">
+              <SettingRow label="分块策略" help="对应当前 ChunkStrategyFactory 注册码；修改保存后仅对新上传文档生效">
                 <select className="select" value={cfg.processing.chunk_strategy_code}
                   onChange={(e) => setCfg({ ...cfg, processing: { ...cfg.processing, chunk_strategy_code: e.target.value } })}>
                   {(opts.chunk_strategies ?? Object.keys(CHUNK_LABEL)).map((c) => (
@@ -400,6 +429,16 @@ export function KBSettingsDialog({
                   ))}
                 </select>
               </SettingRow>
+              {/* 与索引分组的父子分块字段联动（服务端保存时同规则硬校验）：
+                  字段已建出而策略不产父子层级时，文档 chunk_level 为空，
+                  检索按 chunk_level='child' 过滤会导致这些文档不可检索 */}
+              {cfg.index.parent_child_enabled && cfg.processing.chunk_strategy_code !== 'parent_child' ? (
+                <div className="callout warn" style={{ marginTop: 4 }}>
+                  <TriangleAlert className="ic-sm" />
+                  索引已启用父子分块字段，分块策略需选择「{CHUNK_LABEL.parent_child ?? 'parent_child'}」，
+                  否则新入库文档不可检索。
+                </div>
+              ) : null}
               {cfg.processing.chunk_strategy_code === 'simple' ? (
                 <div className="form-grid">
                   <div className="field"><span className="label">块大小（字符）</span>
@@ -498,8 +537,8 @@ export function KBSettingsDialog({
           </div>
         </div>
 
-        {/* 对话框底栏 */}
-        <div className="px-6 py-3 border-t border-border bg-muted/20 flex items-center justify-between shrink-0">
+        {/* 抽屉底栏 */}
+        <div className="drawer-f shrink-0 justify-between">
           <div className="text-xs text-muted-fg">
             修改将自动生成并维护配置版本
           </div>
@@ -517,8 +556,8 @@ export function KBSettingsDialog({
             </button>
           </div>
         </div>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   )
 }
 

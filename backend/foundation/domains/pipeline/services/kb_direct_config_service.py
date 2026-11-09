@@ -1,9 +1,11 @@
 """知识库直配服务（Weknora 直配模式 · 方案 §2/§5/§9，配置单表化）。
 
 创建与保存共用一条路径：事务内原子校验全部资源与能力门控，任一字段
-失败即整体回滚并按字段返回错误；结构性变更（嵌入/向量库/维度/schema/
-切块/索引策略）在存在 active 索引修订时抛 ``IndexMigrationRequired``，
-不允许原地更新。
+失败即整体回滚并按字段返回错误。结构性配置（嵌入/向量库/维度/schema/
+切块/索引策略）在配置首次保存后即冻结为不可变索引合同（与是否已上传
+文档无关），此后变更抛 ``IndexMigrationRequired``，唯一出路是删除知识库
+后重建；图谱/解析/媒体等运行时配置可随时调整，经上传时冻结的
+effective_config_snapshot 于下次上传生效。
 
 持久化为每 KB 一行 ``knowledge_base_configs``（原六表 + 预设已收敛）：
 模型角色转显式列（enabled = 列非空）、解析路由/媒体/图谱 schema 各占
@@ -131,20 +133,30 @@ class ConfigValidationError(ValueError):
 
 
 class IndexMigrationRequired(Exception):
-    """结构性变更命中已有 active 索引修订：需走索引迁移，不允许原地更新。"""
+    """结构性变更命中已冻结的索引合同：不允许原地更新。
+
+    配置首次保存后，嵌入/维度/向量库/度量/schema 即冻结为不可变
+    索引合同（与是否已上传文档无关）；修订快照即合同本体，物理
+    Collection 按其懒建。分块不属合同（修改仅对新上传文档生效）。
+    变更的唯一出路是删除知识库后重建。
+    """
 
     def __init__(self, changed_fields: list[str]):
         self.changed_fields = changed_fields
-        super().__init__(f"结构性变更需要索引迁移（不允许原地更新）：{changed_fields}")
+        self.locked = True
+        super().__init__(f"结构性配置已锁定（不允许原地更新）：{changed_fields}")
 
 
 def compute_compatibility_fingerprint(
     *,
     embedding: dict[str, Any],
     index: dict[str, Any],
-    processing: dict[str, Any],
 ) -> str:
-    """嵌入/维度/度量/存储/schema/切块的兼容性指纹（修订快照与迁移判定共用）。"""
+    """嵌入/维度/度量/存储/schema 的兼容性指纹（修订快照元数据）。
+
+    分块（strategy/params）不进指纹：它不决定物理 Collection schema，
+    修改后仅对新上传文档生效（已入库文档沿用入库时冻结的切块快照）。
+    """
     material = {
         "embedding": {
             "config_id": embedding.get("config_id"),
@@ -157,8 +169,6 @@ def compute_compatibility_fingerprint(
         "parent_child_enabled": bool(index.get("parent_child_enabled")),
         "collection_schema": index.get("collection_schema") or {},
         "index_params": index.get("index_params") or {},
-        "chunk_strategy_code": processing.get("chunk_strategy_code"),
-        "chunk_params": processing.get("chunk_params") or {},
     }
     raw = json.dumps(material, ensure_ascii=False, sort_keys=True, default=str)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
@@ -168,15 +178,7 @@ def _index_material_from_payload(payload: KBDirectConfigPayload, embedding: dict
     return compute_compatibility_fingerprint(
         embedding=embedding,
         index=payload.index.model_dump(),
-        processing={
-            "chunk_strategy_code": payload.processing.chunk_strategy_code,
-            "chunk_params": payload.processing.chunk_params,
-        },
     )
-
-
-def _index_material_from_revision(rev: KnowledgeIndexRevision) -> str:
-    return rev.compatibility_fingerprint
 
 
 class KBDirectConfigService:
@@ -324,6 +326,15 @@ class KBDirectConfigService:
                             f"processing.chunk_params.{overlap_key}",
                             f"{overlap_key} 必须小于对应 {size_key}",
                         )
+            elif index.parent_child_enabled:
+                # 反向一致性：字段已建出（chunk_level/parent_id）而策略不产父子层级时，
+                # 入库文档该字段全空；检索层按集合声明会注入 chunk_level='child' 过滤，
+                # 这些文档将永远不可检索（静默数据丢失），故保存时直接拦截。
+                err(
+                    "processing.chunk_strategy_code",
+                    "索引已启用父子分块字段，分块策略必须为「父子切块」（parent_child）；"
+                    "其他策略入库的文档 chunk_level 为空，会被父子检索过滤器排除而不可检索",
+                )
 
         # 解析引擎绑定（存在/enabled/回退不自学）
         seen_groups: set[str] = set()
@@ -426,20 +437,30 @@ class KBDirectConfigService:
         )
 
     async def save(self, kb_id: int, payload: KBDirectConfigPayload) -> KBDirectConfigResult:
-        """保存既有 KB 配置：非结构性变更原地生效；结构性变更须走索引迁移。"""
+        """保存既有 KB 配置。
+
+        首次保存（配置行尚不存在）允许任意取值，写入配置并建立索引合同
+        r1；此后结构性配置永久锁定（与是否已上传文档无关），仅非结构性
+        字段（基本信息/分块/重排/摘要/解析/媒体/图谱等）原地生效——分块
+        变更经上传时冻结的快照只对新上传文档生效。
+        """
         kb = await self.session.get(KnowledgeBase, kb_id)
         if kb is None or kb.deleted_flag:
             raise KeyError(f"知识库不存在：{kb_id}")
         self._kb = kb
         snapshot = await self._validate(payload)
-        new_fingerprint = _index_material_from_payload(payload, snapshot["embedding"])
 
-        # active 修订存在 → 结构性变更拒绝原地更新（方案 §5 索引配置）
-        active_rev_id = kb.active_index_revision_id
-        if active_rev_id:
-            active_rev = await self.session.get(KnowledgeIndexRevision, active_rev_id)
-            if active_rev and _index_material_from_revision(active_rev) != new_fingerprint:
-                changed = self._structural_diff(active_rev, payload, snapshot)
+        # 配置已保存 → 结构性配置永久锁定（基准 = 现存修订合同，按字段级
+        # 差异判定）。嵌入/维度/向量库等一经冻结即决定物理 Collection
+        # schema，换模型意味着全量向量失效——唯一出路是删除知识库后重建，
+        # 不做原地改写。分块不在合同内，修改放行。
+        existing_config = await KnowledgeBaseConfig.get_for_kb(self.session, kb.id)
+        base_rev = (
+            await self._baseline_revision(kb) if existing_config is not None else None
+        )
+        if base_rev is not None:
+            changed = self._structural_diff(base_rev, payload, snapshot)
+            if changed:
                 raise IndexMigrationRequired(changed)
 
         kb.name = payload.name.strip()
@@ -452,16 +473,33 @@ class KBDirectConfigService:
         kb.config_revision += 1
         await self._write_config(payload)
 
-        # 未激活的 provisioning 修订跟随最新配置刷新快照（激活后才不可变）
-        pending = await self._pending_revision(kb.id)
-        if pending is not None:
-            await self._refresh_revision(pending, payload, snapshot, new_fingerprint)
-        else:
+        # 索引合同仅在首次保存（无任何修订）时创建，此后冻结：不再新建、
+        # 也不跟随配置刷新；非结构性变更经上传时冻结的快照生效
+        if base_rev is None:
             await self._ensure_revision(payload, snapshot)
         await self.session.commit()
         return KBDirectConfigResult(
             knowledge_base_id=kb.id, config_revision=kb.config_revision,
         )
+
+    async def _baseline_revision(self, kb: KnowledgeBase) -> KnowledgeIndexRevision | None:
+        """锁定比较基准：现存最新修订合同（pending → active → 最新）。"""
+        pending = await self._pending_revision(kb.id)
+        if pending is not None:
+            return pending
+        if kb.active_index_revision_id:
+            active = await self.session.get(KnowledgeIndexRevision, kb.active_index_revision_id)
+            if active is not None:
+                return active
+        rows = (
+            await self.session.execute(
+                select(KnowledgeIndexRevision)
+                .where(KnowledgeIndexRevision.knowledge_base_id == kb.id)
+                .order_by(KnowledgeIndexRevision.revision.desc())
+                .limit(1)
+            )
+        ).scalars().all()
+        return rows[0] if rows else None
 
     # ===================== 配置行落库 =====================
 
@@ -604,20 +642,6 @@ class KBDirectConfigService:
         await self.session.flush()
         return rev
 
-    async def _refresh_revision(
-        self,
-        revision: KnowledgeIndexRevision,
-        payload: KBDirectConfigPayload,
-        snapshot: dict[str, Any],
-        fingerprint: str,
-    ) -> None:
-        revision.config_revision = self._kb.config_revision
-        revision.model_bindings_snapshot = self._model_bindings_snapshot(payload)
-        revision.processing_config_snapshot = payload.processing.model_dump()
-        revision.index_config_snapshot = payload.index.model_dump()
-        revision.media_config_snapshot = payload.media.model_dump()
-        revision.compatibility_fingerprint = fingerprint
-
     def _model_bindings_snapshot(self, payload: KBDirectConfigPayload) -> dict[str, Any]:
         return {
             b.role: {
@@ -631,7 +655,7 @@ class KBDirectConfigService:
     def _structural_diff(
         self, active_rev: KnowledgeIndexRevision, payload: KBDirectConfigPayload, snapshot: dict[str, Any]
     ) -> list[str]:
-        """对比 active 修订快照，给出结构性变更字段（供迁移提示）。"""
+        """对比冻结的修订合同快照，给出结构性变更字段（供锁定提示）。"""
         changed: list[str] = []
         old_idx = active_rev.index_config_snapshot or {}
         new_idx = payload.index.model_dump()
@@ -640,6 +664,9 @@ class KBDirectConfigService:
             ("distance_metric", "index.distance_metric"),
             ("hybrid_enabled", "index.hybrid_enabled"),
             ("parent_child_enabled", "index.parent_child_enabled"),
+            # 进指纹但曾缺席本表：只改这两项会 409 却报不出变更字段
+            ("collection_schema", "index.collection_schema"),
+            ("index_params", "index.index_params"),
         ]
         for key, label in field_map:
             if old_idx.get(key) != new_idx.get(key):
@@ -656,11 +683,7 @@ class KBDirectConfigService:
         )
         if old_embed_dimension != snapshot["embedding"].get("dimension"):
             changed.append("model_bindings.embedding.dimension")
-        old_proc = active_rev.processing_config_snapshot or {}
-        if old_proc.get("chunk_strategy_code") != payload.processing.chunk_strategy_code:
-            changed.append("processing.chunk_strategy_code")
-        elif (old_proc.get("chunk_params") or {}) != (payload.processing.chunk_params or {}):
-            changed.append("processing.chunk_params")
+        # 分块（strategy/params）不在比较范围：不属索引合同，修改放行
         return changed
 
     # ===================== 读取 =====================

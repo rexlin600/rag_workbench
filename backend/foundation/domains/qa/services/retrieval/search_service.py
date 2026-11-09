@@ -199,9 +199,10 @@ async def search(
     #    并行 fan-out 节点共享 session 时，必须串行 execute，否则配置会读空。
     embed_config: dict = {}
     provider_config: dict = {}
+    resolved_engine: str | None = None
 
     async def _load_db_configs() -> None:
-        nonlocal embed_config, provider_config
+        nonlocal embed_config, provider_config, resolved_engine
         try:
             emb_svc = EmbeddingConfigCRUDService(session)
             emb_record = await emb_svc.get_by_provider_and_model(
@@ -239,8 +240,15 @@ async def search(
                 provider_config["hybrid_support"] = db_config.hybrid_support
                 # credential_id 同为独立列：R3 显式绑定的运行时取钥依据（策略侧实时查库解密）
                 provider_config["credential_id"] = db_config.credential_id
+                # 引擎标识标准化：策略解析绑定 engine_type slug，实例标识只做身份寻址
+                resolved_engine = db_config.engine_type
                 logger.debug(
-                    "[检索服务] 已加载数据库配置 provider=%s db=%s",
+                    "[检索服务] 已加载数据库配置 provider=%s db=%s engine=%s",
+                    request.provider, request.vector_db_name, resolved_engine,
+                )
+            else:
+                logger.warning(
+                    "[检索服务] 未找到向量库实例 provider=%s db=%s，无法解析引擎类型",
                     request.provider, request.vector_db_name,
                 )
         except Exception as e:
@@ -280,17 +288,71 @@ async def search(
             except Exception as exc:
                 logger.debug("[检索] 读取父子切块标志失败，按请求参数处理 错误=%s", exc)
 
+    if not resolved_engine:
+        # 实例未绑定（直连模式 / 实例缺失 / 配置加载故障）：沿用 fail-open
+        # 契约按调用方声明的标识装配；工厂精确匹配 slug，非法值显式报错
+        resolved_engine = request.vector_db_name
     store = VectorSearchStrategyFactory.get_strategy(
-        vector_db_name=request.vector_db_name,
+        engine_type=resolved_engine,
         provider_config=provider_config,
     )
     search_kwargs = request.search_params or {}
     if request.metric_type:
         search_kwargs["metric_type"] = request.metric_type
 
+    # 父子过滤器数据防御：集合声明父子切块、数据却全为递归切块入库
+    # （chunk_level 无值）时，chunk_level 过滤必然 0 召回（静默空答）。
+    # 注入前抽样实查集合内是否存在父子层级数据，不存在则撤下过滤器并告警——
+    # 配置与数据错位时降级为全库检索，只损失父子召回精度，不致不可检索。
+    # 注意不可用带 chunk_level 谓词的 query 探测：Milvus query 计划器对全
+    # NULL 标量列的比较会匹配全部行（与 search 的严格语义相反），假阳性。
+    # 探测失败保留过滤器（维持既有语义）；抽样为全量递归数据时判定准确，
+    # 混合数据下极端误撤的代价只是父块混入（有 ALERT 日志），远好于 0 召回。
+    if request.exclude_parent_chunks:
+        try:
+            _sample = await asyncio.to_thread(
+                store.query_vectors,
+                request.collection_name,
+                1,
+                50,
+                None,
+                ["chunk_level"],
+            )
+            _sample_items = list(getattr(_sample, "items", None) or [])
+
+            def _chunk_level_of(item: Any) -> str | None:
+                md = getattr(item, "metadata", None)
+                if isinstance(md, dict) and md.get("chunk_level"):
+                    return str(md["chunk_level"])
+                cf = getattr(item, "custom_fields", None)
+                if isinstance(cf, dict):
+                    return str(cf["chunk_level"]) if cf.get("chunk_level") else None
+                return None
+
+            _levels = {lv for it in _sample_items if (lv := _chunk_level_of(it))}
+            _has_parent_child_data = bool(_levels & {"parent", "child"})
+        except Exception as probe_err:  # noqa: BLE001 — 探测失败不阻断主检索
+            _has_parent_child_data = True
+            logger.warning(
+                "[检索] 父子数据抽样探测失败，保留 chunk_level 过滤器 collection=%s 错误=%s",
+                request.collection_name, probe_err,
+            )
+        if not _has_parent_child_data:
+            request.exclude_parent_chunks = False
+            logger.warning(
+                "[检索][ALERT] 集合声明父子切块但抽样未见任何 chunk_level 数据"
+                "（疑为递归切块入库），撤下 chunk_level 过滤器避免 0 召回 collection=%s",
+                request.collection_name,
+            )
+
     _effective_filter = request.filter_expression
     if request.exclude_parent_chunks:
-        _parent_exclusion = "chunk_level = 'child'"
+        # 过滤表达式按引擎方言构造：Milvus 标量过滤用 ==/双引号（= 会被
+        # query 计划器拒绝）；DashVector/pgvector 沿用 SQL 风格单等号
+        if resolved_engine == "milvus":
+            _parent_exclusion = 'chunk_level == "child"'
+        else:
+            _parent_exclusion = "chunk_level = 'child'"
         _effective_filter = (
             f"({_effective_filter}) AND ({_parent_exclusion})"
             if _effective_filter

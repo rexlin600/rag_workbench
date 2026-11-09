@@ -26,10 +26,9 @@ from foundation.domains.ai_config.models.graph_store import GraphStore
 from foundation.domains.ai_config.models.llm_config import LLMConfig
 from foundation.domains.ai_config.models.llm_task import LLMTask
 from foundation.domains.ai_config.models.media_model import MediaModelConfig
-from foundation.domains.ai_config.models.model_catalog import ModelCatalog
 from foundation.domains.ai_config.models.parsing_engine import ParsingEngine
 from foundation.domains.ai_config.models.prompt_template import PromptTemplate
-from foundation.domains.ai_config.models.provider_profile import ProviderProfile
+from foundation.domains.ai_config.models.provider import Provider
 from foundation.domains.ai_config.models.rerank_config import RerankConfig
 from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.domains.ai_config.models.web_search_config import WebSearchConfig
@@ -61,8 +60,8 @@ _DOMAIN_TABLES = [
     MediaModelConfig.__table__,
     ParsingEngine.__table__,
     Credential.__table__,
-    ModelCatalog.__table__,
-    ProviderProfile.__table__,
+    # 厂商管理表（/providers 厂商档案）
+    Provider.__table__,
     PromptTemplate.__table__,
     # 任务模型（/llm-tasks，阶段 6a）
     LLMTask.__table__,

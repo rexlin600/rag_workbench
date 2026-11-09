@@ -198,3 +198,89 @@ async def test_delete_session_cascades_soft_delete(client, db_session):
 
     # 重复删除 → 404
     assert (await client.delete(f"/qa/sessions/{session_id}")).status_code == 404
+
+
+# ── 消息成对软删（DELETE /sessions/{id}/messages/{message_id}）：重新生成语义 ──
+
+
+async def _seed_qa_pair(db_session) -> tuple[int, int]:
+    """一个会话 + 一轮问答（user 提问 → assistant 回答），返回 (session_id, answer_id)。"""
+    session = ChatSession(title="重生成测试")
+    db_session.add(session)
+    await db_session.commit()
+    svc = ChatSessionService(db_session)
+    await svc.append_message(session.id, role="user", content="韩立的一生")
+    answer = await svc.append_message(
+        session.id, role="assistant", content="韩立是凡人修仙传的主角……"
+    )
+    return int(session.id), int(answer.id)
+
+
+async def test_delete_message_pair_removes_qa_pair(client, db_session):
+    session_id, answer_id = await _seed_qa_pair(db_session)
+
+    resp = await client.delete(f"/qa/sessions/{session_id}/messages/{answer_id}")
+    assert resp.status_code == 204
+
+    detail = (await client.get(f"/qa/sessions/{session_id}")).json()
+    assert detail["messages"] == []
+    assert detail["message_count"] == 0
+    # 会话列表冗余计数同步收敛
+    sessions = (await client.get("/qa/sessions")).json()["items"]
+    assert sessions[0]["message_count"] == 0
+
+    # 重复删除 → 404
+    assert (
+        await client.delete(f"/qa/sessions/{session_id}/messages/{answer_id}")
+    ).status_code == 404
+
+
+async def test_delete_middle_pair_keeps_other_messages(client, db_session):
+    session = ChatSession(title="两轮会话")
+    db_session.add(session)
+    await db_session.commit()
+    svc = ChatSessionService(db_session)
+    await svc.append_message(session.id, role="user", content="问题一")
+    answer1 = await svc.append_message(session.id, role="assistant", content="回答一")
+    await svc.append_message(session.id, role="user", content="问题二")
+    answer2 = await svc.append_message(session.id, role="assistant", content="回答二")
+
+    assert (
+        await client.delete(f"/qa/sessions/{session.id}/messages/{answer1.id}")
+    ).status_code == 204
+
+    detail = (await client.get(f"/qa/sessions/{session.id}")).json()
+    assert [m["content"] for m in detail["messages"]] == ["问题二", "回答二"]
+    assert detail["message_count"] == 2
+
+    # 第二轮重生成：成对删除后历史为空
+    assert (
+        await client.delete(f"/qa/sessions/{session.id}/messages/{answer2.id}")
+    ).status_code == 204
+    detail = (await client.get(f"/qa/sessions/{session.id}")).json()
+    assert detail["messages"] == []
+
+
+async def test_delete_message_pair_rejects_user_role(client, db_session):
+    session_id, _ = await _seed_qa_pair(db_session)
+    detail = (await client.get(f"/qa/sessions/{session_id}")).json()
+    question_id = next(m["id"] for m in detail["messages"] if m["role"] == "user")
+
+    resp = await client.delete(f"/qa/sessions/{session_id}/messages/{question_id}")
+    assert resp.status_code == 404
+    assert resp.json()["code"] == "not_found"
+
+
+async def test_delete_message_pair_rejects_cross_session(client, db_session):
+    session_id, answer_id = await _seed_qa_pair(db_session)
+    other = ChatSession(title="其他会话")
+    db_session.add(other)
+    await db_session.commit()
+
+    resp = await client.delete(f"/qa/sessions/{other.id}/messages/{answer_id}")
+    assert resp.status_code == 404
+
+
+async def test_delete_message_pair_404(client):
+    resp = await client.delete("/qa/sessions/9999/messages/424242")
+    assert resp.status_code == 404

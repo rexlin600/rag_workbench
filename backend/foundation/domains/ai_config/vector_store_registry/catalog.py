@@ -187,6 +187,9 @@ def _registry_types() -> list[dict[str, Any]]:
             "display_name": "Milvus",
             "builtin": False,
             "runtime_ready": True,
+            # 引擎级混合检索能力（BM25 稀疏 + 向量 RRF 融合）；实例写入时据此
+            # 派生 hybrid_support，避免实例行被错误登记为 none 后 KB 能力位失效
+            "hybrid_support": "native",
             "description": "Milvus / Zilliz Cloud（已适配检索引擎）",
             "connection_fields": [
                 _field("host", required=True, default="localhost", description="Host"),
@@ -211,6 +214,7 @@ def _registry_types() -> list[dict[str, Any]]:
             "display_name": "DashVector",
             "builtin": False,
             "runtime_ready": True,
+            "hybrid_support": "native",
             "description": "阿里云 DashVector 全托管向量数据库（已适配检索引擎）。"
                            "动态 Schema：建集合时声明 fields_schema 过滤字段，写入未声明字段自动扩展",
             "connection_fields": [

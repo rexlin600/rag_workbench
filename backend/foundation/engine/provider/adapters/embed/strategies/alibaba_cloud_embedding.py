@@ -4,6 +4,7 @@ Alibaba Cloud 嵌入策略实现
 """
 
 import os
+import queue
 import random
 import ssl
 import threading
@@ -88,6 +89,17 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
         self._req_interval = 1.0 / requests_per_second
         self._last_req_time = 0.0
         self._req_time_lock = threading.Lock()
+
+        # AIMD 自适应限速：429 乘性减半、连续成功加性回升，把"突发→撞墙→停 60s"
+        # 的锯齿收敛为可持续速率；请求间隔实时由 _effective_rps 派生（同锁读写）。
+        self.aimd_enabled = self._read_bool("aimd_enabled", default=True)
+        self._configured_rps = float(requests_per_second)
+        self._effective_rps = float(requests_per_second)
+        self._min_rps = 0.5
+        self._aimd_ok_step = 20  # 连续成功批数回升一档（+0.5 RPS）
+        self._consecutive_ok = 0
+        # 限流暂停通知：worker 线程 → embed_batch_stream 生成器（队列中转 yield 哨兵）
+        self._rl_notice_queue: queue.SimpleQueue = queue.SimpleQueue()
         self._metrics_lock = threading.Lock()
         self._embed_started_at = 0.0
         self._completed_items = 0
@@ -180,15 +192,36 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
         return default
 
     def _wait_for_request_slot(self) -> None:
-        """以最小启动间隔平滑请求；睡眠不占用锁。"""
+        """以最小启动间隔平滑请求；睡眠不占用锁。间隔由 AIMD 有效 RPS 实时派生。"""
         while True:
             with self._req_time_lock:
-                now = time.monotonic()
-                wait_seconds = self._req_interval - (now - self._last_req_time)
+                wait_seconds = (1.0 / self._effective_rps) - (time.monotonic() - self._last_req_time)
                 if wait_seconds <= 0:
-                    self._last_req_time = now
+                    self._last_req_time = time.monotonic()
                     return
             time.sleep(wait_seconds)
+
+    def _decrease_rps(self) -> None:
+        """AIMD 乘性减少：429 后有效 RPS 减半（下限 _min_rps），成功连击清零。"""
+        if not self.aimd_enabled:
+            return
+        with self._req_time_lock:
+            self._effective_rps = max(self._min_rps, self._effective_rps / 2.0)
+            self._consecutive_ok = 0
+            rps = self._effective_rps
+        self.logger.info("[嵌入适配] AIMD 降速 有效RPS=%.1f", rps)
+
+    def _note_batch_success(self) -> None:
+        """AIMD 加性增加：连续成功 _aimd_ok_step 批回升 0.5 RPS（上限为配置值）。"""
+        if not self.aimd_enabled:
+            return
+        with self._req_time_lock:
+            self._consecutive_ok += 1
+            if self._consecutive_ok < self._aimd_ok_step:
+                return
+            self._consecutive_ok = 0
+            if self._effective_rps < self._configured_rps:
+                self._effective_rps = min(self._configured_rps, self._effective_rps + 0.5)
 
     def _reset_metrics(self) -> None:
         with self._metrics_lock:
@@ -380,6 +413,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                                 f"批次 {batch_num}: 实际维度 {actual_dimension} 与预期 {dimension} 不匹配"
                             )
 
+                    self._note_batch_success()
                     return batch_embeddings
                 else:
                     error_msg = f"Alibaba Cloud API 批量调用失败（批次 {batch_num}，状态码 {response.status_code}）: {response.message}"
@@ -389,16 +423,20 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
 
                     if response.status_code == 429 and attempt < self.max_retries:
                         self._record_retry()
+                        # AIMD：撞 429 即乘性降速，恢复后从更低速率重新爬坡
+                        self._decrease_rps()
                         # P2: 优先使用服务端 Retry-After
                         retry_after = self._get_retry_after(response)
+                        msg = (getattr(response, "message", "") or "").lower()
+                        is_tpm = "quota" in msg or "tpm" in msg or "allocated" in msg
                         if retry_after:
                             wait_seconds = min(retry_after, self.max_rate_limit_wait) + random.uniform(0, 2)
+                            reason = "retry_after"
                         else:
                             # 按错误信息区分 TPM（60s 窗口）与 RPS（1s 窗口）
-                            msg = (response.message or "").lower()
-                            is_tpm = "quota" in msg or "tpm" in msg or "allocated" in msg
                             base_wait = self.rate_limit_wait_tpm if is_tpm else self.rate_limit_wait_rps
                             wait_seconds = base_wait + random.uniform(0, 2)
+                            reason = "tpm" if is_tpm else "rps"
                         # P0: 首个触发 429 的 worker 拿锁并负责全局等待
                         acquired = False
                         with self._rl_lock:
@@ -410,6 +448,12 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                                 "[嵌入适配] 批次 %d 触发限流(429)，全局暂停 %.1f 秒（第 %d/%d 次）",
                                 batch_num, wait_seconds, attempt + 1, self.max_retries,
                             )
+                            # 通知入队：由 embed_batch_stream 以哨兵元组透传上层
+                            self._rl_notice_queue.put({
+                                "wait_seconds": round(wait_seconds, 1),
+                                "batch": batch_num,
+                                "reason": reason,
+                            })
                             try:
                                 time.sleep(wait_seconds)
                             finally:
@@ -476,16 +520,23 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
 
         # 使用 embed_batch_stream 实现，减少重复逻辑
         all_embeddings = [None] * len(texts)
-        for start, _end, batch_embeddings in self.embed_batch_stream(texts, dimension):
-            for i, emb in enumerate(batch_embeddings):
+        for start, _end, payload in self.embed_batch_stream(texts, dimension):
+            if isinstance(payload, dict):
+                continue  # 限流通知哨兵，非向量子批
+            for i, emb in enumerate(payload):
                 all_embeddings[start + i] = emb
 
         return all_embeddings
 
     def embed_batch_stream(
         self, texts: list[str], dimension: int
-    ) -> Iterator[tuple[int, int, list[list[float]]]]:
-        """子批粒度流式嵌入：按 as_completed 乱序到达推进度。"""
+    ) -> Iterator[tuple[int, int, list[list[float]] | dict]]:
+        """子批粒度流式嵌入：按 as_completed 乱序到达推进度。
+
+        正常载荷为 ``(start, end, embeddings)``；限流暂停时额外以哨兵元组
+        ``(-1, -1, {wait_seconds, batch, reason})`` 透传通知，消费方按 dict
+        载荷识别并跳过计数。
+        """
         if not self.client:
             raise RuntimeError(
                 "Alibaba Cloud 客户端未初始化：请到「凭据库」创建厂商为 alibaba_cloud 的凭据\n"
@@ -496,6 +547,12 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
             return
 
         self._reset_metrics()
+        # 清空上一轮残留的限流通知
+        while True:
+            try:
+                self._rl_notice_queue.get_nowait()
+            except queue.Empty:
+                break
 
         def sub_batches() -> Iterator[tuple[int, int, int, list[str]]]:
             for batch_index, start in enumerate(range(0, len(texts), self.api_batch_size)):
@@ -525,7 +582,13 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                     break
 
             while pending:
-                done, _ = wait(pending, return_when=FIRST_COMPLETED)
+                # 带超时等待：全局限流暂停期间无子批完成，超时醒来排空通知队列
+                done, _ = wait(pending, timeout=1.0, return_when=FIRST_COMPLETED)
+                while True:
+                    try:
+                        yield -1, -1, self._rl_notice_queue.get_nowait()
+                    except queue.Empty:
+                        break
                 for future in done:
                     start, end = pending.pop(future)
                     try:

@@ -38,6 +38,9 @@ from foundation.domains.qa.schemas.workspace.config import (  # noqa: F401
     RetrievalPreset,
     UpdateQAConfigRequest,
 )
+from foundation.domains.qa.schemas.workspace.flow import (  # noqa: F401
+    QaFlowResponse,
+)
 from foundation.domains.qa.schemas.workspace.preset import (  # noqa: F401
     Preset,
     PresetCreate,
@@ -72,6 +75,9 @@ from foundation.domains.qa.services.qa_config_defaults_service import (
 from foundation.domains.qa.services.qa_config_presets import list_retrieval_presets
 from foundation.domains.qa.services.qa_config_resolver import (
     invalidate_qa_config_cache,
+)
+from foundation.domains.qa.services.qa_flow_service import (
+    build_qa_flow as _build_qa_flow,
 )
 from foundation.domains.qa.services.qa_presets_service import QaPresetsService
 from foundation.domains.qa.services.qa_workspace_errors import (  # noqa: F401
@@ -164,6 +170,14 @@ async def delete_preset(db: AsyncSession, preset_id: int) -> None:
     await QaPresetsService(db).delete_preset(preset_id)
 
 
+# ─── 问答流程预览（GET /qa/flow）────────────────────────────────────────────
+
+
+async def build_qa_flow(db: AsyncSession, preset_id: int | None = None) -> dict[str, Any]:
+    """当前生效/指定预设的问答流程拓扑（配置态只读预览）。"""
+    return await _build_qa_flow(db, preset_id)
+
+
 # ─── 会话（/qa/sessions）────────────────────────────────────────────────────
 
 
@@ -202,6 +216,13 @@ async def update_session(
 
 async def delete_session(db: AsyncSession, session_id: int) -> bool:
     return await ChatSessionService(db).delete_session(session_id)
+
+
+async def delete_session_message(
+    db: AsyncSession, session_id: int, message_id: int
+) -> int | None:
+    """成对软删回答及其提问（重新生成语义）；None = 消息不存在/不是回答。"""
+    return await ChatSessionService(db).delete_message_pair(session_id, message_id)
 
 
 # 门面对象：模块自身（消费方 ``qa_api.xxx`` 属性访问与模块函数同源，避免重复维护清单）

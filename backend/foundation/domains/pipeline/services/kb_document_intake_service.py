@@ -138,7 +138,18 @@ class KBDocumentIntakeService:
             document, content_hash, mime_type, bytes_len, clean_overrides, filename
         )
 
-        # 4. 持久存储位置（source 角色主副本；本地/对象存储统一 StorageDriver）
+        # 4. 目标修订 + 懒建 Collection（首个可索引文档触发）——校验前置：
+        # 修订/集合/向量库不就绪时在此失败，文件尚未落盘、不留孤儿对象
+        # 延迟导入：provisioning 归并行改造面（改读单表配置），避免模块级耦合
+        from foundation.domains.pipeline.services.kb_collection_provisioning_service import (
+            KBCollectionProvisioningService,
+        )
+
+        provisioning = KBCollectionProvisioningService(self.session)
+        revision = await provisioning.target_revision(kb)
+        collection_entry = await provisioning.ensure_primary_collection(kb_id)
+
+        # 5. 持久存储位置（source 角色主副本；本地/对象存储统一 StorageDriver）
         storage_row = await self.session.get(FileStorage, kb.storage_instance_id)
         if storage_row is None or storage_row.deleted_flag:
             raise KBDocumentIntakeError(f"文件存储实例不可用：{kb.storage_instance_id}")
@@ -184,16 +195,6 @@ class KBDocumentIntakeService:
             # JSON 列整体赋新值，确保变更检测（就地 append 不触发 UPDATE）
             version.storage_locations = locations
 
-        # 5. 目标修订 + 懒建 Collection（首个可索引文档触发）
-        # 延迟导入：provisioning 归并行改造面（改读单表配置），避免模块级耦合
-        from foundation.domains.pipeline.services.kb_collection_provisioning_service import (
-            KBCollectionProvisioningService,
-        )
-
-        provisioning = KBCollectionProvisioningService(self.session)
-        revision = await provisioning.target_revision(kb)
-        collection_entry = await provisioning.ensure_primary_collection(kb_id)
-
         # 6. 冻结快照 + Attempt（fencing_token）——worker 只消费快照，不回查配置漂移
         cfg = await self._kb_config(kb_id)
         effective_config = self._effective_config(cfg, clean_overrides)
@@ -238,6 +239,9 @@ class KBDocumentIntakeService:
             document_version_id=version.id,
             index_revision_id=revision.id,
             status="queued",
+            # 显式写入 UTC 入队时间：列的 server_default=CURRENT_TIMESTAMP 取
+            # DB 会话本地时区，与代码侧 UTC 口径混用会把「排队」显示成 +8h
+            queued_at=_utcnow(),
             effective_config_snapshot=effective_config,
             resource_snapshot=resource_snapshot,
             fencing_token=uuid.uuid4(),
@@ -319,32 +323,84 @@ class KBDocumentIntakeService:
         await self.session.commit()
         return True
 
-    async def retry_from_stage(self, attempt_id: int, from_stage: str) -> dict[str, Any]:
-        """从失败阶段新建 Attempt：沿用原 Attempt 的资源快照（不换模型/向量库/图库）。"""
+    async def retry_from_stage(
+        self, attempt_id: int, from_stage: str | None = None
+    ) -> dict[str, Any]:
+        """从指定阶段新建 Attempt 重跑；from_stage 缺省时自动续跑。
+
+        - 自动推断：origin trace 中第一个非 succeeded 的主链阶段
+          （「从上一个已完成的步骤继续」；全成功则回退全链 parse）。
+        - 前序已完成阶段在新 trace 中标记 succeeded（resumed=true）并拷贝
+          产物，orchestrator 据此跳过执行、直接复用产物文件。
+        - embed/vector_index 将重跑时，把 origin 的 embed 产物作为
+          stale_artifacts 挂到新 trace 的 embed 元素：重跑 embed 产生新的
+          向量 ID，旧向量只能从旧嵌入产物文件枚举后清理。
+
+        沿用 origin 的资源快照（不换模型/向量库/图库）。
+        """
         origin = await self.session.get(DocumentProcessingAttempt, attempt_id)
         if origin is None:
             raise KBDocumentIntakeError(f"Attempt 不存在：{attempt_id}")
+        if origin.status in ("queued", "running"):
+            raise KBDocumentIntakeError(
+                f"Attempt 正在{'排队' if origin.status == 'queued' else '执行'}中，不能重跑"
+            )
+
+        origin_trace = {item.get("stage"): item for item in (origin.trace or [])}
+        effective_stage = from_stage or self._auto_resume_stage(origin_trace)
+        from_idx = (
+            STAGE_ORDER.index(effective_stage) if effective_stage in STAGE_ORDER else 0
+        )
+        embed_reruns = "embed" in STAGE_ORDER[from_idx:]
+
         version = await self.session.get(DocumentVersion, origin.document_version_id)
         document = await self.session.get(KnowledgeDocument, version.document_id)
         new_attempt = DocumentProcessingAttempt(
             document_version_id=origin.document_version_id,
             index_revision_id=origin.index_revision_id,
             status="queued",
+            # 同上传入队：显式 UTC，避开 server_default 的 DB 本地时区
+            queued_at=_utcnow(),
             effective_config_snapshot=origin.effective_config_snapshot,
             resource_snapshot=origin.resource_snapshot,
             fencing_token=uuid.uuid4(),
         )
         self.session.add(new_attempt)
         await self.session.flush()
-        from_idx = STAGE_ORDER.index(from_stage) if from_stage in STAGE_ORDER else 0
         trace: list[dict[str, Any]] = []
+        # 富化/图谱阶段按冻结配置决定排队或跳过（与上传预建 Trace 同口径）：
+        # 关闭的阶段不得以 queued 滞留 Trace，否则会把「已跳过」显示成「排队中」
+        enrichment = (origin.effective_config_snapshot or {}).get("enrichment") or {}
+        graph_enabled = bool(enrichment.get("graph"))
         for idx, stage in enumerate(STAGE_ORDER):
             if stage == "source_stored":
                 trace.append(_trace_element(stage, "succeeded", progress=100))
             elif idx >= from_idx:
-                trace.append(_trace_element(stage, "queued"))
+                if stage in ENRICHMENT_STAGES:
+                    initial_status = "queued" if enrichment.get(stage, True) else "skipped"
+                elif stage in ("graph_extract", "graph_index"):
+                    initial_status = "queued" if graph_enabled else "skipped"
+                else:
+                    initial_status = "queued"
+                element = _trace_element(stage, initial_status)
+                if stage == "embed" and embed_reruns:
+                    # 旧 attempt 的嵌入产物：vector_index 前按其向量 ID 清理残留
+                    stale = origin_trace.get("embed") or {}
+                    if stale.get("artifacts"):
+                        element["stale_artifacts"] = stale["artifacts"]
+                trace.append(element)
             else:
-                trace.append(_trace_element(stage, "skipped"))
+                # 沿用已完成阶段：succeeded + 原产物/时间戳 + resumed 标记
+                prev = origin_trace.get(stage) or {}
+                element = _trace_element(stage, "succeeded", progress=100)
+                element["resumed"] = True
+                if prev.get("artifacts"):
+                    element["artifacts"] = prev["artifacts"]
+                if prev.get("started_at"):
+                    element["started_at"] = prev["started_at"]
+                if prev.get("finished_at"):
+                    element["finished_at"] = prev["finished_at"]
+                trace.append(element)
         new_attempt.trace = trace
         states = dict(version.index_states or {})
         key = str(origin.index_revision_id)
@@ -358,8 +414,17 @@ class KBDocumentIntakeService:
         return {
             "attempt_id": new_attempt.id,
             "fencing_token": str(new_attempt.fencing_token),
-            "from_stage": from_stage,
+            "from_stage": effective_stage if effective_stage in STAGE_ORDER else "parse",
         }
+
+    @staticmethod
+    def _auto_resume_stage(origin_trace: dict[str, dict[str, Any]]) -> str:
+        """origin trace 中第一个非 succeeded 的主链阶段（全部完成 → parse 全链重跑）。"""
+        for stage in MAIN_CHAIN_STAGES:
+            item = origin_trace.get(stage) or {}
+            if item.get("status") != "succeeded":
+                return stage
+        return "parse"
 
     # ===================== 内部工具 =====================
 
@@ -385,7 +450,9 @@ class KBDocumentIntakeService:
             )
         ).scalar_one_or_none()
         if row is None:
-            raise KBDocumentIntakeError(f"知识库 {kb_id} 缺少直配配置")
+            raise KBDocumentIntakeError(
+                f"知识库 {kb_id} 尚未完成配置，请先在「知识库配置」中绑定资源后再上传文档"
+            )
         return row
 
     async def _resolve_document(
@@ -524,7 +591,10 @@ class KBDocumentIntakeService:
             "parser_override": overrides.get("parser") or {},
             "chunk": {
                 "chunk_strategy_code": cfg.chunk_strategy_code,
-                "chunk_params": dict(cfg.chunk_config or {}),
+                # 目录默认参数并入冻结快照（与 worker 侧 {**defaults, **params}
+                # 同口径，重复合并幂等）：直配未填参数时 Trace/概览也能看到
+                # 实际生效的切块参数，而不是空白
+                "chunk_params": self._effective_chunk_params(cfg),
                 "overrides": overrides.get("chunk") or {},
             },
             "ocr": overrides.get("ocr") or dict(cfg.ocr_config or {}),
@@ -540,6 +610,25 @@ class KBDocumentIntakeService:
                 if config_id is not None
             },
         }
+
+    @staticmethod
+    def _effective_chunk_params(cfg: KnowledgeBaseConfig) -> dict[str, Any]:
+        """切块生效参数 = 策略目录默认 ⊕ KB 直配（覆写单独保存，worker 最后合并）。
+
+        默认值与 worker（chunk_pipeline_service）同源，均取
+        ``ChunkStrategyFactory.default_parameters``；未注册策略回退直配值，
+        由 worker 侧给出明确报错。
+        """
+        params = dict(cfg.chunk_config or {})
+        try:
+            from foundation.engine.processing.chunker.factory import ChunkStrategyFactory
+
+            defaults = ChunkStrategyFactory.default_parameters(cfg.chunk_strategy_code)
+            if defaults:
+                params = {**defaults, **params}
+        except Exception:  # noqa: BLE001 - 目录解析失败不阻断入队，回退直配值
+            pass
+        return params
 
     @staticmethod
     def _merged_storage_config(row: FileStorage) -> dict[str, Any]:

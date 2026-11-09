@@ -1,8 +1,8 @@
+import { RefreshButton } from '@/components/mgmt-bits'
 import { useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useQueries } from '@tanstack/react-query'
-import { toast } from 'sonner'
-import { ArrowDownUp, Copy, Layers, MoreHorizontal, Moon, Plus, Route, SlidersHorizontal, Sparkles, Target, Trash2, Wrench } from 'lucide-react'
+import { ArrowDownUp, Copy, Layers, MessageSquareText, MoreHorizontal, Plus, Route, SlidersHorizontal, Sparkles, Target, Trash2, Wrench, Workflow } from 'lucide-react'
 import type { Preset } from '@/api/generated/model'
 import {
   getListPresetsQueryKey,
@@ -14,8 +14,8 @@ import {
 } from '@/api/generated/qa/qa'
 import { useListLlmConfigs, useListPrompts, useListRerankConfigs, useListVectorStores } from '@/api/generated/model-management/model-management'
 import { getListVectorCollectionsQueryOptions } from '@/api/generated/pipeline/pipeline'
-import { useTheme } from '@/app/layout/ThemeProvider'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { QaFlowDialog } from '../components/QaFlowDialog'
 import {
   PresetDrawer,
   retrievalModeLabel,
@@ -37,7 +37,6 @@ export function presetIsSystem(p: Preset): boolean {
 /** 问答预设：将在线问答的意图、规划和检索策略封装为可复用方案。 */
 export function Component() {
   const queryClient = useQueryClient()
-  const { toggle: toggleTheme } = useTheme()
 
   const presetsQuery = useListPresets()
   const presets = presetsQuery.data?.data ?? []
@@ -89,6 +88,7 @@ export function Component() {
 
   // ── 抽屉 / 弹窗状态 ──
   const [drawer, setDrawer] = useState<{ mode: 'create' | 'edit'; preset: Preset | null } | null>(null)
+  const [flowView, setFlowView] = useState<{ presetId: number | null } | null>(null)
   const [deleting, setDeleting] = useState<Preset | null>(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [menuFor, setMenuFor] = useState<number | null>(null)
@@ -123,12 +123,12 @@ export function Component() {
             planner_config: values.planner_config,
             retrieval_config: values.retrieval_config,
             context_config: values.context_config,
+            answer_config: values.answer_config,
             kb_filter: values.kb_filter as import('@/api/generated/model').PresetKBFilter | null,
           },
         },
         {
           onSuccess: () => {
-            toast.success(`已保存预设：${values.name}`)
             invalidate()
             setDrawer(null)
           },
@@ -146,12 +146,12 @@ export function Component() {
           planner_config: values.planner_config,
           retrieval_config: values.retrieval_config,
           context_config: values.context_config,
+          answer_config: values.answer_config,
           kb_filter: values.kb_filter as import('@/api/generated/model').PresetKBFilter | null,
         },
       },
       {
         onSuccess: () => {
-          toast.success(`已创建预设：${values.name}`)
           invalidate()
           setDrawer(null)
         },
@@ -160,6 +160,10 @@ export function Component() {
   }
 
   const copyPreset = (p: Preset) => {
+    if (!p.answer_config) {
+      // 历史迁移行可能缺应答节：创建（含复制）必填，先编辑补全再复制
+      return
+    }
     createPreset.mutate(
       {
         data: {
@@ -170,12 +174,12 @@ export function Component() {
           planner_config: p.planner_config,
           retrieval_config: p.retrieval_config,
           context_config: p.context_config,
+          answer_config: p.answer_config,
           kb_filter: p.kb_filter,
         },
       },
       {
         onSuccess: () => {
-          toast.success(`已复制预设：${p.name} 副本`)
           invalidate()
         },
       },
@@ -187,11 +191,6 @@ export function Component() {
     patchPreset.mutate(
       { id: p.id, data: { enabled } },
       { onSuccess: () => {
-        toast.success(
-          enabled
-            ? `已启用：${p.name} · 其余预设已停用，知识问答将使用该配置`
-            : `已停用：${p.name} · 知识问答将使用系统默认配置`,
-        )
         invalidate()
       } },
     )
@@ -202,7 +201,6 @@ export function Component() {
     setDeleteBusy(true)
     try {
       await deletePreset.mutateAsync({ id: deleting.id })
-      toast.success(`已删除预设：${deleting.name}`)
       invalidate()
       setDeleting(null)
     } catch {
@@ -212,8 +210,9 @@ export function Component() {
     }
   }
 
-  const enabledCount = presets.filter((p) => p.enabled).length
-  const activePreset = presets.find((p) => p.enabled)
+  // 生效判定与后端 resolve_effective_preset / 问答页同口径：is_current && enabled
+  const isEffective = (p: Preset) => Boolean(p.is_current && p.enabled)
+  const activePreset = presets.find(isEffective)
 
   return (
     <div className="app-page">
@@ -223,12 +222,18 @@ export function Component() {
 <h1>问答预设</h1>
           </div>
           <div className="actions">
+            <button
+              type="button"
+              className="btn"
+              id="btn-qa-flow"
+              onClick={() => setFlowView({ presetId: null })}
+            >
+              <Workflow className="ic-sm ic" />
+              问答流程
+            </button>
             <button type="button" className="btn primary" id="btn-new-preset" onClick={() => setDrawer({ mode: 'create', preset: null })}>
               <Plus className="ic-sm ic" />
               新建问答预设
-            </button>
-            <button type="button" className="btn ghost icon" title="切换 Light / Dark" aria-label="切换主题" onClick={toggleTheme}>
-              <Moon className="ic" />
             </button>
           </div>
         </div>
@@ -245,6 +250,7 @@ export function Component() {
             )}
           </span>
           <span className="spacer" />
+          <RefreshButton queryKeys={['/api/v1/qa/presets']} />
         </div>
 
         {presetsQuery.isLoading ? (
@@ -269,7 +275,7 @@ export function Component() {
               return (
                 <div
                   key={p.id}
-                  className={'card mg-card' + (p.enabled ? ' is-current' : ' off')}
+                  className={'card mg-card' + (isEffective(p) ? ' is-current' : ' off')}
                   data-preset={p.id}
                   style={{ cursor: 'pointer' }}
                   onClick={(e) => {
@@ -284,7 +290,7 @@ export function Component() {
                     <div className="mg-t">
                       <div className="row wrap" style={{ gap: 6 }}>
                         <h3 className="truncate">{p.name}</h3>
-                        {p.enabled && (
+                        {isEffective(p) && (
                           <span className="badge ok">
                             <span className="dot" />
                             问答生效中
@@ -309,6 +315,10 @@ export function Component() {
                     <p>{p.description || '约束知识库能力并配置检索策略'}</p>
                     <div className="mg-chips">
                       <span className="mg-chip tint">
+                        <MessageSquareText aria-hidden />
+                        应答 {promptOptions.find((t) => t.id === p.answer_config?.prompt_template_id)?.label ?? '默认话术'}
+                      </span>
+                      <span className="mg-chip tint">
                         <Route aria-hidden />
                         {retrievalModeLabel(p.retrieval_config.retrieval_mode)}
                       </span>
@@ -324,7 +334,7 @@ export function Component() {
                   </div>
                   <div className="mg-foot">
                     <span className="hint">
-                      {p.enabled ? '知识问答使用此配置 · 点击卡片编辑' : '点击开关启用为生效预设'}
+                      {isEffective(p) ? '知识问答使用此配置 · 点击卡片编辑' : '点击开关启用为生效预设'}
                     </span>
                     <button
                       type="button"
@@ -347,6 +357,17 @@ export function Component() {
                       </button>
                       {menuFor === p.id && (
                         <div className="menu" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            className="item"
+                            onClick={() => {
+                              setMenuFor(null)
+                              setFlowView({ presetId: p.id })
+                            }}
+                          >
+                            <Workflow className="ic-sm ic" />
+                            查看流程
+                          </button>
                           <button
                             type="button"
                             className="item"
@@ -404,6 +425,12 @@ export function Component() {
         busy={deleteBusy}
         onConfirm={() => void confirmDelete()}
         onCancel={() => setDeleting(null)}
+      />
+
+      <QaFlowDialog
+        open={flowView != null}
+        presetId={flowView?.presetId ?? null}
+        onOpenChange={(v) => { if (!v) setFlowView(null) }}
       />
     </div>
   )

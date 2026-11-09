@@ -1,26 +1,30 @@
+import { RefreshButton } from '@/components/mgmt-bits'
 /**
- * PromptsPage — /models/prompts（原型 prompt-templates.html）。
+ * PromptsPage — 提示词模板列表内容组件（原型 prompt-templates.html）。
+ * R6 起嵌入独立页 /prompts（提示词管理，见 PromptsManagePage），无页头受控形态。
  * 模糊搜索 + 类型下拉（契约 ListPromptsParams 无 q/type，过滤在当前页内做；
  * 类型全集对齐后端 TEMPLATE_TYPE_CHOICES 1-20 + TEMPLATE_TYPE_SPECS 22）+
- * 分页服务端（每页可选 10/20/50/100/200，默认 20）+ 类型胶囊 + 启停 switch；PromptEditor 系统/用户双段始终展示 +
+ * 分页服务端（每页可选 10/20/50/100/200，默认 10）+ 类型胶囊 + 启停 switch；PromptEditor 系统/用户双段始终展示 +
  * 变量提取/速插 + 批量删除/启停（useBatchPrompts）。
  */
 import '@/features/model-management/model-mgmt.css'
-import { CircleHelp, Pencil, Plus, Save, Search, Trash2, X } from 'lucide-react'
+import { Braces, CircleHelp, FileText, MessageSquareText, Pencil, Plus, Save, Search, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
   useBatchPrompts,
   useCreatePrompt,
+  useCreatePromptOptimization,
   useDeletePrompt,
+  useListLlmTasks,
   useListPrompts,
   useSetPromptStatus,
   useUpdatePrompt,
 } from '@/api/generated/model-management/model-management'
+import { Wand2 } from 'lucide-react'
 import type { PromptView } from '@/api/generated/model'
 import { formatDate } from '@/lib/format'
-import { DEFAULT_PAGE_SIZE } from '@/lib/pagination'
 import {
   extractTemplateVars,
   nextVersion,
@@ -29,7 +33,9 @@ import {
   PROMPT_TYPES,
   slugifyTemplateCode,
 } from '../lib/promptTypes'
-import { ModelMgmtDrawer } from '../components/ModelMgmtOverlay'
+import { ModelMgmtDrawer, ModelMgmtDialog } from '../components/ModelMgmtOverlay'
+import { FormCard, Pill } from '@/components/form-kit'
+import { ConfirmDialog as SharedConfirmDialog } from '@/features/workbench/components/ConfirmDialog'
 import { ModelMgmtPager } from '../components/ModelMgmtPager'
 import { ModelMgmtPromptTypePill } from '../components/ModelMgmtPills'
 
@@ -50,33 +56,25 @@ function ConfirmDialog({
   onConfirm: () => void
   confirmText?: string
 }) {
-  if (!open) return null
+  // 居中确认统一走共享 ConfirmDialog（打断式确认不进抽屉）
   return (
-    <>
-      <div className="mask" />
-      <div className="dialog" data-open="" role="dialog" aria-label={title}>
-        <div className="dialog-h">
-          <Trash2 className="ic-lg" style={{ color: 'var(--destructive)' }} />
-          <h3>{title}</h3>
-        </div>
-        <div className="dialog-b">{message}</div>
-        <div className="dialog-f">
-          <button type="button" className="btn" onClick={onCancel}>
-            取消
-          </button>
-          <button type="button" className="btn danger" disabled={busy} onClick={onConfirm}>
-            {confirmText}
-          </button>
-        </div>
-      </div>
-    </>
+    <SharedConfirmDialog
+      open={open}
+      title={title}
+      message={message}
+      confirmLabel={confirmText}
+      busy={busy}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    />
   )
 }
 
 export function PromptsPage() {
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
-  const [size, setSize] = useState<number>(DEFAULT_PAGE_SIZE)
+  /* 提示词管理默认每页 10 条（档位仍为 10/20/50/100/200） */
+  const [size, setSize] = useState<number>(10)
   const [q, setQ] = useState('')
   const [typeFilter, setTypeFilter] = useState('all')
   const [selected, setSelected] = useState<number[]>([])
@@ -116,7 +114,6 @@ export function PromptsPage() {
       {
         onSuccess: (resp) => {
           const result = resp.data
-          toast.success(`批量操作完成 · 影响 ${result.affected_count} 条`)
           setSelected([])
           setBatchConfirm(null)
           void invalidate()
@@ -172,6 +169,7 @@ export function PromptsPage() {
             </>
           ) : null}
           <span className="spacer" />
+          <RefreshButton queryKeys={['/api/v1/prompts']} />
           <span className="muted" style={{ fontSize: '12.5px' }}>
             共 {filtered.length} 个
           </span>
@@ -234,7 +232,6 @@ export function PromptsPage() {
                               { id: r.id, data: { enabled } },
                               {
                                 onSuccess: () => {
-                                  toast.success(`${enabled ? '已启用' : '已停用'}：${r.template_name}`)
                                   void invalidate()
                                 },
                               },
@@ -296,10 +293,8 @@ export function PromptsPage() {
           onSubmit={async (body) => {
             if (editor.editing) {
               await update.mutateAsync({ id: editor.editing.id, data: body })
-              toast.success(`模板已保存：${body.template_name} · 生成新版本 ${body.version ?? nextVersion(editor.editing.version)}`)
             } else {
               await create.mutateAsync({ data: body })
-              toast.success(`模板已创建：${body.template_name}（${promptTypeMeta(body.template_type).label} · ${body.version || 'v1.0'}）`)
             }
             await invalidate()
             setEditor(null)
@@ -319,7 +314,6 @@ export function PromptsPage() {
             { id: deleting.id },
             {
               onSuccess: () => {
-                toast.success(`已删除：${deleting.template_name}`)
                 setDeleting(null)
                 void invalidate()
               },
@@ -440,6 +434,58 @@ function PromptEditor({
     })
   }
 
+  /* ===== 一键优化：调用「提示词优化」任务模型（POST /prompts/optimizations），弹窗对比后应用 ===== */
+  const [optimizing, setOptimizing] = useState<null | 'system' | 'user'>(null)
+  const [optResult, setOptResult] = useState<{ scope: 'system' | 'user'; original: string; optimized: string } | null>(null)
+  const optimize = useCreatePromptOptimization()
+
+  /* 「提示词优化」任务模型是否已配置并启用（未配置时优化入口不可用） */
+  const llmTasks = useListLlmTasks()
+  const optimizeTaskReady = (llmTasks.data?.data?.items ?? []).some((t) => t.task_type === 'prompt_optimize' && t.enabled !== false)
+
+  const runOptimize = (scope: 'system' | 'user') => {
+    const content = scope === 'system' ? draft.systemPrompt : draft.userPrompt
+    if (!content.trim()) {
+      toast.error(scope === 'system' ? '系统提示词为空，无法优化' : '用户提示词为空，无法优化')
+      return
+    }
+    setOptimizing(scope)
+    optimize.mutate(
+      {
+        data: {
+          scope,
+          content,
+          template_type: draft.templateType,
+          language: 1,
+          description: draft.description || null,
+          // 同模板另一侧提示词作为上下文，保持风格与占位符一致
+          counterpart: scope === 'system' ? draft.userPrompt || null : draft.systemPrompt || null,
+        },
+      },
+      {
+        onSuccess: (resp) => {
+          setOptimizing(null)
+          setOptResult({
+            scope,
+            original: resp.data.original ?? content,
+            optimized: resp.data.optimized ?? '',
+          })
+        },
+        onError: () => {
+          setOptimizing(null)
+          toast.error('提示词优化失败，请确认「提示词优化」任务模型已配置并启用')
+        },
+      },
+    )
+  }
+
+  const applyOptimized = () => {
+    if (!optResult) return
+    patch(optResult.scope === 'system' ? { systemPrompt: optResult.optimized } : { userPrompt: optResult.optimized })
+    setOptResult(null)
+    toast.success(`已应用优化后的${optResult.scope === 'system' ? '系统' : '用户'}提示词（保存后生成新版本）`)
+  }
+
   const save = async () => {
     if (!draft.templateName.trim()) {
       toast.error('请填写模板名')
@@ -468,6 +514,7 @@ function PromptEditor({
       open={open}
       onClose={onClose}
       wide
+      cards
       title="模板编辑"
       subtitle={
         editing
@@ -486,7 +533,8 @@ function PromptEditor({
         </>
       }
     >
-      <div className="grid" style={{ gridTemplateColumns: '2fr 1fr', gap: 12 }}>
+      <FormCard icon={FileText} title="模板信息">
+      <div className="form-grid c2">
         <div className="field">
           <label className="label" htmlFor="mm-pt-name">
             模板名 <span className="req">*</span>
@@ -528,8 +576,22 @@ function PromptEditor({
         <span className="help">类型决定模板的使用位置与运行时变量契约。</span>
       </div>
 
+      </FormCard>
+      <FormCard icon={MessageSquareText} title="提示词内容">
       <div className="field">
-        <span className="label">系统提示词</span>
+        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+          <span className="label">系统提示词</span>
+          <button
+            type="button"
+            className="btn sm ghost"
+            title={optimizeTaskReady ? '调用「提示词优化」任务模型改写系统提示词' : '未配置「提示词优化」任务模型，请先在任务模型中配置'}
+            disabled={!optimizeTaskReady || optimizing !== null || optimize.isPending}
+            onClick={() => runOptimize('system')}
+          >
+            <Wand2 className="ic ic-sm" />
+            {optimizing === 'system' ? '优化中…' : '一键优化'}
+          </button>
+        </div>
         <textarea
           id="mm-pt-system"
           className="textarea mono"
@@ -541,7 +603,19 @@ function PromptEditor({
       </div>
 
       <div className="field">
-        <span className="label">用户提示词</span>
+        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+          <span className="label">用户提示词</span>
+          <button
+            type="button"
+            className="btn sm ghost"
+            title={optimizeTaskReady ? '调用「提示词优化」任务模型改写用户提示词' : '未配置「提示词优化」任务模型，请先在任务模型中配置'}
+            disabled={!optimizeTaskReady || optimizing !== null || optimize.isPending}
+            onClick={() => runOptimize('user')}
+          >
+            <Wand2 className="ic ic-sm" />
+            {optimizing === 'user' ? '优化中…' : '一键优化'}
+          </button>
+        </div>
         <textarea
           id="mm-pt-user"
           className="textarea mono"
@@ -551,9 +625,7 @@ function PromptEditor({
           onChange={(e) => patch({ userPrompt: e.target.value })}
         />
         <div className="row wrap var-chips" style={{ gap: 6, marginTop: 6 }}>
-          <span className="muted" style={{ fontSize: 12 }}>
-            点击插入变量：
-          </span>
+          <span className="cell-sub">点击插入变量：</span>
           {['{{context}}', '{{history}}', '{{question}}'].map((v) => (
             <code key={v} onClick={() => insertVar(v)}>
               {v}
@@ -563,6 +635,8 @@ function PromptEditor({
         <span className="help">变量使用 {'{{ }}'} 声明，运行时由检索和对话上下文自动填充；留空保存时回退为 {'{{question}}'}。</span>
       </div>
 
+      </FormCard>
+      <FormCard icon={Braces} title="变量契约" meta={<Pill>{vars.length} 个</Pill>}>
       <div className="field">
         <span className="label">变量</span>
         <div className="table-wrap">
@@ -594,12 +668,61 @@ function PromptEditor({
           </table>
         </div>
       </div>
-
-      <div className="field" style={{ marginBottom: 0 }}>
-        <span className="help" style={{ marginTop: 0 }}>
-          提示词全局公用，不与具体模型绑定（渲染时由问答预设或任务模型配置决定模型）。
-        </span>
+      <div className="help" style={{ marginTop: 0 }}>
+        提示词全局公用，不与具体模型绑定（渲染时由问答预设或任务模型配置决定模型）。
       </div>
+      </FormCard>
+
+      {/* 一键优化对比弹窗：左侧原文 / 右侧优化稿，确认后回填对应文本域 */}
+      <ModelMgmtDialog
+        open={!!optResult}
+        onClose={() => setOptResult(null)}
+        title="提示词优化对比"
+        icon={<Wand2 className="ic" style={{ color: 'var(--primary, #4f46e5)' }} />}
+        width={1200}
+        footer={
+          <>
+            <button type="button" className="btn" onClick={() => setOptResult(null)}>
+              取消
+            </button>
+            <button type="button" className="btn primary" onClick={applyOptimized}>
+              <Save className="ic ic-sm" />
+              一键应用
+            </button>
+          </>
+        }
+      >
+        {optResult ? (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <div>
+              <div className="row" style={{ gap: 6, marginBottom: 6 }}>
+                <span className="badge neutral">原文 · {optResult.scope === 'system' ? '系统提示词' : '用户提示词'}</span>
+              </div>
+              <textarea
+                className="textarea mono"
+                rows={24}
+                readOnly
+                aria-label="原提示词"
+                value={optResult.original}
+                style={{ width: '100%' }}
+              />
+            </div>
+            <div>
+              <div className="row" style={{ gap: 6, marginBottom: 6 }}>
+                <span className="badge info">优化后 · {optResult.scope === 'system' ? '系统提示词' : '用户提示词'}</span>
+              </div>
+              <textarea
+                className="textarea mono"
+                rows={24}
+                readOnly
+                aria-label="优化后提示词"
+                value={optResult.optimized}
+                style={{ width: '100%' }}
+              />
+            </div>
+          </div>
+        ) : null}
+      </ModelMgmtDialog>
     </ModelMgmtDrawer>
   )
 }

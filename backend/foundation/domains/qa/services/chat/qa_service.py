@@ -97,7 +97,14 @@ def _merge_retrieval_overrides(retrieval_config: Any, overrides: Any) -> Any:
         if hasattr(retrieval_config, "model_dump")
         else dict(vars(retrieval_config))
     )
-    return RetrievalConfig.model_validate({**base, **overrides})
+    data = {**base, **overrides}
+    # D3 链一致性：预设/评测快照只带部分字段时，全局 rerank_top_n 可能小于
+    # 覆盖后的 top_k（如全局默认 10、预设 top_k=20）——覆盖集完整走校验本应
+    # 自洽，部分覆盖按「精排窗口 ≥ 最终 K」意图抬到 top_k，其余交给模型校验
+    top_k, rerank_top_n = data.get("top_k"), data.get("rerank_top_n")
+    if isinstance(top_k, int) and isinstance(rerank_top_n, int) and rerank_top_n < top_k:
+        data["rerank_top_n"] = top_k
+    return RetrievalConfig.model_validate(data)
 
 # 应答侧短期记忆（{{history}}）安全上限：调用方负责裁剪，服务端只做兜底，
 # 防止超大 conversation_history 挤占检索证据的 token 预算。
@@ -245,6 +252,10 @@ class _QAContext:
     # 检索模式双口径：requested=请求/编排值，effective=可用集收缩后实际值
     requested_mode: str = ""
     effective_mode: str = ""
+    # 会话侧应答模型覆盖：聊天页按次选择（DocumentQARequest.answer_llm_config_id），
+    # prepare 阶段（session 关闭前）解析；None = 走全局编排的应答 LLM
+    answer_llm_override: Any | None = None
+    answer_llm_parameters: dict[str, Any] | None = None
 
     def __post_init__(self):
         if self.parent_stats is None:
@@ -581,7 +592,7 @@ class DocumentQAService:
     ) -> dict[str, Any]:
         """非检索意图：使用业务配置的直接生成模板回答。"""
         resolved = ctx.resolved
-        answer_llm_config, _, answer_llm = self._select_answer_runtime(request, resolved)
+        answer_llm_config, _, answer_llm = self._select_answer_runtime(ctx)
         prompt_template = resolved.direct_generation_prompt_template
         system_prompt = prompt_template.system_prompt or ""
         user_prompt = render_required_template(
@@ -637,7 +648,7 @@ class DocumentQAService:
     ) -> AsyncGenerator["StreamChunk", None]:
         """非检索意图流式版：使用配置的直接生成模板。"""
         resolved = ctx.resolved
-        answer_llm_config, _, answer_llm = self._select_answer_runtime(request, resolved)
+        answer_llm_config, _, answer_llm = self._select_answer_runtime(ctx)
         prompt_template = resolved.direct_generation_prompt_template
         system_prompt = prompt_template.system_prompt or ""
         user_prompt = render_required_template(
@@ -759,6 +770,7 @@ class DocumentQAService:
         resolved = await QAConfigResolver(self.session).resolve_for_agent(
             getattr(request, "preset_intent_config", None),
             getattr(request, "preset_planner_config", None),
+            getattr(request, "preset_answer_config", None),
         )
         retrieval_config = resolved.retrieval_config
         # 合并发生在 TTL 缓存之后：浅拷贝 resolved 再替换顶层字段，
@@ -783,6 +795,34 @@ class DocumentQAService:
                     )
             else:
                 resolved.rerank_model = None
+        # 会话侧应答模型覆盖：聊天页按次选择（DocumentQARequest.answer_llm_config_id）。
+        # 必须在 prepare 阶段解析——qa_stream 检索完成后即关闭 session，生成侧不再查库。
+        # 参数取所选模型自身默认（全局 JSONB 的 llm_parameters 属于旧默认模型，
+        # provider_extra 跨厂商可能不兼容）；提示词模板仍取全局应答模板。
+        answer_llm_override = None
+        answer_llm_parameters: dict[str, Any] | None = None
+        override_llm_id = getattr(request, "answer_llm_config_id", None)
+        if override_llm_id:
+            from foundation.domains.ai_config.services.llm_config_service import (
+                LLMConfigService as _LLMConfigService,
+            )
+
+            answer_llm_override = await _LLMConfigService(self.session).get_by_id(
+                int(override_llm_id)
+            )
+            answer_llm_parameters = {
+                "extra_headers": answer_llm_override.extra_headers,
+                "provider_extra": dict(answer_llm_override.provider_extra or {}),
+                "default_parameters": dict(answer_llm_override.default_parameters or {}),
+            }
+            logger.info(
+                "[知识问答] 应答模型覆盖 全局默认=%s/%s → 请求选择=%s/%s 配置ID=%s",
+                resolved.answer_llm.provider,
+                resolved.answer_llm.model_name,
+                answer_llm_override.provider,
+                answer_llm_override.model_name,
+                override_llm_id,
+            )
         # 模式解析：请求级覆盖 > 编排默认；可用性按路径 = 产物登记表
         # （graph_local ← stage=graph；graph_global ← stage=graph_index）
         graph_paths = await graph_orchestrator.graph_paths_available(self.session, graph_scope)
@@ -945,6 +985,8 @@ class DocumentQAService:
                 trace_recorder=recorder,
                 requested_mode=mode_ctx["requested_mode"],
                 effective_mode=mode_ctx["effective_mode"],
+                answer_llm_override=answer_llm_override,
+                answer_llm_parameters=answer_llm_parameters,
             )
 
         # Step 2.5: 查询分解（聚合题多轮检索，可选增益场景）
@@ -1111,6 +1153,8 @@ class DocumentQAService:
                 trace_recorder=recorder,
                 requested_mode=mode_ctx["requested_mode"],
                 effective_mode=mode_ctx["effective_mode"],
+                answer_llm_override=answer_llm_override,
+                answer_llm_parameters=answer_llm_parameters,
             )
 
         return _QAContext(
@@ -1133,13 +1177,28 @@ class DocumentQAService:
             trace_recorder=recorder,
             requested_mode=mode_ctx["requested_mode"],
             effective_mode=mode_ctx["effective_mode"],
+            answer_llm_override=answer_llm_override,
+            answer_llm_parameters=answer_llm_parameters,
         )
 
-    @staticmethod
     def _select_answer_runtime(
-        request: "DocumentQARequest",
-        resolved: Any,
+        self,
+        ctx: "_QAContext",
     ) -> tuple[Any, Any, Any]:
+        """应答运行时三元组（参数配置, 提示词模板, LLM 运行时）。
+
+        请求携带 answer_llm_config_id（聊天页模型选择器下发）时使用所选模型及其
+        自身参数（prepare 阶段已解析进 ctx）；提示词模板仍取全局应答模板。
+        """
+        resolved = ctx.resolved
+        if ctx.answer_llm_override is not None:
+            config = resolved.answer_llm_config.model_copy(
+                update={
+                    "llm_config_id": ctx.answer_llm_override.id,
+                    "llm_parameters": ctx.answer_llm_parameters or {},
+                }
+            )
+            return config, resolved.prompt_template, ctx.answer_llm_override
         return resolved.answer_llm_config, resolved.prompt_template, resolved.answer_llm
 
     @staticmethod
@@ -1220,7 +1279,7 @@ class DocumentQAService:
             return await self._handle_no_retrieval_qa(request, ctx, start_time)
 
         resolved = ctx.resolved
-        answer_llm_config, prompt_template, answer_llm = self._select_answer_runtime(request, resolved)
+        answer_llm_config, prompt_template, answer_llm = self._select_answer_runtime(ctx)
 
         # Step 4: 构建提示词（{{history}} 槽位=调用方会话历史尾部，memory_context 仅作非知识库语境追加）；非流式路径只记录不转发
         await recorder.start("context_injection", "正在组装检索证据上下文")
@@ -1411,7 +1470,7 @@ class DocumentQAService:
             return
 
         resolved = ctx.resolved
-        answer_llm_config, prompt_template, answer_llm = self._select_answer_runtime(request, resolved)
+        answer_llm_config, prompt_template, answer_llm = self._select_answer_runtime(ctx)
 
         # 先返回检索结果
         yield StreamChunk(

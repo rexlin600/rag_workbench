@@ -304,6 +304,26 @@ async def test_ingest_disable_summary_override(kb, session):
     assert summary["status"] == "skipped"
 
 
+async def test_snapshot_chunk_params_merge_catalog_defaults(kb, session):
+    """直配未填切块参数时冻结快照并入策略目录默认值（Trace/概览可见生效参数）。
+
+    口径与 worker 一致：目录默认 ⊕ KB 直配（覆写另存，worker 最后合并）。
+    """
+    cfg = await KnowledgeBaseConfig.get_for_kb(session, kb["kb_id"])
+    cfg.chunk_config = {"chunk_size": 512}
+    await session.commit()
+
+    svc = KBDocumentIntakeService(session)
+    result = await svc.ingest_document(
+        kb["kb_id"], filename="cp.txt", content_stream=_stream(b"chunk params"), mime_type="text/plain"
+    )
+    attempt = await session.get(DocumentProcessingAttempt, result["attempt_id"])
+    chunk = attempt.effective_config_snapshot["chunk"]
+    assert chunk["chunk_params"]["chunk_size"] == 512  # 直配覆盖目录默认（simple 默认 1000）
+    assert chunk["chunk_params"]["chunk_overlap"] == 200  # 未配置的键由目录默认补齐
+    assert chunk["overrides"] == {}
+
+
 async def test_cancel_and_retry(kb, session):
     svc = KBDocumentIntakeService(session)
     created = await svc.ingest_document(
@@ -334,3 +354,178 @@ async def test_cancel_and_retry(kb, session):
         await session.execute(select(KnowledgeIndexRevision))
     ).scalars().one()
     assert version.index_states[str(revision.id)]["query_state"] == "pending"
+
+
+async def test_retry_trace_marks_disabled_enrichment_skipped(kb, session):
+    """重跑重建 Trace：关闭的富化/图谱阶段直接标 skipped（与上传预建 Trace 同口径），
+    不得以 queued 滞留——否则 Trace 面板会把「已跳过」显示成「排队中」。"""
+    svc = KBDocumentIntakeService(session)
+    created = await svc.ingest_document(
+        kb["kb_id"], filename="skip.txt", content_stream=_stream(b"skip me")
+    )
+    assert await svc.cancel_attempt(created["attempt_id"]) is True
+    retry = await svc.retry_from_stage(created["attempt_id"], "parse")
+    attempt = await session.get(DocumentProcessingAttempt, retry["attempt_id"])
+    by_stage = {item["stage"]: item["status"] for item in attempt.trace}
+    # KB 配置：questions 关闭、图谱未开启 → 重跑 Trace 直接标 skipped
+    assert by_stage["questions"] == "skipped"
+    assert by_stage["graph_extract"] == "skipped" and by_stage["graph_index"] == "skipped"
+    # 开启的富化阶段照常排队等待执行
+    assert by_stage["summary"] == "queued" and by_stage["auto_tag"] == "queued"
+    assert by_stage["parse"] == "queued"
+
+
+async def test_provisioning_failure_writes_no_storage_object(session, kb, monkeypatch):
+    """校验前置：修订/集合不就绪时接入失败 → 文件尚未落盘（无孤儿对象）、无版本行。"""
+    import sys
+    import types
+
+    class _FailingProvisioning:
+        def __init__(self, session):
+            self.session = session
+
+        async def target_revision(self, kb):
+            raise RuntimeError(f"知识库 {kb.id} 没有可用的索引修订")
+
+        async def ensure_primary_collection(self, kb_id):
+            raise RuntimeError(f"知识库 {kb_id} 没有可用的索引修订")
+
+    fake_module = types.ModuleType(
+        "foundation.domains.pipeline.services.kb_collection_provisioning_service"
+    )
+    fake_module.KBCollectionProvisioningService = _FailingProvisioning
+    monkeypatch.setitem(
+        sys.modules,
+        "foundation.domains.pipeline.services.kb_collection_provisioning_service",
+        fake_module,
+    )
+
+    put_calls: list[str] = []
+    import foundation.engine.provider.storage.local_driver as ld
+
+    async def _spy_put_stream(self, key, stream, *, length=None):
+        put_calls.append(key)
+        raise AssertionError("provisioning 失败时不应写存储")
+
+    monkeypatch.setattr(ld.LocalStorageDriver, "put_stream", _spy_put_stream)
+
+    svc = KBDocumentIntakeService(session)
+    with pytest.raises(RuntimeError, match="没有可用的索引修订"):
+        await svc.ingest_document(
+            kb["kb_id"], filename="a.txt", content_stream=_stream(b"hello")
+        )
+
+    assert put_calls == []
+    # 回滚后以新事务视角校验：document/version 行未持久化
+    await session.rollback()
+    assert (await session.execute(select(KnowledgeDocument))).scalars().all() == []
+    assert (await session.execute(select(DocumentVersion))).scalars().all() == []
+
+
+async def _cancel_midchain_attempt(kb, session):
+    """构造「解析/切块/embed 已完成、vector_index 取消」的 attempt，返回 (id, embed元素, chunk元素)。"""
+    svc = KBDocumentIntakeService(session)
+    result = await svc.ingest_document(
+        kb["kb_id"], filename="resume.txt", content_stream=_stream(b"resume me"), mime_type="text/plain"
+    )
+    attempt = await session.get(DocumentProcessingAttempt, result["attempt_id"])
+    trace = [dict(i) for i in attempt.trace]
+    by_stage = {i["stage"]: i for i in trace}
+    for stage, artifact in (
+        ("parse", {
+            "artifact_type": "parse_output", "storage_uri": "/cache/loaded.jsonl",
+            "metadata": {"file_path": "/cache/loaded.jsonl", "loader": "text_loader"},
+        }),
+        ("chunk", {
+            "artifact_type": "chunk_output", "storage_uri": "/cache/chunked.jsonl",
+            "metadata": {"file_path": "/cache/chunked.jsonl", "item_count": 3, "strategy": "simple"},
+        }),
+    ):
+        item = by_stage[stage]
+        item["status"] = "succeeded"
+        item["progress"] = 100
+        item["artifacts"] = [artifact]
+        item["started_at"] = item["finished_at"] = "2026-01-01T00:00:00"
+    # embed 已产出（有产物文件），vector_index 取消 → 残留向量待清理场景
+    by_stage["embed"]["status"] = "succeeded"
+    by_stage["embed"]["progress"] = 100
+    by_stage["embed"]["artifacts"] = [{
+        "artifact_type": "embed_output", "storage_uri": "/cache/embedded.jsonl",
+        "metadata": {"file_path": "/cache/embedded.jsonl"},
+    }]
+    by_stage["embed"]["started_at"] = by_stage["embed"]["finished_at"] = "2026-01-01T00:00:01"
+    by_stage["vector_index"]["status"] = "cancelled"
+    attempt.status = "cancelled"
+    attempt.trace = trace
+    await session.commit()
+    return result["attempt_id"], by_stage["embed"], by_stage["chunk"]
+
+
+async def test_retry_auto_resume_copies_completed_stages(kb, session):
+    """取消后重跑：自动从 vector_index 续跑；已完成阶段沿用（succeeded+resumed+产物拷贝）。"""
+    origin_id, origin_embed_item, origin_chunk_item = await _cancel_midchain_attempt(kb, session)
+    svc = KBDocumentIntakeService(session)
+    result = await svc.retry_from_stage(origin_id, None)  # None → 自动推断
+
+    assert result["from_stage"] == "vector_index"
+    attempt = await session.get(DocumentProcessingAttempt, result["attempt_id"])
+    by_stage = {i["stage"]: i for i in attempt.trace}
+    # 沿用：succeeded + resumed + 原 artifacts/时间戳
+    for stage in ("parse", "chunk", "embed"):
+        item = by_stage[stage]
+        assert item["status"] == "succeeded" and item["resumed"] is True
+        assert item["artifacts"]
+        assert item["started_at"] and item["finished_at"]
+    assert by_stage["chunk"]["artifacts"] == origin_chunk_item["artifacts"]
+    # embed 沿用时不挂 stale_artifacts（清理直接用沿用的嵌入产物文件）
+    assert by_stage["embed"].get("stale_artifacts") is None
+    assert by_stage["vector_index"]["status"] == "queued"
+    # 源 attempt 不受影响
+    origin = await session.get(DocumentProcessingAttempt, origin_id)
+    assert origin.status == "cancelled"
+
+
+async def test_retry_explicit_stage_attaches_stale_embed_artifacts(kb, session):
+    """显式从 chunk 重跑：embed 将重跑（产生新向量 ID），origin 嵌入产物挂为 stale_artifacts。"""
+    origin_id, origin_embed_item, _ = await _cancel_midchain_attempt(kb, session)
+    svc = KBDocumentIntakeService(session)
+    result = await svc.retry_from_stage(origin_id, "chunk")
+
+    assert result["from_stage"] == "chunk"
+    attempt = await session.get(DocumentProcessingAttempt, result["attempt_id"])
+    by_stage = {i["stage"]: i for i in attempt.trace}
+    assert by_stage["parse"]["status"] == "succeeded" and by_stage["parse"]["resumed"] is True
+    for stage in ("chunk", "embed", "vector_index"):
+        assert by_stage[stage]["status"] == "queued"
+        assert "resumed" not in by_stage[stage]
+    assert by_stage["embed"]["stale_artifacts"] == origin_embed_item["artifacts"]
+
+
+async def test_retry_rejects_running_attempt(kb, session):
+    svc = KBDocumentIntakeService(session)
+    created = await svc.ingest_document(
+        kb["kb_id"], filename="run.txt", content_stream=_stream(b"x"), mime_type="text/plain"
+    )
+    attempt = await session.get(DocumentProcessingAttempt, created["attempt_id"])
+    attempt.status = "running"
+    await session.commit()
+    with pytest.raises(KBDocumentIntakeError, match="执行"):
+        await svc.retry_from_stage(created["attempt_id"], "parse")
+
+
+async def test_retry_all_succeeded_falls_back_to_full_chain(kb, session):
+    """trace 全部 succeeded（如激活失败）→ 自动推断回退 parse 全链重跑。"""
+    svc = KBDocumentIntakeService(session)
+    created = await svc.ingest_document(
+        kb["kb_id"], filename="full.txt", content_stream=_stream(b"x"), mime_type="text/plain"
+    )
+    attempt = await session.get(DocumentProcessingAttempt, created["attempt_id"])
+    attempt.status = "failed"
+    trace = [dict(i) for i in attempt.trace]
+    for item in trace:
+        if item["stage"] != "source_stored":
+            item["status"] = "succeeded"
+    attempt.trace = trace
+    await session.commit()
+    result = await svc.retry_from_stage(created["attempt_id"], None)
+    assert result["from_stage"] == "parse"

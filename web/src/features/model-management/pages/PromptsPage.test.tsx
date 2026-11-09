@@ -47,6 +47,8 @@ return ({
   useDeletePrompt: vi.fn(mutation),
   useSetPromptStatus: vi.fn(mutation),
   useBatchPrompts: vi.fn(mutation),
+  useListLlmTasks: vi.fn(() => query({ items: [{ id: 1, task_type: 'prompt_optimize', name: '提示词优化', enabled: true }] })),
+  useCreatePromptOptimization: vi.fn(mutation),
 })
 })
 

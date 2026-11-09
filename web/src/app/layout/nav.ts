@@ -1,7 +1,9 @@
 import {
   Bot,
   Boxes,
+  Building2,
   Database,
+  FileText,
   Folder,
   Gauge,
   History,
@@ -48,6 +50,7 @@ export const NAV_GROUPS: NavGroup[] = [
     group: '配置中心',
     items: [
       { to: '/credentials', label: '凭据库', icon: KeyRound },
+      { to: '/prompts', label: '提示词管理', icon: FileText },
       { to: '/models', label: '模型管理', icon: Boxes },
       { to: '/data', label: '数据与扩展', icon: Database },
     ],
@@ -57,6 +60,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/system/qa-presets', label: '问答预设', icon: Zap },
       { to: '/system/task-models', label: '任务模型', icon: Bot },
+      { to: '/system/providers', label: '厂商管理', icon: Building2 },
     ],
   },
 ]

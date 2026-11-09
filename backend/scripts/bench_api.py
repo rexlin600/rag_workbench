@@ -26,7 +26,7 @@ import httpx
 # 常规接口样本（五域各取代表性只读端点；分页小页避免大响应干扰）
 ENDPOINTS = [
     ("GET", "/api/v1/llm/configs?page=1&size=10", "模型配置列表"),
-    ("GET", "/api/v1/models?page=1&size=10", "模型目录列表"),
+    ("GET", "/api/v1/providers", "厂商档案列表"),
     ("GET", "/api/v1/prompts?page=1&size=10", "提示词列表"),
     ("GET", "/api/v1/credentials?page=1&size=10", "凭据列表"),
     ("GET", "/api/v1/pipeline/documents?page=1&size=10", "文档到达态视图"),

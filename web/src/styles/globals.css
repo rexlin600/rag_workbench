@@ -178,3 +178,22 @@
 .palette-empty { padding: 26px 16px; text-align: center; color: var(--muted-fg); font-size: 12.5px; }
 .palette-foot { display: flex; gap: 14px; align-items: center; padding: 9px 16px; border-top: 1px solid var(--border); font-size: 11px; color: var(--muted-fg); }
 @media (prefers-reduced-motion: reduce) { .palette { animation: none; } }
+
+/* ---- 分页页码（shadcn Pagination 渲染为 <a>；tokens.css 的未分层 a{color:primary}
+   会压过 @layer 工具类，导致当前页「蓝底蓝字」不可见——按 .pager 契约显式定色）---- */
+.pager a[data-slot='pagination-link'] {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 30px; height: 28px; padding: 0 8px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--card); color: var(--foreground);
+  font-size: 12.5px; font-family: var(--font-mono); cursor: pointer;
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.pager a[data-slot='pagination-link']:hover { background: var(--secondary); }
+.pager a[data-slot='pagination-link'][data-active='true'] {
+  background: var(--primary); color: var(--primary-fg);
+  border-color: var(--primary); font-weight: 600;
+}
+.pager a[data-slot='pagination-link'][data-active='true']:hover { background: var(--primary); }
+.pager a[data-slot='pagination-link'][aria-disabled='true'] { opacity: .45; pointer-events: none; }
+.pager [data-slot='pagination-ellipsis'] { color: var(--muted-fg); padding: 0 4px; width: auto; height: 28px; }

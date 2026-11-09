@@ -3,7 +3,7 @@
   "info": {
     "title": "GraphRAG Core HTTP API — Sprint 1 契约草案（§7.2 基础 + §7.3 P0）",
     "version": "0.2.0",
-    "description": "Sprint 1 契约待评审草案：方案 B §7.2 的 108 个基础操作及 §7.3 的 24 个 P0 操作，共 85 路径 / 132 个 HTTP 操作（阶段 5 后基线：107 路径 / 164 操作——GET /graph/build-states 随 graph_build_state 表退役下线；阶段 6a 后基线：109 路径 / 169 操作——/llm-tasks 任务模型 CRUD 5 操作上线，fast_llm_config 三分区迁 ai_llm_tasks；服务拓扑页下线后基线：106 路径 / 166 操作——/system/middleware、/system/services、/system/events 3 操作随服务拓扑页面移除下线）。每个操作已有请求与响应 Schema 提案，x-contract-status=proposed 表示尚未获 J1 签收；逐项核对领域 DTO、D1-D9 值域、错误体、分页及 SSE 后改为 reviewed，严格检查方可通过。/qa/orchestration/flow 已标记 deprecated，保留兼容至正式下线评审。",
+    "description": "Sprint 1 契约待评审草案：方案 B §7.2 的 108 个基础操作及 §7.3 的 24 个 P0 操作，共 85 路径 / 132 个 HTTP 操作（阶段 5 后基线：107 路径 / 164 操作——GET /graph/build-states 随 graph_build_state 表退役下线；阶段 6a 后基线：109 路径 / 169 操作——/llm-tasks 任务模型 CRUD 5 操作上线，fast_llm_config 三分区迁 ai_llm_tasks；服务拓扑页下线后基线：106 路径 / 166 操作——/system/middleware、/system/services、/system/events 3 操作随服务拓扑页面移除下线）。每个操作已有请求与响应 Schema 提案，x-contract-status=proposed 表示尚未获 J1 签收；逐项核对领域 DTO、D1-D9 值域、错误体、分页及 SSE 后改为 reviewed，严格检查方可通过。/qa/orchestration/flow 已标记 deprecated，保留兼容至正式下线评审。重新生成收尾后基线：107 路径 / 171 操作——DELETE /qa/sessions/{id}/messages/{message_id} 成对软删上线，问答预设新增应答节（PresetAnswerConfig）。问答流程预览上线后基线：108 路径 / 172 操作——GET /qa/flow（getQaFlow）配置态流程拓扑上线（R2 决策 #12 下线的编排图能力以只读预览复活）。",
     "contact": {
       "name": "GraphRAG 后端",
       "url": "https://example.invalid"
@@ -799,153 +799,6 @@
           }
         ],
         "x-contract-group": "G5 · 问答预设"
-      }
-    },
-    "/models": {
-      "get": {
-        "tags": [
-          "model_management"
-        ],
-        "operationId": "listModels",
-        "summary": "模型目录列表",
-        "x-contract-status": "proposed",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Page"
-          },
-          {
-            "$ref": "#/components/parameters/Size"
-          },
-          {
-            "name": "provider",
-            "in": "query",
-            "required": false,
-            "description": "厂商筛选",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "description": "名称搜索",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "mode",
-            "in": "query",
-            "required": false,
-            "description": "模型类型",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "capability",
-            "in": "query",
-            "required": false,
-            "description": "能力筛选",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "成功",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CatalogModelPage"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/ValidationError"
-          }
-        },
-        "x-source": "foundation/engine/providers/catalog/catalog_service.py + 方案 B §7.2；目标分页/筛选"
-      }
-    },
-    "/models/detail": {
-      "get": {
-        "tags": [
-          "model_management"
-        ],
-        "operationId": "getModel",
-        "summary": "模型详情",
-        "x-contract-status": "proposed",
-        "parameters": [
-          {
-            "name": "model_key",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "provider/model 名称；作为查询参数传递，客户端按 URL 查询参数规则编码。"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "成功",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CatalogModel"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/ValidationError"
-          }
-        },
-        "x-source": "foundation/engine/providers/catalog/catalog_service.py + 方案 B §7.2"
-      }
-    },
-    "/models/providers": {
-      "get": {
-        "tags": [
-          "model_management"
-        ],
-        "operationId": "listModelProviders",
-        "summary": "模型厂商级联",
-        "x-contract-status": "proposed",
-        "responses": {
-          "200": {
-            "description": "成功",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/CatalogProvider"
-                  }
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/ValidationError"
-          }
-        },
-        "x-source": "foundation/engine/providers/catalog/catalog_service.py + 方案 B §7.2 list_providers",
-        "parameters": [
-          {
-            "name": "mode",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            },
-            "description": "模型类型过滤：只返回该类型下有可选模型的厂商"
-          }
-        ]
       }
     },
     "/models/providers/{provider_id}/icon": {
@@ -4745,28 +4598,10 @@
           "model_management"
         ],
         "operationId": "listProviderOptions",
-        "summary": "厂商选项（轻量，无模型清单）：凭据建档/绑定下拉数据源",
-        "parameters": [
-          {
-            "name": "capability",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "llm",
-                "embedding",
-                "rerank",
-                "vector",
-                "websearch"
-              ]
-            },
-            "description": "能力过滤，只返回声明该能力的厂商"
-          }
-        ],
+        "summary": "厂商选项（轻量档案，无模型清单）：凭据建档/绑定与各配置页下拉数据源",
         "responses": {
           "200": {
-            "description": "厂商选项列表（value/label/capabilities/requires_auth/default_credential_type/icon_url）",
+            "description": "厂商选项列表（value/label/name_zh/name_en/base_url/website/icon_url/credential_test_*）",
             "content": {
               "application/json": {
                 "schema": {
@@ -4788,7 +4623,9 @@
               }
             }
           }
-        }
+        },
+        "x-source": "server/routers/model_management/provider_router.py + 系统配置/厂商管理",
+        "x-contract-status": "proposed"
       }
     },
     "/credentials/bindable": {
@@ -5113,6 +4950,40 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "pipeline"
+        ],
+        "summary": "Delete Knowledge Base",
+        "description": "物理删除知识库：向量集合、图谱数据、源文件、文档/版本/Attempt/索引修订/直配配置/任务队列一次性硬删，不可恢复。存在排队中/执行中的加工任务时返回 409；外部清理失败时整体中止保留数据，可修复后重试。",
+        "operationId": "deleteKnowledgeBase",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Kb Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "已删除；无响应体"
+          },
+          "default": {
+            "description": "错误（统一错误体 {code,message,detail,trace_id}）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
                 }
               }
             }
@@ -6423,7 +6294,7 @@
           "pipeline"
         ],
         "operationId": "retryKnowledgeBaseAttempt",
-        "summary": "从失败阶段重跑（新 Attempt 沿用资源快照）",
+        "summary": "重跑加工（缺省从第一个未完成的主链阶段续跑，沿用已完成阶段产物）",
         "parameters": [
           {
             "name": "kb_id",
@@ -6450,12 +6321,10 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "from_stage"
-                ],
                 "properties": {
                   "from_stage": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "起始阶段；缺省自动取 origin trace 中第一个非 succeeded 的主链阶段"
                   }
                 }
               }
@@ -6464,7 +6333,27 @@
         },
         "responses": {
           "200": {
-            "description": "成功"
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "attempt_id": {
+                      "type": "integer",
+                      "description": "新建 Attempt ID"
+                    },
+                    "fencing_token": {
+                      "description": " fencing token"
+                    },
+                    "from_stage": {
+                      "type": "string",
+                      "description": "实际起始阶段（自动推断后的生效值）"
+                    }
+                  }
+                }
+              }
+            }
           },
           "default": {
             "$ref": "#/components/responses/ValidationError"
@@ -6825,6 +6714,372 @@
         },
         "x-contract-status": "proposed",
         "x-source": "server/routers/pipeline/kb_document_router.py + 知识库直配（加工 Trace）"
+      }
+    },
+    "/providers": {
+      "get": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "listProviderVendors",
+        "summary": "厂商档案分页列表（厂商管理页；默认按展示名升序，支持 q/category 过滤）",
+        "responses": {
+          "200": {
+            "description": "厂商档案分页（items/total/page/size）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderVendorPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/provider_router.py + 系统配置/厂商管理",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/Size"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "关键字：标识 / 中文名 / 英文名 / 展示名 / BaseURL / 官网 模糊匹配"
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "场景标签过滤（categories 含该标签才返回）"
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "createProviderVendor",
+        "summary": "创建厂商（标识唯一；小写字母数字与 _ . -）",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderVendorCreateReq"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "已创建",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderVendor"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "description": "校验失败"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/provider_router.py + 系统配置/厂商管理"
+      }
+    },
+    "/providers/{provider_id}": {
+      "get": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "getProviderVendor",
+        "summary": "厂商档案详情",
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "厂商标识（slug）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderVendor"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "description": "校验失败"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/provider_router.py + 系统配置/厂商管理"
+      },
+      "put": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "updateProviderVendor",
+        "summary": "全量更新厂商档案（标识不可改）",
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "厂商标识（slug）"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderVendorUpdateReq"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderVendor"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "description": "校验失败"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/provider_router.py + 系统配置/厂商管理"
+      },
+      "delete": {
+        "tags": [
+          "model_management"
+        ],
+        "operationId": "deleteProviderVendor",
+        "summary": "删除厂商（软删；引用该厂商的存量配置/凭据不受影响，仅下拉不再出现）",
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "厂商标识（slug）"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "删除成功；无响应体"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "description": "校验失败"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/model_management/provider_router.py + 系统配置/厂商管理"
+      }
+    },
+    "/knowledge-bases/{kb_id}/documents/{document_id}/chunks": {
+      "get": {
+        "tags": [
+          "pipeline"
+        ],
+        "operationId": "listKnowledgeBaseDocumentChunks",
+        "summary": "文档切块产物分页查看（读取该版本最新 Attempt 的切块 JSONL 产物）",
+        "parameters": [
+          {
+            "name": "kb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "description": "页码（1 起）"
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            },
+            "description": "每页条数（1-100）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KBDocumentChunksView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "server/routers/pipeline/kb_document_router.py + 知识库直配（文档/加工 Trace）"
+      }
+    },
+    "/qa/sessions/{id}/messages/{message_id}": {
+      "delete": {
+        "operationId": "deleteSessionMessage",
+        "summary": "成对软删回答及其对应提问（重新生成前调用）",
+        "description": "message_id 必须是会话内未删除的 assistant 回答；服务端连带软删其前一条 user 提问并收敛 message_count。",
+        "tags": [
+          "qa"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "会话 ID",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "description": "assistant 回答消息 ID",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "成对软删成功；无响应体"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "重新生成替换语义（Nebula V4 收尾）；J1 待签收",
+        "x-contract-group": "G1 · qa 会话"
+      }
+    },
+    "/qa/flow": {
+      "get": {
+        "operationId": "getQaFlow",
+        "summary": "问答流程拓扑（配置态只读）",
+        "description": "按当前生效预设（is_current && enabled，preset_id 缺省时）或指定预设 id 解析问答链路，返回可直接渲染的 nodes/edges/groups（节点含模型/提示词/参数徽标与灰显原因）、检索模式 requested/effective 双口径与真实执行计划（与 SSE pipeline_plan 事件同源）。配置意图视角：图路径可用性执行时按知识库产物复核。preset_id 定点预览任意预设（含停用）。",
+        "tags": [
+          "qa"
+        ],
+        "parameters": [
+          {
+            "name": "preset_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "预设 ID；缺省 = 当前生效预设，无启用预设时回退全局编排默认配置"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "问答流程拓扑载荷",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QaFlowResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-contract-status": "proposed",
+        "x-source": "问答预设页「问答流程」按钮；复活 R2 决策 #12 下线的编排图能力（配置态）",
+        "x-contract-group": "G5 · 问答预设"
       }
     }
   },
@@ -7633,6 +7888,17 @@
           "context_config": {
             "$ref": "#/components/schemas/PresetContextConfig"
           },
+          "answer_config": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PresetAnswerConfig"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "应答节（提示词模板 type=1）；应答模型取全局编排/请求级覆盖；null = 未配置"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -7667,7 +7933,8 @@
           "intent_config",
           "planner_config",
           "retrieval_config",
-          "context_config"
+          "context_config",
+          "answer_config"
         ],
         "properties": {
           "name": {
@@ -7693,6 +7960,14 @@
           "context_config": {
             "$ref": "#/components/schemas/PresetContextConfig"
           },
+          "answer_config": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PresetAnswerConfig"
+              }
+            ],
+            "description": "应答节（提示词模板 type=1）；应答模型取全局编排/请求级覆盖"
+          },
           "kb_filter": {
             "anyOf": [
               {
@@ -7714,7 +7989,8 @@
           "intent_config",
           "planner_config",
           "retrieval_config",
-          "context_config"
+          "context_config",
+          "answer_config"
         ],
         "properties": {
           "name": {
@@ -7740,6 +8016,14 @@
           },
           "context_config": {
             "$ref": "#/components/schemas/PresetContextConfig"
+          },
+          "answer_config": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PresetAnswerConfig"
+              }
+            ],
+            "description": "应答节（提示词模板 type=1）；应答模型取全局编排/请求级覆盖"
           },
           "kb_filter": {
             "anyOf": [
@@ -7786,6 +8070,14 @@
           },
           "context_config": {
             "$ref": "#/components/schemas/PresetContextConfig"
+          },
+          "answer_config": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PresetAnswerConfig"
+              }
+            ],
+            "description": "应答节（提示词模板 type=1）；应答模型取全局编排/请求级覆盖"
           },
           "kb_filter": {
             "anyOf": [
@@ -11745,167 +12037,6 @@
         "title": "VectorDataDeleteRequest",
         "description": "删除向量数据请求"
       },
-      "CatalogModel": {
-        "type": "object",
-        "properties": {
-          "model_key": {
-            "type": "string",
-            "description": "provider/model id"
-          },
-          "provider": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string"
-          },
-          "aliases": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "reasoning": {
-            "type": "boolean"
-          },
-          "input": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "context_window": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "max_output_tokens": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "dimension": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "dimensions": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "integer"
-            },
-            "description": "输出向量维度列表（从大到小排序；单维度模型仅一个元素）"
-          },
-          "cost": {
-            "$ref": "#/components/schemas/CatalogModelCost"
-          },
-          "source": {
-            "type": "string"
-          },
-          "capabilities": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "boolean"
-            }
-          },
-          "supports_vision": {
-            "type": "boolean"
-          },
-          "supports_reasoning": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "model_key",
-          "provider",
-          "id",
-          "name",
-          "type"
-        ],
-        "additionalProperties": false
-      },
-      "CatalogProvider": {
-        "type": "object",
-        "properties": {
-          "value": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "website": {
-            "type": "string"
-          },
-          "icon_url": {
-            "type": "string"
-          },
-          "model_types": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "models": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CatalogModel"
-            }
-          },
-          "api_base": {
-            "type": "string",
-            "description": "默认 API 地址（选厂商后自动带出）"
-          }
-        },
-        "required": [
-          "value",
-          "label"
-        ],
-        "additionalProperties": false
-      },
-      "CatalogModelPage": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CatalogModel"
-            }
-          },
-          "total": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "page": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "size": {
-            "type": "integer",
-            "minimum": 1
-          }
-        },
-        "required": [
-          "items",
-          "total",
-          "page",
-          "size"
-        ],
-        "additionalProperties": false
-      },
       "GraphEntity": {
         "type": "object",
         "properties": {
@@ -12472,7 +12603,7 @@
       },
       "QaAnswerRequest": {
         "type": "object",
-        "description": "目标工作台问答请求。服务端按 preset_id 或当前模版解析知识库及检索配置；library_ids 和 model_key 是本次覆盖。旧 DocumentQARequest 仅用于迁移适配，不是前端新调用的请求体。",
+        "description": "目标工作台问答请求。服务端按 preset_id 或当前模版解析知识库及检索配置；knowledge_base_ids / libraries 和 model_key 是本次覆盖。旧 DocumentQARequest 仅用于迁移适配，不是前端新调用的请求体。",
         "required": [
           "question"
         ],
@@ -12517,6 +12648,15 @@
             },
             "uniqueItems": true,
             "description": "P1-01：问答附件的 file_id 列表；服务端校验上传者及允许的文件类型后作为本次问答附件。"
+          },
+          "knowledge_base_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "minItems": 1,
+            "description": "资源绑定改造：按逻辑知识库 ID 指定检索范围（每个知识库按自身绑定的运行时独立解析向量存储/图存储后并行召回）；与 libraries 二选一，同时提供时优先本字段"
           },
           "libraries": {
             "type": "array",
@@ -12831,39 +12971,6 @@
           }
         }
       },
-      "CatalogModelCost": {
-        "type": "object",
-        "description": "目录计费快照（原币 /1M tokens + 货币标注，用户决策 #5；疑似 per-token 小额值防御性换算为 /1M）",
-        "required": [
-          "input_per_1m",
-          "output_per_1m"
-        ],
-        "properties": {
-          "input_per_1m": {
-            "type": "number",
-            "description": "输入单价 /1M tokens（原币）"
-          },
-          "output_per_1m": {
-            "type": "number",
-            "description": "输出单价 /1M tokens（原币）"
-          },
-          "cache_read_per_1m": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "description": "缓存读单价 /1M tokens（原币）"
-          },
-          "currency": {
-            "type": "string",
-            "enum": [
-              "USD",
-              "CNY"
-            ],
-            "description": "计价货币；缺省 USD。CNY 为厂商刊例原币（元/百万 tokens），不换算"
-          }
-        }
-      },
       "PresetKBFilter": {
         "type": "object",
         "description": "知识库能力过滤（kb_filter 口径）：预设不钦定具体知识库，只约束可搭配库的能力位。能力位：hybrid（混合索引）、graph（已完成图谱产物）。全部谓词为空 = 任意知识库。",
@@ -12990,42 +13097,44 @@
       },
       "ProviderOption": {
         "type": "object",
-        "description": "厂商选项（轻量，无模型清单）",
+        "description": "厂商选项（轻量档案）：选中后只自动填充展示名与 BaseURL",
         "properties": {
           "value": {
             "type": "string",
-            "description": "厂商标识（注册表规范 slug）"
+            "description": "厂商标识（厂商管理表规范 slug）"
           },
           "label": {
             "type": "string",
-            "description": "显示名"
+            "description": "展示名"
           },
-          "capabilities": {
+          "name_zh": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "厂商中文名称"
+          },
+          "name_en": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "厂商英文名称"
+          },
+          "categories": {
             "type": "array",
             "items": {
-              "type": "string",
-              "enum": [
-                "llm",
-                "embedding",
-                "rerank",
-                "vision",
-                "asr",
-                "websearch",
-                "vector",
-                "graph",
-                "storage",
-                "parsing"
-              ]
+              "type": "string"
             },
-            "description": "能力声明"
+            "description": "适用场景标签（llm/embedding/rerank/vision/asr/vector/graph/storage/parsing/websearch；仅用于下拉筛选与归类）"
           },
-          "requires_auth": {
-            "type": "boolean",
-            "description": "是否必须凭据（false=本地/免鉴权，绑定可空）"
-          },
-          "default_credential_type": {
+          "base_url": {
             "type": "string",
-            "description": "默认凭据形态: api_key|ak_sk|basic"
+            "description": "默认 API 地址（选厂商后自动带出）"
+          },
+          "website": {
+            "type": "string",
+            "description": "厂商官网地址"
           },
           "icon_url": {
             "type": "string",
@@ -13047,8 +13156,8 @@
         "required": [
           "value",
           "label",
-          "capabilities",
-          "requires_auth",
+          "base_url",
+          "website",
           "icon_url",
           "credential_test_supported",
           "credential_test_requires_endpoint",
@@ -14172,9 +14281,7 @@
         "type": "object",
         "required": [
           "knowledge_base_id",
-          "config_revision",
-          "requires_index_migration",
-          "changed_fields"
+          "config_revision"
         ],
         "properties": {
           "knowledge_base_id": {
@@ -14182,15 +14289,6 @@
           },
           "config_revision": {
             "type": "integer"
-          },
-          "requires_index_migration": {
-            "type": "boolean"
-          },
-          "changed_fields": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           }
         }
       },
@@ -14798,6 +14896,384 @@
           },
           "size": {
             "type": "integer"
+          }
+        }
+      },
+      "ProviderVendor": {
+        "type": "object",
+        "description": "厂商档案（用户手工维护；选择厂商只自动带出展示名与 BaseURL）",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "description": "厂商标识（配置/凭据引用键）"
+          },
+          "name_zh": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "厂商中文名称"
+          },
+          "name_en": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "厂商英文名称"
+          },
+          "display_name": {
+            "type": "string",
+            "description": "展示名称（下拉/列表显示）"
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "图标（SVG 源码 / 地址 / 受控资产名）"
+          },
+          "base_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "默认 API 地址（选厂商后自动带出）"
+          },
+          "website": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "厂商官网地址"
+          },
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "适用场景标签（llm/embedding/rerank/vision/asr/vector/graph/storage/parsing/websearch；仅用于下拉筛选与归类）"
+          }
+        },
+        "required": [
+          "provider",
+          "display_name"
+        ]
+      },
+      "ProviderVendorCreateReq": {
+        "type": "object",
+        "description": "厂商创建/全量更新请求",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "厂商标识（slug，创建后不可改）"
+          },
+          "name_zh": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 256,
+            "description": "厂商中文名称"
+          },
+          "name_en": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 256,
+            "description": "厂商英文名称"
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 256,
+            "description": "展示名称（缺省回落厂商标识）"
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "图标（SVG 源码 / 地址 / 资产名）"
+          },
+          "base_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512,
+            "description": "默认 API 地址"
+          },
+          "website": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512,
+            "description": "厂商官网地址"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "适用场景标签（llm/embedding/rerank/vision/asr/vector/graph/storage/parsing/websearch；仅用于下拉筛选与归类）"
+          }
+        },
+        "required": [
+          "provider"
+        ]
+      },
+      "ProviderVendorUpdateReq": {
+        "type": "object",
+        "description": "厂商全量更新请求（provider 标识不可改）",
+        "properties": {
+          "name_zh": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 256,
+            "description": "厂商中文名称"
+          },
+          "name_en": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 256,
+            "description": "厂商英文名称"
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 256,
+            "description": "展示名称"
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "图标（SVG 源码 / 地址 / 资产名）"
+          },
+          "base_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512,
+            "description": "默认 API 地址"
+          },
+          "website": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512,
+            "description": "厂商官网地址"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "适用场景标签（llm/embedding/rerank/vision/asr/vector/graph/storage/parsing/websearch；仅用于下拉筛选与归类）"
+          }
+        }
+      },
+      "ProviderVendorPage": {
+        "type": "object",
+        "description": "厂商档案分页信封",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "size"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProviderVendor"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "KBDocumentChunksView": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "PresetAnswerConfig": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "prompt_template_id"
+        ],
+        "properties": {
+          "prompt_template_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "应答提示词模板 ID（类型 1）"
+          }
+        },
+        "description": "问答预设的应答节：预设只管话术——仅约束应答提示词模板；应答模型固定取全局编排行或请求级 model_key 覆盖。"
+      },
+      "QaFlowPresetBrief": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "enabled",
+          "is_current"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "预设 ID"
+          },
+          "name": {
+            "type": "string",
+            "description": "预设名称"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "是否启用"
+          },
+          "is_current": {
+            "type": "boolean",
+            "description": "是否当前生效预设"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "预设描述"
+          }
+        }
+      },
+      "QaFlowModeInfo": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requested_mode",
+          "effective_mode",
+          "mode_paths"
+        ],
+        "properties": {
+          "requested_mode": {
+            "type": "string",
+            "description": "配置声明的检索模式"
+          },
+          "effective_mode": {
+            "type": "string",
+            "description": "收缩后实际生效模式"
+          },
+          "mode_paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "生效路径集合"
+          },
+          "shrink_reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "收缩原因"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "口径备注（如图路径可用性按库复核）"
+          }
+        }
+      },
+      "QaFlowResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mode",
+          "nodes",
+          "edges",
+          "groups",
+          "plan"
+        ],
+        "properties": {
+          "preset": {
+            "$ref": "#/components/schemas/QaFlowPresetBrief"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/QaFlowModeInfo"
+          },
+          "nodes": {
+            "type": "array",
+            "description": "流程节点（type=ragNode；data 含 kind/label/subtitle/status/disabled_reason/modes/milestone/details）",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "edges": {
+            "type": "array",
+            "description": "流程边（type=ragEdge；含条件标签/虚线/箭头/handle 路由）",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "groups": {
+            "type": "array",
+            "description": "阶段分组背景层（S1~S6，含位置尺寸与配色）",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "plan": {
+            "type": "array",
+            "description": "当前配置下的真实执行计划（build_pipeline_plan，与 SSE pipeline_plan 事件同源）",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
           }
         }
       }

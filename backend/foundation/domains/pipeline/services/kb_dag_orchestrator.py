@@ -122,6 +122,8 @@ class KBDagOrchestrator:
         self.session = session
         self.manager = manager
         self._chain_result: dict[str, Any] = {}
+        # 各阶段已回写的进度（整数百分位去重，避免长任务高频重写 trace JSONB）
+        self._reported_progress: dict[str, float] = {}
 
     # ===================== 主入口 =====================
 
@@ -180,15 +182,25 @@ class KBDagOrchestrator:
             or Path(document.title).suffix.lower().lstrip(".")
         )
 
+        # 断点续跑：retry_from_stage 预标 succeeded 且产物文件仍在盘上的阶段
+        # 直接复用产物，不再执行；首次断档后的阶段全部重跑（下游输入依赖上游产物）
+        resume = self._resume_plan(attempt)
+
         # parse：物化源对象 → 本地 temp → LoadDocumentService
-        local_path = self._materialize_source(attempt, file_ext)
-        loader_id = self._resolve_loader(document.title, effective, version)
-        self._stage_transition(attempt.id, "parse", "running")
-        loaded_path, loaded_doc_id = self._run_parse(
-            local_path, loader_id, effective, file_ext
-        )
-        self._stage_transition(attempt.id, "parse", "succeeded", progress=100)
-        self._record_stage_artifact(attempt.id, "parse", {"file_path": str(loaded_path), "loader": loader_id})
+        if resume["parse"]:
+            loaded_path = self._artifact_file(attempt, "parse")
+            loaded_doc_id = self._loaded_doc_id(loaded_path)
+            logger.info("[DAG] 沿用解析产物 attempt=%s path=%s doc_id=%s", attempt.id, loaded_path, loaded_doc_id)
+        else:
+            self._invalidate_resume(attempt.id, "parse")
+            local_path = self._materialize_source(attempt, file_ext)
+            loader_id = self._resolve_loader(document.title, effective, version)
+            self._stage_transition(attempt.id, "parse", "running")
+            loaded_path, loaded_doc_id = self._run_parse(
+                attempt.id, local_path, loader_id, effective, file_ext
+            )
+            self._stage_transition(attempt.id, "parse", "succeeded", progress=100)
+            self._record_stage_artifact(attempt.id, "parse", {"file_path": str(loaded_path), "loader": loader_id})
 
         self._ensure_active(attempt.id)
 
@@ -196,38 +208,54 @@ class KBDagOrchestrator:
         chunk_cfg = dict(effective.get("chunk") or {})
         chunk_params = dict(chunk_cfg.get("chunk_params") or {})
         chunk_params.update(chunk_cfg.get("overrides") or {})
-        self._stage_transition(attempt.id, "chunk", "running")
-        chunk_result = self._run_chunk(
-            loaded_doc_id, chunk_cfg.get("chunk_strategy_code", "simple"), chunk_params
-        )
-        self._stage_transition(attempt.id, "chunk", "succeeded", progress=100)
-        self._record_stage_artifact(
-            attempt.id, "chunk",
-            {"file_path": str(chunk_result["file_path"]),
-             "item_count": int(((chunk_result.get("metadata") or {}).get("chunk") or {}).get("total") or 0),
-             "strategy": chunk_cfg.get("chunk_strategy_code", "simple")},
-        )
+        chunk_strategy = chunk_cfg.get("chunk_strategy_code", "simple")
+        if resume["chunk"]:
+            chunk_path = self._artifact_file(attempt, "chunk")
+            chunk_result = {"success": True, "file_path": chunk_path, "metadata": self._jsonl_metadata(chunk_path)}
+            logger.info("[DAG] 沿用切块产物 attempt=%s path=%s", attempt.id, chunk_path)
+        else:
+            self._invalidate_resume(attempt.id, "chunk")
+            self._stage_transition(attempt.id, "chunk", "running")
+            chunk_result = self._run_chunk(attempt.id, loaded_doc_id, chunk_strategy, chunk_params)
+            self._stage_transition(attempt.id, "chunk", "succeeded", progress=100)
+            # metadata 冻结实际生效的切块参数（JSONL 首行 chunk.chunk_params）：
+            # Trace 阶段明细/Attempt 概览据此展示块大小、重叠大小等事实
+            self._record_stage_artifact(
+                attempt.id, "chunk",
+                {"file_path": str(chunk_result["file_path"]),
+                 "item_count": int(((chunk_result.get("metadata") or {}).get("chunk") or {}).get("total") or 0),
+                 "strategy": chunk_strategy,
+                 "chunk_params": ((chunk_result.get("metadata") or {}).get("chunk") or {}).get("chunk_params") or {}},
+            )
 
         # embed
         embed_binding = self._embedding_binding(attempt)
-        self._stage_transition(attempt.id, "embed", "running")
-        # embed 以 chunk 产物的 metadata.id 检索切块文件（非输出文件名 stem）
-        chunk_artifact_id = (
-            str((chunk_result.get("metadata") or {}).get("id") or "")
-            or Path(chunk_result["file_path"]).stem
-        )
-        embedded_path = self._run_embed(
-            chunk_artifact_id,
-            embed_binding,
-            resources,
-        )
-        self._stage_transition(attempt.id, "embed", "succeeded", progress=100)
-        self._record_stage_artifact(attempt.id, "embed", {"file_path": str(embedded_path)})
+        if resume["embed"]:
+            embedded_path = self._artifact_file(attempt, "embed")
+            logger.info("[DAG] 沿用嵌入产物 attempt=%s path=%s", attempt.id, embedded_path)
+        else:
+            self._invalidate_resume(attempt.id, "embed")
+            self._stage_transition(attempt.id, "embed", "running")
+            # embed 以 chunk 产物的 metadata.id 检索切块文件（非输出文件名 stem）
+            chunk_artifact_id = (
+                str((chunk_result.get("metadata") or {}).get("id") or "")
+                or Path(chunk_result["file_path"]).stem
+            )
+            embedded_path = self._run_embed(
+                attempt.id,
+                chunk_artifact_id,
+                embed_binding,
+                resources,
+            )
+            self._stage_transition(attempt.id, "embed", "succeeded", progress=100)
+            self._record_stage_artifact(attempt.id, "embed", {"file_path": str(embedded_path)})
 
-        # vector_index
+        # vector_index（总是执行；写入前先清理本版本残留的旧向量）
         collection = (resources.get("collection") or {})
         self._stage_transition(attempt.id, "vector_index", "running")
+        self._purge_stale_vectors(attempt, collection, embedded_path, resume["embed"])
         stored = self._run_vector_index(
+            attempt.id,
             embedded_path,
             collection,
             embed_binding,
@@ -237,6 +265,9 @@ class KBDagOrchestrator:
             attempt.id, "vector_index",
             {"stored_count": stored, "collection": collection.get("physical_name")},
         )
+        # 重跑 embed 后旧嵌入产物已无引用（向量已按其 ID 清理），顺手清盘
+        if not resume["embed"]:
+            self._unlink_stale_embedded(attempt)
         self._chain_result = {
             "stored": stored,
             "chunk_path": str(chunk_result["file_path"]),
@@ -245,8 +276,152 @@ class KBDagOrchestrator:
         }
         return self._chain_result
 
+    # ===================== 断点续跑 =====================
+
+    _RESUMABLE_STAGES = ("parse", "chunk", "embed")
+
+    def _resume_plan(self, attempt: DocumentProcessingAttempt) -> dict[str, bool]:
+        """主链前三段是否可沿用：trace 预标 succeeded 且产物文件仍在盘上。
+
+        首个断档之后的阶段一律失效（下游输入依赖上游产物）。
+        """
+        plan: dict[str, bool] = {}
+        ok = True
+        for stage in self._RESUMABLE_STAGES:
+            reusable = False
+            if ok and self._artifact_file(attempt, stage) is not None:
+                reusable = True
+            plan[stage] = reusable
+            ok = ok and reusable
+        return plan
+
+    def _artifact_file(self, attempt: DocumentProcessingAttempt, stage: str) -> str | None:
+        """trace 阶段产物中在盘的产物文件路径（沿用要求 status=succeeded）。"""
+        item = _trace_stage(attempt.trace or [], stage)
+        if item is None or item.get("status") != "succeeded":
+            return None
+        for art in item.get("artifacts") or []:
+            meta = art.get("metadata") or {}
+            path = meta.get("file_path") or art.get("storage_uri")
+            if path and Path(str(path)).exists():
+                return str(path)
+        return None
+
+    def _invalidate_resume(self, attempt_id: int, stage: str) -> None:
+        """重跑某阶段时清除其及其后阶段的沿用标记（resumed）。
+
+        stale_artifacts 不清：它是 vector_index 前清理残留向量的依据，
+        须保留到 _purge_stale_vectors 消费。
+        同时清掉沿用的 started_at/finished_at：被重跑的阶段即将真实执行，
+        若保留旧 attempt 的时间戳，_stage_transition 只补 finished_at 不覆盖
+        started_at，耗时会被算成「旧开始 → 新结束」的虚假值（如 2h4m）。
+        """
+        attempt = self.session.get(DocumentProcessingAttempt, attempt_id)
+        if attempt is None:
+            return
+        stages = list(self._RESUMABLE_STAGES)
+        if stage not in stages:
+            return
+        tail = stages[stages.index(stage):]
+        trace = [dict(item) for item in (attempt.trace or [])]
+        changed = False
+        for item in trace:
+            if item.get("stage") in tail and item.get("resumed"):
+                item.pop("resumed", None)
+                item.pop("started_at", None)
+                item.pop("finished_at", None)
+                changed = True
+        if changed:
+            attempt.trace = trace
+            self.session.commit()
+
+    @staticmethod
+    def _jsonl_metadata(file_path: str) -> dict[str, Any]:
+        from foundation.utils.datahub.file_util import read_jsonl_metadata
+
+        try:
+            return read_jsonl_metadata(file_path) or {}
+        except Exception:  # noqa: BLE001 - 产物损坏时按空 metadata 走回退逻辑
+            return {}
+
+    @staticmethod
+    def _loaded_doc_id(loaded_path: str) -> str:
+        """沿用解析产物时恢复 doc_id（切块检索已加载文档的键）。"""
+        doc_id = (KBDagOrchestrator._jsonl_metadata(loaded_path) or {}).get("doc_id")
+        if doc_id:
+            return str(doc_id)
+        from foundation.utils.identity_util import derive_doc_id
+
+        return str(derive_doc_id(loaded_path))
+
+    def _purge_stale_vectors(
+        self,
+        attempt: DocumentProcessingAttempt,
+        collection: dict,
+        embedded_path: str,
+        embed_reused: bool,
+    ) -> int:
+        """vector_index 写入前清理本版本残留旧向量（先清理、后写入）。
+
+        ID 来源：
+        - 重跑 embed：retry 挂在 trace embed 元素上的 stale_artifacts（旧
+          attempt 的嵌入产物——重跑产生新向量 ID，旧向量只能按旧文件枚举）；
+        - 沿用 embed：沿用的嵌入产物本身（同 ID 重写前先删，避免主键重复）。
+        全新 attempt 两类来源皆无 → no-op。
+        """
+        sources: list[str] = []
+        item = _trace_stage(attempt.trace or [], "embed") or {}
+        for art in item.get("stale_artifacts") or []:
+            meta = art.get("metadata") or {}
+            path = meta.get("file_path") or art.get("storage_uri")
+            if path and Path(str(path)).exists():
+                sources.append(str(path))
+        if embed_reused and embedded_path:
+            sources.append(embedded_path)
+        if not sources:
+            return 0
+
+        from foundation.domains.pipeline.services.vector_store_pipeline_service import (
+            VectorStoreService,
+        )
+
+        svc = VectorStoreService()
+        seen: set[str] = set()
+        ids: list[str] = []
+        for file_path in sources:
+            for vid in svc.read_vector_ids(file_path):
+                if vid not in seen:
+                    seen.add(vid)
+                    ids.append(vid)
+        if not ids:
+            return 0
+        deleted = svc.delete_vectors_batch(
+            provider=collection["provider"],
+            vector_db_name=collection["vector_db_name"],
+            collection_name=collection["physical_name"],
+            ids=ids,
+            db=self.session,
+        )
+        logger.info(
+            "[DAG] vector_index 前清理残留向量 attempt=%s 删除=%d", attempt.id, deleted
+        )
+        return deleted
+
+    def _unlink_stale_embedded(self, attempt: DocumentProcessingAttempt) -> None:
+        """best-effort 删除已被替换的旧嵌入产物文件（cache 目录垃圾回收）。"""
+        item = _trace_stage(attempt.trace or [], "embed") or {}
+        for art in item.get("stale_artifacts") or []:
+            meta = art.get("metadata") or {}
+            path = meta.get("file_path") or art.get("storage_uri")
+            if not path:
+                continue
+            try:
+                Path(str(path)).unlink(missing_ok=True)
+            except OSError as exc:
+                logger.warning("[DAG] 旧嵌入产物清理失败 path=%s 错误=%s", path, exc)
+
     def _run_parse(
-        self, local_path: str, loader_id: str, effective: dict, file_ext: str = ""
+        self, attempt_id: int, local_path: str, loader_id: str, effective: dict, file_ext: str = ""
     ) -> tuple[str, str]:
         """解析 → (已加载文档路径, doc_id)。doc_id 是切块阶段检索已加载文档的键。"""
         from foundation.domains.pipeline.services.load_pipeline_service import (
@@ -272,6 +447,9 @@ class KBDagOrchestrator:
                 event = json.loads(raw) if isinstance(raw, str) else raw
                 if isinstance(event, dict):
                     events.append(event)
+                    # 解析进度透传 trace（load 服务按 5→92% 阶梯回调）
+                    if event.get("type") == "progress":
+                        self._report_progress(attempt_id, "parse", float(event.get("value") or 0.0))
             done = next((e for e in reversed(events) if e.get("type") == "done"), None)
             if not done or not done.get("file_path"):
                 raise RuntimeError("解析未产出已加载文档")
@@ -284,7 +462,33 @@ class KBDagOrchestrator:
 
         return asyncio.run(_consume())
 
-    def _run_chunk(self, loaded_file_id: str, strategy: str, params: dict) -> dict:
+    def _report_progress(self, attempt_id: int, stage: str, percent: float) -> None:
+        """阶段进行中回写进度到 trace（整数百分位变化才写，终值 100 除外）。
+
+        长任务（万级切块的嵌入）子批事件非常密；不节流会按子批频度整写
+        JSONB 并 commit，写放大明显。整数百分位去重后每次阶段至多 ~100 次写。
+        """
+        pct = max(0.0, min(100.0, float(percent)))
+        last = self._reported_progress.get(stage)
+        if last is not None and pct < 100.0 and int(pct) == int(last):
+            return
+        self._reported_progress[stage] = pct
+        record_stage_progress(self.session, attempt_id, stage, pct)
+
+    def _mark_stage_note(self, attempt_id: int, stage: str, value: str | None) -> None:
+        """阶段运行注记（限流暂停等临时状态），值不变不写避免写放大；None 清除。"""
+        def _mutate(item: dict[str, Any]) -> None:
+            item["note"] = value
+
+        attempt = self.session.get(DocumentProcessingAttempt, attempt_id)
+        if attempt is None:
+            return
+        current = (_trace_stage(attempt.trace or [], stage) or {}).get("note")
+        if current == value:
+            return
+        _update_trace_stage(self.session, attempt_id, stage, _mutate)
+
+    def _run_chunk(self, attempt_id: int, loaded_file_id: str, strategy: str, params: dict) -> dict:
         from foundation.domains.pipeline.services.chunk_pipeline_service import (
             ChunkDocumentService,
         )
@@ -294,12 +498,13 @@ class KBDagOrchestrator:
             chunk_strategy_code=strategy,
             chunk_strategy_params=params or None,
             db=self.session,
+            progress_callback=lambda v, _m: self._report_progress(attempt_id, "chunk", v),
         )
         if not result.get("success", False):
             raise RuntimeError(f"切块失败：{result.get('message') or '未知错误'}")
         return result
 
-    def _run_embed(self, chunk_file_id: str, embed_binding: dict, resources: dict) -> str:
+    def _run_embed(self, attempt_id: int, chunk_file_id: str, embed_binding: dict, resources: dict) -> str:
         from foundation.domains.pipeline.services.embed_pipeline_service import (
             EmbeddingDocumentService,
         )
@@ -316,6 +521,21 @@ class KBDagOrchestrator:
         ):
             if isinstance(event, dict):
                 events.append(event)
+                # 进度口径：预处理（token 计数/截断）占 0-10%，API 嵌入占 10-100%
+                etype = event.get("type")
+                current, total = event.get("current"), event.get("total")
+                if etype == "preprocessing" and current and total:
+                    self._report_progress(attempt_id, "embed", 10.0 * current / total)
+                elif etype == "batch" and current and total:
+                    self._mark_stage_note(attempt_id, "embed", None)
+                    self._report_progress(attempt_id, "embed", 10.0 + 90.0 * current / total)
+                elif etype == "rate_limited":
+                    # 限流暂停透传 trace：进度不动但标注原因，避免 UI 像卡死
+                    self._mark_stage_note(
+                        attempt_id, "embed",
+                        f"限流暂停 {float(event.get('wait_seconds') or 0):.0f}s"
+                        f"（批次 {event.get('batch')}，{event.get('reason') or '429'}）",
+                    )
         done = next((e for e in reversed(events) if e.get("type") == "done"), None)
         data = (done or {}).get("data") or {}
         file_path = data.get("file_path") or (done or {}).get("file_path")
@@ -323,7 +543,7 @@ class KBDagOrchestrator:
             raise RuntimeError("嵌入未产出向量文件")
         return str(file_path)
 
-    def _run_vector_index(self, embedded_path: str, collection: dict, embed_binding: dict) -> int:
+    def _run_vector_index(self, attempt_id: int, embedded_path: str, collection: dict, embed_binding: dict) -> int:
         from foundation.domains.pipeline.services.vector_store_pipeline_service import (
             VectorStoreService,
         )
@@ -338,8 +558,13 @@ class KBDagOrchestrator:
             batch_size=10,
             db=self.session,
         ):
-            if isinstance(event, dict) and event.get("type") == "done":
-                stored = int(event.get("stored_count") or 0)
+            if isinstance(event, dict):
+                total_count = event.get("total_count")
+                stored_count = event.get("stored_count")
+                if event.get("type") == "batch" and total_count and stored_count is not None:
+                    self._report_progress(attempt_id, "vector_index", 100.0 * stored_count / total_count)
+                if event.get("type") == "done":
+                    stored = int(event.get("stored_count") or 0)
         return stored
 
     # ===================== queryable / 激活 =====================
@@ -415,7 +640,9 @@ class KBDagOrchestrator:
                     run_enrichment_stage(self.session, attempt.id, stage, document_text)
                 except Exception as exc:  # noqa: BLE001 - 单阶段失败不阻断其余富化
                     logger.warning("[DAG] 富化阶段异常 attempt=%s stage=%s：%s", attempt.id, stage, exc)
-                    self._stage_transition(attempt.id, stage, "failed", error_code="executor_error")
+                    self._stage_transition(
+                        attempt.id, stage, "failed", error_code="executor_error", message=str(exc)
+                    )
 
         graph_enabled = bool(enrichment.get("graph"))
         if graph_enabled and self.manager is not None:
@@ -613,6 +840,7 @@ class KBDagOrchestrator:
         *,
         progress: float | None = None,
         error_code: str | None = None,
+        message: str | None = None,
     ) -> None:
         def _mutate(item: dict[str, Any]) -> None:
             item["status"] = status
@@ -624,6 +852,9 @@ class KBDagOrchestrator:
                 item["finished_at"] = _utcnow().isoformat()
             if error_code:
                 item["error_code"] = error_code
+            if message:
+                # 失败原因随阶段冻结进 trace（截断防异常消息过长撑爆 JSONB）
+                item["message"] = str(message)[:500]
 
         _update_trace_stage(self.session, attempt_id, stage, _mutate)
 
@@ -641,9 +872,12 @@ class KBDagOrchestrator:
         trace = [dict(item) for item in (attempt.trace or [])]
         for item in trace:
             if item.get("status") in ("running", "queued"):
-                item["status"] = "failed" if item.get("status") == "running" else "skipped"
+                was_running = item.get("status") == "running"
+                item["status"] = "failed" if was_running else "skipped"
                 item["finished_at"] = now_iso
                 item["error_code"] = item.get("error_code") or "main_chain_failed"
+                # 失败阶段冻结具体异常消息；排队中阶段标注跳过原因
+                item["message"] = str(exc)[:500] if was_running else "前置阶段失败，已跳过"
         attempt.trace = trace
         version = self._version(attempt)
         revision = self.session.get(KnowledgeIndexRevision, attempt.index_revision_id)

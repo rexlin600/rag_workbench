@@ -30,18 +30,19 @@ class CollectionStrategyFactory:
         )
 
         cls._strategies = {
-            "Milvus": MilvusStandaloneCollectionStrategy,
-            "DashVector": DashVectorCollectionStrategy,
-            "PostgreSQL": PgVectorCollectionStrategy,
+            "milvus": MilvusStandaloneCollectionStrategy,
+            "dashvector": DashVectorCollectionStrategy,
+            "pgvector": PgVectorCollectionStrategy,
         }
 
     @classmethod
-    def get_strategy(cls, vector_db_name: str, provider_config: dict[str, Any]) -> BaseCollectionStrategy:
+    def get_strategy(cls, engine_type: str, provider_config: dict[str, Any]) -> BaseCollectionStrategy:
         """
         根据引擎类型获取对应的策略实例
 
         Args:
-            vector_db_name: 引擎类型名 (如 Milvus, PostgreSQL, DashVector)
+            engine_type: 引擎类型 slug（ai_vector_databases.engine_type，
+                如 milvus, pgvector, dashvector）
             provider_config: 配置参数——必须由上层经 Runtime Resolver 从
                 数据库配置解析而来；工厂不再合并环境变量（资源绑定改造约束）。
 
@@ -50,8 +51,8 @@ class CollectionStrategyFactory:
         """
         cls._init_strategies()
 
-        strategy_class = cls._strategies.get(vector_db_name)
+        strategy_class = cls._strategies.get(engine_type)
         if not strategy_class:
-            raise ValueError(f"不支持的向量数据库集合管理: {vector_db_name}")
+            raise ValueError(f"不支持的向量数据库集合管理: {engine_type}")
 
         return strategy_class(provider_config)

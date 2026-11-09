@@ -82,6 +82,21 @@ async def lifespan(app: FastAPI):
                         await ai_config_api.ensure_builtin_vector_database(
                             _session, pgvector_available=pg_ready
                         )
+                        # 引擎标识标准化：存量行 engine_type 归一（幂等）
+                        try:
+                            from foundation.domains.ai_config.vector_store_registry.bootstrap import (
+                                normalize_engine_types as _normalize_engine_types,
+                                normalize_hybrid_support as _normalize_hybrid_support,
+                            )
+
+                            _fixed = await _normalize_engine_types(_session)
+                            if _fixed:
+                                logger.info("[启动] 已归一 %s 行向量库 engine_type", _fixed)
+                            _fixed_hybrid = await _normalize_hybrid_support(_session)
+                            if _fixed_hybrid:
+                                logger.info("[启动] 已归一 %s 行向量库 hybrid_support", _fixed_hybrid)
+                        except Exception as e:  # noqa: BLE001
+                            logger.warning("[启动] engine_type 归一失败 错误=%s", e)
 
                         # 数据与扩展：内置文件存储（本地磁盘）+ 内置解析引擎（loader 目录）
                         try:

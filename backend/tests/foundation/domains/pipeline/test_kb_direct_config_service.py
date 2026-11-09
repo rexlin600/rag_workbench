@@ -1,7 +1,7 @@
-"""知识库直配服务测试（Weknora 直配模式 · 校验矩阵 + 迁移拦截）。
+"""知识库直配服务测试（Weknora 直配模式 · 校验矩阵 + 结构锁定拦截）。
 
 覆盖方案 §2/§5/§9 验收约束：资源 enabled/维度/度量收窄/能力门控/
-角色与 kind 匹配/格式组解析器绑定/结构性变更 requires_index_migration。
+角色与 kind 匹配/格式组解析器绑定/配置保存后结构性变更锁定。
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from foundation.domains.ai_config.models.vector_database import VectorDatabase
 from foundation.domains.pipeline.models.kb_config import KnowledgeBaseConfig
 from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
 from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
+from foundation.domains.pipeline.models.knowledge_document import KnowledgeDocument
 from foundation.domains.pipeline.schemas.req.kb_direct_config_req import (
     KBGraphConfigPayload,
     KBIndexConfigPayload,
@@ -72,6 +73,8 @@ async def session():
                     KnowledgeBase.__table__,
                     KnowledgeBaseConfig.__table__,
                     KnowledgeIndexRevision.__table__,
+                    # save() 文档存在性锁定检查依赖
+                    KnowledgeDocument.__table__,
                 ],
             )
         )
@@ -261,7 +264,6 @@ async def test_create_happy_path_writes_all_config_rows(session):
     )
     assert result.knowledge_base_id > 0
     assert result.config_revision == 1
-    assert result.requires_index_migration is False
 
     kb = await session.get(KnowledgeBase, result.knowledge_base_id)
     assert kb.status == "draft"
@@ -409,7 +411,7 @@ async def test_embedding_dimension_selectable_and_validated(session):
 
 
 async def test_save_dimension_change_blocked_when_active(session):
-    """维度是索引合同：嵌入不变仅维度变更也须走索引迁移。"""
+    """维度是索引合同：嵌入不变仅维度变更也被拒绝原地更新。"""
     r = await _seed_resources(session)
     svc = KBDirectConfigService(session)
     created = await svc.create(
@@ -518,6 +520,10 @@ async def test_create_parent_child_engine_and_index_gate(session):
             index=KBIndexConfigPayload(
                 vector_database_id=r["dashvector"].id, parent_child_enabled=True
             ),
+            processing=KBProcessingConfigPayload(
+                chunk_strategy_code="parent_child",
+                chunk_params={"parent_chunk_size": 2048, "child_chunk_size": 640},
+            ),
         )
     )
     assert ok_dv.knowledge_base_id > 0
@@ -583,6 +589,25 @@ async def test_create_parent_child_size_rules(session):
             )
         )
     assert "processing.chunk_params.child_chunk_overlap" in _err_fields(e2.value)
+
+
+async def test_create_parent_child_field_requires_parent_child_strategy(session):
+    """反向一致性：索引启用父子分块字段而策略非 parent_child → 保存拦截。
+
+    字段已建出而数据不产父子层级时，文档 chunk_level 为空，检索层按集合
+    声明注入 chunk_level='child' 过滤会导致这些文档不可检索（静默丢失）。
+    """
+    r = await _seed_resources(session)
+    svc = KBDirectConfigService(session)
+    with pytest.raises(ConfigValidationError) as e:
+        await svc.create(
+            _payload(
+                r,
+                index=KBIndexConfigPayload(vector_database_id=r["milvus"].id, parent_child_enabled=True),
+                processing=KBProcessingConfigPayload(chunk_strategy_code="simple"),
+            )
+        )
+    assert "processing.chunk_strategy_code" in _err_fields(e.value)
 
 
 async def test_create_rejects_unknown_chunk_strategy(session):
@@ -735,18 +760,17 @@ async def test_save_structural_change_blocked_when_active(session):
         )
     assert "model_bindings.embedding" in e.value.changed_fields
 
-    # 改 chunk 参数 → 结构性变更 → 拒绝
-    with pytest.raises(IndexMigrationRequired) as e2:
-        await svc.save(
-            created.knowledge_base_id,
-            _payload(
-                r,
-                processing=KBProcessingConfigPayload(
-                    chunk_strategy_code="simple", chunk_params={"chunk_size": 512}
-                ),
-            )
+    # 改 chunk 参数 → 不属索引合同 → 放行（仅对新上传文档生效）
+    ok_chunk = await svc.save(
+        created.knowledge_base_id,
+        _payload(
+            r,
+            processing=KBProcessingConfigPayload(
+                chunk_strategy_code="simple", chunk_params={"chunk_size": 512}
+            ),
         )
-    assert "processing.chunk_params" in e2.value.changed_fields
+    )
+    assert ok_chunk.config_revision >= 2
 
     # 非结构性（描述/图谱关）→ 放行
     ok = await svc.save(
@@ -761,11 +785,30 @@ async def test_save_structural_change_blocked_when_active(session):
     assert ok.config_revision >= 2
 
 
-async def test_pending_revision_snapshot_refreshed_on_save(session):
+async def test_structural_change_blocked_after_first_save(session):
+    """配置首次保存后结构性配置即冻结（与是否已上传文档无关）：
+    provisioning 修订不再跟随配置刷新，变更只能删除知识库后重建。
+    分块不属索引合同：修改放行，仅对新上传文档生效。"""
     r = await _seed_resources(session)
     svc = KBDirectConfigService(session)
     created = await svc.create(_payload(r))
     kb_id = created.knowledge_base_id
+
+    # 结构性变更（换嵌入模型）→ 直接拒绝；无文档同样锁定
+    with pytest.raises(IndexMigrationRequired) as e:
+        await svc.save(
+            kb_id,
+            _payload(
+                r,
+                model_bindings=[
+                    KBModelBindingPayload(role="embedding", config_id=r["embed_alt"].id)
+                ],
+            ),
+        )
+    assert e.value.locked is True
+    assert "model_bindings.embedding" in e.value.changed_fields
+
+    # 分块变更放行，且不新建修订（索引合同保持 r1 冻结、快照不变）
     await svc.save(kb_id, _payload(r, processing=KBProcessingConfigPayload(chunk_params={"chunk_size": 600})))
     revs = (
         (await session.execute(
@@ -773,6 +816,6 @@ async def test_pending_revision_snapshot_refreshed_on_save(session):
         ))
         .scalars().all()
     )
-    # 仍是单一 provisioning 修订（未激活前快照跟随刷新，不叠加新修订）
     assert len(revs) == 1
-    assert revs[0].processing_config_snapshot["chunk_params"]["chunk_size"] == 600
+    assert revs[0].revision == 1
+    assert revs[0].processing_config_snapshot["chunk_params"].get("chunk_size") != 600

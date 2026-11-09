@@ -40,6 +40,8 @@ class RerankRuntimeConfig:
     is_enabled: bool
     deleted_flag: bool
     tokenizer_path: str | None = None
+    # 凭据绑定 ID（远程 rerank API 的唯一合法密钥源，随快照透传给策略层）
+    credential_id: int | None = None
 
 
 @dataclass

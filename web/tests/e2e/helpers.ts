@@ -63,12 +63,17 @@ export const fixtures = {
     updated_at: '2026-10-13T00:00:00Z',
     ...over,
   }),
-  catalogProvider: (over: Partial<Json> = {}): Json => ({
+  providerOption: (over: Partial<Json> = {}): Json => ({
     value: 'openai',
     label: 'OpenAI',
-    description: 'OpenAI 官方',
+    name_zh: null,
+    name_en: 'OpenAI',
+    base_url: 'https://api.openai.com/v1',
+    website: '',
     icon_url: undefined,
-    api_base: 'https://api.openai.com/v1',
+    credential_test_supported: true,
+    credential_test_requires_endpoint: false,
+    credential_test_note: '',
     ...over,
   }),
   vectorStore: (over: Partial<Json> = {}): Json => ({

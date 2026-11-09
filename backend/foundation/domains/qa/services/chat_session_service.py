@@ -132,6 +132,54 @@ class ChatSessionService(BaseService):
         await self.session.commit()
         return True
 
+    async def delete_message_pair(
+        self, session_id: int, message_id: int
+    ) -> int | None:
+        """成对软删「assistant 回答 + 其前一条 user 提问」（重新生成语义）。
+
+        - 消息必须归属该会话、未删除且 role=assistant，否则返回 None（上层 404）
+        - 无前置 user 消息时仅删回答本身
+        - 返回本次软删的消息条数；同步收敛会话 message_count 并触碰 updated_at
+        """
+        stmt = self.filter_not_deleted(
+            select(ChatMessage), ChatMessage
+        ).where(ChatMessage.id == message_id, ChatMessage.session_id == session_id)
+        target = (await self.session.execute(stmt)).scalar_one_or_none()
+        if target is None or target.role != "assistant":
+            return None
+
+        deleted = 1
+        target.deleted_flag = True
+        # 稳定前驱：created_at 更早；秒级精度并列时取更小 id
+        prior_stmt = (
+            select(ChatMessage)
+            .where(
+                ChatMessage.session_id == session_id,
+                ChatMessage.deleted_flag.is_(False),
+                ChatMessage.role == "user",
+                ((ChatMessage.created_at < target.created_at))
+                | (
+                    (ChatMessage.created_at == target.created_at)
+                    & (ChatMessage.id < target.id)
+                ),
+            )
+            .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+            .limit(1)
+        )
+        question = (await self.session.execute(prior_stmt)).scalar_one_or_none()
+        if question is not None:
+            question.deleted_flag = True
+            deleted += 1
+
+        session_row = await self.get_session(session_id)
+        if session_row is not None:
+            session_row.message_count = max(
+                int(session_row.message_count or 0) - deleted, 0
+            )
+            session_row.updated_at = utc_now_naive()
+        await self.session.commit()
+        return deleted
+
     async def list_messages(self, session_id: int) -> list[dict[str, Any]]:
         """完整消息历史（按时间升序；created_at 秒级精度下以 id 稳定排序）。"""
         stmt = (

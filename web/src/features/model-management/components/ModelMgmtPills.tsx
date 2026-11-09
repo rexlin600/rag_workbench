@@ -7,8 +7,7 @@
  * - ModelMgmtPromptTypePill：提示词类型胶囊
  */
 import { Bot, Brain, CircleCheck, CircleX, Code, Database, FileJson, FileStack, Gauge, GitFork, Hash, Image as ImageIcon, Languages, Layers, Lightbulb, MessageSquareText, Mic, Minimize2, Network, PackageOpen, Repeat, ScrollText, Search, Share2, SlidersHorizontal, Sparkles, Split, User, Wand, Wrench, Zap } from 'lucide-react'
-import type { CatalogModel } from '@/api/generated/model'
-import { LLM_CAPABILITIES, PROVIDER_CAPABILITIES, capabilityValue } from '../lib/catalog'
+import { LLM_CAPABILITIES, PROVIDER_CAPABILITIES } from '../lib/catalog'
 import { promptTypeMeta } from '../lib/promptTypes'
 
 type PillCls = 'blue' | 'violet' | 'green' | 'orange' | 'gray' | 'cyan' | 'rose'
@@ -52,13 +51,11 @@ export function ModelMgmtPill({
 
 /** 能力胶囊：LLM_CAPABILITIES 固定顺序（深度思考/视觉/JSON 输出/工具调用），仅展示为 true 的项。 */
 export function ModelMgmtCapabilityPills({
-  model,
   vision,
   reasoning,
   json,
   func,
 }: {
-  model?: CatalogModel
   vision?: boolean
   reasoning?: boolean
   json?: boolean
@@ -73,15 +70,13 @@ export function ModelMgmtCapabilityPills({
   return (
     <div className="row wrap" style={{ gap: 4 }}>
       {LLM_CAPABILITIES.map((cap) => {
-        const on = model
-          ? capabilityValue(model, cap.key)
-          : cap.key === 'vision'
-            ? !!vision
-            : cap.key === 'reasoning'
-              ? !!reasoning
-              : cap.key === 'json'
-                ? !!json
-                : !!func
+        const on = cap.key === 'vision'
+          ? !!vision
+          : cap.key === 'reasoning'
+            ? !!reasoning
+            : cap.key === 'json'
+              ? !!json
+              : !!func
         if (!on) return null
         return (
           <ModelMgmtPill key={cap.key} cls={cap.cls} icon={icons[cap.key]}>

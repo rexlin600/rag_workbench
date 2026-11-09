@@ -10,20 +10,20 @@ from urllib.request import urlopen
 
 METHODS = {"get", "post", "put", "patch", "delete"}
 EXPECTED = {
-    "model_management": 84,
-    "pipeline": 30,
+    "model_management": 86,
+    "pipeline": 32,
     "graph": 14,
     "qa": 5,
     "eval": 15,
-    "G1 · qa 会话": 5,
+    "G1 · qa 会话": 6,
     "G2 · 凭据库": 7,
-    "G5 · 问答预设": 6,
+    "G5 · 问答预设": 7,
 }
 DOMAINS = {
-    "model_management": 91,
-    "pipeline": 30,
+    "model_management": 93,
+    "pipeline": 32,
     "graph": 14,
-    "qa": 16,
+    "qa": 18,
     "eval": 15,
 }
 P0_DOMAINS = {
@@ -75,8 +75,11 @@ def main():
     canonical_paths = [re.sub(r"\{[^{}]+\}", "{}", path) for path in paths]
     assert len(canonical_paths) == len(set(canonical_paths)), \
         "OpenAPI paths must not differ only by placeholder names"
-    assert len(paths) == 106, f"Expected 106 paths, found {len(paths)}"
-    assert len(operations) == 166, f"Expected 166 operations, found {len(operations)}"
+    # 厂商数据重构：目录 3 端点（/models、/models/detail、/models/providers）下线，
+    # 厂商档案 CRUD 2 路径（/providers、/providers/{provider_id}）上线
+    # 重新生成替换语义：DELETE /qa/sessions/{id}/messages/{message_id} 上线（G1 会话 5→6 操作）
+    assert len(paths) == 108, f"Expected 108 paths, found {len(paths)}"
+    assert len(operations) == 172, f"Expected 172 operations, found {len(operations)}"
     assert counts == EXPECTED, f"Domain operation mismatch: {counts - Counter(EXPECTED)}; missing: {Counter(EXPECTED) - counts}"
     assert domains == DOMAINS, f"Six-domain distribution mismatch: {domains}"
     assert {tag["name"] for tag in spec["tags"]} == set(DOMAINS), "OpenAPI tags must be the five domains"
@@ -88,12 +91,10 @@ def main():
     assert len(ids) == len(set(ids)), "Duplicate operationId"
     assert all(not operation_id.startswith("base_") for operation_id in ids), \
         "Base operations must have stable, semantic operationIds"
-    model_detail = paths["/models/detail"]["get"]
-    assert any(parameter.get("name") == "model_key"
-               and parameter.get("in") == "query"
-               and parameter.get("required") is True
-               for parameter in model_detail["parameters"]), \
-        "Model detail must pass model_key as a required query parameter"
+    provider_create = paths["/providers"]["post"]
+    assert provider_create["requestBody"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/ProviderVendorCreateReq"
+    }, "Provider create must use the vendor archive request schema"
     vector_delete = paths["/vector/stores/{provider}/{db}/collections/{name}/vectors"]["delete"]
     assert vector_delete["requestBody"]["content"]["application/json"]["schema"] == {
         "$ref": "#/components/schemas/VectorDataDeleteRequest"

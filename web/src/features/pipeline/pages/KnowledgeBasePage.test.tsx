@@ -115,6 +115,52 @@ describe('KnowledgeBasePage · 态 1 逻辑知识库卡片网格', () => {
   })
 })
 
+describe('KnowledgeBasePage · 删除知识库（物理删除需二次确认）', () => {
+  afterEach(async () => {
+    const pipeline = await import('@/api/generated/pipeline/pipeline')
+    vi.mocked(pipeline.useDeleteKnowledgeBase).mockReset()
+  })
+
+  it('点击删除先弹确认框，确认后才调用 deleteKnowledgeBase', async () => {
+    const pipeline = await import('@/api/generated/pipeline/pipeline')
+    const mutateAsync = vi.fn().mockResolvedValue(undefined)
+    vi.mocked(pipeline.useDeleteKnowledgeBase).mockReturnValue({
+      mutateAsync,
+      isPending: false,
+    } as never)
+
+    renderPage()
+    const card = screen.getByText('产品知识库').closest('article') as HTMLElement
+    fireEvent.click(within(card).getByRole('button', { name: '删除知识库 产品知识库' }))
+
+    const dialog = screen.getByRole('dialog', { name: '删除知识库' })
+    expect(within(dialog).getByText(/物理删除/)).toBeInTheDocument()
+    expect(mutateAsync).not.toHaveBeenCalled()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '删除知识库' }))
+    expect(mutateAsync).toHaveBeenCalledWith({ kbId: 1 })
+  })
+
+  it('确认框取消不触发删除', async () => {
+    const pipeline = await import('@/api/generated/pipeline/pipeline')
+    const mutateAsync = vi.fn().mockResolvedValue(undefined)
+    vi.mocked(pipeline.useDeleteKnowledgeBase).mockReturnValue({
+      mutateAsync,
+      isPending: false,
+    } as never)
+
+    renderPage()
+    const card = screen.getByText('研发资料').closest('article') as HTMLElement
+    fireEvent.click(within(card).getByRole('button', { name: '删除知识库 研发资料' }))
+    const dialog = screen.getByRole('dialog', { name: '删除知识库' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
+
+    expect(mutateAsync).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog', { name: '删除知识库' })).not.toBeInTheDocument()
+  })
+})
+
+
 describe('KnowledgeBasePage · 态 2 旧直链引导（阶段 3 旧链下线）', () => {
   it(':id 旧 ref_key 直链不再渲染文档表，改为引导回知识库列表', () => {
     renderPage('/pipeline/libraries/' + encodeURIComponent('::default::kb_prod'))

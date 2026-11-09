@@ -43,6 +43,37 @@ function SheetOverlay({
   )
 }
 
+/* ── 抽屉层级与全局默认宽度 ─────────────────────────────────────────────
+ * 右滑抽屉宽度默认按「叠放层级」取视口百分比：一级（页面直开）45vw、
+ * 二级（抽屉上再开抽屉）42vw、三级 39vw，四级起 36vw 封底——层级越深略窄，
+ * 底层抽屉左缘露出一条作为层级线索。宽档（wide 880 / xwide 1040）等显式
+ * 宽度类仍是调用方的决定，检测到 w-* 或 max-w-* 前缀时不注入默认值。
+ * 挂载序即叠放序（Radix Portal 后开者后挂载）；关闭任意一层后全量重算
+ * 剩余层级（如中层关闭，顶层自动回升一级）。 */
+const SHEET_WIDTH_BY_DEPTH = ["45vw", "42vw", "39vw", "36vw"]
+
+type SheetDepthEntry = { el: HTMLElement; customWidth: boolean }
+
+// Set 保持插入序 = 叠放序
+const sheetDepthEntries = new Set<SheetDepthEntry>()
+
+function applySheetDepths() {
+  let depth = 0
+  for (const entry of sheetDepthEntries) {
+    const capped = Math.min(depth, SHEET_WIDTH_BY_DEPTH.length - 1)
+    entry.el.dataset.drawerDepth = String(capped)
+    if (!entry.customWidth) {
+      const width = SHEET_WIDTH_BY_DEPTH[capped]
+      entry.el.style.width = width
+      entry.el.style.maxWidth = width
+    }
+    depth += 1
+  }
+}
+
+// 调用方自带宽度意图（w-3/4、w-[…]、sm:max-w-[…]…）即视为显式宽度档
+const SHEET_WIDTH_CLASS_RE = /(?:^|\s)(?:(?:sm|md|lg|xl|2xl):)*(?:max-)?w-\S/
+
 function SheetContent({
   className,
   children,
@@ -53,10 +84,39 @@ function SheetContent({
   side?: "top" | "right" | "bottom" | "left"
   showCloseButton?: boolean
 }) {
+  const hasCustomWidth = typeof className === "string" && SHEET_WIDTH_CLASS_RE.test(className)
+  const isSideSheet = side === "left" || side === "right"
+  // 用 callback ref 注册（React 19.2 下父组件 useLayoutEffect 先于子节点 ref
+  // 挂载执行，object ref 在 layout effect 时刻还是 null；callback ref 必然带着
+  // DOM 节点触发，时序无忧）。注册/注销即全量重算各层宽度。
+  // callback 必须身份稳定：内联箭头每次渲染换新引用会触发 React「摘下再挂上」，
+  // 条目在 Set 里移位会打乱叠放序，故最新 props 经 ref 镜像读取。
+  const latestPropsRef = React.useRef({ isSideSheet, hasCustomWidth })
+  latestPropsRef.current = { isSideSheet, hasCustomWidth }
+  const entryRef = React.useRef<SheetDepthEntry | null>(null)
+  const depthRefCallback = React.useCallback((node: HTMLDivElement | null) => {
+    if (node) {
+      const { isSideSheet: sideSheet, hasCustomWidth: custom } = latestPropsRef.current
+      if (sideSheet) {
+        const entry: SheetDepthEntry = { el: node, customWidth: custom }
+        entryRef.current = entry
+        sheetDepthEntries.add(entry)
+        applySheetDepths()
+      }
+      return
+    }
+    const entry = entryRef.current
+    if (entry) {
+      entryRef.current = null
+      sheetDepthEntries.delete(entry)
+      applySheetDepths()
+    }
+  }, [])
   return (
     <SheetPortal>
       <SheetOverlay />
       <SheetPrimitive.Content
+        ref={depthRefCallback}
         data-slot="sheet-content"
         className={cn(
           "fixed z-50 flex flex-col gap-4 bg-background shadow-lg transition ease-in-out data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:animate-in data-[state=open]:duration-500",

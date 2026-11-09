@@ -136,17 +136,21 @@ class GraphVectorIndex:
 
     def __init__(
         self,
-        vector_db_name: str = "Milvus",
+        engine_type: str = "milvus",
         embed_fn: Awaitable | None = None,
         dimension: int = 1024,
         collection_strategy: Any = None,
         store_strategy: Any = None,
+        provider_config: dict[str, Any] | None = None,
     ):
-        self.vector_db_name = vector_db_name
+        """engine_type 为引擎 slug（milvus|pgvector|dashvector）；持有实例行的
+        调用方应传入 build_vector_config 结果，避免策略回退环境变量。"""
+        self.engine_type = engine_type
         self.embed_fn = embed_fn
         self.dimension = int(dimension)
         self._collection_strategy = collection_strategy
         self._store_strategy = store_strategy
+        self._provider_config = provider_config or {}
 
     def _collection(self) -> Any:
         if self._collection_strategy is None:
@@ -155,7 +159,7 @@ class GraphVectorIndex:
             )
 
             self._collection_strategy = CollectionStrategyFactory.get_strategy(
-                self.vector_db_name, {}
+                self.engine_type, self._provider_config
             )
         return self._collection_strategy
 
@@ -166,7 +170,7 @@ class GraphVectorIndex:
             )
 
             self._store_strategy = VectorStoreStrategyFactory.get_strategy(
-                self.vector_db_name, {}
+                self.engine_type, self._provider_config
             )
         return self._store_strategy
 

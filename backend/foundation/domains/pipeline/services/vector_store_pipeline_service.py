@@ -101,7 +101,7 @@ class VectorStoreService:
 
         total_count = metadata.get("embedding", {}).get("total", 0)
         config = self._parse_vector_db_parameters(vector_db.parameters)
-        strategy = VectorStoreStrategyFactory.get_strategy(vector_db_name, config)
+        strategy = VectorStoreStrategyFactory.get_strategy(vector_db.engine_type, config)
 
         is_parent_child = self._detect_parent_child(embedded_file)
         if is_parent_child:
@@ -268,7 +268,7 @@ class VectorStoreService:
 
         total_count = metadata.get("embedding", {}).get("total", 0)
         config = self._parse_vector_db_parameters(vector_db.parameters)
-        strategy = VectorStoreStrategyFactory.get_strategy(vector_db_name, config)
+        strategy = VectorStoreStrategyFactory.get_strategy(vector_db.engine_type, config)
 
         is_parent_child = self._detect_parent_child(embedded_file)
         if is_parent_child:
@@ -361,6 +361,48 @@ class VectorStoreService:
             "failed_count": failed_count,
             "duration": round(time.time() - start_time, 2),
         }
+
+    def read_vector_ids(self, file_path: str | Path) -> list[str]:
+        """流式枚举嵌入产物文件中的全部向量 ID（重跑前清理残留用）。"""
+        ids: list[str] = []
+        for batch in self._read_embedded_document_in_batches(Path(file_path), batch_size=1000):
+            ids.extend(str(item.get("id")) for item in batch if item.get("id"))
+        return ids
+
+    def delete_vectors_batch(
+        self,
+        provider: str,
+        vector_db_name: str,
+        collection_name: str,
+        ids: list[str],
+        db: Session | None = None,
+        batch_size: int = 500,
+    ) -> int:
+        """按 ID 分批删除向量（与 store_vectors_stream 同一套向量库解析）。
+
+        返回删除数量；向量库不可用时抛错，由调用方决定是否中止链路。
+        """
+        if not ids:
+            return 0
+        vector_db = self._get_vector_database(db, provider, vector_db_name)
+        if not vector_db:
+            raise ValueError(f"未找到向量数据库配置: {provider}/{vector_db_name}")
+        if not vector_db.enable:
+            raise ValueError(f"向量数据库 {provider}/{vector_db_name} 未启用")
+        config = self._parse_vector_db_parameters(vector_db.parameters)
+        strategy = VectorStoreStrategyFactory.get_strategy(vector_db.engine_type, config)
+        deleted = 0
+        for i in range(0, len(ids), batch_size):
+            deleted += int(strategy.delete_vectors(collection_name, [str(x) for x in ids[i:i + batch_size]]))
+        try:
+            strategy.flush(collection_name)
+        except Exception as flush_error:  # noqa: BLE001 - 删除语义已生效，flush 失败不回滚
+            self.logger.warning("[加工管道] 删除后刷新失败, 错误=%s", str(flush_error))
+        self.logger.info(
+            "[加工管道] 清理残留向量 collection=%s 删除=%d/%d",
+            collection_name, deleted, len(ids),
+        )
+        return deleted
 
     def _get_vector_database(
         self,

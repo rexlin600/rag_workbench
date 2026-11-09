@@ -10,17 +10,6 @@ from foundation.domains.ai_config.services.vector_database_crud_service import (
 
 
 
-@pytest.fixture(autouse=True)
-def _no_registry_lookup(monkeypatch):
-    """绑定校验的注册表查询打桩：mock session 上无法走真查询，
-    按「厂商未入册 → 不强制绑定」路径放行（校验本身有专项测试）。"""
-    import foundation.domains.ai_config.services.credential_binding as binding
-
-    async def _none(session, provider):
-        return None
-
-    monkeypatch.setattr(binding, "registry_profile_for", _none)
-
 @pytest.fixture
 def mock_session():
     session = AsyncMock()

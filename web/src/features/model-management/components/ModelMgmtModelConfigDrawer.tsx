@@ -1,17 +1,17 @@
 /**
  * 新建/编辑 · 模型配置抽屉（大模型 / 嵌入模型 / 重排序模型共用，按 kind 差异化字段）。
- * 表单按 1 基础配置（名称/厂商/模型/BaseURL/凭据/特性）→ 2 模型参数（选中厂商、模型后
- * 自动回填的上下文/价格/维度 + 默认参数）→ 3 其他 分区；
- * - CatalogPicker：厂商 → 目录模型联动，「手动输入…」仅自定义厂商可见；
- * - 选中目录模型自动回填上下文/最大输出/价格/能力/默认参数（编辑态按 provider+model_name
- *   匹配目录条目补齐行数据不含的价格）；「手动输入…」仅自定义厂商可见；
- * - 绑定凭据（R3 显式绑定）：候选 = 同厂商（别名组）+ 注册表能力匹配的 active 凭据
- *   （ModelMgmtCredentialSelect）；需鉴权厂商必选，本地/免鉴权可不绑；
+ * 表单按 1 基础配置（名称/厂商/模型名/BaseURL/凭据/特性）→ 2 模型参数（手动填写的
+ * 上下文/维度 + 默认参数）→ 3 其他 分区；
+ * - CatalogPicker：厂商下拉（厂商管理表）只自动带出展示名与 BaseURL；
+ * - 模型名称、上下文、维度、能力位、默认参数全部用户手动填写（厂商数据重构：
+ *   内置模型目录同步已下线，不再自动回填模型参数）；
+ * - 绑定凭据（R3 显式绑定）：候选 = 同厂商（别名组）active 凭据，绑定可选；
  * - 保存 = create 或 update（编辑态），成功后失效列表并 toast。
  */
 import type { ReactNode } from 'react'
-import { ChevronDown, Info, PlugZap } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { Database, Info, PlugZap, Settings2, SlidersHorizontal, type LucideIcon } from 'lucide-react'
+import { FormCard, Pill } from '@/components/form-kit'
+import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
@@ -23,7 +23,6 @@ import {
   useUpdateRerankConfig,
 } from '@/api/generated/model-management/model-management'
 import type {
-  CatalogModel,
   EmbeddingConfigCreateReq,
   EmbeddingConfigView,
   LLMConfigCreateReq,
@@ -31,19 +30,16 @@ import type {
   RerankConfigCreateReq,
   RerankConfigView,
 } from '@/api/generated/model'
-import { formatPricePerMillion } from '@/lib/format'
 import {
   EMBEDDING_PARAM_FIELDS,
   LLM_PARAM_FIELDS,
   RERANK_PARAM_FIELDS,
-  formatTokenCount,
-  matchCatalogModel,
 } from '../lib/catalog'
-import { CUSTOM_PROVIDER, MANUAL_MODEL, buildCatalogSnapshotCard, CatalogPicker, type CatalogPickerMode, type SnapshotCard } from './ModelMgmtCatalogPicker'
+import { refreshKbOptions } from '@/lib/kbCache'
+import { CUSTOM_PROVIDER, CatalogPicker, type CatalogPickerMode } from './ModelMgmtCatalogPicker'
 import { ModelMgmtCredentialSelect } from './ModelMgmtCredentialSelect'
 import { ModelMgmtDynamicParamsForm } from './ModelMgmtDynamicParamsForm'
 import { ModelMgmtDialog, ModelMgmtDrawer } from './ModelMgmtOverlay'
-import { ModelMgmtSnapshotDrawer } from './ModelMgmtSnapshotDrawer'
 
 export type ModelConfigKind = 'llm' | 'embedding' | 'rerank'
 
@@ -71,8 +67,6 @@ export interface ModelConfigInitial {
   credentialId: number | null
   contextMax: string
   maxOutput: string
-  inputPrice: string
-  outputPrice: string
   /** 嵌入模型支持维度（多选，恒按从大到小排序） */
   dimensions: number[]
   vision: boolean
@@ -88,16 +82,14 @@ interface Draft {
   name: string
   provider: string
   providerDisplayName: string
-  modelId: string
-  manualModelName: string
+  /** 模型名称（全部手动填写） */
+  modelName: string
   baseUrl: string
   /** R3 绑定的凭据 ID（null = 未绑定） */
   credentialId: number | null
   description: string
   contextMax: string
   maxOutput: string
-  inputPrice: string
-  outputPrice: string
   dimensions: number[]
   vision: boolean
   reasoning: boolean
@@ -113,16 +105,12 @@ function emptyDraft(): Draft {
     name: '',
     provider: 'openai',
     providerDisplayName: 'OpenAI',
-    // '' = 待选：待厂商目录加载后由 CatalogPicker 自动选中首个条目并回填
-    modelId: '',
-    manualModelName: '',
+    modelName: '',
     baseUrl: '',
     credentialId: null,
     description: '',
     contextMax: '',
     maxOutput: '',
-    inputPrice: '',
-    outputPrice: '',
     dimensions: [],
     vision: false,
     reasoning: false,
@@ -140,14 +128,11 @@ function initialToDraft(init: ModelConfigInitial): Draft {
     name: init.name,
     provider: init.provider || 'custom',
     providerDisplayName: init.providerDisplayName,
-    modelId: MANUAL_MODEL,
-    manualModelName: init.modelName,
+    modelName: init.modelName,
     baseUrl: init.baseUrl,
     credentialId: init.credentialId,
     contextMax: init.contextMax,
     maxOutput: init.maxOutput,
-    inputPrice: init.inputPrice,
-    outputPrice: init.outputPrice,
     dimensions: init.dimensions,
     vision: init.vision,
     reasoning: init.reasoning,
@@ -164,22 +149,12 @@ function numOrNull(raw: string): number | null {
   return Number.isFinite(n) ? n : null
 }
 
-function perMillionInputToPerToken(raw: string): number | null {
-  const n = numOrNull(raw)
-  return n === null ? null : n / 1_000_000
-}
-
-/** 抽屉分区容器（1 基础配置 → 2 模型参数 → 3 其他）。 */
-function FormSection({ index, title, hint, children }: { index: number; title: string; hint?: string; children: ReactNode }) {
+/** 抽屉分节卡（基础信息 → 模型参数 → 其他），统一走共享 FormCard。 */
+function FormSection({ icon, title, hint, defaultOpen, children }: { icon: LucideIcon; title: string; hint?: string; defaultOpen?: boolean; children: ReactNode }) {
   return (
-    <section className="mm-sec">
-      <div className="mm-sec-h">
-        <span className="mm-sec-i">{index}</span>
-        <span className="mm-sec-t">{title}</span>
-        {hint ? <span className="mm-sec-hint">{hint}</span> : null}
-      </div>
-      <div className="mm-sec-b">{children}</div>
-    </section>
+    <FormCard icon={icon} title={title} defaultOpen={defaultOpen} meta={hint ? <Pill>{hint}</Pill> : undefined}>
+      {children}
+    </FormCard>
   )
 }
 
@@ -189,9 +164,8 @@ function sortDimsDesc(dims: number[]): number[] {
 }
 
 /**
- * 嵌入模型维度多选（chip 点选）：目录条目带 dimensions 时全部候选平铺点选，
- * 手动/目录外以「+ 添加维度」补录；列表恒按从大到小排序，
- * 「· 默认」标注运行时默认维度（目录默认值，缺省为最大维度）。
+ * 嵌入模型维度多选（chip 点选）：已选维度平铺点选，「+ 添加维度」手动补录；
+ * 列表恒按从大到小排序，「· 默认」标注运行时默认维度（缺省为最大维度）。
  */
 function DimensionsPicker({
   value,
@@ -312,20 +286,18 @@ export function ModelMgmtModelConfigDrawer({
   onClose,
   kind,
   initial,
-  catalogModels = [],
 }: {
   open: boolean
   onClose: () => void
   kind: ModelConfigKind
   /** 编辑态预填（null = 新建） */
   initial: ModelConfigInitial | null
-  /** 目录条目（编辑态按 provider+model_name 匹配回填价格等行数据不含的字段） */
-  catalogModels?: CatalogModel[]
 }) {
   const editing = !!initial
   const [draft, setDraft] = useState<Draft>(emptyDraft)
-  const [snapshotOpen, setSnapshotOpen] = useState(false)
-  const [selectedCatalog, setSelectedCatalog] = useState<CatalogModel | undefined>(undefined)
+  /* 支持参数 · 原地添加：点击「+ 添加参数」在原位展开输入框（替代原生 prompt） */
+  const [paramAdding, setParamAdding] = useState(false)
+  const [paramInput, setParamInput] = useState('')
   const queryClient = useQueryClient()
 
   const createLlm = useCreateLlmConfig()
@@ -337,152 +309,32 @@ export function ModelMgmtModelConfigDrawer({
 
   useEffect(() => {
     if (!open) return
-    setOthersExpanded(false)
-    if (!initial) {
-      setDraft(emptyDraft())
-      setSelectedCatalog(undefined)
-      return
-    }
-    const d = initialToDraft(initial)
-    if (d.provider !== CUSTOM_PROVIDER) {
-      const matched = matchCatalogModel(catalogModels, initial.provider, initial.modelName)
-      if (matched) {
-        d.modelId = matched.id
-        // 行数据不含价格：目录快照回填（空缺才补，不覆盖已存值）
-        if (matched.cost?.input_per_1m != null) d.inputPrice = String(matched.cost.input_per_1m)
-        if (kind === 'llm' && matched.cost?.output_per_1m != null) d.outputPrice = String(matched.cost.output_per_1m)
-        if (!d.contextMax && matched.context_window != null) d.contextMax = String(matched.context_window)
-        if (kind === 'llm' && !d.maxOutput && matched.max_output_tokens != null) d.maxOutput = String(matched.max_output_tokens)
-        if (kind === 'embedding' && !d.dimensions.length) {
-          // 行数据已存维度优先；仅行数据无维度时按目录快照回填（单值目录回退单元素）
-          d.dimensions = sortDimsDesc(
-            matched.dimensions?.length ? matched.dimensions : matched.dimension != null ? [matched.dimension] : [],
-          )
-        }
-        setSelectedCatalog(matched)
-      } else {
-        // 目录外模型（如网关代理名）：保持手动口径，模型下拉以「（目录外）」兜底展示
-        d.modelId = MANUAL_MODEL
-        setSelectedCatalog(undefined)
-      }
-    } else {
-      setSelectedCatalog(undefined)
-    }
-    setDraft(d)
-  }, [open, initial, catalogModels, kind])
+    setDraft(initial ? initialToDraft(initial) : emptyDraft())
+    setParamAdding(false)
+    setParamInput('')
+  }, [open, initial])
 
   const patch = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }))
 
-  const isCustomProvider = draft.provider === CUSTOM_PROVIDER
-  const manual = draft.modelId === MANUAL_MODEL
-  const catalogModel = manual ? undefined : selectedCatalog
-
-  /* 「其他」分区：默认折叠；自定义/手动口径（目录外编辑）自动展开 */
-  const [othersExpanded, setOthersExpanded] = useState(false)
-  const othersOpen = manual || othersExpanded
-
-  /* 选中目录模型 → 回填上下文/最大输出/价格/能力/默认参数；目录快照信息卡同步展示 */
-  const onModelChange = (modelId: string, model: CatalogModel | undefined) => {
-    setSelectedCatalog(model)
-    if (modelId === MANUAL_MODEL) {
-      // 自定义手动录入 / 目录外编辑态：保留已输入的模型名
-      patch({ modelId })
+  /** 原地添加支持参数：回车确认（去重），Esc 或失焦取消 */
+  const closeParamInput = () => {
+    setParamAdding(false)
+    setParamInput('')
+  }
+  const submitParamInput = () => {
+    const t = paramInput.trim()
+    if (!t) return
+    if (draft.supportedParams.includes(t)) {
+      toast.error(`参数 ${t} 已存在`)
       return
     }
-    if (!model) {
-      // 厂商切换后的待选态：待该厂商目录加载后由 CatalogPicker 自动选中首个
-      patch({ modelId, manualModelName: '' })
-      return
-    }
-    const inputPer1m = model.cost?.input_per_1m != null ? String(model.cost.input_per_1m) : ''
-    const outputPer1m = model.cost?.output_per_1m != null ? String(model.cost.output_per_1m) : ''
-    if (kind === 'llm') {
-      patch({
-        modelId,
-        manualModelName: '',
-        contextMax: model.context_window != null ? String(model.context_window) : '',
-        maxOutput: model.max_output_tokens != null ? String(model.max_output_tokens) : '',
-        inputPrice: inputPer1m,
-        outputPrice: outputPer1m,
-        vision: !!model.supports_vision,
-        reasoning: !!model.supports_reasoning || !!model.reasoning,
-        json: false,
-        func: false,
-        params: { temperature: 0.7, top_p: 1, reasoning_effort: 'medium' },
-      })
-    } else if (kind === 'embedding') {
-      const dims = sortDimsDesc(
-        model.dimensions?.length ? model.dimensions : model.dimension != null ? [model.dimension] : [],
-      )
-      // 默认维度优先取目录默认值（含于所选时），否则为最大维度
-      const defaultDim = model.dimension != null && dims.includes(model.dimension) ? model.dimension : dims[0] ?? 1024
-      patch({
-        modelId,
-        manualModelName: '',
-        dimensions: dims,
-        contextMax: model.context_window != null ? String(model.context_window) : '',
-        inputPrice: inputPer1m,
-        params: { batch_size: 64, dimensions: defaultDim, encoding_format: 'float' },
-      })
-    } else {
-      patch({
-        modelId,
-        manualModelName: '',
-        inputPrice: inputPer1m,
-        params: { top_n: 50, return_documents: false },
-      })
-    }
+    patch({ supportedParams: [...draft.supportedParams, t] })
+    closeParamInput()
   }
 
-  /* 快照信息卡：目录优先，手动/自定义用抽屉值拼装 */
-  const snapshot: SnapshotCard = useMemo(() => {
-    if (catalogModel) return buildCatalogSnapshotCard(catalogModel, kind)
-    const perTok = (raw: string) => formatPricePerMillion(perMillionInputToPerToken(raw))
-    if (kind === 'llm') {
-      return {
-        modelKey: `${isCustomProvider ? 'custom' : draft.provider}/${draft.manualModelName || 'model'}`,
-        title: draft.manualModelName || '手动输入模型',
-        from: '手动录入（source=manual 口径，随本地配置存储）',
-        kvs: [
-          { k: '最大输入', v: formatTokenCount(numOrNull(draft.contextMax)) },
-          { k: '最大输出', v: formatTokenCount(numOrNull(draft.maxOutput)) },
-          { k: '输入价', v: perTok(draft.inputPrice) },
-          { k: '输出价', v: perTok(draft.outputPrice) },
-        ],
-        costNote: '价格按 /1M 输入（目录带出时随目录货币 $/¥；手动录入默认 $）',
-        capabilityFlags: { vision: draft.vision, reasoning: draft.reasoning, json: draft.json, func: draft.func },
-        params: draft.supportedParams,
-      }
-    }
-    if (kind === 'embedding') {
-      return {
-        modelKey: `${isCustomProvider ? 'custom' : draft.provider}/${draft.manualModelName || 'model'}`,
-        title: draft.manualModelName || '手动输入模型',
-        from: '手动录入（source=manual 口径，随本地配置存储）',
-        kvs: [
-          { k: '维度', v: draft.dimensions.length ? draft.dimensions.join(' / ') : '—' },
-          { k: '最大输入', v: formatTokenCount(numOrNull(draft.contextMax)) },
-          { k: '输入价', v: perTok(draft.inputPrice) },
-        ],
-        costNote: '价格按 /1M 输入（目录带出时随目录货币 $/¥；手动录入默认 $）',
-        params: ['dimensions', 'encoding_format'],
-      }
-    }
-    return {
-      modelKey: `${isCustomProvider ? 'custom' : draft.provider}/${draft.manualModelName || 'model'}`,
-      title: draft.manualModelName || '手动输入模型',
-      from: '手动录入（source=manual 口径，随本地配置存储）',
-      kvs: [
-        { k: '默认 top_n', v: draft.params.top_n != null ? String(draft.params.top_n) : '—' },
-        { k: '输入价（次序）', v: perTok(draft.inputPrice) },
-        { k: '最大输入', v: formatTokenCount(numOrNull(draft.contextMax)) },
-      ],
-      costNote: '价格按 /1M 输入（目录带出时随目录货币 $/¥；手动录入默认 $）',
-      params: ['top_n', 'return_documents'],
-    }
-  }, [catalogModel, kind, draft, isCustomProvider])
+  const isCustomProvider = draft.provider === CUSTOM_PROVIDER
 
-  const modelName = manual ? draft.manualModelName.trim() : draft.modelId
+  const modelName = draft.modelName.trim()
   const providerId = isCustomProvider ? 'custom' : draft.provider
 
   const saving =
@@ -503,7 +355,6 @@ export function ModelMgmtModelConfigDrawer({
       return
     }
     const displayName = draft.providerDisplayName || providerId
-    let savedId: number | null = null
     try {
       if (kind === 'llm') {
         const payload: LLMConfigCreateReq = {
@@ -527,11 +378,9 @@ export function ModelMgmtModelConfigDrawer({
           is_enabled: true,
         }
         if (editing && initial) {
-          const resp = await updateLlm.mutateAsync({ id: initial.id, data: payload })
-          savedId = resp.data.id ?? initial.id
+          await updateLlm.mutateAsync({ id: initial.id, data: payload })
         } else {
-          const resp = await createLlm.mutateAsync({ data: payload })
-          savedId = resp.data.id ?? null
+          await createLlm.mutateAsync({ data: payload })
         }
       } else if (kind === 'embedding') {
         const dims = sortDimsDesc(Array.from(new Set(draft.dimensions.filter((v) => Number.isFinite(v) && v > 0))))
@@ -549,11 +398,9 @@ export function ModelMgmtModelConfigDrawer({
           is_enabled: true,
         }
         if (editing && initial) {
-          const resp = await updateEmbedding.mutateAsync({ id: initial.id, data: payload })
-          savedId = resp.data.id ?? initial.id
+          await updateEmbedding.mutateAsync({ id: initial.id, data: payload })
         } else {
-          const resp = await createEmbedding.mutateAsync({ data: payload })
-          savedId = resp.data.id ?? null
+          await createEmbedding.mutateAsync({ data: payload })
         }
       } else {
         const payload: RerankConfigCreateReq = {
@@ -568,15 +415,14 @@ export function ModelMgmtModelConfigDrawer({
           is_enabled: true,
         }
         if (editing && initial) {
-          const resp = await updateRerank.mutateAsync({ id: initial.id, data: payload })
-          savedId = resp.data.id ?? initial.id
+          await updateRerank.mutateAsync({ id: initial.id, data: payload })
         } else {
-          const resp = await createRerank.mutateAsync({ data: payload })
-          savedId = resp.data.id ?? null
+          await createRerank.mutateAsync({ data: payload })
         }
       }
       await queryClient.invalidateQueries({ queryKey: [LIST_KEYS[kind]] })
-      toast.success(`${editing ? '已保存' : '已创建'}：${draft.name.trim()}`)
+      // 知识库设置下拉（嵌入/LLM/重排模型）读 config-options 聚合键，一并失效
+      refreshKbOptions(queryClient)
       onClose()
     } catch {
       /* 全局 onError 已 toast；此处仅保持抽屉打开供修正 */
@@ -591,6 +437,7 @@ export function ModelMgmtModelConfigDrawer({
         open={open}
         onClose={onClose}
         wide
+        cards
         title={`${editing ? '编辑' : '新建'}${KIND_TITLES[kind]}`}
         footer={
           <>
@@ -605,7 +452,7 @@ export function ModelMgmtModelConfigDrawer({
         }
       >
         {/* 1 基础信息：名称 / 厂商 / 模型 / BaseURL / 特性 */}
-        <FormSection index={1} title="基础信息" hint="名称 · 厂商 · 模型 · BaseURL · 特性">
+        <FormSection icon={Database} title="基础信息" hint="名称 · 厂商 · 模型 · BaseURL · 特性">
           <div className="field">
             <span className="label">
               配置名称 <span className="req">*</span>
@@ -623,29 +470,20 @@ export function ModelMgmtModelConfigDrawer({
             provider={draft.provider}
             onProviderChange={(provider, displayName) => patch({ provider, providerDisplayName: displayName })}
             onApiBaseChange={(apiBase) => patch({ baseUrl: apiBase })}
-            modelId={draft.modelId}
-            onModelChange={onModelChange}
-            manualModelName={draft.manualModelName}
-            onOpenFullSnapshot={() => setSnapshotOpen(true)}
           />
 
-          {/* 手动口径模型名：仅自定义厂商 / 目录外编辑态展示 */}
-          {manual ? (
-            <div className="field">
-              <span className="label">
-                model_name <span className="req">*</span>
-              </span>
-              <input
-                className="input mono"
-                placeholder={kind === 'llm' ? 'my-model-v1' : kind === 'embedding' ? 'bge-m3' : 'bge-reranker-v2-m3'}
-                value={draft.manualModelName}
-                onChange={(e) => patch({ manualModelName: e.target.value })}
-              />
-              <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-                model_key 将归一化为 <code>{`${providerId}/${draft.manualModelName || 'my-model-v1'}`}</code>
-              </div>
-            </div>
-          ) : null}
+          <div className="field">
+            <span className="label">
+              模型名称 <span className="req">*</span>
+            </span>
+            <input
+              className="input mono"
+              placeholder={kind === 'llm' ? '如 gpt-4o / qwen-plus / my-model-v1' : kind === 'embedding' ? '如 text-embedding-v4 / bge-m3' : '如 gte-rerank-v2'}
+              value={draft.modelName}
+              onChange={(e) => patch({ modelName: e.target.value })}
+            />
+            <span className="help">按厂商官方文档手动填写模型标识；model_key 归一化为 <code>{`${providerId}/${draft.modelName || 'model'}`}</code></span>
+          </div>
 
           <div className="field">
             <span className="label">Base URL</span>
@@ -686,17 +524,14 @@ export function ModelMgmtModelConfigDrawer({
                   工具调用
                 </label>
               </div>
-              <span className="help">选中目录模型后按目录快照自动勾选，可改</span>
+              <span className="help">按模型实际能力手动勾选</span>
             </div>
           ) : null}
         </FormSection>
 
-        {/* 2 模型参数：厂商/模型回填的元信息（同组一行）+ 默认参数 */}
-        <FormSection index={2} title="模型参数" hint="选中厂商、模型后自动回填，可改">
-          <div
-            className="form-grid"
-            style={{ gridTemplateColumns: `repeat(${kind === 'llm' ? 4 : kind === 'embedding' ? 2 : 2}, minmax(0, 1fr))`, marginBottom: 8 }}
-          >
+        {/* 2 模型参数：全部手动填写（按厂商官方文档），留空不影响运行 */}
+        <FormSection icon={SlidersHorizontal} title="模型参数" hint="手动填写，留空不影响运行">
+          <div className={kind === 'llm' ? 'form-grid c2' : 'form-grid c1'}>
             {kind === 'llm' ? (
               <>
                 <div>
@@ -733,37 +568,13 @@ export function ModelMgmtModelConfigDrawer({
                 />
               </div>
             ) : null}
-            <div>
-              <span className="label">输入价（$/1M）</span>
-              <input
-                className="input"
-                type="number"
-                step="0.01"
-                min={0}
-                value={draft.inputPrice}
-                onChange={(e) => patch({ inputPrice: e.target.value })}
-              />
-            </div>
-            {kind === 'llm' ? (
-              <div>
-                <span className="label">输出价（$/1M）</span>
-                <input
-                  className="input"
-                  type="number"
-                  step="0.01"
-                  min={0}
-                  value={draft.outputPrice}
-                  onChange={(e) => patch({ outputPrice: e.target.value })}
-                />
-              </div>
-            ) : null}
           </div>
           {kind === 'embedding' ? (
-            <div className="field" style={{ marginBottom: 12 }}>
+            <div className="field">
               <span className="label">维度</span>
               <DimensionsPicker
                 value={draft.dimensions}
-                suggestions={catalogModel?.dimensions ?? []}
+                suggestions={[]}
                 defaultDimension={
                   Number.isFinite(Number(draft.params.dimensions)) ? Number(draft.params.dimensions) : undefined
                 }
@@ -776,16 +587,12 @@ export function ModelMgmtModelConfigDrawer({
                 }}
               />
               <span className="help">
-                多选：点选目录支持的维度，可「+ 添加维度」自定义；维度按从大到小排序，「· 默认」为运行时建库使用的默认维度
+                手动添加模型支持的维度；维度按从大到小排序，「· 默认」为运行时建库使用的默认维度
               </span>
             </div>
           ) : null}
-          <div className="muted" style={{ fontSize: 12, marginBottom: 12 }}>
-            价格以 $ / 1M tokens 计；后端按 per-token 存储，提交时自动换算（$2.50/1M = $0.0000025/token）
-          </div>
-
           {kind === 'embedding' ? (
-            <div className="field" style={{ marginBottom: 12 }}>
+            <div className="field">
               <span className="label">归一化</span>
               <div className="row">
                 <input
@@ -813,86 +620,62 @@ export function ModelMgmtModelConfigDrawer({
           </div>
         </FormSection>
 
-        {/* 3 其他（凭据无需选择：运行时按厂商自动匹配，管理入口在「凭据库」页）；
-            默认折叠，仅自定义/手动口径（或手动展开）时展示 */}
-        <FormSection index={3} title="其他" hint="自定义模型的进阶字段 · 默认可跳过">
-          {othersOpen ? (
-            <>
-              {kind === 'llm' && manual ? (
-                <div className="field" style={{ marginBottom: 12 }}>
-                  <span className="label">支持参数</span>
-                  <div className="row wrap" style={{ gap: 6 }}>
-                    {draft.supportedParams.map((p) => (
-                      <span
-                        key={p}
-                        className="chip on"
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => patch({ supportedParams: draft.supportedParams.filter((x) => x !== p) })}
-                        onKeyDown={(e) => e.key === 'Enter' && patch({ supportedParams: draft.supportedParams.filter((x) => x !== p) })}
-                      >
-                        {p} ×
-                      </span>
-                    ))}
-                    <span
-                      className="chip"
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => {
-                        const n = window.prompt('参数名（对齐 supported_openai_params）：')
-                        const t = n?.trim()
-                        if (t && !draft.supportedParams.includes(t)) {
-                          patch({ supportedParams: [...draft.supportedParams, t] })
-                        }
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key !== 'Enter') return
-                        const n = window.prompt('参数名（对齐 supported_openai_params）：')
-                        const t = n?.trim()
-                        if (t && !draft.supportedParams.includes(t)) {
-                          patch({ supportedParams: [...draft.supportedParams, t] })
-                        }
-                      }}
-                    >
-                      + 添加参数
-                    </span>
-                  </div>
-                  <span className="help">输入参数名回车添加，对齐 supported_openai_params</span>
-                </div>
-              ) : null}
-              {kind === 'llm' && manual ? (
-                <div className="callout info" style={{ marginBottom: 12 }}>
-                  <Info className="ic" style={{ color: 'var(--info)' }} />
-                  <span>
-                    目录手工条目写入端点待后端契约提供；当前手动模型字段随本地配置保存，价格仅作展示参考（sync_model_catalog · source=manual）
+        {/* 3 其他（凭据无需选择：运行时按厂商自动匹配，管理入口在「凭据库」页）；默认折叠 */}
+        <FormSection icon={Settings2} title="其他" hint="进阶字段 · 默认可跳过" defaultOpen={false}>
+          {kind === 'llm' ? (
+            <div className="field">
+              <span className="label">支持参数</span>
+              <div className="row wrap" style={{ gap: 6 }}>
+                {draft.supportedParams.map((p) => (
+                  <span
+                    key={p}
+                    className="chip on"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => patch({ supportedParams: draft.supportedParams.filter((x) => x !== p) })}
+                    onKeyDown={(e) => e.key === 'Enter' && patch({ supportedParams: draft.supportedParams.filter((x) => x !== p) })}
+                  >
+                    {p} ×
                   </span>
-                </div>
-              ) : null}
-              <div className="callout info">
-                <Info className="ic" style={{ color: 'var(--info)' }} />
-                <span>目录数据仅为默认值来源快照，运行时以本地配置为准；上下文与价格留空不影响运行。</span>
+                ))}
+                {paramAdding ? (
+                  <input
+                    className="input mono"
+                    style={{ width: 180, height: 24, fontSize: 12, borderRadius: 999 }}
+                    autoFocus
+                    aria-label="新增支持参数名"
+                    placeholder="参数名，如 response_format"
+                    /* 在场标记：抽屉层（Radix 捕获段守卫）据此截停 Esc，只取消本输入框而不关抽屉 */
+                    data-inline-escape=""
+                    value={paramInput}
+                    onChange={(e) => setParamInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') submitParamInput()
+                      else if (e.key === 'Escape') closeParamInput()
+                    }}
+                    onBlur={closeParamInput}
+                  />
+                ) : (
+                  <span
+                    className="chip"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setParamAdding(true)}
+                    onKeyDown={(e) => e.key === 'Enter' && setParamAdding(true)}
+                  >
+                    + 添加参数
+                  </span>
+                )}
               </div>
-            </>
-          ) : (
-            <button type="button" className="btn ghost sm" onClick={() => setOthersExpanded(true)}>
-              <ChevronDown className="ic ic-sm" />
-              展开其他设置
-            </button>
-          )}
+              <span className="help">输入参数名回车添加，对齐 supported_openai_params</span>
+            </div>
+          ) : null}
+          <div className="note tip">
+            <Info aria-hidden />
+            上下文、维度、能力位等参数按厂商官方文档手动填写，运行时以本配置为准；留空不影响运行。
+          </div>
         </FormSection>
       </ModelMgmtDrawer>
-
-      <ModelMgmtSnapshotDrawer
-        open={snapshotOpen}
-        onClose={() => setSnapshotOpen(false)}
-        mode={kind}
-        modelKey={catalogModel?.model_key}
-        fallback={snapshot}
-        onRefill={() => {
-          if (catalogModel) onModelChange(catalogModel.id, catalogModel)
-          toast.success(`已按 ${snapshot.title} 快照回填默认参数`)
-        }}
-      />
     </>
   )
 }
@@ -909,8 +692,6 @@ export function llmRowToInitial(row: LLMConfigView): ModelConfigInitial {
     credentialId: row.credential_id ?? null,
     contextMax: row.max_input_tokens != null ? String(row.max_input_tokens) : row.context_window != null ? String(row.context_window) : '',
     maxOutput: row.max_output_tokens != null ? String(row.max_output_tokens) : '',
-    inputPrice: '',
-    outputPrice: '',
     dimensions: [],
     vision: !!row.supports_vision,
     reasoning: !!row.supports_reasoning,
@@ -936,8 +717,6 @@ export function embeddingRowToInitial(row: EmbeddingConfigView): ModelConfigInit
     credentialId: row.credential_id ?? null,
     contextMax: row.max_input_length != null ? String(row.max_input_length) : '',
     maxOutput: '',
-    inputPrice: '',
-    outputPrice: '',
     dimensions: dims,
     vision: false,
     reasoning: false,
@@ -965,8 +744,6 @@ export function rerankRowToInitial(row: RerankConfigView): ModelConfigInitial {
     credentialId: row.credential_id ?? null,
     contextMax: '',
     maxOutput: '',
-    inputPrice: '',
-    outputPrice: '',
     dimensions: [],
     vision: false,
     reasoning: false,

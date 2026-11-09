@@ -5,7 +5,8 @@
  * - 内置引擎行（is_builtin）：本地代码解析能力，只读详情（解析方式 + 支持格式），
  *   启停在列表行内。
  */
-import { Info, PlugZap } from 'lucide-react'
+import { Cpu, FileCheck, Info, Link2, PlugZap } from 'lucide-react'
+import { FormCard, Kv, Pill } from '@/components/form-kit'
 import { useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -20,6 +21,7 @@ import type { ParsingEngineView } from '@/api/generated/model'
 import { ModelMgmtConnBadge } from '@/features/model-management/components/ModelMgmtPills'
 import { ModelMgmtDrawer } from '@/features/model-management/components/ModelMgmtOverlay'
 import { ProviderIconSelect } from '@/features/model-management/components/ModelMgmtProviderIcon'
+import { refreshKbOptions } from '@/lib/kbCache'
 
 interface ConnField {
   name: string
@@ -177,7 +179,6 @@ export function ParsingEngineDrawer({
       const result = resp.data
       if (result.ok) {
         setTestState('ok')
-        toast.success(`连接测试通过${result.latency_ms != null ? ` · 延迟 ${result.latency_ms}ms` : ''}`)
       } else {
         setTestState('err')
         toast.error(`连接测试失败：${result.message}`)
@@ -217,7 +218,8 @@ export function ParsingEngineDrawer({
         await create.mutateAsync({ data: payload })
       }
       await queryClient.invalidateQueries({ queryKey: ['/api/v1/parsing-engines'] })
-      toast.success(`${editing ? '已保存' : '已注册'}：${name.trim()}`)
+      // 知识库设置的解析引擎下拉读 config-options 聚合键，一并失效
+      refreshKbOptions(queryClient)
       onClose()
     } catch {
       /* 全局 onError 已 toast */
@@ -230,44 +232,52 @@ export function ParsingEngineDrawer({
       .map((f) => String((f as Record<string, unknown>).extension ?? ''))
       .filter(Boolean)
     return (
-      <ModelMgmtDrawer open={open} onClose={onClose} wide title={`内置解析方式 · ${editing.display_name ?? editing.engine_name}`}>
-        <div className="field">
-          <span className="label">解析方式标识</span>
-          <div className="mono" style={{ fontSize: 13 }}>{editing.engine_name}</div>
-        </div>
-        <div className="field">
-          <span className="label">支持格式</span>
-          <div className="row wrap" style={{ gap: 6 }}>
-            {formats.length ? (
-              formats.map((ext) => (
-                <span key={ext} className="pill mono">.{ext}</span>
-              ))
-            ) : (
-              <span className="muted">—</span>
-            )}
+      <ModelMgmtDrawer open={open} onClose={onClose} wide cards title={`内置解析方式 · ${editing.display_name ?? editing.engine_name}`}>
+        <FormCard icon={Cpu} title="内置解析方式" collapsible={false} meta={<Pill tone={editing.enabled === false ? 'muted' : 'good'}>{editing.enabled === false ? '已停用' : '启用中'}</Pill>}>
+          <Kv
+            rows={[
+              ['解析方式标识', <span key="id" className="mono">{editing.engine_name}</span>],
+              ['状态', editing.enabled === false ? '已停用（停用后不可被新解析任务选择）' : '启用中'],
+              ['来源', 'loader 注册表同步（本地代码解析能力，随服务注册）'],
+            ]}
+          />
+          <div style={{ marginTop: 8 }}>
+            <span className="label">支持格式 <span className="fpill">{formats.length} 种</span></span>
+            <div className="row wrap" style={{ gap: 6, marginTop: 4 }}>
+              {formats.length ? (
+                formats.map((ext) => (
+                  <span key={ext} className="pill mono">.{ext}</span>
+                ))
+              ) : (
+                <span className="muted">—</span>
+              )}
+            </div>
           </div>
-          <span className="help">内置引擎为本地代码解析能力，随服务注册；格式清单由 loader 注册表同步</span>
-        </div>
-        {editing.description ? (
-          <div className="callout info" style={{ padding: '8px 12px', fontSize: '12.5px' }}>{editing.description}</div>
-        ) : null}
-        <div className="field">
-          <span className="label">状态</span>
-          <span className="help">{editing.enabled === false ? '已停用（停用后不可被新解析任务选择）' : '启用中'}</span>
-        </div>
-        <div className="callout info" style={{ padding: '8px 12px', fontSize: '12.5px' }}>
-          <Info className="ic" style={{ color: 'var(--info)' }} />
-          <span>内置引擎不可删除与改名；如需更换解析方式可在知识库加工配置中选择其他启用的引擎。</span>
-        </div>
+          {editing.description ? (
+            <div className="callout info" style={{ marginTop: 8 }}>{editing.description}</div>
+          ) : null}
+          <div className="note tip" style={{ marginTop: 8 }}>
+            <Info aria-hidden />
+            内置引擎不可删除与改名；如需更换解析方式可在知识库加工配置中选择其他启用的引擎。
+          </div>
+        </FormCard>
       </ModelMgmtDrawer>
     )
   }
+
+  /* v2：实时校验 → 页脚待完善 chips */
+  const errors: string[] = []
+  if (!name.trim()) errors.push('请填写实例名称')
+  if (!type) errors.push('请选择引擎类型')
+  if (!baseUrl.trim()) errors.push('请填写服务地址（base_url）')
 
   return (
     <ModelMgmtDrawer
       open={open}
       onClose={onClose}
-      wide
+      width="w-[min(660px,94vw)] sm:max-w-[min(660px,94vw)]"
+      cards
+      alerts={errors}
       title={editing ? `编辑解析引擎 · ${editing.engine_name}` : '注册解析引擎（远程服务）'}
       footer={
         <>
@@ -277,94 +287,95 @@ export function ParsingEngineDrawer({
           <button
             type="button"
             className="btn primary"
-            disabled={create.isPending || update.isPending}
+            disabled={Boolean(errors.length) || create.isPending || update.isPending}
             onClick={() => void save()}
           >
             保存
           </button>
-          <button type="button" className="btn primary" disabled={!type} onClick={() => void runTest()}>
-            <PlugZap className="ic ic-sm" />
-            测试连接
-          </button>
         </>
       }
     >
-      <div className="field">
-        <span className="label">
-          实例名称 <span className="req">*</span>
-        </span>
-        <input
-          className="input"
-          title="同一引擎类型下实例名唯一（可注册多套部署）"
-          placeholder="如：MinerU 自建部署"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-      </div>
-      <div className="field" title={activeType?.description}>
-        <span className="label">引擎类型</span>
-        <ProviderIconSelect
-          ariaLabel="解析引擎类型"
-          disabled={!!editing}
-          value={type}
-          onValueChange={setType}
-          placeholder="选择类型…"
-          options={remoteTypes.map((t) => ({ value: t.type, label: t.display_name || t.type }))}
-        />
-      </div>
-      {activeType && activeType.runtime_ready === false ? (
-        <div className="callout info" style={{ padding: '6px 10px', fontSize: 12.5 }}>
-          该引擎的解析执行接线尚未接入：可先注册并测试可达性，接入后即可在加工管线中选择。
-        </div>
-      ) : null}
-      <div className="field">
-        <span className="label">
-          服务地址 <span className="req">*</span>
-        </span>
-        <input
-          className="input mono"
-          placeholder="http://127.0.0.1:18888"
-          value={baseUrl}
-          onChange={(e) => setBaseUrl(e.target.value)}
-        />
-      </div>
-
-      {connFields.length ? (
-        <div className="form-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
-          {connFields.map((f) => (
-            <div className="field" key={f.name} title={f.help}>
-              <span className="label">
-                {f.label} {f.required ? <span className="req">*</span> : null}
-              </span>
-              <input
-                className={`input${f.type === 'number' ? ' num' : ' mono'}`}
-                type={f.type === 'number' ? 'number' : 'text'}
-                placeholder={f.def || f.name}
-                value={conn[f.name] ?? ''}
-                onChange={(e) => setConn((c) => ({ ...c, [f.name]: e.target.value }))}
-              />
-            </div>
-          ))}
-        </div>
-      ) : null}
-
-      <CredentialField value={credentialId} onChange={setCredentialId} />
-
-      {activeType?.supported_formats?.length ? (
-        <div className="field">
-          <span className="label">声明支持格式</span>
-          <div className="row wrap" style={{ gap: 6 }}>
-            {activeType.supported_formats.map((f, i) => (
-              <span key={i} className="pill mono">
-                .{String(f.extension ?? '')}
-              </span>
-            ))}
+      <FormCard icon={Cpu} title="基础信息">
+        <div className="form-grid c2">
+          <div className="field">
+            <span className="label">
+              实例名称 <span className="req">*</span>
+            </span>
+            <input
+              className="input"
+              title="同一引擎类型下实例名唯一（可注册多套部署）"
+              placeholder="如：MinerU 自建部署"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </div>
+          <div className="field" title={activeType?.description}>
+            <span className="label">引擎类型</span>
+            <ProviderIconSelect
+              ariaLabel="解析引擎类型"
+              disabled={!!editing}
+              value={type}
+              onValueChange={setType}
+              placeholder="选择类型…"
+              options={remoteTypes.map((t) => ({ value: t.type, label: t.display_name || t.type }))}
+            />
           </div>
         </div>
-      ) : null}
+        {activeType && activeType.runtime_ready === false ? (
+          <div className="callout info" style={{ marginTop: 8 }}>
+            该引擎的解析执行接线尚未接入：可先注册并测试可达性，接入后即可在加工管线中选择。
+          </div>
+        ) : null}
+      </FormCard>
 
-      <div className="field">
-        <span className="label">连接测试</span>
+      <FormCard icon={Link2} title="服务接入" meta={activeType?.supported_formats?.length ? <Pill>{activeType.supported_formats.length} 种格式</Pill> : undefined}>
+        <div className="field">
+          <span className="label">
+            服务地址 <span className="req">*</span>
+          </span>
+          <input
+            className="input mono"
+            placeholder="http://127.0.0.1:18888"
+            value={baseUrl}
+            onChange={(e) => setBaseUrl(e.target.value)}
+          />
+        </div>
+        {connFields.length ? (
+          <div className="form-grid c2" style={{ marginTop: 8 }}>
+            {connFields.map((f) => (
+              <div className="field" key={f.name} title={f.help}>
+                <span className="label">
+                  {f.label} {f.required ? <span className="req">*</span> : null}
+                </span>
+                <input
+                  className={`input${f.type === 'number' ? ' num' : ' mono'}`}
+                  type={f.type === 'number' ? 'number' : 'text'}
+                  placeholder={f.def || f.name}
+                  value={conn[f.name] ?? ''}
+                  onChange={(e) => setConn((c) => ({ ...c, [f.name]: e.target.value }))}
+                />
+              </div>
+            ))}
+          </div>
+        ) : null}
+        <CredentialField value={credentialId} onChange={setCredentialId} />
+        {activeType?.supported_formats?.length ? (
+          <div className="field">
+            <span className="label">
+              <FileCheck className="fld-ic" aria-hidden />声明支持格式
+            </span>
+            <div className="row wrap" style={{ gap: 6 }}>
+              {activeType.supported_formats.map((f, i) => (
+                <span key={i} className="pill mono">
+                  .{String(f.extension ?? '')}
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </FormCard>
+
+      <FormCard icon={PlugZap} title="连接测试" collapsible={false}>
         <div className="row">
           <button
             type="button"
@@ -377,7 +388,7 @@ export function ParsingEngineDrawer({
           </button>
           <ModelMgmtConnBadge status={testState} />
         </div>
-      </div>
+      </FormCard>
     </ModelMgmtDrawer>
   )
 }

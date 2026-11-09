@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react'
+import { useCallback } from 'react'
 
 /** SSE 五事件（J1 冻结口径：progress* → delta* → usage? → done | error）。 */
 export interface SseHandlers {
@@ -17,17 +17,11 @@ export interface UseSseOptions extends SseHandlers {
 /**
  * 问答流式请求（方案 A §5）：
  * - fetch + eventsource-parser 手工解析（POST + Accept: text/event-stream）
- * - AbortController 停止；页面隐藏不自动断开（由调用方决定）
+ * - 停止由调用方经 signal 控制（每次调用自带 AbortController 即可）：并发多流安全，
+ *   供「生成中切换会话、后台继续生成」按会话各自停止；页面隐藏不自动断开（由调用方决定）
  * - 事件名严格 progress/delta/usage/done/error；忽略注释帧（心跳）
  */
 export function useSSE() {
-  const abortRef = useRef<AbortController | null>(null)
-
-  const stop = useCallback(() => {
-    abortRef.current?.abort()
-    abortRef.current = null
-  }, [])
-
   const stream = useCallback(
     async (
       url: string,
@@ -36,7 +30,6 @@ export function useSSE() {
       signal?: AbortSignal,
     ): Promise<void> => {
       const controller = new AbortController()
-      abortRef.current = controller
       if (signal) {
         signal.addEventListener('abort', () => controller.abort(), { once: true })
       }
@@ -133,12 +126,10 @@ export function useSSE() {
         if ((err as Error).name !== 'AbortError') {
           handlers.onError?.({ code: 'stream_interrupted', message: '流式连接中断' })
         }
-      } finally {
-        abortRef.current = null
       }
     },
     [],
   )
 
-  return { stream, stop }
+  return { stream }
 }

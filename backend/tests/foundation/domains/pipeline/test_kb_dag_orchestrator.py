@@ -185,14 +185,14 @@ def _stub_chain(monkeypatch, tmp_path, *, fail_stage: str | None = None):
     def _materialize(self, attempt, file_ext=""):
         return str(source)
 
-    def _parse(self, local_path, loader_id, effective, file_ext=""):
+    def _parse(self, attempt_id, local_path, loader_id, effective, file_ext=""):
         if fail_stage == "parse":
             raise RuntimeError("parse boom")
         out = tmp_path / "loaded_abc.jsonl"
         out.write_text("{}")
         return str(out), "doc42"
 
-    def _chunk(self, file_id, strategy, params):
+    def _chunk(self, attempt_id, file_id, strategy, params):
         if fail_stage == "chunk":
             raise RuntimeError("chunk boom")
         out = tmp_path / f"{file_id}_chunked.jsonl"
@@ -200,14 +200,14 @@ def _stub_chain(monkeypatch, tmp_path, *, fail_stage: str | None = None):
         return {"success": True, "file_path": str(out),
                 "metadata": {"chunk": {"total": 7}}}
 
-    def _embed(self, chunk_id, binding, resources):
+    def _embed(self, attempt_id, chunk_id, binding, resources):
         if fail_stage == "embed":
             raise RuntimeError("embed boom")
         out = tmp_path / f"{chunk_id}_embedded.jsonl"
         out.write_text("{}")
         return str(out)
 
-    def _store(self, embedded_path, collection, binding):
+    def _store(self, attempt_id, embedded_path, collection, binding):
         if fail_stage == "vector_index":
             raise RuntimeError("store boom")
         return 7
@@ -285,6 +285,12 @@ def test_main_chain_failure_fails_attempt(session, monkeypatch, tmp_path):
         "document_total": 1, "document_queryable": 0, "document_failed": 1,
     }
 
+    # 失败原因冻结进 trace：失败阶段带具体异常消息，排队中阶段标注跳过原因
+    trace_items = {item["stage"]: item for item in (attempt.trace or [])}
+    assert "chunk boom" in trace_items["chunk"]["message"]
+    assert trace_items["embed"]["message"] == "前置阶段失败，已跳过"
+    assert "message" not in trace_items["parse"]
+
 
 def test_fencing_rejects_cancelled_attempt(session, monkeypatch, tmp_path):
     env = _seed_full_attempt(session)
@@ -333,3 +339,308 @@ def test_record_stage_progress_updates_trace(session):
     attempt = session.get(DocumentProcessingAttempt, env["attempt"].id)
     item = next(i for i in attempt.trace if i["stage"] == "graph_extract")
     assert item["progress"] == 100.0  # 越界钳制
+
+
+def _stage_progress(session: Session, attempt_id: int, stage: str):
+    attempt = session.get(DocumentProcessingAttempt, attempt_id)
+    return next(i for i in (attempt.trace or []) if i["stage"] == stage).get("progress")
+
+
+def test_stage_progress_written_to_trace(session, monkeypatch):
+    """主链三阶段把实时进度回写 trace（此前运行中恒为初值 0%，前端卡 0%）。"""
+    import foundation.domains.pipeline.services.chunk_pipeline_service as chunk_mod
+    import foundation.domains.pipeline.services.embed_pipeline_service as embed_mod
+    import foundation.domains.pipeline.services.vector_store_pipeline_service as vs_mod
+
+    def fake_chunk_document(self, **kwargs):
+        cb = kwargs["progress_callback"]
+        for v in (5, 40, 41, 100):
+            cb(v, "")
+        return {"success": True, "file_path": "c.jsonl", "metadata": {"chunk": {"total": 1}}}
+
+    def fake_embed_stream(self, **kwargs):
+        yield {"type": "started", "total": 4}
+        yield {"type": "preprocessing", "current": 2, "total": 4}  # → 5%
+        yield {"type": "batch", "current": 2, "total": 4}          # → 10 + 45 = 55%
+        yield {"type": "batch", "current": 4, "total": 4}          # → 100%
+        yield {"type": "done", "data": {"file_path": "e.jsonl"}}
+
+    def fake_store_stream(self, **kwargs):
+        yield {"type": "started", "current": 0, "total_count": 4}
+        yield {"type": "batch", "batch_index": 1, "stored_count": 2, "total_count": 4}  # → 50%
+        yield {"type": "batch", "batch_index": 2, "stored_count": 4, "total_count": 4}  # → 100%
+        yield {"type": "done", "stored_count": 4}
+
+    monkeypatch.setattr(chunk_mod.ChunkDocumentService, "chunk_document", fake_chunk_document)
+    monkeypatch.setattr(embed_mod.EmbeddingDocumentService, "embed_document_stream", fake_embed_stream)
+    monkeypatch.setattr(vs_mod.VectorStoreService, "store_vectors_stream", fake_store_stream)
+
+    env = _seed_full_attempt(session)
+    attempt_id = env["attempt"].id
+    orch = KBDagOrchestrator(session, env["manager"])
+
+    assert orch._run_chunk(attempt_id, "fid", "simple", {})["success"] is True
+    assert _stage_progress(session, attempt_id, "chunk") == 100
+
+    orch._run_embed(attempt_id, "cid", {"provider": "Alibaba", "model_name": "text-embedding-v4"}, {})
+    assert _stage_progress(session, attempt_id, "embed") == 100
+
+    assert orch._run_vector_index(
+        attempt_id, "e.jsonl",
+        {"provider": "Zilliz", "vector_db_name": "milvus-prod", "physical_name": "kb_1_r1_primary"},
+        {"dimension": 1024},
+    ) == 4
+    assert _stage_progress(session, attempt_id, "vector_index") == 100
+
+
+def test_report_progress_throttles_same_integer_percent(session):
+    """整数百分位不变不重写 trace；终值 100 例外；越界钳制。"""
+    env = _seed_full_attempt(session)
+    attempt_id = env["attempt"].id
+    orch = KBDagOrchestrator(session, env["manager"])
+
+    orch._report_progress(attempt_id, "embed", 0.4)
+    assert _stage_progress(session, attempt_id, "embed") == 0.4
+    orch._report_progress(attempt_id, "embed", 0.9)  # 同整数位 → 去重不写
+    assert _stage_progress(session, attempt_id, "embed") == 0.4
+    orch._report_progress(attempt_id, "embed", 1.0)
+    assert _stage_progress(session, attempt_id, "embed") == 1.0
+    orch._report_progress(attempt_id, "embed", 150)
+    assert _stage_progress(session, attempt_id, "embed") == 100.0
+
+
+def test_parse_progress_written_to_trace(session, monkeypatch):
+    """解析阶段进度透传 trace（load 服务 5→92% 阶梯经回调折返 yield）。"""
+    import json as _json
+
+    import foundation.domains.pipeline.services.load_pipeline_service as load_mod
+
+    async def fake_load_stream(self, **kwargs):
+        progress_callback = kwargs["progress_callback"]
+        file_path = kwargs["file_path"]
+        for v in (5, 50, 92):
+            yield progress_callback(v, "")
+        yield _json.dumps({"type": "done", "file_path": file_path, "metadata": {"doc_id": "doc42"}})
+
+    monkeypatch.setattr(load_mod.LoadDocumentService, "load_document_stream", fake_load_stream)
+
+    env = _seed_full_attempt(session)
+    attempt_id = env["attempt"].id
+    orch = KBDagOrchestrator(session, env["manager"])
+
+    loaded_path, doc_id = orch._run_parse(attempt_id, "/tmp/x.txt", "simple", {})
+    assert doc_id == "doc42"
+    assert _stage_progress(session, attempt_id, "parse") == 92
+
+
+def test_rate_limited_note_written_and_cleared(session, monkeypatch):
+    """嵌入限流暂停写 trace note；恢复后下一批次事件清除（不残留过期提示）。"""
+    import foundation.domains.pipeline.services.embed_pipeline_service as embed_mod
+
+    def fake_embed_stream(self, **kwargs):
+        yield {"type": "started", "total": 4}
+        yield {"type": "preprocessing", "current": 4, "total": 4}
+        yield {"type": "rate_limited", "wait_seconds": 61.5, "batch": 93, "reason": "tpm"}
+        yield {"type": "batch", "current": 4, "total": 4}
+        yield {"type": "done", "data": {"file_path": "e.jsonl"}}
+
+    monkeypatch.setattr(embed_mod.EmbeddingDocumentService, "embed_document_stream", fake_embed_stream)
+
+    env = _seed_full_attempt(session)
+    attempt_id = env["attempt"].id
+    orch = KBDagOrchestrator(session, env["manager"])
+
+    def _note():
+        attempt = session.get(DocumentProcessingAttempt, attempt_id)
+        return next(i for i in (attempt.trace or []) if i["stage"] == "embed").get("note")
+
+    orch._run_embed(attempt_id, "cid", {"provider": "Alibaba", "model_name": "text-embedding-v4"}, {})
+    assert _note() is None  # 恢复后已清除
+
+    def fake_embed_stream_limited(self, **kwargs):
+        yield {"type": "started", "total": 4}
+        yield {"type": "rate_limited", "wait_seconds": 61.5, "batch": 93, "reason": "tpm"}
+        yield {"type": "done", "data": {"file_path": "e.jsonl"}}
+
+    monkeypatch.setattr(
+        embed_mod.EmbeddingDocumentService, "embed_document_stream", fake_embed_stream_limited
+    )
+    orch2 = KBDagOrchestrator(session, env["manager"])
+    orch2._run_embed(attempt_id, "cid", {"provider": "Alibaba", "model_name": "text-embedding-v4"}, {})
+    note = _note()
+    assert note is not None and "62s" in note and "批次 93" in note and "tpm" in note
+
+
+def test_run_kb_dag_publishes_done_on_success(session, monkeypatch):
+    """kb_dag 正常结束必须 publish done，否则 _run_job 误记 error 终态。"""
+    from types import SimpleNamespace
+
+    from foundation.domains.pipeline.services import pipeline_job_runners as runners_mod
+
+    published: list[dict] = []
+
+    class _Mgr:
+        def publish(self, job_id, event):
+            published.append(event)
+
+    monkeypatch.setattr(runners_mod, "get_sync_db", lambda: session)
+    monkeypatch.setattr(
+        "foundation.domains.pipeline.services.kb_dag_orchestrator.KBDagOrchestrator.run",
+        lambda self, attempt_id, fencing_token="": None,
+    )
+
+    job = SimpleNamespace(
+        id="job-1", job_type="kb_dag", params={"attempt_id": 1, "fencing_token": "t"}
+    )
+    runners_mod._run_kb_dag(_Mgr(), job)
+    assert {"type": "done"} in published
+
+
+def test_run_kb_task_publishes_done_on_success(monkeypatch):
+    """kb_task（storage_migration）正常结束必须 publish done。"""
+    from types import SimpleNamespace
+
+    import foundation.infra.database as db_mod
+    from foundation.domains.pipeline.services import pipeline_job_runners as runners_mod
+
+    published: list[dict] = []
+
+    class _Mgr:
+        def publish(self, job_id, event):
+            published.append(event)
+
+    monkeypatch.setattr(db_mod, "run_with_isolated_engine", lambda fn, *a, **k: None)
+    job = SimpleNamespace(
+        id="job-2",
+        job_type="kb_task",
+        params={"task_type": "storage_migration", "migration_id": 1},
+    )
+    runners_mod._run_kb_task(_Mgr(), job)
+    assert {"type": "done"} in published
+
+
+def _write_jsonl(path, metadata, items):
+    import json
+
+    lines = [json.dumps({"type": "metadata", **metadata}, ensure_ascii=False)]
+    lines += [json.dumps({"type": "document", **item}, ensure_ascii=False) for item in items]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _mark_resumed(session, attempt, tmp_path):
+    """把 trace 改成 retry_from_stage('embed') 之后的形态并落盘产物文件。
+
+    parse/chunk succeeded+resumed（产物在 tmp_path）；embed 排队并携带
+    stale_artifacts（旧嵌入产物，含已写入的残留向量 ID）。
+    """
+    loaded = tmp_path / "loaded.jsonl"
+    _write_jsonl(loaded, {"doc_id": "doc42"}, [])
+    chunked = tmp_path / "chunked.jsonl"
+    _write_jsonl(chunked, {"id": "chunkmeta1", "chunk": {"total": 7}}, [])
+    old_embedded = tmp_path / "old_embedded.jsonl"
+    _write_jsonl(old_embedded, {"embedding": {"total": 2}}, [{"id": "old_1"}, {"id": "old_2"}])
+
+    trace = [dict(i) for i in (attempt.trace or [])]
+    by = {i["stage"]: i for i in trace}
+    for stage, path, extra in (
+        ("parse", str(loaded), {"loader": "text_loader"}),
+        ("chunk", str(chunked), {"item_count": 7, "strategy": "simple"}),
+    ):
+        by[stage].update({
+            "status": "succeeded", "progress": 100, "resumed": True,
+            "artifacts": [{
+                "artifact_type": f"{stage}_output", "storage_uri": path,
+                "metadata": {"file_path": path, **extra},
+            }],
+        })
+    by["embed"]["stale_artifacts"] = [{
+        "artifact_type": "embed_output", "storage_uri": str(old_embedded),
+        "metadata": {"file_path": str(old_embedded)},
+    }]
+    attempt.trace = trace
+    session.commit()
+    return old_embedded
+
+
+def test_resume_from_embed_reuses_parse_and_chunk(session, monkeypatch, tmp_path):
+    """retry-from-embed：parse/chunk 沿用产物不再执行；embed/vector_index 重跑；
+    vector_index 前按旧嵌入产物 ID 清理残留向量；重跑后旧产物文件回收。"""
+    import foundation.domains.pipeline.services.chunk_pipeline_service as chunk_mod
+    import foundation.domains.pipeline.services.embed_pipeline_service as embed_mod
+    import foundation.domains.pipeline.services.vector_store_pipeline_service as vs_mod
+
+    env = _seed_full_attempt(session)
+    attempt = env["attempt"]
+    old_embedded = _mark_resumed(session, attempt, tmp_path)
+
+    calls = {"chunk": 0, "embed": 0, "purge_ids": None}
+
+    def _no_chunk(self, **kwargs):
+        calls["chunk"] += 1
+        raise AssertionError("parse/chunk 应沿用产物，不应重跑切块")
+
+    def _fake_embed_stream(self, **kwargs):
+        calls["embed"] += 1
+        # source_id 必须来自沿用的切块产物 metadata.id
+        assert kwargs["source_id"] == "chunkmeta1"
+        out = tmp_path / "new_embedded.jsonl"
+        _write_jsonl(out, {"embedding": {"total": 1}}, [{"id": "new_1"}])
+        yield {"type": "started", "total": 1}
+        yield {"type": "batch", "current": 1, "total": 1}
+        yield {"type": "done", "data": {"file_path": str(out)}}
+
+    def _fake_read_ids(self, file_path):
+        if "old_embedded" in str(file_path):
+            return ["old_1", "old_2"]
+        return ["new_1"]
+
+    def _fake_delete(self, provider, vector_db_name, collection_name, ids, db=None, batch_size=500):
+        calls["purge_ids"] = list(ids)
+        return len(ids)
+
+    def _fake_store(self, attempt_id, embedded_path, collection, binding):
+        return 7
+
+    monkeypatch.setattr(chunk_mod.ChunkDocumentService, "chunk_document", _no_chunk)
+    monkeypatch.setattr(embed_mod.EmbeddingDocumentService, "embed_document_stream", _fake_embed_stream)
+    monkeypatch.setattr(vs_mod.VectorStoreService, "read_vector_ids", _fake_read_ids)
+    monkeypatch.setattr(vs_mod.VectorStoreService, "delete_vectors_batch", _fake_delete)
+    monkeypatch.setattr(KBDagOrchestrator, "_run_vector_index", _fake_store)
+
+    KBDagOrchestrator(session, env["manager"]).run(attempt.id, env["fencing"])
+
+    fresh = session.get(DocumentProcessingAttempt, attempt.id)
+    assert fresh.status == "queryable"
+    assert calls["chunk"] == 0 and calls["embed"] == 1
+    assert calls["purge_ids"] == ["old_1", "old_2"]
+    assert not old_embedded.exists()  # 重跑 embed 后旧产物回收
+    stages = _stages(session, attempt.id)
+    assert stages["parse"] == "succeeded" and stages["chunk"] == "succeeded"
+    assert stages["embed"] == "succeeded" and stages["vector_index"] == "succeeded"
+    state = _index_state(session, attempt.id)
+    assert state["chunk_count"] == 7 and state["vector_count"] == 7
+
+
+def test_resume_falls_back_to_full_chain_when_artifact_missing(session, monkeypatch, tmp_path):
+    """沿用产物文件已不在盘（cache 失效）→ 从断档阶段起全量重跑，resumed 标记清除。"""
+    env = _seed_full_attempt(session)
+    attempt = env["attempt"]
+    _mark_resumed(session, attempt, tmp_path)
+    (tmp_path / "loaded.jsonl").unlink()  # parse 产物丢失 → 断档
+
+    import foundation.domains.pipeline.services.vector_store_pipeline_service as vs_mod
+
+    monkeypatch.setattr(
+        vs_mod.VectorStoreService, "delete_vectors_batch",
+        lambda self, provider, vector_db_name, collection_name, ids, db=None, batch_size=500: len(ids),
+    )
+    _stub_chain(monkeypatch, tmp_path)
+
+    KBDagOrchestrator(session, env["manager"]).run(attempt.id, env["fencing"])
+
+    fresh = session.get(DocumentProcessingAttempt, attempt.id)
+    assert fresh.status == "queryable"
+    stages = _stages(session, attempt.id)
+    for stage in ("parse", "chunk", "embed", "vector_index", "queryable"):
+        assert stages[stage] == "succeeded", stage
+    assert not any(i.get("resumed") for i in fresh.trace)  # 沿用标记已随重跑清除

@@ -130,3 +130,22 @@ async def delete_session(id: int, db: AsyncSession = Depends(get_db_session)) ->
     deleted = await qa_api.delete_session(db, id)
     if not deleted:
         raise not_found("问答会话", id)
+
+
+@router.delete(
+    "/sessions/{id}/messages/{message_id}",
+    status_code=204,
+    operation_id="deleteSessionMessage",
+    summary="成对软删回答及其对应提问（重新生成前调用）",
+    description=(
+        "message_id 必须是会话内未删除的 assistant 回答；"
+        "服务端连带软删其前一条 user 提问并收敛 message_count。"
+    ),
+    responses={"404": {"description": "会话不存在，或消息不存在/不是回答"}},
+)
+async def delete_session_message(
+    id: int, message_id: int, db: AsyncSession = Depends(get_db_session)
+) -> None:
+    deleted = await qa_api.delete_session_message(db, id, message_id)
+    if deleted is None:
+        raise not_found("会话消息", message_id)

@@ -49,8 +49,6 @@ REDUNDANT_EDGE_LABELS = {
 }
 
 RECALL_PATH_NODES = ("vector_retrieve", "bm25_retrieve", "graph_retrieve", "graph_global")
-# 拓扑图始终展示三路召回骨架（未启用则灰显 + 虚线），避免关图后整条路径消失
-TOPOLOGY_PINNED_NODES = frozenset(RECALL_PATH_NODES)
 S4_CHAIN_NODES = (
     "merge_results",
     "rerank",
@@ -58,6 +56,16 @@ S4_CHAIN_NODES = (
     "inject_parent",
     "web_search_retrieve",
 )
+# 拓扑灰显占位：关闭的可选节点不消失，而是灰显 + 原因（/qa/flow 配置态预览
+# 要求「看到哪些链路被关闭」）。召回三路 + S4 链 + 预备链 + 意图早退 + S6 全部
+# 常驻占位；active_nodes 里为 False 的节点由 build_flow_data 灰显渲染。
+TOPOLOGY_PINNED_NODES = frozenset(RECALL_PATH_NODES) | frozenset(S4_CHAIN_NODES) | {
+    "early_return",
+    "preload_memory",
+    "decompose_query",
+    "session_summary",
+    "memory_extract",
+}
 
 
 # ── 节点元数据（id → 标题, VueFlow type）─────────────────
@@ -173,7 +181,7 @@ def _build_s4_node_rows(
     精排 / 父块 / Web 等仍按开关省略并重连。
     """
     paths = [nid for nid in RECALL_PATH_NODES if _is_laid_out(nid, active_nodes)]
-    chain = [nid for nid in S4_CHAIN_NODES if _is_visible(nid, active_nodes)]
+    chain = [nid for nid in S4_CHAIN_NODES if _is_laid_out(nid, active_nodes)]
     if not paths and not chain:
         return []
     if len(paths) <= 1:
@@ -187,9 +195,10 @@ def _filter_node_rows(
     node_rows: list[list[str | None]],
     active_nodes: dict[str, bool] | None,
 ) -> list[list[str | None]]:
+    """按占位口径过滤网格行：灰显节点（pinned/关闭）保留位置，构建引擎不认识的 id 剔除。"""
     rows: list[list[str | None]] = []
     for row in node_rows:
-        filtered = [nid if _is_visible(nid, active_nodes) else None for nid in row]
+        filtered = [nid if _is_laid_out(nid, active_nodes) else None for nid in row]
         if not any(filtered):
             continue
         rows.append(filtered)
@@ -443,14 +452,11 @@ def _edge_route(
 def _build_edge_defs(
     active_nodes: dict[str, bool] | None,
 ) -> list[tuple[str, str, str | None, bool]]:
-    """按当前启用节点生成边：未启用节点不占位，前后直连。
+    """按占位口径生成边：pinned 节点关闭时灰显仍占位连边；非 pinned 关闭则直连。
 
-    召回三路（稠密/稀疏/图）在拓扑中始终保留：稀疏/图为虚线可选旁路。
-    第四项 True = 虚线（可选旁路）；False = 实线（主链必经）。
+    召回三路（稠密/稀疏/图）与 S4/预备链节点在拓扑中始终保留（关闭灰显）：
+    稀疏/图为虚线可选旁路。第四项 True = 虚线（可选旁路）；False = 实线（主链必经）。
     """
-    def vis(nid: str) -> bool:
-        return _is_visible(nid, active_nodes)
-
     def laid(nid: str) -> bool:
         return _is_laid_out(nid, active_nodes)
 
@@ -461,7 +467,7 @@ def _build_edge_defs(
         ("early_return", "__end__", None, True),
     ]
 
-    prep_visible = [nid for nid in PREP_CHAIN if vis(nid)]
+    prep_visible = [nid for nid in PREP_CHAIN if laid(nid)]
     first_after_intent = prep_visible[0] if prep_visible else "vector_retrieve"
     edges.append(("classify_intent", first_after_intent, "知识库问答", True))
     for src, tgt in zip(prep_visible, prep_visible[1:], strict=False):
@@ -481,7 +487,7 @@ def _build_edge_defs(
         edges.append((last_prep, "graph_global", None, True))
         edges.append(("graph_global", "merge_results", "图全局", True))
 
-    chain = [nid for nid in RECALL_CHAIN if vis(nid)]
+    chain = [nid for nid in RECALL_CHAIN if laid(nid)]
     for src, tgt in zip(chain, chain[1:], strict=False):
         edges.append((src, tgt, None, False))
     return edges
@@ -508,8 +514,13 @@ def build_flow_data(
     disabled_reasons: dict[str, str] | None = None,
     node_params: dict[str, dict[str, Any]] | None = None,
     llm_names: dict[int, str] | None = None,
+    node_details: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """构建 VueFlow 渲染所需的完整数据结构。
+
+    Args:
+        node_details: 节点 id → 详情（模型/提示词全文/参数明细），原样并入
+            ``node["data"]["details"]`` 供前端详情面板展示；缺省不产出该键。
 
     Returns:
         {
@@ -561,19 +572,23 @@ def build_flow_data(
             not MODE_MILESTONES.get(m) for m in node_path_modes
         ) else min(pending_milestones)
 
+        data: dict[str, Any] = {
+            "kind": meta["type"],
+            "label": meta["label"],
+            "subtitle": subtitle,
+            "status": "active" if is_active else "disabled",
+            "disabled_reason": reason,
+            "modes": node_path_modes,
+            "milestone": milestone,
+        }
+        details = (node_details or {}).get(nid)
+        if details:
+            data["details"] = details
         nodes.append({
             "id": nid,
             "type": "ragNode",
             "position": {"x": pos_info["x"], "y": pos_info["y"]},
-            "data": {
-                "kind": meta["type"],
-                "label": meta["label"],
-                "subtitle": subtitle,
-                "status": "active" if is_active else "disabled",
-                "disabled_reason": reason,
-                "modes": node_path_modes,
-                "milestone": milestone,
-            },
+            "data": data,
             "zIndex": 5,
         })
 

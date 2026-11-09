@@ -43,6 +43,8 @@ vi.mock('@/api/generated/qa/qa', () => ({
   usePatchPreset: vi.fn(() => ({ mutate: patchMutate })),
   useDeletePreset: vi.fn(() => ({ mutateAsync: vi.fn() })),
   getListPresetsQueryKey: vi.fn(() => ['/api/v1/qa/presets']),
+  // 问答流程弹窗默认关闭（query enabled=false），仅要求导出存在
+  useGetQaFlow: vi.fn(() => ({ data: null, isLoading: false, isError: false, refetch: vi.fn(), isFetching: false })),
 }))
 
 vi.mock('@/api/generated/model-management/model-management', () => ({
@@ -142,12 +144,15 @@ describe('PresetsPage', () => {
     fireEvent.click(buttons[buttons.length - 1]) // 通用问答（系统）
     expect(screen.getByText('配置问答预设')).toBeInTheDocument()
 
-    // 名称锁定；说明与启用可改；保存可用
+    // 名称锁定；说明与启用可改；走到最后一步出现保存
     const nameInput = screen.getByLabelText(/预设名称/) as HTMLInputElement
     expect(nameInput).toHaveValue('通用问答')
     expect(nameInput).toBeDisabled()
     expect(screen.getByLabelText('适用场景')).not.toBeDisabled()
     expect(screen.getByRole('switch')).not.toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
     expect(screen.getByText('保存预设')).toBeInTheDocument()
     expect(screen.queryByText('复制为自定义预设')).not.toBeInTheDocument()
   })
@@ -159,24 +164,52 @@ describe('PresetsPage', () => {
     expect(screen.getByText('配置问答预设')).toBeInTheDocument()
   })
 
-  it('点击「配置」打开抽屉：内容平铺全展开（分组标题不折叠），名称锁定回填', () => {
+  it('点击「配置」打开抽屉：四步向导逐步展示分节卡，名称锁定回填', () => {
     renderPage()
 
     const buttons = screen.getAllByText('配置')
     fireEvent.click(buttons[0]) // 快速问答
 
     expect(screen.getByText('配置问答预设')).toBeInTheDocument()
-    // 平铺分组：五组标题全部可见（drawer-sec，无折叠）
-    for (const title of ['知识库约束', '意图识别', '检索规划', '召回与模式', '重排序', '上下文注入']) {
-      expect(screen.getByText(title)).toBeInTheDocument()
-    }
-    // 基本信息：名称锁定回填，说明回填
+    // 步骤条：四步 tab 可见
+    expect(screen.getByRole('tab', { name: /基础信息/ })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /检索链路/ })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /召回与上下文/ })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /应答生成/ })).toBeInTheDocument()
+
+    // 第 1 步：名称锁定回填，说明回填；知识库约束同展示，后续步骤未渲染
     const nameInput = screen.getByLabelText(/预设名称/) as HTMLInputElement
     expect(nameInput).toHaveValue('快速问答')
     expect(nameInput).toBeDisabled()
     expect(screen.getByLabelText('适用场景')).toHaveValue('低延迟优先')
-    // 保存按钮存在
+    expect(screen.getByText('知识库约束')).toBeInTheDocument()
+    expect(screen.queryByText('意图识别')).not.toBeInTheDocument()
+
+    // 第 2 步：检索链路（意图识别 + 检索规划）
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    expect(screen.getByText('意图识别')).toBeInTheDocument()
+    expect(screen.getByText('检索规划')).toBeInTheDocument()
+    expect(screen.queryByText(/预设名称/)).not.toBeInTheDocument()
+
+    // 第 3 步：召回与上下文
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    for (const title of ['召回与模式', '重排序', '上下文注入']) {
+      expect(screen.getByText(title)).toBeInTheDocument()
+    }
+
+    // 上一步回退到第 2 步再前进
+    fireEvent.click(screen.getByRole('button', { name: '上一步' }))
+    expect(screen.getByText('检索规划')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+
+    // 第 4 步：应答生成只配提示词模板（无任务模型 / 温度），保存出现
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    const answerCard = screen.getByText('应答生成', { selector: '.fcard-t' }).closest('.fcard') as HTMLElement
+    expect(answerCard).toHaveTextContent('提示词模板')
+    expect(answerCard).not.toHaveTextContent('任务模型')
+    expect(answerCard).not.toHaveTextContent('温度')
     expect(screen.getByText('保存预设')).toBeInTheDocument()
+    expect(screen.queryByText('复制为自定义预设')).not.toBeInTheDocument()
   })
 
   it('「新建问答预设」默认使用 20 / 0.2 / 10 质量基线，重排/上下文默认关闭', () => {
@@ -185,11 +218,18 @@ describe('PresetsPage', () => {
     fireEvent.click(screen.getByText('新建问答预设'))
     expect(screen.getByRole('heading', { name: '新建问答预设' })).toBeInTheDocument()
     expect(screen.getByLabelText(/预设名称/)).toHaveValue('')
+
+    // 前进到第 3 步（召回与上下文）校验默认基线
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
     expect(screen.getByText('初始候选').closest('label')?.querySelector('input')).toHaveValue(20)
     expect(screen.getByText('相似度阈值').closest('label')?.querySelector('input')).toHaveValue(0.2)
     expect(screen.getByText('最终上下文').closest('label')?.querySelector('input')).toHaveValue(10)
     expect(screen.getByText('启用二阶段精排').closest('label')?.querySelector('input')).not.toBeChecked()
     expect(screen.getByText('启用父块上下文注入').closest('label')?.querySelector('input')).not.toBeChecked()
+
+    // 最后一步：名称/模型未填 → 校验未过，保存禁用
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
     expect(screen.getByText('保存预设')).toBeDisabled()
   })
 })

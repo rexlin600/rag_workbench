@@ -100,7 +100,6 @@ export function Component() {
             enabled: payload.enabled,
           },
         })
-        toast.success(`已保存：${payload.name}`)
       } else {
         await createMutation.mutateAsync({
           data: {
@@ -113,7 +112,6 @@ export function Component() {
             enabled: payload.enabled,
           },
         })
-        toast.success(`已创建任务类型：${payload.taskType}`)
       }
       setDrawer(null)
       await refresh()
@@ -138,7 +136,6 @@ export function Component() {
           enabled: next,
         },
       })
-      toast.success(next ? `已启用：${taskTypeLabel(task.task_type)}` : `已停用：${taskTypeLabel(task.task_type)}（消费方按未配置回退）`)
       await refresh()
     } catch (error) {
       const message = describeError(error)
@@ -151,7 +148,6 @@ export function Component() {
     if (!window.confirm(`删除「${taskTypeLabel(task.task_type)}」任务配置？删除后消费方按未配置回退，任务类型可重新创建。`)) return
     try {
       await deleteMutation.mutateAsync({ id: task.id })
-      toast.success(`已删除：${taskTypeLabel(task.task_type)}`)
       await refresh()
     } catch (error) {
       const message = describeError(error)
@@ -244,7 +240,7 @@ export function Component() {
             <p className="sub">
               后台支撑任务的模型绑定：内建三类开箱即用（带默认描述与参数），同类型仅一条配置；
               任务所需的提示词模板在{' '}
-              <Link to="/models/prompts">模板库</Link>{' '}
+              <Link to="/prompts">模板库</Link>{' '}
               维护，未创建的类型可参考{' '}
               <Link to="/system/qa-presets">问答预设</Link>{' '}
               的分类。

@@ -1,9 +1,9 @@
 /**
- * CredentialsVaultPage 单测（R5 凭据库独立页 · 凭据本体管理定稿口径）：
- * - 一级双 Tab（模型管理 | 数据与扩展）场景分组 + 组内场景页签；
- * - 列表展示凭据本体：名称 / 厂商 / 场景 / 掩码密钥 / 状态；无任何绑定动作或绑定列；
+ * CredentialsVaultPage 单测（厂商数据重构后 · 扁平列表口径）：
+ * - 厂商能力声明已随内置目录同步下线：场景页签整体移除，列表为扁平分页列表；
+ * - 列表展示凭据本体：名称 / 厂商（展示名优先）/ 掩码密钥 / 状态；无任何绑定动作或绑定列；
  * - 行内操作区承载全部基础管理：测试（按厂商可测性 gating）/ 编辑（仅元数据）/
- *   轮换 / 删除 + 工具栏「新建凭据」（场景页签锁定场景、厂商按能力收窄）；
+ *   轮换 / 删除 + 工具栏「新建凭据」；
  * - 页头无「凭据管理」按钮（页面本身即凭据管理）。
  */
 import { fireEvent, render, screen } from '@testing-library/react'
@@ -91,25 +91,29 @@ const rows = [
   },
 ]
 
+/** 厂商选项 = 新 ProviderOption 形态（无 capabilities / requires_auth / default_credential_type）。 */
+const vendorOptions = [
+  { value: 'openai', label: 'OpenAI', name_zh: null, name_en: 'OpenAI', base_url: 'https://api.openai.com/v1', website: '', icon_url: '/api/v1/models/providers/openai/icon', credential_test_supported: true, credential_test_requires_endpoint: false, credential_test_note: '' },
+  { value: 'aliyun', label: '阿里云百炼', name_zh: '阿里云百炼', name_en: 'Alibaba Cloud DashScope', base_url: 'https://dashscope.aliyuncs.com/compatible-mode/v1', website: '', icon_url: '/api/v1/models/providers/aliyun/icon', credential_test_supported: true, credential_test_requires_endpoint: false, credential_test_note: '' },
+  { value: 'milvus', label: 'Milvus', name_zh: null, name_en: 'Milvus', base_url: '', website: '', icon_url: '/api/v1/models/providers/milvus/icon', credential_test_supported: true, credential_test_requires_endpoint: true, credential_test_note: '接入点为实例专属地址，需在凭据中填写 Endpoint 后测试' },
+  { value: 'dashvector', label: 'DashVector 向量检索', name_zh: null, name_en: 'DashVector', base_url: '', website: '', icon_url: '/api/v1/models/providers/dashvector/icon', credential_test_supported: true, credential_test_requires_endpoint: true, credential_test_note: '接入点为实例专属地址，需在凭据中填写 Endpoint 后测试' },
+  { value: 'tavily', label: 'Tavily 搜索', name_zh: null, name_en: 'Tavily', base_url: '', website: '', icon_url: '/api/v1/models/providers/tavily/icon', credential_test_supported: false, credential_test_requires_endpoint: false, credential_test_note: '联网搜索厂商无免费探测接口（真实验证会消耗搜索配额），暂不支持自动测试' },
+  // 凑足真实规模（>10 触发弹层内自动搜索）
+  { value: 'deepseek', label: 'DeepSeek 深度求索', name_zh: null, name_en: 'DeepSeek', base_url: '', website: '', icon_url: null, credential_test_supported: true, credential_test_requires_endpoint: false, credential_test_note: '' },
+  { value: 'anthropic', label: 'Anthropic', name_zh: null, name_en: 'Anthropic', base_url: '', website: '', icon_url: null, credential_test_supported: true, credential_test_requires_endpoint: false, credential_test_note: '' },
+  { value: 'volcengine', label: '火山引擎', name_zh: '火山引擎', name_en: 'Volcengine Ark', base_url: '', website: '', icon_url: null, credential_test_supported: true, credential_test_requires_endpoint: false, credential_test_note: '' },
+  { value: 'zhipu', label: '智谱', name_zh: '智谱', name_en: 'Zhipu BigModel', base_url: '', website: '', icon_url: null, credential_test_supported: true, credential_test_requires_endpoint: false, credential_test_note: '' },
+  { value: 'siliconflow', label: '硅基流动', name_zh: '硅基流动', name_en: 'SiliconFlow', base_url: '', website: '', icon_url: null, credential_test_supported: true, credential_test_requires_endpoint: false, credential_test_note: '' },
+  { value: 'elasticsearch', label: 'Elasticsearch（自托管）', name_zh: null, name_en: 'Elasticsearch', base_url: '', website: '', icon_url: null, credential_test_supported: true, credential_test_requires_endpoint: true, credential_test_note: '接入点为实例专属地址，需在凭据中填写 Endpoint 后测试' },
+  { value: 'qdrant', label: 'Qdrant（自托管）', name_zh: null, name_en: 'Qdrant', base_url: '', website: '', icon_url: null, credential_test_supported: true, credential_test_requires_endpoint: true, credential_test_note: '接入点为实例专属地址，需在凭据中填写 Endpoint 后测试' },
+]
+
 vi.mock('@/api/generated/model-management/model-management', () => {
   const query = (body: unknown) => ({ data: { data: body }, isLoading: false, isFetching: false })
   const mutation = () => ({ isPending: false, mutate: vi.fn(), mutateAsync: vi.fn() })
   return {
-    useListCredentials: vi.fn(() => query({ items: rows, total: 8, page: 1, size: 20 })),
-    useListProviderOptions: vi.fn(() => query([
-      { value: 'openai', label: 'OpenAI', capabilities: ['llm'], requires_auth: true, default_credential_type: 'api_key', icon_url: '/api/v1/models/providers/openai/icon', credential_test_supported: true, credential_test_requires_endpoint: false, credential_test_note: '' },
-      { value: 'aliyun', label: '阿里云 DashScope', capabilities: ['llm', 'embedding'], requires_auth: true, default_credential_type: 'ak_sk', icon_url: '/api/v1/models/providers/aliyun/icon', credential_test_supported: true, credential_test_requires_endpoint: false, credential_test_note: '' },
-      { value: 'milvus', label: 'Milvus', capabilities: ['vector'], requires_auth: false, default_credential_type: 'basic', icon_url: '/api/v1/models/providers/milvus/icon', credential_test_supported: true, credential_test_requires_endpoint: true, credential_test_note: '接入点为实例专属地址，需在凭据中填写 Endpoint 后测试' },
-      { value: 'dashvector', label: 'DashVector 向量检索', capabilities: ['vector'], requires_auth: true, default_credential_type: 'api_key', icon_url: '/api/v1/models/providers/dashvector/icon', credential_test_supported: true, credential_test_requires_endpoint: true, credential_test_note: '接入点为实例专属地址，需在凭据中填写 Endpoint 后测试' },
-      { value: 'tavily', label: 'Tavily 搜索', capabilities: ['websearch'], requires_auth: true, default_credential_type: 'api_key', icon_url: '/api/v1/models/providers/tavily/icon', credential_test_supported: false, credential_test_requires_endpoint: false, credential_test_note: '联网搜索厂商无免费探测接口（真实验证会消耗搜索配额），暂不支持自动测试' },
-      // 凑足真实注册表规模（>10 触发弹层内自动搜索）；能力沿用既有集合，不影响场景断言
-      { value: 'deepseek', label: 'DeepSeek 深度求索', capabilities: ['llm'], requires_auth: true, default_credential_type: 'api_key', icon_url: null, credential_test_supported: true, credential_test_requires_endpoint: false, credential_test_note: '' },
-      { value: 'anthropic', label: 'Anthropic', capabilities: ['llm'], requires_auth: true, default_credential_type: 'api_key', icon_url: null, credential_test_supported: true, credential_test_requires_endpoint: false, credential_test_note: '' },
-      { value: 'gemini', label: 'Google Gemini', capabilities: ['llm', 'embedding'], requires_auth: true, default_credential_type: 'api_key', icon_url: null, credential_test_supported: true, credential_test_requires_endpoint: false, credential_test_note: '' },
-      { value: 'bing', label: '必应网页搜索', capabilities: ['websearch'], requires_auth: true, default_credential_type: 'api_key', icon_url: null, credential_test_supported: false, credential_test_requires_endpoint: false, credential_test_note: '联网搜索厂商暂不支持自动测试' },
-      { value: 'elasticsearch', label: 'Elasticsearch（自托管）', capabilities: ['vector'], requires_auth: true, default_credential_type: 'basic', icon_url: null, credential_test_supported: true, credential_test_requires_endpoint: true, credential_test_note: '接入点为实例专属地址，需在凭据中填写 Endpoint 后测试' },
-      { value: 'qdrant', label: 'Qdrant（自托管）', capabilities: ['vector'], requires_auth: true, default_credential_type: 'basic', icon_url: null, credential_test_supported: true, credential_test_requires_endpoint: true, credential_test_note: '接入点为实例专属地址，需在凭据中填写 Endpoint 后测试' },
-    ])),
+    useListCredentials: vi.fn(() => query({ items: rows, total: rows.length, page: 1, size: 20 })),
+    useListProviderOptions: vi.fn(() => query(vendorOptions)),
     useCreateCredential: mutation,
     useUpdateCredential: mutation,
     useDeleteCredential: mutation,
@@ -118,52 +122,50 @@ vi.mock('@/api/generated/model-management/model-management', () => {
   }
 })
 
-function renderPage(path = '/credentials') {
+function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[path]}>
+      <MemoryRouter initialEntries={['/credentials']}>
         <Component />
       </MemoryRouter>
     </QueryClientProvider>,
   )
 }
 
-/** 切换一级分区（数据与扩展组的用例需要）。 */
-function gotoDataTab() {
-  fireEvent.click(screen.getByRole('tab', { name: '数据与扩展' }))
+const testBtnOf = (name: string) => {
+  const row = screen.getByText(name).closest('tr') as HTMLElement
+  return Array.from(row.querySelectorAll('button')).find((b) => b.textContent?.includes('测试')) as HTMLButtonElement
 }
 
-describe('CredentialsVaultPage · 凭据本体管理', () => {
+describe('CredentialsVaultPage · 凭据本体管理（扁平列表）', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('一级双 Tab 场景分组 + 组内场景页签；页头无「凭据管理」按钮（页面即管理）', () => {
+  it('扁平列表：无场景页签；页头无「凭据管理」按钮（页面即管理）', () => {
     renderPage()
     expect(screen.getByRole('heading', { name: '凭据库' })).toBeInTheDocument()
-    expect(screen.getByRole('tablist', { name: '凭据库分区' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '模型管理' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '数据与扩展' })).toBeInTheDocument()
-    // 组内场景页签（模型组）
-    const sceneTabs = screen.getByRole('tablist', { name: '按场景分类切换' })
-    expect(sceneTabs).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: /^全部/ })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: /^大模型/ })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: /^嵌入/ })).toBeInTheDocument()
-    // 无凭据管理按钮/抽屉
+    // 场景分组页签已随厂商能力声明下线
+    expect(screen.queryByRole('tablist', { name: '凭据库分区' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tablist', { name: '按场景分类切换' })).not.toBeInTheDocument()
+    // 全部凭据同页可见（不再按场景分组过滤）
+    expect(screen.getByText('OpenAI · 生产密钥')).toBeInTheDocument()
+    expect(screen.getByText('DashVector · 生产')).toBeInTheDocument()
+    expect(screen.getByText('Tavily · 联网搜索')).toBeInTheDocument()
+    // 无凭据管理按钮/抽屉；不展示冗余统计卡
     expect(screen.queryByRole('button', { name: '凭据管理' })).not.toBeInTheDocument()
-    // 不展示冗余统计卡
     expect(screen.queryByText('凭据总数')).not.toBeInTheDocument()
-    expect(screen.queryByText(/加密存储 AES-GCM/)).not.toBeInTheDocument()
   })
 
-  it('列表展示凭据本体：名称 / 厂商 / 场景 / 掩码密钥与 AK·SK 徽章', () => {
+  it('列表展示凭据本体：名称 / 厂商（展示名优先）/ 掩码密钥与 AK·SK 徽章', () => {
     renderPage()
-    expect(screen.getByText('OpenAI · 生产密钥')).toBeInTheDocument()
     expect(screen.getByText('sk-***81b4')).toBeInTheDocument()
     expect(screen.getByText('AKLT-***3F2 · SK***9B')).toBeInTheDocument()
     expect(screen.getByText('AK·SK')).toBeInTheDocument()
-    // 场景列（能力胶囊表头）
-    expect(screen.getByRole('columnheader', { name: '场景' })).toBeInTheDocument()
+    // 厂商列展示厂商管理表的展示名（openai → OpenAI；neo4j-集群未入册 → 原值）
+    expect(screen.getByText('OpenAI')).toBeInTheDocument()
+    expect(screen.getByText('neo4j-集群')).toBeInTheDocument()
+    // 场景列已移除
+    expect(screen.queryByRole('columnheader', { name: '场景' })).not.toBeInTheDocument()
   })
 
   it('凭据库不做绑定：无绑定列、无绑定按钮、无 credential_id 引用展示', () => {
@@ -177,45 +179,19 @@ describe('CredentialsVaultPage · 凭据本体管理', () => {
     }
   })
 
-  it('场景分组过滤：模型管理组只展示模型类凭据；切到数据与扩展展示向量/搜索凭据', () => {
-    renderPage()
-    // 模型管理/全部：openai（llm）在列；数据类凭据不在
-    expect(screen.getByText('OpenAI · 生产密钥')).toBeInTheDocument()
-    expect(screen.queryByText('DashVector · 生产')).not.toBeInTheDocument()
-    expect(screen.queryByText('Tavily · 联网搜索')).not.toBeInTheDocument()
-
-    gotoDataTab()
-    expect(screen.getByText('DashVector · 生产')).toBeInTheDocument()
-    expect(screen.getByText('Tavily · 联网搜索')).toBeInTheDocument()
-    expect(screen.queryByText('OpenAI · 生产密钥')).not.toBeInTheDocument()
-  })
-
-  it('数据与扩展组内切场景页签：向量库场景仅展示向量凭据', () => {
-    renderPage('/credentials?tab=data')
-    fireEvent.click(screen.getByRole('tab', { name: /^向量库/ }))
-    expect(screen.getByText('DashVector · 生产')).toBeInTheDocument()
-    expect(screen.queryByText('Tavily · 联网搜索')).not.toBeInTheDocument()
-  })
-
   it('停用凭据测试按钮禁用；操作区四项管理动作齐备', () => {
     renderPage()
-    const volcanoRow = screen.getByText('火山方舟 AK/SK').closest('tr') as HTMLElement
-    const testBtn = Array.from(volcanoRow.querySelectorAll('button')).find((b) => b.textContent?.includes('测试')) as HTMLButtonElement
+    const testBtn = testBtnOf('火山方舟 AK/SK')
     expect(testBtn).toBeDisabled()
     expect(testBtn).toHaveAttribute('title', '凭据已停用 · 无法测试')
   })
 
   it('测试按钮按厂商可测试性 gating：未入册/缺 Endpoint/不可测厂商禁用 + 悬浮原因', () => {
-    renderPage('/credentials?tab=data')
-    const testBtnOf = (name: string) => {
-      const row = screen.getByText(name).closest('tr') as HTMLElement
-      return Array.from(row.querySelectorAll('button')).find((b) => b.textContent?.includes('测试')) as HTMLButtonElement
-    }
-
-    // 未入注册表的自定义服务标识（active）→ 禁用 + 原因
+    renderPage()
+    // 未入厂商管理的自定义服务标识（active）→ 禁用 + 原因
     const unregistered = testBtnOf('内网图数据库')
     expect(unregistered).toBeDisabled()
-    expect(unregistered).toHaveAttribute('title', '厂商未入注册表 · 暂不支持自动连通性测试')
+    expect(unregistered).toHaveAttribute('title', '厂商未入厂商管理 · 暂不支持自动连通性测试')
 
     // 向量库（dashvector）可测但要求 Endpoint：未填 → 禁用 + 提示补 Endpoint
     const noEndpoint = testBtnOf('DashVector · 未填接入点')
@@ -244,19 +220,17 @@ describe('CredentialsVaultPage · 凭据本体管理', () => {
     expect(screen.getByText(/如需更换密钥请在列表中使用「轮换」/)).toBeInTheDocument()
   })
 
-  it('新建凭据：先按场景过滤厂商，再以统一下拉选择或手动输入', async () => {
+  it('新建凭据：先选场景解锁厂商下拉，统一下拉选择或手动输入标识', async () => {
     renderPage()
     fireEvent.click(screen.getByRole('button', { name: '新建凭据' }))
 
-    // 未选场景不可选厂商；先选向量库，厂商范围随 capabilities 收窄。
+    // 未选场景不可选厂商；场景只作标注，不再按能力收窄厂商范围
     expect(screen.getByRole('button', { name: '厂商' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: '使用场景' }))
     fireEvent.click(await screen.findByRole('option', { name: '向量库' }))
     fireEvent.click(screen.getByRole('button', { name: '厂商' }))
     const search = await screen.findByLabelText('厂商搜索')
-    expect(screen.queryByRole('option', { name: /OpenAI/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('option', { name: /阿里云 DashScope/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('option', { name: /Milvus/ })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /OpenAI/ })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: /DashVector/ })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: /手动输入标识/ })).toBeInTheDocument()
 
@@ -264,7 +238,6 @@ describe('CredentialsVaultPage · 凭据本体管理', () => {
     fireEvent.change(search, { target: { value: 'mil' } })
     fireEvent.click(screen.getByRole('option', { name: /Milvus/ }))
     expect(screen.getByRole('button', { name: '厂商' })).toHaveTextContent('Milvus')
-    expect(screen.queryByRole('option', { name: /Milvus/ })).not.toBeInTheDocument()
 
     // 尾部特殊项：切到手动输入模式，出现厂商标识输入框
     fireEvent.click(screen.getByRole('button', { name: '厂商' }))
@@ -272,26 +245,5 @@ describe('CredentialsVaultPage · 凭据本体管理', () => {
     expect(screen.getByPlaceholderText(/如 milvus-内网/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '改从列表选择' }))
     expect(screen.getByRole('button', { name: '厂商' })).toBeInTheDocument()
-  })
-
-  it('场景页签下新建凭据：场景锁定不可换且厂商按场景收窄（向量库）', async () => {
-    renderPage('/credentials?tab=data')
-    fireEvent.click(screen.getByRole('tab', { name: /^向量库/ }))
-    expect(screen.getByText('DashVector · 生产')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: '新建凭据' }))
-    expect(screen.getByTestId('locked-scene')).toHaveTextContent('向量库')
-
-    // 厂商候选仅向量库厂商
-    fireEvent.click(screen.getByRole('button', { name: '厂商' }))
-    await screen.findByLabelText('厂商搜索')
-    expect(screen.queryByRole('option', { name: /OpenAI/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('option', { name: /DashVector/ })).toBeInTheDocument()
-  })
-
-  it('解析引擎场景空态提示内置解析器无需凭据', () => {
-    renderPage('/credentials?tab=data&scene=parsing')
-    expect(screen.getByText('暂无「文档解析」凭据')).toBeInTheDocument()
-    expect(screen.getByText(/内置解析器无需凭据/)).toBeInTheDocument()
   })
 })

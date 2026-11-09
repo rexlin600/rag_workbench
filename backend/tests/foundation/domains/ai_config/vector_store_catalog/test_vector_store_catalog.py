@@ -41,10 +41,12 @@ def test_every_type_backed_by_vector_capable_provider(svc):
     找到带 vector 能力的厂商——否则凭据建档下拉选不到该厂商、配置绑定无候选。"""
     import json
 
-    from foundation.engine.provider.catalog_service import get_model_catalog_service
+    from foundation.domains.ai_config.services.provider_registry_service import (
+        PROVIDER_DATA_DIR,
+    )
     from foundation.engine.provider.credentials import provider_lookup_candidates
 
-    data_path = get_model_catalog_service().data_dir / "providers.json"
+    data_path = PROVIDER_DATA_DIR / "providers.json"
     definitions = json.loads(data_path.read_text(encoding="utf-8"))["providers"]
 
     for t in svc.list_types():

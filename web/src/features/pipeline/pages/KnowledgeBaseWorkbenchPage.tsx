@@ -5,45 +5,62 @@
  * 2. 文档：文档列表、到达态与索引进度、按条件筛选、文档操作（详情/重跑/取消/删除）
  * 3. 文档加工：当前 Attempt 事实上下文、执行流程 6 阶段、执行 Trace 时间轴
  * 4. 图谱构建：图谱批次管理、文档抽取与写入进度、当前图谱实体/关系概览
- * 5. 索引与迁移：Index Revision 历史、Active/Retiring 状态管理与迁移创建
+ * 5. 索引修订：Index Revision 历史（合同冻结，首次保存后不可变）
+ *
+ * 生命周期：创建（draft）→ 完成配置（建立索引合同）→ 上传使用。
+ * 未配置的知识库进入工作台时自动打开配置侧栏；配置保存前上传入口禁用。
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import {
   Activity,
   AlertCircle,
+  ArrowLeft,
   CheckCircle2,
+  CircleSlash,
+  Clock,
   Cpu,
   Database,
   ExternalLink,
+  FileText,
   GitBranch,
+  HardDrive,
   Layers,
+  Loader2,
   Network,
   Pause,
   Play,
+  RefreshCw,
   RotateCw,
   Settings2,
   SlidersHorizontal,
   Square,
+  Trash2,
   Upload,
   X,
+  Info,
   FileSearch, Scissors, Sparkles,
 } from 'lucide-react'
+import { FormCard } from '@/components/form-kit'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   Sheet,
   SheetContent,
   SheetHeader,
   SheetTitle,
+  SheetDescription,
 } from '@/components/ui/sheet'
 import { toast } from 'sonner'
 
 import {
   useGetKnowledgeBase,
   useGetKnowledgeBaseConfig,
+  useGetKnowledgeBaseAttempt,
   useListKnowledgeBaseConfigOptions,
   useListKnowledgeBaseDocuments,
   useListKnowledgeBaseAttempts,
+  useListKnowledgeBaseDocumentChunks,
   useListKnowledgeBaseGraphBuilds,
   useStartKnowledgeBaseGraphBuild,
   usePauseKnowledgeBaseGraphBuild,
@@ -52,10 +69,15 @@ import {
   useUploadKnowledgeBaseDocument,
   useCancelKnowledgeBaseAttempt,
   useRetryKnowledgeBaseAttempt,
+  useDeleteKnowledgeBase,
 } from '@/api/generated/pipeline/pipeline'
 import { apiErrorMessage } from '@/lib/apiError'
+import { refreshKb } from '@/lib/kbCache'
 import {
   kbTypeLabel as kbTypeLabelOf,
+  chunkParamLabel,
+  chunkParamValue,
+  chunkParamsSummary,
   chunkStrategyLabel,
   graphBuildStatusLabel,
   graphScopeLabel,
@@ -65,9 +87,11 @@ import {
   metricDisplay,
   queryStateLabel,
   revisionStateMeta,
+  stageErrorCodeLabel,
 } from '@/lib/terms'
 import { formatDate, formatDuration, formatRelativeTime } from '@/lib/format'
 import { KBSettingsDialog } from '@/features/pipeline/components/KBSettingsDialog'
+import { ConfirmDialog } from '@/features/workbench/components/ConfirmDialog'
 import { KbCover } from '@/features/pipeline/components/KbCover'
 import { PipelinePager } from '@/features/pipeline/components/PipelinePager'
 import { ToolbarSearch } from '@/components/mgmt-bits'
@@ -79,7 +103,7 @@ const TABS = [
   { key: 'documents', label: '文档' },
   { key: 'graph', label: '图谱构建' },
   { key: 'graph_explore', label: '图谱探索' },
-  { key: 'indexes', label: '索引与迁移' },
+  { key: 'indexes', label: '索引修订' },
 ] as const
 
 const STAGE_LABEL_MAP: Record<string, string> = {
@@ -97,21 +121,243 @@ const STAGE_LABEL_MAP: Record<string, string> = {
   graph_index: '图数据库写入',
 }
 
+/** Attempt 状态 → 徽章文案/配色/图标（Trace 与详情抽屉共用）。
+ *  状态枚举与后端一致：queued / running / queryable / partial / failed / cancelled / skipped。
+ *  skipped（富化开关关闭/输入不可用/前置失败）不得回退成「排队中」。 */
+function attemptStatusMeta(status: string | undefined): {
+  label: string
+  cls: string
+  icon: ReactNode
+} {
+  switch (status) {
+    case 'succeeded':
+    case 'queryable':
+      return { label: status === 'queryable' ? '可查询' : '成功', cls: 'ok', icon: <CheckCircle2 className="ic ic-sm" /> }
+    case 'partial':
+      return { label: '部分成功', cls: 'warn', icon: <AlertCircle className="ic ic-sm" /> }
+    case 'running':
+      return { label: '运行中', cls: 'info', icon: <Loader2 className="ic ic-sm ic-spin" /> }
+    case 'failed':
+      return { label: '失败', cls: 'err', icon: <AlertCircle className="ic ic-sm" /> }
+    case 'cancelled':
+      return { label: '已取消', cls: 'warn', icon: <Square className="ic ic-sm" /> }
+    case 'skipped':
+      return { label: '已跳过', cls: 'neutral', icon: <CircleSlash className="ic ic-sm" /> }
+    default:
+      return { label: '排队中', cls: 'neutral', icon: <Clock className="ic ic-sm" /> }
+  }
+}
+
+function AttemptStatusBadge({ status }: { status: string | undefined }) {
+  const meta = attemptStatusMeta(status)
+  return (
+    <span className={`badge ${meta.cls}`}>
+      {meta.icon}
+      {meta.label}
+    </span>
+  )
+}
+
+function formatBytes(bytes: number | null | undefined): string {
+  if (bytes == null || Number.isNaN(Number(bytes))) return '—'
+  const n = Number(bytes)
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`
+  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`
+}
+
+/**
+ * 阶段运行耗时徽章（started→finished）。
+ * 重跑沿用（resumed）阶段不显示：其时间戳继承自旧 Attempt（当时真实执行的时间），
+ * 放在当前 Attempt 的流水里会被误读成本次执行耗时（如显示 2h4m）。
+ */
+function stageDuration(r: Record<string, any>): string {
+  if (r.resumed) return ''
+  if (r.started_at && r.finished_at) {
+    return formatDuration((new Date(r.finished_at).getTime() - new Date(r.started_at).getTime()) / 1000)
+  }
+  return ''
+}
+
+/** Attempt 终态集合：轮询观察到此状态即停表并刷新关联查询。 */
+const ATTEMPT_TERMINAL_STATUSES = ['queryable', 'partial', 'failed', 'cancelled']
+
+/** trace artifacts.artifact_type → 中文标签（主链四阶段；未知类型回退原码）。 */
+const ARTIFACT_TYPE_LABELS: Record<string, string> = {
+  source_stored_output: '落盘产物',
+  parse_output: '解析产物',
+  chunk_output: '分块产物',
+  embed_output: '嵌入产物',
+  vector_index_output: '向量写入产物',
+  summary_output: '摘要产物',
+  auto_tag_output: '标签产物',
+  questions_output: '问题产物',
+  graph_extract_output: '图谱抽取产物',
+  graph_index_output: '图谱写入产物',
+}
+
+/** 短值截断（哈希/指纹类）。 */
+function shortToken(v: unknown, n = 20): string | null {
+  const s = v == null ? '' : String(v)
+  if (!s) return null
+  return s.length > n ? `${s.slice(0, n)}…` : s
+}
+
+/** 对象 → `k=v · k=v` 串（空对象返回 null）。 */
+function kvSummary(obj: Record<string, any> | undefined | null): string | null {
+  const entries = Object.entries(obj ?? {}).filter(([, v]) => v != null)
+  if (entries.length === 0) return null
+  return entries.map(([k, v]) => `${k}=${v}`).join(' · ')
+}
+
+/**
+ * 阶段 → 该阶段实际生效的规则/参数明细行（来源：Attempt 冻结快照，
+ * 与 Attempt 概览「切块参数（冻结快照）」同口径）。空值行过滤，无明细返回空数组。
+ * modelLabel：config_id → 业务展示名解析器（由调用方经配置选项列表提供）。
+ */
+function stageDetailRows(
+  stage: string,
+  attempt: Record<string, any> | undefined,
+  modelLabel: (configId: number) => string | undefined,
+): Array<{ k: string; v: string }> {
+  if (!attempt) return []
+  const snap = (attempt.effective_config_snapshot ?? {}) as Record<string, any>
+  const res = (attempt.resource_snapshot ?? {}) as Record<string, any>
+  const rows: Array<{ k: string; v: string }> = []
+  const push = (k: string, v: unknown) => {
+    if (v == null || v === '') return
+    rows.push({ k, v: String(v) })
+  }
+
+  switch (stage) {
+    case 'source_stored': {
+      const st = (res.storage ?? {}) as Record<string, any>
+      push('存储对象', st.object_key)
+      push('文件大小', st.bytes != null ? formatBytes(st.bytes) : null)
+      push('内容校验', shortToken(st.checksum))
+      break
+    }
+    case 'parse': {
+      const parser = (snap.parser ?? {}) as Record<string, Record<string, any>>
+      for (const [group, route] of Object.entries(parser)) {
+        const engine = route?.parsing_engine_id != null ? `解析引擎 #${route.parsing_engine_id}` : '内置默认解析器'
+        const fallback = route?.fallback_engine_id != null ? ` · 备选 #${route.fallback_engine_id}` : ''
+        const nParams = Object.keys(route?.parameter_overrides ?? {}).length
+        push(`解析路由 ${group.toUpperCase()}`, `${engine}${fallback}${nParams > 0 ? ` · 参数覆写 ${nParams} 项` : ''}`)
+      }
+      push('OCR 参数', kvSummary(snap.ocr))
+      push('表格解析参数', kvSummary(snap.table))
+      break
+    }
+    case 'normalize':
+    case 'chunk': {
+      // 优先 Attempt 实际生效事实（chunk 产物冻结的 chunk_params；历史 Attempt
+      // 由后端读产物文件头回填），快照仅作产物缺失时的回退口径
+      const eff = (attempt.chunk_effective ?? {}) as Record<string, any>
+      const effParams = (eff.chunk_params ?? {}) as Record<string, any>
+      const hasEff = !!eff.chunk_code || Object.keys(effParams).length > 0
+      if (hasEff) {
+        push('切块策略', eff.chunk_code ? chunkStrategyLabel(String(eff.chunk_code)) : null)
+        for (const [k, v] of Object.entries(effParams)) {
+          if (v == null) continue
+          push(chunkParamLabel(k), chunkParamValue(v))
+        }
+        push('切块数量', eff.total != null ? `${Number(eff.total).toLocaleString()} 条` : null)
+        break
+      }
+      const chunk = (snap.chunk ?? {}) as Record<string, any>
+      push('切块策略', chunk.chunk_strategy_code ? chunkStrategyLabel(String(chunk.chunk_strategy_code)) : null)
+      const base = (chunk.chunk_params ?? {}) as Record<string, any>
+      const over = (chunk.overrides ?? {}) as Record<string, any>
+      const merged: Record<string, any> = { ...base, ...over }
+      for (const [k, v] of Object.entries(merged)) {
+        if (v == null) continue
+        push(chunkParamLabel(k), over[k] != null ? `${chunkParamValue(v)}（覆写）` : chunkParamValue(v))
+      }
+      break
+    }
+    case 'embed': {
+      const emb = (res.embedding ?? {}) as Record<string, any>
+      const label = emb.config_id != null ? modelLabel(Number(emb.config_id)) : undefined
+      push('嵌入模型', label ?? (emb.model_name ? `${emb.provider ? `${emb.provider} · ` : ''}${emb.model_name}` : null))
+      push('向量维度', emb.dimension != null ? `${emb.dimension} 维` : null)
+      push('最大输入长度', emb.max_input_length != null ? `${emb.max_input_length} tokens` : null)
+      break
+    }
+    case 'vector_index': {
+      const col = (res.collection ?? {}) as Record<string, any>
+      push('写入向量库', col.vector_db_name ? `${col.vector_db_name}${col.provider ? `（${col.provider}）` : ''}` : null)
+      push('Collection', col.physical_name)
+      push('向量维度', col.dimension != null ? `${col.dimension} 维` : null)
+      push('距离度量', col.distance_metric ? metricDisplay(String(col.distance_metric)) : null)
+      break
+    }
+    case 'queryable': {
+      const rev = (res.index_revision ?? {}) as Record<string, any>
+      push('索引修订', rev.revision != null ? `r${rev.revision}` : null)
+      push('配置代次', rev.config_revision != null ? `v${rev.config_revision}` : null)
+      push('兼容指纹', shortToken(rev.compatibility_fingerprint))
+      break
+    }
+    case 'summary':
+    case 'auto_tag':
+    case 'questions': {
+      const enrichment = (snap.enrichment ?? {}) as Record<string, any>
+      if (stage in enrichment) push('富化开关', enrichment[stage] ? '启用' : '关闭（跳过）')
+      const role = stage === 'summary' ? 'summary' : stage === 'auto_tag' ? 'metadata' : 'question_generation'
+      const binding = ((snap.models ?? {})[role] ?? {}) as Record<string, any>
+      if (binding.config_id != null) push('生成模型', modelLabel(Number(binding.config_id)) ?? `LLM 配置 #${binding.config_id}`)
+      break
+    }
+    case 'graph_extract':
+    case 'graph_index': {
+      const graph = (res.graph ?? {}) as Record<string, any>
+      push('图数据库', graph.graph_store_id != null ? `图数据库 #${graph.graph_store_id}` : null)
+      push('图命名空间', graph.namespace || null)
+      if (stage === 'graph_extract') {
+        const binding = ((snap.models ?? {}).graph_extract ?? {}) as Record<string, any>
+        if (binding.config_id != null) push('抽取模型', modelLabel(Number(binding.config_id)) ?? `LLM 配置 #${binding.config_id}`)
+      }
+      break
+    }
+    default:
+      break
+  }
+  return rows
+}
+
 export function Component() {
   const { id } = useParams()
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const kbId = Number(id)
   const [tab, setTab] = useState<(typeof TABS)[number]['key']>('documents')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [uploadOpen, setUploadOpen] = useState(false)
   const [graphBuildOpen, setGraphBuildOpen] = useState(false)
-  const [migrationOpen, setMigrationOpen] = useState(false)
   const [traceDoc, setTraceDoc] = useState<Record<string, any> | null>(null)
+  const [detailDoc, setDetailDoc] = useState<Record<string, any> | null>(null)
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleteBusy, setDeleteBusy] = useState(false)
+  const deleteKb = useDeleteKnowledgeBase()
 
   // 核心数据获取
   const kbQuery = useGetKnowledgeBase(kbId, { query: { enabled: kbId > 0 } })
   const kbData = kbQuery.data?.data as Record<string, any> | undefined
   const configQuery = useGetKnowledgeBaseConfig(kbId, { query: { enabled: kbId > 0 } })
   const cfg = configQuery.data?.data as Record<string, any> | undefined
+
+  // 配置门槛：配置行存在（首次保存已完成）才允许上传文档
+  const kbConfigured = !!cfg
+  // 未配置的知识库首次进入工作台：自动打开配置侧栏，引导「创建 → 配置 → 上传」
+  const autoConfigPrompted = useRef(false)
+  useEffect(() => {
+    if (kbId > 0 && configQuery.isSuccess && !cfg && !autoConfigPrompted.current) {
+      autoConfigPrompted.current = true
+      setSettingsOpen(true)
+    }
+  }, [kbId, configQuery.isSuccess, cfg])
 
   const kbName = kbData?.name || `知识库 #${kbId}`
   const activeRev = cfg?.active_index_revision_id || kbData?.active_index_revision_id
@@ -127,6 +373,20 @@ export function Component() {
   useEffect(() => {
     if (!graphEnabled && (tab === 'graph' || tab === 'graph_explore')) setTab('documents')
   }, [graphEnabled, tab])
+
+  const confirmDeleteKb = async () => {
+    setDeleteBusy(true)
+    try {
+      await deleteKb.mutateAsync({ kbId })
+      refreshKb(queryClient, kbId)
+      setDeleteOpen(false)
+      navigate('/pipeline/libraries')
+    } catch (err) {
+      toast.error(apiErrorMessage(err))
+    } finally {
+      setDeleteBusy(false)
+    }
+  }
 
   return (
     <div className="pl app-page">
@@ -178,6 +438,14 @@ export function Component() {
             >
               <Settings2 className="ic ic-sm" /> 知识库配置
             </button>
+            <button
+              type="button"
+              className="btn danger"
+              aria-label={`删除知识库 ${kbName}`}
+              onClick={() => setDeleteOpen(true)}
+            >
+              <Trash2 className="ic ic-sm" /> 删除知识库
+            </button>
           </div>
         </div>
       </header>
@@ -203,8 +471,11 @@ export function Component() {
         {tab === 'documents' && (
           <DocumentsTab
             kbId={kbId}
+            uploadDisabled={!kbConfigured}
+            onManageConfig={() => setSettingsOpen(true)}
             onUpload={() => setUploadOpen(true)}
             onOpenTrace={(doc) => setTraceDoc(doc)}
+            onOpenDetail={(doc) => setDetailDoc(doc)}
           />
         )}
         {tab === 'graph' && graphEnabled && (
@@ -231,7 +502,6 @@ export function Component() {
           <IndexesTab
             kbId={kbId}
             kbData={kbData}
-            onOpenMigrationDialog={() => setMigrationOpen(true)}
           />
         )}
         {tab === 'overview' && (
@@ -246,6 +516,15 @@ export function Component() {
 
       {/* 对话框与抽屉 */}
       <KBSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} kbId={kbId} />
+      <ConfirmDialog
+        open={deleteOpen}
+        title="删除知识库"
+        message={`将物理删除知识库「${kbName}」的全部数据：文档、版本、加工记录、向量集合、图谱数据与源文件，操作不可恢复。`}
+        confirmLabel="删除知识库"
+        busy={deleteBusy}
+        onConfirm={() => void confirmDeleteKb()}
+        onCancel={() => setDeleteOpen(false)}
+      />
       {uploadOpen && (
         <UploadDocumentModal
           open={uploadOpen}
@@ -261,14 +540,23 @@ export function Component() {
           kbId={kbId}
         />
       )}
-      {migrationOpen && (
-        <MigrationModal open={migrationOpen} onClose={() => setMigrationOpen(false)} />
-      )}
       <DocumentTraceDrawer
         open={!!traceDoc}
         onClose={() => setTraceDoc(null)}
         kbId={kbId}
-        document={traceDoc}
+        doc={traceDoc}
+        cfg={cfg}
+      />
+      <DocumentDetailDrawer
+        open={!!detailDoc}
+        onClose={() => setDetailDoc(null)}
+        kbId={kbId}
+        doc={detailDoc}
+        onOpenTrace={(d) => {
+          // 详情 → Trace：切换抽屉，避免两层 Sheet 叠放
+          setDetailDoc(null)
+          setTraceDoc(d)
+        }}
       />
     </div>
   )
@@ -577,20 +865,46 @@ function OverviewTab({
 
 function DocumentsTab({
   kbId,
+  uploadDisabled,
+  onManageConfig,
   onUpload,
   onOpenTrace,
+  onOpenDetail,
 }: {
   kbId: number
+  /** 知识库未完成配置（无配置行）时禁用上传，引导先完成配置 */
+  uploadDisabled?: boolean
+  onManageConfig?: () => void
   onUpload: () => void
   onOpenTrace: (doc: Record<string, any>) => void
+  onOpenDetail: (doc: Record<string, any>) => void
 }) {
-  const navigate = useNavigate()
   const docsQuery = useListKnowledgeBaseDocuments(kbId)
   const items = (docsQuery.data?.data ?? []) as Array<Record<string, any>>
+  // 加工进度：复用 attempts 列表缓存（与 Trace 抽屉同查询键），以运行中阶段真实进度渲染；
+  // 存在 queued/running 尝试时每 2s 轮询，全部终态自动停表
+  const attemptsQuery = useListKnowledgeBaseAttempts(kbId, {
+    query: {
+      enabled: kbId > 0,
+      refetchInterval: (query) => {
+        const rows = (query.state.data?.data ?? []) as Array<Record<string, any>>
+        const active = rows.some((a) => a.status === 'queued' || a.status === 'running')
+        return active ? 2000 : false
+      },
+    },
+  })
+  const attempts = (attemptsQuery.data?.data ?? []) as Array<Record<string, any>>
+  const runningProgressOf = (d: Record<string, any>): number | null => {
+    const attempt = d.active_attempt_id != null
+      ? attempts.find((a) => a.id === d.active_attempt_id)
+      : undefined
+    const run = (attempt?.stage_runs ?? []).find((r: Record<string, any>) => r.status === 'running')
+    return run?.progress != null ? Math.round(Number(run.progress)) : null
+  }
   const cancel = useCancelKnowledgeBaseAttempt()
   const retry = useRetryKnowledgeBaseAttempt()
   const queryClient = useQueryClient()
-  const refresh = () => void queryClient.invalidateQueries({ queryKey: ['/api/v1/knowledge-bases'] })
+  const refresh = () => refreshKb(queryClient, kbId)
 
   const [keyword, setKeyword] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -659,8 +973,17 @@ function DocumentsTab({
             <option key={f} value={f}>{f}</option>
           ))}
         </select>
-        <div style={{ marginLeft: 'auto', flexShrink: 0 }}>
-          <button type="button" className="btn primary" onClick={onUpload}>
+        <div style={{ marginLeft: 'auto', flexShrink: 0, display: 'flex', gap: 10 }}>
+          <button type="button" className="btn" disabled={docsQuery.isFetching} onClick={refresh}>
+            <RefreshCw className={`ic ic-sm${docsQuery.isFetching ? ' ic-spin' : ''}`} /> 刷新
+          </button>
+          <button
+            type="button"
+            className="btn primary"
+            disabled={uploadDisabled}
+            title={uploadDisabled ? '请先完成知识库配置（嵌入模型 / 向量库 / 存储等）后再上传文档' : undefined}
+            onClick={onUpload}
+          >
             <Upload className="ic ic-sm" /> 上传文档
           </button>
         </div>
@@ -686,6 +1009,8 @@ function DocumentsTab({
               const isQueryable = d.query_state === 'queryable'
               const isBuilding = d.query_state === 'building'
               const isFailed = d.query_state === 'failed'
+              // 运行中阶段暂无进度时以最小条宽呈现（不展示伪造数值）
+              const buildProgress = runningProgressOf(d)
 
               return (
                 <tr key={d.id}>
@@ -710,7 +1035,7 @@ function DocumentsTab({
                       <div>
                         <span className="status info">加工中</span>
                         <div className="timeline active" style={{ width: 110, height: 4, marginTop: 6, borderRadius: 2 }}>
-                          <i style={{ width: '60%', display: 'block', height: '100%', background: 'var(--primary)', borderRadius: 2 }} />
+                          <i style={{ width: `${buildProgress != null ? Math.min(100, Math.max(2, buildProgress)) : 2}%`, display: 'block', height: '100%', background: 'var(--primary)', borderRadius: 2 }} />
                         </div>
                       </div>
                     ) : isFailed ? (
@@ -748,7 +1073,8 @@ function DocumentsTab({
                         type="button"
                         className="btn small ghost"
                         style={{ padding: '3px 8px', fontSize: 12 }}
-                        onClick={() => navigate(`/pipeline/documents/${d.id}`)}
+                        onClick={() => onOpenDetail(d)}
+                        title="查看文档详情"
                       >
                         详情
                       </button>
@@ -761,7 +1087,7 @@ function DocumentsTab({
                           disabled={cancel.isPending}
                           onClick={() => {
                             cancel.mutate({ kbId, attemptId: d.active_attempt_id }, {
-                              onSuccess: () => { toast.success('已取消加工'); refresh() },
+                              onSuccess: () => { refresh() },
                               onError: (e) => toast.error(apiErrorMessage(e)),
                             })
                           }}
@@ -770,20 +1096,21 @@ function DocumentsTab({
                         </button>
                       )}
 
-                      {isFailed && d.active_attempt_id && (
+                      {(isFailed || d.active_attempt_status === 'cancelled') && d.active_attempt_id && (
                         <button
                           type="button"
                           className="btn small"
                           style={{ padding: '3px 8px', fontSize: 12 }}
                           disabled={retry.isPending}
+                          title="从第一个未完成的阶段续跑（已完成阶段沿用产物）"
                           onClick={() => {
-                            retry.mutate({ kbId, attemptId: d.active_attempt_id, data: { from_stage: 'parse' } }, {
-                              onSuccess: () => { toast.success('已从解析阶段重跑'); refresh() },
+                            retry.mutate({ kbId, attemptId: d.active_attempt_id, data: {} }, {
+                              onSuccess: () => { refresh() },
                               onError: (e) => toast.error(apiErrorMessage(e)),
                             })
                           }}
                         >
-                          重跑
+                          继续重跑
                         </button>
                       )}
                     </div>
@@ -798,9 +1125,20 @@ function DocumentsTab({
           <div className="empty" style={{ padding: 48, textAlign: 'center' }}>
             <div className="e-t" style={{ fontSize: 16, fontWeight: 600 }}>暂无文档</div>
             <p className="sub" style={{ marginTop: 6 }}>上传第一个文档后将在此展示文档列表与分块状态。</p>
-            <button type="button" className="btn primary" style={{ marginTop: 16 }} onClick={onUpload}>
-              <Upload className="ic ic-sm" />立即上传文档
-            </button>
+            {uploadDisabled ? (
+              <>
+                <p className="sub" style={{ marginTop: 4 }}>
+                  该知识库尚未完成配置（嵌入模型 / 向量库 / 存储等），请先完成配置后再上传文档。
+                </p>
+                <button type="button" className="btn primary" style={{ marginTop: 16 }} onClick={onManageConfig}>
+                  <Settings2 className="ic ic-sm" />前往知识库配置
+                </button>
+              </>
+            ) : (
+              <button type="button" className="btn primary" style={{ marginTop: 16 }} onClick={onUpload}>
+                <Upload className="ic ic-sm" />立即上传文档
+              </button>
+            )}
           </div>
         )}
 
@@ -828,189 +1166,364 @@ function DocumentsTab({
 
 /* =========================================================================
    抽屉组件: 文档加工全流程与 Trace (DocumentTraceDrawer)
+   Sheet portal 承载（修复旧 fixed 覆盖层被页面堆叠上下文穿透的问题）；
+   视觉语言 = Nebula tokens：badge / progress / mono 数字 / tfd-* 步进器与时间轴。
    ========================================================================= */
+
+const TRACE_FLOW_STEPS = [
+  { key: 'source_stored', label: '文件落盘', icon: HardDrive },
+  { key: 'parse', label: '解析', icon: FileSearch },
+  { key: 'chunk', label: '标准化与分块', icon: Scissors },
+  { key: 'embed', label: '嵌入', icon: Sparkles },
+  { key: 'vector_index', label: '向量索引', icon: Database },
+  { key: 'enrich', label: '富化与图谱', icon: Network },
+] as const
 
 function DocumentTraceDrawer({
   open,
   onClose,
   kbId,
-  document,
+  doc: docSnapshot,
+  cfg,
 }: {
   open: boolean
   onClose: () => void
   kbId: number
-  document: Record<string, any> | null
+  doc: Record<string, any> | null
+  cfg: Record<string, any> | undefined
 }) {
   const attemptsQuery = useListKnowledgeBaseAttempts(kbId, { query: { enabled: open && kbId > 0 } })
   const attempts = (attemptsQuery.data?.data ?? []) as Array<Record<string, any>>
+  // docSnapshot 是打开抽屉时的行快照：订阅同一文档列表键按 id 派生实时数据，
+  // refresh/后台失效后抽屉内容随之更新，不再停留在打开前的旧状态
+  const docsQuery = useListKnowledgeBaseDocuments(kbId, { query: { enabled: open && kbId > 0 } })
+  const docs = (docsQuery.data?.data ?? []) as Array<Record<string, any>>
+  const doc = useMemo(
+    () => (docSnapshot ? docs.find((d) => d.id === docSnapshot.id) ?? docSnapshot : docSnapshot),
+    [docs, docSnapshot],
+  )
   const cancel = useCancelKnowledgeBaseAttempt()
   const retry = useRetryKnowledgeBaseAttempt()
   const queryClient = useQueryClient()
-  const refresh = () => void queryClient.invalidateQueries({ queryKey: ['/api/v1/knowledge-bases'] })
+  const refresh = () => refreshKb(queryClient, kbId)
+
+  // 知识图谱未开启时：DAG 与 Trace 明细均不展示图谱抽取/写入节点
+  const graphEnabled = !!cfg?.graph?.enabled
+  const enrichMatch = graphEnabled
+    ? ['summary', 'auto_tag', 'graph_extract', 'graph_index']
+    : ['summary', 'auto_tag']
 
   const docAttempts = useMemo(() => {
-    if (!document) return []
+    if (!doc) return []
     const matched = attempts.filter((a) => {
-      if (document.active_attempt_id && a.id === document.active_attempt_id) return true
-      if (document.current_version_id && a.document_version_id === document.current_version_id) return true
+      if (doc.active_attempt_id && a.id === doc.active_attempt_id) return true
+      if (doc.current_version_id && a.document_version_id === doc.current_version_id) return true
       return false
     })
     return matched.length > 0 ? matched : attempts
-  }, [attempts, document])
+  }, [attempts, doc])
 
   const [selectedAttemptId, setSelectedAttemptId] = useState<number | null>(null)
 
-  const currentAttempt = useMemo(() => {
+  const currentAttemptFromList = useMemo(() => {
     if (selectedAttemptId) {
       const found = docAttempts.find((a) => a.id === selectedAttemptId)
       if (found) return found
     }
-    if (document?.active_attempt_id) {
-      const active = docAttempts.find((a) => a.id === document.active_attempt_id)
+    if (doc?.active_attempt_id) {
+      const active = docAttempts.find((a) => a.id === doc.active_attempt_id)
       if (active) return active
     }
     return docAttempts[0]
-  }, [docAttempts, selectedAttemptId, document])
+  }, [docAttempts, selectedAttemptId, doc])
 
-  if (!open) return null
+  // 单 Attempt 轮询：queued/running 期间每 2s 拉取最新阶段执行与进度，
+  // DAG 步进器与 Trace 时间轴随之实时更新；终态自动停表。
+  const listAttemptId = currentAttemptFromList?.id ?? null
+  const liveQuery = useGetKnowledgeBaseAttempt(kbId, listAttemptId ?? 0, {
+    query: {
+      enabled: open && kbId > 0 && listAttemptId != null,
+      refetchInterval: (query) => {
+        const status = (query.state.data?.data as Record<string, any> | undefined)?.status
+        return status === 'queued' || status === 'running' ? 2000 : false
+      },
+    },
+  })
+  const liveAttempt = liveQuery.data?.data as Record<string, any> | undefined
+  const currentAttempt = liveAttempt && listAttemptId != null && liveAttempt.id === listAttemptId
+    ? liveAttempt
+    : currentAttemptFromList
+
+  // 轮询观察到终态：刷新一次文档/attempts 列表（单点查询的 refetchInterval 已停）
+  const prevStatusRef = useRef<string | null>(null)
+  const statusRef = currentAttempt?.status ?? null
+  useEffect(() => {
+    const prev = prevStatusRef.current
+    prevStatusRef.current = statusRef
+    if (prev && prev !== statusRef && statusRef != null && ATTEMPT_TERMINAL_STATUSES.includes(statusRef)) refresh()
+  }, [statusRef])
+
+  // 配置选项：config_id → 模型展示名（阶段明细用；全局缓存，仅抽屉打开时拉取）
+  const optionsQuery = useListKnowledgeBaseConfigOptions({ query: { enabled: open } })
+  const kbOptions = (optionsQuery.data?.data ?? {}) as {
+    embedding_models?: Array<{ id: number; model_display_name: string }>
+    rerank_models?: Array<{ id: number; model_display_name: string }>
+    llm_models?: Array<{ id: number; model_display_name: string }>
+  }
+  const modelLabel = useMemo(() => {
+    const names = new Map<number, string>()
+    for (const row of [
+      ...(kbOptions.embedding_models ?? []),
+      ...(kbOptions.rerank_models ?? []),
+      ...(kbOptions.llm_models ?? []),
+    ]) {
+      if (row?.id != null && row.model_display_name) names.set(row.id, row.model_display_name)
+    }
+    return (configId: number) => names.get(configId)
+  }, [kbOptions])
 
   const stageRuns = (currentAttempt?.stage_runs ?? []) as Array<Record<string, any>>
-
-  const flowSteps = [
-    { key: 'source_stored', label: '文件落盘' },
-    { key: 'parse', label: '解析' },
-    { key: 'chunk', label: '标准化与分块' },
-    { key: 'embed', label: '嵌入' },
-    { key: 'vector_index', label: '向量索引' },
-    { key: 'enrich', label: '富化与图谱' },
-  ]
-
+  // 阶段是否会执行：以 Attempt 冻结快照里的富化开关为准（显式 false = 永不执行）。
+  // 历史 Attempt 的关闭阶段可能滞留 queued（旧重跑路径未标 skipped），仅凭状态过滤不够，
+  // 配置关闭的阶段无论状态如何都不是流水的一部分，必须一并隐藏
+  const snapEnrichment = ((((currentAttempt?.effective_config_snapshot ?? {}) as Record<string, any>).enrichment ?? {}) as Record<string, boolean>)
+  const stageDisabled = (stage: string): boolean => {
+    if (stage === 'graph_extract' || stage === 'graph_index') {
+      return !graphEnabled || snapEnrichment.graph === false
+    }
+    if (stage === 'summary' || stage === 'auto_tag' || stage === 'questions') {
+      return snapEnrichment[stage] === false
+    }
+    return false
+  }
+  // Trace 明细只展示实际参与执行的阶段：图谱/富化开关关闭、skipped 的节点不渲染，
+  // 避免把「永不执行」展示成「排队中/等待调度」
+  const visibleRuns = stageRuns.filter(
+    (r) => !stageDisabled(r.stage) && r.status !== 'skipped',
+  )
+  // DAG 富化节点可见性：富化阶段全部关闭/跳过时，该节点连同说明文案一并收敛；
+  // 无富化运行数据（旧 Attempt 未细分阶段）时保持展示
+  const enrichRelevantRuns = stageRuns.filter((r) => enrichMatch.includes(r.stage))
+  const showEnrichStep =
+    enrichRelevantRuns.length === 0 ||
+    enrichRelevantRuns.some((r) => r.status !== 'skipped' && !stageDisabled(r.stage))
   const isRunning = currentAttempt?.status === 'running'
+  // 运行/排队中 → 抽屉头部展示「自动刷新」活性徽章
+  const livePolling = isRunning || currentAttempt?.status === 'queued'
+
+  // Attempt 概览事实（切块参数：实际生效事实优先，冻结快照回退）
+  const snap = (currentAttempt?.effective_config_snapshot ?? {}) as Record<string, any>
+  const chunkParams = (snap.chunk?.chunk_params ?? {}) as Record<string, any>
+  const chunkStrategy = snap.chunk?.chunk_strategy_code
+  const chunkEff = (currentAttempt?.chunk_effective ?? null) as Record<string, any> | null
+  const chunkEffParams = (chunkEff?.chunk_params ?? {}) as Record<string, any>
+  const chunkFactSummary = chunkParamsSummary(
+    (chunkEff && Object.keys(chunkEffParams).length > 0 ? chunkEffParams : chunkParams) as Record<string, any>,
+  )
+  const chunkFactSize = chunkEffParams.chunk_size ?? chunkParams.chunk_size
+  const chunkFactOverlap = chunkEffParams.chunk_overlap ?? chunkParams.chunk_overlap
+  const totalDuration =
+    currentAttempt?.started_at
+      ? formatDuration(
+          ((currentAttempt.finished_at ? new Date(currentAttempt.finished_at).getTime() : Date.now()) -
+            new Date(currentAttempt.started_at).getTime()) / 1000,
+        )
+      : null
 
   return (
-    <div className="drawer-overlay" onClick={onClose}>
-      <aside className="drawer-panel" onClick={(e) => e.stopPropagation()}>
-        <div className="drawer-head">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div
-              style={{
-                width: 34,
-                height: 34,
-                borderRadius: 8,
-                background: 'color-mix(in oklab, var(--primary) 10%, var(--card))',
-                border: '1px solid color-mix(in oklab, var(--primary) 20%, var(--border))',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--primary)',
-              }}
-            >
-              <Activity style={{ width: 18, height: 18 }} />
-            </div>
-            <div>
-              <h2 style={{ fontSize: 16, fontWeight: 700, margin: 0 }}>
-                加工流水与 Trace
-              </h2>
-              <p className="sub" style={{ fontSize: 12, marginTop: 2 }}>
-                文档：{document?.title} · 版本 v{document?.version_no ?? 1}
-              </p>
-            </div>
+    <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
+      <SheetContent
+        side="right"
+        aria-label="加工流水与 Trace"
+        // 默认宽度走 sheet.tsx 全局层级契约
+        className="flex flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop"
+      >
+        <SheetHeader className="drawer-h flex-row items-center gap-2.5">
+          <div
+            className="flex h-8 w-8 flex-none items-center justify-center rounded-lg"
+            style={{ background: 'color-mix(in oklab, var(--primary) 10%, var(--card))', color: 'var(--primary)' }}
+            aria-hidden="true"
+          >
+            <Activity className="h-4 w-4" />
           </div>
-          <button type="button" className="btn ghost icon" onClick={onClose} aria-label="关闭">
-            <X className="ic ic-sm" />
-          </button>
-        </div>
-
-        <div className="drawer-body">
-          {/* Attempt 概览与历史切换 */}
-          <div className="card pad" style={{ background: 'var(--card)' }}>
-            <div className="split" style={{ alignItems: 'flex-start' }}>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <h3 style={{ margin: 0, fontSize: 15 }}>
-                    {currentAttempt ? `Attempt #${currentAttempt.id}` : '暂无 Attempt 数据'}
-                  </h3>
-                  {currentAttempt && (
-                    <span className={`status ${currentAttempt.status === 'succeeded' ? 'ok' : currentAttempt.status === 'running' ? 'info' : currentAttempt.status === 'failed' ? 'danger' : ''}`}>
-                      {currentAttempt.status}
-                    </span>
-                  )}
-                </div>
-                <div className="sub" style={{ fontSize: 12, marginTop: 4 }}>
-                  提交时间：{currentAttempt ? formatDate(currentAttempt.started_at || currentAttempt.created_at) : '—'}
-                </div>
-              </div>
-
-              {docAttempts.length > 1 && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span className="sub" style={{ fontSize: 12 }}>历史尝试：</span>
-                  <select
-                    className="select"
-                    value={currentAttempt?.id}
-                    onChange={(e) => setSelectedAttemptId(Number(e.target.value))}
-                    style={{ width: 140, fontSize: 12, padding: '4px 8px' }}
-                  >
-                    {docAttempts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        Attempt #{a.id} ({a.status})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-            </div>
-
-            {currentAttempt && (
-              <dl className="attempt-facts" style={{ marginTop: 14 }}>
-                <div>
-                  <dt>索引修订</dt>
-                  <dd>r{currentAttempt.index_revision_id ?? '—'} · active</dd>
-                </div>
-                <div>
-                  <dt>文档版本</dt>
-                  <dd>DocumentVersion #{currentAttempt.document_version_id ?? document?.current_version_id ?? '—'}</dd>
-                </div>
-                <div>
-                  <dt>配置快照</dt>
-                  <dd>config_revision {currentAttempt.config_revision ?? '—'} · 已冻结</dd>
-                </div>
-                <div>
-                  <dt>Fencing Token</dt>
-                  <dd className="mono">{currentAttempt.fencing_token ? `${String(currentAttempt.fencing_token).slice(0, 10)}…` : '—'}</dd>
-                </div>
-              </dl>
+          <div className="min-w-0 flex-1">
+            <SheetTitle className="text-[15px] leading-snug">加工流水与 Trace</SheetTitle>
+            <SheetDescription className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+              {doc?.title || '—'} · v{doc?.version_no ?? 1}
+            </SheetDescription>
+          </div>
+          <div className="ml-auto flex flex-none items-center gap-2">
+            {livePolling && (
+              <span className="tfd-live" role="status" title="加工进行中，每 2 秒自动刷新阶段执行与进度">
+                <i aria-hidden="true" />
+                自动刷新 · 2s
+              </span>
             )}
+            <button
+              type="button"
+              className="btn small ghost"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, padding: '3px 8px' }}
+              disabled={liveQuery.isFetching}
+              onClick={refresh}
+              title="立即刷新阶段执行状态"
+            >
+              <RefreshCw className={`ic ic-xs${liveQuery.isFetching ? ' ic-spin' : ''}`} /> 刷新
+            </button>
           </div>
+        </SheetHeader>
 
+        <div className="drawer-b flex flex-1 flex-col gap-4 overflow-y-auto">
           {currentAttempt ? (
             <>
-              {/* 6 步流程阶段计算 */}
-              <section className="card flow-card" aria-label="加工流程">
-                <div className="split">
-                  <div>
-                    <h3 style={{ fontSize: 14, fontWeight: 600 }}>加工流程 (DAG)</h3>
-                    <p className="sub" style={{ fontSize: 12, marginTop: 2 }}>
-                      主链完成后即可查询；图谱和摘要作为后续富化并行运行。
-                    </p>
-                  </div>
-                  <span className={`status ${isRunning ? 'info' : currentAttempt.status === 'succeeded' ? 'ok' : currentAttempt.status === 'failed' ? 'danger' : ''}`}>
-                    {currentAttempt.status}
-                  </span>
+              {/* ① Attempt 概览 */}
+              <section className="card pad" aria-label="Attempt 概览" style={{ padding: '14px 16px' }}>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="num" style={{ fontSize: 15, fontWeight: 700 }}>#{currentAttempt.id}</span>
+                  <AttemptStatusBadge status={currentAttempt.status} />
+                  {totalDuration && (
+                    <span className="badge neutral mono">耗时 {totalDuration}</span>
+                  )}
+                  {docAttempts.length > 1 && (
+                    <div className="ml-auto flex items-center gap-2">
+                      <span className="muted" style={{ fontSize: 11.5 }}>历史尝试</span>
+                      <div className="seg" role="tablist" aria-label="切换历史 Attempt">
+                        {docAttempts.map((a) => (
+                          <button
+                            key={a.id}
+                            type="button"
+                            className={a.id === currentAttempt.id ? 'on' : ''}
+                            onClick={() => setSelectedAttemptId(a.id)}
+                          >
+                            #{a.id}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
-                <div className="process-flow">
-                  {flowSteps.map((step, idx) => {
-                    const run = stageRuns.find((r) => r.stage === step.key || (step.key === 'enrich' && ['summary', 'auto_tag', 'graph_extract'].includes(r.stage)))
+                {/* 失败原因（attempt 级消息；阶段级原因见下方 Trace 明细） */}
+                {currentAttempt.status === 'failed' && (currentAttempt.error?.message || (currentAttempt.error as any)?.detail) ? (
+                  <div
+                    role="alert"
+                    className="mt-2.5 rounded-md px-3 py-2 text-xs leading-relaxed"
+                    style={{
+                      color: 'var(--destructive)',
+                      background: 'color-mix(in oklab, var(--destructive) 8%, var(--card))',
+                      border: '1px solid color-mix(in oklab, var(--destructive) 25%, var(--border))',
+                      overflowWrap: 'anywhere',
+                    }}
+                  >
+                    {String(currentAttempt.error?.message ?? (currentAttempt.error as any)?.detail)}
+                  </div>
+                ) : null}
+
+                {/* 时间条：排队 → 开始 → 结束 */}
+                <div className="tfd-times">
+                  <div>
+                    <span className="k">排队</span>
+                    <span className="v mono">{formatDate(currentAttempt.queued_at)}</span>
+                  </div>
+                  <div>
+                    <span className="k">开始</span>
+                    <span className="v mono">{formatDate(currentAttempt.started_at)}</span>
+                  </div>
+                  <div>
+                    <span className="k">结束</span>
+                    <span className="v mono">
+                      {currentAttempt.finished_at ? formatDate(currentAttempt.finished_at) : isRunning ? '进行中…' : '—'}
+                    </span>
+                  </div>
+                </div>
+
+                <dl className="tfd-facts">
+                  <div>
+                    <dt>索引修订</dt>
+                    <dd className="num">r{currentAttempt.index_revision_id ?? '—'}</dd>
+                  </div>
+                  <div>
+                    <dt>文档版本</dt>
+                    <dd className="num">DV #{currentAttempt.document_version_id ?? doc?.current_version_id ?? '—'}</dd>
+                  </div>
+                  <div>
+                    <dt>切块参数（冻结快照）</dt>
+                    <dd className="num" title={chunkFactSummary ?? undefined}>
+                      {chunkStrategy || chunkFactSize != null
+                        ? `${chunkStrategy ?? '—'} · ${chunkFactSize ?? '—'}/${chunkFactOverlap ?? 0}`
+                        : '已冻结'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Fencing Token</dt>
+                    <dd className="mono" title={currentAttempt.fencing_token ? String(currentAttempt.fencing_token) : undefined}>
+                      {currentAttempt.fencing_token ? `${String(currentAttempt.fencing_token).slice(0, 12)}…` : '—'}
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+
+              {/* ② 加工流程 DAG 步进器 */}
+              <section className="card" aria-label="加工流程" style={{ padding: '14px 16px 12px' }}>
+                <div className="drawer-sec">
+                  <FileText className="sec-ic" aria-hidden="true" />
+                  加工流程 (DAG)
+                </div>
+                <p className="muted" style={{ fontSize: 12, margin: '2px 0 0' }}>
+                  {graphEnabled
+                    ? '主链完成后即可查询；摘要与图谱作为后续富化并行运行。'
+                    : showEnrichStep
+                      ? '主链完成后即可查询；摘要与标签作为后续富化并行运行。'
+                      : '主链完成后即可查询。'}
+                </p>
+                <div className="tfd-flow">
+                  {TRACE_FLOW_STEPS.map((step, idx) => {
+                    const StepIcon = step.icon
+                    const enrichStep = step.key === 'enrich'
+                    // 富化阶段全部跳过（开关关闭/输入不可用）时，DAG 不展示该节点
+                    if (enrichStep && !showEnrichStep) return null
+                    const matches = (r: Record<string, any>) =>
+                      r.stage === step.key || (enrichStep && enrichMatch.includes(r.stage))
+                    const run = stageRuns.find(matches)
                     const isDone = run?.status === 'succeeded'
                     const isActive = run?.status === 'running'
                     const isErr = run?.status === 'failed'
-
+                    const prevStep = idx > 0 ? TRACE_FLOW_STEPS[idx - 1] : null
+                    const prevRun = prevStep
+                      ? stageRuns.find(
+                          (r) => r.stage === prevStep.key || (prevStep.key === 'enrich' && enrichMatch.includes(r.stage)),
+                        )
+                      : null
                     return (
-                      <div key={step.key} className={`flow-step ${isDone ? 'done' : isActive ? 'active' : ''}`}>
-                        <span className="flow-dot">{idx + 1}</span>
-                        <b>{step.label}</b>
+                      <div
+                        key={step.key}
+        className={`tfd-step ${isDone ? 'done' : isActive ? 'active' : isErr ? 'err' : ''} ${idx > 0 && prevRun?.status === 'succeeded' ? 'lk-done' : ''}`}
+                      >
+                        <span className="tfd-dot">
+                          {isDone ? (
+                            <CheckCircle2 aria-hidden="true" />
+                          ) : isActive ? (
+                            <Loader2 className="ic-spin" aria-hidden="true" />
+                          ) : isErr ? (
+                            <X aria-hidden="true" />
+                          ) : (
+                            <StepIcon aria-hidden="true" />
+                          )}
+                        </span>
+                        <b
+                          title={isErr && run?.message ? `${step.label}失败：${run.message}` : undefined}
+                        >
+                          {enrichStep && !graphEnabled ? '富化' : step.label}
+                        </b>
                         <small>
-                          {isDone ? '完成' : isActive ? `${run?.progress ?? 0}%` : isErr ? '失败' : '等待'}
+                          {isDone
+                            ? run?.resumed
+                              ? '完成 · 沿用'
+                              : `完成${stageDuration(run) ? ` · ${stageDuration(run)}` : ''}`
+                            : isActive
+                              ? `${Math.round(Number(run?.progress ?? 0))}%`
+                              : isErr
+                                ? '失败'
+                                : '等待'}
                         </small>
                       </div>
                     )
@@ -1018,53 +1531,141 @@ function DocumentTraceDrawer({
                 </div>
               </section>
 
-              {/* 执行 Trace 时间轴 */}
-              <section className="card trace-card" aria-label="执行 Trace">
-                <div className="trace-head">
-                  <div>
-                    <h3 style={{ fontSize: 14, fontWeight: 600 }}>执行 Trace 阶段明细</h3>
-                    <p>按时间记录本次 Attempt 的阶段运行；包含各步骤耗时与状态。</p>
-                  </div>
+              {/* ③ 执行 Trace 时间轴 */}
+              <section className="card" aria-label="执行 Trace" style={{ padding: '14px 16px' }}>
+                <div className="drawer-sec">
+                  <Activity className="sec-ic" aria-hidden="true" />
+                  执行 Trace 阶段明细
+                  <span className="sec-cnt">{visibleRuns.length} 个阶段</span>
                 </div>
-
-                <ol className="trace-list">
-                  {stageRuns.map((r, i) => {
-                    const duration = r.started_at && r.finished_at
-                      ? formatDuration((new Date(r.finished_at).getTime() - new Date(r.started_at).getTime()) / 1000)
-                      : ''
+                <ol className="tfd-tl">
+                  {visibleRuns.map((r, i) => {
+                    const duration = stageDuration(r)
                     const stageName = STAGE_LABEL_MAP[r.stage] || r.stage
                     const isDone = r.status === 'succeeded'
                     const isRunningStage = r.status === 'running'
                     const isErr = r.status === 'failed'
-
+                    // 连线状态取过滤后列表的前一位：skipped/图谱阶段不参与流水连接
+                    const prev = i > 0 ? visibleRuns[i - 1] : null
+                    // 该阶段冻结快照中的规则/参数明细（分块/嵌入/向量/索引等）
+                    const detailRows = stageDetailRows(r.stage, currentAttempt, modelLabel)
+                    // 阶段诊断产物（trace[stage].artifacts：类型/数量/存储位置）
+                    const stageArts = (r.artifacts ?? []) as Array<Record<string, any>>
                     return (
-                      <li key={i} className={`trace-entry ${isDone ? 'done' : isRunningStage ? 'active' : isErr ? 'err' : 'pending'}`}>
-                        <time className="trace-time">
-                          {r.started_at ? formatRelativeTime(r.started_at) : '等待'}<br />
-                          {duration ? `+ ${duration}` : ''}
-                        </time>
-                        <div className="trace-rail"><i className="trace-dot" /></div>
-                        <div className="trace-body">
-                          <div className="trace-title">
-                            <b>{stageName}</b>
-                            <span className={`status ${isDone ? 'ok' : isRunningStage ? 'info' : isErr ? 'fail' : ''}`}>
-                              {isDone ? '完成' : isRunningStage ? '运行中' : isErr ? '失败' : '待执行'}
+                      <li
+                        key={i}
+                        className={`${isDone ? 'done' : isRunningStage ? 'active' : isErr ? 'err' : ''} ${prev?.status === 'succeeded' ? 'lk-done' : ''}`}
+                      >
+                        <span className="tfd-tdot" aria-hidden="true">
+                          {isDone ? (
+                            <CheckCircle2 />
+                          ) : isRunningStage ? (
+                            <Loader2 className="ic-spin" />
+                          ) : isErr ? (
+                            <X />
+                          ) : (
+                            <Clock />
+                          )}
+                        </span>
+                        <div className="tfd-trow">
+                          <b>{stageName}</b>
+                          <AttemptStatusBadge status={r.status} />
+                          {r.resumed && (
+                            <span
+                              className="badge neutral"
+                              title="重跑沿用上次已完成阶段的产物，未重新执行"
+                            >
+                              沿用
                             </span>
-                          </div>
-                          <p className="sub" style={{ marginTop: 4, fontSize: 12 }}>
-                            {r.error_code ? `错误码: ${r.error_code}` : `阶段任务 ${r.stage} 已就绪。`}
-                          </p>
-                          <div className="trace-metadata">
-                            <span>阶段：{r.stage}</span>
-                            {r.progress != null && <span>进度：{r.progress}%</span>}
-                          </div>
+                          )}
+                          {isRunningStage && r.note && (
+                            <span
+                              className="badge neutral"
+                              title="服务端限流暂停中，等待窗口结束后自动继续"
+                            >
+                              {r.note}
+                            </span>
+                          )}
+                          {duration && <span className="tfd-dur">{duration}</span>}
                         </div>
+                        {isRunningStage && (
+                          <div className="progress thin" style={{ marginTop: 7 }} aria-label="阶段进度">
+                            <i style={{ width: `${Math.min(100, Math.max(2, Number(r.progress ?? 0)))}%` }} />
+                          </div>
+                        )}
+                        <p className={`tfd-tsub ${isErr ? 'err-t' : ''}`}>
+                          {isErr
+                            ? stageErrorCodeLabel(r.error_code)
+                            : isDone
+                              ? r.resumed ? '沿用上次产物' : '阶段完成'
+                              : isRunningStage
+                                ? r.progress != null
+                                  ? `正在执行 · ${Math.round(Number(r.progress))}%${r.note ? ' · 限流等待' : ''}`
+                                  : '正在执行…'
+                                : '等待调度'}
+                        </p>
+                        {isErr && (r.message || r.error_code) ? (
+                          <div
+                            role="alert"
+                            className="rounded-md px-2.5 py-2 text-xs leading-relaxed"
+                            style={{
+                              color: 'var(--destructive)',
+                              background: 'color-mix(in oklab, var(--destructive) 8%, var(--card))',
+                              border: '1px solid color-mix(in oklab, var(--destructive) 25%, var(--border))',
+                              overflowWrap: 'anywhere',
+                            }}
+                          >
+                            {r.message || stageErrorCodeLabel(r.error_code)}
+                          </div>
+                        ) : null}
+                        <div className="tfd-chips">
+                          <span>{r.stage}</span>
+                          {r.progress != null && r.status !== 'succeeded' && <span>{Math.round(Number(r.progress))}%</span>}
+                          {Number(r.retry_count ?? 0) > 0 && <span>重试 {r.retry_count} 次</span>}
+                          {r.started_at && <span>{formatRelativeTime(r.started_at)}</span>}
+                        </div>
+                        {detailRows.length > 0 && (
+                          <div className="tfd-detail" aria-label={`${stageName}生效规则与参数`}>
+                            {detailRows.map((row) => (
+                              <div key={row.k}>
+                                <span className="k">{row.k}</span>
+                                <span className="v">{row.v}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {stageArts.length > 0 && (
+                          <div className="tfd-arts" aria-label={`${stageName}阶段产物`}>
+                            {stageArts.map((a, j) => {
+                              const meta = (a.metadata ?? {}) as Record<string, any>
+                              const count = meta.item_count ?? meta.stored_count
+                              const uri = a.storage_uri || meta.file_path || ''
+                              const typeLabel =
+                                ARTIFACT_TYPE_LABELS[String(a.artifact_type ?? '')] ||
+                                (a.artifact_type ? String(a.artifact_type) : '产物')
+                              return (
+                                <div key={j} className="tfd-art-row">
+                                  <span className="t">{typeLabel}</span>
+                                  {count != null && Number.isFinite(Number(count)) && (
+                                    <span className="n num">{Number(count).toLocaleString()} 条</span>
+                                  )}
+                                  {meta.loader ? <span className="m">{String(meta.loader)}</span> : null}
+                                  {uri ? (
+                                    <span className="m" title={String(uri)}>
+                                      {shortToken(uri, 36)}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              )
+                            })}
+                          </div>
+                        )}
                       </li>
                     )
                   })}
 
-                  {stageRuns.length === 0 && (
-                    <li style={{ padding: '24px 0', textAlign: 'center', color: 'var(--muted-fg)', fontSize: 13 }}>
+                  {visibleRuns.length === 0 && (
+                    <li style={{ padding: '20px 0 4px', textAlign: 'center', color: 'var(--muted-fg)', fontSize: 13 }}>
                       暂无阶段运行记录
                     </li>
                   )}
@@ -1072,17 +1673,17 @@ function DocumentTraceDrawer({
               </section>
             </>
           ) : (
-            <div style={{ textAlign: 'center', padding: '40px 16px' }}>
-              <Layers className="ic" style={{ width: 36, height: 36, margin: '0 auto 10px', color: 'var(--muted-fg)' }} />
-              <div style={{ fontSize: 15, fontWeight: 600 }}>暂无加工尝试记录</div>
-              <p className="sub" style={{ marginTop: 6, fontSize: 13 }}>
-                该文档尚未生成 Attempt 或处于排队等待中。
-              </p>
+            <div className="empty" style={{ padding: '56px 16px' }}>
+              <div className="e-ic">
+                <Layers className="ic ic-lg" />
+              </div>
+              <div className="e-t">暂无加工尝试记录</div>
+              <p>该文档尚未生成 Attempt 或处于排队等待中。</p>
             </div>
           )}
         </div>
 
-        <div className="drawer-foot">
+        <div className="drawer-f">
           {isRunning && currentAttempt && (
             <button
               type="button"
@@ -1090,28 +1691,28 @@ function DocumentTraceDrawer({
               disabled={cancel.isPending}
               onClick={() => {
                 cancel.mutate({ kbId, attemptId: currentAttempt.id }, {
-                  onSuccess: () => { toast.success('已取消加工'); refresh() },
+                  onSuccess: () => { refresh() },
                   onError: (e) => toast.error(apiErrorMessage(e)),
                 })
               }}
             >
-              <Square className="ic ic-sm" /> 取消本次加工
+              <Square className="ic ic-sm" /> 取消加工
             </button>
           )}
 
-          {currentAttempt?.status === 'failed' && (
+          {(currentAttempt?.status === 'failed' || currentAttempt?.status === 'cancelled') && (
             <button
               type="button"
               className="btn"
               disabled={retry.isPending}
               onClick={() => {
-                retry.mutate({ kbId, attemptId: currentAttempt.id, data: { from_stage: 'parse' } }, {
-                  onSuccess: () => { toast.success('已从解析阶段重跑'); refresh() },
+                retry.mutate({ kbId, attemptId: currentAttempt.id, data: {} }, {
+                  onSuccess: () => { refresh() },
                   onError: (e) => toast.error(apiErrorMessage(e)),
                 })
               }}
             >
-              <Play className="ic ic-sm" /> 从失败阶段重跑
+              <RotateCw className="ic ic-sm" /> 继续重跑（沿用已完成阶段）
             </button>
           )}
 
@@ -1119,8 +1720,459 @@ function DocumentTraceDrawer({
             关闭
           </button>
         </div>
-      </aside>
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+/* =========================================================================
+   抽屉内视图: 文档切块浏览 (DocumentChunksBrowser)
+   文档详情抽屉「加工产物 → 查看切块」入口切换进入：分页读取该文档版本
+   最新 Attempt 的切块 JSONL 产物，头部展示实际生效的切块参数。
+   ========================================================================= */
+
+/** 切块条目卡：序号 + 粒度统计 + 内容预览（长文本折叠，可展开全文） */
+function ChunkCard({ item }: { item: Record<string, any> }) {
+  const [expanded, setExpanded] = useState(false)
+  const text = String(item.content ?? '')
+  const long = text.length > 180
+  return (
+    <div className="chunk-card">
+      <div className="chunk-head">
+        <span className="no num">#{item.seq}</span>
+        {item.word_count != null && <span className="m">词 {item.word_count}</span>}
+        {item.token_count != null && <span className="m">token {item.token_count}</span>}
+        {item.parent_id ? (
+          <span className="m" title={`父块 ${item.parent_id}`}>parent {shortToken(item.parent_id, 14)}</span>
+        ) : null}
+        {long && (
+          <button type="button" className="op-link" style={{ marginLeft: 'auto', fontSize: 12 }} onClick={() => setExpanded((v) => !v)}>
+            {expanded ? '收起' : '展开全文'}
+          </button>
+        )}
+      </div>
+      <p className={`chunk-text${expanded ? ' expanded' : ''}`}>
+        {text || '（空内容）'}
+      </p>
     </div>
+  )
+}
+
+function DocumentChunksBrowser({
+  kbId,
+  doc,
+  onBack,
+}: {
+  kbId: number
+  doc: Record<string, any>
+  onBack: () => void
+}) {
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+  const chunksQuery = useListKnowledgeBaseDocumentChunks(
+    kbId,
+    Number(doc.id),
+    { page, page_size: pageSize },
+    { query: { enabled: kbId > 0 && doc?.id != null } },
+  )
+  const data = (chunksQuery.data?.data ?? {}) as Record<string, any>
+  const items = (Array.isArray(data.items) ? data.items : []) as Array<Record<string, any>>
+  const total = Number(data.total ?? 0)
+  const chunkParams = (data.chunk_params ?? {}) as Record<string, any>
+
+  // 切换每页条数后回到第一页，避免停在超界的页码
+  useEffect(() => {
+    setPage(1)
+  }, [pageSize])
+
+  return (
+    <div className="drawer-b flex flex-1 flex-col gap-4 overflow-y-auto">
+      {/* 面包屑返回 + 总量 */}
+      <div className="flex items-center gap-2.5">
+        <button
+          type="button"
+          className="btn small ghost"
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, padding: '3px 10px' }}
+          onClick={onBack}
+        >
+          <ArrowLeft className="ic ic-xs" aria-hidden="true" /> 返回文档详情
+        </button>
+        <span className="muted" style={{ fontSize: 12 }}>切块内容</span>
+        <span className="badge neutral num" style={{ marginLeft: 'auto' }}>{total.toLocaleString()} 块</span>
+      </div>
+
+      {/* 实际生效的切块参数（产物文件头冻结值） */}
+      <section>
+        <div className="drawer-sec">
+          <Scissors className="sec-ic" aria-hidden="true" />
+          切块参数（实际生效）
+        </div>
+        <dl className="tfd-facts" style={{ marginTop: 0 }}>
+          <div>
+            <dt>切块策略</dt>
+            <dd>
+              {data.chunk_code
+                ? `${chunkStrategyLabel(String(data.chunk_code))}`
+                : '—'}
+            </dd>
+          </div>
+          <div>
+            <dt>切块数量</dt>
+            <dd className="num">{total.toLocaleString()} 条</dd>
+          </div>
+          {Object.entries(chunkParams).map(([k, v]) => (
+            <div key={k}>
+              <dt>{chunkParamLabel(k)}</dt>
+              <dd className="num">{chunkParamValue(v)}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      {/* 切块列表 */}
+      <section className="flex flex-1 flex-col">
+        <div className="drawer-sec">
+          <Layers className="sec-ic" aria-hidden="true" />
+          切块列表
+          <span className="sec-cnt">第 {page} / {Math.max(1, Math.ceil(total / pageSize))} 页</span>
+        </div>
+        {chunksQuery.isFetching && items.length === 0 ? (
+          <div className="empty" style={{ padding: '40px 16px' }}>
+            <div className="e-t">加载中…</div>
+          </div>
+        ) : items.length === 0 ? (
+          <div className="empty" style={{ padding: '40px 16px' }}>
+            <div className="e-t">暂无切块内容</div>
+            <p>该文档的切块产物可能已被清理，或加工尚未完成。</p>
+          </div>
+        ) : (
+          <div className="chunk-list">
+            {items.map((it) => (
+              <ChunkCard key={it.seq ?? it.id} item={it} />
+            ))}
+          </div>
+        )}
+        {total > 0 && (
+          <PipelinePager
+            page={page}
+            size={pageSize}
+            total={total}
+            onPage={setPage}
+            onSize={setPageSize}
+            info={`第 ${page} / ${Math.max(1, Math.ceil(total / pageSize))} 页 · 共 ${total.toLocaleString()} 块`}
+          />
+        )}
+      </section>
+    </div>
+  )
+}
+
+/* =========================================================================
+   抽屉组件: 文档详情 (DocumentDetailDrawer)
+   取代已退役的 /pipeline/documents/:id 死路由——详情统一走工作台抽屉。
+   ========================================================================= */
+
+function DocumentDetailDrawer({
+  open,
+  onClose,
+  kbId,
+  doc: docSnapshot,
+  onOpenTrace,
+}: {
+  open: boolean
+  onClose: () => void
+  kbId: number
+  doc: Record<string, any> | null
+  onOpenTrace: (d: Record<string, any>) => void
+}) {
+  const attemptsQuery = useListKnowledgeBaseAttempts(kbId, { query: { enabled: open && kbId > 0 } })
+  const attempts = (attemptsQuery.data?.data ?? []) as Array<Record<string, any>>
+  // 同 Trace 抽屉：行快照按最新文档列表派生，避免展示打开前的旧状态
+  const docsQuery = useListKnowledgeBaseDocuments(kbId, { query: { enabled: open && kbId > 0 } })
+  const docs = (docsQuery.data?.data ?? []) as Array<Record<string, any>>
+  const doc = useMemo(
+    () => (docSnapshot ? docs.find((d) => d.id === docSnapshot.id) ?? docSnapshot : docSnapshot),
+    [docs, docSnapshot],
+  )
+  const cancel = useCancelKnowledgeBaseAttempt()
+  const retry = useRetryKnowledgeBaseAttempt()
+  const queryClient = useQueryClient()
+  const refresh = () => refreshKb(queryClient, kbId)
+
+  // 抽屉内双视图：false = 文档信息；true = 切块浏览（「加工产物 → 查看切块」进入）
+  const [chunkView, setChunkView] = useState(false)
+  // 切换文档 / 关闭抽屉时回到信息视图
+  useEffect(() => {
+    if (!open) setChunkView(false)
+  }, [open])
+  useEffect(() => {
+    setChunkView(false)
+  }, [doc?.id])
+
+  const docAttempts = useMemo(() => {
+    if (!doc) return []
+    const matched = attempts.filter((a) => {
+      if (doc.active_attempt_id && a.id === doc.active_attempt_id) return true
+      if (doc.current_version_id && a.document_version_id === doc.current_version_id) return true
+      return false
+    })
+    return matched.length > 0 ? matched : attempts
+  }, [attempts, doc])
+
+  const isBuilding = doc?.query_state === 'building' || doc?.query_state === 'pending'
+  const ext = String(doc?.file_extension || '').replace('.', '').toLowerCase() || 'txt'
+  const tags: string[] = Array.isArray(doc?.tags) ? doc.tags : []
+
+  const queryStateBadge = (() => {
+    switch (doc?.query_state) {
+      case 'queryable':
+        return <span className="badge ok"><CheckCircle2 className="ic ic-sm" />可查询</span>
+      case 'building':
+        return <span className="badge info"><Loader2 className="ic ic-sm ic-spin" />加工中</span>
+      case 'pending':
+        return <span className="badge neutral"><Clock className="ic ic-sm" />排队中</span>
+      case 'failed':
+        return <span className="badge err"><AlertCircle className="ic ic-sm" />加工失败</span>
+      default:
+        return <span className="badge neutral">{queryStateLabel(doc?.query_state)}</span>
+    }
+  })()
+
+  const graphStateBadge = (() => {
+    switch (doc?.graph_state) {
+      case 'completed':
+        return <span className="badge ok">已构建</span>
+      case 'running':
+        return <span className="badge info"><Loader2 className="ic ic-sm ic-spin" />抽取中</span>
+      case 'failed':
+        return <span className="badge err">失败</span>
+      default:
+        return <span className="badge neutral">未构建</span>
+    }
+  })()
+
+  return (
+    <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
+      <SheetContent
+        side="right"
+        aria-label="文档详情"
+        // 默认宽度走 sheet.tsx 全局层级契约
+        className="flex flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop"
+      >
+        <SheetHeader className="drawer-h flex-row items-center gap-2.5">
+          <div
+            className="flex h-8 w-8 flex-none items-center justify-center rounded-lg"
+            style={{ background: 'color-mix(in oklab, var(--primary) 10%, var(--card))', color: 'var(--primary)' }}
+            aria-hidden="true"
+          >
+            <FileText className="h-4 w-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <SheetTitle className="text-[15px] leading-snug">{chunkView ? '切块内容' : '文档详情'}</SheetTitle>
+            <SheetDescription className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+              #{doc?.id} · v{doc?.version_no ?? 1}
+            </SheetDescription>
+          </div>
+        </SheetHeader>
+
+        {doc && chunkView ? (
+          <DocumentChunksBrowser kbId={kbId} doc={doc} onBack={() => setChunkView(false)} />
+        ) : doc ? (
+        <>
+        <div className="drawer-b flex flex-1 flex-col gap-4 overflow-y-auto">
+              {/* ① 文件信息 */}
+              <div className="tfd-hero card">
+                <span className={`filetype ${ext}`}>{ext.toUpperCase().slice(0, 5)}</span>
+                <div className="min-w-0 flex-1">
+                  <b className="block truncate" title={doc.title}>{doc.title}</b>
+                  <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                    {doc.folder_path || '/'} · 上传于 {formatDate(doc.created_at)}
+                  </div>
+                  {tags.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5" style={{ marginTop: 7 }}>
+                      {tags.map((t) => (
+                        <span key={t} className="badge neutral">{t}</span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* ② 加工状态 */}
+              <section>
+                <div className="drawer-sec">
+                  <Activity className="sec-ic" aria-hidden="true" />
+                  加工状态
+                </div>
+                <div className="tfd-stats">
+                  <div className="tfd-stat">
+                    <div className="k">索引状态</div>
+                    <div className="v">{queryStateBadge}</div>
+                  </div>
+                  <div className="tfd-stat">
+                    <div className="k">图谱状态</div>
+                    <div className="v">{graphStateBadge}</div>
+                  </div>
+                  <div className="tfd-stat">
+                    <div className="k">分块数</div>
+                    <div className="v">{doc.chunk_count ?? 0}</div>
+                  </div>
+                  <div className="tfd-stat">
+                    <div className="k">文件大小</div>
+                    <div className="v">{formatBytes(doc.bytes)}</div>
+                  </div>
+                </div>
+              </section>
+
+              {/* ③ 加工产物（切块等中间产物查看入口，分页浏览） */}
+              <section>
+                <div className="drawer-sec">
+                  <Scissors className="sec-ic" aria-hidden="true" />
+                  加工产物
+                </div>
+                <div className="tfd-hist">
+                  <div className="tfd-hist-row">
+                    <span className="no"><Scissors className="ic ic-xs" aria-hidden="true" /></span>
+                    <span className="t truncate">
+                      切块产物
+                      {(doc.chunk_count ?? 0) > 0 && (
+                        <span className="num" style={{ color: 'var(--foreground)' }}>
+                          {' '}· {(Number(doc.chunk_count) || 0).toLocaleString()} 条
+                        </span>
+                      )}
+                    </span>
+                    {(doc.chunk_count ?? 0) > 0 ? (
+                      <button
+                        type="button"
+                        className="op-link"
+                        onClick={() => setChunkView(true)}
+                        title="分页查看切块内容与实际生效的切块参数"
+                      >
+                        查看切块
+                      </button>
+                    ) : (
+                      <span className="muted" style={{ fontSize: 12 }}>加工完成后可查看</span>
+                    )}
+                  </div>
+                </div>
+              </section>
+
+              {/* ④ 版本与来源 */}
+              <section>
+                <div className="drawer-sec">
+                  <Layers className="sec-ic" aria-hidden="true" />
+                  版本与来源
+                </div>
+                <dl className="tfd-facts" style={{ marginTop: 0 }}>
+                  <div>
+                    <dt>当前版本</dt>
+                    <dd className="num">v{doc.version_no ?? 1} · DV #{doc.current_version_id ?? '—'}</dd>
+                  </div>
+                  <div>
+                    <dt>来源</dt>
+                    <dd>{doc.source_type === 'upload' ? '本地上传' : doc.source_type || '—'}</dd>
+                  </div>
+                  <div>
+                    <dt>更新时间</dt>
+                    <dd className="num">{formatDate(doc.updated_at)}</dd>
+                  </div>
+                  <div>
+                    <dt>内容哈希</dt>
+                    <dd className="mono" title={doc.content_hash ? String(doc.content_hash) : undefined}>
+                      {doc.content_hash ? `${String(doc.content_hash).slice(0, 16)}…` : '—'}
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+
+              {/* ⑤ 加工历史 */}
+              <section>
+                <div className="drawer-sec">
+                  <Activity className="sec-ic" aria-hidden="true" />
+                  加工历史
+                  <span className="sec-cnt">{docAttempts.length} 次</span>
+                </div>
+                <div className="tfd-hist">
+                  {docAttempts.slice(0, 5).map((a) => {
+                    const dur =
+                      a.started_at && a.finished_at
+                        ? formatDuration((new Date(a.finished_at).getTime() - new Date(a.started_at).getTime()) / 1000)
+                        : null
+                    return (
+                      <div key={a.id} className="tfd-hist-row">
+                        <span className="no">#{a.id}</span>
+                        <AttemptStatusBadge status={a.status} />
+                        <span className="t truncate">
+                          {formatRelativeTime(a.started_at || a.queued_at)}
+                          {dur ? ` · 耗时 ${dur}` : ''}
+                        </span>
+                        <button
+                          type="button"
+                          className="op-link"
+                          onClick={() => onOpenTrace(doc)}
+                        >
+                          Trace
+                        </button>
+                      </div>
+                    )
+                  })}
+                  {docAttempts.length === 0 && (
+                    <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
+                      尚无加工尝试；上传入库后将自动创建首次 Attempt。
+                    </p>
+                  )}
+                </div>
+              </section>
+            </div>
+
+            <div className="drawer-f">
+              {!chunkView && doc.query_state === 'building' && doc.active_attempt_id && (
+                <button
+                  type="button"
+                  className="btn danger"
+                  disabled={cancel.isPending}
+                  onClick={() => {
+                    cancel.mutate({ kbId, attemptId: doc.active_attempt_id }, {
+                      onSuccess: () => { refresh() },
+                      onError: (e) => toast.error(apiErrorMessage(e)),
+                    })
+                  }}
+                >
+                  <Square className="ic ic-sm" /> 取消加工
+                </button>
+              )}
+              {!chunkView && (doc.query_state === 'failed' || doc.active_attempt_status === 'cancelled') && doc.active_attempt_id && (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={retry.isPending}
+                  onClick={() => {
+                    retry.mutate({ kbId, attemptId: doc.active_attempt_id, data: {} }, {
+                      onSuccess: () => { refresh() },
+                      onError: (e) => toast.error(apiErrorMessage(e)),
+                    })
+                  }}
+                >
+                  <RotateCw className="ic ic-sm" /> 继续重跑
+                </button>
+              )}
+              {!chunkView && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => onOpenTrace(doc)}
+                >
+                  <Activity className="ic ic-sm" /> 查看 Trace
+                </button>
+              )}
+              <button type="button" className="btn primary" onClick={onClose}>
+                关闭
+              </button>
+            </div>
+          </>
+        ) : null}
+      </SheetContent>
+    </Sheet>
   )
 }
 
@@ -1155,7 +2207,7 @@ function GraphTab({
   const pause = usePauseKnowledgeBaseGraphBuild()
   const cancel = useCancelKnowledgeBaseGraphBuild()
   const queryClient = useQueryClient()
-  const refresh = () => void queryClient.invalidateQueries({ queryKey: ['/api/v1/knowledge-bases'] })
+  const refresh = () => refreshKb(queryClient, kbId)
 
   const isGraphEnabled = !!cfg?.graph?.enabled
   const latestBuild = builds[0]
@@ -1199,7 +2251,6 @@ function GraphTab({
   const handleRetryFailed = () => {
     start.mutate({ kbId, data: { scope: 'failed_only', write_mode: 'merge' } }, {
       onSuccess: () => {
-        toast.success('已创建失败文档重跑批次')
         refresh()
       },
       onError: (e) => toast.error(apiErrorMessage(e)),
@@ -1266,6 +2317,9 @@ function GraphTab({
           <option value="not_requested">未构建 ({docs.length - completedDocs.length - runningDocs.length - failedDocs.length})</option>
         </select>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 10, flexShrink: 0, alignItems: 'center' }}>
+          <button type="button" className="btn" disabled={docsQuery.isFetching || buildsQuery.isFetching} onClick={refresh}>
+            <RefreshCw className={`ic ic-sm${docsQuery.isFetching || buildsQuery.isFetching ? ' ic-spin' : ''}`} /> 刷新
+          </button>
           {isGraphEnabled ? (
             <>
               {failedDocs.length > 0 && (
@@ -1498,7 +2552,7 @@ function GraphTab({
                       disabled={pause.isPending}
                       onClick={() => {
                         pause.mutate({ kbId, buildId: latestBuild.id }, {
-                          onSuccess: () => { toast.success('已暂停'); refresh() },
+                          onSuccess: () => { refresh() },
                           onError: (e) => toast.error(apiErrorMessage(e)),
                         })
                       }}
@@ -1511,7 +2565,7 @@ function GraphTab({
                       disabled={cancel.isPending}
                       onClick={() => {
                         cancel.mutate({ kbId, buildId: latestBuild.id }, {
-                          onSuccess: () => { toast.success('已取消构建'); refresh() },
+                          onSuccess: () => { refresh() },
                           onError: (e) => toast.error(apiErrorMessage(e)),
                         })
                       }}
@@ -1568,19 +2622,19 @@ function GraphTab({
 }
 
 /* =========================================================================
-   Tab 5: 索引与迁移 (Indexes) - 真实 Revision 数据驱动
+   Tab 5: 索引修订 (Indexes) - 真实 Revision 数据驱动（合同冻结不可变）
    ========================================================================= */
 
 function IndexesTab({
   kbId,
   kbData,
-  onOpenMigrationDialog,
 }: {
   kbId: number
   kbData: Record<string, any> | undefined
-  onOpenMigrationDialog: () => void
 }) {
   const revisionsQuery = useListKnowledgeBaseIndexRevisions(kbId)
+  const queryClient = useQueryClient()
+  const refresh = () => refreshKb(queryClient, kbId)
   const allRevisions = useMemo(
     () => (revisionsQuery.data?.data ?? []) as Array<Record<string, any>>,
     [revisionsQuery.data],
@@ -1630,9 +2684,9 @@ function IndexesTab({
             <option key={s} value={s}>{revisionStateMeta(s).label} ({stateCounts[s] ?? 0})</option>
           ))}
         </select>
-        <div style={{ marginLeft: 'auto', flexShrink: 0 }}>
-          <button type="button" className="btn primary" onClick={onOpenMigrationDialog}>
-            创建迁移
+        <div style={{ marginLeft: 'auto', flexShrink: 0, display: 'flex', gap: 10 }}>
+          <button type="button" className="btn" disabled={revisionsQuery.isFetching} onClick={refresh}>
+            <RefreshCw className={`ic ic-sm${revisionsQuery.isFetching ? ' ic-spin' : ''}`} /> 刷新
           </button>
         </div>
       </div>
@@ -1756,8 +2810,6 @@ function UploadDocumentModal({
       return
     }
     try {
-      const form = new FormData()
-      form.append('file', file)
       const overrides: Record<string, any> = {}
       // 切块覆写：仅在展开并填写时提交（未填写的键沿用知识库默认）
       if (chunkOpen && chunkSize !== '') {
@@ -1767,12 +2819,14 @@ function UploadDocumentModal({
       if (!summary) overrides.disable_summary = true
       if (!tagging) overrides.disable_auto_tag = true
       if (!graphExtract) overrides.disable_graph = true
-      if (Object.keys(overrides).length > 0) {
-        form.append('overrides_json', JSON.stringify(overrides))
-      }
-      await upload.mutateAsync({ kbId, data: form } as never)
-      toast.success('上传成功，文档已进入加工队列')
-      void queryClient.invalidateQueries({ queryKey: ['/api/v1/knowledge-bases'] })
+      await upload.mutateAsync({
+        kbId,
+        data: {
+          file,
+          ...(Object.keys(overrides).length > 0 ? { overrides_json: JSON.stringify(overrides) } : {}),
+        },
+      })
+      refreshKb(queryClient, kbId)
       onClose()
     } catch (err) {
       toast.error(apiErrorMessage(err) || '上传失败')
@@ -1786,9 +2840,10 @@ function UploadDocumentModal({
       <SheetContent
         side="right"
         aria-label="上传文档"
-        className="flex w-[min(560px,94vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(560px,94vw)]"
+        // 默认宽度走 sheet.tsx 全局层级契约
+        className="flex flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop"
       >
-        <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
+        <SheetHeader className="drawer-h flex-row items-center gap-2.5">
           <div
             className="flex h-8 w-8 flex-none items-center justify-center rounded-lg"
             style={{ background: 'color-mix(in oklab, var(--primary) 10%, var(--card))', color: 'var(--primary)' }}
@@ -1798,13 +2853,13 @@ function UploadDocumentModal({
           </div>
           <div className="min-w-0 flex-1">
             <SheetTitle className="text-[15px] leading-snug">上传文档</SheetTitle>
-            <p className="cell-sub" style={{ fontSize: 12, marginTop: 2 }}>
+            <p className="muted" style={{ fontSize: 12, marginTop: 2 }}>
               解析与加工默认继承知识库配置，可按本文件覆写切块与富化。
             </p>
           </div>
         </SheetHeader>
 
-        <div className="drawer-b flex flex-col gap-4 overflow-y-auto p-[18px]">
+        <div className="drawer-b flex flex-col gap-4 overflow-y-auto">
           {/* ① 选择文件：拖放 / 点击均可，键盘经隐藏 input 可达 */}
           <div
             role="button"
@@ -1977,7 +3032,7 @@ function UploadDocumentModal({
           </div>
         </div>
 
-        <div className="drawer-f mt-auto flex items-center justify-between border-t border-border px-[18px] py-3">
+        <div className="drawer-f mt-auto split">
           <span className="text-xs" style={{ color: 'var(--muted-fg)' }}>
             {file ? `已选择 1 个文件` : '尚未选择文件'}
           </span>
@@ -2023,8 +3078,7 @@ function GraphBuildModal({
   const handleStart = () => {
     start.mutate({ kbId, data: { scope, write_mode: writeMode } }, {
       onSuccess: () => {
-        toast.success('图谱构建批次已创建')
-        void queryClient.invalidateQueries({ queryKey: ['/api/v1/knowledge-bases'] })
+        refreshKb(queryClient, kbId)
         onClose()
       },
       onError: (e) => toast.error(apiErrorMessage(e)),
@@ -2036,114 +3090,48 @@ function GraphBuildModal({
       <SheetContent
         side="right"
         aria-label="构建知识图谱"
-        className="flex w-[min(640px,92vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(640px,92vw)]"
+        // 默认宽度走 sheet.tsx 全局层级契约
+        className="flex flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop"
       >
-        <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
+        <SheetHeader className="drawer-h flex-row items-center gap-2.5">
           <div className="min-w-0 flex-1">
             <SheetTitle className="text-[15px] leading-snug">构建知识图谱</SheetTitle>
-            <p className="cell-sub" style={{ fontSize: 12, marginTop: 2 }}>
+            <p className="muted" style={{ fontSize: 12, marginTop: 2 }}>
               图谱构建只读取当前知识库已可查询的文档版本，并写入绑定的图数据库。
             </p>
           </div>
         </SheetHeader>
 
-        <div className="drawer-b flex-1 overflow-y-auto p-[18px]">
-          <div className="field">
-            <label className="label">构建范围</label>
-            <select className="select" value={scope} onChange={(e) => setScope(e.target.value as typeof scope)}>
-              <option value="all_queryable">全部可查询文档</option>
-              <option value="changed_since_last">仅自上次构建后变更的文档</option>
-              <option value="failed_only">仅重跑失败文档</option>
-            </select>
-          </div>
-
-          <div className="field">
-            <label className="label">写入方式</label>
-            <select className="select" value={writeMode} onChange={(e) => setWriteMode(e.target.value as typeof writeMode)}>
-              <option value="merge">合并节点与关系（推荐）</option>
-              <option value="rebuild_namespace">清空当前知识库命名空间后重建</option>
-            </select>
-          </div>
-
-          <div className="notice">
-            本操作独立异步执行，不会阻塞或影响向量 RAG 检索问答。
-          </div>
+        <div className="drawer-b f-cards">
+          <FormCard icon={Network} title="构建范围" collapsible={false}>
+            <div className="field">
+              <label className="label">构建范围</label>
+              <select className="select" value={scope} onChange={(e) => setScope(e.target.value as typeof scope)}>
+                <option value="all_queryable">全部可查询文档</option>
+                <option value="changed_since_last">仅自上次构建后变更的文档</option>
+                <option value="failed_only">仅重跑失败文档</option>
+              </select>
+            </div>
+            <div className="field">
+              <label className="label">写入方式</label>
+              <select className="select" value={writeMode} onChange={(e) => setWriteMode(e.target.value as typeof writeMode)}>
+                <option value="merge">合并节点与关系（推荐）</option>
+                <option value="rebuild_namespace">清空当前知识库命名空间后重建</option>
+              </select>
+            </div>
+            <div className="note tip">
+              <Info aria-hidden />
+              本操作独立异步执行，不会阻塞或影响向量 RAG 检索问答。
+            </div>
+          </FormCard>
         </div>
 
-        <div className="drawer-f mt-auto flex justify-end gap-2 border-t border-border px-[18px] py-3">
+        <div className="drawer-f mt-auto">
           <button type="button" className="btn" onClick={onClose}>
             取消
           </button>
           <button type="button" className="btn primary" disabled={start.isPending} onClick={handleStart}>
             开始构建
-          </button>
-        </div>
-      </SheetContent>
-    </Sheet>
-  )
-}
-
-/* =========================================================================
-   弹窗 3: 创建索引迁移 (Migration)
-   ========================================================================= */
-
-function MigrationModal({
-  open,
-  onClose,
-}: {
-  open: boolean
-  onClose: () => void
-}) {
-  if (!open) return null
-  return (
-    <Sheet open onOpenChange={(v) => !v && onClose()}>
-      <SheetContent
-        side="right"
-        aria-label="创建索引迁移"
-        className="flex w-[min(640px,92vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(640px,92vw)]"
-      >
-        <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
-          <div className="min-w-0 flex-1">
-            <SheetTitle className="text-[15px] leading-snug">创建索引迁移</SheetTitle>
-            <p className="cell-sub" style={{ fontSize: 12, marginTop: 2 }}>
-              结构性变更不会覆盖正在使用的索引。
-            </p>
-          </div>
-        </SheetHeader>
-
-        <div className="drawer-b flex-1 overflow-y-auto p-[18px]">
-          <div className="notice">
-            将创建影子 revision 和新的物理 Collection，对所有有效文档重建；验证通过后方可切换。
-          </div>
-
-          <div className="field">
-            <label className="label">变更类型</label>
-            <select className="select" defaultValue="model">
-              <option value="model">更换嵌入模型</option>
-              <option value="vector">更换向量数据库</option>
-              <option value="chunk">修改切块策略</option>
-            </select>
-          </div>
-
-          <div className="field">
-            <label className="label">目标配置</label>
-            <input className="input" placeholder="在“管理知识库配置”中保存新配置以发起自动迁移" disabled />
-          </div>
-        </div>
-
-        <div className="drawer-f mt-auto flex justify-end gap-2 border-t border-border px-[18px] py-3">
-          <button type="button" className="btn" onClick={onClose}>
-            关闭
-          </button>
-          <button
-            type="button"
-            className="btn primary"
-            onClick={() => {
-              toast.info('可通过编辑知识库配置保存后自动创建影子索引迁移')
-              onClose()
-            }}
-          >
-            知道了
           </button>
         </div>
       </SheetContent>

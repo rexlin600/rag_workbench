@@ -108,6 +108,7 @@ def _run_kb_task(manager: PipelineJobManager, job: PipelineJob) -> None:
             _asyncio.run(_wrap())
 
         run_with_isolated_engine(_run)
+        manager.publish(job.id, {"type": "done"})
         return
 
     raise ValueError(f"不支持的 kb_task 类型: {task_type}")
@@ -153,6 +154,9 @@ def _run_kb_dag(manager: PipelineJobManager, job: PipelineJob) -> None:
         )
     finally:
         sync_db.close()
+    # 成功补发 done 终态：否则 _run_job 会把正常结束误记为 error
+    # （失败路径经异常传播由 _run_job 统一 publish error，不会走到这里）
+    manager.publish(job.id, {"type": "done"})
 
 
 #: 直配 DAG：任务类型 → document_processing_attempts.trace 阶段名
@@ -452,6 +456,7 @@ def _run_graph_index(manager: PipelineJobManager, job: PipelineJob) -> None:
         if not graph_id:
             raise ValueError("graph_id 不能为空：图检索索引以整库图谱为输入")
 
+
         def _report(pct: int, message: str) -> None:
             manager.publish(job.id, {
                 "type": "progress", "value": pct, "message": message,
@@ -481,10 +486,40 @@ def _run_graph_index(manager: PipelineJobManager, job: PipelineJob) -> None:
                     )
 
                 _report(25, f"图快照 {len(entities)} 实体 / {len(relations)} 关系")
+                # 引擎标识标准化：params.vector_db_name 是实例标识——按行解析
+                # engine_type 与运行时 config；未命中行回退默认 slug + 空配置
+                # （独立图谱场景保留策略内环境变量兜底）。
+                from foundation.domains.ai_config.models.vector_database import (
+                    VectorDatabase as _VectorDB,
+                )
+                from foundation.domains.ai_config.services.vector_runtime import (
+                    build_vector_config as _build_vector_config,
+                )
+                from sqlalchemy import select as _engine_select
+
+                _vdb_name = (params.get("vector_db_name") or "").strip()
+                _engine_type = "milvus"
+                _vector_provider_config: dict = {}
+                if _vdb_name:
+                    _vdb_row = (
+                        await session.execute(
+                            _engine_select(_VectorDB)
+                            .where(
+                                _VectorDB.vector_db_name == _vdb_name,
+                                _VectorDB.deleted_flag.is_(False),
+                            )
+                            .limit(1)
+                        )
+                    ).scalar_one_or_none()
+                    if _vdb_row is not None and _vdb_row.engine_type:
+                        _engine_type = _vdb_row.engine_type
+                        _vector_provider_config = _build_vector_config(_vdb_row)
+
                 vector_index = GraphVectorIndex(
-                    vector_db_name=params.get("vector_db_name") or "Milvus",
+                    engine_type=_engine_type,
                     embed_fn=embed_fn,
                     dimension=emb_dim,
+                    provider_config=_vector_provider_config,
                 )
                 index_mode = (params.get("index_mode") or "rebuild").strip().lower()
                 if index_mode == "incremental":
@@ -550,7 +585,7 @@ def _run_graph_index(manager: PipelineJobManager, job: PipelineJob) -> None:
                     "graph_index_name": "图检索索引构建",
                     "graph_index_params": {
                         "collection": params.get("collection_name") or graph_id,
-                        "vector_db_name": params.get("vector_db_name") or "Milvus",
+                        "vector_db_name": params.get("vector_db_name") or "",
                         "embedding": f"{emb_provider}/{emb_model}",
                         "dimension": emb_dim,
                     },
@@ -819,7 +854,7 @@ def _chain_graph_index_delta(
                 "graph_id": graph_id,
                 "collection_name": params.get("collection_name") or graph_id,
                 "graph_store": params.get("graph_store") or "neo4j",
-                "vector_db_name": index_params.get("vector_db_name") or "Milvus",
+                "vector_db_name": index_params.get("vector_db_name") or "",
                 "embedding_provider": emb_provider,
                 "embedding_model": emb_model,
                 "dimension": dimension,

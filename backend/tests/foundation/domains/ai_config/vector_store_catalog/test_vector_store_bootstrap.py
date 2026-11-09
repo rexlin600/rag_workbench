@@ -20,11 +20,12 @@ def _session_returning(row_or_none):
     return session
 
 
-def _make_row(enable=True, deleted=False, description=_BUILTIN_DESCRIPTION):
+def _make_row(enable=True, deleted=False, description=_BUILTIN_DESCRIPTION, engine_type="pgvector"):
     row = MagicMock()
     row.enable = enable
     row.deleted_flag = deleted
     row.description = description
+    row.engine_type = engine_type
     return row
 
 
@@ -69,6 +70,17 @@ async def test_ensure_does_not_touch_when_unavailable():
 
 
 @pytest.mark.asyncio
+async def test_ensure_repairs_wrong_engine_type():
+    """引擎标识标准化：内置行 engine_type ≠ pgvector（历史默认 milvus）启动即修正。"""
+    row = _make_row(enable=True, engine_type="milvus")
+    session = _session_returning(row)
+    changed = await ensure_builtin_vector_database(session, pgvector_available=True)
+    assert changed is True
+    assert row.engine_type == "pgvector"
+    session.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_ensure_creates_row_with_availability_flag():
     session = _session_returning(None)
     changed = await ensure_builtin_vector_database(session, pgvector_available=False)
@@ -77,6 +89,8 @@ async def test_ensure_creates_row_with_availability_flag():
     assert created.enable is False
     assert created.provider == "PostgreSQL"
     assert created.vector_db_name == "PostgreSQL"
+    # 引擎标识标准化：内置行显式 pgvector，不落 ORM 默认值 milvus
+    assert created.engine_type == "pgvector"
 
 
 # ---------------------------------------------------------------------------

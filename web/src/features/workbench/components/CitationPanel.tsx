@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Network } from 'lucide-react'
 import type { Citation } from '@/api/generated/model'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { citeNo } from '../lib/markdown'
 
 export interface CitationPanelProps {
@@ -15,32 +15,39 @@ interface CitationDialogProps extends CitationPanelProps {
   onOpenChange: (open: boolean) => void
 }
 
-/** 点击回答引用后展示的证据面板；不占用问答页面的常驻布局。 */
+/** 点击回答引用后展示的证据抽屉（全站详情统一右滑）；不占用问答页面的常驻布局。 */
 export function CitationDialog({ open, onOpenChange, ...panelProps }: CitationDialogProps) {
   if (!open) return null
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        side="right"
         showCloseButton
         aria-label="回答引用"
-        className="left-1/2 top-[12vh] max-h-[76vh] w-[min(680px,92vw)] translate-x-[-50%] translate-y-0 overflow-hidden rounded-xl border border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(680px,92vw)]"
+        className="flex w-[min(680px,94vw)] flex-col gap-0 overflow-hidden border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(680px,94vw)]"
       >
-        <DialogHeader className="border-b border-border px-5 py-4 pr-12">
-          <DialogTitle>回答引用</DialogTitle>
-        </DialogHeader>
-        <CitationPanel {...panelProps} embedded />
-      </DialogContent>
-    </Dialog>
+        <SheetHeader className="drawer-h flex-row items-center gap-2.5">
+          <SheetTitle className="text-[15px]">回答引用</SheetTitle>
+        </SheetHeader>
+        <div className="flex-1 min-h-0 overflow-y-auto">
+          <CitationPanel {...panelProps} embedded />
+        </div>
+      </SheetContent>
+    </Sheet>
   )
 }
 
 /**
  * 右栏：引用面板（当前回答的引用列表；与正文 [doc:N] 角标双向联动高亮）。
- * 底部固定 GraphThumbnail —— 命中子图缩略入口（详图在图谱探索页）。
+ * 底部 GraphThumbnail —— 仅当本次回答含图谱证据时展示（命中子图缩略入口，详图在图谱探索页）；
+ * 纯向量/混合检索（知识库未启用图谱）不渲染，避免无意义的图谱关联入口。
  */
 export function CitationPanel(props: CitationPanelProps & { embedded?: boolean }) {
   const listRef = useRef<HTMLDivElement>(null)
   const activeRef = useRef<HTMLDivElement>(null)
+
+  // 图谱证据口径与后端 D6 对齐：stage=graph（图检索出身）或 chunk_id=null（图证据无对应切块）
+  const hasGraphEvidence = props.citations.some((c) => c.stage === 'graph' || c.chunk_id == null)
 
   useEffect(() => {
     activeRef.current?.scrollIntoView({ block: 'nearest' })
@@ -124,7 +131,7 @@ export function CitationPanel(props: CitationPanelProps & { embedded?: boolean }
         )}
       </div>
 
-      <GraphThumbnail />
+      {hasGraphEvidence && <GraphThumbnail />}
     </>
   )
 

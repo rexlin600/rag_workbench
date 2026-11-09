@@ -5,18 +5,18 @@
 import { Pencil, Plus, Power, Search, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { toast } from 'sonner'
 import {
   useDeleteFileStorage,
   useListFileStorages,
   useSetFileStorageStatus,
 } from '@/api/generated/model-management/model-management'
 import type { FileStorageView } from '@/api/generated/model'
-import { confirmDelete, EnabledBadge, OpLink, ToolbarSearch } from '@/components/mgmt-bits'
+import { confirmDelete, EnabledBadge, OpLink, ToolbarSearch, RefreshButton } from '@/components/mgmt-bits'
 import { ModelMgmtPager } from '@/features/model-management/components/ModelMgmtPager'
 import { ProviderIconSelect } from '@/features/model-management/components/ModelMgmtProviderIcon'
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination'
 import { engineLabel } from '@/lib/terms'
+import { refreshKbOptions } from '@/lib/kbCache'
 
 /** connection_config 中拼一个可读的连接摘要（endpoint/bucket/root_path 优先）。 */
 function connSummary(config: Record<string, unknown> | undefined): string {
@@ -77,6 +77,7 @@ export function FileStorageTab({
           />
         </div>
         <span className="spacer" />
+        <RefreshButton queryKeys={['/api/v1/file-storages']} />
         <button type="button" className="btn primary" onClick={() => onOpenDrawer(null)}>
           <Plus className="ic ic-sm" />
           新建存储实例
@@ -129,8 +130,8 @@ export function FileStorageTab({
                             { id: r.id, data: { enabled: r.enabled === false } },
                             {
                               onSuccess: () => {
-                                toast.success(`已${r.enabled === false ? '启用' : '停用'}：${r.storage_name}`)
                                 void queryClient.invalidateQueries({ queryKey: ['/api/v1/file-storages'] })
+                                refreshKbOptions(queryClient)
                               },
                             },
                           )
@@ -147,8 +148,8 @@ export function FileStorageTab({
                           if (!confirmDelete(r.storage_name)) return
                           del.mutate({ id: r.id }, {
                             onSuccess: () => {
-                              toast.success(`已删除：${r.storage_name}`)
                               void queryClient.invalidateQueries({ queryKey: ['/api/v1/file-storages'] })
+                              refreshKbOptions(queryClient)
                             },
                           })
                         }}

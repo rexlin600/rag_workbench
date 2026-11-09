@@ -8,7 +8,7 @@ import type {
   LlmTaskView,
   PromptView,
 } from '@/api/generated/model'
-import { Bot, Info, KeyRound, Play, PlugZap, SlidersHorizontal } from 'lucide-react'
+import { Bot, Info, KeyRound, PenLine, Play, PlugZap, SlidersHorizontal } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   Sheet,
@@ -17,6 +17,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { FormCard, FormFooter, Pill } from '@/components/form-kit'
 import { ProviderIconSelect } from '@/features/model-management/components/ModelMgmtProviderIcon'
 import {
   TASK_TYPE_CATALOG,
@@ -221,7 +222,6 @@ export function LlmTaskDrawer({
   const runTest = async () => {
     const id = llmId ? Number(llmId) : (task?.llm_config_id ?? null)
     if (!id) {
-      toast.info('尚未绑定 LLM，无法测试')
       return
     }
     setTestResult(null)
@@ -231,15 +231,16 @@ export function LlmTaskDrawer({
         data: credentialChoice ? { credential_id: Number(credentialChoice) } : undefined,
       })
       setTestResult(resp.data)
-      if (resp.data.ok) {
-        toast.success(`测试通过${resp.data.latency_ms != null ? ` · ${resp.data.latency_ms}ms` : ''}`)
-      } else {
+      if (!resp.data.ok) {
         toast.error(resp.data.message || '测试失败')
       }
     } catch {
       /* 全局 onError 已 toast */
     }
   }
+
+  /* v2：校验错误 → 底部待完善 chips */
+  const alertList = [errors.type, errors.llm, errors.prompt].filter(Boolean) as string[]
 
   if (!open) return null
 
@@ -250,21 +251,22 @@ export function LlmTaskDrawer({
         aria-label="任务配置"
         className="flex w-[min(880px,94vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(880px,94vw)]"
       >
-        <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
+        <SheetHeader className="drawer-h flex-row items-center gap-2.5">
           <Bot className="ic-lg" style={{ color: 'var(--primary)' }} aria-hidden />
           <div className="min-w-0 flex-1">
             <SheetTitle className="text-[15px] leading-snug">任务配置</SheetTitle>
             <SheetDescription className="cell-sub">{mode === 'create' ? '新增任务类型并完成绑定' : `当前编辑：${task?.name ?? editType}`}；保存后即时生效</SheetDescription>
           </div>
         </SheetHeader>
-        <div className="drawer-b flex-1 overflow-y-auto p-[18px]">
+        <div className="f-cards">
           {meta?.duty ? (
-            <div className="callout info compact" style={{ marginBottom: 'var(--sp-3)' }}>
+            <div className="callout info compact">
               <Info className="ic ic-sm" style={{ color: 'var(--info)', flex: 'none', marginTop: 2 }} aria-hidden />
               <div className="flex1">{meta.duty}</div>
             </div>
           ) : null}
 
+          <FormCard icon={PenLine} title="基础信息" meta={<Pill>{mode === 'create' ? '新建' : '编辑'}</Pill>}>
           <div className="grid g2">
             <div className="field">
               <label className="label" htmlFor="task-type-select">
@@ -300,7 +302,7 @@ export function LlmTaskDrawer({
                 <input className="input mono" id="task-type-select" value={editType} disabled style={{ opacity: 0.65 }} />
               )}
               {errors.type ? <span className="err-msg">{errors.type}</span> : (
-                <span className="help h-ic h-key"><KeyRound aria-hidden />同一类型仅一条配置；已配置的类型置灰不可选</span>
+                <span className="note key"><KeyRound aria-hidden />同一类型仅一条配置；已配置的类型置灰不可选</span>
               )}
             </div>
             <div className="field">
@@ -316,7 +318,9 @@ export function LlmTaskDrawer({
             <span className="help">展示在任务卡片上；内建类型自带默认描述，可按需修改</span>
           </div>
 
-          <div className="drawer-sec"><PlugZap className="sec-ic" aria-hidden />绑定<span className="sec-cnt">{boundLlm ? llmLabel(boundLlm) : '未绑定'} · {boundPrompt?.template_name ?? '未绑定'}</span></div>
+          </FormCard>
+
+          <FormCard icon={PlugZap} title="绑定" meta={<Pill tone={boundLlm && boundPrompt ? 'on' : 'bad'}>{boundLlm ? llmLabel(boundLlm) : '未绑定'} · {boundPrompt?.template_name ?? '未绑定'}</Pill>}>
           <div className="form-grid">
             <div className="field">
               <label className="label" htmlFor="role-llm">
@@ -376,7 +380,7 @@ export function LlmTaskDrawer({
                   {meta?.promptType != null
                     ? `推荐类型 ${meta.promptType}（${meta.promptTypeName}）· `
                     : '历史自定义类型：不限制模板类型 · '}
-                  <Link to="/models/prompts" className="nowrap">
+                  <Link to="/prompts" className="nowrap">
                     前往模板库
                   </Link>
                 </span>
@@ -384,7 +388,9 @@ export function LlmTaskDrawer({
             </div>
           </div>
 
-          <div className="drawer-sec"><SlidersHorizontal className="sec-ic" aria-hidden />LLM 参数<span className="sec-cnt">temp {num(temperature) ?? meta?.suggestTemp ?? 0.3} · max {num(maxTokens) ?? '—'}</span></div>
+          </FormCard>
+
+          <FormCard icon={SlidersHorizontal} title="LLM 参数" meta={<Pill>temp {num(temperature) ?? meta?.suggestTemp ?? 0.3} · max {num(maxTokens) ?? '—'}</Pill>}>
           <div className="form-grid">
             <div className="field">
               <label className="label" htmlFor="role-temp">温度</label>
@@ -405,7 +411,9 @@ export function LlmTaskDrawer({
             </div>
           </div>
 
-          <div className="drawer-sec"><PlugZap className="sec-ic" aria-hidden />测试连接<span className="sec-cnt">{boundLlm ? llmLabel(boundLlm) : '未绑定 LLM'}</span></div>
+          </FormCard>
+
+          <FormCard icon={Play} title="测试连接" meta={<Pill tone={boundLlm ? 'muted' : 'bad'}>{boundLlm ? llmLabel(boundLlm) : '未绑定 LLM'}</Pill>}>
           <div className="field" style={{ marginBottom: 0 }}>
             <label className="label" htmlFor="role-test-credential">测试凭据</label>
             <select
@@ -449,16 +457,17 @@ export function LlmTaskDrawer({
                 ))}
             </div>
           </div>
+          </FormCard>
         </div>
 
-        <div className="drawer-f mt-auto flex justify-end gap-2 border-t border-border px-[18px] py-3">
+        <FormFooter alerts={alertList}>
           <button className="btn" onClick={onClose}>
             取消
           </button>
           <button className="btn primary" disabled={saving} onClick={onSaveClick}>
             保存
           </button>
-        </div>
+        </FormFooter>
       </SheetContent>
     </Sheet>
   )

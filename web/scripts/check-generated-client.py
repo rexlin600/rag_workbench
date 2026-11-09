@@ -60,10 +60,11 @@ def main() -> None:
     if "return useMutation(" not in hook:
         raise ValueError("POST /qa/answers must generate a mutation hook")
     models = (generated / "model-management/model-management.ts").read_text()
-    model_method = models.split("export const getModel =", 1)[1].split("\nexport const ", 1)[0]
-    if (f"`{server_url}/models/detail`" not in model_method
-            or "params: {...params, ...options?.params}" not in model_method):
-        raise ValueError("Model detail must send model_key through encoded query parameters")
+    # 厂商数据重构：模型目录端点（/models、/models/detail）已下线；厂商档案
+    # CRUD 生成的 URL 必须带 server 前缀，删除走软删（204 无响应体）
+    vendor_delete = models.split("export const deleteProviderVendor =", 1)[1].split("\nexport const ", 1)[0]
+    if f"`{server_url}/providers/${{providerId}}`" not in vendor_delete or "return axios.delete(" not in vendor_delete:
+        raise ValueError("Provider vendor delete must target the vendor path via axios.delete")
     pipeline = (generated / "pipeline/pipeline.ts").read_text()
     vector_delete = pipeline.split("export const deleteVectorCollectionVectors =", 1)[1].split("\nexport const ", 1)[0]
     if "return axios.delete(" not in vector_delete or "data: vectorDataDeleteRequest" not in vector_delete:

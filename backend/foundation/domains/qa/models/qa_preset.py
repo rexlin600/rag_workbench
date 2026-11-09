@@ -75,6 +75,11 @@ class QaPreset(SQLModel, table=True):
         sa_column=Column(JSONB, nullable=False, server_default="{}"),
         description="上下文节（父块注入等）",
     )
+    answer_config: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSONB, nullable=False, server_default="{}"),
+        description="应答节（提示词模板 type=1）；应答模型固定走全局编排/请求级覆盖，预设不绑定 LLM",
+    )
     schema_version: int = Field(
         default=1,
         sa_column=Column(Integer, nullable=False, default=1, server_default="1"),

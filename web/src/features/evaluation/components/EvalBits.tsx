@@ -2,11 +2,10 @@
 /** evaluation 域通用小组件：模式 pill / 状态徽章 / 分页器 / 确认弹窗 / 抽屉与弹窗外壳。
  *  决策 #10：抽屉=shadcn Sheet、弹窗=shadcn Dialog、分页=shadcn Pagination；遮罩/Esc 由 Radix 接管。 */
 import { type ReactNode } from 'react'
-import { Info, LoaderCircle, TriangleAlert, XCircle } from 'lucide-react'
+import { Info, LoaderCircle, XCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { PAGE_SIZE_OPTIONS } from '@/lib/pagination'
-import {
-        } from '@/components/ui/dialog'
+import { ConfirmDialog } from '@/features/workbench/components/ConfirmDialog'
 import {
   Pagination,
   PaginationContent,
@@ -179,6 +178,8 @@ export function EvalDrawer({
   icon,
   badge,
   wide,
+  xwide,
+  cards,
   headerExtra,
   footer,
   children,
@@ -189,7 +190,12 @@ export function EvalDrawer({
   sub?: ReactNode
   icon?: ReactNode
   badge?: ReactNode
+  /** 宽档（880px）：表单类。 */
   wide?: boolean
+  /** 超宽档（1040px）：逐题详情左右分栏。 */
+  xwide?: boolean
+  /** 卡片化 body：children 为 FormCard 分节卡时开启。 */
+  cards?: boolean
   headerExtra?: ReactNode
   footer?: ReactNode
   children: ReactNode
@@ -201,11 +207,15 @@ export function EvalDrawer({
         aria-label={typeof title === 'string' ? title : '抽屉'}
         className={cn(
           'flex flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop',
-          'w-[min(640px,92vw)] sm:max-w-[min(640px,92vw)]',
-          wide && 'w-[min(880px,94vw)] sm:max-w-[min(880px,94vw)]',
+          // 默认宽度走 sheet.tsx 全局层级契约；wide/xwide 档显式指定
+          xwide
+            ? 'w-[min(1040px,94vw)] sm:max-w-[min(1040px,94vw)]'
+            : wide
+              ? 'w-[min(880px,94vw)] sm:max-w-[min(880px,94vw)]'
+              : '',
         )}
       >
-        <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
+        <SheetHeader className="drawer-h flex-row items-center gap-2.5">
           {icon}
           <div className="min-w-0 flex-1">
             <SheetTitle className="truncate text-[15px] leading-snug">{title}</SheetTitle>
@@ -214,66 +224,20 @@ export function EvalDrawer({
           {badge}
           {headerExtra}
         </SheetHeader>
-        <div className="drawer-b flex-1 overflow-y-auto p-[18px]">{children}</div>
-        {footer ? (
-          <div className="drawer-f mt-auto flex justify-end gap-2 border-t border-border px-[18px] py-3">{footer}</div>
-        ) : null}
+        <div className={cards ? 'drawer-b f-cards' : 'drawer-b flex-1 overflow-y-auto'}>{children}</div>
+        {footer ? <div className="drawer-f mt-auto">{footer}</div> : null}
       </SheetContent>
     </Sheet>
   )
 }
 
-export function EvalDialog({
-  open,
-  onClose,
-  title,
-  icon,
-  badge,
-  wide,
-  xwide,
-  footer,
-  children,
-}: {
-  open: boolean
-  onClose: () => void
-  title: ReactNode
-  icon?: ReactNode
-  badge?: ReactNode
-  /** 宽版（760px）：题目编辑等需要更大渲染空间的表单。 */
-  wide?: boolean
-  /** 超宽版（920px）：逐题详情左右分栏（正文 + 命中分块侧栏）。 */
-  xwide?: boolean
-  footer?: ReactNode
-  children: ReactNode
-}) {
-  // Nebula 全局统一：新建 / 编辑一律右滑抽屉（宽度按内容复杂度分档）
-  return (
-    <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
-      <SheetContent
-        showCloseButton
-        aria-label={typeof title === 'string' ? title : '弹窗'}
-        className={cn(
-          'flex w-[min(640px,92vw)] flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop sm:max-w-[min(640px,92vw)]',
-          xwide
-            ? 'w-[min(1040px,94vw)] sm:max-w-[min(1040px,94vw)]'
-            : wide
-              ? 'w-[min(880px,94vw)] sm:max-w-[min(880px,94vw)]'
-              : '',
-        )}
-      >
-        <SheetHeader className="drawer-h flex items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
-          {icon}
-          <SheetTitle className="text-[15px]">{title}</SheetTitle>
-          {badge}
-        </SheetHeader>
-        <div className="dialog-b min-h-0 flex-1 overflow-y-auto px-[18px] pb-1 pt-3 text-[13.5px] text-muted-foreground">{children}</div>
-        {footer ? <div className="dialog-f mt-auto flex justify-end gap-2 border-t border-border px-[18px] py-3.5">{footer}</div> : null}
-      </SheetContent>
-    </Sheet>
-  )
+/** 兼容别名：EvalDialog 已并入 EvalDrawer（同一右滑抽屉壳，宽度 wide/xwide 分档）。 */
+export function EvalDialog(props: Omit<Parameters<typeof EvalDrawer>[0], 'sub' | 'headerExtra'>) {
+  // Nebula 全局统一：新建 / 编辑一律右滑抽屉
+  return <EvalDrawer {...props} />
 }
 
-/* ---------------- 确认弹窗（危险操作 / 重试均复用） ---------------- */
+/* ---------------- 确认弹窗（危险操作 / 重试均复用；居中惯例，非抽屉） ---------------- */
 export function EvalConfirmDialog({
   open,
   onClose,
@@ -294,31 +258,16 @@ export function EvalConfirmDialog({
   children: ReactNode
 }) {
   return (
-    <EvalDialog
+    <ConfirmDialog
       open={open}
-      onClose={onClose}
       title={title}
-      icon={
-        danger ? (
-          <TriangleAlert className="ic-lg" style={{ color: 'var(--warn)' }} />
-        ) : (
-          <Info className="ic-lg" style={{ color: 'var(--info)' }} />
-        )
-      }
-      footer={
-        <>
-          <button type="button" className="btn" onClick={onClose}>
-            取消
-          </button>
-          <button type="button" className={cn('btn', danger ? 'danger' : 'primary')} disabled={busy} onClick={onConfirm}>
-            {busy ? <LoaderCircle className="ic ic-sm ic-spin" /> : null}
-            {confirmText}
-          </button>
-        </>
-      }
-    >
-      <div style={{ color: 'var(--foreground)', fontSize: 13 }}>{children}</div>
-    </EvalDialog>
+      message={children}
+      tone={danger ? 'danger' : 'info'}
+      confirmLabel={confirmText}
+      busy={busy}
+      onConfirm={onConfirm}
+      onCancel={onClose}
+    />
   )
 }
 

@@ -29,6 +29,7 @@ class RerankStrategyFactory:
         "智谱ai": "ZhipuAI",
         # Alibaba 别名
         "alibaba": "Alibaba",
+        "aliyun": "Alibaba",
         "dashscope": "Alibaba",
         "阿里": "Alibaba",
         "阿里云": "Alibaba",

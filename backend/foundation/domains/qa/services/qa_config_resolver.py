@@ -321,14 +321,21 @@ class QAConfigResolver(BaseService):
         self,
         intent_config: dict[str, Any] | None,
         planner_config: dict[str, Any] | None,
+        answer_config: dict[str, Any] | None = None,
     ) -> ResolvedQAConfig:
-        """在全局兼容配置上叠加所选问答预设的意图与规划节。
+        """在全局兼容配置上叠加所选问答预设的意图、规划与应答节。
 
         返回新的 dataclass，不修改 ``resolve_active`` 的模块级 TTL 缓存对象。
+        应答节只覆盖提示词模板（type=1）——预设只管话术；应答模型固定取
+        全局编排行，请求级 model_key 由引擎在 prepare 阶段再覆盖 LLM 运行时。
+        全局编排行缺失/损坏时问答不可用（ValueError → 上游 503）。
         旧调用未传预设配置时仍使用全局值。
         """
+        answer_prompt_id = (answer_config or {}).get("prompt_template_id")
+
         resolved = await self.resolve_active()
-        if not intent_config and not planner_config:
+
+        if not intent_config and not planner_config and not answer_prompt_id:
             return resolved
 
         llm_svc = LLMConfigService(self.session)
@@ -363,6 +370,17 @@ class QAConfigResolver(BaseService):
                 scene_name="问答预设·检索规划",
             )
 
+        # 应答节覆盖（预设只管话术：仅提示词模板 > 全局；应答模型保持全局，
+        # 请求级 model_key 由引擎在 prepare 阶段再覆盖 LLM 运行时）
+        answer_prompt = resolved.prompt_template
+        if answer_prompt_id:
+            answer_prompt = await require_prompt_template(
+                self.session,
+                template_id=int(answer_prompt_id),
+                expected_type=1,
+                scene_name="问答预设·应答",
+            )
+
         return replace(
             resolved,
             intent_llm_config=intent_dto,
@@ -372,4 +390,5 @@ class QAConfigResolver(BaseService):
             rewrite_scene=planner_dto,
             intent_prompt_template=intent_prompt,
             rewrite_prompt_template=rewrite_prompt,
+            prompt_template=answer_prompt,
         )

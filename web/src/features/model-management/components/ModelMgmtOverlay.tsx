@@ -5,6 +5,7 @@
  * 内层保留 tokens.css 契约类（.drawer-h/.drawer-b/.drawer-f/.dialog-h/…）以复用既有样式与页面级 CSS。
  */
 import type { ReactNode } from 'react'
+import { CircleAlert } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -21,14 +22,14 @@ import {
 
 const SHEET_BASE =
   // `mm` 域类：Sheet 经 Radix Portal 挂在 body 下，脱离页面 `.mm` 根，
-  // 必须自带域类才能命中 model-mgmt.css 的 .mm .form-grid / .snap-grid / .pill / .mm-sec 等规则
+  // 必须自带域类才能命中 model-mgmt.css 的 .mm .form-grid / .snap-grid / .pill 等规则
   'mm flex flex-col gap-0 border-l border-border bg-card p-0 text-card-foreground shadow-pop'
 
-/* 下拉弹层(ProviderCombobox)开着时,Escape 只关弹层:
- * Radix 在 document 捕获段处理 Escape,React 层截停够不着,只能在浮层包装上按
- * 「弹层是否在场」阻止本次关闭;弹层自身的 Escape 由组件内处理。 */
+/* 下拉弹层(ProviderCombobox)开着时,Escape 只关弹层;内联添加输入框(如「+ 添加参数」
+ * 原地编辑)在场时同理——Radix 在 document 捕获段处理 Escape,React 层截停够不着,
+ * 只能在浮层包装上按「内层编辑器是否在场」阻止本次关闭;弹层自身的 Escape 由组件内处理。 */
 function guardEscapeWhileComboboxOpen(e: KeyboardEvent) {
-  if (document.querySelector('.pcombo-pop')) e.preventDefault()
+  if (document.querySelector('.pcombo-pop') || document.querySelector('[data-inline-escape]')) e.preventDefault()
 }
 
 export function ModelMgmtDrawer({
@@ -37,6 +38,9 @@ export function ModelMgmtDrawer({
   title,
   subtitle,
   wide,
+  width,
+  cards,
+  alerts,
   footer,
   children,
   label,
@@ -46,6 +50,12 @@ export function ModelMgmtDrawer({
   title: ReactNode
   subtitle?: ReactNode
   wide?: boolean
+  /** 显式宽度档（如 w-[min(520px,94vw)] sm:max-w-[min(520px,94vw)]）：小表单不再吃 45vw 默认宽；与 wide 二选一 */
+  width?: string
+  /** 卡片化 body：children 为 FormCard 分节卡时开启（f-cards 纵排间距） */
+  cards?: boolean
+  /** 校验错误（实时驱动）：页脚左侧显示「N 项待完善」红 chip */
+  alerts?: string[]
   footer?: ReactNode
   children: ReactNode
   label?: string
@@ -56,9 +66,11 @@ export function ModelMgmtDrawer({
         side="right"
         aria-label={label ?? (typeof title === 'string' ? title : '抽屉')}
         onEscapeKeyDown={guardEscapeWhileComboboxOpen}
-        className={`${SHEET_BASE} w-[min(640px,92vw)] sm:max-w-[min(640px,92vw)]${wide ? ' w-[min(880px,94vw)] sm:max-w-[min(880px,94vw)]' : ''}`}
+        // 默认宽度走 sheet.tsx 全局层级契约（一级 45vw、叠放二级 42vw…）；
+        // wide 档（880px）按内容复杂度显式指定；width 供小表单给更紧凑的固定档
+        className={`${SHEET_BASE}${wide ? ' w-[min(880px,94vw)] sm:max-w-[min(880px,94vw)]' : ''}${width ? ` ${width}` : ''}`}
       >
-        <SheetHeader className="drawer-h flex-row items-center gap-2.5 border-b border-border px-[18px] py-3.5 pr-12">
+        <SheetHeader className="drawer-h flex-row items-center gap-2.5">
           <div className="min-w-0 flex-1">
             <SheetTitle className="text-[15px] leading-snug">{title}</SheetTitle>
             {subtitle ? (
@@ -66,9 +78,18 @@ export function ModelMgmtDrawer({
             ) : null}
           </div>
         </SheetHeader>
-        <div className="drawer-b flex-1 overflow-y-auto p-[18px]">{children}</div>
+        <div className={cards ? 'drawer-b f-cards' : 'drawer-b flex-1 overflow-y-auto'}>{children}</div>
         {footer ? (
-          <div className="drawer-f mt-auto flex justify-end gap-2 border-t border-border px-[18px] py-3">{footer}</div>
+          <div className="drawer-f mt-auto">
+            {alerts?.length ? (
+              <span className="fpill bad">
+                <CircleAlert aria-hidden />
+                {alerts.length > 1 ? `${alerts.length} 项待完善` : alerts[0]}
+              </span>
+            ) : null}
+            <span className="spacer" />
+            {footer}
+          </div>
         ) : null}
       </SheetContent>
     </Sheet>
@@ -99,7 +120,12 @@ export function ModelMgmtDialog({
       <DialogContent
         showCloseButton={false}
         aria-label={label ?? (typeof title === 'string' ? title : '弹窗')}
-        style={{ translate: 'none', ...(width ? { width: `min(${width}px, 92vw)` } : {}) }}
+        // width 必须同时压住 className 里的 sm:max-w-[min(640px,92vw)]——
+        // 否则 max-width 恒把弹窗截回 640px，width 传多大都没用。
+        style={{
+          translate: 'none',
+          ...(width ? { width: `min(${width}px, 92vw)`, maxWidth: `min(${width}px, 92vw)` } : {}),
+        }}
         onEscapeKeyDown={guardEscapeWhileComboboxOpen}
         // `mm` 域类：Dialog 同样经 Radix Portal 挂在 body 下（同 SHEET_BASE 的理由）。
         // 居中用 inset-0 + mx-auto 而非 translate；且必须把 translate 钉为 none——

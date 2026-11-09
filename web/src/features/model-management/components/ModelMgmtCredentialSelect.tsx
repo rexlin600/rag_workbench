@@ -1,17 +1,16 @@
 /**
  * ModelMgmtCredentialSelect — 配置抽屉里的「绑定凭据」选择器（R3 显式绑定）。
  *
- * 候选来自 useListBindableCredentials(kind, provider)：active + 同厂商（别名组）
- * + 注册表能力含 kind，与服务端保存校验同一规则。
- * - 未选中厂商时拉全量候选（按能力过滤），选中厂商后按厂商过滤；
- * - 「不绑定」选项：requires_auth=false 的厂商（本地/免鉴权）合法可空，
- *   需鉴权厂商未选择时给出行内提示（迁移期后端仍按厂商兜底）；
+ * 候选来自 useListBindableCredentials(kind, provider)：active + 同厂商（别名组），
+ * 与服务端保存校验同一规则（厂商能力声明已随目录同步下线，兼容性由用户判断，
+ * 绑定一律可选）。
+ * - 未选中厂商时拉全量候选，选中厂商后按厂商过滤；
  * - 候选为空时提示先到凭据库建档（无内联创建，保持单一入口）。
- * 交互与全站实体下拉（CatalogPicker 厂商/模型）同源：ProviderIconSelect 统一形态。
+ * 交互与全站实体下拉（CatalogPicker 厂商）同源：ProviderIconSelect 统一形态。
  */
 import { useMemo } from 'react'
 import { KeyRound } from 'lucide-react'
-import { useListBindableCredentials, useListProviderOptions } from '@/api/generated/model-management/model-management'
+import { useListBindableCredentials } from '@/api/generated/model-management/model-management'
 import { ProviderIconSelect } from './ModelMgmtProviderIcon'
 
 export type CredentialKind =
@@ -41,37 +40,29 @@ export function ModelMgmtCredentialSelect({
 }) {
   const providerParam = provider?.trim() ? provider.trim() : undefined
   const bindableQuery = useListBindableCredentials(providerParam ? { kind, provider: providerParam } : { kind })
-  const optionsQuery = useListProviderOptions()
 
   // Array.isArray 防御：意外响应形态（如网关错误页/兜底 mock）按空候选处理
   const options = useMemo(() => {
     const data: unknown = bindableQuery.data?.data
     return Array.isArray(data) ? data : []
   }, [bindableQuery.data])
-  /** 注册表 requires_auth：未命中注册表时按「需凭据」保守处理。 */
-  const requiresAuth = useMemo(() => {
-    if (!providerParam) return true
-    const list = optionsQuery.data?.data
-    const hit = (Array.isArray(list) ? list : []).find((o) => o.value === providerParam)
-    return hit ? hit.requires_auth : true
-  }, [optionsQuery.data, providerParam])
 
   const current = options.find((o) => o.id === value) ?? null
 
   return (
     <div className="field">
       <span className="label">
-        绑定凭据 {!requiresAuth ? <span className="cell-sub">（本厂商免鉴权，可不绑）</span> : <span className="req">*</span>}
+        绑定凭据 <span className="cell-sub">（可选）</span>
       </span>
       <ProviderIconSelect
         ariaLabel="绑定凭据"
         value={value == null ? '' : String(value)}
         onValueChange={(v) => onChange(v === '' ? null : Number(v))}
-        placeholder={requiresAuth ? '选择凭据…' : '不绑定（免鉴权）'}
+        placeholder="不绑定 / 选择凭据…"
         options={[
           {
             value: '',
-            label: requiresAuth ? '选择凭据…' : '不绑定（免鉴权）',
+            label: '不绑定 / 选择凭据…',
             iconProvider: null,
             noValueHint: true,
           },

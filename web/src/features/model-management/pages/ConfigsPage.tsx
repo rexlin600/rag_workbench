@@ -1,8 +1,8 @@
 // Tab 与评测任务页同款下划线样式（tokens.css .tabs/.tab/.cnt）
 /**
  * ConfigsPage — /models/configs/:kind（kind ∈ llm·embedding·rerank）。
- * 「模型管理 → 模型配置」：三类模型 Tab 一页切换（路由参数驱动），每 Tab CRUD 表格 +
- * 新建/编辑抽屉；厂商/模型目录为同步数据（sync_* 表），不在页面暴露同步台账。
+ * 「模型管理 → 模型配置」：四类模型 Tab 一页切换（路由参数驱动），每 Tab CRUD 表格 +
+ * 新建/编辑抽屉；厂商档案来自厂商管理表（系统配置 · 厂商管理维护）。
  * 连通测试不在列表暴露（无测试按钮/连通状态列）；模型以 is_enabled 启停，
  * LLM 禁用被业务引用时后端 409 → 弹窗列出占用位置（ModelMgmtRefsDialog）。
  * 向量库 / 图数据库 / 文件存储 / 解析引擎 / 网络搜索已迁移至「数据与扩展」
@@ -12,7 +12,6 @@ import '@/features/model-management/model-mgmt.css'
 import { Pencil, Plus, Power, Search, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { toast } from 'sonner'
 import {
   useDeleteEmbeddingConfig,
   useDeleteLlmConfig,
@@ -24,20 +23,17 @@ import {
   useSetEmbeddingConfigStatus,
   useSetLlmConfigStatus,
   useSetRerankConfigStatus,
-  listModels,
-  getListModelsQueryKey,
 } from '@/api/generated/model-management/model-management'
-import { useStableQuery } from '@/hooks/useStableQuery'
 import { cn } from '@/lib/utils'
-import { confirmDelete, EnabledBadge, OpLink, ToolbarSearch } from '@/components/mgmt-bits'
+import { confirmDelete, EnabledBadge, OpLink, RefreshButton, ToolbarSearch } from '@/components/mgmt-bits'
 import type {
   EmbeddingConfigView,
   LLMConfigView,
   RerankConfigView,
 } from '@/api/generated/model'
-import { formatPricePerMillion } from '@/lib/format'
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination'
-import { formatTokenCount, matchCatalogModel, providerLabel } from '../lib/catalog'
+import { refreshKbOptions } from '@/lib/kbCache'
+import { formatTokenCount, providerLabel } from '../lib/catalog'
 import {
   ModelMgmtModelConfigDrawer,
   embeddingRowToInitial,
@@ -79,14 +75,6 @@ export function ConfigsPage({ kind: kindProp = 'llm', onKindChange }: {
     media: mediaCount,
   }
 
-  /* 目录索引（LLM/嵌入/重排 表格价格列 + 行详情快照兜底匹配）——目录快照为稳定公共数据，
-     走 localStorage SWR；size=100 服务端单页上限，分页拉全量改为按需游标（价格列兜底匹配即可）。 */
-  const catalogQ = useStableQuery(
-    getListModelsQueryKey({ page: 1, size: 100 }),
-    ({ signal }) => listModels({ page: 1, size: 100 }, { signal }),
-  )
-  const catalogModels = catalogQ.data?.data?.items ?? []
-
   /* 抽屉状态 */
   const [modelDrawer, setModelDrawer] = useState<{ kind: ModelConfigKind; initial: ModelConfigInitial | null } | null>(null)
 
@@ -113,22 +101,13 @@ export function ConfigsPage({ kind: kindProp = 'llm', onKindChange }: {
         </div>
 
         {active === 'llm' ? (
-          <LlmTab
-            catalogModels={catalogModels}
-            onOpenDrawer={(initial) => setModelDrawer({ kind: 'llm', initial })}
-          />
+          <LlmTab onOpenDrawer={(initial) => setModelDrawer({ kind: 'llm', initial })} />
         ) : null}
         {active === 'embedding' ? (
-          <EmbeddingTab
-            catalogModels={catalogModels}
-            onOpenDrawer={(initial) => setModelDrawer({ kind: 'embedding', initial })}
-          />
+          <EmbeddingTab onOpenDrawer={(initial) => setModelDrawer({ kind: 'embedding', initial })} />
         ) : null}
         {active === 'rerank' ? (
-          <RerankTab
-            catalogModels={catalogModels}
-            onOpenDrawer={(initial) => setModelDrawer({ kind: 'rerank', initial })}
-          />
+          <RerankTab onOpenDrawer={(initial) => setModelDrawer({ kind: 'rerank', initial })} />
         ) : null}
         {active === 'media' ? <MediaModelTab /> : null}
 
@@ -136,7 +115,6 @@ export function ConfigsPage({ kind: kindProp = 'llm', onKindChange }: {
         open={!!modelDrawer}
         kind={modelDrawer?.kind ?? 'llm'}
         initial={modelDrawer?.initial ?? null}
-        catalogModels={catalogModels}
         onClose={() => setModelDrawer(null)}
       />
     </>
@@ -146,10 +124,8 @@ export function ConfigsPage({ kind: kindProp = 'llm', onKindChange }: {
 /* ================= 大模型 Tab ================= */
 
 function LlmTab({
-  catalogModels,
   onOpenDrawer,
 }: {
-  catalogModels: import('@/api/generated/model').CatalogModel[]
   onOpenDrawer: (initial: ModelConfigInitial | null) => void
 }) {
   const queryClient = useQueryClient()
@@ -183,8 +159,9 @@ function LlmTab({
       { id: row.id, data: { enabled: enabling } },
       {
         onSuccess: () => {
-          toast.success(`已${enabling ? '启用' : '停用'}：${row.model_display_name}`)
           void queryClient.invalidateQueries({ queryKey: ['/api/v1/llm/configs'] })
+          // 启停/删除会改变 config-options 中的启用模型清单，一并失效
+          refreshKbOptions(queryClient)
         },
         onError: (err) => {
           const refs = extractModelReferences(err)
@@ -212,6 +189,7 @@ function LlmTab({
           <option value="off">已停用</option>
         </select>
         <span className="spacer" />
+        <RefreshButton queryKeys={['/api/v1/llm/configs']} />
         <button type="button" className="btn primary" onClick={() => onOpenDrawer(null)}>
           <Plus className="ic ic-sm" />
           新建大模型
@@ -226,17 +204,12 @@ function LlmTab({
               <th>特性</th>
               <th className="num">最大输入</th>
               <th className="num">最大输出</th>
-              <th className="num">输入价</th>
-              <th className="num">输出价</th>
               <th>状态</th>
               <th style={{ width: 190 }}>操作</th>
             </tr>
           </thead>
           <tbody>
             {filtered.map((r) => {
-              const catalog = matchCatalogModel(catalogModels, r.provider, r.model_name)
-              const inputPer1m = catalog?.cost?.input_per_1m ?? null
-              const outputPer1m = catalog?.cost?.output_per_1m ?? null
               return (
                 <tr key={r.id}>
                   <td>
@@ -258,8 +231,6 @@ function LlmTab({
                   </td>
                   <td className="num nowrap">{formatTokenCount(r.max_input_tokens ?? r.context_window ?? null)}</td>
                   <td className="num nowrap">{formatTokenCount(r.max_output_tokens ?? null)}</td>
-                  <td className="num">{formatPricePerMillion(inputPer1m, catalog?.cost?.currency)}</td>
-                  <td className="num">{formatPricePerMillion(outputPer1m, catalog?.cost?.currency)}</td>
                   <td>
                     <EnabledBadge on={r.is_enabled !== false} />
                   </td>
@@ -282,8 +253,9 @@ function LlmTab({
                           if (!confirmDelete(r.model_display_name)) return
                           del.mutate({ id: r.id }, {
                             onSuccess: () => {
-                              toast.success(`已删除：${r.model_display_name}`)
                               void queryClient.invalidateQueries({ queryKey: ['/api/v1/llm/configs'] })
+                              // 启停/删除会改变 config-options 中的启用模型清单，一并失效
+                              refreshKbOptions(queryClient)
                             },
                           })
                         }}
@@ -326,10 +298,8 @@ function LlmTab({
 /* ================= 嵌入模型 Tab ================= */
 
 function EmbeddingTab({
-  catalogModels,
   onOpenDrawer,
 }: {
-  catalogModels: import('@/api/generated/model').CatalogModel[]
   onOpenDrawer: (initial: ModelConfigInitial | null) => void
 }) {
   const queryClient = useQueryClient()
@@ -365,6 +335,7 @@ function EmbeddingTab({
           />
         </div>
         <span className="spacer" />
+        <RefreshButton queryKeys={['/api/v1/embedding/configs']} />
         <button type="button" className="btn primary" onClick={() => onOpenDrawer(null)}>
           <Plus className="ic ic-sm" />
           新建嵌入模型
@@ -378,15 +349,12 @@ function EmbeddingTab({
               <th>模型</th>
               <th className="num">维度</th>
               <th className="num">最大输入</th>
-              <th className="num">输入价</th>
               <th>状态</th>
               <th style={{ width: 190 }}>操作</th>
             </tr>
           </thead>
           <tbody>
             {filtered.map((r: EmbeddingConfigView) => {
-              const catalog = matchCatalogModel(catalogModels, r.provider, r.model_name)
-              const inputPer1m = catalog?.cost?.input_per_1m ?? null
               return (
                 <tr key={r.id}>
                   <td>
@@ -400,7 +368,6 @@ function EmbeddingTab({
                   </td>
                   <td className="num">{r.dimensions?.length ? [...r.dimensions].sort((a, b) => b - a).join(' / ') : '—'}</td>
                   <td className="num nowrap">{formatTokenCount(r.max_input_length ?? null)}</td>
-                  <td className="num">{formatPricePerMillion(inputPer1m, catalog?.cost?.currency)}</td>
                   <td>
                     <EnabledBadge on={r.is_enabled !== false} />
                   </td>
@@ -417,8 +384,9 @@ function EmbeddingTab({
                             { id: r.id, data: { enabled: r.is_enabled === false } },
                             {
                               onSuccess: () => {
-                                toast.success(`已${r.is_enabled === false ? '启用' : '停用'}：${r.model_display_name}`)
                                 void queryClient.invalidateQueries({ queryKey: ['/api/v1/embedding/configs'] })
+                                // 启停/删除会改变 config-options 中的启用模型清单，一并失效
+                                refreshKbOptions(queryClient)
                               },
                             },
                           )
@@ -433,8 +401,9 @@ function EmbeddingTab({
                           if (!confirmDelete(r.model_display_name)) return
                           del.mutate({ id: r.id }, {
                             onSuccess: () => {
-                              toast.success(`已删除：${r.model_display_name}`)
                               void queryClient.invalidateQueries({ queryKey: ['/api/v1/embedding/configs'] })
+                              // 启停/删除会改变 config-options 中的启用模型清单，一并失效
+                              refreshKbOptions(queryClient)
                             },
                           })
                         }}
@@ -470,10 +439,8 @@ function EmbeddingTab({
 /* ================= 重排序模型 Tab ================= */
 
 function RerankTab({
-  catalogModels,
   onOpenDrawer,
 }: {
-  catalogModels: import('@/api/generated/model').CatalogModel[]
   onOpenDrawer: (initial: ModelConfigInitial | null) => void
 }) {
   const queryClient = useQueryClient()
@@ -495,6 +462,7 @@ function RerankTab({
       <div className="toolbar" style={{ marginTop: 'var(--sp-4)' }}>
         <ToolbarSearch value={q} onChange={(v) => { setQ(v); setPage(1) }} placeholder="按模型名筛选" />
         <span className="spacer" />
+        <RefreshButton queryKeys={['/api/v1/rerank/configs']} />
         <button type="button" className="btn primary" onClick={() => onOpenDrawer(null)}>
           <Plus className="ic ic-sm" />
           新建重排模型
@@ -507,16 +475,12 @@ function RerankTab({
             <tr>
               <th>模型</th>
               <th className="num">默认 top_n</th>
-              <th className="num">输入价</th>
-              <th className="num">最大输入</th>
               <th>状态</th>
               <th style={{ width: 190 }}>操作</th>
             </tr>
           </thead>
           <tbody>
             {filtered.map((r: RerankConfigView) => {
-              const catalog = matchCatalogModel(catalogModels, r.provider, r.model_name)
-              const inputPer1m = catalog?.cost?.input_per_1m ?? null
               return (
                 <tr key={r.id}>
                   <td>
@@ -529,8 +493,6 @@ function RerankTab({
                     </div>
                   </td>
                   <td className="num">{r.parameters?.top_n != null ? String(r.parameters.top_n) : '—'}</td>
-                  <td className="num">{formatPricePerMillion(inputPer1m, catalog?.cost?.currency)}</td>
-                  <td className="num nowrap">—</td>
                   <td>
                     <EnabledBadge on={r.is_enabled !== false} />
                   </td>
@@ -547,8 +509,9 @@ function RerankTab({
                             { id: r.id, data: { enabled: r.is_enabled === false } },
                             {
                               onSuccess: () => {
-                                toast.success(`已${r.is_enabled === false ? '启用' : '停用'}：${r.model_display_name}`)
                                 void queryClient.invalidateQueries({ queryKey: ['/api/v1/rerank/configs'] })
+                                // 启停/删除会改变 config-options 中的启用模型清单，一并失效
+                                refreshKbOptions(queryClient)
                               },
                             },
                           )
@@ -563,8 +526,9 @@ function RerankTab({
                           if (!confirmDelete(r.model_display_name)) return
                           del.mutate({ id: r.id }, {
                             onSuccess: () => {
-                              toast.success(`已删除：${r.model_display_name}`)
                               void queryClient.invalidateQueries({ queryKey: ['/api/v1/rerank/configs'] })
+                              // 启停/删除会改变 config-options 中的启用模型清单，一并失效
+                              refreshKbOptions(queryClient)
                             },
                           })
                         }}

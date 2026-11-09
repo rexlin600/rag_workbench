@@ -1495,6 +1495,16 @@ class TestCreateEmbedFnWithSession:
 
 
 class TestSearchServiceParentChild:
+    @staticmethod
+    def _pc_probe(with_levels: bool = True):
+        """父子数据抽样探测桩：search_service 注入过滤器前抽样 50 行查 chunk_level。"""
+        from types import SimpleNamespace
+        if with_levels:
+            items = [SimpleNamespace(metadata={"chunk_level": "child"}, custom_fields={})]
+        else:
+            items = [SimpleNamespace(metadata={}, custom_fields={})]
+        return SimpleNamespace(items=items, total=len(items), page=1, page_size=50, total_pages=1)
+
     async def test_exclude_parent_chunks_drops_parent_hits(self):
         request = _make_request(top_k=10, exclude_parent_chunks=True)
         store_result = _make_raw_store_results([
@@ -1514,7 +1524,7 @@ class TestSearchServiceParentChild:
                   new_callable=AsyncMock, return_value=[0.1] * 1024),
             patch("asyncio.to_thread", new_callable=AsyncMock) as mock_to_thread,
         ):
-            mock_to_thread.side_effect = [store_result]
+            mock_to_thread.side_effect = [self._pc_probe(), store_result]
             from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=None)
 
@@ -1551,12 +1561,55 @@ class TestSearchServiceParentChild:
                   new_callable=AM, return_value=[0.1] * 1024),
             patch("asyncio.to_thread", new_callable=AM) as mock_to_thread,
         ):
-            mock_to_thread.side_effect = [store_result]
+            mock_to_thread.side_effect = [self._pc_probe(), store_result]
             from foundation.domains.qa.services.retrieval import search_service
             result = await search_service.search(request, session=mock_session)
 
         assert [item.id for item in result.results] == ["child"]
         assert request.exclude_parent_chunks is True
+
+    async def test_auto_exclude_degrades_when_no_child_rows(self, caplog):
+        """集合声明父子切块但数据无任何 chunk_level 值（递归切块入库）：
+        探测 0 子块 → 撤下 chunk_level 过滤器降级为全库检索，避免静默 0 召回。"""
+        import logging
+        from unittest.mock import AsyncMock as AM
+        request = _make_request(top_k=10)
+        store_result = _make_raw_store_results([
+            _make_vector_result_item("doc1", 0.99, custom_fields={}),
+            _make_vector_result_item("doc2", 0.88, custom_fields={}),
+        ])
+        mock_session = AM()
+        mock_facts_svc = AM()
+        mock_facts_svc.is_parent_child_enabled = AM(return_value=True)
+
+        with (
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingConfigCRUDService",
+                  return_value=AM(get_by_provider_and_model=AM(return_value=None))),
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorDatabaseCRUDService",
+                  return_value=AM(get_by_provider_and_name=AM(return_value=None))),
+            patch(
+                "foundation.domains.pipeline.services.collection_facts_service.CollectionFactsService",
+                return_value=mock_facts_svc,
+            ),
+            patch("foundation.domains.qa.services.retrieval.search_service.EmbeddingStrategyFactory.create",
+                  return_value=MagicMock()),
+            patch("foundation.domains.qa.services.retrieval.search_service.VectorSearchStrategyFactory.get_strategy",
+                  return_value=MagicMock(
+                      similarity_search=MagicMock(return_value=store_result),
+                      get_capabilities=MagicMock(return_value=MagicMock(hybrid_search="none")),
+                  )),
+            patch("foundation.domains.qa.services.retrieval.search_service.run_query_embedding",
+                  new_callable=AM, return_value=[0.1] * 1024),
+            patch("asyncio.to_thread", new_callable=AM) as mock_to_thread,
+        ):
+            mock_to_thread.side_effect = [self._pc_probe(with_levels=False), store_result]
+            from foundation.domains.qa.services.retrieval import search_service
+            with caplog.at_level(logging.WARNING):
+                result = await search_service.search(request, session=mock_session)
+
+        assert [item.id for item in result.results] == ["doc1", "doc2"]
+        assert request.exclude_parent_chunks is False
+        assert any("撤下 chunk_level 过滤器" in rec.getMessage() for rec in caplog.records)
 
     async def test_exclude_parent_chunks_with_plain_collection_logs_warning(self, caplog):
         """exclude_parent_chunks=True 但集合未声明父子切块：记 WARNING，行为不变"""
@@ -1591,7 +1644,7 @@ class TestSearchServiceParentChild:
                   new_callable=AM, return_value=[0.1] * 1024),
             patch("asyncio.to_thread", new_callable=AM) as mock_to_thread,
         ):
-            mock_to_thread.side_effect = [store_result]
+            mock_to_thread.side_effect = [self._pc_probe(), store_result]
             from foundation.domains.qa.services.retrieval import search_service
             with caplog.at_level(logging.WARNING):
                 result = await search_service.search(request, session=mock_session)

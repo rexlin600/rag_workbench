@@ -1,9 +1,9 @@
 """凭据库路由（tag=model_management，G2/R3）：掩码返回、提交即加密、显式绑定。
 
 行为来源：``foundation/domains/ai_config/models/credential.py`` 与
-``services/credential_binding.py``。绑定口径（R3）：配置行经 ``credential_id``
-显式绑定凭据（N 配置 → 1 凭据），兼容性由厂商注册表
-``sync_provider_profile.capabilities`` 决定；同厂商允许多条凭据，展示名全局
+``services/credential_binding.py``。绑定口径：配置行经 ``credential_id``
+显式绑定凭据（N 配置 → 1 凭据），兼容性为厂商同源（别名组等价）——
+厂商能力声明已随内置目录同步一并下线；同厂商允许多条凭据，展示名全局
 唯一。被引用的凭据不可删除（409 + 引用明细）。连通性测试为动作资源：按
 厂商分类探测——向量库厂商走真连接探针（需凭据 Endpoint）、模型厂商走
 默认端点 ``/models`` 轻量探测（凭据 Endpoint 优先）、百度千帆 AK·SK 走
@@ -112,15 +112,9 @@ async def listBindableCredentials(
     provider: str | None = Query(None, description="配置行厂商（给定时按同厂商别名组过滤）"),
     session: AsyncSession = Depends(get_session),
 ) -> list[CredentialItem]:
-    """候选规则：active + 同厂商（别名组等价）+ 注册表能力含 kind。"""
+    """候选规则：active + 同厂商（别名组等价）。"""
     if kind not in BINDING_KINDS:
         raise invalid_request(f"kind 必须是 {'/'.join(BINDING_KINDS)} 之一，收到 {kind}")
-    # 能力过滤依赖厂商注册表（sync_provider_profile），按需幂等对齐内置定义
-    from foundation.domains.ai_config.services.catalog_sync_service import (
-        CatalogSyncService,
-    )
-
-    await CatalogSyncService(session).ensure_provider_profiles()
     rows = await list_bindable_credentials(session, kind, provider)
     service = CredentialService(session)
     return [service.to_item(row) for row in rows]
@@ -263,7 +257,7 @@ async def testCredentialConnection(
     """
     row = await _get_credential(session, credential_id)
     timeout = (payload.timeout_seconds if payload else None) or 10
-    ok, message, latency_ms = await test_credential_connection(row, timeout)
+    ok, message, latency_ms = await test_credential_connection(row, timeout, session)
     return ConnectionTestResult(ok=ok, message=message, latency_ms=latency_ms)
 
 

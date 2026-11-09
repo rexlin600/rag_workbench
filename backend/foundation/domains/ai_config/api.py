@@ -5,8 +5,7 @@
 
 - 公开操作：各 CRUD 服务公开方法的一行委托门面（``ai_config_api.xxx(db, ...)``，
   签名等价；资源前缀消歧——本域六套 CRUD 服务方法名同名）；
-- 目录/探测：engine 内置目录（catalog_service）与向量库类型目录/探针经这里转出
-  （server 不准直接 import foundation.engine）；
+- 探测：向量库类型目录/探针经这里转出（server 不准直接 import foundation.engine）；
 - 契约视图：server 路由签名所需的 schema / 模型 / 常量再导出；
 - 事件接线：``register_event_handlers(bus)``（订阅关系见 ``ai_config.events``）。
 
@@ -31,7 +30,7 @@ from foundation.domains.ai_config.graph_store_registry import (  # noqa: F401
     get_graph_store_catalog_service,
 )
 from foundation.domains.ai_config.models.file_storage import FileStorage  # noqa: F401
-from foundation.domains.ai_config.models.model_catalog import ModelCatalog  # noqa: F401
+from foundation.domains.ai_config.models.provider import Provider  # noqa: F401
 from foundation.domains.ai_config.models.parsing_engine import ParsingEngine  # noqa: F401
 from foundation.domains.ai_config.parsing_engine_registry import (  # noqa: F401
     builtin_loader_catalog,
@@ -41,10 +40,8 @@ from foundation.domains.ai_config.parsing_engine_registry.bootstrap import (
     ensure_builtin_parsing_engines as _ensure_builtin_parsing_engines,
 )
 from foundation.domains.ai_config.services import llm_connection_probe
-from foundation.domains.ai_config.services.catalog_sync_service import (
-    CAPABILITY_COLUMNS,  # noqa: F401
-    CatalogSyncService,
-    to_catalog_item,  # noqa: F401
+from foundation.domains.ai_config.services.provider_registry_service import (
+    ProviderRegistryService,
 )
 from foundation.domains.ai_config.services.credential_service import CredentialService
 from foundation.domains.ai_config.services.embedding_config_crud_service import (
@@ -98,90 +95,154 @@ from foundation.domains.ai_config.vector_store_registry.bootstrap import (
     ensure_builtin_vector_database as _ensure_builtin_vector_database,
     probe_and_ensure_pgvector as _probe_and_ensure_pgvector,
 )
-from foundation.engine.provider.catalog_service import get_model_catalog_service  # noqa: F401
 
 __all__ = [
-    "CAPABILITY_COLUMNS", "FileStorage", "ModelCatalog", "ParsingEngine",
+    "FileStorage",
+    "ParsingEngine",
+    "Provider",
     "REMOVED_TYPES",
     "builtin_loader_catalog",
-    "get_file_storage_catalog_service", "get_graph_store_catalog_service",
-    "get_model_catalog_service", "get_parsing_engine_catalog_service",
+    "get_file_storage_catalog_service",
+    "get_graph_store_catalog_service",
+    "get_parsing_engine_catalog_service",
     "get_vector_store_catalog_service",
-    "llm_connection_probe", "register_event_handlers", "to_catalog_item",
-    "fs_store_probes", "vs_store_probes",
-    # catalog
-    "ensure_catalog_seeded", "get_catalog_model", "list_catalog_providers",
-    "list_provider_options", "sync_catalog",
+    "llm_connection_probe",
+    "register_event_handlers",
+    "fs_store_probes",
+    "vs_store_probes",
+    # provider（厂商管理）
+    "create_provider_vendor",
+    "delete_provider_vendor",
+    "get_provider_vendor",
+    "list_provider_options",
+    "list_provider_vendors",
+    "update_provider_vendor",
     # credential
     "credential_create",
-    "credential_delete", "credential_get", "credential_list", "credential_rotate",
-    "credential_reveal", "credential_to_item", "credential_update",
+    "credential_delete",
+    "credential_get",
+    "credential_list",
+    "credential_rotate",
+    "credential_reveal",
+    "credential_to_item",
+    "credential_update",
     # llm
-    "create_llm_config", "get_llm_config", "list_llm_configs", "soft_delete_llm_config",
-    "toggle_llm_config", "update_llm_config",
+    "create_llm_config",
+    "get_llm_config",
+    "list_llm_configs",
+    "soft_delete_llm_config",
+    "toggle_llm_config",
+    "update_llm_config",
     # llm task（ai_llm_tasks）
-    "create_llm_task", "get_enabled_llm_task_by_type", "get_llm_task",
-    "list_llm_tasks", "soft_delete_llm_task", "update_llm_task",
+    "create_llm_task",
+    "get_enabled_llm_task_by_type",
+    "get_llm_task",
+    "list_llm_tasks",
+    "soft_delete_llm_task",
+    "update_llm_task",
     # embedding
-    "create_embedding_config", "get_embedding_config", "list_embedding_configs",
-    "soft_delete_embedding_config", "toggle_embedding_config", "update_embedding_config",
+    "create_embedding_config",
+    "get_embedding_config",
+    "list_embedding_configs",
+    "soft_delete_embedding_config",
+    "toggle_embedding_config",
+    "update_embedding_config",
     # rerank
-    "create_rerank_config", "get_rerank_config", "list_rerank_configs",
-    "soft_delete_rerank_config", "toggle_rerank_config", "update_rerank_config",
+    "create_rerank_config",
+    "get_rerank_config",
+    "list_rerank_configs",
+    "soft_delete_rerank_config",
+    "toggle_rerank_config",
+    "update_rerank_config",
     # vector database
     "build_vector_config",
-    "create_vector_database", "get_any_vector_database", "get_vector_database",
-    "get_vector_database_by_provider_and_name", "list_vector_databases",
-    "resurrect_vector_database", "soft_delete_vector_database", "toggle_vector_database",
+    "create_vector_database",
+    "get_any_vector_database",
+    "get_vector_database",
+    "get_vector_database_by_provider_and_name",
+    "list_vector_databases",
+    "resurrect_vector_database",
+    "soft_delete_vector_database",
+    "toggle_vector_database",
     "update_vector_database",
     # graph store
-    "create_graph_store", "get_graph_store", "list_graph_stores", "reveal_graph_store_password",
-    "soft_delete_graph_store", "test_graph_store_connection", "update_graph_store",
+    "create_graph_store",
+    "get_graph_store",
+    "list_graph_stores",
+    "reveal_graph_store_password",
+    "soft_delete_graph_store",
+    "test_graph_store_connection",
+    "update_graph_store",
     # file storage
-    "create_file_storage", "get_file_storage", "list_file_storages",
-    "soft_delete_file_storage", "toggle_file_storage", "update_file_storage",
+    "create_file_storage",
+    "get_file_storage",
+    "list_file_storages",
+    "soft_delete_file_storage",
+    "toggle_file_storage",
+    "update_file_storage",
     # parsing engine
-    "create_parsing_engine", "get_parsing_engine", "list_parsing_engines",
-    "soft_delete_parsing_engine", "toggle_parsing_engine", "update_parsing_engine",
+    "create_parsing_engine",
+    "get_parsing_engine",
+    "list_parsing_engines",
+    "soft_delete_parsing_engine",
+    "toggle_parsing_engine",
+    "update_parsing_engine",
     # web search
-    "create_web_search_config", "get_web_search_config", "list_web_search_configs",
-    "soft_delete_web_search_config", "toggle_web_search_config", "update_web_search_config",
+    "create_web_search_config",
+    "get_web_search_config",
+    "list_web_search_configs",
+    "soft_delete_web_search_config",
+    "toggle_web_search_config",
+    "update_web_search_config",
     # prompt
-    "create_prompt_template", "delete_prompt_template", "get_prompt_template",
-    "list_prompt_templates", "optimize_prompt", "toggle_prompt_template",
+    "create_prompt_template",
+    "delete_prompt_template",
+    "get_prompt_template",
+    "list_prompt_templates",
+    "optimize_prompt",
+    "toggle_prompt_template",
     "update_prompt_template",
     # vector store bootstrap（server lifespan 用）
-    "ensure_builtin_vector_database", "probe_and_ensure_pgvector",
+    "ensure_builtin_vector_database",
+    "probe_and_ensure_pgvector",
     # 数据与扩展 bootstrap（server lifespan 用）
-    "ensure_builtin_file_storage", "ensure_builtin_parsing_engines",
+    "ensure_builtin_file_storage",
+    "ensure_builtin_parsing_engines",
 ]
 
-# ─── 模型目录（/models）─────────────────────────────────────────────────────
+# ─── 厂商管理（/providers）─────────────────────────────────────────────────
 
 
-async def ensure_catalog_seeded(db: AsyncSession) -> None:
-    """目录首灌（幂等；sync_model_catalog / sync_provider_profile）。"""
-    await CatalogSyncService(db).ensure_seeded()
+async def list_provider_vendors(db: AsyncSession) -> list[Any]:
+    """厂商档案全量列表（含首灌；generic 固定置底）。"""
+    service = ProviderRegistryService(db)
+    await service.ensure_seeded()
+    return await service.list_vendors()
 
 
-async def get_catalog_model(db: AsyncSession, model_key: str) -> ModelCatalog | None:
-    return await CatalogSyncService(db).get_model(model_key)
+async def get_provider_vendor(db: AsyncSession, provider: str) -> Any | None:
+    service = ProviderRegistryService(db)
+    await service.ensure_seeded()
+    return await service.get_vendor(provider)
 
 
-async def list_catalog_providers(db: AsyncSession, mode: str | None = None) -> list[Any]:
-    """厂商级联（服务商 → 模型，含目录首灌）。"""
-    return await CatalogSyncService(db).list_providers(mode=mode)
+async def create_provider_vendor(db: AsyncSession, data: dict[str, Any]) -> Any:
+    return await ProviderRegistryService(db).create(data)
 
 
-async def list_provider_options(
-    db: AsyncSession, capability: str | None = None
-) -> list[Any]:
-    """厂商选项（轻量，无模型清单）：凭据建档/绑定下拉数据源。"""
-    return await CatalogSyncService(db).list_provider_options(capability=capability)
+async def update_provider_vendor(
+    db: AsyncSession, provider: str, data: dict[str, Any]
+) -> Any | None:
+    return await ProviderRegistryService(db).update(provider, data)
 
 
-async def sync_catalog(db: AsyncSession) -> dict[str, int]:
-    return await CatalogSyncService(db).sync_catalog()
+async def delete_provider_vendor(db: AsyncSession, provider: str) -> bool:
+    return await ProviderRegistryService(db).soft_delete(provider)
+
+
+async def list_provider_options(db: AsyncSession) -> list[dict[str, Any]]:
+    """厂商选项（轻量档案）：凭据建档/绑定与各配置页厂商下拉数据源。"""
+    return await ProviderRegistryService(db).list_provider_options()
 
 
 # ─── 凭据库（/credentials）──────────────────────────────────────────────────
@@ -254,7 +315,9 @@ async def update_llm_config(
     return await LLMConfigCRUDService(db).update(config_id, data)
 
 
-async def toggle_llm_config(db: AsyncSession, config_id: int, enable: bool) -> Any | None:
+async def toggle_llm_config(
+    db: AsyncSession, config_id: int, enable: bool
+) -> Any | None:
     return await LLMConfigCRUDService(db).toggle_enable(config_id, enable)
 
 
@@ -265,9 +328,7 @@ async def soft_delete_llm_config(db: AsyncSession, config_id: int) -> bool:
 # ─── 任务模型（/llm-tasks · ai_llm_tasks）────────────────────────────────────
 
 
-async def list_llm_tasks(
-    db: AsyncSession, task_type: str | None = None
-) -> list[Any]:
+async def list_llm_tasks(db: AsyncSession, task_type: str | None = None) -> list[Any]:
     return await LLMTaskCRUDService(db).list_all(task_type)
 
 
@@ -297,7 +358,9 @@ async def soft_delete_llm_task(db: AsyncSession, task_id: int) -> bool:
 # ─── 嵌入配置（/embedding/configs）──────────────────────────────────────────
 
 
-async def list_embedding_configs(db: AsyncSession, provider: str | None = None) -> list[Any]:
+async def list_embedding_configs(
+    db: AsyncSession, provider: str | None = None
+) -> list[Any]:
     return await EmbeddingConfigCRUDService(db).list_all(provider=provider)
 
 
@@ -315,7 +378,9 @@ async def update_embedding_config(
     return await EmbeddingConfigCRUDService(db).update(config_id, data)
 
 
-async def toggle_embedding_config(db: AsyncSession, config_id: int, enable: bool) -> Any | None:
+async def toggle_embedding_config(
+    db: AsyncSession, config_id: int, enable: bool
+) -> Any | None:
     return await EmbeddingConfigCRUDService(db).toggle_enable(config_id, enable)
 
 
@@ -326,7 +391,9 @@ async def soft_delete_embedding_config(db: AsyncSession, config_id: int) -> bool
 # ─── 重排配置（/rerank/configs）─────────────────────────────────────────────
 
 
-async def list_rerank_configs(db: AsyncSession, provider: str | None = None) -> list[Any]:
+async def list_rerank_configs(
+    db: AsyncSession, provider: str | None = None
+) -> list[Any]:
     return await RerankConfigCRUDService(db).list_all(provider=provider)
 
 
@@ -344,7 +411,9 @@ async def update_rerank_config(
     return await RerankConfigCRUDService(db).update(config_id, data)
 
 
-async def toggle_rerank_config(db: AsyncSession, config_id: int, enable: bool) -> Any | None:
+async def toggle_rerank_config(
+    db: AsyncSession, config_id: int, enable: bool
+) -> Any | None:
     return await RerankConfigCRUDService(db).toggle_enable(config_id, enable)
 
 
@@ -388,7 +457,9 @@ async def get_any_vector_database(
     )
 
 
-async def resurrect_vector_database(db: AsyncSession, db_id: int, data: dict[str, Any]) -> Any:
+async def resurrect_vector_database(
+    db: AsyncSession, db_id: int, data: dict[str, Any]
+) -> Any:
     return await VectorDatabaseCRUDService(db).resurrect(db_id, data)
 
 
@@ -402,7 +473,9 @@ async def update_vector_database(
     return await VectorDatabaseCRUDService(db).update(db_id, data)
 
 
-async def toggle_vector_database(db: AsyncSession, db_id: int, enable: bool) -> Any | None:
+async def toggle_vector_database(
+    db: AsyncSession, db_id: int, enable: bool
+) -> Any | None:
     return await VectorDatabaseCRUDService(db).toggle_enable(db_id, enable)
 
 
@@ -439,7 +512,9 @@ async def reveal_graph_store_password(db: AsyncSession, store_id: int) -> str:
     return await GraphStoreCRUDService(db).reveal_password(store_id)
 
 
-async def test_graph_store_connection(db: AsyncSession, store_id: int) -> dict[str, Any]:
+async def test_graph_store_connection(
+    db: AsyncSession, store_id: int
+) -> dict[str, Any]:
     return await GraphStoreCRUDService(db).test_connection(store_id)
 
 
@@ -466,7 +541,9 @@ async def update_file_storage(
     return await FileStorageCRUDService(db).update(storage_id, data)
 
 
-async def toggle_file_storage(db: AsyncSession, storage_id: int, enabled: bool) -> Any | None:
+async def toggle_file_storage(
+    db: AsyncSession, storage_id: int, enabled: bool
+) -> Any | None:
     return await FileStorageCRUDService(db).toggle_enable(storage_id, enabled)
 
 
@@ -474,7 +551,9 @@ async def soft_delete_file_storage(db: AsyncSession, storage_id: int) -> bool:
     return await FileStorageCRUDService(db).soft_delete(storage_id)
 
 
-async def test_file_storage_connection(db: AsyncSession, storage_id: int) -> dict[str, Any]:
+async def test_file_storage_connection(
+    db: AsyncSession, storage_id: int
+) -> dict[str, Any]:
     return await FileStorageCRUDService(db).test_connection(storage_id)
 
 
@@ -501,7 +580,9 @@ async def update_parsing_engine(
     return await ParsingEngineCRUDService(db).update(engine_id, data)
 
 
-async def toggle_parsing_engine(db: AsyncSession, engine_id: int, enabled: bool) -> Any | None:
+async def toggle_parsing_engine(
+    db: AsyncSession, engine_id: int, enabled: bool
+) -> Any | None:
     return await ParsingEngineCRUDService(db).toggle_enable(engine_id, enabled)
 
 
@@ -509,14 +590,18 @@ async def soft_delete_parsing_engine(db: AsyncSession, engine_id: int) -> bool:
     return await ParsingEngineCRUDService(db).soft_delete(engine_id)
 
 
-async def test_parsing_engine_connection(db: AsyncSession, engine_id: int) -> dict[str, Any]:
+async def test_parsing_engine_connection(
+    db: AsyncSession, engine_id: int
+) -> dict[str, Any]:
     return await ParsingEngineCRUDService(db).test_connection(engine_id)
 
 
 # ─── 联网检索配置（/web-search/configs）─────────────────────────────────────
 
 
-async def list_web_search_configs(db: AsyncSession, provider: str | None = None) -> list[Any]:
+async def list_web_search_configs(
+    db: AsyncSession, provider: str | None = None
+) -> list[Any]:
     return await WebSearchConfigCRUDService(db).list_all(provider=provider)
 
 
@@ -534,7 +619,9 @@ async def update_web_search_config(
     return await WebSearchConfigCRUDService(db).update(config_id, data)
 
 
-async def toggle_web_search_config(db: AsyncSession, config_id: int, enable: bool) -> Any | None:
+async def toggle_web_search_config(
+    db: AsyncSession, config_id: int, enable: bool
+) -> Any | None:
     return await WebSearchConfigCRUDService(db).toggle_enable(config_id, enable)
 
 
@@ -557,14 +644,18 @@ async def create_prompt_template(db: AsyncSession, data: Any) -> Any:
     return await PromptTemplateManageService(db).create_template(data)
 
 
-async def update_prompt_template(db: AsyncSession, template_id: int, data: Any) -> Any | None:
+async def update_prompt_template(
+    db: AsyncSession, template_id: int, data: Any
+) -> Any | None:
     return await PromptTemplateManageService(db).update_template(template_id, data)
 
 
 async def toggle_prompt_template(
     db: AsyncSession, template_id: int, is_enabled: bool
 ) -> Any | None:
-    return await PromptTemplateManageService(db).toggle_template(template_id, is_enabled)
+    return await PromptTemplateManageService(db).toggle_template(
+        template_id, is_enabled
+    )
 
 
 async def delete_prompt_template(db: AsyncSession, template_id: int) -> bool:
@@ -578,9 +669,13 @@ async def optimize_prompt(db: AsyncSession, *args: Any, **kwargs: Any) -> Any:
 # ─── 向量库启动保障（server lifespan；幂等）─────────────────────────────────
 
 
-async def ensure_builtin_vector_database(session: Any, *, pgvector_available: bool) -> None:
+async def ensure_builtin_vector_database(
+    session: Any, *, pgvector_available: bool
+) -> None:
     """内置默认向量库（PostgreSQL/pgvector）配置行保障。"""
-    await _ensure_builtin_vector_database(session, pgvector_available=pgvector_available)
+    await _ensure_builtin_vector_database(
+        session, pgvector_available=pgvector_available
+    )
 
 
 async def probe_and_ensure_pgvector(session: Any) -> tuple[bool, str]:

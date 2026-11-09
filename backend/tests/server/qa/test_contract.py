@@ -1,4 +1,4 @@
-"""qa 域契约测试：17 个操作与 openapi-draft 一一对应。"""
+"""qa 域契约测试：18 个操作与 openapi-draft 一一对应。"""
 
 import json
 from pathlib import Path

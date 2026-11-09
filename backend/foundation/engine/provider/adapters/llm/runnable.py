@@ -317,6 +317,28 @@ class LLMRunnable:
         if extra_overrides:
             base_extra.update(extra_overrides)
 
+        # 2.5 思考强度：单次请求的抽象档位 → 厂商参数（与 factory 建模路径同一映射源）。
+        # DashScope 等厂商不允许 reasoning_effort 与 thinking_budget 同时出现，
+        # 必须在 bind 层就地转换，否则单次 override 会绕过工厂映射直达 API（400 根因）。
+        # 传入 base_extra 作为 provider_extra 桶：显式配置的 thinking_budget 优先，
+        # 否则按档位写入（enable_thinking 由 qa 层 thinking_enabled 或此处一并写入）。
+        effort = bind_kwargs.pop("reasoning_effort", None)
+        if effort:
+            from foundation.engine.provider.reasoning import apply_reasoning_effort
+
+            # model_kw_tmp 接收 anthropic/deepseek/gemini 的 thinking 参数：
+            # bind 顶层 kwargs 会随请求体下发，与 model_kwargs 语义一致
+            model_kw_tmp: dict[str, Any] = {}
+            apply_reasoning_effort(
+                self.llm_config.provider,
+                self.llm_config.model_name,
+                bind_kwargs,
+                model_kw_tmp,
+                base_extra,
+                effort,
+            )
+            bind_kwargs.update(model_kw_tmp)
+
         # 3. 厂商特有补丁
         provider_lower = (getattr(self.llm_config, "provider", "") or "").lower()
 

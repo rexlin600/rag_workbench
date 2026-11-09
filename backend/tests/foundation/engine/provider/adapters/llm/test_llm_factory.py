@@ -16,6 +16,9 @@ def _make_config(**kwargs):
     cfg.default_parameters = kwargs.get("default_parameters", {})
     cfg.provider_extra = kwargs.get("provider_extra", {})
     cfg.extra_headers = kwargs.get("extra_headers", None)
+    # 屏蔽 MagicMock 自动生成的 .get()：_get 的映射式兜底会拿到自动 mock 值，
+    # 连带把凭据查找打到真实开发库（有无 backend/.env 结果不同）
+    cfg.get = None
     return cfg
 
 

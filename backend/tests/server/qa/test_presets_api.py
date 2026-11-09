@@ -37,6 +37,10 @@ VALID_CONTEXT = {
     "parent_max_tokens": 8000,
 }
 VALID_KB_FILTER = {"all_of": ["hybrid"]}
+# 应答节不绑 LLM：只配提示词模板（应答模型固定走全局编排/请求级覆盖）
+VALID_ANSWER = {
+    "prompt_template_id": 1,
+}
 
 
 def _create_body(**overrides):
@@ -46,6 +50,7 @@ def _create_body(**overrides):
         "planner_config": dict(VALID_PLANNER),
         "retrieval_config": dict(VALID_RETRIEVAL),
         "context_config": dict(VALID_CONTEXT),
+        "answer_config": dict(VALID_ANSWER),
         "kb_filter": dict(VALID_KB_FILTER),
     }
     body.update(overrides)
@@ -64,6 +69,7 @@ async def _seed_legacy_system_preset(db_session, *, name="遗留系统预设"):
         planner_config=dict(VALID_PLANNER),
         retrieval_config=dict(VALID_RETRIEVAL),
         context_config=dict(VALID_CONTEXT),
+        answer_config=dict(VALID_ANSWER),
     )
     db_session.add(row)
     await db_session.commit()
@@ -170,6 +176,7 @@ async def test_update_preset_enable_takes_over_exclusively(client, seed_active_c
             "planner_config": dict(VALID_PLANNER),
             "retrieval_config": dict(VALID_RETRIEVAL),
             "context_config": dict(VALID_CONTEXT),
+            "answer_config": dict(VALID_ANSWER),
         },
     )
     assert put.status_code == 200, put.text
@@ -184,7 +191,11 @@ async def test_update_preset_enable_takes_over_exclusively(client, seed_active_c
 
 
 async def test_patch_preset_switch_is_current_still_exclusive(client, seed_active_config):
-    """兼容保留：显式 is_current=true 切换仍在同一事务内全局互斥。"""
+    """显式 is_current=true 与 enabled=true 同语义：接管生效位（启用本行 + 全局互斥）。
+
+    旧实现允许 is_current 落在停用行上：生效解析（is_current AND enabled）为空，
+    已启用预设被静默绕过——现口径下当前指针绝不指向停用行。
+    """
     first = (await client.post("/qa/presets", json=_create_body())).json()
     second = (
         await client.post("/qa/presets", json=_create_body(name="第二模版", enabled=False))
@@ -195,11 +206,35 @@ async def test_patch_preset_switch_is_current_still_exclusive(client, seed_activ
     resp = await client.patch(f"/qa/presets/{second['id']}", json={"is_current": True})
     assert resp.status_code == 200
     assert resp.json()["is_current"] is True
+    assert resp.json()["enabled"] is True
     listed = (await client.get("/qa/presets")).json()
     currents = [row for row in listed if row["is_current"]]
     assert [row["id"] for row in currents] == [second["id"]]
+    # 其余行全量收敛：停用并回退当前项（无 is_current/enabled 脱钩残留）
+    assert all(row["enabled"] is False for row in listed if row["id"] != second["id"])
     refreshed_first = await client.get(f"/qa/presets/{first['id']}")
     assert refreshed_first.json()["is_current"] is False
+    assert refreshed_first.json()["enabled"] is False
+
+
+async def test_is_current_patch_never_leaves_stranded_state(client, seed_active_config, db_session):
+    """is_current=true 接管后无脱钩残留：服务层解析（is_current AND enabled）恒为接管行。"""
+    from foundation.domains.qa.services.qa_presets_service import QaPresetsService
+
+    await client.post("/qa/presets", json=_create_body())
+    second = (
+        await client.post("/qa/presets", json=_create_body(name="第二模版", enabled=False))
+    ).json()
+    assert (
+        await client.patch(f"/qa/presets/{second['id']}", json={"is_current": True})
+    ).status_code == 200
+
+    effective = await QaPresetsService(db_session).resolve_effective_preset(None)
+    assert effective is not None
+    assert effective["id"] == second["id"]
+    listed = (await client.get("/qa/presets")).json()
+    assert len([row for row in listed if row["enabled"]]) == 1
+    assert len([row for row in listed if row["is_current"]]) == 1
 
 
 async def test_delete_current_preset_leaves_no_current(client, seed_active_config):
@@ -235,6 +270,7 @@ async def test_legacy_system_preset_guarded(client, db_session, seed_active_conf
             "planner_config": dict(VALID_PLANNER),
             "retrieval_config": dict(VALID_RETRIEVAL),
             "context_config": dict(VALID_CONTEXT),
+            "answer_config": dict(VALID_ANSWER),
         },
     )
     assert put.status_code == 200, put.text
@@ -258,6 +294,7 @@ async def test_legacy_system_preset_guarded(client, db_session, seed_active_conf
             "planner_config": dict(VALID_PLANNER),
             "retrieval_config": dict(VALID_RETRIEVAL),
             "context_config": dict(VALID_CONTEXT),
+            "answer_config": dict(VALID_ANSWER),
         },
     )
     assert renamed_put.status_code == 422
@@ -308,6 +345,7 @@ async def test_update_preset_full_sections(client, seed_active_config):
         "planner_config": dict(VALID_PLANNER),
         "retrieval_config": {**VALID_RETRIEVAL, "top_k": 22},
         "context_config": {**VALID_CONTEXT, "parent_max_tokens": 12000},
+        "answer_config": {**VALID_ANSWER, "prompt_template_id": 1},
         "kb_filter": {"any_of": ["graph"]},
     }
     resp = await client.put(f"/qa/presets/{preset_id}", json=updated)
@@ -413,3 +451,103 @@ async def test_preset_rows_persist_in_table(client, db_session, seed_active_conf
     assert row.name == "用户模版"
     assert row.is_system is False
     assert row.is_current is True
+
+
+async def test_answer_config_rejects_llm_binding(client, seed_active_config):
+    """应答节携带 llm_config_id / llm_parameters 旧键 → 422（预设不绑 LLM）。"""
+    for legacy_key in ("llm_config_id", "llm_parameters"):
+        body = _create_body(
+            answer_config={"prompt_template_id": 1, legacy_key: {"temperature": 0.7} if legacy_key == "llm_parameters" else 1}
+        )
+        resp = await client.post("/qa/presets", json=body)
+        assert resp.status_code == 422
+    assert (await client.get("/qa/presets")).json() == []
+
+
+async def test_legacy_answer_keys_stripped_on_read(client, db_session, seed_active_config):
+    """历史行遗留三键应答节：读路径剥离旧键出参 prompt-only，不炸列表。"""
+    db_session.add(
+        QaPreset(
+            name="历史三键预设",
+            intent_config=dict(VALID_INTENT),
+            planner_config=dict(VALID_PLANNER),
+            retrieval_config=dict(VALID_RETRIEVAL),
+            context_config=dict(VALID_CONTEXT),
+            answer_config={
+                "llm_config_id": 1,
+                "prompt_template_id": 1,
+                "llm_parameters": {"temperature": 0.7},
+            },
+        )
+    )
+    await db_session.commit()
+
+    listed = (await client.get("/qa/presets")).json()
+    assert [item["name"] for item in listed] == ["历史三键预设"]
+    assert listed[0]["answer_config"] == {"prompt_template_id": 1}
+
+
+# ── 重排引用校验（懒导入路径：enable_rerank=true 才触发，失败 422 不落脏行） ──
+
+
+def _rerank_enabled_body(**overrides):
+    body = _create_body(
+        retrieval_config={
+            **VALID_RETRIEVAL,
+            "enable_rerank": True,
+            "rerank_model_id": 7,
+            "rerank_top_n": 30,
+        }
+    )
+    body.update(overrides)
+    return body
+
+
+async def test_preset_rerank_reference_missing_422(client, seed_active_config):
+    """开启重排但 rerank 模型不存在 → 422（保存期拦截，不等到问答流中段）。"""
+    resp = await client.post("/qa/presets", json=_rerank_enabled_body())
+    assert resp.status_code == 422
+    assert "重排模型" in resp.json()["message"]
+    assert (await client.get("/qa/presets")).json() == []
+
+
+async def test_preset_rerank_reference_disabled_422(client, db_session, seed_active_config):
+    """rerank 模型存在但已停用 → 422。"""
+    from foundation.domains.ai_config.models.rerank_config import RerankConfig
+
+    db_session.add(
+        RerankConfig(
+            id=7,
+            provider="dashscope",
+            provider_display_name="阿里云百炼",
+            model_name="qwen3-rerank",
+            model_display_name="qwen3-rerank",
+            is_enabled=False,
+        )
+    )
+    await db_session.commit()
+
+    resp = await client.post("/qa/presets", json=_rerank_enabled_body())
+    assert resp.status_code == 422
+    assert "重排模型" in resp.json()["message"]
+
+
+async def test_preset_rerank_reference_ok(client, db_session, seed_active_config):
+    """rerank 模型存在且启用 → 创建成功（回归：懒导入可用性）。"""
+    from foundation.domains.ai_config.models.rerank_config import RerankConfig
+
+    db_session.add(
+        RerankConfig(
+            id=7,
+            provider="dashscope",
+            provider_display_name="阿里云百炼",
+            model_name="qwen3-rerank",
+            model_display_name="qwen3-rerank",
+            is_enabled=True,
+        )
+    )
+    await db_session.commit()
+
+    resp = await client.post("/qa/presets", json=_rerank_enabled_body())
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["retrieval_config"]["rerank_model_id"] == 7

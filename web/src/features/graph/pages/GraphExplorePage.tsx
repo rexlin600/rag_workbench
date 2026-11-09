@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { Braces, Download, Moon, MoreHorizontal, Network, RefreshCw, Settings2, Sun, Maximize2 } from 'lucide-react'
+import { Braces, Download, MoreHorizontal, Network, RefreshCw, Settings2, Maximize2 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   getGetGraphEntityQueryKey,
+  getGetGraphStatusQueryKey,
   getGetGraphSubgraphQueryKey,
   getListGraphEntitiesQueryKey,
   useDeleteGraphEntity,
@@ -33,7 +34,6 @@ import {
   styleForType,
 } from '@/features/graph/graphStyle'
 import type { TypeStyle } from '@/features/graph/graphStyle'
-import { useTheme } from '@/app/layout/ThemeProvider'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -73,7 +73,6 @@ export function GraphExploreView({
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const { theme, toggle } = useTheme()
 
   const collection = collectionProp ?? libraryId ?? searchParams.get('collection') ?? undefined
   const schemaMode = Boolean(libraryId)
@@ -125,6 +124,14 @@ export function GraphExploreView({
     void qc.invalidateQueries({ queryKey: getListGraphEntitiesQueryKey() })
   }, [qc])
 
+  // 手动刷新图谱数据：状态/子图/实体/词表全部失效重取（key 前缀匹配，含 collection 参数变体）
+  const refreshGraphData = useCallback(() => {
+    void qc.invalidateQueries({ queryKey: getGetGraphStatusQueryKey() })
+    void qc.invalidateQueries({ queryKey: getGetGraphSubgraphQueryKey() })
+    void qc.invalidateQueries({ queryKey: getListGraphEntitiesQueryKey() })
+    void qc.invalidateQueries({ queryKey: getListGraphVocabularyQueryKey() })
+  }, [qc])
+
   const updateMut = useUpdateGraphEntity()
   const mergeMut = useMergeGraphEntities()
   const deleteEntityMut = useDeleteGraphEntity()
@@ -139,7 +146,6 @@ export function GraphExploreView({
     seenResponses.current.add(resp)
     const sub: GraphSubgraph = resp.data
     if (!sub || (!sub.entities?.length && !sub.relations?.length)) return
-    const newEntities = (sub.entities || []).filter((e) => !knownIds.current.has(e.id))
     setGraphData((prev) => {
       const entityMap = new Map(prev.entities.map((e) => [e.id, e]))
       for (const e of sub.entities) entityMap.set(e.id, e)
@@ -148,9 +154,6 @@ export function GraphExploreView({
       return { entities: [...entityMap.values()], relations: [...edgeMap.values()] }
     })
     for (const e of sub.entities) knownIds.current.add(e.id)
-    if (subgraphRequest?.entity_id && newEntities.length > 0) {
-      toast.success(`已展开 ${newEntities.length} 个一度邻居 · 关联边高亮`)
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subgraphQ.data])
 
@@ -335,7 +338,6 @@ export function GraphExploreView({
       return
     }
     locateEntity(first)
-    toast.success(`已定位：${first.name}`)
   }, [trimmedQ, searchQ.data, matchedNodeIds, graphData.entities, locateEntity])
 
   const toggleType = useCallback((label: string, checked: boolean) => {
@@ -345,7 +347,6 @@ export function GraphExploreView({
       else next.add(label)
       return next
     })
-    toast.success(`已${checked ? '显示' : '隐藏'}「${label}」类型实体`)
   }, [])
 
   // 应用样式：display_config 经词表 upsert 持久化到后端（跨设备一致），词表 invalidate 后图例随 display_config 重算
@@ -372,13 +373,11 @@ export function GraphExploreView({
         )
       }
       if (jobs.length === 0) {
-        toast.success('Schema 已应用 · 类型样式已更新，图例与说明已同步')
         return
       }
       Promise.all(jobs)
         .then(() => {
           void qc.invalidateQueries({ queryKey: getListGraphVocabularyQueryKey() })
-          toast.success('Schema 已应用 · 类型颜色/形状已保存到词表')
         })
         .catch(() => toast.error('类型样式保存失败，请重试'))
     },
@@ -392,7 +391,6 @@ export function GraphExploreView({
       return
     }
     downloadBlob(`graph-${libraryName}.png`, dataUrlToBlob(dataUrl))
-    toast.success(`已导出画布 PNG → graph-${libraryName}.png`)
   }, [libraryName])
 
   const exportGraphML = useCallback(() => {
@@ -402,7 +400,6 @@ export function GraphExploreView({
       g6Edges,
     )
     downloadBlob(`graph-${libraryName}.graphml`, new Blob([xml], { type: 'application/xml;charset=utf-8' }))
-    toast.success(`已导出 GraphML · graph-${libraryName}.graphml`)
   }, [libraryName, g6Nodes, g6Edges])
 
   const toggleFullscreen = useCallback(() => {
@@ -426,17 +423,11 @@ export function GraphExploreView({
       else next.add(selectedEntity.id)
       return next
     })
-    toast.success(
-      was
-        ? `已取消收藏实体：${selectedEntity.name}`
-        : `已收藏实体：${selectedEntity.name} · 出现于 ${selectedEntity.sources.length} 个分块`,
-    )
   }, [selectedEntity, starred])
 
   const askFromEntity = useCallback(() => {
     if (!selectedEntity) return
     const q = `请以实体「${selectedEntity.name}」为起点：`
-    toast.success(`已带入实体「${selectedEntity.name}」为提问起点 · 正在跳转问答`)
     navigate({ pathname: '/workbench/chat', search: `?q=${encodeURIComponent(q)}` })
   }, [selectedEntity, navigate])
 
@@ -456,7 +447,6 @@ export function GraphExploreView({
         },
         {
           onSuccess: () => {
-            toast.success('实体已纠偏更新')
             void qc.invalidateQueries({ queryKey: getGetGraphEntityQueryKey(id) })
             invalidateGraph()
           },
@@ -473,7 +463,6 @@ export function GraphExploreView({
         { id: selectedEntity.id, data: { merged_entity_id: mergedEntityId } },
         {
           onSuccess: (resp) => {
-            toast.success(`已合并：${resp.data.merged} → ${resp.data.survivor.name}`)
             knownIds.current.delete(mergedEntityId)
             setGraphData((prev) => ({
               entities: prev.entities
@@ -497,7 +486,6 @@ export function GraphExploreView({
       { id },
       {
         onSuccess: () => {
-          toast.success(`已删除实体：${name}`)
           knownIds.current.delete(id)
           setGraphData((prev) => ({
             entities: prev.entities.filter((e) => e.id !== id),
@@ -516,7 +504,6 @@ export function GraphExploreView({
         { id: relation.id },
         {
           onSuccess: () => {
-            toast.success(`已删除关系：${relation.type}`)
             setGraphData((prev) => ({ ...prev, relations: prev.relations.filter((r) => r.id !== relation.id) }))
             invalidateGraph()
           },
@@ -546,9 +533,18 @@ export function GraphExploreView({
       <button
         type="button"
         className="btn"
+        disabled={statusQ.isFetching || subgraphQ.isFetching}
+        onClick={refreshGraphData}
+        title="重新拉取图谱状态、实体与关系数据"
+      >
+        <RefreshCw className={`ic ic-sm${statusQ.isFetching || subgraphQ.isFetching ? ' ic-spin' : ''}`} aria-hidden />
+        刷新数据
+      </button>
+      <button
+        type="button"
+        className="btn"
         onClick={() => {
           apiRef.current?.reLayout()
-          toast.success('力导布局已刷新')
         }}
       >
         <RefreshCw className="ic ic-sm" aria-hidden />
@@ -582,7 +578,6 @@ export function GraphExploreView({
               } catch {
                 /* 隐私模式忽略 */
               }
-              toast.success('布局偏好已保存：力导 · 下次进入自动应用')
             }}
           >
             <Settings2 className="ic ic-sm" aria-hidden />
@@ -590,17 +585,6 @@ export function GraphExploreView({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      {!embedded && (
-        <button
-          type="button"
-          className="btn ghost icon"
-          onClick={toggle}
-          title="切换 Light / Dark"
-          aria-label="切换 Light / Dark"
-        >
-          {theme === 'dark' ? <Sun className="ic" aria-hidden /> : <Moon className="ic" aria-hidden />}
-        </button>
-      )}
     </div>
   )
 

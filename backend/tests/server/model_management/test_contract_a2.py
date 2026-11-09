@@ -1,4 +1,4 @@
-"""model_management 域契约测试（BE-A2：目录/凭据/提示词，19 操作）。
+"""model_management 域契约测试（BE-A2：厂商/凭据/提示词）。
 
 口径同 ``scripts/check_contract_alignment.py``：占位符变量名忽略，
 显式状态码 + default 全量比对，operationId 一一对应。
@@ -11,7 +11,7 @@ import json
 import re
 from pathlib import Path
 
-MY_PREFIXES = ("/models", "/catalog", "/credentials", "/prompts")
+MY_PREFIXES = ("/models", "/providers", "/credentials", "/prompts")
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
 _PLACEHOLDER = re.compile(r"\{[^}/]+\}")
@@ -61,8 +61,10 @@ def _draft_ops() -> dict[tuple[str, str], dict]:
 
 
 def test_domain_operation_count():
-    # R3 显式绑定新增 3 操作：listProviderOptions / listBindableCredentials / getCredentialUsage
-    assert len(_draft_ops()) == 22
+    # 厂商数据重构：目录 3 操作（listModels/getModel/listModelProviders）下线，
+    # 厂商 CRUD 5 操作上线；凭据 3 操作（listProviderOptions/listBindableCredentials/
+    # getCredentialUsage）与提示词操作保持不变
+    assert len(_draft_ops()) == 24
 
 
 def test_operations_match_draft(contract_app):

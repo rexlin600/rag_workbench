@@ -9,12 +9,13 @@
    实例专属（如 DashVector 的 ``vrs-xxx.api-server.dashvector...``），
    **必须**凭据填写 Endpoint 才能测试；PostgreSQL/pgvector 例外（无
    Endpoint 时回落本服务 DATABASE_URL）。
-2. **模型厂商**（注册表 ``default_base_urls`` 非空）——OpenAI 兼容
+2. **模型厂商**（厂商管理表 ``ai_providers.base_url`` 非空）——OpenAI 兼容
    ``GET {base_url}/models`` 轻量探测（凭据 Endpoint 优先于厂商默认端点，
    供代理/网关场景覆盖）。
-3. **不可自动测试厂商**——联网搜索（tavily/serpapi/bing，验证需消耗搜索
-   配额）与未入册的自定义服务标识：``describe_provider_test`` 返回
-   ``supported=False`` 与原因，前端据此屏蔽测试按钮并悬浮展示原因。
+3. **不可默认探测厂商**——厂商未配置 BaseURL（联网搜索等无 /models 口径
+   的服务）：测试按钮保持可用，但要求凭据自填 Endpoint；未入厂商管理的
+   自定义标识由 ``describe_provider_test`` 返回 ``supported=False`` 与原因，
+   前端据此屏蔽测试按钮并悬浮展示原因。
 """
 
 from __future__ import annotations
@@ -27,11 +28,11 @@ from typing import Any
 from urllib.parse import urlparse
 
 import httpx
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.ai_config.vector_store_registry.catalog import (
     get_vector_store_catalog_service,
 )
-from foundation.engine.provider.catalog_service import get_model_catalog_service
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,9 @@ _PG_LIKE_TYPES = {"postgresql", "pgvector"}
 
 # 向量库类型目录之外的等价标识（与引擎凭据别名组同口径）。
 _VECTOR_TYPE_ALIASES = {"pgvector": "postgresql"}
+
+# 自定义兼容接口的保留厂商标识（Endpoint 即探测地址）
+GENERIC_PROVIDER = "generic"
 
 
 def _vector_type_for(provider: str) -> str | None:
@@ -67,7 +71,7 @@ def _strip_scheme(endpoint: str) -> tuple[str, bool]:
     secure = value.lower().startswith("https://")
     for prefix in ("https://", "http://"):
         if value.lower().startswith(prefix):
-            value = value[len(prefix):]
+            value = value[len(prefix) :]
             break
     return value.rstrip("/"), secure
 
@@ -82,17 +86,17 @@ def _split_host_port(endpoint: str, default_port: int) -> tuple[str, int, bool]:
     return host, (443 if secure else default_port), secure
 
 
-def describe_provider_test(provider: str | None) -> ProviderTestSupport:
-    """厂商 → 凭据可测试性（纯静态数据判定，不触网、不查库）。
+async def describe_provider_test(
+    session: AsyncSession, provider: str | None
+) -> ProviderTestSupport:
+    """厂商 → 凭据可测试性（静态判定：向量库目录 + 厂商管理表，不触网）。
 
-    判定顺序：向量库类型目录 → 注册表 default_base_urls → generic →
-    其余注册厂商（websearch/本地推理）→ 未入册自定义标识。
+    判定顺序：向量库类型目录 → 厂商管理表（base_url / generic）→
+    未入厂商管理的自定义标识。
     """
     key = (provider or "").strip().lower()
     if not key:
-        return ProviderTestSupport(
-            supported=False, note="厂商为空，无法测试"
-        )
+        return ProviderTestSupport(supported=False, note="厂商为空，无法测试")
 
     # 1) 向量库类型：真连接探针；除 PostgreSQL 系外需凭据自带 Endpoint
     if _vector_type_for(key) is not None:
@@ -107,42 +111,33 @@ def describe_provider_test(provider: str | None) -> ProviderTestSupport:
             note="接入点为实例专属地址，需在凭据中填写 Endpoint 后测试",
         )
 
-    provider_dto = get_model_catalog_service().get_provider(key) or {}
+    # 2) 厂商管理表：base_url 即默认探测端点；未配置时要求凭据自填 Endpoint
+    row = None
+    if session is not None:
+        from foundation.domains.ai_config.repository.provider import (
+            ProviderRepository,
+        )
 
-    # 2) 模型厂商：默认端点 /models 轻量探测
-    if any(provider_dto.get("default_urls", {}).values()):
-        return ProviderTestSupport(supported=True)
-
-    # 3) generic（自定义 OpenAI 兼容）：Endpoint 即探测地址
-    if key == "generic" or provider_dto:
-        if key == "generic":
+        row = await ProviderRepository(session).get_by_provider(key)
+    if row is not None:
+        if key == GENERIC_PROVIDER:
             return ProviderTestSupport(
                 supported=True,
                 requires_endpoint=True,
                 note="自定义接入点，需在凭据中填写 Endpoint 后按 OpenAI 兼容口径探测",
             )
-        capabilities = set(provider_dto.get("model_types") or [])
-        # providers.json 的显式 capabilities（vector/websearch 等）不在 catalog DTO 里，
-        # 从内置定义补齐，用于给不可测厂商分型提示
-        from foundation.domains.ai_config.services.catalog_sync_service import (
-            _load_builtin_docs,
-        )
-
-        definition = _load_builtin_docs()[0].get(key) or {}
-        capabilities |= set(definition.get("capabilities") or [])
-        if "websearch" in capabilities and not capabilities - {"websearch"}:
-            return ProviderTestSupport(
-                supported=False,
-                note="联网搜索厂商无免费探测接口（真实验证会消耗搜索配额），暂不支持自动测试",
-            )
+        if (row.base_url or "").strip():
+            return ProviderTestSupport(supported=True)
         return ProviderTestSupport(
-            supported=False, note="该厂商未提供可探测的默认端点，暂不支持自动测试"
+            supported=True,
+            requires_endpoint=True,
+            note="厂商未配置默认 API 地址，需在凭据中填写 Endpoint 后测试",
         )
 
-    # 4) 未入册的自定义服务标识（neo4j-集群等）：无法判定探测口径
+    # 3) 未入厂商管理的自定义服务标识（neo4j-集群等）：无法判定探测口径
     return ProviderTestSupport(
         supported=False,
-        note="自定义服务标识未入厂商注册表，请在对应配置页测试连接",
+        note="自定义服务标识未入厂商管理，请在对应配置页测试连接",
     )
 
 
@@ -174,7 +169,11 @@ def _vector_probe_params(
             params["api_key"] = api_key
     elif vs_type == "tencent_vectordb":
         addr, _ = _strip_scheme(endpoint)
-        scheme = "https" if (endpoint or "").strip().lower().startswith("https://") else "http"
+        scheme = (
+            "https"
+            if (endpoint or "").strip().lower().startswith("https://")
+            else "http"
+        )
         params["addr"] = f"{scheme}://{addr}"
         if username:
             params["username"] = username
@@ -184,7 +183,11 @@ def _vector_probe_params(
             params["api_key"] = token
     elif vs_type == "elasticsearch":
         addr, _ = _strip_scheme(endpoint)
-        scheme = "https" if (endpoint or "").strip().lower().startswith("https://") else "http"
+        scheme = (
+            "https"
+            if (endpoint or "").strip().lower().startswith("https://")
+            else "http"
+        )
         params["addr"] = f"{scheme}://{addr}"
         if username:
             params["username"] = username
@@ -282,7 +285,9 @@ async def _probe_models_endpoint(
 
 
 async def test_credential_connection(
-    row, timeout_seconds: int = _DEFAULT_TIMEOUT
+    row,
+    timeout_seconds: int = _DEFAULT_TIMEOUT,
+    session: AsyncSession | None = None,
 ) -> tuple[bool, str, int | None]:
     """凭据行 → 真实探测结果 ``(ok, message, latency_ms)``。
 
@@ -292,7 +297,7 @@ async def test_credential_connection(
     from foundation.infra.secrets import try_decrypt
 
     provider = (row.provider or "").strip().lower()
-    support = describe_provider_test(provider)
+    support = await describe_provider_test(session, provider)
     endpoint = (row.endpoint or "").strip()
     if not support.supported:
         return False, support.note, None
@@ -319,11 +324,15 @@ async def test_credential_connection(
     username = try_decrypt(row.username_cipher)
     password = try_decrypt(row.password_cipher)
 
-    # 模型厂商 / generic：凭据 Endpoint 优先，厂商默认端点兜底
-    provider_dto = get_model_catalog_service().get_provider(provider) or {}
-    base_url = endpoint or next(
-        (url for url in provider_dto.get("default_urls", {}).values() if url), ""
-    )
+    # 模型厂商 / generic：凭据 Endpoint 优先，厂商管理表默认端点兜底
+    base_url = endpoint
+    if not base_url and session is not None:
+        from foundation.domains.ai_config.repository.provider import (
+            ProviderRepository,
+        )
+
+        vendor = await ProviderRepository(session).get_by_provider(provider)
+        base_url = (vendor.base_url or "").strip() if vendor else ""
     if not base_url:
         return False, "厂商无可探测的默认端点，请在凭据中填写 Endpoint 后再试", None
     url = base_url.rstrip("/") + "/models"

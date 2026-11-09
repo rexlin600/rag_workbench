@@ -100,8 +100,9 @@ _MIGRATION_INFO_ATTEMPTS = 2
 # 列已存在（绝大多数重启）时完全跳过对应 ALTER，避免 ACCESS EXCLUSIVE 锁排队
 _MIGRATION_TABLES = (
     "eval_runs", "eval_run_items",
-    "graph_schema_type", "sync_model_catalog",
+    "graph_schema_type",
     "knowledge_bases", "ai_file_storages",
+    "ai_providers",
 )
 
 
@@ -345,7 +346,8 @@ async def _ensure_default_qa_config(conn) -> bool:
             text("""
                 SELECT
                     (SELECT id FROM public.ai_llm_configs
-                     WHERE model_key = 'Alibaba/qwen3.8-flash'
+                     WHERE (model_key = 'Alibaba/qwen3.8-flash'
+                            OR (COALESCE(model_key, '') = '' AND model_name = 'qwen3.8-flash'))
                        AND is_enabled = true AND deleted_flag = false LIMIT 1) AS fast_llm_id,
                     (SELECT id FROM public.ai_prompt_templates
                      WHERE template_code = 'rag_query_advanced_v1'
@@ -357,10 +359,12 @@ async def _ensure_default_qa_config(conn) -> bool:
                      WHERE template_code = 'retrieval_plan_json_v2'
                        AND is_enabled = true AND deleted_flag = false LIMIT 1) AS rewrite_prompt_id,
                     (SELECT id FROM public.ai_rerank_configs
-                     WHERE model_key = 'Alibaba/qwen3-rerank'
+                     WHERE (model_key = 'Alibaba/qwen3-rerank'
+                            OR (COALESCE(model_key, '') = '' AND model_name = 'qwen3-rerank'))
                        AND is_enabled = true AND deleted_flag = false LIMIT 1) AS rerank_id,
                     (SELECT id FROM public.ai_embedding_configs
-                     WHERE model_key = 'Alibaba/text-embedding-v4'
+                     WHERE (model_key = 'Alibaba/text-embedding-v4'
+                            OR (COALESCE(model_key, '') = '' AND model_name = 'text-embedding-v4'))
                        AND is_enabled = true AND deleted_flag = false LIMIT 1) AS embedding_id
             """)
         )
@@ -483,6 +487,9 @@ async def _backfill_preset_stages(conn) -> bool:
 
     意图/规划仅在新列为空时从旧全局配置回填；检索数量同时收敛到
     问答预设的最低质量基线（初召回 >= 20，最终上下文 >= 10）。
+    应答节只保留提示词模板（预设不绑 LLM，模型固定走全局编排）：
+    空应答节从全局行回填 prompt_template_id，历史行遗留的
+    llm_config_id / llm_parameters 旧键幂等剥离。
     WHERE 守卫只命中真正需要修补的行——已合规的行不再每次启动空写
     （PG 的 rowcount 按 WHERE 命中行计，须由守卫保证命中即有改动），
     返回是否有行被实际补齐，供调用方按需打印 INFO。
@@ -500,6 +507,17 @@ async def _backfill_preset_stages(conn) -> bool:
                 WHEN preset.planner_config = '{}'::jsonb
                 THEN COALESCE(config.rewrite_scene, config.retrieval_config->'rewrite_scene', '{}'::jsonb)
                 ELSE preset.planner_config
+            END,
+            answer_config = CASE
+                WHEN preset.answer_config = '{}'::jsonb
+                     AND config.answer_llm_config ? 'prompt_template_id'
+                THEN jsonb_build_object(
+                    'prompt_template_id', config.answer_llm_config->'prompt_template_id'
+                )
+                WHEN preset.answer_config ? 'llm_config_id'
+                     OR preset.answer_config ? 'llm_parameters'
+                THEN preset.answer_config - 'llm_config_id' - 'llm_parameters'
+                ELSE preset.answer_config
             END,
             retrieval_config = jsonb_set(
                 jsonb_set(
@@ -524,7 +542,7 @@ async def _backfill_preset_stages(conn) -> bool:
             schema_version = 1,
             revision = GREATEST(COALESCE(preset.revision, 1), 1)
         FROM (
-            SELECT fast_llm_config, retrieval_config, rewrite_scene
+            SELECT answer_llm_config, fast_llm_config, retrieval_config, rewrite_scene
             FROM public.qa_configs
             WHERE is_active = true AND deleted_flag = false
             ORDER BY updated_at DESC
@@ -534,6 +552,9 @@ async def _backfill_preset_stages(conn) -> bool:
           AND (
                preset.intent_config = '{}'::jsonb
             OR preset.planner_config = '{}'::jsonb
+            OR (preset.answer_config = '{}'::jsonb AND config.answer_llm_config ? 'prompt_template_id')
+            OR preset.answer_config ? 'llm_config_id'
+            OR preset.answer_config ? 'llm_parameters'
             OR preset.retrieval_config->>'top_k' IS NULL
             OR preset.retrieval_config->>'similarity_threshold' IS NULL
             OR preset.retrieval_config->>'retrieve_n' IS NULL
@@ -834,15 +855,6 @@ async def _init_schema(is_pg: bool) -> None:
                     degraded.append("评测提示词模板列")
                     logger.warning("[数据库] 补齐 eval_runs.judge_prompt_template_id 列失败 错误=%s", e)
 
-                # 目录快照嵌入模型维度列表列（多维度）：create_all 不给已有表加列
-                try:
-                    await _ensure_column(conn, column_guard, "public.sync_model_catalog", "output_vector_sizes",
-                                         "ALTER TABLE public.sync_model_catalog "
-                                         "ADD COLUMN IF NOT EXISTS output_vector_sizes jsonb")
-                except Exception as e:
-                    degraded.append("目录维度列表列")
-                    logger.warning("[数据库] 补齐 sync_model_catalog.output_vector_sizes 失败 错误=%s", e)
-
                 # 资源绑定改造 Phase 1：向量/图存储演进为连接实例模型；
                 # runtime_profiles 三表由 create_all 直接建（新表无存量）
                 try:
@@ -1129,6 +1141,13 @@ async def _init_schema(is_pg: bool) -> None:
                         "ALTER TABLE public.qa_presets ADD COLUMN IF NOT EXISTS "
                         "revision integer NOT NULL DEFAULT 1",
                     )
+                    # 应答节（预设驱动问答的生成侧配置）：存量行由 _backfill_preset_stages
+                    # 从全局激活行 answer_llm_config 回填
+                    await _ensure_column(
+                        conn, column_guard, "public.qa_presets", "answer_config",
+                        "ALTER TABLE public.qa_presets ADD COLUMN IF NOT EXISTS "
+                        "answer_config jsonb NOT NULL DEFAULT '{}'::jsonb",
+                    )
                     # 一次性列收敛：knowledge_bases（具体绑定，已废弃）→ kb_filter（能力约束）
                     await conn.execute(text(
                         "ALTER TABLE public.qa_presets DROP COLUMN IF EXISTS knowledge_bases"
@@ -1145,6 +1164,36 @@ async def _init_schema(is_pg: bool) -> None:
                     removed = int(getattr(cleanup, "rowcount", 0) or 0)
                     if removed > 0:
                         logger.info("[数据库] 已下线内置问答预设 %d 个", removed)
+                    # 唯一启用脏数据归一（幂等）：历史版本允许 is_current 与 enabled 脱钩
+                    # （is_current 可落在停用行上），全局至多保留一行启用+当前；
+                    # 保留优先级 = 完整生效行 > 启用行 > 最近更新。
+                    await conn.execute(text("""
+                        WITH keep AS (
+                            SELECT id FROM public.qa_presets
+                            WHERE deleted_flag = false
+                            ORDER BY (enabled AND is_current) DESC, enabled DESC,
+                                     updated_at DESC NULLS LAST, id DESC
+                            LIMIT 1
+                        )
+                        UPDATE public.qa_presets AS p
+                        SET enabled = (p.id = (SELECT id FROM keep)),
+                            is_current = (p.id = (SELECT id FROM keep))
+                        WHERE p.deleted_flag = false
+                          AND (
+                               p.enabled IS DISTINCT FROM (p.id = (SELECT id FROM keep))
+                            OR p.is_current IS DISTINCT FROM (p.id = (SELECT id FROM keep))
+                          )
+                    """))
+                    # 函数性部分唯一索引（声明式元数据不表达，走幂等 DDL）：
+                    # 非删除行中 enabled / is_current 各自全局唯一（服务层两阶段写入保证不瞬时违规）
+                    await conn.execute(text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS ux_qa_presets_one_enabled"
+                        " ON public.qa_presets ((1)) WHERE deleted_flag = false AND enabled"
+                    ))
+                    await conn.execute(text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS ux_qa_presets_one_current"
+                        " ON public.qa_presets ((1)) WHERE deleted_flag = false AND is_current"
+                    ))
                 except Exception as e:
                     degraded.append("问答预设表结构迁移")
                     logger.warning("[数据库] 问答预设表结构迁移/内置预设清理失败 错误=%s", e)
@@ -1194,11 +1243,6 @@ async def _init_schema(is_pg: bool) -> None:
                 # R3（凭据显式绑定）：厂商注册表能力列 + 凭据表唯一口径调整
                 # （删 category、provider 唯一 → name 唯一、放开同厂商多凭据）。
                 try:
-                    await _ensure_column(
-                        conn, column_guard, "public.sync_provider_profile", "capabilities",
-                        "ALTER TABLE public.sync_provider_profile "
-                        "ADD COLUMN IF NOT EXISTS capabilities jsonb",
-                    )
                     await _ensure_column(
                         conn, column_guard, "public.ai_vector_databases", "credential_id",
                         "ALTER TABLE public.ai_vector_databases "
@@ -1349,43 +1393,34 @@ async def _init_schema(is_pg: bool) -> None:
                     degraded.append("图库凭据列与存量迁移")
                     logger.warning("[数据库] 图库凭据列补齐/存量迁移失败 错误=%s", e)
 
-                # v3（模型维度收敛）：目录/厂商表改名 sync_*（新表由 create_all 建立），
-                # 旧表数据迁移后删除；sync_log / alerts 两表废弃，直接删。
-                # create_all 在 sqlite（测试）不会建出旧表，改名迁移仅对 PG 有意义。
+                # 厂商管理表场景标签列（厂商分类，重构后追加）：create_all 不给
+                # 已有表加列，存量库幂等补齐
+                try:
+                    await _ensure_column(conn, column_guard, "public.ai_providers", "categories",
+                                         "ALTER TABLE public.ai_providers "
+                                         "ADD COLUMN IF NOT EXISTS categories jsonb")
+                except Exception as e:
+                    degraded.append("厂商场景标签列")
+                    logger.warning("[数据库] 补齐 ai_providers.categories 失败 错误=%s", e)
+
+                # 厂商数据重构（ai_providers 承接）：内置目录同步链路下线，
+                # 遗留目录表一次性清理——cfg_* 旧表与 sync_model_catalog /
+                # sync_provider_profile（同步快照，用户不维护；厂商档案由
+                # ai_providers 首灌重建，配置行自持模型参数不受影响）。
                 if is_pg:
                     try:
-                        for old_t, new_t in (
-                            ("cfg_model_catalog", "sync_model_catalog"),
-                            ("cfg_provider_profile", "sync_provider_profile"),
+                        for legacy_t in (
+                            "cfg_model_catalog",
+                            "cfg_provider_profile",
+                            "cfg_model_catalog_sync_log",
+                            "cfg_catalog_alerts",
+                            "sync_model_catalog",
+                            "sync_provider_profile",
                         ):
-                            # 列差异（v3 精简掉的字段/后续新增列）按名拷贝，忽略报错列
-                            cols = (
-                                await conn.execute(text(
-                                    "SELECT column_name FROM information_schema.columns "
-                                    "WHERE table_name = :t AND table_schema = 'public'"
-                                ), {"t": new_t})
-                            ).scalars().all()
-                            old_cols = (
-                                await conn.execute(text(
-                                    "SELECT column_name FROM information_schema.columns "
-                                    "WHERE table_name = :t AND table_schema = 'public'"
-                                ), {"t": old_t})
-                            ).scalars().all()
-                            common = [c for c in cols if c in old_cols]
-                            if not common:
-                                continue
-                            col_list = ", ".join(common)
-                            await conn.execute(text(
-                                f"INSERT INTO public.{new_t} ({col_list}) "
-                                f"SELECT {col_list} FROM public.{old_t} "
-                                f"WHERE NOT EXISTS (SELECT 1 FROM public.{new_t})"
-                            ))
-                            await conn.execute(text(f"DROP TABLE IF EXISTS public.{old_t}"))
-                        await conn.execute(text("DROP TABLE IF EXISTS public.cfg_model_catalog_sync_log"))
-                        await conn.execute(text("DROP TABLE IF EXISTS public.cfg_catalog_alerts"))
+                            await conn.execute(text(f"DROP TABLE IF EXISTS public.{legacy_t}"))
                     except Exception as e:
-                        degraded.append("目录表改名 sync_*")
-                        logger.warning("[数据库] 目录/厂商表改名迁移失败 错误=%s", e)
+                        degraded.append("目录遗留表清理")
+                        logger.warning("[数据库] 目录遗留表清理失败 错误=%s", e)
 
                 # 表改名收尾（一次性数据搬运，幂等守卫：新表已有数据/旧表不存在则跳过）：
                 # - rag_qa_config_defaults → qa_configs（预设配置归 qa_ 域）

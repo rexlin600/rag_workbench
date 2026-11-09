@@ -18,7 +18,7 @@ const routeFallback = (
   </div>
 )
 
-/** 19 条路由（方案 A §2/§3）：懒加载域级 chunk + 错误边界包裹。
+/** 路由表（方案 A §2/§3）：懒加载域级 chunk + 错误边界包裹。
  * 阶段 3（产物登记退役）：/pipeline/documents/:id 与 /pipeline/documents/:id/trace
  * 两条旧链路由删除（文档加工统一走 /pipeline/kb/:id 工作台）；
  * 服务拓扑页（/system）已下线，路由与实现一并移除。 */
@@ -39,16 +39,19 @@ export const router = createBrowserRouter([
       // 旧路径兼容：agent-presets 为预设页更名前路径，已重定向至问答预设
       { path: 'system/agent-presets', element: <Navigate to="/system/qa-presets" replace /> },
       { path: 'system/task-models', lazy: () => import('@/features/system/pages/LlmRolesPage') },
+      { path: 'system/providers', lazy: () => import('@/features/system/pages/ProvidersPage') },
       { path: 'workbench/presets', element: <Navigate to="/system/qa-presets" replace /> },
       { path: 'system/llm-roles', element: <Navigate to="/system/task-models" replace /> },
       { path: 'credentials', lazy: () => import('@/features/credentials/pages/CredentialsVaultPage') },
+      { path: 'prompts', lazy: () => import('@/features/model-management/pages/PromptsManagePage') },
       { path: 'models', lazy: () => import('@/features/model-management/pages/ModelsPage') },
       { path: 'data', lazy: () => import('@/features/data-extension/pages/DataExtensionPage') },
-      // 旧「模型管理」三页 / 「数据与扩展」两页已合并为 /models 与 /data（深链重定向，tab/kind 随参迁移）
-      // R5：凭据库自 /models 拆分为独立页，旧 Tab 深链一并迁移
+      // 旧「模型管理」三页 / 「数据与扩展」两页已合并为 /models 与 /data（深链重定向，kind 随参迁移）
+      // R5：凭据库自 /models 拆分为独立页，旧 Tab 深链一并迁移；
+      // R6：提示词模板拆分为独立页 /prompts（/models 页不再保留一级页签）
       { path: 'models/credentials', element: <Navigate to="/credentials" replace /> },
-      { path: 'models/configs/:kind', element: <Navigate to="/models?tab=configs" replace /> },
-      { path: 'models/prompts', element: <Navigate to="/models?tab=prompts" replace /> },
+      { path: 'models/configs/:kind', element: <Navigate to="/models" replace /> },
+      { path: 'models/prompts', element: <Navigate to="/prompts" replace /> },
       { path: 'data/storages/:kind', element: <Navigate to="/data?tab=storages" replace /> },
       { path: 'data/engines/:kind', element: <Navigate to="/data?tab=engines" replace /> },
       // 旧「模型配置」六 Tab 中的存储/搜索 Tab 迁移后的兼容跳转

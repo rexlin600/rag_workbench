@@ -1,11 +1,18 @@
+import { RefreshButton } from '@/components/mgmt-bits'
 import { useNavigate, useParams } from 'react-router'
-import { ArrowRight, Plus } from 'lucide-react'
+import { ArrowRight, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import {
+  useDeleteKnowledgeBase,
   useListKnowledgeBases,
 } from '@/api/generated/pipeline/pipeline'
+import type { KnowledgeBaseView } from '@/api/generated/model'
 import { apiErrorMessage } from '@/lib/apiError'
+import { refreshKb } from '@/lib/kbCache'
 import { cn } from '@/lib/utils'
+import { ConfirmDialog } from '@/features/workbench/components/ConfirmDialog'
 import { PipelinePager } from '@/features/pipeline/components/PipelinePager'
 import { KBSettingsDialog } from '@/features/pipeline/components/KBSettingsDialog'
 import { KbCover } from '@/features/pipeline/components/KbCover'
@@ -47,6 +54,7 @@ function LibraryListView() {
             <p className="sub">知识库是文档、索引和加工配置的业务边界；资源在知识库设置中按需绑定。</p>
           </div>
           <div className="actions">
+            <RefreshButton queryKeys={['/api/v1/knowledge-bases']} />
             <button className="btn primary" onClick={() => setCreateOpen(true)}>
               <Plus className="ic-sm ic" />
               新建知识库
@@ -109,7 +117,11 @@ function LegacyLibraryView() {
  * 不暴露连接详情。筛选条件和页码直接传给服务端。 */
 function LogicalKnowledgeBaseSection() {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const [manageId, setManageId] = useState<number | null>(null)
+  const [deleting, setDeleting] = useState<KnowledgeBaseView | null>(null)
+  const [deleteBusy, setDeleteBusy] = useState(false)
+  const deleteKb = useDeleteKnowledgeBase()
   const [keyword, setKeyword] = useState('')
   const [status, setStatus] = useState('all')
   const [kbType, setKbType] = useState('all')
@@ -131,6 +143,21 @@ function LogicalKnowledgeBaseSection() {
   const applyQuery = () => {
     setQuery({ keyword, status, kbType })
     setPage(1)
+  }
+
+  const confirmDelete = async () => {
+    if (!deleting) return
+    setDeleteBusy(true)
+    try {
+      await deleteKb.mutateAsync({ kbId: deleting.id })
+      refreshKb(queryClient, deleting.id)
+      setDeleting(null)
+    } catch (err) {
+      // 有进行中任务 409 等：全局 mutation onError 兜底 toast，这里只防未捕获
+      toast.error(apiErrorMessage(err))
+    } finally {
+      setDeleteBusy(false)
+    }
   }
 
   const statusMeta = (value: string) => {
@@ -218,6 +245,13 @@ function LogicalKnowledgeBaseSection() {
                 <ArrowRight className="ic-sm ic" />进入工作台
               </button>
               <button className="btn sm" onClick={() => setManageId(kb.id)}>管理配置</button>
+              <button
+                className="btn sm danger"
+                aria-label={`删除知识库 ${kb.name}`}
+                onClick={() => setDeleting(kb)}
+              >
+                <Trash2 className="ic-sm ic" />删除
+              </button>
             </div>
           </article>
           )
@@ -250,6 +284,16 @@ function LogicalKnowledgeBaseSection() {
       {manageId != null ? (
         <KBSettingsDialog open onClose={() => setManageId(null)} kbId={manageId} />
       ) : null}
+
+      <ConfirmDialog
+        open={deleting != null}
+        title="删除知识库"
+        message={`将物理删除知识库「${deleting?.name ?? ''}」的全部数据：文档、版本、加工记录、向量集合、图谱数据与源文件，操作不可恢复。`}
+        confirmLabel="删除知识库"
+        busy={deleteBusy}
+        onConfirm={() => void confirmDelete()}
+        onCancel={() => setDeleting(null)}
+      />
     </section>
   )
 }

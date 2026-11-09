@@ -83,7 +83,18 @@ describe('SideNav 高亮', () => {
     expect(credLink).toHaveClass('active')
     const modelLink = screen.getByRole('link', { name: /模型管理/ })
     expect(modelLink).not.toHaveClass('active')
-    // 配置中心组内顺序：凭据库 → 模型管理（模型管理在凭据库之后渲染）
+    // 配置中心组内顺序：凭据库 → 提示词管理 → 模型管理（模型管理在凭据库之后渲染）
     expect(credLink.compareDocumentPosition(modelLink) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('提示词管理为配置中心独立入口，位于「模型管理」上方（R6 拆分）', () => {
+    renderNav('/prompts')
+    const promptsLink = screen.getByRole('link', { name: /提示词管理/ })
+    expect(promptsLink).toBeInTheDocument()
+    expect(promptsLink).toHaveClass('active')
+    const modelLink = screen.getByRole('link', { name: /模型管理/ })
+    expect(modelLink).not.toHaveClass('active')
+    // 组内顺序：提示词管理在模型管理之前渲染
+    expect(promptsLink.compareDocumentPosition(modelLink) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })

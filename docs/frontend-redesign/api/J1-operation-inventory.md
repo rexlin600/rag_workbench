@@ -1,12 +1,12 @@
 # J1 全量操作签收清单（待评审）
 
-草案 SHA-256：`8136cca093b5e8c723bca81f6849fb0f3a4cd00ab9740be9941592c02a37df90`。本清单由 `python3 web/scripts/render-j1-inventory.py --write` 生成；仅记录待核对范围，**不代表前后端签收**。字段语义与 D1–D9 见 [J1 契约签收单](J1-contract-review.md)。
+草案 SHA-256：`42142f8f13cc122274b0c7f86ae49b1ed58a814b12e5c9d074ff831fea7a5f01`。本清单由 `python3 web/scripts/render-j1-inventory.py --write` 生成；仅记录待核对范围，**不代表前后端签收**。字段语义与 D1–D9 见 [J1 契约签收单](J1-contract-review.md)。
 
 鉴权边界：`pending` / `proposed`；此项须与 169 个操作一同签收。
 
 签收时逐行核对请求参数及请求体、2xx 结构、错误体和状态码；通过后在 OpenAPI 中将该操作的 `x-contract-status` 改为 `reviewed`，再重新生成本清单。
 
-## model_management（91 个操作）
+## model_management（93 个操作）
 
 | 方法与路径 | operationId | 参数（* 必填） | 请求体 | 2xx 响应 | 错误码 | 来源 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -16,9 +16,6 @@
 | `DELETE /credentials/{id}` | `deleteCredential` | path:id* | — | 204: 无响应体 | 404, 422, 409 | G2 · 凭据库 | proposed |
 | `POST /credentials/{id}/connection-tests` | `testCredentialConnection` | path:id* | application/json: object | 200: application/json: ConnectionTestResult | 404, 422 | G2 · 凭据库 | proposed |
 | `POST /credentials/{id}/rotations` | `rotateCredential` | path:id* | application/json: CredentialRotation | 200: application/json: Credential | 404, 422 | G2 · 凭据库 | proposed |
-| `GET /models` | `listModels` | query:page, query:size, query:provider, query:q, query:mode, query:capability | — | 200: application/json: CatalogModelPage | default | 基础 | proposed |
-| `GET /models/detail` | `getModel` | query:model_key* | — | 200: application/json: CatalogModel | default | 基础 | proposed |
-| `GET /models/providers` | `listModelProviders` | query:mode | — | 200: application/json: array | default | 基础 | proposed |
 | `GET /models/providers/{provider_id}/icon` | `getModelProviderIcon` | path:provider_id* | — | 200: image/svg+xml: string | default | 基础 | proposed |
 | `GET /llm/configs` | `listLlmConfigs` | query:page, query:size, query:sort | — | 200: application/json: LLMConfigPage | default | 基础 | proposed |
 | `POST /llm/configs` | `createLlmConfig` | — | application/json: LLMConfigCreateReq | 201: application/json: LLMConfigView | default | 基础 | proposed |
@@ -73,7 +70,7 @@
 | `DELETE /graph-stores/{id}` | `deleteGraphStore` | path:id* | — | 204: 无响应体 | default | 基础 | proposed |
 | `POST /graph-stores/{id}/connection-tests` | `testGraphStoreConnection` | path:id* | — | 200: application/json: GraphStoreConnTestResp | default | 基础 | proposed |
 | `GET /credentials/{id}/reveal` | `revealCredential` | path:id* | — | 200: application/json: CredentialReveal | 404, 422 | G2 · 凭据库 | proposed |
-| `GET /models/providers/options` | `listProviderOptions` | query:capability | — | 200: application/json: array | default | 基础 | 缺失 |
+| `GET /models/providers/options` | `listProviderOptions` | — | — | 200: application/json: array | default | 基础 | proposed |
 | `GET /credentials/bindable` | `listBindableCredentials` | query:kind*, query:provider | — | 200: application/json: array | 422 | 基础 | 缺失 |
 | `GET /credentials/{id}/usage` | `getCredentialUsage` | path:id* | — | 200: application/json: CredentialUsage | 404, 422 | 基础 | 缺失 |
 | `GET /file-storages` | `listFileStorages` | query:page, query:size | — | 200: application/json: FileStoragePage | default | 基础 | proposed |
@@ -101,8 +98,13 @@
 | `PUT /media-models/{config_id}` | `updateMediaModel` | path:config_id* | application/json: MediaModelCreateRequest | 200: application/json: MediaModelView | default | 基础 | proposed |
 | `DELETE /media-models/{config_id}` | `deleteMediaModel` | path:config_id* | — | 204: 无响应体 | default | 基础 | proposed |
 | `PATCH /media-models/{config_id}/status` | `setMediaModelStatus` | path:config_id* | application/json: EnabledPatch | 200: application/json: MediaModelView | default | 基础 | proposed |
+| `GET /providers` | `listProviderVendors` | query:page, query:size, query:q, query:category | — | 200: application/json: ProviderVendorPage | default | 基础 | proposed |
+| `POST /providers` | `createProviderVendor` | — | application/json: ProviderVendorCreateReq | 201: application/json: ProviderVendor | 409, 422 | 基础 | proposed |
+| `GET /providers/{provider_id}` | `getProviderVendor` | path:provider_id* | — | 200: application/json: ProviderVendor | 404, 422 | 基础 | proposed |
+| `PUT /providers/{provider_id}` | `updateProviderVendor` | path:provider_id* | application/json: ProviderVendorUpdateReq | 200: application/json: ProviderVendor | 404, 422 | 基础 | proposed |
+| `DELETE /providers/{provider_id}` | `deleteProviderVendor` | path:provider_id* | — | 204: 无响应体 | 404, 422 | 基础 | proposed |
 
-## pipeline（30 个操作）
+## pipeline（32 个操作）
 
 | 方法与路径 | operationId | 参数（* 必填） | 请求体 | 2xx 响应 | 错误码 | 来源 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -118,6 +120,7 @@
 | `POST /knowledge-bases` | `createKnowledgeBase` | — | application/json: KnowledgeBaseCreateRequest | 201: application/json: KnowledgeBaseView | 422 | 基础 | 缺失 |
 | `GET /knowledge-bases/{kb_id}` | `getKnowledgeBase` | path:kb_id* | — | 200: application/json: KnowledgeBaseView | 422 | 基础 | 缺失 |
 | `PATCH /knowledge-bases/{kb_id}` | `updateKnowledgeBase` | path:kb_id* | application/json: KnowledgeBaseUpdateRequest | 200: application/json: KnowledgeBaseView | 422 | 基础 | 缺失 |
+| `DELETE /knowledge-bases/{kb_id}` | `deleteKnowledgeBase` | path:kb_id* | — | 204: 无响应体 | default | 基础 | 缺失 |
 | `GET /knowledge-bases/config-options` | `listKnowledgeBaseConfigOptions` | — | — | 200: application/json: KBConfigOptions | default | 基础 | proposed |
 | `POST /knowledge-bases/direct` | `createKnowledgeBaseDirect` | — | application/json: KBDirectConfigPayload | 200: application/json: KBDirectConfigResult | default | 基础 | proposed |
 | `GET /knowledge-bases/{kb_id}/config` | `getKnowledgeBaseConfig` | path:kb_id* | — | 200: application/json: KBDirectConfigView | default | 基础 | proposed |
@@ -127,7 +130,7 @@
 | `GET /knowledge-bases/{kb_id}/documents` | `listKnowledgeBaseDocuments` | path:kb_id* | — | 200: application/json: array | default | 基础 | proposed |
 | `GET /knowledge-bases/{kb_id}/attempts/{attempt_id}` | `getKnowledgeBaseAttempt` | path:kb_id*, path:attempt_id* | — | 200: application/json: KBAttemptView | default | 基础 | proposed |
 | `POST /knowledge-bases/{kb_id}/attempts/{attempt_id}/cancel` | `cancelKnowledgeBaseAttempt` | path:kb_id*, path:attempt_id* | — | 200: 无响应体 | default | 基础 | proposed |
-| `POST /knowledge-bases/{kb_id}/attempts/{attempt_id}/retry` | `retryKnowledgeBaseAttempt` | path:kb_id*, path:attempt_id* | application/json: object | 200: 无响应体 | default | 基础 | proposed |
+| `POST /knowledge-bases/{kb_id}/attempts/{attempt_id}/retry` | `retryKnowledgeBaseAttempt` | path:kb_id*, path:attempt_id* | application/json: object | 200: application/json: object | default | 基础 | proposed |
 | `POST /knowledge-bases/{kb_id}/graph-builds` | `startKnowledgeBaseGraphBuild` | path:kb_id* | application/json: object | 200: application/json: KBGraphBuildView | default | 基础 | proposed |
 | `GET /knowledge-bases/{kb_id}/graph-builds` | `listKnowledgeBaseGraphBuilds` | path:kb_id* | — | 200: application/json: array | default | 基础 | proposed |
 | `POST /knowledge-bases/{kb_id}/graph-builds/{build_id}/pause` | `pauseKnowledgeBaseGraphBuild` | path:kb_id*, path:build_id* | — | 200: 无响应体 | default | 基础 | proposed |
@@ -136,6 +139,7 @@
 | `GET /knowledge-bases/{kb_id}/storage-migrations` | `listKnowledgeBaseStorageMigrations` | path:kb_id* | — | 200: application/json: array | default | 基础 | proposed |
 | `POST /knowledge-bases/{kb_id}/storage-migrations/{migration_id}/cancel` | `cancelKnowledgeBaseStorageMigration` | path:kb_id*, path:migration_id* | — | 200: 无响应体 | default | 基础 | proposed |
 | `GET /knowledge-bases/{kb_id}/attempts` | `listKnowledgeBaseAttempts` | path:kb_id* | — | 200: application/json: array | default | 基础 | proposed |
+| `GET /knowledge-bases/{kb_id}/documents/{document_id}/chunks` | `listKnowledgeBaseDocumentChunks` | path:kb_id*, path:document_id*, query:page, query:page_size | — | 200: application/json: KBDocumentChunksView | default | 基础 | proposed |
 
 ## graph（14 个操作）
 
@@ -156,7 +160,7 @@
 | `GET /graph/status` | `getGraphStatus` | query:collection | — | 200: application/json: GraphStatus | default | 基础 | proposed |
 | `POST /graph/cleanups` | `createGraphCleanup` | — | application/json: GraphCleanupRequest | 200: application/json: GraphCleanupResult | default | 基础 | proposed |
 
-## qa（16 个操作）
+## qa（18 个操作）
 
 | 方法与路径 | operationId | 参数（* 必填） | 请求体 | 2xx 响应 | 错误码 | 来源 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -176,6 +180,8 @@
 | `PUT /qa/config` | `updateQaConfig` | — | application/json: UpdateQAConfigRequest | 200: application/json: QaConfig | default | 基础 | proposed |
 | `GET /qa/config/presets` | `listQaConfigPresets` | — | — | 200: application/json: array | default | 基础 | proposed |
 | `GET /qa/retrieval-modes` | `listQaRetrievalModes` | — | — | 200: application/json: RetrievalModes | default | 基础 | proposed |
+| `DELETE /qa/sessions/{id}/messages/{message_id}` | `deleteSessionMessage` | path:id*, path:message_id* | — | 204: 无响应体 | 404, 422 | G1 · qa 会话 | proposed |
+| `GET /qa/flow` | `getQaFlow` | query:preset_id | — | 200: application/json: QaFlowResponse | 404, 422 | G5 · 问答预设 | proposed |
 
 ## eval（15 个操作）
 

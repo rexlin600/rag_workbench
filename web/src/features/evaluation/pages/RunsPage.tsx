@@ -44,6 +44,7 @@ import {
 } from '@/api/generated/eval/eval'
 import { useListLlmConfigs } from '@/api/generated/model-management/model-management'
 import { useListVectorCollections } from '@/api/generated/pipeline/pipeline'
+import { FormCard } from '@/components/form-kit'
 import { useGetQaConfig, useListQaRetrievalModes } from '@/api/generated/qa/qa'
 import type { AxiosResponse } from 'axios'
 import type {
@@ -86,10 +87,8 @@ const ITEM_PAGE_SIZE = 10
 
 /* ================= 通用小件 ================= */
 
-/** 折叠分节（新建抽屉 ① ② ③ / 详情抽屉快照区共用；no/icon 可选）。 */
+/** 折叠分节卡（新建抽屉 ① ② ③ / 详情抽屉快照区共用）：统一 FormCard 范式。 */
 function FormSection({
-  no,
-  icon,
   title,
   cnt,
   open,
@@ -97,8 +96,6 @@ function FormSection({
   right,
   children,
 }: {
-  no?: string
-  icon?: React.ReactNode
   title: string
   cnt?: string
   open: boolean
@@ -107,19 +104,19 @@ function FormSection({
   children: React.ReactNode
 }) {
   return (
-    <div style={{ borderTop: '1px solid var(--border)' }}>
-      <details open={open} onToggle={(e) => onOpen(e.currentTarget.open)} style={{ borderBottom: '1px solid var(--border)' }}>
-        <summary style={{ listStyle: 'none', cursor: 'pointer', userSelect: 'none', display: 'flex', alignItems: 'center', gap: 8, padding: '13px 2px', fontSize: 14.5, fontWeight: 600 }}>
-          {no ? <span style={{ width: 20, height: 20, borderRadius: 5, flex: 'none', background: 'var(--primary)', color: 'var(--primary-fg)', fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{no}</span> : null}
-          {icon}
-          {title}
-          {cnt ? <span style={{ fontSize: 11.5, fontWeight: 400, color: 'var(--muted-fg)', marginLeft: 2 }}>{cnt}</span> : null}
-          <span style={{ marginLeft: 'auto' }}>{right}</span>
-          <svg className="ic ic-sm" style={{ color: 'var(--muted-fg)', transform: open ? 'rotate(90deg)' : 'none', transition: 'transform .12s', flex: 'none' }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6" /></svg>
-        </summary>
-        <div style={{ padding: '2px 2px 10px' }}>{children}</div>
-      </details>
-    </div>
+    <FormCard
+      title={title}
+      open={open}
+      onToggle={onOpen}
+      meta={
+        <>
+          {cnt ? <span>{cnt}</span> : null}
+          {right}
+        </>
+      }
+    >
+      {children}
+    </FormCard>
   )
 }
 
@@ -262,6 +259,7 @@ function CreateRunDrawer({
       open={open}
       onClose={onClose}
       wide
+      cards
       title="新建评测任务"
       sub="检索参数在提交时快照归档，运行期间修改默认问答配置不影响本次评测"
       icon={<Play className="ic-lg" style={{ color: 'var(--primary)' }} />}
@@ -275,7 +273,7 @@ function CreateRunDrawer({
         </>
       }
     >
-      <FormSection no="1" title="基本信息" cnt="运行名称 / 数据集 / 模式 / 抽样" open={sec1} onOpen={setSec1}>
+      <FormSection title="基本信息" cnt="运行名称 / 数据集 / 模式 / 抽样" open={sec1} onOpen={setSec1}>
         <div style={grid2}>
           <div className="field">
             <label className="label" htmlFor="ev-name">运行名称</label>
@@ -337,7 +335,7 @@ function CreateRunDrawer({
         </div>
       </FormSection>
 
-      <FormSection no="2" title="运行环境" cnt={collection ? `${collection.provider ?? (provider || '—')} · ${collection.name}` : '向量库 · 集合 · Embedding'} open={sec2} onOpen={setSec2}>
+      <FormSection title="运行环境" cnt={collection ? `${collection.provider ?? (provider || '—')} · ${collection.name}` : '向量库 · 集合 · Embedding'} open={sec2} onOpen={setSec2}>
         <div style={grid2}>
           <div className="field">
             <label className="label" htmlFor="ev-vdb">向量库 Provider<span className="req">*</span></label>
@@ -390,7 +388,6 @@ function CreateRunDrawer({
       </FormSection>
 
       <FormSection
-        no="3"
         title="检索参数（高级）"
         cnt="12 项 · 预填编排基线"
         open={sec3}
@@ -623,10 +620,18 @@ export function Component() {
     if (detailId != null) void qc.invalidateQueries({ queryKey: [`/api/v1/eval/runs/${detailId}`] })
   }
 
+  // 重试/终止后 items 状态（排队/失败）会变化：items 键首元素是含 runId 的
+  // 完整 URL，列表键匹配不到，按前缀失效本 run 的 items 列表与单条明细
+  const invalidateRunItems = (runId: number) => {
+    void qc.invalidateQueries({
+      predicate: (query) => typeof query.queryKey[0] === 'string' &&
+        query.queryKey[0].startsWith(`/api/v1/eval/runs/${runId}/items`),
+    })
+  }
+
   const submitRun = async (payload: Record<string, unknown>) => {
     try {
       await createRun.mutateAsync({ data: payload as never })
-      toast.success('已提交评测任务')
       setDrawerCreate(false)
       setTab('all')
       setPage(1)
@@ -640,9 +645,9 @@ export function Component() {
     if (!retryTarget) return
     try {
       await retryRun.mutateAsync({ runId: retryTarget.id })
-      toast.success(`已从失败处重新入队：${retryTarget.name ?? `run-${retryTarget.id}`}`)
       setRetryTarget(null)
       invalidateRuns()
+      invalidateRunItems(retryTarget.id)
     } catch {
       toast.error('重试失败')
     }
@@ -652,10 +657,10 @@ export function Component() {
     if (!delTarget) return
     try {
       await deleteRun.mutateAsync({ runId: delTarget.id })
-      toast.success(`已删除评测任务：${delTarget.name ?? `run-${delTarget.id}`}`)
       if (detailId === delTarget.id) setDetailId(null)
       setDelTarget(null)
       invalidateRuns()
+      invalidateRunItems(delTarget.id)
     } catch {
       toast.error('删除评测任务失败')
     }
@@ -664,8 +669,8 @@ export function Component() {
   const doCancel = async (run: EvalRunResp) => {
     try {
       await cancelRun.mutateAsync({ runId: run.id }) // 204 → invalidate 列表；409 由 catch 兜底
-      toast.success(`已请求终止：${run.name ?? `run-${run.id}`}`)
       invalidateRuns()
+      invalidateRunItems(run.id)
     } catch (e) {
       const code = (e as { response?: { status?: number; data?: { code?: string } } }).response
       if (code?.status === 409) toast.error('该任务已结束，无法终止')
@@ -913,6 +918,7 @@ export function Component() {
         open={detailId != null}
         onClose={() => { setDetailId(null); setActiveItem(null) }}
         wide
+        cards
         title={detail?.name ?? `run-${detailId ?? ''}`}
         sub={detail ? `${detail.eval_set_name ?? `#${detail.eval_set_id}`} · run-${detail.id} · ${formatRelativeTime(detail.created_at)}` : '—'}
         icon={<List className="ic-lg" style={{ color: 'var(--primary)' }} />}
@@ -973,20 +979,10 @@ export function Component() {
             </div>
 
             {/* 快照区（默认折叠，点开查看） */}
-            <FormSection
-              icon={<Database className="ic ic-sm" style={{ color: 'var(--muted-fg)' }} />}
-              title="运行环境（快照）"
-              open={secEnv}
-              onOpen={setSecEnv}
-            >
+            <FormSection title="运行环境（快照）" open={secEnv} onOpen={setSecEnv}>
               <KvGrid rows={envSnapshotRows(detail)} />
             </FormSection>
-            <FormSection
-              icon={<SlidersHorizontal className="ic ic-sm" style={{ color: 'var(--muted-fg)' }} />}
-              title="检索参数（快照）"
-              open={secParam}
-              onOpen={setSecParam}
-            >
+            <FormSection title="检索参数（快照）" open={secParam} onOpen={setSecParam}>
               <KvGrid rows={paramSnapshotRows(detail)} />
             </FormSection>
 

@@ -68,10 +68,11 @@ async def _adapter(graph_store: str = "neo4j", graph_id: str | None = None):
     return graph_api.get_adapter(graph_store or "neo4j")
 
 
-def _vector_index(graph_store: str, vector_db_name: str):
+def _vector_index(graph_store: str, engine_type: str):
     """纠偏联动的图检索索引（embed_fn 未配则返回 embed=None 的实例——
-    上游同步方法对「索引未构建」静默跳过，编辑本身不受影响）。"""
-    return graph_api.graph_vector_index(vector_db_name=vector_db_name or "Milvus")
+    上游同步方法对「索引未构建」静默跳过，编辑本身不受影响）。
+    engine_type 为引擎 slug（milvus|pgvector|dashvector）。"""
+    return graph_api.graph_vector_index(engine_type=engine_type or "milvus")
 
 
 def _known_graph_scopes() -> list[str]:
@@ -170,12 +171,12 @@ def _collect_entities(
 
 
 async def _sync_vector_upsert(
-    graph_id: str, graph_store: str, vector_db_name: str, entities: list[Entity]
+    graph_id: str, graph_store: str, engine_type: str, entities: list[Entity]
 ) -> None:
     """纠偏编辑的索引向量联动（嵌入通道不可用时静默跳过，不阻塞纠偏）。"""
     if not entities:
         return
-    index = _vector_index(graph_store, vector_db_name)
+    index = _vector_index(graph_store, engine_type)
     if index.embed_fn is None:
         try:
             from foundation.domains.qa import api as qa_api
@@ -352,7 +353,7 @@ async def updateGraphEntity(
     id: str = Path(..., description="实体 id"),
     graph_id: str | None = Query(None, description="图作用域"),
     graph_store: str = Query("neo4j"),
-    vector_db_name: str = Query("Milvus", description="索引向量所在向量库（联动同步）"),
+    engine_type: str = Query("milvus", description="向量引擎 slug（milvus|pgvector|dashvector，联动同步）"),
 ) -> GraphEntity:
     adapter = await _adapter(graph_store, graph_id)
     located = await asyncio.to_thread(_resolve_entity, adapter, id, graph_id)
@@ -370,7 +371,7 @@ async def updateGraphEntity(
         entity.props = {**(entity.props or {}), "description": req.description.strip()}
 
     await asyncio.to_thread(adapter.upsert_entities, scope, [entity])
-    await _sync_vector_upsert(scope, graph_store, vector_db_name, entities=[entity])
+    await _sync_vector_upsert(scope, graph_store, engine_type, entities=[entity])
     return _entity_to_model(entity)
 
 
@@ -385,7 +386,7 @@ async def deleteGraphEntity(
     id: str = Path(..., description="实体 id"),
     graph_id: str | None = Query(None, description="图作用域"),
     graph_store: str = Query("neo4j"),
-    vector_db_name: str = Query("Milvus"),
+    engine_type: str = Query("milvus", description="向量引擎 slug（milvus|pgvector|dashvector）"),
 ) -> None:
     adapter = await _adapter(graph_store, graph_id)
     located = await asyncio.to_thread(_resolve_entity, adapter, id, graph_id)
@@ -396,7 +397,7 @@ async def deleteGraphEntity(
     edge_ids = await asyncio.to_thread(adapter.entity_edge_ids, scope, id)
     await asyncio.to_thread(adapter.storage.remove_node, scope, id)
     await asyncio.to_thread(
-        _vector_index(graph_store, vector_db_name).remove_vector_rows,
+        _vector_index(graph_store, engine_type).remove_vector_rows,
         scope, [id, *edge_ids],
     )
     logger.info("[图谱纠偏] 实体删除 graph=%s entity=%s 关联边=%d", scope, id, len(edge_ids))
@@ -413,7 +414,7 @@ async def deleteGraphRelation(
     id: str = Path(..., description="关系 id"),
     graph_id: str | None = Query(None, description="图作用域"),
     graph_store: str = Query("neo4j"),
-    vector_db_name: str = Query("Milvus"),
+    engine_type: str = Query("milvus", description="向量引擎 slug（milvus|pgvector|dashvector）"),
 ) -> None:
     adapter = await _adapter(graph_store, graph_id)
     scopes = [graph_id] if graph_id else _known_graph_scopes()
@@ -427,7 +428,7 @@ async def deleteGraphRelation(
     if not scopes:
         raise _store_error("无已知图作用域")
     await asyncio.to_thread(
-        _vector_index(graph_store, vector_db_name).remove_vector_rows,
+        _vector_index(graph_store, engine_type).remove_vector_rows,
         (graph_id or scopes[0]), [id],
     )
     logger.info("[图谱纠偏] 关系删除 relation=%s 命中=%s", id, removed_any)
@@ -445,7 +446,7 @@ async def mergeGraphEntities(
     id: str = Path(..., description="存活实体 id（survivor）"),
     graph_id: str | None = Query(None, description="图作用域"),
     graph_store: str = Query("neo4j"),
-    vector_db_name: str = Query("Milvus"),
+    engine_type: str = Query("milvus", description="向量引擎 slug（milvus|pgvector|dashvector）"),
 ) -> GraphMergeResult:
     if req.merged_entity_id == id:
         raise invalid_request("不能与自身合并")
@@ -464,12 +465,12 @@ async def mergeGraphEntities(
     await asyncio.to_thread(adapter.merge_entities, scope, id, [req.merged_entity_id])
     # 索引联动：被并实体行删除；存活实体描述/别名可能变化 → 重嵌入
     await asyncio.to_thread(
-        _vector_index(graph_store, vector_db_name).remove_vector_rows,
+        _vector_index(graph_store, engine_type).remove_vector_rows,
         scope, [req.merged_entity_id],
     )
     refreshed = await asyncio.to_thread(adapter.get_entity_detail, scope, id)
     if refreshed is not None:
-        await _sync_vector_upsert(scope, graph_store, vector_db_name, entities=[refreshed])
+        await _sync_vector_upsert(scope, graph_store, engine_type, entities=[refreshed])
     return GraphMergeResult(
         survivor=_entity_to_model(refreshed) if refreshed else _entity_to_model(survivor),
         merged=req.merged_entity_id,

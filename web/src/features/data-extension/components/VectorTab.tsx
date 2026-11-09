@@ -5,7 +5,6 @@
 import { Pencil, Plus, Power, Search, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { toast } from 'sonner'
 import {
   useDeleteVectorStore,
   useListVectorStores,
@@ -13,13 +12,14 @@ import {
 } from '@/api/generated/model-management/model-management'
 import { useListVectorCollections } from '@/api/generated/pipeline/pipeline'
 import type { VectorStoreView } from '@/api/generated/model'
-import { confirmDelete, OpLink, ToolbarSearch } from '@/components/mgmt-bits'
+import { confirmDelete, OpLink, ToolbarSearch, RefreshButton } from '@/components/mgmt-bits'
 import { ModelMgmtPager } from '@/features/model-management/components/ModelMgmtPager'
 import { ModelMgmtPill } from '@/features/model-management/components/ModelMgmtPills'
 import { ModelMgmtProviderIcon, ProviderIconSelect } from '@/features/model-management/components/ModelMgmtProviderIcon'
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination'
 import { engineLabel } from '@/lib/terms'
 import { vectorIndexLabel, vectorParamsToRecord, vectorUri } from './VectorDrawer'
+import { refreshKbOptions, refreshVectorCollections } from '@/lib/kbCache'
 
 function EnabledBadge({ on }: { on: boolean }) {
   return on ? (
@@ -70,6 +70,7 @@ export function VectorTab({
           />
         </div>
         <span className="spacer" />
+        <RefreshButton queryKeys={['/api/v1/vector/stores']} />
         <button type="button" className="btn primary" onClick={() => onOpenDrawer(null)}>
           <Plus className="ic ic-sm" />
           新建向量库
@@ -100,8 +101,9 @@ export function VectorTab({
                     { provider: r.provider, db: r.vector_db_name, data: { enabled: r.enable === false } },
                     {
                       onSuccess: () => {
-                        toast.success(`已${r.enable === false ? '启用' : '停用'}：${r.vector_db_display_name}`)
                         void queryClient.invalidateQueries({ queryKey: ['/api/v1/vector/stores'] })
+                        refreshKbOptions(queryClient)
+                        refreshVectorCollections(queryClient)
                       },
                     },
                   )
@@ -112,8 +114,9 @@ export function VectorTab({
                     { provider: r.provider, db: r.vector_db_name },
                     {
                       onSuccess: () => {
-                        toast.success(`已删除：${r.vector_db_display_name}`)
                         void queryClient.invalidateQueries({ queryKey: ['/api/v1/vector/stores'] })
+                        refreshKbOptions(queryClient)
+                        refreshVectorCollections(queryClient)
                       },
                     },
                   )

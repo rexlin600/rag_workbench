@@ -6,7 +6,8 @@
  * 仅做凭据本体创建，不承载绑定动作（绑定在使用处配置抽屉完成）。
  * 提交即 AES-256-GCM 加密入库、写后即焚。
  */
-import { Lock, Shield } from 'lucide-react'
+import { Database, KeyRound, Lock, Shield } from 'lucide-react'
+import { FormCard, Pill } from '@/components/form-kit'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import type { CredentialCreate } from '@/api/generated/model'
@@ -104,6 +105,8 @@ export function CreateCredentialDrawer({
       onClose={onClose}
       title="新建凭据"
       label="新建凭据"
+      width="w-[min(520px,94vw)] sm:max-w-[min(520px,94vw)]"
+      cards
       footer={
         <>
           <button type="button" className="btn" onClick={onClose}>
@@ -116,74 +119,59 @@ export function CreateCredentialDrawer({
         </>
       }
     >
-      <div className="field">
-        <span className="label">
-          名称 <span className="req">*</span>
-        </span>
-        <input className="input" placeholder="如：阿里云百炼_2389322（全局唯一，可按账号/用途命名）" value={name} onChange={(e) => setName(e.target.value)} />
-      </div>
-      <div className="field">
-        <span className="label">
-          使用场景 <span className="req">*</span>
-        </span>
-        {isLocked ? (
-          <div
-            data-testid="locked-scene"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '7px 12px',
-              borderRadius: 'var(--radius)',
-              border: '1px solid var(--border)',
-              background: 'var(--muted)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <ModelMgmtProviderCapabilityPills capabilities={[effectiveScene]} />
-              <span style={{ fontSize: 13, fontWeight: 600 }}>{capabilityLabel(effectiveScene)}</span>
+      <FormCard icon={Database} title="基础信息">
+        <div className="field">
+          <span className="label">
+            名称 <span className="req">*</span>
+          </span>
+          <input className="input" placeholder="如：阿里云百炼_2389322（全局唯一，可按账号/用途命名）" value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        <div className="field">
+          <span className="label">
+            使用场景 <span className="req">*</span>
+          </span>
+          {isLocked ? (
+            <div className="scene-lock" data-testid="locked-scene">
+              <div className="row">
+                <ModelMgmtProviderCapabilityPills capabilities={[effectiveScene]} />
+                <span style={{ fontSize: 13, fontWeight: 600 }}>{capabilityLabel(effectiveScene)}</span>
+              </div>
+              <span className="sub" style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <Lock className="ic ic-xs" /> 当前场景已锁定
+              </span>
             </div>
-            <span className="sub" style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <Lock className="ic ic-xs" /> 当前场景已锁定
-            </span>
-          </div>
-        ) : (
-          <ProviderIconSelect
-            ariaLabel="使用场景"
-            value={scene}
-            onValueChange={(value) => {
-              setScene(value)
-              // 场景变更后必须重选兼容厂商，避免提交不兼容的凭据档案。
-              setProvider('')
-            }}
-            placeholder="先选择场景…"
-            options={CAPABILITY_ORDER.map((value) => ({
-              value,
-              label: capabilityLabel(value),
-              icon: <ModelMgmtProviderCapabilityIcon capability={value} />,
-              noValueHint: true,
-            }))}
-          />
-        )}
-        <span className="help">
-          {isLocked
-            ? `由调用入口固定为「${capabilityLabel(effectiveScene)}」场景，场景不可换；下方厂商下拉已自动限制为该场景可用厂商。`
-            : '场景决定可选厂商范围；厂商能力来自同步注册表。'}
-        </span>
-      </div>
+          ) : (
+            <ProviderIconSelect
+              ariaLabel="使用场景"
+              value={scene}
+              onValueChange={(value) => {
+                setScene(value)
+                // 场景变更后必须重选兼容厂商，避免提交不兼容的凭据档案。
+                setProvider('')
+              }}
+              placeholder="先选择场景…"
+              options={(CAPABILITY_ORDER as string[]).map((value: string) => ({
+                value,
+                label: capabilityLabel(value),
+                icon: <ModelMgmtProviderCapabilityIcon capability={value} />,
+                noValueHint: true,
+              }))}
+            />
+          )}
+          <span className="help">
+            {isLocked
+              ? `由调用入口固定为「${capabilityLabel(effectiveScene)}」场景，场景不可换。`
+              : '场景标注凭据用途，并按厂商「适用场景」标签收窄下方厂商候选；兼容性由用户判断。'}
+          </span>
+        </div>
+      </FormCard>
+
+      <FormCard icon={KeyRound} title="厂商与密钥" meta={<Pill tone="good">AES-256-GCM 加密入库</Pill>}>
       <ProviderField
         value={provider}
         onChange={setProvider}
+        disabled={!isLocked && !effectiveScene}
         capability={effectiveScene || undefined}
-        requireCapability={!isLocked}
-        onOptionChange={(o) => {
-          if (!effectiveScene && o.capabilities?.[0]) {
-            setScene(o.capabilities[0])
-          }
-          if (o.default_credential_type === 'api_key' || o.default_credential_type === 'ak_sk' || o.default_credential_type === 'basic') {
-            setType(o.default_credential_type)
-          }
-        }}
       />
       <div className="field">
         <span className="label">凭据类型</span>
@@ -197,7 +185,7 @@ export function CreateCredentialDrawer({
             { value: 'basic', label: '账号密码', iconProvider: null, noValueHint: true },
           ]}
         />
-        <span className="help">大部分厂商仅需 API Key；火山方舟 / 阿里云 RAM 为 AK·SK；自部署服务常用账号密码</span>
+        <span className="help">按厂商接入方式选择：大部分厂商仅需 API Key；阿里云 RAM 为 AK·SK；自部署服务常用账号密码</span>
       </div>
       <div className="field">
         <span className="label">接入点地址（Endpoint，可选）</span>
@@ -210,6 +198,7 @@ export function CreateCredentialDrawer({
         <span className="help">连接地址为非密钥明文存储；向量库/自部署服务常需填写</span>
       </div>
       <ModelMgmtApiKeyField idPrefix="mm-cred-new" type={type} onChange={setKeys} />
+      </FormCard>
     </ModelMgmtDrawer>
   )
 }

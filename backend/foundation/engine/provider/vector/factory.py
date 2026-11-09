@@ -33,37 +33,33 @@ class _CachedStrategyFactory:
         raise NotImplementedError
 
     @classmethod
-    def _get_cache_key(cls, vector_db_name: str, provider_config: dict[str, Any]) -> str:
+    def _get_cache_key(cls, engine_type: str, provider_config: dict[str, Any]) -> str:
         """生成缓存键"""
         try:
             config_str = json.dumps(provider_config, sort_keys=True)
         except Exception:
             config_str = str(id(provider_config))
-        return f"{vector_db_name}:{config_str}"
+        return f"{engine_type}:{config_str}"
 
     @classmethod
     def get_strategy(
         cls,
-        vector_db_name: str,
+        engine_type: str,
         provider_config: dict[str, Any],
     ) -> BaseVectorStoreStrategy:
-        """按向量库名称取策略实例（延迟注册 + 实例缓存）。"""
+        """按引擎类型 slug 取策略实例（延迟注册 + 实例缓存，精确匹配）。"""
         cls._init_strategies()
 
-        cache_key = cls._get_cache_key(vector_db_name, provider_config)
+        cache_key = cls._get_cache_key(engine_type, provider_config)
         if cache_key in cls._instances:
             return cls._instances[cache_key]
 
-        strategy_class = None
-        for key, value in (cls._strategies or {}).items():
-            if key.lower() == vector_db_name.lower():
-                strategy_class = value
-                break
+        strategy_class = (cls._strategies or {}).get(engine_type)
 
         if not strategy_class:
             supported = ", ".join((cls._strategies or {}).keys())
             raise ValueError(
-                f"不支持的向量数据库: {vector_db_name}. 支持的类型: {supported}"
+                f"不支持的向量数据库: {engine_type}. 支持的引擎类型: {supported}"
             )
 
         instance = strategy_class(provider_config)
@@ -97,9 +93,9 @@ class VectorStoreStrategyFactory(_CachedStrategyFactory):
         )
 
         cls._strategies = {
-            "Milvus": MilvusStandaloneVectorStoreStrategy,
-            "DashVector": DashVectorVectorStoreStrategy,
-            "PostgreSQL": PgVectorVectorStoreStrategy,
+            "milvus": MilvusStandaloneVectorStoreStrategy,
+            "dashvector": DashVectorVectorStoreStrategy,
+            "pgvector": PgVectorVectorStoreStrategy,
         }
 
 
@@ -122,7 +118,7 @@ class VectorSearchStrategyFactory(_CachedStrategyFactory):
         from foundation.engine.provider.vector.providers.pgvector import PgVectorSearchStrategy
 
         cls._strategies = {
-            "Milvus": MilvusStandaloneSearchStrategy,
-            "DashVector": DashVectorSearchStrategy,
-            "PostgreSQL": PgVectorSearchStrategy,
+            "milvus": MilvusStandaloneSearchStrategy,
+            "dashvector": DashVectorSearchStrategy,
+            "pgvector": PgVectorSearchStrategy,
         }

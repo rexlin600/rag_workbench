@@ -44,6 +44,9 @@ class DirectRetrievalUnit:
     graph_store_id: int | None = None
     graph_namespace: str = ""
     hybrid_support: str = "none"
+    # 建集合时的距离度量（active 修订 manifest primary 条目）；检索请求必须
+    # 与之一致——Milvus 按 metric 严格校验，误传 COSINE 会在 IP 集合上硬失败
+    metric: str | None = None
 
 
 def _ready_primary(manifest: list[Any] | None) -> dict[str, Any] | None:
@@ -139,6 +142,7 @@ class KBDirectRetrievalResolver:
             graph_store_id=graph_store_id,
             graph_namespace=graph_namespace,
             hybrid_support=hybrid_support,
+            metric=primary.get("metric") or None,
         )
 
     def snapshot(self, unit: DirectRetrievalUnit) -> dict[str, Any]:

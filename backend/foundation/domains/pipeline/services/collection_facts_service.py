@@ -49,6 +49,8 @@ class CollectionFacts:
     exists: bool = False
     kb_id: int | None = None
     dimension: int | None = None
+    # 建集合距离度量（manifest 条目）；检索请求按它下发，None=引擎默认
+    metric: str | None = None
     embedding_provider: str | None = None
     embedding_model: str | None = None
     embedding_model_name: str | None = None
@@ -122,6 +124,7 @@ def _facts_from_kb_row(row: Any, provider: str, vector_db_name: str, name: str) 
         exists=True,
         kb_id=int(row.kb_id),
         dimension=int(entry.get("dimension") or 0) or None,
+        metric=entry.get("metric") or None,
         embedding_provider=getattr(row, "embedding_provider", None),
         embedding_model=getattr(row, "embedding_model", None),
         embedding_model_name=getattr(row, "embedding_model_name", None),
@@ -244,7 +247,7 @@ class CollectionFactsService:
         if vdb is not None and vdb.enable:
             try:
                 strategy = CollectionStrategyFactory.get_strategy(
-                    vdb.vector_db_name, build_vector_config(vdb)
+                    vdb.engine_type, build_vector_config(vdb)
                 )
             except Exception as exc:  # noqa: BLE001 — 实查失败不阻断解析
                 logger.warning(

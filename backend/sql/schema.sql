@@ -946,6 +946,7 @@ CREATE TABLE public.qa_presets (
     kb_filter jsonb,
     intent_config jsonb DEFAULT '{}'::jsonb NOT NULL,
     planner_config jsonb DEFAULT '{}'::jsonb NOT NULL,
+    answer_config jsonb DEFAULT '{}'::jsonb NOT NULL,
     schema_version integer DEFAULT 1 NOT NULL,
     revision integer DEFAULT 1 NOT NULL,
     created_by character varying(64),
@@ -1333,6 +1334,10 @@ CREATE UNIQUE INDEX ux_kb_one_active_index_revision ON public.knowledge_index_re
 CREATE UNIQUE INDEX ux_knowledge_bases_tenant_name_active ON public.knowledge_bases USING btree (tenant_id, lower((name)::text)) WHERE (deleted_flag = false);
 
 CREATE UNIQUE INDEX ux_llm_task_type_active ON public.ai_llm_tasks USING btree (task_type) WHERE (deleted_flag = false);
+
+CREATE UNIQUE INDEX ux_qa_presets_one_current ON public.qa_presets USING btree ((1)) WHERE ((deleted_flag = false) AND is_current);
+
+CREATE UNIQUE INDEX ux_qa_presets_one_enabled ON public.qa_presets USING btree ((1)) WHERE ((deleted_flag = false) AND enabled);
 
 ALTER TABLE ONLY public.ai_llm_tasks
     ADD CONSTRAINT ai_llm_tasks_llm_config_id_fkey FOREIGN KEY (llm_config_id) REFERENCES public.ai_llm_configs(id) ON DELETE RESTRICT;

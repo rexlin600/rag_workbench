@@ -12,15 +12,15 @@ from foundation.engine.provider.vector.factory import (
 
 
 class VectorBackend:
-    """单个向量库 provider 的读写 + 集合管理门面。"""
+    """单个向量引擎（engine_type slug）的读写 + 集合管理门面。"""
 
-    def __init__(self, vector_db_name: str, provider_config: dict[str, Any]):
-        self.vector_db_name = vector_db_name
+    def __init__(self, engine_type: str, provider_config: dict[str, Any]):
+        self.engine_type = engine_type
         self.provider_config = provider_config
-        self.store = VectorStoreStrategyFactory.get_strategy(vector_db_name, provider_config)
-        self.search = VectorSearchStrategyFactory.get_strategy(vector_db_name, provider_config)
-        self.collection = CollectionStrategyFactory.get_strategy(vector_db_name, provider_config)
+        self.store = VectorStoreStrategyFactory.get_strategy(engine_type, provider_config)
+        self.search = VectorSearchStrategyFactory.get_strategy(engine_type, provider_config)
+        self.collection = CollectionStrategyFactory.get_strategy(engine_type, provider_config)
 
 
-def get_vector_backend(vector_db_name: str, provider_config: dict[str, Any]) -> VectorBackend:
-    return VectorBackend(vector_db_name, provider_config)
+def get_vector_backend(engine_type: str, provider_config: dict[str, Any]) -> VectorBackend:
+    return VectorBackend(engine_type, provider_config)

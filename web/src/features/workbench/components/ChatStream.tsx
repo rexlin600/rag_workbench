@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { ChevronRight, Copy, LoaderCircle, RefreshCw, Sparkles, Square, Timer } from 'lucide-react'
+import { ChevronRight, Coins, Copy, LoaderCircle, Quote, RefreshCw, Sparkles, Square, Timer } from 'lucide-react'
 import type { Citation } from '@/api/generated/model'
 import { renderAnswerHtml } from '../lib/markdown'
 import { formatClock } from '../lib/sessionGroup'
@@ -11,11 +11,17 @@ export interface LiveInfo {
   percent?: number
   elapsedMs: number
   streaming: boolean
+  /** done 正常完成（区别于用户停止：已完成不显示「已停止」） */
+  completed?: boolean
   error?: string
+  /** 错误分类（error 事件 code）：区分网络中断与配置/生成失败，提示文案不同 */
+  errorCode?: string
 }
 
 export interface DisplayMessage {
   key: string
+  /** 持久化消息 ID（历史消息才有；重新生成按它成对软删） */
+  id?: number
   role: 'user' | 'assistant'
   content: string
   citations: Citation[]
@@ -26,6 +32,18 @@ export interface DisplayMessage {
   createdAt: string
   /** 直播态（SSE 进行中 / 停止后保留部分内容） */
   live?: LiveInfo
+}
+
+/** 耗时统一以秒为单位显示（如 17.1s；长耗时也保持秒，便于横向比较）。 */
+function formatElapsed(ms: number): string {
+  return `${(ms / 1000).toFixed(1)}s`
+}
+
+/** Token 以 K 为单位显示（如 17.1K；不足 1000 原样显示，≥100K 取整）。 */
+function formatTokens(n: number): string {
+  if (n < 1000) return String(n)
+  const k = n / 1000
+  return `${k >= 100 ? Math.round(k) : k.toFixed(1)}K`
 }
 
 export const EMPTY_SUGGESTIONS = [
@@ -44,7 +62,7 @@ export interface ChatStreamProps {
   onStop: () => void
 }
 
-/** 中栏消息流：用户气泡靠右（mono 描边气泡）、AI markdown + [doc:N] 引用角标 + 思考过程 + 流式光标。 */
+/** 中栏消息流：用户气泡靠右自适应宽度（mono 描边气泡，无头像/装饰符）、AI markdown + [doc:N] 引用角标 + 思考过程 + 流式光标。 */
 export function ChatStream(props: ChatStreamProps) {
   const { messages } = props
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -73,7 +91,9 @@ export function ChatStream(props: ChatStreamProps) {
         props.onCite(msg.getAttribute('data-msg-key') as string, Number(ref.getAttribute('data-cite')))
       }}
     >
-      {messages.length === 0 ? <EmptyState onPick={props.onPickSuggestion} /> : null}
+      {messages.length === 0 ? (
+        <EmptyState hasSession={props.hasSession} onPick={props.onPickSuggestion} />
+      ) : null}
       {messages.map((m, i) => (
         <MessageItem
           key={m.key}
@@ -88,7 +108,7 @@ export function ChatStream(props: ChatStreamProps) {
   )
 }
 
-function EmptyState({ onPick }: { onPick: (text: string) => void }) {
+function EmptyState({ hasSession, onPick }: { hasSession: boolean; onPick: (text: string) => void }) {
   return (
     <div className="empty" style={{ maxWidth: 680, marginInline: 'auto', paddingTop: '12vh' }}>
       <div className="e-ic">
@@ -96,6 +116,12 @@ function EmptyState({ onPick }: { onPick: (text: string) => void }) {
       </div>
       <div className="e-t">有什么可以帮你？</div>
       <p>GraphRAG 会检索你的知识库并给出带引用来源的回答。</p>
+      {/* 选中已有会话但历史为空：明示「暂无消息」，避免被误读为点击会话加载失败 */}
+      {hasSession && (
+        <p className="muted" style={{ fontSize: 12, marginTop: -6 }}>
+          该会话暂无消息记录（历史生成可能未保存成功），可直接继续提问。
+        </p>
+      )}
       <div className="row wrap" style={{ justifyContent: 'center' }}>
         {EMPTY_SUGGESTIONS.map((s) => (
           <button type="button" key={s} className="chip" onClick={() => onPick(s)}>
@@ -122,7 +148,7 @@ function MessageItem({
 }) {
   const isUser = message.role === 'user'
   const live = message.live
-  const elapsedSec = ((live?.elapsedMs ?? message.latencyMs ?? 0) / 1000).toFixed(1)
+  const elapsedSec = formatElapsed(live?.elapsedMs ?? message.latencyMs ?? 0)
 
   return (
     <div
@@ -130,26 +156,26 @@ function MessageItem({
       data-msg-key={message.key}
       data-status={message.status ?? (live?.error ? 'failed' : live?.streaming === false ? 'canceled' : undefined)}
       style={{
-        display: 'grid',
-        gridTemplateColumns: '20px minmax(0, 760px)',
-        justifyContent: 'center',
-        gap: 10,
+        display: 'flex',
+        // 抵消 tokens.css .msg.user 的 row-reverse（本组件不用头像行布局）
+        flexDirection: 'row',
+        justifyContent: isUser ? 'flex-end' : 'flex-start',
+        width: '100%',
+        maxWidth: 760,
+        marginInline: 'auto',
         marginTop: prev ? 30 : 0,
       }}
     >
-      <span
-        aria-hidden="true"
+      <div
         style={{
-          gridColumn: 1,
-          alignSelf: 'start',
-          paddingTop: isUser ? 1 : 5,
-          color: 'var(--primary)',
-          font: isUser ? '700 14px/1.7 var(--font-mono)' : '400 10px/1.7 var(--font-mono)',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: isUser ? 'flex-end' : 'stretch',
+          minWidth: 0,
+          width: '100%',
+          maxWidth: isUser ? '82%' : '100%',
         }}
       >
-        {isUser ? '>' : '◆'}
-      </span>
-      <div style={{ gridColumn: 2, minWidth: 0, width: '100%', maxWidth: 760 }}>
         {isUser ? (
           <div className="row" style={{ justifyContent: 'flex-end', minHeight: 16, marginBottom: 4 }}>
             <span className="num muted" style={{ fontSize: 10.5 }}>
@@ -157,23 +183,16 @@ function MessageItem({
             </span>
           </div>
         ) : (
-          <AssistantMeta
-            message={message}
-            live={live}
-            elapsedSec={elapsedSec}
-            onCopy={onCopy}
-            onRegenerate={onRegenerate}
-            onStop={onStop}
-          />
+          <AssistantMeta message={message} live={live} elapsedSec={elapsedSec} onStop={onStop} />
         )}
 
         {isUser ? (
           <div
             className="mono break-anywhere"
             style={{
-              padding: '12px 14px',
-                  border: '1px solid color-mix(in oklab, var(--primary) 22%, var(--border))',
-              borderRadius: 8,
+              padding: '10px 14px',
+              border: '1px solid color-mix(in oklab, var(--primary) 22%, var(--border))',
+              borderRadius: '12px 12px 4px 12px',
               background: 'color-mix(in oklab, var(--primary) 7%, var(--card))',
               boxShadow: 'var(--shadow-card)',
               fontSize: 13,
@@ -225,8 +244,34 @@ function MessageItem({
             />
             {live?.error && (
               <p className="err-c" style={{ fontSize: 12, marginTop: 8 }}>
-                {live.error}（连接已中断，不会自动重发；可回查会话或重新生成）
+                {live.error}
+                {live.errorCode === 'network_error' || live.errorCode === 'stream_interrupted'
+                  ? '（连接已中断，不会自动重发；可回查会话或重新生成）'
+                  : '（不会自动重发；若持续失败请检查问答预设与模型配置，或重新生成）'}
               </p>
+            )}
+            {/* 操作栏（复制/重新生成）：置于回答正文下方，对齐主流问答页布局；流式/中断态不展示 */}
+            {!live && (
+              <div className="acts row" style={{ gap: 4, marginTop: 8 }}>
+                <button
+                  type="button"
+                  className="btn ghost icon sm"
+                  title="复制回答"
+                  aria-label="复制回答"
+                  onClick={() => onCopy(message.content)}
+                >
+                  <Copy className="ic-sm ic" />
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost icon sm"
+                  title="重新生成"
+                  aria-label="重新生成"
+                  onClick={() => onRegenerate(message)}
+                >
+                  <RefreshCw className="ic-sm ic" />
+                </button>
+              </div>
             )}
           </>
         )}
@@ -239,15 +284,11 @@ function AssistantMeta({
   message,
   live,
   elapsedSec,
-  onCopy,
-  onRegenerate,
   onStop,
 }: {
   message: DisplayMessage
   live?: LiveInfo
   elapsedSec: string
-  onCopy: (t: string) => void
-  onRegenerate: (m: DisplayMessage) => void
   onStop: () => void
 }) {
   return (
@@ -260,14 +301,24 @@ function AssistantMeta({
           <b style={{ color: 'var(--foreground)', fontWeight: 650 }}>{live.modelLabel}</b>
           <span>·</span>
           <span className="num">{live.effortLabel}</span>
-          <span>·</span>
           {live.streaming ? (
-            <span className="row" style={{ gap: 5 }}>
-              <LoaderCircle className="ic-sm ic ic-spin" style={{ color: 'var(--ok)' }} />
-              生成中 <span className="num">{elapsedSec}s</span>
+            <span className="badge info" style={{ fontSize: 10.5, padding: '1px 8px' }}>
+              <LoaderCircle className="ic ic-spin" size={11} />
+              生成中&nbsp;<span className="num">{elapsedSec}</span>
+            </span>
+          ) : live.completed ? (
+            <span className="badge neutral" style={{ fontSize: 10.5, padding: '1px 8px' }}>
+              <Timer size={11} />
+              已完成 · <span className="num">{elapsedSec}</span>
             </span>
           ) : (
-            <span className="num">{live?.error ? '已中断' : '已停止'} · {elapsedSec}s</span>
+            <span
+              className={`badge ${live?.error ? 'err' : 'neutral'}`}
+              style={{ fontSize: 10.5, padding: '1px 8px' }}
+            >
+              <Timer size={11} />
+              {live?.error ? '已中断' : '已停止'} · <span className="num">{elapsedSec}</span>
+            </span>
           )}
           <span className="acts row" style={{ gap: 4, marginLeft: 'auto', opacity: 1 }}>
             {live.streaming && (
@@ -288,43 +339,23 @@ function AssistantMeta({
             <span className="num err-c">生成失败</span>
           ) : null}
           {message.latencyMs != null && (
-            <>
-              <span>·</span>
-              <span className="num">{(message.latencyMs / 1000).toFixed(1)}s</span>
-            </>
+            <span className="badge info num" style={{ fontSize: 10.5, padding: '1px 8px' }} title="回答耗时（秒）">
+              <Timer size={11} />
+              {formatElapsed(message.latencyMs)}
+            </span>
           )}
           {message.totalTokens != null && (
-            <>
-              <span>·</span>
-              <span className="num">{message.totalTokens} tokens</span>
-            </>
+            <span className="badge warn num" style={{ fontSize: 10.5, padding: '1px 8px' }} title={`Token 用量：${message.totalTokens}`}>
+              <Coins size={11} />
+              {formatTokens(message.totalTokens)}
+            </span>
           )}
           {message.citations.length > 0 && (
-            <>
-              <span>·</span>
-              <span className="num">{message.citations.length} 引用</span>
-            </>
+            <span className="badge ok num" style={{ fontSize: 10.5, padding: '1px 8px' }} title="引用来源数">
+              <Quote size={11} />
+              {message.citations.length} 引用
+            </span>
           )}
-          <span className="acts row" style={{ gap: 4, marginLeft: 'auto' }}>
-            <button
-              type="button"
-              className="btn ghost icon sm"
-              title="复制回答"
-              aria-label="复制回答"
-              onClick={() => onCopy(message.content)}
-            >
-              <Copy className="ic-sm ic" />
-            </button>
-            <button
-              type="button"
-              className="btn ghost icon sm"
-              title="重新生成"
-              aria-label="重新生成"
-              onClick={() => onRegenerate(message)}
-            >
-              <RefreshCw className="ic-sm ic" />
-            </button>
-          </span>
         </>
       )}
     </div>

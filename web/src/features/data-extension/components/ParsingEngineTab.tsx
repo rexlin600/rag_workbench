@@ -7,7 +7,6 @@
 import { ArrowLeft, ChevronRight, Eye, PlugZap, Power, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { toast } from 'sonner'
 import {
   useDeleteParsingEngine,
   useListParsingEngines,
@@ -15,8 +14,9 @@ import {
   useSetParsingEngineStatus,
 } from '@/api/generated/model-management/model-management'
 import type { ParsingEngineView } from '@/api/generated/model'
-import { confirmDelete, EnabledBadge, OpLink, ToolbarSearch } from '@/components/mgmt-bits'
+import { confirmDelete, EnabledBadge, OpLink, ToolbarSearch, RefreshButton } from '@/components/mgmt-bits'
 import { cn } from '@/lib/utils'
+import { refreshKbOptions } from '@/lib/kbCache'
 
 const ENGINE_TYPE_LABELS: Record<string, string> = {
   builtin: '内置引擎',
@@ -97,8 +97,8 @@ export function ParsingEngineTab({
       { id: r.id, data: { enabled: r.enabled === false } },
       {
         onSuccess: () => {
-          toast.success(`已${r.enabled === false ? '启用' : '停用'}：${r.display_name || r.engine_name}`)
           void queryClient.invalidateQueries({ queryKey: ['/api/v1/parsing-engines'] })
+          refreshKbOptions(queryClient)
         },
       },
     )
@@ -192,8 +192,8 @@ export function ParsingEngineTab({
                               if (!confirmDelete(r.engine_name)) return
                               del.mutate({ id: r.id }, {
                                 onSuccess: () => {
-                                  toast.success(`已删除：${r.engine_name}`)
                                   void queryClient.invalidateQueries({ queryKey: ['/api/v1/parsing-engines'] })
+                                  refreshKbOptions(queryClient)
                                 },
                               })
                             }}
@@ -240,6 +240,7 @@ export function ParsingEngineTab({
       <div className="toolbar" style={{ marginTop: 'var(--sp-4)' }}>
         <span className="muted" style={{ fontSize: 12.5 }}>按类型打包展示，点击卡片查看该类型实例详情</span>
         <span className="spacer" />
+        <RefreshButton queryKeys={['/api/v1/parsing-engines']} />
         <button type="button" className="btn primary" onClick={() => onOpenDrawer(null)}>
           <Plus className="ic ic-sm" />
           注册解析引擎

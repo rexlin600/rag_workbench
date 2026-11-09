@@ -17,7 +17,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from foundation.domains.ai_config.models.llm_config import LLMConfig
@@ -89,6 +89,10 @@ class RetrievalUnit:
     embedding_provider: str = ""
     embedding_model: str = ""
     dimension: int | None = None
+    # 建集合度量（manifest primary 条目）；检索请求按它下发，None=引擎默认
+    metric: str | None = None
+    # 混合检索能力位（KBDirectRetrievalResolver：cfg.hybrid_enabled 门控 × 实例 native）
+    hybrid_support: str = "none"
     runtime_snapshot: dict[str, Any] = field(default_factory=dict)
 
 
@@ -103,11 +107,14 @@ class AnswerTarget:
     embedding_provider: str = ""
     embedding_model: str = ""
     dimension: int | None = None
+    # 主集合建库度量（检索请求 metric_type 的事实源；None=引擎默认）
+    metric: str | None = None
     retrieval_overrides: dict[str, Any] = field(default_factory=dict)
     answer_llm_config_id: int | None = None
     preset_id: int | None = None
     intent_config: dict[str, Any] = field(default_factory=dict)
     planner_config: dict[str, Any] = field(default_factory=dict)
+    answer_config: dict[str, Any] = field(default_factory=dict)
     # 资源绑定改造：knowledge_base_ids 请求路径下填充；每个知识库独立单元
     retrieval_units: list[RetrievalUnit] = field(default_factory=list)
     knowledge_base_ids: list[int] = field(default_factory=list)
@@ -119,17 +126,36 @@ class AnswerTarget:
 async def _resolve_llm_config_id_by_model_key(
     session: AsyncSession, model_key: str
 ) -> int:
-    stmt = (
+    """按 model_key 解析应答模型配置 ID。
+
+    匹配顺序：
+    1. ``ai_llm_configs.model_key`` 精确命中（目录引用键，如 Alibaba/qwen-max）；
+    2. 回退 ``provider/model_name`` 对匹配（契约口径即 provider/model，且该列
+       不在响应中——前端只能拼 provider/model 下发；UI 自定义端点模型的
+       model_key 列为空，必须靠回退才能解析）。
+    """
+    base = (
         select(LLMConfig)
         .where(
-            LLMConfig.model_key == model_key,
             LLMConfig.deleted_flag.is_(False),
             LLMConfig.is_enabled.is_(True),
         )
         .order_by(LLMConfig.id.desc())
-        .limit(1)
     )
-    row = (await session.execute(stmt)).scalar_one_or_none()
+    row = (
+        await session.execute(base.where(LLMConfig.model_key == model_key).limit(1))
+    ).scalar_one_or_none()
+    if row is None:
+        provider, _, model_name = model_key.partition("/")
+        if provider and model_name:
+            row = (
+                await session.execute(
+                    base.where(
+                        func.lower(LLMConfig.provider) == provider.strip().lower(),
+                        func.lower(LLMConfig.model_name) == model_name.strip().lower(),
+                    ).limit(1)
+                )
+            ).scalar_one_or_none()
     if row is None:
         raise QaInvalidRequestError(
             f"model_key 未找到可用模型配置: {model_key}（provider/model）"
@@ -191,7 +217,9 @@ def _assert_kb_filter_satisfied(
     能力位口径：hybrid = enable_hybrid_search；graph = 该集合存在已完成的
     graph / graph_index 产物登记（与运行时 graph_paths_available 同源）。
     """
-    label = f"知识库 {primary.id}（{primary.collection_name}）"
+    kb_name = getattr(primary, "kb_name", None)
+    name_part = f"{kb_name} · " if kb_name else ""
+    label = f"知识库 {primary.id}（{name_part}{primary.collection_name}）"
     any_of = kb_filter.get("any_of") or []
     all_of = kb_filter.get("all_of") or []
     none_of = kb_filter.get("none_of") or []
@@ -244,9 +272,27 @@ async def resolve_answer_target(
     libraries 组合标识（LibraryRef）指定；预设只通过 kb_filter 能力约束校验
     所选库是否合法。
     """
+    from foundation.domains.qa.services.qa_config_resolver import QAConfigResolver
     from foundation.domains.qa.services.qa_presets_service import QaPresetsService
 
-    preset = await QaPresetsService(session).resolve_effective_preset(payload.preset_id)
+    preset_service = QaPresetsService(session)
+    preset = await preset_service.resolve_effective_preset(payload.preset_id)
+
+    # 预检编排配置可用性：配置类错误在流式开始前以 503 config_missing 暴露，
+    # 避免用户消息已落库后才在流中段收到难以归因的 error 事件。
+    # 应答模型固定走全局编排行（预设只管话术），编排行缺失/损坏时问答不可用。
+    answer_config = dict((preset or {}).get("answer_config") or {})
+    try:
+        await QAConfigResolver(session).resolve_active()
+    except ValueError as exc:
+        raise QaConfigMissingError(
+            f"问答编排配置不可用：{exc}。"
+            "请恢复系统默认问答编排配置（应答提示词/模型绑定）后重试"
+        ) from exc
+
+    # 生效预设的引用运行时校验（保存后 LLM/提示词可能被停用/删除）→ 422 早失败
+    if preset:
+        await preset_service.validate_runtime_references(preset)
 
     # 资源绑定改造：knowledge_base_ids 优先——每个知识库按自身绑定运行时
     # 独立解析资源（向量存储/图存储/主 Collection），再统一融合。
@@ -299,11 +345,20 @@ async def resolve_answer_target(
         )
         _assert_kb_filter_satisfied(preset, kb_filter, caps, primary_view)
 
-    # 检索覆盖：编排实时值 ← 模版四节（检索节 + 上下文节合并字段）← 评测快照
+    # 检索覆盖：编排实时值 ← 模版四节（检索节 + 上下文节合并字段）← 评测快照。
+    # 预设 JSONB 有 null 占位（未开精排时 rerank_top_n=None），RetrievalConfig
+    # 字段非 Optional——未设置字段不进覆盖，避免合并时校验失败
     retrieval_overrides: dict[str, Any] = {}
     if preset:
-        retrieval = dict(preset.get("retrieval_config") or {})
-        retrieval.update(preset.get("context_config") or {})
+        retrieval = {
+            k: v
+            for section in (
+                preset.get("retrieval_config") or {},
+                preset.get("context_config") or {},
+            )
+            for k, v in section.items()
+            if v is not None
+        }
         retrieval_overrides.update(retrieval)
     if payload.retrieval_snapshot:
         retrieval_overrides.update(payload.retrieval_snapshot)
@@ -334,11 +389,13 @@ async def resolve_answer_target(
         embedding_provider=primary.embedding_provider,
         embedding_model=primary.embedding_model,
         dimension=primary.dimension,
+        metric=primary.metric,
         retrieval_overrides=retrieval_overrides,
         answer_llm_config_id=answer_llm_config_id,
         preset_id=(preset or {}).get("id"),
         intent_config=dict((preset or {}).get("intent_config") or {}),
         planner_config=dict((preset or {}).get("planner_config") or {}),
+        answer_config=answer_config,
     )
 
 
@@ -383,37 +440,40 @@ async def _resolve_target_from_knowledge_bases(
                 embedding_provider=direct.embedding_provider,
                 embedding_model=direct.embedding_model,
                 dimension=direct.dimension,
+                metric=direct.metric,
+                hybrid_support=direct.hybrid_support,
                 runtime_snapshot=direct_resolver.snapshot(direct),
             )
         )
 
-    # 预设 kb_filter 能力约束按主单元校验（与旧行为等价的运行时权威过滤）
+    # 预设 kb_filter 能力约束逐单元校验：聊天页一次携带全部知识库，
+    # 只查主单元会让第 2..N 个库绕过预设约束。能力位以直配解析结果为准
+    # （hybrid = cfg.hybrid_enabled 门控 × 实例 native；graph = 图谱产物登记）。
     kb_filter = (preset or {}).get("kb_filter")
     primary_unit = units[0]
     if kb_filter:
-        caps: set[str] = set()
-        from foundation.domains.ai_config.services.runtime_resolver import (
-            VectorStoreRuntimeResolver,
+        from foundation.domains.qa.services.retrieval.graph_orchestrator import (
+            graph_paths_available,
         )
-        vs_row = await VectorStoreRuntimeResolver.resolve(session, primary_unit.vector_store_id)
-        if getattr(vs_row, "hybrid_support", "none") == "native":
-            caps.add("hybrid")
-        try:
-            from foundation.domains.qa.services.retrieval.graph_orchestrator import (
-                graph_paths_available,
+
+        for unit in units:
+            caps: set[str] = set()
+            if unit.hybrid_support == "native":
+                caps.add("hybrid")
+            try:
+                for collection in [unit.collection_name, *unit.collection_names]:
+                    if await graph_paths_available(session, {"collection_name": collection}):
+                        caps.add("graph")
+                        break
+            except Exception:
+                pass
+            # 适配 kb_filter 断言的属性口径（id/name/collection_name）
+            unit_view = SimpleNamespace(
+                id=unit.knowledge_base_id,
+                kb_name=unit.knowledge_base_name,
+                collection_name=unit.collection_name,
             )
-            for collection in [primary_unit.collection_name, *primary_unit.collection_names]:
-                if await graph_paths_available(session, {"collection_name": collection}):
-                    caps.add("graph")
-                    break
-        except Exception:
-            pass
-        # 适配 kb_filter 断言的属性口径（id/collection_name）
-        primary_view = SimpleNamespace(
-            id=primary_unit.knowledge_base_id,
-            collection_name=primary_unit.collection_name,
-        )
-        _assert_kb_filter_satisfied(preset, kb_filter, caps, primary_view)
+            _assert_kb_filter_satisfied(preset, kb_filter, caps, unit_view)
 
     # 检索覆盖：编排实时值 ← 模版四节 ← 评测快照（与 libraries 路径一致）
     retrieval_overrides: dict[str, Any] = {}
@@ -448,11 +508,13 @@ async def _resolve_target_from_knowledge_bases(
         embedding_provider=primary_meta.embedding_provider,
         embedding_model=primary_meta.embedding_model,
         dimension=primary_meta.dimension,
+        metric=primary_meta.metric,
         retrieval_overrides=retrieval_overrides,
         answer_llm_config_id=answer_llm_config_id,
         preset_id=(preset or {}).get("id"),
         intent_config=dict((preset or {}).get("intent_config") or {}),
         planner_config=dict((preset or {}).get("planner_config") or {}),
+        answer_config=dict((preset or {}).get("answer_config") or {}),
         retrieval_units=units,
         knowledge_base_ids=kb_ids,
     )
@@ -485,6 +547,9 @@ def build_document_request(
         embedding_provider=target.embedding_provider,
         embedding_model=target.embedding_model,
         dimension=target.dimension,
+        # 建集合度量原样下发（None=引擎默认）；此前恒为默认 COSINE，
+        # 在 IP/dotproduct 集合上 Milvus 按 metric 严格校验直接检索失败
+        metric_type=target.metric,
         conversation_history=[
             ConversationMessage(role=item["role"], content=item["content"])
             for item in history
@@ -496,6 +561,7 @@ def build_document_request(
         retrieval_overrides=target.retrieval_overrides or None,
         preset_intent_config=target.intent_config or None,
         preset_planner_config=target.planner_config or None,
+        preset_answer_config=target.answer_config or None,
         force_rag=payload.force_rag,
         eval_mode=bool(payload.retrieval_snapshot),
     )

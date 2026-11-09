@@ -40,7 +40,7 @@ class VectorDataManageService:
         # parameters 键值 + credential_id（敏感参数由策略经凭据链解密）
         config = build_vector_config(vector_db)
 
-        return VectorStoreStrategyFactory.get_strategy(vector_db_name, config)
+        return VectorStoreStrategyFactory.get_strategy(vector_db.engine_type, config)
 
     async def query_vectors(
         self,

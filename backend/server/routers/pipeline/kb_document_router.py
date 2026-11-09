@@ -15,9 +15,10 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
+from pathlib import Path as FilePath
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, Path, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Path, Query, UploadFile
 from pydantic import BaseModel, ConfigDict, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -35,7 +36,10 @@ from foundation.domains.pipeline.services.kb_document_intake_service import (
     KBDocumentIntakeService,
 )
 from foundation.infra.database import get_session
-from server.bootstrap.errors import invalid_request, not_found
+from foundation.domains.pipeline.services.kb_collection_provisioning_service import (
+    KBProvisioningError,
+)
+from server.bootstrap.errors import conflict, invalid_request, not_found
 from server.routers.model_management.common_schemas import (
     ERROR_RESPONSES,
     as_utc_datetime,
@@ -78,6 +82,8 @@ class KBDocumentView(BaseModel):
     graph_state: str | None = None
     chunk_count: int | None = None
     active_attempt_id: int | None = None
+    # 当前 attempt 状态（文档行按钮判定：cancelled/failed 显示「继续重跑」）
+    active_attempt_status: str | None = None
 
     @field_validator("created_at", "updated_at", mode="before")
     @classmethod
@@ -93,13 +99,29 @@ class KBStageRunView(BaseModel):
     progress: float
     retry_count: int
     error_code: str | None = None
+    message: str | None = None
+    # 运行注记（限流暂停等临时状态；恢复后清除，仅 running 阶段可能出现）
+    note: str | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
+    # 阶段诊断产物（trace 内联 JSONB：{artifact_type, storage_uri, metadata}）
+    artifacts: list[dict[str, Any]] = []
+    # 重跑沿用：retry_from_stage 拷贝 origin 已完成阶段的产物直接复用
+    resumed: bool = False
 
     @field_validator("started_at", "finished_at", mode="before")
     @classmethod
     def _utc(cls, v):
         return as_utc_datetime(v)
+
+
+class KBChunkEffective(BaseModel):
+    """Attempt 实际生效的切块事实（chunk 产物 JSONL 头 / trace metadata 冻结值）。"""
+
+    chunk_code: str | None = None
+    chunk_name: str | None = None
+    chunk_params: dict[str, Any] = {}
+    total: int | None = None
 
 
 class KBAttemptView(BaseModel):
@@ -117,6 +139,8 @@ class KBAttemptView(BaseModel):
     started_at: datetime | None = None
     finished_at: datetime | None = None
     stage_runs: list[KBStageRunView] = []
+    # 实际生效的切块事实（历史 Attempt 快照空时由产物文件头回填）
+    chunk_effective: KBChunkEffective | None = None
 
     @field_validator("queued_at", "started_at", "finished_at", mode="before")
     @classmethod
@@ -134,8 +158,65 @@ def _trace_datetime(value: Any) -> datetime | None:
         return None
 
 
+def _chunk_artifact_file(attempt: DocumentProcessingAttempt) -> str | None:
+    """trace stage=chunk 产物中在盘的切块 JSONL 路径（最新优先）。"""
+    from foundation.domains.pipeline.services.chunk_artifact_lookup import (
+        _chunk_paths_of_attempt,
+    )
+
+    for path in _chunk_paths_of_attempt(attempt):
+        if FilePath(path).exists():
+            return path
+    return None
+
+
+def _chunk_effective_of(attempt: DocumentProcessingAttempt) -> KBChunkEffective | None:
+    """汇总 Attempt 实际生效的切块事实。
+
+    优先读 trace chunk 产物 metadata 里冻结的 chunk_params（新 Attempt 执行期
+    写入，零文件 I/O）；历史 Attempt 缺失时回退读产物 JSONL 首行 metadata 头
+    （文件不在盘/损坏 → None，前端回退冻结快照口径）。
+    """
+    # 1) trace 冻结参数（产物文件可不在盘）
+    for entry in reversed(list(attempt.trace or [])):
+        if not isinstance(entry, dict) or entry.get("stage") != "chunk":
+            continue
+        for art in reversed(entry.get("artifacts") or []):
+            meta = (art.get("metadata") or {}) if isinstance(art, dict) else {}
+            params = meta.get("chunk_params")
+            if isinstance(params, dict) and params:
+                total = meta.get("item_count")
+                return KBChunkEffective(
+                    chunk_code=str(meta["strategy"]) if meta.get("strategy") else None,
+                    chunk_name=None,
+                    chunk_params=params,
+                    total=int(total) if isinstance(total, (int, float)) else None,
+                )
+    # 2) 历史 Attempt：回退产物文件头（含 chunk_code/chunk_name/chunk_params/total）
+    file_path = _chunk_artifact_file(attempt)
+    if file_path is None:
+        return None
+    from foundation.utils.datahub.file_util import read_jsonl_metadata
+
+    try:
+        meta = read_jsonl_metadata(FilePath(file_path)) or {}
+    except Exception:  # noqa: BLE001 产物文件损坏不阻断视图
+        meta = {}
+    info = meta.get("chunk") or {}
+    params = info.get("chunk_params")
+    if not isinstance(params, dict):
+        params = {}
+    total = info.get("total")
+    return KBChunkEffective(
+        chunk_code=str(info.get("chunk_code")) if info.get("chunk_code") else None,
+        chunk_name=str(info.get("chunk_name")) if info.get("chunk_name") else None,
+        chunk_params=params,
+        total=int(total) if total is not None else None,
+    )
+
+
 def _stage_runs_from_trace(attempt: DocumentProcessingAttempt) -> list[KBStageRunView]:
-    """attempt.trace 元素 → KBStageRunView（七字段，与原 StageRun 行集口径一致）。"""
+    """attempt.trace 元素 → KBStageRunView（七字段 + 产物，与原 StageRun 行集口径一致）。"""
     views: list[KBStageRunView] = []
     for item in attempt.trace or []:
         if not isinstance(item, dict):
@@ -147,8 +228,14 @@ def _stage_runs_from_trace(attempt: DocumentProcessingAttempt) -> list[KBStageRu
                 progress=float(item.get("progress") or 0.0),
                 retry_count=int(item.get("retry_count") or 0),
                 error_code=item.get("error_code"),
+                message=item.get("message"),
+                note=item.get("note"),
                 started_at=_trace_datetime(item.get("started_at")),
                 finished_at=_trace_datetime(item.get("finished_at")),
+                artifacts=[
+                    dict(a) for a in (item.get("artifacts") or []) if isinstance(a, dict)
+                ],
+                resumed=bool(item.get("resumed")),
             )
         )
     return views
@@ -205,6 +292,12 @@ async def upload_kb_document(
             overrides=overrides,
             external_id=external_id,
         )
+    except KBProvisioningError as exc:
+        # 修订/集合懒建失败（缺修订/配置缺失/向量库不可用）：409 + 可操作提示，
+        # 而非裸 500；校验已前置，此时文件尚未落盘
+        raise conflict(
+            f"知识库索引资源未就绪：{exc}（请在知识库配置页重新保存配置后重试）"
+        ) from exc
     except KBDocumentIntakeError as exc:
         raise invalid_request(str(exc)) from exc
 
@@ -253,6 +346,7 @@ async def list_kb_documents(
         str(kb.active_index_revision_id) if kb and kb.active_index_revision_id else None
     )
     views: list[KBDocumentView] = []
+    pending_attempt_ids: list[int] = []
     for doc in documents:
         view = KBDocumentView.model_validate(doc)
         if doc.current_version_id:
@@ -272,7 +366,23 @@ async def list_kb_documents(
                     view.graph_state = state.get("graph_state")
                     view.chunk_count = state.get("chunk_count")
                     view.active_attempt_id = state.get("active_attempt_id")
+                    if view.active_attempt_id:
+                        pending_attempt_ids.append(int(view.active_attempt_id))
         views.append(view)
+    # 批量补 attempt 状态（文档行「继续重跑」按钮需要区分 cancelled/failed）
+    attempt_statuses: dict[int, str] = {}
+    if pending_attempt_ids:
+        rows = (
+            await session.execute(
+                select(DocumentProcessingAttempt).where(
+                    DocumentProcessingAttempt.id.in_(pending_attempt_ids)
+                )
+            )
+        ).scalars().all()
+        attempt_statuses = {row.id: row.status for row in rows}
+    for view in views:
+        if view.active_attempt_id is not None:
+            view.active_attempt_status = attempt_statuses.get(int(view.active_attempt_id))
     return views
 
 
@@ -322,6 +432,7 @@ async def get_kb_attempt(
         raise not_found("加工 Attempt", attempt_id)
     view = KBAttemptView.model_validate(attempt)
     view.stage_runs = _stage_runs_from_trace(attempt)
+    view.chunk_effective = _chunk_effective_of(attempt)
     return view
 
 
@@ -344,7 +455,8 @@ async def cancel_kb_attempt(
 
 
 class KBAttemptRetryReq(BaseModel):
-    from_stage: str = "parse"
+    # None = 后端自动从第一个未完成的主链阶段续跑（「从上一个已完成的步骤继续」）
+    from_stage: str | None = None
 
 
 @router.post(
@@ -361,6 +473,138 @@ async def retry_kb_attempt(
 ):
     svc = KBDocumentIntakeService(session)
     try:
-        return await svc.retry_from_stage(attempt_id, data.from_stage)
+        result = await svc.retry_from_stage(attempt_id, data.from_stage)
     except KBDocumentIntakeError as exc:
         raise invalid_request(str(exc)) from exc
+
+    # DAG 入队：与上传路径一致——retry_from_stage 只建 queued 占位 Attempt，
+    # 不入队则 worker 无任务可领，Attempt 永远停在"排队中"
+    from foundation.domains.pipeline.services.pipeline_job_manager import (
+        get_pipeline_job_manager,
+    )
+
+    get_pipeline_job_manager().submit(
+        "kb_dag",
+        {
+            "attempt_id": result["attempt_id"],
+            "fencing_token": result["fencing_token"],
+            "knowledge_base_id": kb_id,
+        },
+        label=f"kb{kb_id}-attempt{result['attempt_id']}",
+        enqueue_only=True,
+    )
+    return result
+
+
+class KBDocumentChunkItem(BaseModel):
+    """切块条目（内容 + 粒度统计；seq 为产物内 1 起全局序号）。"""
+
+    seq: int
+    id: str | None = None
+    content: str
+    word_count: int | None = None
+    token_count: int | None = None
+    chunk_level: Any = None
+    parent_id: str | None = None
+
+
+class KBDocumentChunksView(BaseModel):
+    """文档切块产物分页视图（含实际生效的切块参数，供详情页直接展示）。"""
+
+    document_id: int
+    document_version_id: int | None = None
+    attempt_id: int | None = None
+    chunk_code: str | None = None
+    chunk_name: str | None = None
+    chunk_params: dict[str, Any] = {}
+    total: int
+    page: int
+    page_size: int
+    items: list[KBDocumentChunkItem] = []
+
+
+@router.get(
+    "/documents/{document_id}/chunks",
+    operation_id="listKnowledgeBaseDocumentChunks",
+    response_model=KBDocumentChunksView,
+    responses=ERROR_RESPONSES,
+    summary="文档切块产物分页查看（读取该版本最新 Attempt 的切块 JSONL 产物）",
+)
+async def list_kb_document_chunks(
+    document_id: int = Path(ge=1),
+    kb_id: int = Path(ge=1),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    session: AsyncSession = Depends(get_session),
+):
+    from foundation.utils.datahub.file_util import (
+        count_jsonl_items,
+        read_jsonl_items,
+        read_jsonl_metadata,
+    )
+
+    document = await session.get(KnowledgeDocument, document_id)
+    if (
+        document is None
+        or document.deleted_flag
+        or document.knowledge_base_id != kb_id
+        or document.lifecycle_state == "deleted"
+    ):
+        raise not_found("知识库文档", document_id)
+
+    version_id = document.current_version_id
+    attempt = None
+    if version_id is not None:
+        attempt_rows = await session.execute(
+            select(DocumentProcessingAttempt)
+            .where(
+                DocumentProcessingAttempt.document_version_id == version_id,
+                DocumentProcessingAttempt.deleted_flag.is_(False),
+            )
+            .order_by(DocumentProcessingAttempt.id.desc())
+            .limit(1)
+        )
+        attempt = attempt_rows.scalars().first()
+    file_path = _chunk_artifact_file(attempt) if attempt is not None else None
+    if file_path is None:
+        raise not_found("文档切块产物", document_id)
+
+    header = {}
+    try:
+        header = read_jsonl_metadata(FilePath(file_path)) or {}
+    except Exception:  # noqa: BLE001 头损坏时按空元数据继续出内容
+        header = {}
+    chunk_info = header.get("chunk") or {}
+    params = chunk_info.get("chunk_params")
+    if not isinstance(params, dict):
+        params = {}
+
+    total = chunk_info.get("total")
+    if not isinstance(total, int) or total <= 0:
+        total = count_jsonl_items(FilePath(file_path), item_type="document")
+    start_seq = (page - 1) * page_size
+    rows = read_jsonl_items(FilePath(file_path), page=page, page_size=page_size, item_type="document")
+    items = [
+        KBDocumentChunkItem(
+            seq=start_seq + idx + 1,
+            id=row.get("id"),
+            content=str(row.get("content") or ""),
+            word_count=row.get("word_count"),
+            token_count=row.get("token_count"),
+            chunk_level=row.get("chunk_level"),
+            parent_id=row.get("parent_id"),
+        )
+        for idx, row in enumerate(rows)
+    ]
+    return KBDocumentChunksView(
+        document_id=document_id,
+        document_version_id=version_id,
+        attempt_id=attempt.id if attempt is not None else None,
+        chunk_code=str(chunk_info.get("chunk_code")) if chunk_info.get("chunk_code") else None,
+        chunk_name=str(chunk_info.get("chunk_name")) if chunk_info.get("chunk_name") else None,
+        chunk_params=params,
+        total=int(total),
+        page=page,
+        page_size=page_size,
+        items=items,
+    )

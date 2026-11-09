@@ -4,7 +4,8 @@
  * （地区/每次条数/语言）落 parameters dict。需鉴权供应商必须绑定凭据
  * （credential_id 显式绑定，凭据库是唯一合法密钥源），无明文/环境变量口径。
  */
-import { PlugZap } from 'lucide-react'
+import { Globe, KeyRound, PlugZap, SlidersHorizontal } from 'lucide-react'
+import { FormCard, Pill } from '@/components/form-kit'
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -112,18 +113,24 @@ export function WebSearchDrawer({
         await create.mutateAsync({ data: payload })
       }
       await queryClient.invalidateQueries({ queryKey: ['/api/v1/web-search/configs'] })
-      toast.success(`${editing ? '已保存' : '已创建'}：${name.trim()}`)
       onClose()
     } catch {
       /* 全局 onError 已 toast */
     }
   }
 
+  /* v2：实时校验 → 页脚待完善 chips */
+  const errors: string[] = []
+  if (!name.trim()) errors.push('请填写配置名称')
+  if (meta.keyRequired && !credentialId) errors.push('请绑定凭据（本供应商需要鉴权）')
+
   return (
     <ModelMgmtDrawer
       open={open}
       onClose={onClose}
-      wide
+      width="w-[min(660px,94vw)] sm:max-w-[min(660px,94vw)]"
+      cards
+      alerts={errors}
       title={`${editing ? '编辑' : '新建'}网络搜索配置`}
       footer={
         <>
@@ -133,7 +140,7 @@ export function WebSearchDrawer({
           <button
             type="button"
             className="btn primary"
-            disabled={create.isPending || update.isPending}
+            disabled={Boolean(errors.length) || create.isPending || update.isPending}
             onClick={() => void save()}
           >
             <PlugZap className="ic ic-sm" />
@@ -142,82 +149,88 @@ export function WebSearchDrawer({
         </>
       }
     >
-      <div className="field">
-        <span className="label">
-          配置名称 <span className="req">*</span>
-        </span>
-        <input className="input" placeholder="如：Tavily 主搜索" value={name} onChange={(e) => setName(e.target.value)} />
-      </div>
-      <div className="field">
-        <span className="label">搜索供应商</span>
-        <ProviderIconSelect
-          ariaLabel="搜索供应商"
-          disabled={!!editing}
-          value={vendor}
-          onValueChange={(value) => {
-            setVendor(value)
-            const next = VENDORS.find((v) => v.value === value)
-            setBaseUrl(next?.baseUrl ?? '')
-          }}
-          options={VENDORS.map((v) => ({
-            value: v.value,
-            label: v.label,
-            iconProvider: v.iconProvider,
-          }))}
+      <FormCard icon={Globe} title="基础信息">
+        <div className="form-grid c2">
+          <div className="field">
+            <span className="label">
+              配置名称 <span className="req">*</span>
+            </span>
+            <input className="input" placeholder="如：Tavily 主搜索" value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div className="field">
+            <span className="label">搜索供应商</span>
+            <ProviderIconSelect
+              ariaLabel="搜索供应商"
+              disabled={!!editing}
+              value={vendor}
+              onValueChange={(value) => {
+                setVendor(value)
+                const next = VENDORS.find((v) => v.value === value)
+                setBaseUrl(next?.baseUrl ?? '')
+              }}
+              options={VENDORS.map((v) => ({
+                value: v.value,
+                label: v.label,
+                iconProvider: v.iconProvider,
+              }))}
+            />
+          </div>
+        </div>
+      </FormCard>
+
+      <FormCard icon={KeyRound} title="凭据与接入" meta={<Pill tone={meta.keyRequired ? 'bad' : 'good'}>{meta.keyRequired ? '需鉴权 · 绑定凭据' : '免密'}</Pill>}>
+        <ModelMgmtCredentialSelect
+          kind="websearch"
+          provider={vendor}
+          value={credentialId}
+          onChange={setCredentialId}
         />
-      </div>
+        {meta.baseUrl ? (
+          <div className="field">
+            <span className="label">Endpoint</span>
+            <input className="input mono" value={baseUrl} placeholder={meta.baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
+          </div>
+        ) : null}
+      </FormCard>
 
-      <ModelMgmtCredentialSelect
-        kind="websearch"
-        provider={vendor}
-        value={credentialId}
-        onChange={setCredentialId}
-      />
-
-      {meta.baseUrl ? (
-        <div className="field">
-          <span className="label">Endpoint</span>
-          <input className="input mono" value={baseUrl} placeholder={meta.baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
+      <FormCard icon={SlidersHorizontal} title="抓取参数">
+        <div className="form-grid c3">
+          <div className="field">
+            <span className="label">地区</span>
+            <ProviderIconSelect
+              ariaLabel="搜索地区"
+              value={region}
+              onValueChange={setRegion}
+              options={REGIONS.map((r) => ({ value: r, label: r, iconProvider: null, noValueHint: true }))}
+            />
+          </div>
+          <div className="field">
+            <span className="label">每次条数</span>
+            <input
+              className="input num"
+              type="number"
+              min={1}
+              max={10}
+              value={count}
+              onChange={(e) => setCount(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <span className="label">语言</span>
+            <ProviderIconSelect
+              ariaLabel="结果语言"
+              value={language}
+              onValueChange={setLanguage}
+              options={[
+                { value: 'auto', label: '自动（跟随提问）', iconProvider: null, noValueHint: true },
+                { value: 'zh', label: '中文', iconProvider: null, noValueHint: true },
+                { value: 'en', label: 'English', iconProvider: null, noValueHint: true },
+              ]}
+            />
+          </div>
         </div>
-      ) : null}
-
-      <hr className="divider" />
-      <div className="form-grid" style={{ marginBottom: 14 }}>
-        <div>
-          <span className="label">地区</span>
-          <ProviderIconSelect
-            ariaLabel="搜索地区"
-            value={region}
-            onValueChange={setRegion}
-            options={REGIONS.map((r) => ({ value: r, label: r, iconProvider: null, noValueHint: true }))}
-          />
-        </div>
-        <div>
-          <span className="label">每次条数</span>
-          <input
-            className="input num"
-            type="number"
-            min={1}
-            max={10}
-            value={count}
-            onChange={(e) => setCount(e.target.value)}
-          />
-        </div>
-        <div>
-          <span className="label">语言</span>
-          <ProviderIconSelect
-            ariaLabel="结果语言"
-            value={language}
-            onValueChange={setLanguage}
-            options={[
-              { value: 'auto', label: '自动（跟随提问）', iconProvider: null, noValueHint: true },
-              { value: 'zh', label: '中文', iconProvider: null, noValueHint: true },
-              { value: 'en', label: 'English', iconProvider: null, noValueHint: true },
-            ]}
-          />
-        </div>
-      </div>
-      <div className="callout info" style={{ padding: '8px 12px', fontSize: '12.5px' }}>{meta.note}</div>
+        <div className="callout info">{meta.note}</div>
+      </FormCard>
     </ModelMgmtDrawer>
   )
 }

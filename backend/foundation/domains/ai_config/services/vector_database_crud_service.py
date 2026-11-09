@@ -131,6 +131,9 @@ def _synchronize_instance_metadata(data: dict[str, Any]) -> None:
 
     data["engine_type"] = str(entry.get("engine") or entry["type"])
     data["enabled"] = bool(data.get("enable", data.get("enabled", True)))
+    # hybrid_support 以类型目录声明为单一事实来源（KB 能力位与检索稀疏开关
+    # 均读实例行；由客户端上报曾导致 Milvus 被登记为 none、问答侧 KB 被过滤）
+    data["hybrid_support"] = str(entry.get("hybrid_support") or "none")
 
     parameters = data.get("parameters")
     if not isinstance(parameters, list):

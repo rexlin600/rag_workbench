@@ -512,9 +512,14 @@ class EmbeddingDocumentService:
         completed = 0
         batch_index = 0
         embed_loop_start = time.time()
-        for sub_start, sub_end, sub_embeddings in embedding_strategy.embed_batch_stream(
+        for sub_start, sub_end, sub_payload in embedding_strategy.embed_batch_stream(
             texts, dimension
         ):
+            # 策略限流暂停哨兵（dict 载荷）：透传为 rate_limited 事件，不计入进度
+            if isinstance(sub_payload, dict):
+                yield {"type": "rate_limited", **sub_payload}
+                continue
+            sub_embeddings = sub_payload
             for offset, vec in enumerate(sub_embeddings):
                 embeddings[api_indices[sub_start + offset]] = vec
             completed += (sub_end - sub_start)

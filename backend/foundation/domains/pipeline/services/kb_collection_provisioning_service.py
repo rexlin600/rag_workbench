@@ -6,12 +6,17 @@
 - 物理 Collection 事实落在修订 ``collection_manifest`` JSONB（原
   ``knowledge_base_collections`` 行表已退役）：role=primary 条目即主集合，
   整体赋新值保证变更可见性；
+- manifest 仅作缓存，存在性以**向量库实查**为准（``get_collection``）：
+  manifest 标记 ready 但向量库缺失（外部删库/建后崩溃未落 manifest）时
+  原地重建；创建前实查对账，创建抛错后复查一次以容忍并发 already-exists
+  ——保证「上传成功 ⇒ 物理 Collection 在向量库中一定存在」；
 - 阶段 4 起 ``kb_collection_metadata`` 登记桥接移除：集合能力位/维度/
   嵌入事实源为 manifest + 向量库实查（collection_facts_service）。
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timezone
 from typing import Any
@@ -25,6 +30,7 @@ from foundation.domains.pipeline.models.kb_config import KnowledgeBaseConfig
 from foundation.domains.pipeline.models.kb_index import KnowledgeIndexRevision
 from foundation.domains.pipeline.models.knowledge_base import KnowledgeBase
 from foundation.domains.pipeline.schemas.req.collection_req import CollectionCreate
+from foundation.domains.pipeline.schemas.resp.collection_resp import CollectionInfo
 from foundation.engine.provider.vector.collection.factory import (
     CollectionStrategyFactory,
 )
@@ -73,11 +79,25 @@ class KBCollectionProvisioningService:
             raise KBProvisioningError(f"知识库 {kb.id} 没有可用的索引修订")
         return rows[0]
 
-    async def ensure_primary_collection(self, kb_id: int) -> dict[str, Any]:
-        """确保目标修订的 primary 物理 Collection 存在（幂等；首个可索引文档触发）。
+    async def _live_collection(self, vector_db: VectorDatabase, name: str) -> CollectionInfo | None:
+        """向量库实查集合（实查为事实源；不存在与连接异常均返回 None，
+        由后续创建失败路径兜底报错，避免把「查不到」误报为「已就绪」）。"""
+        strategy = CollectionStrategyFactory.get_strategy(
+            vector_db.engine_type, build_vector_config(vector_db)
+        )
+        try:
+            return await asyncio.to_thread(strategy.get_collection, name)
+        except Exception:
+            return None
 
-        返回 manifest 条目 ``{role, name, dimension, metric, state,
-        schema_fingerprint}``（同时持久化在 revision.collection_manifest）。
+    async def ensure_primary_collection(self, kb_id: int) -> dict[str, Any]:
+        """确保目标修订的 primary 物理 Collection 存在（幂等 + 实查自愈；首个可索引文档触发）。
+
+        manifest 仅作缓存：ready 条目也向向量库实查，缺失即按修订合同
+        原地重建（维度/度量沿用 manifest 冻结值）；创建前实查对账，创建
+        抛错后复查一次以容忍并发 already-exists。返回 manifest 条目
+        ``{role, name, dimension, metric, state, schema_fingerprint}``
+        （同时持久化在 revision.collection_manifest）。
         """
         kb = await self.session.get(KnowledgeBase, kb_id)
         if kb is None or kb.deleted_flag:
@@ -86,8 +106,6 @@ class KBCollectionProvisioningService:
 
         manifest = list(revision.collection_manifest or [])
         existing = _primary_entry(manifest)
-        if existing is not None and existing.get("state") == "ready":
-            return existing
 
         cfg = await KnowledgeBaseConfig.get_for_kb(self.session, kb_id)
         if cfg is None:
@@ -106,47 +124,73 @@ class KBCollectionProvisioningService:
         )
 
         embedding = await self.session.get(EmbeddingConfig, cfg.embedding_config_id)
-        supported = embedding_supported_dimensions(embedding)
-        if not supported:
-            raise KBProvisioningError("嵌入模型缺少正整数维度，无法懒建 Collection")
-        # 维度取配置显式选择的档位（config 保存时已校验在模型支持列表内），
-        # 未显式选择时回落模型默认维度（model_config_extra.dimensions 优先）
-        extras = cfg.model_binding_extras or {}
-        chosen = (extras.get("embedding") or {}).get("dimension")
-        dimension = int(chosen) if chosen in supported else embedding_default_dimension(embedding)
+        manifest_ready = existing is not None and existing.get("state") == "ready"
+        if manifest_ready:
+            # 修订合同冻结值优先；向量库仍在 → 健康路径直接返回，
+            # 缺失（外部删库/建后崩溃）→ 按同一合同原地重建
+            dimension = int(existing["dimension"])
+            metric = str(existing.get("metric") or cfg.distance_metric)
+            physical_name = str(existing["name"])
+            if await self._live_collection(vector_db, physical_name) is not None:
+                return existing
+            logger.warning(
+                "[直配] manifest 标记 ready 但向量库缺失，原地重建 kb=%s revision=r%s → %s",
+                kb_id, revision.revision, physical_name,
+            )
+        else:
+            supported = embedding_supported_dimensions(embedding)
+            if embedding is None or not supported:
+                raise KBProvisioningError("嵌入模型缺少正整数维度，无法懒建 Collection")
+            # 维度取配置显式选择的档位（config 保存时已校验在模型支持列表内），
+            # 未显式选择时回落模型默认维度（model_config_extra.dimensions 优先）
+            extras = cfg.model_binding_extras or {}
+            chosen = (extras.get("embedding") or {}).get("dimension")
+            dimension = int(chosen) if chosen in supported else embedding_default_dimension(embedding)
+            metric = cfg.distance_metric
+            physical_name = PHYSICAL_NAME_TEMPLATE.format(kb_id=kb_id, revision=revision.revision)
 
-        physical_name = PHYSICAL_NAME_TEMPLATE.format(kb_id=kb_id, revision=revision.revision)
         index_snapshot = revision.index_config_snapshot or {}
 
-        request = CollectionCreate(
-            name=physical_name,
-            description=f"知识库 {kb_id} 索引修订 r{revision.revision} 主 Collection（系统创建）",
-            dimension=dimension,
-            metric_type=cfg.distance_metric,
-            parameters=dict(index_snapshot.get("index_params") or {}),
-            embedding_provider=getattr(embedding, "provider", None),
-            embedding_model=getattr(embedding, "model_name", None),
-            enable_hybrid_search=bool(cfg.hybrid_enabled),
-            enable_parent_child=bool(cfg.parent_child_enabled),
-        )
-
-        # 向量库侧创建（策略内含凭据链解析；失败即抛错，不留半建状态）
-        strategy = CollectionStrategyFactory.get_strategy(
-            vector_db.vector_db_name, build_vector_config(vector_db)
-        )
-        try:
-            strategy.create_collection(request)
-        except Exception as e:
-            raise KBProvisioningError(
-                f"向量库侧创建 Collection 失败（{vector_db.vector_db_name}/{physical_name}）：{e}"
-            ) from e
+        # 创建前实查对账：向量库已存在（并发已建/半建状态回填）则跳过创建
+        live = await self._live_collection(vector_db, physical_name)
+        if live is not None:
+            live_dimension = getattr(live, "dimension", None)
+            if live_dimension is not None and int(live_dimension) != dimension:
+                raise KBProvisioningError(
+                    f"物理 Collection 维度不符：{physical_name} 向量库维度 "
+                    f"{live_dimension} ≠ 修订预期 {dimension}（拒绝写入错误 schema）"
+                )
+        else:
+            request = CollectionCreate(
+                name=physical_name,
+                description=f"知识库 {kb_id} 索引修订 r{revision.revision} 主 Collection（系统创建）",
+                dimension=dimension,
+                metric_type=metric,
+                parameters=dict(index_snapshot.get("index_params") or {}),
+                embedding_provider=getattr(embedding, "provider", None),
+                embedding_model=getattr(embedding, "model_name", None),
+                enable_hybrid_search=bool(cfg.hybrid_enabled),
+                enable_parent_child=bool(cfg.parent_child_enabled),
+            )
+            # 向量库侧创建（策略内含凭据链解析）；失败后复查一次——命中即
+            # 并发竞争另一方已建成，仍缺失才升级为错误，不留半建状态
+            strategy = CollectionStrategyFactory.get_strategy(
+                vector_db.engine_type, build_vector_config(vector_db)
+            )
+            try:
+                await asyncio.to_thread(strategy.create_collection, request)
+            except Exception as e:
+                if await self._live_collection(vector_db, physical_name) is None:
+                    raise KBProvisioningError(
+                        f"向量库侧创建 Collection 失败（{vector_db.vector_db_name}/{physical_name}）：{e}"
+                    ) from e
 
         # manifest 条目：append/翻新 role=primary（JSONB 整体赋新值）
         entry: dict[str, Any] = {
             "role": "primary",
             "name": physical_name,
             "dimension": dimension,
-            "metric": cfg.distance_metric,
+            "metric": metric,
             "state": "ready",
             "schema_fingerprint": revision.compatibility_fingerprint,
         }
@@ -162,9 +206,10 @@ class KBCollectionProvisioningService:
 
         await self.session.commit()
         logger.info(
-            "[直配] 懒建 Collection kb=%s revision=r%s → %s/%s（dim=%s metric=%s）",
-            kb_id, revision.revision, vector_db.vector_db_name, physical_name,
-            dimension, cfg.distance_metric,
+            "[直配] 懒建 Collection kb=%s revision=r%s → %s（%s/%s）（dim=%s metric=%s）",
+            kb_id, revision.revision, vector_db.engine_type,
+            vector_db.vector_db_name, physical_name,
+            dimension, metric,
         )
         return entry
 

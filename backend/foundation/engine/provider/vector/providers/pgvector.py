@@ -214,7 +214,7 @@ class PgVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                 total=len(results),
                 query_vector=query_vector,
                 metric_type=metric_display(metric),
-                vector_db_name="PostgreSQL",
+                vector_db_name="pgvector",
             )
         except RuntimeError:
             raise

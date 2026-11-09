@@ -81,7 +81,7 @@
 flowchart TB
     subgraph P["web/ 展现层"]
         direction LR
-        P1["Vue 3 SPA"] --- P2["VueFlow 编排图"] --- P3["SSE 流式问答"] --- P4["评测分析图表"]
+        P1["React 19 SPA"] --- P2["问答流程图（/qa/flow 配置态拓扑）"] --- P3["SSE 流式问答"] --- P4["评测分析图表"]
     end
     subgraph R["routers/ API 边界"]
         direction LR

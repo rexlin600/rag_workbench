@@ -21,12 +21,14 @@ export function pipelineApiMock(over: PipelineApiMockOverrides = {}) {
    * 若每次渲染返回新对象会引发无限 setCfg 重渲染（测试进程堆 OOM）。 */
   const kbConfigResult = q({})
   const kbOptionsResult = q({})
+  const kbSummaryResult = q({ document_count: 0, active_index_revision_id: null })
 
   return {
     /* queries（AxiosResponse 包裹：{ data: { data: payload } }） */
     useListVectorCollections: vi.fn(() => q(collections)),
     useListKnowledgeBases: vi.fn(() => q(knowledgeBases)),
     useGetKnowledgeBaseConfig: vi.fn(() => kbConfigResult),
+    useGetKnowledgeBase: vi.fn(() => kbSummaryResult),
     useListKnowledgeBaseConfigOptions: vi.fn(() => kbOptionsResult),
     useCreateKnowledgeBaseDirect: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
     useUpdateKnowledgeBaseConfig: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
@@ -35,6 +37,7 @@ export function pipelineApiMock(over: PipelineApiMockOverrides = {}) {
     /* mutations */
     useCreateVectorCollection: vi.fn(() => idleMutation()),
     useDeleteVectorCollection: vi.fn(() => idleMutation()),
+    useDeleteKnowledgeBase: vi.fn(() => idleMutation()),
     usePreviewChunkStrategy: vi.fn(() => idleMutation()),
     /* query key helpers（invalidate 用） */
     getListKnowledgeBasesQueryKey: vi.fn((...rest: unknown[]) => ['/api/v1/knowledge-bases', ...rest]),
@@ -45,9 +48,8 @@ export function pipelineApiMock(over: PipelineApiMockOverrides = {}) {
 
 export function modelMgmtApiMock() {
   return {
-    /* R2-D 数据层 SWR（useStableQuery 直连 fetcher + queryKey） */
-    listModels: vi.fn(async () => ({ data: { data: { items: [], total: 0, page: 1, size: 100 } } })),
-    getListModelsQueryKey: vi.fn((...rest: unknown[]) => ['/api/v1/models', ...rest]),
+    /* 厂商选项（厂商管理表；目录自动同步已下线） */
+    useListProviderOptions: vi.fn(() => q({ items: [], total: 0, page: 1, size: 100 })),
     useListVectorStores: vi.fn(() =>
       q({
         items: [{ provider: 'milvus', vector_db_name: 'default', provider_display_name: 'Milvus', vector_db_display_name: 'Milvus 主库', enable: true, is_local: true }],

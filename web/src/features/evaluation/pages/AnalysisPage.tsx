@@ -5,7 +5,6 @@
  *  case 下钻（服务端分页：按 F 升序最差优先，每页 5/10/20/50/100/200，默认 10）。 */
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
-import { toast } from 'sonner'
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -239,7 +238,6 @@ export function Component() {
     a.click()
     a.remove()
     URL.revokeObjectURL(url)
-    toast.success(`已导出 run-${runId}-compare.csv`)
   }
 
   /* ---- ScoreCharts（echarts 柱 / 雷达，A vs B） ---- */

@@ -115,6 +115,40 @@ export function chunkStrategyLabel(code?: string | null): string {
   return CHUNK_STRATEGY_LABEL[code] ?? code
 }
 
+/** 切块参数键 → 中文展示名（未知键回退原键名） */
+const CHUNK_PARAM_LABEL: Record<string, string> = {
+  chunk_size: '块大小',
+  chunk_overlap: '重叠大小',
+  is_separator_regex: '分隔符正则',
+  merge_chunks: '合并小块',
+  parent_chunk_size: '父块大小',
+  parent_chunk_overlap: '父块重叠',
+  child_chunk_size: '子块大小',
+  child_chunk_overlap: '子块重叠',
+  embedding_node_size: '嵌入节点大小',
+  window_size: '语义窗口',
+  min_chunk_size: '最小块大小',
+  threshold: '相似度阈值',
+}
+
+export function chunkParamLabel(key: string): string {
+  return CHUNK_PARAM_LABEL[key] ?? key
+}
+
+/** 切块参数值 → 展示文本（布尔转 是/否，其余 String 化） */
+export function chunkParamValue(value: unknown): string {
+  if (typeof value === 'boolean') return value ? '是' : '否'
+  if (value == null || value === '') return '—'
+  return String(value)
+}
+
+/** 切块参数摘要（`块大小 1000 · 重叠大小 200`；空对象返回 null） */
+export function chunkParamsSummary(params: Record<string, unknown> | null | undefined): string | null {
+  const entries = Object.entries(params ?? {}).filter(([, v]) => v != null)
+  if (entries.length === 0) return null
+  return entries.map(([k, v]) => `${chunkParamLabel(k)} ${chunkParamValue(v)}`).join(' · ')
+}
+
 /**
  * 距离度量统一展示：输入容忍大小写与 SDK 别名（cosine/dotproduct/euclidean/
  * inner_product 等），统一输出「大写代码（中文 · 原生别名）」。
@@ -177,4 +211,17 @@ const KB_STATUS: Record<string, { label: string; tone: string }> = {
 export function kbStatusMeta(status?: string | null): { label: string; tone: string } {
   if (!status) return { label: '就绪', tone: '' }
   return KB_STATUS[status] ?? { label: status, tone: '' }
+}
+
+/** 阶段失败 error_code → 中文短标签（message 缺失时的兜底说明） */
+const STAGE_ERROR_CODE: Record<string, string> = {
+  main_chain_failed: '主链执行失败',
+  executor_error: '富化执行器异常',
+  no_input: '输入内容不可用',
+  graph_store_missing: '未绑定图数据库',
+}
+
+export function stageErrorCodeLabel(code?: string | null): string {
+  if (!code) return '执行失败'
+  return STAGE_ERROR_CODE[code] ?? code
 }

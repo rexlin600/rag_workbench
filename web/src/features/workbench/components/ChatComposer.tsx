@@ -1,7 +1,7 @@
 // R2-D: 下拉轮子已迁移 shadcn 标准件
-// Composer 重设计 v3（照抄 DeepSeek 切换模型的样子）：
-//   · 思考开关 = DeepSeek「深度思考」式幽灵 chip：灯泡图标 + 文字，开启时主色点亮
-//   · 模型切换 = 模型名幽灵 chip + 干净下拉：常规字体、悬停浅灰、选中项蓝色对勾（无圆点/无底色条）
+// Composer 重设计 v4（合并下拉，参考 ZHG/DeepSeek 模型菜单内嵌思考强度滑杆）：
+//   · 模型 + 思考强度 = 单个幽灵 chip 下拉：上半区模型列表（选中项蓝色对勾），
+//     下半区思考强度滑杆（仅所选模型支持思考时渲染，支持「关」档）
 //   · 菜单选中后保持打开，点外部 / Esc 才关闭；滑杆换档同样不关菜单
 // 注意：菜单弹层禁用旧 .menu / .item 类 —— 那套类为原型 .dropdown.open 服务（默认 display:none），
 // shadcn Content 走 Portal 挂到 body，永远不会命中 .dropdown.open，菜单因此整体不可见（切换失效根因）。
@@ -172,37 +172,19 @@ export function ChatComposer(props: ChatComposerProps) {
           style={{ minHeight: 34, fontSize: 13.5 }}
         />
         <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 4, marginTop: 8 }}>
-          {/* 思考开关（DeepSeek「深度思考」式：幽灵 chip，开启主色点亮；模型不支持时整个不渲染） */}
-          {reasoningSupported && (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                className={`composer-chip ghost${thinkingOn ? ' active' : ''}`}
-                title="调整思考强度"
-                aria-label="调整思考强度"
-              >
-                <Lightbulb size={13} aria-hidden style={{ flex: 'none' }} />
-                <span>思考{thinkingOn ? ` · ${effortLabel(props.effort)}` : ''}</span>
-                <ChevronDown className="chev" size={12} aria-hidden />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                side="top"
-                align="end"
-                sideOffset={8}
-                data-composer-menu
-                className="w-[260px] border-border/60 bg-popover/90 p-1 shadow-[var(--shadow-pop)] backdrop-blur-sm"
-              >
-                <EffortSlider value={props.effort} onChange={props.onEffortChange} />
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-
-          {/* 模型切换（DeepSeek 式下拉：模型名 + chevron，选中项蓝色对勾；选中后菜单保持打开） */}
+          {/* 模型 + 思考强度合并下拉（ZHG 式：模型列表在前、思考滑杆在后；选中/换档均不关菜单） */}
           <DropdownMenu>
-            <DropdownMenuTrigger className="composer-chip ghost" title="切换模型" aria-label="切换模型">
+            <DropdownMenuTrigger className="composer-chip ghost" title="切换模型与思考强度" aria-label="切换模型与思考强度">
               {currentModel?.provider && <ModelMgmtProviderIcon provider={currentModel.provider} size="xs" />}
               <span className="truncate" style={{ minWidth: 0 }}>
                 {modelLabel}
               </span>
+              {thinkingOn && (
+                <>
+                  <Lightbulb size={12} aria-hidden style={{ flex: 'none', color: 'var(--primary)' }} />
+                  <span style={{ color: 'var(--primary)' }}>{effortLabel(props.effort)}</span>
+                </>
+              )}
               <ChevronDown className="chev" size={12} aria-hidden />
             </DropdownMenuTrigger>
             <DropdownMenuContent
@@ -210,7 +192,7 @@ export function ChatComposer(props: ChatComposerProps) {
               align="end"
               sideOffset={8}
               data-composer-menu
-              className="w-[240px] border-border/60 bg-popover/90 p-1 shadow-[var(--shadow-pop)] backdrop-blur-sm"
+              className="w-[260px] border-border/60 bg-popover/90 p-1 shadow-[var(--shadow-pop)] backdrop-blur-sm"
             >
               {props.models.length === 0 && (
                 <div className="px-2 py-1.5 text-xs text-muted-foreground">暂无可用模型</div>
@@ -229,6 +211,12 @@ export function ChatComposer(props: ChatComposerProps) {
                   {m.key === props.modelKey && <Check size={14} className="check" aria-hidden />}
                 </DropdownMenuItem>
               ))}
+              {/* 思考强度滑杆（仅支持思考的模型显示；off 即「关」档） */}
+              {reasoningSupported && (
+                <div style={{ borderTop: '1px solid var(--border)', marginTop: 4 }}>
+                  <EffortSlider value={props.effort} onChange={props.onEffortChange} />
+                </div>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
 

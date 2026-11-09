@@ -20,11 +20,11 @@ class TestCollectionStrategyFactory:
         mock_instance = MagicMock()
         mock_milvus_cls.return_value = mock_instance
         factory._strategies = {
-            "Milvus": mock_milvus_cls,
-            "PostgreSQL": MagicMock(),
-            "DashVector": MagicMock(),
+            "milvus": mock_milvus_cls,
+            "pgvector": MagicMock(),
+            "dashvector": MagicMock(),
         }
-        result = factory.get_strategy("Milvus", {"host": "localhost"})
+        result = factory.get_strategy("milvus", {"host": "localhost"})
 
         assert result is mock_instance
 
@@ -34,11 +34,11 @@ class TestCollectionStrategyFactory:
         mock_instance = MagicMock()
         mock_pgvector_cls.return_value = mock_instance
         factory._strategies = {
-            "Milvus": MagicMock(),
-            "PostgreSQL": mock_pgvector_cls,
-            "DashVector": MagicMock(),
+            "milvus": MagicMock(),
+            "pgvector": mock_pgvector_cls,
+            "dashvector": MagicMock(),
         }
-        result = factory.get_strategy("PostgreSQL", {"host": "localhost"})
+        result = factory.get_strategy("pgvector", {"host": "localhost"})
 
         assert result is mock_instance
 
@@ -48,20 +48,33 @@ class TestCollectionStrategyFactory:
         mock_instance = MagicMock()
         mock_dv_cls.return_value = mock_instance
         factory._strategies = {
-            "Milvus": MagicMock(),
-            "PostgreSQL": MagicMock(),
-            "DashVector": mock_dv_cls,
+            "milvus": MagicMock(),
+            "pgvector": MagicMock(),
+            "dashvector": mock_dv_cls,
         }
-        result = factory.get_strategy("DashVector", {"api_key": "key"})
+        result = factory.get_strategy("dashvector", {"api_key": "key"})
 
         assert result is mock_instance
+
+    def test_get_strategy_exact_slug_match_required(self):
+        """引擎标识标准化：注册键为目录 slug，遗留驼峰键与脏标识不再命中。"""
+        factory = _get_factory()
+        factory._strategies = {
+            "milvus": MagicMock(),
+            "pgvector": MagicMock(),
+            "dashvector": MagicMock(),
+        }
+        with pytest.raises(ValueError, match="不支持的向量数据库集合管理"):
+            factory.get_strategy("Milvus", {})
+        with pytest.raises(ValueError, match="不支持的向量数据库集合管理"):
+            factory.get_strategy("_milvus", {})
 
     def test_get_strategy_unsupported_raises(self):
         factory = _get_factory()
         factory._strategies = {
-            "Milvus": MagicMock(),
-            "PostgreSQL": MagicMock(),
-            "DashVector": MagicMock(),
+            "milvus": MagicMock(),
+            "pgvector": MagicMock(),
+            "dashvector": MagicMock(),
         }
         with pytest.raises(ValueError, match="不支持的向量数据库集合管理"):
             factory.get_strategy("UnknownDB", {})
@@ -79,12 +92,12 @@ class TestCollectionStrategyFactory:
 
         mock_cls.side_effect = capture_config
         factory._strategies = {
-            "Milvus": mock_cls,
-            "PostgreSQL": MagicMock(),
-            "DashVector": MagicMock(),
+            "milvus": mock_cls,
+            "pgvector": MagicMock(),
+            "dashvector": MagicMock(),
         }
 
-        factory.get_strategy("Milvus", {"host": "myhost", "timeout": 60})
+        factory.get_strategy("milvus", {"host": "myhost", "timeout": 60})
 
         assert captured["config"].get("timeout") == 60
         assert captured["config"].get("host") == "myhost"

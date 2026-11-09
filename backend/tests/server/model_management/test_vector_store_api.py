@@ -268,7 +268,8 @@ async def test_create_vector_store(client):
     body = await _create(client)
     assert body["provider"] == "milvus"
     assert body["enable"] is True
-    assert body["hybrid_support"] == "none"
+    # hybrid_support 由类型目录派生（milvus 声明 native），客户端上报值被覆盖
+    assert body["hybrid_support"] == "native"
     assert body["credential_id"] is None
 
 

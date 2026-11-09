@@ -6,18 +6,6 @@ export function formatNumber(value: number | null | undefined, digits = 2): stri
   return value.toLocaleString('zh-CN', { maximumFractionDigits: digits })
 }
 
-/** /1M tokens 单价直出展示（契约 CatalogModelCost 口径；currency 区分 $ / ¥）。 */
-export function formatPricePerMillion(
-  perMillion: number | null | undefined,
-  currency: string | null | undefined = 'USD',
-): string {
-  const symbol = (currency || 'USD') === 'CNY' ? '¥' : '$'
-  if (perMillion === null || perMillion === undefined) return '—'
-  if (perMillion === 0) return `${symbol}0`
-  if (perMillion < 0.01) return `<${symbol}0.01`
-  return `${symbol}${perMillion.toLocaleString('en-US', { maximumFractionDigits: 2 })}`
-}
-
 /** 相对时间：刚刚 / N 分钟前 / N 小时前 / 昨天 / N 天前 / 超过 30 天落日期。 */
 export function formatRelativeTime(input: string | Date | null | undefined): string {
   if (!input) return '—'
